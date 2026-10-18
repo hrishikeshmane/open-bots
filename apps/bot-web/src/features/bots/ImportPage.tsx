@@ -3,12 +3,24 @@
  * strict decode (`decodeForeignBotSpec`) → integrity → lint → preview → install as a copy.
  * The preview shows the persona exactly as the agent will get it (no Markdown rendering, hidden
  * characters as visible chips), the routines (created paused), the apps it asks for (nothing is
- * granted) and every lint finding. A file with dangerous findings needs an explicit "I've read
- * these" before it can be installed.
+ * granted), the knowledge files that install with it, who signed it (an SSH signature over the
+ * spec, the claimed GitHub name checked against GitHub's public list of that account's signing
+ * keys), or "Unsigned", and every lint finding. A file with dangerous findings needs an explicit
+ * "I've read these" before it can be installed.
  */
 import {
+  appName,
   botsNamed,
   byRisk,
+  describeSchedule,
+  convertMausbotTeam,
+  MAUSBOT_FORMAT_NAMES,
+  MAX_MAUSBOT_BYTES,
+  mausbotFormatOf,
+  teamApps,
+  githubListsKey,
+  githubSigningKeysUrl,
+  installSigner,
   hiddenLabel,
   IMPORT_ACCEPT,
   LEGACY_SHARE_EXTENSION,
@@ -22,8 +34,13 @@ import {
   sectionsInUse,
   shareFileKind,
   stripHiddenChars,
+  type GithubCheck,
+  type ImportFailure,
   type LintFinding,
   type ParsedImport,
+  type SignatureCheck,
+  type TeamImport,
+  type TeamProgress,
 } from "@open-bots/bot-kit/bots";
 import { SECTION_MAX } from "@open-bots/bot-kit/domain";
 import { modelCostHints } from "@open-bots/bot-kit/prefs";
@@ -39,7 +56,7 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { ModelRef } from "@open-bots/t3-adapter";
 import { useNavigate } from "@tanstack/react-router";
 import * as Result from "effect/Result";
-import { FileUpIcon, InfoIcon, OctagonAlertIcon, ShieldCheckIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { BanIcon, EyeIcon, FileUpIcon, InfoIcon, OctagonAlertIcon, ShieldCheckIcon, TriangleAlertIcon, UsersIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
@@ -57,7 +74,36 @@ export function ImportPage() {
   const directory = useBotDirectory();
   const [text, setText] = useState<string | null>(null);
   const [source, setSource] = useState<string | null>(null);
-  const parsed = useMemo(() => (text === null ? null : parseImport(text)), [text]);
+  // A Mausbot or BotMRR team becomes one share file per member (bot-kit mausbot.ts); the rest is one
+  // Bot. A team converts member by member outside render, giving the browser a frame between
+  // members, with progress on screen; a file too big to review fails before any member is built.
+  const [parsed, setParsed] = useState<Result.Result<{ readonly team: TeamImport | null; readonly items: ReadonlyArray<PreviewItem> }, ImportFailure> | null>(null);
+  const [progress, setProgress] = useState<TeamProgress | null>(null);
+  useEffect(() => {
+    setParsed(null);
+    setProgress(null);
+    if (text === null) return;
+    if (mausbotFormatOf(text) === null) {
+      const one = parseImport(text);
+      setParsed(Result.isFailure(one) ? Result.fail(one.failure) : Result.succeed({ team: null, items: [{ parsed: one.success, notes: [], lead: false }] }));
+      return;
+    }
+    const controller = new AbortController();
+    void convertMausbotTeam(text, new Date().toISOString(), {
+      pause: () => new Promise((resolve) => setTimeout(resolve, 0)),
+      onProgress: setProgress,
+      signal: controller.signal,
+    }).then((team) => {
+      if (team === null || controller.signal.aborted) return;
+      setProgress(null);
+      setParsed(
+        Result.isFailure(team)
+          ? Result.fail(team.failure)
+          : Result.succeed({ team: team.success, items: team.success.members.map((member) => ({ parsed: member.parsed, notes: member.notes, lead: member.lead })) }),
+      );
+    });
+    return () => controller.abort();
+  }, [text]);
   const load = (contents: string, from: string) => {
     setText(contents);
     setSource(from);
@@ -82,12 +128,17 @@ export function ImportPage() {
       />
       <PageBody className="max-w-3xl">
         <DirectoryGate directory={directory}>
-          {parsed === null ? (
+          {parsed === null && text !== null ? (
+            <div className="flex items-center gap-2.5 px-1 text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="import-converting">
+              <Spinner className="size-4" />
+              {progress === null ? "Reading the file…" : `Reading the team: ${progress.done} of ${progress.total} Bots…`}
+            </div>
+          ) : parsed === null ? (
             <ImportInput onLoad={load} />
           ) : Result.isFailure(parsed) ? (
             <ImportError failure={parsed.failure} onReset={reset} />
           ) : (
-            <ImportPreview key={parsed.success.integrity} parsed={parsed.success} source={source} />
+            <ImportPreview items={parsed.success.items} key={parsed.success.team?.sourceIntegrity ?? parsed.success.items[0]!.parsed.integrity} source={source} team={parsed.success.team} />
           )}
         </DirectoryGate>
       </PageBody>
@@ -102,7 +153,7 @@ function ImportInput(props: { readonly onLoad: (text: string, source: string) =>
   const [tooLarge, setTooLarge] = useState(false);
   const readFile = async (file: File | undefined) => {
     if (!file) return;
-    if (file.size > MAX_OPENBOT_BYTES) {
+    if (file.size > Math.max(MAX_OPENBOT_BYTES, MAX_MAUSBOT_BYTES)) {
       setTooLarge(true);
       return;
     }
@@ -114,7 +165,7 @@ function ImportInput(props: { readonly onLoad: (text: string, source: string) =>
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT")) return;
       const contents = event.clipboardData?.getData("text") ?? "";
-      if (contents.trim().startsWith("{")) {
+      if (contents.trim().startsWith("{") || mausbotFormatOf(contents) !== null) {
         event.preventDefault();
         props.onLoad(contents, "Pasted");
       }
@@ -147,14 +198,14 @@ function ImportInput(props: { readonly onLoad: (text: string, source: string) =>
         <div>
           <div className="text-[15px] font-semibold text-strong">Drop an .openbots.json here</div>
           <div className="text-[13px] text-muted-foreground">
-            or an older .openbot.json, or a bot.json. You'll see everything in it before anything is created.
+            or an older .openbot.json, a bot.json, or an OpenMausBot or BotMRR team. You'll see everything in it before anything is created.
           </div>
         </div>
         <Button autoFocus className={PHONE_TAP} data-testid="import-choose" onClick={() => fileRef.current?.click()} size="sm" type="button" variant="outline">
           Choose file…
         </Button>
         <input accept={IMPORT_ACCEPT} className="hidden" data-testid="import-file" onChange={(event) => void readFile(event.currentTarget.files?.[0])} ref={fileRef} type="file" />
-        {tooLarge ? <p className="text-[13px] text-destructive-foreground">That file is larger than 2 MiB.</p> : null}
+        {tooLarge ? <p className="text-[13px] text-destructive-foreground">That file is larger than 4 MiB.</p> : null}
       </div>
       <Field hint={`Or paste the JSON (${formatChord("mod+v")} anywhere on this page works too).`} label="Paste">
         {(id) => (
@@ -258,8 +309,26 @@ function Findings(props: { readonly findings: ReadonlyArray<LintFinding> }) {
   );
 }
 
-function ImportPreview(props: { readonly parsed: ParsedImport; readonly source: string | null }) {
-  const { parsed } = props;
+interface PreviewItem {
+  readonly parsed: ParsedImport;
+  /** What a team importer couldn't carry over for this member. */
+  readonly notes: ReadonlyArray<string>;
+  readonly lead: boolean;
+}
+
+function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem>; readonly team: TeamImport | null; readonly source: string | null }) {
+  const { team } = props;
+  const [selected, setSelected] = useState(0);
+  // A team installs only once every member was opened here: one click never installs a Bot the
+  // owner hasn't seen.
+  const [seen, setSeen] = useState<ReadonlySet<number>>(() => new Set([0]));
+  const select = (index: number) => {
+    setSelected(index);
+    setSeen((current) => new Set(current).add(index));
+  };
+  const unseen = props.items.length - props.items.filter((_, index) => seen.has(index)).length;
+  const item = props.items[selected] ?? props.items[0]!;
+  const parsed = item.parsed;
   // A share file exported before the OpenBots name: it imports the same way, the name just says so.
   const legacyFile = props.source !== null && shareFileKind(props.source) === "legacy-share";
   const spec = parsed.spec;
@@ -271,18 +340,21 @@ function ImportPreview(props: { readonly parsed: ParsedImport; readonly source: 
   useEffect(() => {
     if (model === null && providers.defaultModel) setModel(providers.defaultModel);
   }, [providers.defaultModel, model]);
-  const [section, setSection] = useState("");
+  // A team's members land together, in a section named after it.
+  const [section, setSection] = useState(team === null ? "" : team.name.slice(0, SECTION_MAX).trim());
   const [pinned, setPinned] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const summary = lintSummary(parsed.lint);
+  const dangerous = props.items.some((entry) => lintSummary(entry.parsed.lint).danger > 0);
   const routines = planRoutines(spec.starterRoutines).create;
   const known = new Set(providers.choices.map((choice) => choice.driver));
   const unknownDrivers = spec.providers.filter((hint) => !known.has(hint.driver)).map((hint) => hint.driver);
   // Names lose their invisible characters on install: "Install as" (or the file's name) must keep something visible.
-  const visibleName = stripHiddenChars(name).trim() !== "" || stripHiddenChars(spec.name).trim() !== "";
-  const blocked = (summary.danger > 0 && !acknowledged) || model === null || busy || !visibleName;
+  const visibleName = team !== null || stripHiddenChars(name).trim() !== "" || stripHiddenChars(spec.name).trim() !== "";
+  const blocked = (dangerous && !acknowledged) || unseen > 0 || model === null || busy || !visibleName;
+  const github = useGithubCheck(parsed.signature);
 
   const install = async () => {
     const control = launcherControlClient();
@@ -290,14 +362,27 @@ function ImportPreview(props: { readonly parsed: ParsedImport; readonly source: 
     setBusy(true);
     setError(null);
     try {
-      const plan = planImport({
-        parsed,
-        overrides: { name, model, section, pinned, tag: "" },
-        context: { root: directory.root, taken: directory.taken, now: new Date().toISOString(), createdWith: CREATED_WITH, driver: providers.driverOf(model.instanceId) },
-      });
-      const result = await createBot({ environmentId: directory.environmentId, control, plan });
-      if (result.ok) void navigate({ to: `/bots/${result.value.slug}` });
-      else setError(result.error);
+      // Every member is its own import through the same plan and consent; one at a time, so each
+      // sees the slugs the ones before it took. A failure stops there and says what was installed.
+      const made: Array<{ readonly slug: string; readonly lead: boolean }> = [];
+      const taken = new Set(directory.taken);
+      for (const entry of props.items) {
+        const plan = planImport({
+          parsed: entry.parsed,
+          overrides: { name: team === null ? name : "", model, section, pinned, tag: "" },
+          signer: team === null ? installSigner(entry.parsed.signature, github) : null,
+          context: { root: directory.root, taken, now: new Date().toISOString(), createdWith: CREATED_WITH, driver: providers.driverOf(model.instanceId) },
+        });
+        const result = await createBot({ environmentId: directory.environmentId, control, plan });
+        if (!result.ok) {
+          setError(made.length === 0 ? result.error : `Installed ${made.length} of ${props.items.length}; ${entry.parsed.spec.name}: ${result.error}`);
+          return;
+        }
+        taken.add(result.value.slug);
+        made.push({ slug: result.value.slug, lead: entry.lead });
+      }
+      const open = made.find((entry) => entry.lead) ?? made[0];
+      if (open !== undefined) void navigate({ to: `/bots/${open.slug}` });
     } catch (cause) {
       setError(cause instanceof PlanError ? cause.message : String(cause));
     } finally {
@@ -316,7 +401,9 @@ function ImportPreview(props: { readonly parsed: ParsedImport; readonly source: 
         }
       }}
     >
-      <div className="flex items-start gap-4 rounded-xl border border-border-soft bg-surface p-4 shadow-card">
+      {team !== null ? <TeamSummary items={props.items} onSelect={select} seen={seen} selected={selected} team={team} /> : null}
+
+      <div className="flex items-start gap-4 rounded-xl border border-border-soft bg-surface p-4 shadow-card" data-testid="import-bot-card">
         <BotAvatar color={spec.avatar.color} shape={spec.avatar.shape} size={52} />
         <div className="grid min-w-0 flex-1 gap-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -339,7 +426,7 @@ function ImportPreview(props: { readonly parsed: ParsedImport; readonly source: 
             <span>{spec.provenance.createdWith}</span>
             <span className="inline-flex items-center gap-1 text-muted-foreground" data-testid="import-pinned" title={parsed.integrity}>
               {parsed.pinned ? <ShieldCheckIcon className="size-3 text-success" /> : <InfoIcon className="size-3" />}
-              {parsed.pinned ? "integrity checked" : "unpinned (no digest)"}
+              {parsed.pinned ? "integrity checked" : team !== null ? "converted here (no author's digest)" : "unpinned (no digest)"}
             </span>
             {legacyFile ? (
               <span data-testid="import-legacy-file" title="Exported before the OpenBots name. It imports the same way; new exports end in .openbots.json.">
@@ -347,10 +434,11 @@ function ImportPreview(props: { readonly parsed: ParsedImport; readonly source: 
               </span>
             ) : null}
           </div>
+          <SignatureLine check={parsed.signature} github={github} />
         </div>
       </div>
 
-      {summary.danger + summary.warning > 0 ? (
+      {summary.danger + summary.warning > 0 || dangerous ? (
         <FormSection
           aside={
             <span data-testid="lint-summary">
@@ -362,11 +450,11 @@ function ImportPreview(props: { readonly parsed: ParsedImport; readonly source: 
           title="Review"
         >
           <Findings findings={byRisk(parsed.lint)} />
-          {summary.danger > 0 ? (
+          {dangerous ? (
             <label className="flex items-start gap-2.5 text-[13px] max-md:min-h-11 max-md:text-[15px]">
               <Checkbox checked={acknowledged} className={cn("mt-0.5", PHONE_HIT)} data-testid="import-acknowledge" onCheckedChange={(checked) => setAcknowledged(checked === true)} />
               <span className="text-text">
-                I've read these. Install it anyway (it starts with nothing connected and every routine paused
+                I've read these{team !== null ? ", for every member" : ""}. Install {team !== null ? "them" : "it"} anyway ({team !== null ? "they start" : "it starts"} with nothing connected and every routine paused
                 {parsed.hidden.length > 0 ? "; hidden characters are removed" : ""}).
               </span>
             </label>
@@ -397,9 +485,9 @@ function ImportPreview(props: { readonly parsed: ParsedImport; readonly source: 
         </FormSection>
       ) : null}
 
-      {parsed.notices.length + unknownDrivers.length > 0 ? (
+      {parsed.notices.length + item.notes.length + unknownDrivers.length > 0 ? (
         <ul className="grid gap-1 px-1 text-[13px] text-muted-foreground" data-testid="import-notices">
-          {[...parsed.notices, ...(unknownDrivers.length > 0 ? [`Suggests ${unknownDrivers.join(", ")}, which this server doesn't have; pick a provider below.`] : [])].map((notice) => (
+          {[...parsed.notices, ...item.notes, ...(unknownDrivers.length > 0 ? [`Suggests ${unknownDrivers.join(", ")}, which this server doesn't have; pick a provider below.`] : [])].map((notice) => (
             <li className="flex gap-2" key={notice}>
               <InfoIcon className="mt-0.5 size-3.5 shrink-0" /> {notice}
             </li>
@@ -426,6 +514,24 @@ function ImportPreview(props: { readonly parsed: ParsedImport; readonly source: 
         ) : null}
       </FormSection>
 
+      {parsed.knowledge.length > 0 ? (
+        <FormSection aside={<span>installed in knowledge/, digests checked</span>} testId="import-knowledge" title="Knowledge files">
+          <p className="text-[13px] text-muted-foreground max-md:text-[15px]">Reference notes from the author. The Bot reads them when a task needs them; they aren't its memory.</p>
+          {parsed.knowledge.map((file) => (
+            <div className="grid gap-1.5" data-path={file.path} data-testid="import-knowledge-file" key={file.path}>
+              <div className="flex flex-wrap items-baseline gap-x-2">
+                <code className="font-mono text-[12px] text-strong">{file.path}</code>
+                <span className="text-[11.5px] text-faint">{formatBytes(file.size)}</span>
+                <code className="ms-auto truncate font-mono text-[11px] text-faint" title={file.integrity}>
+                  {file.integrity.slice(0, 19)}…
+                </code>
+              </div>
+              <Revealed text={file.text} />
+            </div>
+          ))}
+        </FormSection>
+      ) : null}
+
       <div className="grid gap-6 sm:grid-cols-2">
         <FormSection aside={<span>paused</span>} title="Routines">
           <RoutineList empty="No routines." routines={spec.starterRoutines.filter((routine) => routines.some((planned) => planned.key === routine.id))} />
@@ -437,9 +543,11 @@ function ImportPreview(props: { readonly parsed: ParsedImport; readonly source: 
 
       <FormSection title="Install as">
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field hint={sameNameHint(botsNamed(name, directory.records))} label="Name">
-            {(id) => <Input className={PHONE_INPUT} data-testid="import-install-name" id={id} maxLength={80} onChange={(event) => setName(event.currentTarget.value)} value={name} />}
-          </Field>
+          {team === null ? (
+            <Field hint={sameNameHint(botsNamed(name, directory.records))} label="Name">
+              {(id) => <Input className={PHONE_INPUT} data-testid="import-install-name" id={id} maxLength={80} onChange={(event) => setName(event.currentTarget.value)} value={name} />}
+            </Field>
+          ) : null}
           <Field hint={sameModel(model, providers.defaultModel) && providers.defaultNote ? <span data-testid="bot-model-note">{providers.defaultNote}</span> : undefined} label="Runs on">
             {(id) => {
               const items = providers.choices.flatMap((choice) => {
@@ -490,14 +598,20 @@ function ImportPreview(props: { readonly parsed: ParsedImport; readonly source: 
           </label>
         </div>
         <p className="text-xs text-muted-foreground">
-          Installed as a copy with its own folder and memory. It asks before it acts: every action that changes something waits for your approval.
+          {team === null
+            ? "Installed as a copy with its own folder and memory. It asks before it acts: every action that changes something waits for your approval."
+            : `Each member is installed as its own Bot, with its own folder and memory, on this model. Each asks before it acts: every action that changes something waits for your approval.`}
         </p>
       </FormSection>
 
       <ActionBar
         error={error}
         start={
-          summary.danger > 0 && !acknowledged ? (
+          unseen > 0 ? (
+            <span className="text-[13px] text-muted-foreground" data-testid="import-unseen">
+              Open each Bot above to review it before installing ({props.items.length - unseen} of {props.items.length} seen).
+            </span>
+          ) : dangerous && !acknowledged ? (
             <span className="text-[13px] text-warning-foreground" data-testid="import-blocked">
               Tick “I've read these” in Review to install.
             </span>
@@ -506,10 +620,92 @@ function ImportPreview(props: { readonly parsed: ParsedImport; readonly source: 
       >
         <Button className={PHONE_TAP} data-testid="import-install" disabled={blocked} onClick={() => void install()} type="button">
           {busy ? <Spinner className="size-4" /> : null}
-          {busy ? "Installing…" : "Install Bot"}
+          {busy ? "Installing…" : props.items.length > 1 ? `Install ${props.items.length} Bots` : "Install Bot"}
           {busy ? null : <ChordHint chord="mod+enter" className="border-primary-foreground/20 bg-primary-foreground/12 text-primary-foreground" />}
         </Button>
       </ActionBar>
+    </div>
+  );
+}
+
+/** A team file: what it is, its members (pick one to review it), and what doesn't come along. */
+function TeamSummary(props: { readonly team: TeamImport; readonly items: ReadonlyArray<PreviewItem>; readonly selected: number; readonly seen: ReadonlySet<number>; readonly onSelect: (index: number) => void }) {
+  const { team } = props;
+  const apps = teamApps(team);
+  return (
+    <div className="grid gap-4" data-testid="import-team">
+      <div className="flex items-start gap-3 px-1">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-control text-muted-foreground">
+          <UsersIcon className="size-5" />
+        </span>
+        <div className="grid min-w-0 gap-0.5">
+          <div className="text-[16px] font-semibold text-strong" data-testid="import-team-name">
+            {team.name}
+          </div>
+          <p className="text-[13px] text-muted-foreground max-md:text-[15px]">{team.summary}</p>
+          <p className="text-xs text-faint max-md:text-[13px]" data-format={team.format} data-testid="import-team-format">
+            {MAUSBOT_FORMAT_NAMES[team.format]} · {team.members.length} Bot{team.members.length === 1 ? "" : "s"}
+            {apps.length > 0 ? ` · asks for ${apps.join(", ")}` : ""}
+          </p>
+        </div>
+      </div>
+      {/* Every member with what it would do, before any consent: open one to review all of it. */}
+      <ul className="grid gap-1.5" data-testid="import-team-members">
+        {props.items.map((entry, index) => {
+          const member = entry.parsed.spec;
+          const danger = lintSummary(entry.parsed.lint).danger > 0;
+          const routines = planRoutines(member.starterRoutines).create;
+          const scheduled = member.starterRoutines.filter((routine) => routines.some((planned) => planned.key === routine.id));
+          const active = index === props.selected;
+          return (
+            <li key={member.id}>
+              <button
+                aria-pressed={active}
+                className={cn(
+                  "grid w-full grid-cols-[28px_minmax(0,1fr)_auto] items-start gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors max-md:py-3",
+                  active ? "border-strong/25 bg-surface shadow-card" : "border-border-soft bg-transparent hover:bg-row-hover",
+                )}
+                data-danger={danger || undefined}
+                data-seen={props.seen.has(index) || undefined}
+                data-testid="import-team-member"
+                onClick={() => props.onSelect(index)}
+                type="button"
+              >
+                <BotAvatar color={member.avatar.color} shape={member.avatar.shape} size={28} />
+                <span className="grid min-w-0 gap-0.5">
+                  <span className="flex flex-wrap items-baseline gap-x-2 text-[13.5px] max-md:text-[15px]">
+                    <span className="font-semibold text-strong">{member.name}</span>
+                    {member.label ? <span className="text-muted-foreground">{member.label}</span> : null}
+                    {entry.lead ? <span className="text-[11px] text-faint">lead</span> : null}
+                  </span>
+                  <span className="text-xs text-muted-foreground max-md:text-[13px]" data-testid="import-team-member-routines">
+                    {scheduled.length === 0 ? "No routines" : `${scheduled.map((routine) => `${routine.title} (${describeSchedule(routine.schedule)})`).join(", ")}, paused`}
+                  </span>
+                  <span className="text-xs text-muted-foreground max-md:text-[13px]" data-testid="import-team-member-apps">
+                    {member.requiredConnectors.length === 0 ? "Asks for no apps" : `Asks for ${member.requiredConnectors.map((connector) => `${appName(connector.app)}${connector.optional ? " (optional)" : ""}`).join(", ")}; nothing granted`}
+                  </span>
+                </span>
+                <span className="flex items-center gap-1.5 pt-0.5 text-[11px] text-faint">
+                  {danger ? <OctagonAlertIcon className="size-3.5 text-destructive" /> : null}
+                  {props.seen.has(index) ? <EyeIcon aria-label="Reviewed" className="size-3.5" /> : <span>Not opened</span>}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {team.notImported.length > 0 ? (
+        <FormSection aside={<span>listed, not installed</span>} testId="import-not-imported" title="Not imported">
+          <ul className="grid gap-1.5 text-[13px] max-md:text-[15px]">
+            {team.notImported.map((line) => (
+              <li className="grid grid-cols-[16px_minmax(0,1fr)] gap-2" key={line}>
+                <BanIcon className="mt-0.5 size-3.5 text-faint" />
+                <span className="text-muted-foreground">{line}</span>
+              </li>
+            ))}
+          </ul>
+        </FormSection>
+      ) : null}
     </div>
   );
 }
@@ -524,4 +720,89 @@ function PersonaPart(props: { readonly title: string; readonly file: string; rea
       {props.children}
     </div>
   );
+}
+
+const formatBytes = (bytes: number) => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`);
+
+/**
+ * Whether GitHub lists the key of a signed file among the claimed handle's public SSH signing keys.
+ * Asked only for a verified signature that names a handle, with no cookies and no referrer. The
+ * request still tells GitHub this machine's IP address and the handle (docs/guide/chat.md "Signed
+ * files"), so an answer is kept for 5 minutes while the page is open: previewing the same file
+ * again doesn't ask again. Failures aren't kept.
+ */
+const GITHUB_CACHE_MS = 5 * 60_000;
+const githubAnswers = new Map<string, { readonly keys: unknown; readonly at: number } | { readonly missing: true; readonly at: number }>();
+
+async function githubSigningKeys(handle: string, signal: AbortSignal): Promise<{ readonly keys: unknown } | { readonly missing: true } | null> {
+  const key = handle.toLowerCase();
+  const cached = githubAnswers.get(key);
+  if (cached !== undefined && Date.now() - cached.at < GITHUB_CACHE_MS) return cached;
+  const response = await fetch(githubSigningKeysUrl(handle), { credentials: "omit", referrerPolicy: "no-referrer", headers: { Accept: "application/vnd.github+json" }, signal });
+  const answer = response.status === 404 ? ({ missing: true } as const) : response.ok ? { keys: (await response.json()) as unknown } : null;
+  if (answer !== null) githubAnswers.set(key, { ...answer, at: Date.now() });
+  return answer;
+}
+
+function useGithubCheck(check: SignatureCheck): GithubCheck | null {
+  const handle = check.status === "verified" ? check.github : null;
+  const publicKey = check.status === "verified" ? check.publicKey : null;
+  const [state, setState] = useState<GithubCheck | null>(handle === null ? null : "checking");
+  useEffect(() => {
+    if (handle === null || publicKey === null) {
+      setState(null);
+      return;
+    }
+    setState("checking");
+    let live = true;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8_000);
+    void githubSigningKeys(handle, controller.signal)
+      .then((answer) => (answer === null ? ("unreachable" as const) : "missing" in answer ? ("not-listed" as const) : githubListsKey(answer.keys, publicKey) ? ("confirmed" as const) : ("not-listed" as const)))
+      .catch(() => "unreachable" as const)
+      .then((result) => {
+        if (live) setState(result);
+      })
+      .finally(() => clearTimeout(timer));
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [handle, publicKey]);
+  return state;
+}
+
+/**
+ * Who signed the file, or "Unsigned", in one line. A signature proves which key signed, never
+ * what the Bot does; the GitHub line proves only that the account lists that key.
+ */
+function SignatureLine(props: { readonly check: SignatureCheck; readonly github: GithubCheck | null }) {
+  const { check, github } = props;
+  const line = (status: string, icon: ReactNode, text: ReactNode, detail?: string) => (
+    <div className="flex min-w-0 items-start gap-1.5 text-[12.5px] max-md:text-[14px]" data-github={github ?? undefined} data-status={status} data-testid="import-signature">
+      <span className="mt-0.5 shrink-0">{icon}</span>
+      <span className="min-w-0">
+        <span className="text-text">{text}</span>
+        {detail ? <span className="ms-1.5 font-mono text-[11px] break-all text-faint">{detail}</span> : null}
+      </span>
+    </div>
+  );
+  switch (check.status) {
+    case "unsigned":
+      return line("unsigned", <InfoIcon className="size-3.5 text-muted-foreground" />, "Unsigned: nothing says who made it.");
+    case "bad":
+      return line("bad", <OctagonAlertIcon className="size-3.5 text-destructive" />, `The signature doesn't verify: ${check.reason}. Treat the file as unsigned.`);
+    case "unsupported":
+      return line("unsupported", <InfoIcon className="size-3.5 text-muted-foreground" />, `Signed with a ${check.keyType} key, which OpenBots can't check yet. Treat it as unsigned.`);
+    case "verified": {
+      if (check.github === null) return line("verified", <ShieldCheckIcon className="size-3.5 text-success" />, "Signed with an SSH key", check.fingerprint);
+      if (github === "confirmed") return line("verified", <ShieldCheckIcon className="size-3.5 text-success" />, <>Key listed on <span className="font-medium text-strong" data-testid="import-signer">@{check.github}</span>'s GitHub</>, check.fingerprint);
+      if (github === "not-listed") {
+        return line("unproven", <TriangleAlertIcon className="size-3.5 text-warning" />, `Signed, but @${check.github}'s GitHub doesn't list this key: the name is unproven.`, check.fingerprint);
+      }
+      if (github === "unreachable") return line("verified", <InfoIcon className="size-3.5 text-muted-foreground" />, `Signed with an SSH key; GitHub couldn't be reached to check @${check.github}.`, check.fingerprint);
+      return line("verified", <Spinner className="size-3.5" />, `Signed; checking @${check.github} on GitHub…`, check.fingerprint);
+    }
+  }
 }

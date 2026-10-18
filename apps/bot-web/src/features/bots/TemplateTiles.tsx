@@ -5,12 +5,13 @@
  * form. Shared by New Bot, the empty Home and the setup wizard's First Bot step. A tap is easy to
  * make by accident, so a taken name becomes "Name 2" and the toast offers Undo (a clean delete).
  */
-import { appName, BOT_TEMPLATES, draftFromTemplate, freeBotName, PlanError, planNewBot, suggestAvatar, type BotTemplate } from "@open-bots/bot-kit/bots";
+import { BOT_TEMPLATES, draftFromTemplate, freeBotName, PlanError, planNewBot, suggestAvatar, templateOutcome, type BotTemplate } from "@open-bots/bot-kit/bots";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { showToast } from "@open-bots/bot-ui/components/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { ShieldCheckIcon } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 
 import { CREATED_WITH } from "../../app/version";
@@ -85,8 +86,10 @@ export function useOneTapCreate() {
 }
 
 /**
- * The four templates as tiles, outcome first. `keys`: 1–4 move to a tile (the New Bot page; the
- * tooltip says so). `compact`: one column of short tiles (Home, the wizard).
+ * The four templates as tiles, outcome first (research 19 move 5): what it does, when it runs,
+ * which apps, and that nothing sends until you approve it. `keys`: 1–4 move to a tile (the New
+ * Bot page; the tooltip says so). `compact`: one column of short tiles (Home, the wizard): what
+ * it does and the approval line.
  */
 export function TemplateTiles(props: { readonly keys?: boolean; readonly compact?: boolean; readonly onCreated?: (slug: string) => void; readonly autoFocus?: boolean }) {
   const oneTap = useOneTapCreate();
@@ -134,6 +137,7 @@ export function TemplateTiles(props: { readonly keys?: boolean; readonly compact
       <div className={cn("grid gap-2.5", !props.compact && "sm:grid-cols-2")}>
         {BOT_TEMPLATES.map((template, index) => {
           const busy = oneTap.busy === template.id;
+          const outcome = templateOutcome(template);
           return (
             <div
               className="flex items-center gap-1 rounded-xl border border-border-soft bg-surface pe-2 shadow-card transition-colors has-[button[data-tile]:hover]:bg-row-hover has-[button[data-tile]:focus-visible]:ring-2 has-[button[data-tile]:focus-visible]:ring-ring"
@@ -142,7 +146,7 @@ export function TemplateTiles(props: { readonly keys?: boolean; readonly compact
               key={template.id}
             >
               <button
-                aria-label={`Create ${template.name}: ${template.tagline}`}
+                aria-label={`Create ${template.name}: ${outcome.does} When: ${outcome.runs}. Apps: ${outcome.apps}. ${outcome.waits}`}
                 className="grid min-w-0 flex-1 grid-cols-[44px_minmax(0,1fr)] items-center gap-3 rounded-xl p-3 text-left outline-none disabled:cursor-default max-md:p-3.5"
                 data-testid={`template-create-${template.id}`}
                 data-tile=""
@@ -161,12 +165,24 @@ export function TemplateTiles(props: { readonly keys?: boolean; readonly compact
                 </span>
                 <span className="grid min-w-0 gap-0.5">
                   <span className="truncate text-[14px] font-semibold text-strong max-md:text-[16px]">{template.name}</span>
-                  <span className="text-[13px] leading-snug text-muted-foreground max-md:text-[14px]">{template.tagline}</span>
+                  <span className="text-[13px] leading-snug text-muted-foreground max-md:text-[14px]" data-testid="template-does">
+                    {outcome.does}
+                  </span>
                   {props.compact ? null : (
-                    <span className="mt-0.5 text-xs text-faint max-md:text-[13px]">
-                      {template.starterRoutines.length} routine{template.starterRoutines.length === 1 ? "" : "s"}, paused · works best with {template.requiredConnectors.map((connector) => appName(connector.app)).join(", ") || "no apps"}
+                    <span className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-xs leading-snug max-md:text-[13px]">
+                      <span className="text-faint">When</span>
+                      <span className="text-muted-foreground" data-testid="template-runs">
+                        {outcome.runs}
+                      </span>
+                      <span className="text-faint">Apps</span>
+                      <span className="text-muted-foreground" data-testid="template-apps">
+                        {outcome.apps}
+                      </span>
                     </span>
                   )}
+                  <span className="mt-0.5 inline-flex items-center gap-1 text-xs text-muted-foreground max-md:text-[13px]" data-testid="template-waits">
+                    <ShieldCheckIcon className="size-3 shrink-0 text-success" /> {outcome.waits}
+                  </span>
                 </span>
               </button>
               <Button className="max-md:min-h-11" data-testid={`template-customize-${template.id}`} render={<Link to={`/bots/new/${template.id}`} />} size="xs" variant="ghost">
@@ -186,7 +202,7 @@ export function TemplateTiles(props: { readonly keys?: boolean; readonly compact
           No provider can run Bots here yet: sign your Bots in to Claude first.
         </p>
       ) : (
-        <p className="px-1 text-xs text-muted-foreground max-md:text-[13px]">Each one asks before it acts. Its routines start paused, and it has no apps until you give it some.</p>
+        <p className="px-1 text-xs text-muted-foreground max-md:text-[13px]">Routines start paused, and a Bot has no apps until you give it some.</p>
       )}
     </div>
   );

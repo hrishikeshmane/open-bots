@@ -156,6 +156,11 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
           defaultModelSelection: modelSelection,
         });
         const rest = Effect.gen(function* () {
+          // Create only: T3's projects.writeFile is not one of the launcher's fd-safe writers (no
+          // O_NOFOLLOW walk). That is safe here because the launcher just made this folder
+          // exclusively and no Bot has run in it, so nothing can have planted a link under it;
+          // this includes an import's knowledge/ files (createBotFlow takes them on create only).
+          // Never write knowledge files into an existing Bot folder this way.
           for (const [relativePath, contents] of Object.entries(input.files)) {
             yield* request(WS_METHODS.projectsWriteFile, { cwd: input.workspaceRoot, relativePath, contents });
           }

@@ -18,6 +18,8 @@ export const KIT_ENTRIES = Object.freeze({
   "bot-kit/bots/refresh": "packages/bot-kit/src/bots/refresh.ts",
   "bot-kit/handoffs": "packages/bot-kit/src/handoffs/index.ts",
   "bot-kit/bots/directory": "packages/bot-kit/src/bots/directory.ts",
+  // `openbots sign` (signCli.mjs): the canonical spec and the SSHSIG check.
+  "bot-kit/bots/signature": "packages/bot-kit/src/bots/signature.ts",
   "bot-kit/notify": "packages/bot-kit/src/notify/index.ts",
   "bot-kit/chat/waiting": "packages/bot-kit/src/chat/waiting.ts",
   "bot-kit/chat/connectors": "packages/bot-kit/src/chat/connectors.ts",

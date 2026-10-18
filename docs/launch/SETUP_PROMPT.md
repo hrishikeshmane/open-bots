@@ -74,5 +74,5 @@ Steps:
 - Stop anything it didn't start, or touch a server you already run for your own work (`~/.t3`).
 - Create a Bot or make a model call on your plan.
 
-If you'd rather do it by hand, the README's [Install and first run](../../README.md#install-and-first-run)
+If you'd rather do it by hand, the README's [Install](../../README.md#install)
 has the same steps.

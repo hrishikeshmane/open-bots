@@ -43,6 +43,7 @@ import { pruneRuntimes, resolveT3 } from "../src/runtime.mjs";
 import { createServerGuard } from "../src/serverGuard.mjs";
 import { builtInInstanceHomes, launcherT3Settings, readT3Settings } from "../src/t3Settings.mjs";
 import { toolsCommand } from "../src/toolsCli.mjs";
+import { signCommand } from "../src/signCli.mjs";
 import { createRemoteCli, phoneUrl } from "../src/remoteCli.mjs";
 import { readRemote, remoteState, remoteUrls } from "../src/remote/config.mjs";
 import { tailscaleBin } from "../src/remote/tailscale.mjs";
@@ -122,6 +123,9 @@ Commands:
                         the sandbox's own bwrap and socat for hosts without them (<state>/tools): install
                         takes OpenBots' prebuilt ones (Linux x64, carried in this package, sha256-pinned;
                         --from another copy) when the system has none; record takes your own builds
+  sign <file>.openbots.json [--key ~/.ssh/id_ed25519] [--github <user>] [--out <file>]
+                        add your SSH signature to an exported Bot (OpenSSH 8.0+); the import preview
+                        then says who signed it (checked against your GitHub signing keys)
   reset [--confirm <server data dir>]
                         delete this install's server data (every chat and server setting); asks first
   help                  this text
@@ -213,6 +217,10 @@ try {
       socat: { type: "string" },
       // tools install --from <dir | file:// URL | https:// URL> (OpenBots' prebuilt tools; --force too)
       from: { type: "string" },
+      // sign <file> --key <ssh key> --github <user> --out <file>
+      key: { type: "string" },
+      github: { type: "string" },
+      out: { type: "string" },
       // openbots executor setup …
       external: { type: "boolean", default: false },
       fake: { type: "boolean", default: false },
@@ -274,7 +282,7 @@ if (values.help || positionals[0] === "help") {
   process.stdout.write(`${USAGE}\n`);
   process.exit(0);
 }
-const KNOWN_COMMANDS = new Set(["start", "stop", "restart", "status", "pair", "logs", "sessions", "token", "executor", "tools", "reset", "remote", "url", "devices", "run", "service", "setup", "update", "uninstall"]);
+const KNOWN_COMMANDS = new Set(["start", "stop", "restart", "status", "pair", "logs", "sessions", "token", "executor", "tools", "reset", "remote", "url", "devices", "run", "service", "setup", "update", "uninstall", "sign"]);
 if (positionals[0] !== undefined && !KNOWN_COMMANDS.has(positionals[0])) die(`unknown command ${JSON.stringify(positionals[0])}. Run \`openbots --help\` for the commands.`);
 
 let layout;
@@ -1566,6 +1574,9 @@ switch (command) {
   }
   case "tools":
     await toolsCommand(positionals[1] ?? "status", values, layout, { say, die });
+    break;
+  case "sign":
+    await signCommand(positionals[1], values, { say, die });
     break;
   case "status":
     refuseConflictingPorts({ keys: layout.dev ? ["t3"] : ["t3", "web", "control"] });

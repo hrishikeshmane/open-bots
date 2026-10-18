@@ -172,7 +172,7 @@ export function codexReadinessWarnings(input: CodexReadinessInput): ReadonlyArra
   }
   // The raw server UI can answer a Codex Bot's approvals past OpenBots' gate (docs/hld/codex-bots.md
   // R1). The product has no way into it (the server is an internal abstraction, PLAN.md), so no
-  // notice here: the README's FAQ says it exists and what approving there skips.
+  // notice here: the FAQ (docs/guide/faq.md) says it exists and what approving there skips.
   const lookup = codexApprovalLookupProblem(info);
   if (lookup !== null) out.push({ id: "codex-approval-lookup", severity: "warning", title: "Codex approvals could only be denied", detail: lookup, items: [], permanent: false });
   const other = info.problems.filter((problem) => !/codex_config_in_folder/.test(problem));

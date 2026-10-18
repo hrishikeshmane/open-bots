@@ -1,7 +1,8 @@
 /**
- * `/bots/$slug/export`: the Bot as a portable `.openbots.json`. Built from bot.json and the Bot's
- * live routines only, so memory, BotState, connector accounts, secrets and chats can't be in it;
- * a secret scan blocks, a personal-data scan warns. Download or copy.
+ * `/bots/$slug/export`: the Bot as a portable `.openbots.json`. Built from bot.json, the Bot's
+ * live routines and the knowledge files bot.json lists (only while each still matches the digest
+ * recorded at install), so memory, BotState, connector accounts, secrets and chats can't be in
+ * it; a secret scan blocks, a personal-data scan warns. Download or copy.
  */
 import { useAtomValue } from "@effect/atom-react";
 import { buildExport, exportRoutines, specDrift, specGate, type BotRecord } from "@open-bots/bot-kit/bots";
@@ -12,11 +13,12 @@ import { describeSchedule } from "@open-bots/bot-kit/bots";
 import { routineTitle } from "@open-bots/bot-kit/routines";
 import { Link, useParams } from "@tanstack/react-router";
 import { BanIcon, CheckIcon, ClipboardIcon, DownloadIcon, ShieldAlertIcon, TriangleAlertIcon } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { CREATED_WITH } from "../../app/version";
 import { t3 } from "../../connection/client";
+import { runCommand } from "../../lib/commands";
 import { PHONE_HIT, PHONE_TAP } from "../connection/ui";
 import { BotAvatar } from "./Avatar";
 import { FormSection } from "./BotForm";
@@ -62,6 +64,7 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
     () => (routinesState.status === "ready" ? exportRoutines(live, record.state?.routines ?? {}) : spec.starterRoutines),
     [routinesState.status, live, record.state, spec.starterRoutines],
   );
+  const knowledge = useKnowledgeFiles(props.directory, record);
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
   const [copied, setCopied] = useState(false);
   const routines = candidates.filter((routine) => !excluded.has(routine.id));
@@ -69,13 +72,14 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
   const drift = specDrift(record);
   const blocked = specGate(record, "export");
   const result = useMemo(
-    () => buildExport({ spec, routines, now: new Date().toISOString(), createdWith: CREATED_WITH }),
+    () => buildExport({ spec, routines, ...(knowledge === null ? {} : { knowledge }), now: new Date().toISOString(), createdWith: CREATED_WITH }),
     // `routines` is derived from these.
-    [spec, candidates, excluded],
+    [spec, candidates, excluded, knowledge],
   );
+  const reading = spec.knowledge.length > 0 && knowledge === null;
 
   const download = () => {
-    if (!result.ok || blocked !== null) return;
+    if (!result.ok || blocked !== null || reading) return;
     const url = URL.createObjectURL(new Blob([result.text], { type: "application/json" }));
     const link = document.createElement("a");
     link.href = url;
@@ -84,7 +88,7 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
     setTimeout(() => URL.revokeObjectURL(url), 1_000);
   };
   const copy = async () => {
-    if (!result.ok || blocked !== null) return;
+    if (!result.ok || blocked !== null || reading) return;
     await navigator.clipboard.writeText(result.text);
     setCopied(true);
     setTimeout(() => setCopied(false), 1_500);
@@ -140,6 +144,14 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
             <Included>Identity: name, description, avatar</Included>
             <Included>Persona: operating rules and soul</Included>
             <Included>{spec.requiredConnectors.length} suggested app{spec.requiredConnectors.length === 1 ? "" : "s"} (requests only)</Included>
+            {spec.knowledge.length > 0 && result.ok ? (
+              <Included>
+                <span data-testid="export-knowledge">
+                  {spec.knowledge.length - result.omitted.length} of {spec.knowledge.length} knowledge file{spec.knowledge.length === 1 ? "" : "s"}
+                  {result.omitted.length > 0 ? ` (left out, changed since install: ${result.omitted.join(", ")})` : ""}
+                </span>
+              </Included>
+            ) : null}
           </ul>
           <div className="grid gap-1">
             <div className="text-xs font-medium text-faint">Routines (import paused)</div>
@@ -206,10 +218,10 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
             </pre>
           </details>
           <div className="flex flex-wrap gap-2">
-            <Button className={PHONE_TAP} data-testid="export-download" onClick={download} type="button">
+            <Button className={PHONE_TAP} data-testid="export-download" disabled={reading} onClick={download} type="button">
               <DownloadIcon /> Download
             </Button>
-            <Button className={PHONE_TAP} data-testid="export-copy" onClick={() => void copy()} type="button" variant="outline">
+            <Button className={PHONE_TAP} data-testid="export-copy" disabled={reading} onClick={() => void copy()} type="button" variant="outline">
               {copied ? <CheckIcon /> : <ClipboardIcon />}
               {copied ? "Copied" : "Copy JSON"}
             </Button>
@@ -226,3 +238,38 @@ const Included = (props: { readonly children: ReactNode }) => (
     <span className="text-text">{props.children}</span>
   </li>
 );
+
+/**
+ * The Bot folder's knowledge files bot.json lists, read through the server (path → contents, null
+ * when unreadable), or null while reading. buildExport carries each only if it still matches its
+ * digest.
+ */
+function useKnowledgeFiles(directory: BotDirectory, record: BotRecord): Readonly<Record<string, string | null>> | null {
+  const paths = record.spec?.knowledge ?? [];
+  const key = paths.join("\n");
+  const root = record.project?.workspaceRoot ?? null;
+  const [files, setFiles] = useState<Readonly<Record<string, string | null>> | null>(paths.length === 0 ? {} : null);
+  useEffect(() => {
+    if (paths.length === 0) {
+      setFiles({});
+      return;
+    }
+    if (root === null || directory.environmentId === null) return;
+    let live = true;
+    setFiles(null);
+    const environmentId = directory.environmentId;
+    void Promise.all(
+      paths.map(async (path) => {
+        const read = await runCommand(t3.files.read, { environmentId, workspaceRoot: root, path });
+        return [path, read.ok ? read.value.contents : null] as const;
+      }),
+    ).then((entries) => {
+      if (live) setFiles(Object.fromEntries(entries));
+    });
+    return () => {
+      live = false;
+    };
+    // `key` stands for `paths`.
+  }, [key, root, directory.environmentId]);
+  return files;
+}

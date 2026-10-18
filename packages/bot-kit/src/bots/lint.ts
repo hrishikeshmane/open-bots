@@ -81,8 +81,14 @@ interface Field {
   readonly instruction: boolean;
 }
 
+/** Text that installs with a spec but lives outside it. */
+export interface LintExtras {
+  /** Knowledge files (bundle path → text): the Bot reads them, so instruction rules apply. */
+  readonly knowledge?: Readonly<Record<string, string>>;
+}
+
 /** Every human-readable string in a spec, with where it is. */
-function fieldsOf(spec: BotSpec): ReadonlyArray<Field> {
+function fieldsOf(spec: BotSpec, extras: LintExtras): ReadonlyArray<Field> {
   const fields: Array<Field> = [];
   const add = (path: ReadonlyArray<string | number>, text: string | undefined, kind: { identifying?: boolean; instruction?: boolean } = {}) => {
     if (text !== undefined && text !== "") fields.push({ path, text, identifying: kind.identifying ?? false, instruction: kind.instruction ?? false });
@@ -111,6 +117,7 @@ function fieldsOf(spec: BotSpec): ReadonlyArray<Field> {
     add(["requiredConnectors", index, "accountHint"], connector.accountHint, { identifying: true });
     connector.oauthScopes?.forEach((scope, scopeIndex) => add(["requiredConnectors", index, "oauthScopes", scopeIndex], scope));
   });
+  for (const [path, text] of Object.entries(extras.knowledge ?? {})) add(["files", path], text, { instruction: true });
   return fields;
 }
 
@@ -306,11 +313,12 @@ function hostFindings(field: Field, push: (finding: LintFinding) => void): void 
 }
 
 /** Lints one spec; findings are ordered by field, then by rule. */
-export function lintSpec(spec: BotSpec): ReadonlyArray<LintFinding> {
+export function lintSpec(spec: BotSpec, extras: LintExtras = {}): ReadonlyArray<LintFinding> {
   const findings: Array<LintFinding> = [];
   const push = (finding: LintFinding) => findings.push(finding);
-  for (const field of fieldsOf(spec)) {
-    const path = formatSpecPath(field.path);
+  for (const field of fieldsOf(spec, extras)) {
+    // A knowledge file is named by its own path ("knowledge/notes.md").
+    const path = field.path[0] === "files" ? String(field.path[1]) : formatSpecPath(field.path);
     const hidden = findHiddenChars(field.text);
     if (hidden.length > 0) {
       const names = hiddenKinds(field.text);
@@ -381,7 +389,7 @@ export function lintSpec(spec: BotSpec): ReadonlyArray<LintFinding> {
       }
     }
   }
-  for (const finding of findSecrets(spec)) {
+  for (const finding of [...findSecrets(spec), ...findSecrets(extras.knowledge ?? {}, "$")]) {
     push({ code: "credential", severity: "danger", path: finding.path.replace(/^\$\.?/, "") || "(root)", message: `Looks like a credential (${finding.kind}). It is someone's secret; don't keep it.` });
   }
   for (const [key, text] of [["soul", spec.persona.soul], ["rules", spec.persona.rules]] as const) {

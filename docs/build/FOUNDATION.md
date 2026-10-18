@@ -45,6 +45,10 @@ specs as T3's apps/web uses). Two pnpm 11 defaults had to be handled:
   (Electron, Expo) and rewrite the lockfile, because the restored lockfile lacks our
   importers. Our scripts set `pnpm_config_verify_deps_before_run=false`. **Do not run bare
   `pnpm` inside vendor.**
+- bot-kit's catalog dependencies beyond `effect` (v0.5 sharing): `@noble/curves` and
+  `@noble/hashes` (T3's catalog, used by its `shared` package) verify SSH signatures on share
+  files in pure TS (`bots/signature.ts`: ssh-ed25519, ecdsa-sha2-nistp256), and `yaml` (T3's
+  catalog, used by its server) reads BotMRR Markdown's frontmatter (`bots/mausbot.ts`).
 - Supply-chain verification fetches registry metadata for all 2,231 lockfile entries on the
   first install (3-4 min) and fails on registry 502s; `overlay install` retries 3 times.
   Later installs use pnpm's cached verdict.

@@ -1,0 +1,26 @@
+# Commands
+
+The commands you use day to day. `openbots help` lists every command and option.
+
+| Command | What it does |
+| --- | --- |
+| `openbots setup` | Install and set up, or check and repair (`--check` only reports, `--yes` takes every default). |
+| `openbots start` | Start OpenBots and print a pairing link (through the service, when there is one). `--port`, `--web-port` and `--control-port` pick other ports, and later commands remember them. |
+| `openbots stop` | Stop OpenBots (and a managed Executor). With a service it stays stopped until `openbots start` or the next boot. |
+| `openbots restart` | Restart the server, for example after an update or a new tool on your `PATH`. |
+| `openbots status` | First what keeps Bots from working (the sandbox, the sign-in, Executor), then: is it running, on which ports, where its data is, and what keeps it running. |
+| `openbots service install \| status \| show \| uninstall` | Keep OpenBots running across logouts and restarts (setup offers it). `show` prints the unit or crontab lines first. |
+| `openbots update <.tgz, folder or URL> --sha256 <sha256>` | Install another release beside this one, switch, and go back by itself if it doesn't come up within 2 minutes. |
+| `openbots uninstall [--purge]` | Remove the service, the command and the installed versions. Your data stays unless `--purge`. |
+| `openbots pair` | Print a new pairing link for a browser on this computer. |
+| `openbots logs [lines] [--raw] [--service]` | The last lines of the launcher's and the server's logs, secrets removed. `--raw` shows the server's lines exactly as it wrote them (still without secrets); `--service` adds the service's log. Logs rotate at 10 MB. |
+| `openbots sessions` | List paired browsers; `--revoke <id>` signs one out. |
+| `openbots executor setup \| start \| stop \| status \| off` | The vault for connected apps (`off` removes OpenBots' Executor setup and keeps its data). |
+| `openbots tools status` | What the sandbox uses and whether it works. `tools install` adds OpenBots' prebuilt tools (Linux x64, in the package, sha256-pinned; `--from DIR` another copy); `tools record --bwrap F --socat F` adds your own builds. |
+| `openbots url` | Your phone's address over Tailscale Serve (it sets it up if it's off), a QR code and a one-time pairing code. `url --plain` prints only the address; `url status \| check \| off` show, re-test or turn it off. |
+| `openbots pair --phone` | A new pairing code and QR code for another phone (the address must be on). |
+| `openbots devices` | List paired phones; `--revoke <id>` or `--revoke-all` signs them out. |
+| `openbots reset` | Delete every chat, routine and paired browser, keeping the Bots' folders and sign-ins. It asks first. |
+| `openbots help` | Every command and option. `openbots --version` prints the release. |
+
+Updating, removing and other ports: [Install in detail](install.md).

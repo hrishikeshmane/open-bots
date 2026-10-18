@@ -1081,6 +1081,17 @@ export default defineFeature({
   edit → export → import → duplicate → rename/hide → a failed create's rollback → a doctored
   bot.json (no copy, export or blind save) → delete through the UI on :4773 with the fake
   provider and checks T3, folders and state (cleans up after itself);
+  Sharing (v0.5 I4): `node scripts/qa/sharing-e2e.ts [--web-port 5281 --t3-port 4881 --control-port 4882] [--shots DIR]`
+  on a private stack with the built web app (27 checks, GitHub's key API stubbed in the browser
+  over CDP: never a real request): knowledge files (bundle `files{}`, digests in `spec.files`,
+  installed under `knowledge/`, BotState `install.baseFiles`, exported again only while they match),
+  SSH signatures (bot-kit `bots/signature.ts`; "Key listed on @x's GitHub" only when GitHub's list of
+  x's signing keys has the key; `install.signer`; `openbots sign <file> [--key] [--github]` needs
+  OpenSSH 8.0+), the outcome template cards, and a BotMRR / OpenMausBot team (bot-kit
+  `bots/mausbot.ts`: one ordinary share file per member through `parseImport`). The adapter's
+  `createBotFlow` takes plain `knowledge/…` files on create only (`isKnowledgeFile`). Test ids:
+  `import-signature` (`data-status`, `data-github`), `import-signer`, `import-knowledge(-file)`,
+  `import-team`, `import-team-member`, `import-not-imported`, `template-does|runs|apps|waits`.
   `node scripts/qa/bots-screens.ts --out DIR` screenshots the gallery, create form, import preview
   and delete dialog at the three sizes in both themes in one paired session.
   Scale: `node scripts/qa/bots-scale.ts --count N --extra-threads K --out <scratch>/scale.json`

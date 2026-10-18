@@ -119,6 +119,17 @@ describe("files a Bot write may touch", () => {
       expect(log, path).toEqual([]);
     }
   });
+
+  it("take an import's knowledge files on create, never on an edit, and never one a CLI would load", async () => {
+    const { steps } = fakeSteps();
+    expect(await createBotFlow(steps, { ...input, files: { "bot.json": "{}", "knowledge/playbooks/triage.md": "x" } })).toMatchObject({ ok: true });
+    expect(await updateBotFlow(fakeSteps().steps, { projectId: "p1", homeThreadId: "t1", workspaceRoot: "/r/chief", files: { "knowledge/notes.md": "x" } })).toMatchObject({ ok: false });
+    for (const path of ["knowledge/CLAUDE.md", "knowledge/x/agents.md", "knowledge/.claude/settings.json", "knowledge/../AGENTS.md", "knowledge/a.", "knowledge", "knowledge/", "knowledge//x.md", "Knowledge/x.md", "knowledge/a b.md"]) {
+      const { steps: fresh, log } = fakeSteps();
+      expect(await createBotFlow(fresh, { ...input, files: { "bot.json": "{}", [path]: "x" } }), path).toMatchObject({ ok: false });
+      expect(log, path).toEqual([]);
+    }
+  });
 });
 
 describe("updateBotFlow", () => {

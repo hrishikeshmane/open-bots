@@ -8,6 +8,8 @@
  *   intro                the creation intro turn: introMessage, isIntroMessage/introBody (the chat's chip), introIds
  *   routines             planRoutines, toT3Schedule, exportRoutines, describeSchedule
  *   bundle               buildExport, parseImport, planImport, shareFileKind (.openbots.json; .openbot.json still imports)
+ *   mausbot              parseMausbotTeam: an OpenMausBot / BotMRR team → one ordinary share file per member
+ *   signature            checkSignatures (SSHSIG over the canonical spec), githubListsKey, installSigner
  *   lint / hidden        lintSpec, revealSegments, revealText, mixedScriptWords
  *   sessions             SESSION_START_FILES, changedSessionFiles, loadsAtSessionStart, pending restarts (a persona or
  *                        memory edit restarts the Bot's session so the next turn reads it)
@@ -22,10 +24,12 @@ export * from "./directory.ts";
 export * from "./hidden.ts";
 export * from "./intro.ts";
 export * from "./lint.ts";
+export * from "./mausbot.ts";
 export * from "./persona.ts";
 export * from "./plan.ts";
 export * from "./punycode.ts";
 export * from "./refresh.ts";
 export * from "./routines.ts";
 export * from "./sessions.ts";
+export * from "./signature.ts";
 export * from "./templates.ts";

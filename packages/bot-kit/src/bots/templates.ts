@@ -6,6 +6,8 @@
  * and lints it clean.
  */
 import type { BotAvatar, BotIdentity, ConnectorRequirement, RoutineSpec } from "../domain/index.ts";
+import { appName } from "./apps.ts";
+import { describeSchedule } from "./routines.ts";
 
 export interface BotTemplate {
   /** Stable template id; also the default slug. */
@@ -274,3 +276,29 @@ export const BLANK_PERSONA = {
     "- Keep durable facts in MEMORY.md.",
   ].join("\n"),
 } as const;
+
+/** What a template card says (research 19 move 5): outcome first, then when, with what, and what waits. */
+export interface TemplateOutcome {
+  /** What it does for you: the tagline. */
+  readonly does: string;
+  /** When it runs: its first routine's schedule and how many more, or "When you ask". */
+  readonly runs: string;
+  /** Which apps it works with, or "No apps". */
+  readonly apps: string;
+  /** What waits for you. The same promise on every card, because it is true of every Bot. */
+  readonly waits: string;
+}
+
+export const APPROVAL_PROMISE = "Nothing sends until you approve it.";
+
+export function templateOutcome(template: Pick<BotTemplate, "tagline" | "starterRoutines" | "requiredConnectors">): TemplateOutcome {
+  const [first, ...rest] = template.starterRoutines;
+  const apps = template.requiredConnectors.map((connector) => appName(connector.app));
+  return {
+    does: template.tagline,
+    // Paused until turned on: the tiles say so once, under all of them.
+    runs: first === undefined ? "When you ask" : `${describeSchedule(first.schedule)}${rest.length > 0 ? ` · ${rest.length} more` : ""}`,
+    apps: apps.length === 0 ? "No apps" : apps.join(", "),
+    waits: APPROVAL_PROMISE,
+  };
+}

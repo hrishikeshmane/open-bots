@@ -14,6 +14,7 @@ const NAMES: Readonly<Record<string, string>> = {
   jira: "Jira",
   outlook: "Outlook",
   stripe: "Stripe",
+  hubspot: "HubSpot",
 };
 
 /** "google-calendar" → "Google Calendar"; unknown slugs are title-cased word by word. */

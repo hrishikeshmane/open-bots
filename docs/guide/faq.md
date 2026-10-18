@@ -1,0 +1,36 @@
+# FAQ
+
+**Does this use my Claude subscription? Is that allowed?**
+Bots run the unmodified `claude` binary on a sign-in you make yourself, on your own machine.
+Anthropic's [legal and compliance page](https://code.claude.com/docs/en/legal-and-compliance) says
+its policy does not "prevent an end user from signing in to the unmodified Claude Code binary with
+their own Claude subscription". It also says Pro and Max limits "assume ordinary, individual
+usage", and these rules have changed several times in 2026. We read them as allowing one person to
+run OpenBots on their own sign-in. This is not legal advice: read the
+[compliance contract](../launch/compliance-contract.md) and the current pages.
+
+**What does it cost?**
+OpenBots is free. Bots spend your plan's limits (or your API or Bedrock bill), and routines add up.
+The app shows your plan's meter and, per Bot, real token counts with an estimated share of your
+plan window (an estimate, not a bill).
+
+**Does it work when my computer is off or asleep?**
+No. Bots and routines run while your computer and OpenBots run. With the service setup offers,
+OpenBots keeps running when you log out and comes back after a restart, so an always-on machine
+(a home server, a Mac mini) keeps your Bots available. A routine due while the computer was off is
+missed, not run late.
+
+**Can my team share one install?**
+No. One owner per install. To share a Bot, export it as an `.openbots.json` file (no memory, no
+secrets). Importing one shows a preview first, and it arrives with routines paused and no apps.
+
+**Can Bots talk to each other?**
+Through [handoffs](handoffs.md), one step at a time, with your OK. Group chats between
+Bots come later.
+
+**Is there a native phone app, a voice mode, or Slack and Telegram bridges?**
+No. The web app installs on your phone, and pushes come by Web Push or ntfy.
+
+**Can I use the chat server's own web page?**
+It isn't part of OpenBots, and answering a Bot's approvals there skips OpenBots' checks. See
+[Safety](safety.md#the-servers-own-web-ui).

@@ -76,4 +76,12 @@ A routine can run in a fresh chat each time, so it doesn't fill the home chat
 **Export this Bot…** in the command palette saves it as an `.openbots.json`
 file: its persona, starter routines and the apps it works best with, never its memory or secrets.
 **Import** on the New Bot page shows a preview with any warnings first; an imported Bot arrives with
-its routines paused and no apps granted.
+its routines paused and no apps granted. It also takes OpenMausBot and BotMRR team files (up to 20
+Bots each); every member is shown before the team installs.
+
+**Signed files.** `openbots sign <file> --github <you>` adds your SSH signature (OpenSSH 8.0 or
+newer). When a signed file names a GitHub account, the preview asks GitHub for that account's
+public SSH signing keys (`api.github.com/users/<name>/ssh_signing_keys`). That request tells GitHub
+your IP address and the name being checked; nothing else is sent, and the answer is kept for
+5 minutes. "Key listed on @name's GitHub" means only that the account lists the key. It doesn't
+prove who holds the key today, and an account that was renamed or deleted can be taken over.

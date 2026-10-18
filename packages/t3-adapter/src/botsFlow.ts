@@ -13,9 +13,29 @@ import type { BotWorkspace, CommandResult, CreateBotWorkspaceInput, ModelRef, Pr
  */
 export const BOT_FOLDER_FILES = ["bot.json", "CLAUDE.md", "AGENTS.md", "SOUL.md", "IDENTITY.md", "BOOTSTRAP.md", "USER.md", "MEMORY.md"] as const;
 
-/** The first file a write may not touch, or null. */
-export function disallowedBotFile(files: Readonly<Record<string, string>> | undefined): string | null {
-  return Object.keys(files ?? {}).find((path) => !(BOT_FOLDER_FILES as ReadonlyArray<string>).includes(path)) ?? null;
+/**
+ * Names the CLIs load by themselves at any depth (bot-kit files.ts HARNESS_NAMES without the
+ * dot-names, which the pattern below already refuses), compared case-insensitively.
+ */
+const LOADED_NAMES = new Set(["claude.md", "claude.local.md", "agents.md", "agents.override.md", "agent.md", "gemini.md"]);
+/** knowledge/<segments>: letters, digits, `.`, `_`, `-`; no segment starts with a dot. */
+const KNOWLEDGE_FILE = /^knowledge(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)+$/;
+
+/**
+ * A knowledge file an import installs (bot-kit bundle.ts): a plain path under knowledge/, at most
+ * 200 characters, no hidden segment, no name a CLI would load as instructions, no trailing dot.
+ */
+export function isKnowledgeFile(path: string): boolean {
+  if (path.length > 200 || !KNOWLEDGE_FILE.test(path)) return false;
+  return path.split("/").every((segment) => !segment.endsWith(".") && !LOADED_NAMES.has(segment.toLowerCase()));
+}
+
+/**
+ * The first file a write may not touch, or null. `knowledge`: a create may also write knowledge
+ * files (an import's reference notes); edits never do.
+ */
+export function disallowedBotFile(files: Readonly<Record<string, string>> | undefined, options: { readonly knowledge?: boolean } = {}): string | null {
+  return Object.keys(files ?? {}).find((path) => !(BOT_FOLDER_FILES as ReadonlyArray<string>).includes(path) && !(options.knowledge === true && isKnowledgeFile(path))) ?? null;
 }
 
 const refused = (path: string): CommandResult<never> => {
@@ -44,7 +64,7 @@ export interface BotFlowSteps {
  * half-made Bot is worse than none.
  */
 export async function createBotFlow(steps: BotFlowSteps, input: CreateBotWorkspaceInput): Promise<CommandResult<BotWorkspace>> {
-  const bad = disallowedBotFile(input.files);
+  const bad = disallowedBotFile(input.files, { knowledge: true });
   if (bad !== null) return refused(bad);
   const made = await steps.createWorkspace(input);
   if (!made.ok) return made;

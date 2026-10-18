@@ -11,7 +11,8 @@
 //      templates through the web app (intro skipped), placed, given memory, a routine run that fails
 //      ("[ROUTINE_FAILURE]") and a few messages: a reply with a table, a file change waiting for
 //      Allow, a command waiting in another Bot, an unread reply. Shots: the hero chat (1440 dark),
-//      the approval card, the details pane, the phone home and chat (390 dark).
+//      the approval card, the details pane, the quiet home, the phone home and chat (390 dark), and
+//      Connect apps on the fake Executor (Gmail and Calendar signed in, Slack not).
 //   2. A normal-mode stack (no claude on PATH) for the setup wizard on a fresh install, before Set up, and
 //      the installed app's saved copy at 390 once OpenBots is stopped (its service worker on).
 //   Scratch ports and paths show as a default install shows them (127.0.0.1:4773/:4779,
@@ -368,6 +369,12 @@ try {
   fs.rmSync(withPanel, { force: true });
   say(`texts: ${JSON.stringify(await page.evaluate("[document.querySelector('[data-testid=account-row]')?.innerText, document.querySelector('[data-testid=composer]')?.innerText, document.querySelector('[data-testid=details-usage]')?.innerText, document.querySelector('[data-testid=details-routines]')?.innerText]"))}`);
 
+  // The quiet home: the sidebar and an empty main pane (simplify-v04 change 4).
+  await page.goto(`${web}/`);
+  await page.waitFor("[data-testid=home-empty]", { timeout: 30_000 });
+  await sleep(2500);
+  await page.screenshot(path.join(out, "home-1440-dark.png"));
+
   // ---- shots: phone ----------------------------------------------------------------------------------
   const phone = await chrome!.newPage({ width: 390, height: 844, dark: true });
   await phone.goto(`${web}/`);
@@ -381,6 +388,25 @@ try {
   await sleep(300);
   await phone.screenshot(path.join(out, "phone-chat-approval-390-dark.png"));
   await phone.close();
+
+  // Connect apps on the fake Executor (dev only, no sign-in): Gmail and Calendar signed in, Slack not.
+  const fixture = JSON.parse(fs.readFileSync(path.join(repo, "packages/connectors-mcp/integration/fake-executor.json"), "utf8")) as { apps: Array<Record<string, unknown>>; accountInfo: Record<string, Record<string, unknown>> };
+  fixture.apps = fixture.apps.filter((app) => ["gmail", "google-calendar", "slack"].includes(String(app.slug)));
+  fixture.accountInfo.acc_fake_work_mail = { ...fixture.accountInfo.acc_fake_work_mail, label: "alex@example.com" };
+  const fixtureFile = path.join(scratch, "executor-fixture.json");
+  fs.writeFileSync(fixtureFile, JSON.stringify(fixture));
+  dev("executor", "setup", "--fake", "--fixture", fixtureFile);
+  await until("the fake Executor answers", () => control.executor(), (read) => read.ok && read.value.configured && read.value.reachable, 60_000);
+  await page.goto(`${web}/apps`);
+  await page.waitFor("[data-testid=app-row]", { timeout: 30_000 });
+  await sleep(2500);
+  // A managed Executor's line on a default install (the fake one names itself as dev-only).
+  await asDefaultInstall(page, [...devSwaps, ["Fake Executor (dev)", "Executor · 127.0.0.1:4312"]]);
+  await sleep(300);
+  const apps = path.join(out, "connect-apps-full-1440-dark.png");
+  await page.screenshot(apps);
+  const appsPane = await rectOf(page, "[data-testid=main-pane]");
+  if (appsPane) crop(apps, path.join(out, "connect-apps-1440-dark.png"), { x: appsPane.x, y: 0, width: appsPane.width, height: 720 });
   await page.close();
   dev("stop");
   devUp = false;

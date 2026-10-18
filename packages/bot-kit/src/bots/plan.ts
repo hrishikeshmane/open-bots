@@ -118,6 +118,10 @@ export interface NewBotPlan {
   readonly trust: BotTrust;
   /** Imports only: what the owner consented to. */
   readonly consent?: { readonly integrity: string; readonly planDigest: string };
+  /** Imports only: bundle files written into the folder (knowledge/…) → digest, for the install receipt. */
+  readonly bundleFiles?: Readonly<Record<string, string>>;
+  /** Imports only: the verified SSH signer (BotState install.signer). */
+  readonly signer?: { readonly identity: string; readonly fingerprint: string };
 }
 
 const FIELD_OF_PATH: ReadonlyArray<readonly [prefix: string, field: DraftField]> = [
@@ -518,8 +522,9 @@ export function newBotState(input: {
       ...(plan.consent === undefined
         ? {}
         : { integrity: plan.consent.integrity, planDigest: plan.consent.planDigest, consentedAt: now }),
+      ...(plan.signer === undefined ? {} : { signer: { kind: "ssh", ...plan.signer, verifiedAt: now } }),
       installedAt: now,
-      baseFiles: plan.generated,
+      baseFiles: { ...plan.generated, ...plan.bundleFiles },
     },
     trust: plan.trust,
     routines: Object.fromEntries(Object.entries(input.routineTasks).map(([key, scheduledTaskId]) => [key, { scheduledTaskId }])),

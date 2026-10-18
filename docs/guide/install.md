@@ -1,8 +1,20 @@
 # Install in detail
 
-The [README](../../README.md#install-and-first-run) has the short path. This page has the details
-behind it: what setup installs and asks, always on, updates, older hosts, other ports, other state
-dirs, paired browsers, and a full removal.
+The [README](../../README.md#install) has the short path. This page has the details
+behind it: what you need, what setup installs and asks, the first run, always on, updates, older
+hosts, other ports, other state dirs, paired browsers, and a full removal.
+
+## What you need
+
+| | |
+| --- | --- |
+| **Computer** | Linux x64, tested on Amazon Linux 2 and newer. macOS: untested (OpenBots assumes Claude Code's built-in sandbox there and doesn't check it). Windows: not supported. |
+| **Node** | Node 24.13.1 or newer (`npx` comes with it); from a checkout, git too. The chat server brings its own runtime. |
+| **Claude** | [Claude Code](https://code.claude.com/) installed (`claude` on your `PATH`), and any Claude plan that includes Claude Code (for example Pro or Max), an Anthropic API key, or Amazon Bedrock. |
+| **Codex** (optional) | For Codex Bots: the Codex CLI (`codex` on your `PATH`) and a ChatGPT plan that includes Codex. |
+| **Usage** | Bots and their routines use your plan's usage, like your own sessions do. Bots sign in on their own; your `~/.claude` and `~/.codex` are never used. |
+| **The sandbox** (Linux) | `bwrap` (bubblewrap 0.12 or newer: older ones have [CVE-2026-87766](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx) unless your distro patched it) and `socat` on your `PATH`: `sudo apt install bubblewrap socat` or `sudo dnf install bubblewrap socat`. Setup offers them. No root? OpenBots can use its own prebuilt, sha256-pinned copies: see [the sandbox without root](sandbox-without-root.md). |
+| **Disk** | About 1 GB for an install (two versions kept for a rollback, plus the server's runtime copy). A checkout with its installs is about 2 GB. |
 
 ## What you install
 
@@ -92,6 +104,84 @@ under **Next**.
 
 Without a terminal (a script, CI), setup answers with the defaults but never runs `sudo` and never
 signs in: those become **Next** lines.
+
+## First run
+
+Setup starts OpenBots. With the service, it starts at boot by itself. `openbots start` starts it
+by hand and prints a new pairing link.
+
+OpenBots' chat server listens on 127.0.0.1:4773, the web app on http://127.0.0.1:5174 and the
+launcher that manages them on 127.0.0.1:4779: on this computer only. On an older Linux, the first
+start also downloads a compatible glibc (about 3.5 MB, pinned by checksum).
+
+### Pair your browser
+
+Open the pairing link in a browser on the same computer. It opens your first Bot's chat, or
+**Set up** if something still needs you. The link works once and expires after 15 minutes;
+`openbots pair` prints a new one. Treat it as a password.
+
+No browser on that machine (a remote server)? Forward its three ports to your laptop, then open the
+link there (use your own ports if you changed them):
+
+```sh
+ssh -N -L 5174:127.0.0.1:5174 -L 4773:127.0.0.1:4773 -L 4779:127.0.0.1:4779 <host>
+```
+
+### Set up, only if something needs you
+
+<img src="../showcase/setup-1440-dark.png" width="620" alt="Set up OpenBots: three steps, Connect, Sign Bots in and First Bot, on Connect with one row offering Set up, and the checks that passed folded into one line">
+
+When something keeps Bots from running, the app opens **Set up**: three steps, **Connect** →
+**Sign Bots in** → **First Bot**. It shows only what's left and moves on by itself once a step is
+done. **Skip for now** closes it; the full list of checks is in **Settings › Advanced ›
+Diagnostics**. After `openbots setup` the first two are done already.
+
+1. **Connect.** **Set up** creates the Bots' own Claude config dir, `~/.openbots/claude-bots/`,
+   with their rules. Your `~/.claude` is never touched. The sandbox must work here too; if it
+   doesn't, see [Troubleshooting](troubleshooting.md).
+2. **Sign Bots in once** (setup offers it). By hand, in a terminal on this computer:
+
+   ```sh
+   CLAUDE_CONFIG_DIR=~/.openbots/claude-bots claude
+   ```
+
+   Type `/login`, finish signing in, and quit. Set up notices on its own.
+
+   Using an API key or Amazon Bedrock instead? Set it in your shell and run `openbots setup`
+   again: it keeps the variables for the service (`~/.openbots/config/service.env`, readable only
+   by you, never by Bots; an API key only after a yes). Without a service, set them in the shell
+   you run `openbots start` from, then restart:
+
+   ```sh
+   export ANTHROPIC_API_KEY=sk-ant-…                                         # an API key, or:
+   export CLAUDE_CODE_USE_BEDROCK=1 AWS_REGION=us-east-1 AWS_PROFILE=<profile>   # Bedrock
+   openbots setup && openbots restart
+   ```
+
+   The Bots see your real `~/.aws/config` and `~/.aws/credentials` (see
+   [The server's own `HOME`](#the-servers-own-home)). Profiles from those files work; an AWS SSO
+   sign-in is untested.
+3. **First Bot.** One tap on a template creates it (below).
+
+Codex Bots ([Codex Bots](codex-bots.md)), apps ([Connected apps](connectors.md)) and pushes
+([Your phone](remote-access.md)) are optional and wait until you want them.
+
+### Your first Bot
+
+<img src="../showcase/new-bot-templates-1440-dark.png" width="560" alt="The New Bot page: templates for Chief of Staff, Inbox Triage, Expense Manager and Research Analyst, and Start blank">
+
+1. With no Bots yet, Home shows the templates; later, **New Bot** at the top of the sidebar.
+2. Tap a template (Chief of Staff, Inbox Triage, Expense Manager, Research Analyst): that creates
+   it. **Customize** on a tile opens a short form first (name, what it does, avatar, model; the
+   rest under **More options**), and **Start blank** starts from nothing.
+3. The Bot's chat opens and it introduces itself: its role, its apps, and 2–3 questions for you.
+   That's a real model call on your plan; **Skip intro** (in **More options**, or for every new
+   Bot in **Settings › General**) turns it off.
+
+A template's routines start paused, so nothing runs until you say so. With Bots, Home stays quiet:
+your Bots in the sidebar, and a banner only when something needs you.
+
+<img src="../showcase/home-1440-dark.png" width="620" alt="Home on a desktop: four Bots in the sidebar in Daily, Work and Personal sections, and an empty main pane with New Bot">
 
 ## Always on
 

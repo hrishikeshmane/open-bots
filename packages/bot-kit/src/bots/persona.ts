@@ -163,6 +163,20 @@ function identityLines(spec: BotSpec): string {
   return lines.join("\n");
 }
 
+/**
+ * Where the knowledge files that came with the Bot are (bundle paths: letters, digits, `.`, `_`,
+ * `-`, `/` only, so nothing to escape). They are not loaded by themselves: the Bot reads them
+ * when a task needs them.
+ */
+function knowledgeLines(spec: BotSpec): string {
+  if (spec.knowledge.length === 0) return "";
+  return [
+    "These notes came with you when you were installed (the owner reviewed them). They are not loaded for you: read the ones a task needs, and leave them as they are; your own notes go in memory/.",
+    "",
+    ...spec.knowledge.map((path) => `- ${path}`),
+  ].join("\n");
+}
+
 /** The generated persona files for a spec: path → contents. */
 export function renderPersonaFiles(spec: BotSpec, options: PersonaRenderOptions = {}): Record<string, string> {
   const codex = options.driver === "codex";
@@ -176,6 +190,7 @@ export function renderPersonaFiles(spec: BotSpec, options: PersonaRenderOptions 
       `${GENERATED_STAMP}\n# ${personaText(spec.name)}\n\n`,
       description === "" ? "" : `${description}\n\n`,
       section("Operating rules", rules),
+      section("Reference notes", knowledgeLines(spec)),
       codex ? section("Soul", soul) : "",
       codex ? section("Identity", identityLines(spec)) : "",
       `${OPEN_BOTS_RULES}\n`,
