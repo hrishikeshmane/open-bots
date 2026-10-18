@@ -80,10 +80,10 @@ export function closedApproval(chat, requestId) {
  * session ended, or closed by T3 with nobody's answer (`closedApproval`: a Stop, a restart). Its
  * run must be in the thread and have run on claude-bots (T3 keeps the instance per run).
  */
-export function ruleCard(chat, requestId, { linkApprovalTool, linkIsConnector = () => false, routineOfRun = null, closed = false }) {
+export function ruleCard(chat, requestId, { linkApprovalTool, linkIsConnector = () => false, routineOfRun = null, closed = false, instances = [RULES_INSTANCE_ID] }) {
   const no = (reason) => ({ ok: false, reason });
   if (chat === null || typeof chat !== "object") return no("the chat isn't loaded");
-  if (chat.model?.instanceId !== RULES_INSTANCE_ID) return no("not a Claude Bot's chat");
+  if (!instances.includes(chat.model?.instanceId)) return no("not a Claude Bot's chat");
   const listed = (chat.pending?.approvals ?? []).find((candidate) => candidate.requestId === requestId) ?? null;
   const approval = listed ?? (closed ? closedApproval(chat, requestId) : null);
   if (approval === null) return no("the card is not open");
@@ -91,7 +91,7 @@ export function ruleCard(chat, requestId, { linkApprovalTool, linkIsConnector = 
     if (approval.live) return no("the card can still be answered");
     const run = (chat.runs ?? []).find((candidate) => candidate.id === approval.runId);
     if (run === undefined) return no("its turn is not in this chat");
-    if (run.instanceId !== RULES_INSTANCE_ID) return no("another provider asked");
+    if (!instances.includes(run.instanceId)) return no("another provider asked");
   } else {
     if (!approval.live || !approval.providerSessionId) return no("the card has no live session");
     if (chat.providerSession?.id !== approval.providerSessionId) return no("another session asked");
@@ -119,6 +119,16 @@ export function ruleCard(chat, requestId, { linkApprovalTool, linkIsConnector = 
   const files = (link.tool.paths ?? []).filter((file) => typeof file === "string" && file !== "");
   if (files.length !== 1) return no(files.length === 0 ? "it names no file" : "it names more than one file");
   return { ok: true, approval, kind: "edit", file: files[0], toolUseId: approval.nativeId ?? link.tool.nativeId ?? null };
+}
+
+/**
+ * QA only (a dev launcher with OPEN_BOTS_DEV_FAKE_RULE_OFFERS=1, dock-e2e): the fake agent's cards
+ * are read for the "Always allow" OFFER too, so a browser check sees a real offer's label. Never
+ * for a rule: the create path reads claude-bots cards only (and checks Claude's own record of the
+ * call, which the fake has none of). Empty in prod.
+ */
+export function devRuleOfferInstances({ dev, env = process.env } = {}) {
+  return dev === true && env.OPEN_BOTS_DEV_FAKE_RULE_OFFERS === "1" ? ["fake"] : [];
 }
 
 /**
@@ -460,7 +470,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
   }
 
   /** The card as the control API needs it (check, create): the Bot, the card, and whether it qualifies. */
-  async function inspect(botId, threadId, requestId) {
+  async function inspect(botId, threadId, requestId, { forOffer = false } = {}) {
     if (lookups === null) return { ok: false, status: 503, reason: "the launcher is not connected to the server yet" };
     const thread = threads.get(threadId);
     const bot = thread === undefined ? null : botOf(thread);
@@ -469,13 +479,15 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     const helpers = await cardHelpers();
     const project = projects.get(thread.projectId);
     const chat = await lookups.threadChat(threadId);
-    let read = ruleCard(chat, requestId, helpers);
+    // An offer may read the dev launcher's QA instances too (devRuleOfferInstances); a rule never.
+    const instances = forOffer ? [RULES_INSTANCE_ID, ...(paths.devRuleOfferInstances ?? [])] : [RULES_INSTANCE_ID];
+    let read = ruleCard(chat, requestId, { ...helpers, instances });
     // A card that can't be answered any more ("Allow next time"): its session ended while it was
     // listed, or T3 closed it with nobody's answer (a Stop, a restart). The same card, read back
     // from T3 and qualified the same way (and its raw call checked the same way, by its tool_use id).
     let closed = false;
     if (!read.ok && (read.reason === "the card has no live session" || read.reason === "the card is not open")) {
-      const ended = ruleCard(chat, requestId, { ...helpers, closed: true });
+      const ended = ruleCard(chat, requestId, { ...helpers, closed: true, instances });
       if (ended.ok || ended.reason !== "the card is not open") {
         read = ended;
         closed = true;

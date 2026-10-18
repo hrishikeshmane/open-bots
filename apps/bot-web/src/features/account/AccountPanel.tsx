@@ -87,7 +87,7 @@ function RowText(props: { readonly title: ReactNode; readonly detail: ReactNode 
 /**
  * Readiness, only while it has something to say (simplify-v04 change 2): something keeps Bots from
  * running, or a safety check warns although they can (Bash unsandboxed, apps unconfined: design
- * review of M1; until Settings › Safety carries it, this row is that cue's place at rest).
+ * review of M1). While Bots can't run it opens the setup wizard; a safety warning opens Settings › Safety.
  */
 function ReadinessRow(props: { readonly onNavigate?: (() => void) | undefined }) {
   const { report } = useReadiness();
@@ -96,7 +96,7 @@ function ReadinessRow(props: { readonly onNavigate?: (() => void) | undefined })
   if (useIsPhoneCredential() || (report.ready && safety === null)) return null;
   const detail = report.ready && safety !== null ? `Bots can run · ${safety.title}: ${safety.summary}` : `${report.attention} need${report.attention === 1 ? "s" : ""} you`;
   return (
-    <Link className={cn(ROW, "hover:bg-row-hover")} data-testid="account-readiness" onClick={props.onNavigate} to="/welcome">
+    <Link className={cn(ROW, "hover:bg-row-hover")} data-testid="account-readiness" onClick={props.onNavigate} {...(report.ready ? { hash: "safety", to: "/settings" } : { to: "/welcome" })}>
       <span className="ico">
         <ClipboardCheckIcon className="size-3.5 text-warning max-md:size-4" />
       </span>
@@ -112,7 +112,7 @@ function useConnectAppsDetail(): { readonly detail: string; readonly attention: 
   const catalog = useConnectorCatalog();
   const overview = useConnectorsOverview();
   const status = "value" in executor ? executor.value : null;
-  if (executor.status === "no-control") return { detail: "Gmail, Calendar, Slack", attention: [] };
+  if (executor.status === "no-control") return { detail: "Any app with an MCP server", attention: [] };
   if (status !== null && !status.configured) return { detail: "Set up Executor", attention: [] };
   if (status !== null && !status.reachable) return { detail: "Executor not answering", attention: [] };
   const apps = "value" in catalog ? (catalog.value?.apps ?? []) : [];
@@ -120,7 +120,7 @@ function useConnectAppsDetail(): { readonly detail: string; readonly attention: 
   const attention = appsNeedingAttention(apps, "value" in overview ? (overview.value ?? null) : null);
   if (attention.length > 0) return { detail: `${attention.join(", ")} ${attention.length === 1 ? "needs" : "need"} attention`, attention };
   const connected = apps.filter((app) => app.state === "connected");
-  if (connected.length === 0) return { detail: apps.length > 0 ? `${apps.length} to connect` : "Gmail, Calendar, Slack", attention };
+  if (connected.length === 0) return { detail: apps.length > 0 ? `${apps.length} to connect` : "Any app with an MCP server", attention };
   const names = connected.slice(0, 2).map((app) => app.name).join(", ");
   return { detail: `${names}${connected.length > 2 ? ` +${connected.length - 2}` : ""} · ${connected.length} connected`, attention };
 }

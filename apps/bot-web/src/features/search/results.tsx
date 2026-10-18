@@ -4,13 +4,15 @@
  * the message with the chat's find bar on the query (chat/find/intent.ts).
  */
 import { withoutQuoteMarks } from "@open-bots/bot-kit/chat";
-import { highlightSegments, matchTime, plainSnippet, type MessageResult } from "@open-bots/bot-kit/search";
+import { envelopeSnippet, highlightSegments, matchTime, plainSnippet, type MessageResult } from "@open-bots/bot-kit/search";
 import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { MessagesSquareIcon } from "lucide-react";
+import { useCallback, useMemo } from "react";
 
+import { useHandoffsOf } from "../../lib/handoffs";
 import { requestChatFind } from "../chat/find/intent";
-import type { SearchBotEntry } from "./useMessageSearch";
+import { useSearchBots, type SearchBotEntry } from "./useMessageSearch";
 
 /**
  * The snippet as plain text (a quote-reply's quote marks off its lines, then its Markdown taken
@@ -36,8 +38,38 @@ export function resultTitle(result: MessageResult<SearchBotEntry>): string {
   return result.bot?.name ?? result.projectTitle ?? "Chat";
 }
 
-/** Who wrote it, before the snippet: "You: …" for the person's own messages. */
-export const resultSpeaker = (result: MessageResult<SearchBotEntry>): string => (result.source === "user" ? "You: " : "");
+/** What a result shows: who wrote it ("You: ", "Note Taker: " or nothing) and the snippet. */
+export interface ResultText {
+  readonly speaker: string;
+  readonly text: string;
+}
+
+/**
+ * Who wrote each result, and its words (QA v0.4 bug 9). A handoff or an answer OpenBots delivered
+ * is the person's message to T3, so it shows without its envelope (bot-kit `envelopeSnippet`) and
+ * is never "You:": the sending Bot by the ledger's delivery (the only source of who spoke), else
+ * no name at all. Reads the ledger only of Bots whose results look handed over.
+ */
+export function useResultTexts(results: ReadonlyArray<MessageResult<SearchBotEntry>>): (result: MessageResult<SearchBotEntry>) => ResultText {
+  const bots = useSearchBots();
+  const envelopes = useMemo(() => new Map(results.flatMap((result) => (result.source === "user" ? [[result.key, envelopeSnippet(result.snippet)] as const] : [])).filter(([, envelope]) => envelope !== null)), [results]);
+  const slugs = useMemo(() => results.filter((result) => envelopes.has(result.key) && result.bot !== null).map((result) => result.bot!.slug), [results, envelopes]);
+  const ledgers = useHandoffsOf(slugs);
+  return useCallback(
+    (result) => {
+      if (result.source !== "user") return { speaker: "", text: result.snippet };
+      const envelope = envelopes.get(result.key);
+      if (!envelope) return { speaker: "You: ", text: result.snippet };
+      const records = result.bot === null ? [] : (ledgers.get(result.bot.slug)?.records ?? []);
+      const handoff = records.find((record) => record.delivery?.nonce === envelope.nonce && record.target.botId === result.bot?.slug && record.target.threadId === result.threadId);
+      const answer = records.find((record) => record.answer?.delivery?.nonce === envelope.nonce && record.source.botId === result.bot?.slug && record.source.threadId === result.threadId);
+      const from = handoff?.source.botId ?? answer?.target.botId ?? null;
+      const name = from === null ? null : (bots.find((bot) => bot.slug === from)?.name ?? from);
+      return { speaker: name === null ? "" : `${name}: `, text: envelope.text };
+    },
+    [envelopes, ledgers, bots],
+  );
+}
 
 export function ResultAvatar(props: { readonly result: MessageResult<SearchBotEntry>; readonly size: number }) {
   const avatar = props.result.bot?.record.spec?.avatar ?? null;

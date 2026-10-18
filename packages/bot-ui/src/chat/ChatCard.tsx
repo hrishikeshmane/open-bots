@@ -1,7 +1,13 @@
-import type { ComponentProps, ReactNode } from "react";
+import { createContext, use, type ComponentProps, type ReactNode } from "react";
 
 import { Button } from "../components/button";
 import { cn } from "../lib/utils";
+
+/**
+ * Inside the decisions dock (bot-web's DecisionDock, simplify-v04 change 5): the dock's banner is the
+ * surface, so a card drops its own frame there.
+ */
+export const DockedCard = createContext(false);
 
 /**
  * The inline card of the chat (mockup `.card`): drafts, approvals, questions, secrets, errors.
@@ -9,14 +15,16 @@ import { cn } from "../lib/utils";
  * buttons.
  */
 export function ChatCard({ className, tone = "default", ...props }: ComponentProps<"section"> & { readonly tone?: "default" | "error" }) {
+  const docked = use(DockedCard);
   return (
     <section
       {...props}
       className={cn(
-        "rounded-[14px] border bg-surface shadow-card max-md:rounded-2xl",
-        tone === "error" ? "border-destructive/30" : "border-border",
+        docked ? "-mx-2 -mt-1.5" : "rounded-[14px] border bg-surface shadow-card max-md:rounded-2xl",
+        docked ? null : tone === "error" ? "border-destructive/30" : "border-border",
         className,
       )}
+      data-docked={docked || undefined}
     />
   );
 }
@@ -71,8 +79,20 @@ export function ChatCardMeta({ className, ...props }: ComponentProps<"div">) {
  * full row and the rest share the next one (mockup `.card-f.stack`).
  */
 export function ChatCardFooter({ className, stack = false, end, children, ...props }: ComponentProps<"div"> & { readonly stack?: boolean | undefined; readonly end?: ReactNode }) {
+  // Docked, a tall card scrolls inside the dock: its actions stay pinned in view (review r1 MUST 3),
+  // on the banner's own tinted surface.
+  const docked = use(DockedCard);
   return (
-    <div {...props} className={cn("flex flex-wrap items-center gap-2 px-3.5 py-3", stack && "max-md:[&>[data-tone=primary]]:basis-full", className)} data-stack={stack || undefined}>
+    <div
+      {...props}
+      className={cn(
+        "flex flex-wrap items-center gap-2 px-3.5 py-3",
+        stack && "max-md:[&>[data-tone=primary]]:basis-full",
+        docked && "sticky bottom-0 z-10 [background:linear-gradient(var(--chat-composer-attached-tint,transparent),var(--chat-composer-attached-tint,transparent)),var(--surface)]",
+        className,
+      )}
+      data-stack={stack || undefined}
+    >
       {children}
       {end ? <div className="ms-auto text-xs text-muted-foreground max-md:hidden">{end}</div> : null}
     </div>

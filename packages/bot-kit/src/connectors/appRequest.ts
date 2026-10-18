@@ -129,8 +129,8 @@ export function appRequestState(input: {
 }): AppRequestState {
   const app = catalogAppFor(input.apps, input.request.app);
   const label = app?.name ?? connectorApp(input.request.app).label;
-  if (!input.support.ok) return { kind: "unsupported", label, line: `${input.support.reason} Apps work with Bots on Claude.` };
-  if (!input.executor) return { kind: "no-executor", label, line: `Apps aren't set up on this computer yet: set them up on Connect apps, then come back.` };
+  if (!input.support.ok) return { kind: "unsupported", label, line: input.support.reason };
+  if (!input.executor) return { kind: "no-executor", label, line: `Apps aren't turned on yet. Turn them on, connect ${label}, then give it to ${input.botName}.` };
   if (app === null) {
     return {
       kind: "unavailable",

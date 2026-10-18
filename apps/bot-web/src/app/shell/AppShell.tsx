@@ -113,7 +113,11 @@ export function AppShell() {
 
   const commandContext = useMemo<CommandContext>(
     () => ({
-      navigate: (to) => void navigate({ to }),
+      // "/settings#diagnostics": the hash goes as the router's own (a Settings section).
+      navigate: (to) => {
+        const [path, hash] = to.split("#", 2) as [string, string | undefined];
+        void navigate(hash ? { to: path, hash } : { to: path });
+      },
       selection,
       shell: { openPalette, toggleDetails, setDetailsOpen, toggleSidebar },
     }),

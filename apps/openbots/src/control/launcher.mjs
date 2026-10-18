@@ -7,6 +7,7 @@ import { APP_DIR } from "../paths.mjs";
 import { assertManagedRoots, controlPaths, controlUrl, webOrigins } from "./config.mjs";
 import { writeEndpoints } from "./endpoints.mjs";
 import { devPresenceIdle } from "../notify/presence.mjs";
+import { devRuleOfferInstances } from "./rulesAnswerer.mjs";
 import { devReminderDelays, webPushTestService } from "../notify/webpush.mjs";
 import { addAllowedOrigins, ensureControlToken, readControlToken, readOriginEntries, removeAllowedOrigins } from "./token.mjs";
 
@@ -31,6 +32,8 @@ export function prepareControl(layout, { port, webPort, t3Version, t3Url, withCl
     devReminderDelaysMs: devReminderDelays({ dev: layout.dev === true }),
     // QA's short presence idle limit (dev launchers only; OPEN_BOTS_DEV_PRESENCE_IDLE_MS): null in prod.
     devPresenceIdleMs: devPresenceIdle({ dev: layout.dev === true }),
+    // QA's "Always allow" offers on the fake agent's cards (dev launchers only; OPEN_BOTS_DEV_FAKE_RULE_OFFERS): [] in prod.
+    devRuleOfferInstances: devRuleOfferInstances({ dev: layout.dev === true }),
   };
   ensureControlToken(paths.controlDir);
   addAllowedOrigins(paths.controlDir, webOrigins(webPort));

@@ -23,11 +23,14 @@ vi.mock("../connection/control", () => ({
         reads.push("*open");
         return { ok: true, value: { status: "ok", problem: null, records: openAnswer(), settings, timeZone: "UTC" } };
       },
+      send: async (_id: string, options: { always: boolean }) => ({ ok: true, value: { always: options.always } }),
+      decline: async () => ({ ok: true, value: {} }),
     },
   }),
 }));
 
-const { pollDelay, refreshOpenHandoffs, useBotHandoffs, useOpenHandoffs } = await import("./handoffs");
+const { pollDelay, refreshOpenHandoffs, tapHandoff, useBotHandoffs, useOpenHandoffs } = await import("./handoffs");
+const { onRulesChanged } = await import("./savedRules");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const record = (id: string, state: HandoffRecord["state"]): HandoffRecord =>
@@ -104,5 +107,19 @@ describe("handoff reads", () => {
     expect(pollDelay(true, true)).toBe(5_000);
     expect(pollDelay(false)).toBe(15_000);
     expect(pollDelay(false, true)).toBe(15_000);
+  });
+});
+
+describe("Always allow on a handoff (QA v0.4 bug 7)", () => {
+  it("tells every Rules list and the chat header's safety line to read again, Send once and Don't send don't", async () => {
+    const changed: Array<string> = [];
+    const off = onRulesChanged((slug) => changed.push(slug));
+    const sent = record("ho_0000000000000002", "awaiting-owner");
+    await tapHandoff(sent, "send", "a");
+    await tapHandoff(sent, "decline", "a");
+    expect(changed).toEqual([]);
+    await tapHandoff(sent, "always", "a");
+    expect(changed).toEqual(["a"]);
+    off();
   });
 });

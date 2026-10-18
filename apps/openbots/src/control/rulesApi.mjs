@@ -60,7 +60,7 @@ export function rulesRoutes({ paths, answerer, claims, readJson }) {
       const { threadId, requestId } = ids(await readJson(request));
       const none = (reason, next = false, note = null, kind = null, tool = null) => ({ offered: false, kind, summary: null, exact: null, next, saved: false, tool, note, reason });
       if (answerer === null) return none("saved rules are off in this launcher");
-      const seen = await answerer.inspect(params.bot, threadId, requestId);
+      const seen = await answerer.inspect(params.bot, threadId, requestId, { forOffer: true });
       if (!seen.ok) return none(seen.reason);
       // `next`: the card's session ended, so the offer is "Allow next time" (the rule, nothing answered).
       const next = seen.closed === true;

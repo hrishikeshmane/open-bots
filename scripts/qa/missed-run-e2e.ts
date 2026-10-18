@@ -4,14 +4,14 @@
 // moves next_run_at and logs "Skipping missed schedule task run"), which needs a scheduler that was
 // not running at the slot. The shared server (:4773) must never be stopped, so this run starts a
 // PRIVATE, throwaway one (this checkout's launcher, a scratch state dir, T3 on --t3-port, its
-// control API on --control-port, no web, the fake provider) and:
+// control API on --control-port, this checkout's built web app on --web-port, the fake provider) and:
 //
 //   1. makes Bot `hr-missed` there (folder, bot.json, pinned home thread, BotState) with a
 //      routine at the next minute + 2 on the server's clock, every day;
 //   2. stops the private server before the slot and starts it again 10.5 minutes after it;
 //   3. checks that T3 skipped it (next run moved a day, nothing ran, the log line) and that
 //      bot-kit `missedRun` finds exactly that slot on the row T3 left;
-//   4. in headless Chrome (this checkout's bot-web on --web-port): the row's "Missed …" marker
+//   4. in headless Chrome (the production build the launcher serves on --web-port): the row's "Missed …" marker
 //      and the "missed · Run now" line, screenshots desktop and phone in light and dark, then
 //      Run now (the marker clears);
 //   5. stops the private server and deletes its state.
@@ -42,8 +42,9 @@ const { values } = parseArgs({
   },
 });
 for (const port of [values["web-port"], values["t3-port"], values["control-port"]]) {
-  if (["3773", "3774", "4773", "4779"].includes(port!)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's T3; 4773/4779 the shared server)`);
+  if (["3773", "3774", "4773", "4779", "5174"].includes(port!)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's T3; 4773/4779/5174 the shared dev server)`);
 }
+if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "hr-missed-state-"));
 const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
@@ -62,11 +63,12 @@ const wallClock = (ms: number) => {
   return `${parts.find((part) => part.type === "hour")!.value}:${parts.find((part) => part.type === "minute")!.value}`;
 };
 const FAKE = { instanceId: "fake", model: "default" };
+const startArgs = ["--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!];
 
 let exitCode = 0;
 try {
   say(`private T3 on :${values["t3-port"]} (state ${scratch})`);
-  openbots("start", "--no-web", "--port", values["t3-port"]!, "--control-port", values["control-port"]!);
+  openbots("start", ...startArgs);
   const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
   const token = () => (JSON.parse(openbots("token", "--json")) as { token: string }).token;
   const t3 = () => ({ url: t3Url, token: token() });
@@ -98,7 +100,7 @@ try {
   openbots("stop");
   say(`stopped before the ${timeOfDay} slot; starting again 10.5 minutes after it`);
   await sleep(Math.max(0, slotMs + 10.5 * 60_000 - Date.now()));
-  openbots("start", "--no-web", "--port", values["t3-port"]!, "--control-port", values["control-port"]!);
+  openbots("start", ...startArgs);
 
   // ---- 3. T3 skipped it, and the row says nothing else ------------------------------------
   const deadline = Date.now() + 90_000;

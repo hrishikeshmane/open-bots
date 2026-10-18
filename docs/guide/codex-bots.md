@@ -9,7 +9,7 @@ app refuse any other provider.
 
 1. Install the Codex CLI so `codex` is on your `PATH`, and restart OpenBots if it was running
    (`openbots restart`).
-2. On the **Get ready** page, click **Set up** on the **Codex Bots instance** row. It writes the
+2. In **Settings › Advanced › Diagnostics**, click **Set up** on the **Codex Bots instance** row. It writes the
    instance's config, runs `codex sandbox` once (no model call) and registers the instance.
 3. Log in once for it, in a terminal on the server's computer:
 
@@ -17,10 +17,11 @@ app refuse any other provider.
    CODEX_HOME=~/.openbots/codex-bots codex login
    ```
 
-   (If your `codex` already uses Amazon Bedrock, skip this.) Then click **Re-check**.
+   (If your `codex` already uses Amazon Bedrock, skip this.) Then click **Re-check** there.
 
    If the `codex` on your `PATH` is a launcher that wraps the real binary, set
-   `OPEN_BOTS_CODEX_NATIVE` to the real binary's absolute path before `openbots start`. OpenBots then
+   `OPEN_BOTS_CODEX_NATIVE` to the real binary's absolute path before `openbots start` (or in
+   [`config/host.env`](install.md#settings-for-this-machine)). OpenBots then
    checks that binary and keeps the instance's config in place after the launcher runs.
 4. In the checkout, run the offline checks once (about a minute, no model call):
 
@@ -43,8 +44,8 @@ The limits, by design ([docs/hld/codex-bots.md](../hld/codex-bots.md)):
   would write says it will likely fail. A command that asks to leave the sandbox is Deny only.
 - **Every command and every file change asks.** Cards offer only **Allow once** until
   `npm run verify:codex-bots-offline` has passed on this machine's Codex. Then **Allow this
-  session** appears for the calls that can have it. Get ready's **Codex approvals** row (and
-  **Settings › Bots runtime**) says which, with the command to copy.
+  session** appears for the calls that can have it. The **Codex approvals** check in Diagnostics (and
+  **Settings › Advanced › Codex Bots**) says which, with the command to copy.
 - **No saved rules.** "Always allow" isn't offered on Codex cards.
 - **Files:** a Codex Bot reads `inbox/` with commands and writes `out/` with file changes, so it
   writes text files only.

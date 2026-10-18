@@ -5,12 +5,13 @@
 import { useMemo } from "react";
 
 import type { Command } from "../../app/registry/types";
-import { openMessageResult, resultSpeaker, resultTime, resultTitle, ResultAvatar, Snippet } from "./results";
+import { openMessageResult, resultTime, resultTitle, ResultAvatar, Snippet, useResultTexts } from "./results";
 import { useMessageSearch } from "./useMessageSearch";
 
 export function useMessageCommands(text: string): ReadonlyArray<Command> {
   const search = useMessageSearch(text);
   const { environmentId, results, query } = search;
+  const textOf = useResultTexts(results);
   return useMemo(() => {
     const now = Date.now();
     return results.map(
@@ -21,15 +22,15 @@ export function useMessageCommands(text: string): ReadonlyArray<Command> {
         icon: <ResultAvatar result={result} size={20} />,
         description: (
           <>
-            {resultSpeaker(result)}
-            <Snippet query={query} text={result.snippet} />
+            {textOf(result).speaker}
+            <Snippet query={query} text={textOf(result).text} />
           </>
         ),
         detail: resultTime(result, now) ?? undefined,
         run: ({ navigate }) => openMessageResult(navigate, environmentId, result, query),
       }),
     );
-  }, [results, query, environmentId]);
+  }, [results, query, environmentId, textOf]);
 }
 
 /** The palette's line about the search: working, failed, or (quoted) nothing found. */

@@ -9,16 +9,18 @@
 //   runs, an outbound send reaches the mock API, both audited → revoke → the audit archived and
 //   still served, everything else cleaned up, and the adapter that was running refuses.
 //
-//   node scripts/qa/connectors-e2e.ts [--keep] [--json]
+//   node scripts/qa/connectors-e2e.ts [--t3-port 4981 --control-port 4982] [--keep] [--json]
 //
-// Runs THIS checkout's control API in-process on a random loopback port against the dev state
-// root (like scripts/qa/control-sidecar.mjs: same state and token, no restart of the shared
-// :4779), and creates the QA Bot on the shared isolated T3 (:4773) with the fake provider. The
-// fake Executor is configured for the run and the previous Executor config restored after.
-// Everything it creates is removed (Bot project, folder, state, connector state, fixture).
-import { spawn } from "node:child_process";
+// Starts a PRIVATE throwaway stack (this checkout's launcher, a scratch state dir, T3 on
+// --t3-port, its control API on --control-port, no web; the shared :4773/:4779 are never touched),
+// runs THIS checkout's control API in-process on a random loopback port against that state (like
+// scripts/qa/control-sidecar.mjs: same state and token), and creates the QA Bot on the private T3
+// with the fake provider. The fake Executor is configured for the run. Everything it creates is
+// removed (Bot project, folder, state, connector state, fixture), then the stack and its state.
+import { execFileSync, spawn } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -39,8 +41,18 @@ import { readControlToken } from "../../apps/openbots/src/control/token.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const { values } = parseArgs({ options: { keep: { type: "boolean", default: false }, json: { type: "boolean", default: false }, port: { type: "string", default: "4773" } } });
-if (["3773", "3774"].includes(values.port!)) throw new Error("ports 3773/3774 belong to the user's live T3");
+const { values } = parseArgs({
+  options: { keep: { type: "boolean", default: false }, json: { type: "boolean", default: false }, "t3-port": { type: "string", default: "4981" }, "control-port": { type: "string", default: "4982" } },
+});
+for (const port of [values["t3-port"]!, values["control-port"]!]) {
+  if (["3773", "3774", "4773", "4779", "5174"].includes(port)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's T3; 4773/4779/5174 the shared dev server)`);
+}
+const stackRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-connectors-e2e-")));
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: stackRoot, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_SERVER_PORT"]) delete (env as Record<string, string | undefined>)[name];
+const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
+if (!values.json) process.stdout.write(`private T3 on :${values["t3-port"]}, control API :${values["control-port"]} (state ${stackRoot})\n`);
+openbots("start", "--no-web", "--port", values["t3-port"]!, "--control-port", values["control-port"]!);
 
 type Check = { readonly check: string; readonly ok: boolean; readonly detail?: string };
 const results: Check[] = [];
@@ -50,23 +62,12 @@ const check = (name: string, ok: boolean, detail?: string) => {
 };
 const readJson = (file: string): any => JSON.parse(fs.readFileSync(file, "utf8"));
 
-const layout = resolveLayout({ dev: true });
+const layout = resolveLayout({ dev: true, env });
 const paths = controlPaths(layout);
 const token = readControlToken(paths.controlDir);
-if (!token) throw new Error("no control token: start the dev launcher (npm run t3 -- start)");
-const t3Token = (JSON.parse(await runNode([path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", "token", "--json"])) as { token: string }).token;
-const t3 = { url: `http://127.0.0.1:${values.port}`, token: t3Token };
-
-function runNode(args: ReadonlyArray<string>): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "pipe"] });
-    let out = "";
-    let err = "";
-    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (out += chunk));
-    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (err += chunk));
-    child.once("close", (code) => (code === 0 ? resolve(out) : reject(new Error(err || `exit ${code}`))));
-  });
-}
+if (!token) throw new Error("no control token: the private launcher did not start");
+const t3Token = (JSON.parse(openbots("token", "--json")) as { token: string }).token;
+const t3 = { url: `http://127.0.0.1:${values["t3-port"]}`, token: t3Token };
 
 /**
  * The installed .mcp.json entry, started the way Claude starts it: cwd = the Bot folder, and the
@@ -139,6 +140,7 @@ try {
   // The fake Executor for this run, its Gmail send forwarded to the mock API.
   const fixture = readJson(path.join(repo, "packages/connectors-mcp/integration/fake-executor.json"));
   for (const app of fixture.apps) for (const tool of app.tools) if (tool.name === "users.messages.send") tool.forward = `${mock.origin}/messages/send`;
+  fs.mkdirSync(path.join(layout.root, "qa"), { recursive: true, mode: 0o700 });
   const scratch = fs.mkdtempSync(path.join(layout.root, "qa", "connectors-e2e-"));
   fs.chmodSync(scratch, 0o700);
   const fixtureFile = path.join(scratch, "fixture.json");
@@ -272,6 +274,12 @@ try {
   server.close();
   await mock.close();
   releaseFakeExecutor();
+  try {
+    openbots("stop");
+  } catch {
+    // already stopped
+  }
+  if (!values.keep) fs.rmSync(stackRoot, { recursive: true, force: true });
 }
 const failed = results.filter((result) => !result.ok);
 if (values.json) process.stdout.write(`${JSON.stringify({ slug, results }, null, 2)}\n`);

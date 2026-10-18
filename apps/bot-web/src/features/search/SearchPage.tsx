@@ -16,7 +16,7 @@ import { useMemo, useState } from "react";
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { useShell } from "../../app/shell/ShellContext";
 import { PHONE_INPUT } from "../connection/ui";
-import { openMessageResult, resultSpeaker, resultTime, resultTitle, ResultAvatar, Snippet } from "./results";
+import { openMessageResult, resultTime, resultTitle, ResultAvatar, Snippet, useResultTexts } from "./results";
 import { useMessageSearch, useSearchBots } from "./useMessageSearch";
 
 const BOT_LIMIT = 8;
@@ -29,6 +29,7 @@ export function SearchPage() {
   const [query, setQuery] = useState(initial);
   const parsed = parsePaletteQuery(query);
   const search = useMessageSearch(parsed.text);
+  const textOf = useResultTexts(search.results);
   const bots = useSearchBots();
   const botMatches = useMemo(() => {
     if (parsed.messagesOnly || parsed.text === "") return [];
@@ -114,8 +115,8 @@ export function SearchPage() {
                         <span className="shrink-0 text-xs text-faint tabular-nums">{resultTime(result, now)}</span>
                       </span>
                       <span className="mt-0.5 line-clamp-2 block text-[13px] leading-snug text-muted-foreground max-md:text-sm">
-                        {resultSpeaker(result)}
-                        <Snippet query={search.query} text={result.snippet} />
+                        {textOf(result).speaker}
+                        <Snippet query={search.query} text={textOf(result).text} />
                       </span>
                     </span>
                   </button>

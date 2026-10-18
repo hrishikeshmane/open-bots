@@ -491,7 +491,7 @@ function botsLoginCheck(input: ReadinessInput, info: BotsProviderInfo | null): R
     ...base,
     status: "unknown",
     summary: `Unverified: ${bots.message ?? "The server could not check the login."}`,
-    hint: "Re-check asks the server to probe the bots instance again. Inherited Amazon Bedrock shows up as logged in once the probe finishes; otherwise log in once in the bots config dir (never your ~/.claude).",
+    hint: "OpenBots asks the server again by itself; this moves on once it answers. Inherited Amazon Bedrock shows up as signed in once the probe finishes; otherwise sign in once in the bots config dir (never your ~/.claude).",
     commands: login,
     action: "refresh-bots",
   });
@@ -506,7 +506,7 @@ export function sandboxState(info: BotsProviderInfo | null): SandboxState {
   return info.sandbox.required ? "blocked" : "unsandboxed";
 }
 
-function sandboxCheck(info: BotsProviderInfo | null): ReadinessCheck {
+function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): ReadinessCheck {
   const base = { id: "sandbox", group: "bots" as const, title: "Bash sandbox", action: "sandbox" as const };
   const missing = info?.sandbox.missing.join(", ") ?? "";
   const warnings = info?.sandbox.warnings ?? [];
@@ -544,15 +544,18 @@ function sandboxCheck(info: BotsProviderInfo | null): ReadinessCheck {
           status: "error",
           blocking: true,
           summary: "Bot sessions refuse to start: your sandbox tool has a known flaw (bubblewrap older than 0.12.0, CVE-2026-87766).",
-          hint: `Run \`openbots tools install\` on the server host (OpenBots' prebuilt bubblewrap, checked against its pinned sha256), then Re-check. ${missing}`,
+          hint: `Run this on the server host: it puts OpenBots' prebuilt bubblewrap (0.12 or newer) and socat in place, checked against their pinned sha256, no root needed. This moves on by itself once they work. ${missing}`,
+          commands: [`${cli} tools install`],
         });
       }
       return check({
         ...base,
         status: "error",
         blocking: true,
-        summary: `Bot sessions refuse to start: Claude's sandbox needs ${missing} on the server host.`,
-        hint: "Install them on the server host (e.g. apt or dnf: bubblewrap socat), or opt out and let Bash run unsandboxed.",
+        // Under 25 words with the command to copy (QA v0.4 design note: it was 70); the guide has the rest.
+        summary: `Bots can't start: the sandbox needs ${missing}.`,
+        hint: "Run this on the server (no root), or install them from your distro. Guide: docs/guide/sandbox-without-root.md.",
+        commands: [`${cli} tools install`, "sudo apt install bubblewrap socat"],
       });
     case "unsandboxed":
       // Deny rules limit Claude's own file tools, not a shell command you approve: that runs as
@@ -1016,7 +1019,7 @@ export function readinessReport(input: ReadinessInput): ReadinessReport {
     controlCheck(input),
     botsInstanceCheck(input, info),
     botsLoginCheck(input, info),
-    sandboxCheck(info),
+    sandboxCheck(info, input.cli),
     mcpCheck(info, mcpWarnings(info ?? EMPTY_INFO)),
     executorCheck(input, info),
     ...(input.codexBots === undefined ? [] : codexReadinessChecks(input.codexBots)),
@@ -1152,3 +1155,4 @@ export function botRunBlocker(report: Pick<ReadinessReport, "blocked"> | null, s
 
 export { explainRunFailure, matchesBlocker, trackBlockerSince, type RunBlocker } from "./runFailure.ts";
 export { CODEX_VERIFY_COMMAND, codexBotBlocker, codexReadinessChecks, codexReadinessWarnings, codexRunBlocker, codexWarningsOf, type CodexReadinessInput } from "./codex.ts";
+export { setupWizard, wizardTitle, SETUP_STEP_TITLES, type SetupStep, type SetupStepId, type SetupStepState, type SetupWizard } from "./wizard.ts";

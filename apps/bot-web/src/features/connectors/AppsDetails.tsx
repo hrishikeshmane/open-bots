@@ -99,7 +99,7 @@ function BotApps(props: { readonly slug: string }) {
             <AppMark size={16} slug="other" />
             <span className="min-w-0">
               <b className="block truncate text-[13px] font-medium text-strong">No apps yet</b>
-              <span className="block truncate text-[12px] text-muted-foreground">Give it Gmail, Calendar, Slack…</span>
+              <span className="block truncate text-[12px] text-muted-foreground">Give it Notion, Linear, Jira…</span>
             </span>
             <ChevronRightIcon className="size-3 text-faint" />
           </Link>
@@ -135,6 +135,8 @@ function BotApps(props: { readonly slug: string }) {
               ? `Paused: its grant can act, and ${policy?.available === true && policy.required === false ? "the sandbox is not required" : "Bash runs without the sandbox"}. Nothing runs, reads included.`
               : paused === "above_ceiling"
                 ? "Paused: above this Bot's allowed apps. Nothing runs, reads included."
+                : paused === "app_held"
+                  ? "Paused: an app in Executor took one of its apps' names. See Connect apps."
                 : "Paused: its .mcp.json was edited by hand. Nothing runs, reads included; save its apps again."}
           </Link>
         ) : null}
@@ -182,9 +184,12 @@ function BotApps(props: { readonly slug: string }) {
           )}
         </div>
       ) : null}
-      <Link className={cn("px-1 text-[12.5px] text-muted-foreground hover:text-foreground", LINK_TAP)} data-testid="apps-manage" params={{ slug: props.slug }} to="/bots/$slug/apps">
-        Manage apps ›
-      </Link>
+      {/* With no apps, the row above already opens the page. */}
+      {grants.length > 0 ? (
+        <Link className={cn("px-1 text-[12.5px] text-muted-foreground hover:text-foreground", LINK_TAP)} data-testid="apps-manage" params={{ slug: props.slug }} to="/bots/$slug/apps">
+          Manage apps ›
+        </Link>
+      ) : null}
     </div>
   );
 }

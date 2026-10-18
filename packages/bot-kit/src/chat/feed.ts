@@ -56,7 +56,7 @@ import { routineTitle } from "../routines/titles.ts";
 import { answerPreview } from "./questions.ts";
 import { describeSchedule, withScheduleZone } from "./schedule.ts";
 import { explainRunFailure, type RunBlocker } from "../readiness/runFailure.ts";
-import { apiFailure, modelUnavailable, providerErrorReply, retryCanHelp, signInProblem } from "./providerErrors.ts";
+import { apiFailure, liveSignInRetry, modelUnavailable, providerErrorReply, retryCanHelp, signedOutMessage, signInProblem } from "./providerErrors.ts";
 import { derivePendingStatus, isLiveItem, stepFor, todoProgress, WORKING, type StepRow } from "./steps.ts";
 
 const TERMINAL_RUN = new Set(["completed", "interrupted", "failed", "cancelled", "rolled_back"]);
@@ -87,8 +87,26 @@ export type BotFeedRow =
       readonly local: "sending" | "failed" | null;
       readonly error: string | null;
     }
-  | ({ readonly kind: "worked"; readonly key: string; readonly runId: string; readonly label: string; readonly durationMs: number | null; readonly expanded: boolean; readonly stepCount: number; readonly failed: boolean } & BotRowLayout)
-  | ({ readonly kind: "steps"; readonly key: string; readonly runId: string | null; readonly steps: ReadonlyArray<StepRow> } & BotRowLayout)
+  | ({
+      readonly kind: "worked";
+      readonly key: string;
+      readonly runId: string;
+      readonly label: string;
+      readonly durationMs: number | null;
+      readonly expanded: boolean;
+      readonly stepCount: number;
+      readonly failed: boolean;
+      /** Every step of the run, folded or not: the line says what ran ("Worked for 1s · Edited MEMORY.md"). */
+      readonly steps: ReadonlyArray<StepRow>;
+    } & BotRowLayout)
+  | ({
+      readonly kind: "steps";
+      readonly key: string;
+      readonly runId: string | null;
+      readonly steps: ReadonlyArray<StepRow>;
+      /** Every step of a run under its own "Worked for" line, which already sums them up: no second summary line. */
+      readonly inFold?: boolean;
+    } & BotRowLayout)
   | ({
       readonly kind: "assistant";
       readonly key: string;
@@ -571,9 +589,9 @@ export function clampWords(text: string, max = 40): string {
  * (Stop left it open) is not the run's time ("You stopped after 35s" read "<1s"), and one never
  * answered waited until the end.
  */
-export function waitingMs(runItems: ReadonlyArray<ChatItem>, until: number | null = null): number {
+export function waitingMs(runItems: ReadonlyArray<ChatItem>, until: number | null = null, { retries = false }: { readonly retries?: boolean } = {}): number {
   const spans = runItems
-    .filter((item) => item.kind === "approval" || item.kind === "question" || item.kind === "secret")
+    .filter((item) => item.kind === "approval" || item.kind === "question" || item.kind === "secret" || (retries && item.kind === "error" && item.retry !== null && item.retry !== undefined))
     .map((item) => {
       const end = epochOf(item.completedAt);
       return [epochOf(item.startedAt), until === null ? end : Math.min(end ?? until, until)] as const;
@@ -590,7 +608,11 @@ export function waitingMs(runItems: ReadonlyArray<ChatItem>, until: number | nul
   return total;
 }
 
-/** Duration and label of a settled run's fold, or null while it is active. Waiting on you does not count. */
+/**
+ * Duration and label of a settled run's fold, or null while it is active. Waiting on you does not
+ * count, and neither do the provider's retries (a retry item's span: QA v0.4 bug 11, "Worked for
+ * 8m" was mostly a 403's ten retries).
+ */
 export function deriveWorkedFor(
   run: Pick<ThreadChatView["runs"][number], "status" | "startedAt" | "completedAt" | "workStartedAt"> | undefined,
   runItems: ReadonlyArray<ChatItem>,
@@ -598,7 +620,7 @@ export function deriveWorkedFor(
   if (!run || !TERMINAL_RUN.has(run.status)) return null;
   const start = epochOf(run.workStartedAt ?? run.startedAt);
   const end = epochOf(run.completedAt);
-  let durationMs = start !== null && end !== null ? Math.max(0, end - start - waitingMs(runItems, end)) : null;
+  let durationMs = start !== null && end !== null ? Math.max(0, end - start - waitingMs(runItems, end, { retries: true })) : null;
   if (durationMs === null && runItems.length > 0) {
     // Web's fallback: first item start to the last item's end.
     const first = epochOf(runItems[0]!.startedAt ?? runItems[0]!.updatedAt);
@@ -906,6 +928,7 @@ export function createBotFeedDeriver() {
                 sessionAllowed: sessionAllowed && gate?.sessionRefused?.has(approval.requestId) !== true,
                 // A Claude Bot's file change: the adapter keeps "Allow edits this session" for the Claude session (RC3-08).
                 editsForSession: attended && approval.requestKind === "file-change" && chat.model.instanceId === EDIT_GRANT_INSTANCE_ID,
+                requestKind: approval.requestKind,
               }),
         via: viaQuestion ? "question" : "approval",
         answers: viaQuestion ? { allow: viaQuestion.allow, deny: viaQuestion.deny } : null,
@@ -1341,14 +1364,19 @@ export function createBotFeedDeriver() {
             detail: formatClock(item.startedAt ?? item.updatedAt, options.locale, options.timeZone),
             tone: item.outcome === "failed" ? "fail" : "default",
             more: item.detail,
+            // The server's own note ("The server restarted and picked this up again") folds with its turn.
+            ...(item.source === "system" && item.outcome !== "failed" ? { tag: "server-note" } : {}),
           });
           break;
         case "error": {
           // T3's providerErrorPresentation: a live retry is the pending row's "Retrying (2/5)", a
-          // recovered or stopped retry is a log line, and only a failed error is a card.
-          if (item.retry && isLiveItem(item)) break;
+          // recovered or stopped retry is a log line, and only a failed error is a card. A live
+          // retry on a sign-in refusal is the card at once (QA v0.4 bug 11: four minutes of
+          // "Retrying (n/10)" first); the same item's card stays when the retries end in failure.
+          const signingIn = liveSignInRetry(item, isLiveItem(item));
+          if (item.retry && isLiveItem(item) && !signingIn) break;
           if (item.code === "workspace_preparation_failed" && item.status === "cancelled") break;
-          if (item.status !== "failed") {
+          if (item.status !== "failed" && !signingIn) {
             pushStep(item);
             break;
           }
@@ -1374,11 +1402,11 @@ export function createBotFeedDeriver() {
           // ids; Try again would send its text as a plain message (FI-12).
           const introRun = item.runId !== null && introAttemptOf(chat.threadId, runsById.get(item.runId)?.userMessageId) !== null;
           // Try again only where it can help (QA-2 B4); on the model's card, once the chat runs on another one.
-          const canRetry = !introRun && (unavailable ? item.failureClass !== "usage_limit" : retryCanHelp(item));
+          const canRetry = !signingIn && !introRun && (unavailable ? item.failureClass !== "usage_limit" : retryCanHelp(item));
           // An API refusal the same message meets again (a 4xx): said plainly, the provider's words folded.
           const refused = cause === null && !unavailable && apiFailure(item.code) !== null && !retryCanHelp(item);
           // A 401 or 403: the sign-in expired (an expired Bedrock token is a 403); Try again works once renewed.
-          const signIn = cause === null && !unavailable && signInProblem(item.code);
+          const signIn = cause === null && !unavailable && (signInProblem(item.code) || signedOutMessage(item.message));
           const details = raw ?? ((unavailable || refused || signIn) && item.message ? item.message : null);
           bot(item, item.runId, {
             kind: "error",
@@ -1398,7 +1426,9 @@ export function createBotFeedDeriver() {
               : unavailable
                 ? "It couldn't reply on this model: your provider doesn't offer it here. Pick another one."
                 : signIn
-                  ? `Sign in to ${options.signInTo ?? "your provider"} again, then try again.`
+                  ? signingIn
+                    ? `Sign in to ${options.signInTo ?? "your provider"} again. It keeps retrying until you do or press Stop.`
+                    : `Sign in to ${options.signInTo ?? "your provider"} again, then try again.`
                   : refused
                     ? `Trying it again won't help.${details ? " What it said is under Details." : ""}`
                     : item.message,
@@ -1555,12 +1585,18 @@ export function createBotFeedDeriver() {
       pre.splice(index, 1);
     }
 
-    // Runs: which have steps, which are settled, where the fold goes.
+    // Runs: which have steps, which are settled, where the fold goes. A row that folds with its
+    // turn counts like a step, so a turn whose only trace is "Allowed once" still folds.
     const stepCounts = new Map<string, number>();
     const stepFailures = new Set<string>();
+    const runSteps = new Map<string, Array<StepRow>>();
     for (const entry of pre) {
+      if (!("step" in entry) && entry.runId !== null && foldsWithTurn(entry.row)) stepCounts.set(entry.runId, (stepCounts.get(entry.runId) ?? 0) + 1);
       if ("step" in entry && entry.runId !== null) {
         stepCounts.set(entry.runId, (stepCounts.get(entry.runId) ?? 0) + 1);
+        const list = runSteps.get(entry.runId);
+        if (list) list.push(entry.step);
+        else runSteps.set(entry.runId, [entry.step]);
         if (entry.step.status === "fail") stepFailures.add(entry.runId);
       }
     }
@@ -1575,7 +1611,7 @@ export function createBotFeedDeriver() {
     let stepAt: string | null = null;
     const flushSteps = () => {
       if (stepBuffer.length === 0) return;
-      out.push({ bot: true, runId: stepRunId, at: stepAt, row: { kind: "steps", key: `steps:${stepBuffer[0]!.itemId}`, runId: stepRunId, steps: stepBuffer } });
+      out.push({ bot: true, runId: stepRunId, at: stepAt, row: { kind: "steps", key: `steps:${stepBuffer[0]!.itemId}`, runId: stepRunId, steps: stepBuffer, inFold: stepRunId !== null && foldPlaced.has(stepRunId) && stepBuffer.length === runSteps.get(stepRunId)?.length } });
       stepBuffer = [];
     };
     const placeFold = (runId: string | null, at: string | null) => {
@@ -1598,14 +1634,24 @@ export function createBotFeedDeriver() {
           expanded: options.expandedRunIds.has(runId),
           stepCount: count,
           failed: stepFailures.has(runId) || runsById.get(runId)?.status === "failed",
+          steps: runSteps.get(runId) ?? [],
         },
       });
     };
     for (const entry of pre) {
+      // Steps of a turn you already saw ("Allowed once", "You answered", "Memory updated", the
+      // server's restart note) fold with its tool lines (simplify-v04 change 6, Fable decision 3).
+      // What happened without you or against you never does (`foldsWithTurn`).
+      if (!("step" in entry) && entry.runId !== null && foldsWithTurn(entry.row)) {
+        placeFold(entry.runId, entry.at);
+        if (foldPlaced.has(entry.runId) && !options.expandedRunIds.has(entry.runId)) continue;
+      }
       if ("step" in entry) {
         placeFold(entry.runId, entry.at);
         const expanded = entry.runId === null || options.expandedRunIds.has(entry.runId);
-        if (!expanded) continue;
+        // A failed step never folds (simplify-v04 change 6, T3's turn folds): it stays under the line.
+        const failedOutside = !expanded && entry.step.status === "fail" && entry.runId !== null && foldPlaced.has(entry.runId);
+        if (!expanded && !failedOutside) continue;
         if (stepBuffer.length > 0 && stepRunId !== entry.runId) flushSteps();
         if (stepBuffer.length === 0) {
           stepRunId = entry.runId;
@@ -1727,6 +1773,19 @@ export function createBotFeedDeriver() {
 }
 
 const capitalize = (text: string) => (text ? text[0]!.toUpperCase() + text.slice(1) : text);
+
+/**
+ * A finished turn's rows that fold behind its "Worked for" line with the tool steps (simplify-v04
+ * change 6, Fable decision 3): your own one-time allow, your answer, a memory update and the
+ * server's restart note. Never a deny, a failure, anything a rule or a session grant allowed
+ * ("Allowed by rule", "Allowed (this session)", "Always allowed"), "Created routine", an injection
+ * warning or provenance: those happened without you or against you, so they stay in the chat.
+ */
+export function foldsWithTurn(row: Pick<BotFeedRow, "kind"> & { readonly icon?: unknown; readonly text?: unknown; readonly tag?: unknown }): boolean {
+  if (row.kind === "outcome") return (row.icon === "allowed" && row.text === "Allowed once") || row.icon === "answered";
+  if (row.kind === "chip") return row.icon === "memory" || row.tag === "server-note";
+  return false;
+}
 
 /** What a resolved approval was about, for its outcome line: the app's action, "Run …", "Edit MEMORY.md". */
 function approvalOutcomeDetail(connector: ReturnType<typeof connectorTool>, link: ApprovalToolLink | null, prompt: string | null): string | null {

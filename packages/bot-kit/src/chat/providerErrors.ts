@@ -71,6 +71,25 @@ export function signInProblem(code: string | null | undefined): boolean {
   return status === 401 || status === 403;
 }
 
+/**
+ * The server's own "signed out" error (T3's `claudeSignedOutMessage`: "Claude could not
+ * authenticate. For subscription login, run `claude auth login` …"). It names Claude's
+ * subscription login whatever the Bots sign in with, so nothing shows it as it is: a Bedrock or
+ * Vertex sign-in has no `claude auth login` (QA v0.4 bug 11).
+ */
+export function signedOutMessage(message: string | null | undefined): boolean {
+  return typeof message === "string" && /\bcould not authenticate\b|`?claude auth login`?/i.test(message);
+}
+
+/**
+ * A retry that is still going on a sign-in refusal (a 401 or 403; never a model this account
+ * can't use): Claude retries those ten times over about four minutes, which can't help until the
+ * person signs in, so the chat says "Sign in again" at the first one.
+ */
+export function liveSignInRetry(item: { readonly code: string | null; readonly message?: string | null; readonly retry?: unknown }, live: boolean): boolean {
+  return live && item.retry != null && signInProblem(item.code) && !modelUnavailable(null, item.message ?? null);
+}
+
 /** Who a person signs in to again, from the provider's login (T3's `authType`) and driver. */
 export function signInName(provider: { readonly authType?: string | null; readonly driver?: string | null } | null | undefined): string {
   if (provider?.authType === "bedrock") return "Amazon Bedrock";

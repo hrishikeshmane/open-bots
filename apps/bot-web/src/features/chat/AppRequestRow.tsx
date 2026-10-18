@@ -6,14 +6,15 @@
  * save the Bot's sessions restart (RC-02), so its next turn has the app; Continue says so to it.
  * The block itself grants nothing.
  */
-import { accessList, connectorApp, continueMessage, parseAppRequest, type AppRequestState } from "@open-bots/bot-kit/connectors";
+import { accessList, addAppErrorText, appsHostProblem, canTurnOn, connectorApp, continueMessage, parseAppRequest, type AppRequestState } from "@open-bots/bot-kit/connectors";
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import type { ToolClassName } from "@open-bots/bot-kit/control";
 import { AppRequestCard, type AppRequestAction, type AppRequestCardProps } from "@open-bots/bot-ui/chat/AppRequestCard";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 
-import { refreshCatalogFresh, refreshConnectors } from "../../lib/connectors";
+import { useIsPhoneCredential } from "../../connection/control";
+import { refreshCatalogFresh, refreshConnectors, turnOnApps, useExecutor } from "../../lib/connectors";
 import { useConnectFlow } from "../connectors/useConnectFlow";
 import { AppGrantDialog } from "./AppGrantDialog";
 import type { AppChatContext } from "./appChat";
@@ -53,6 +54,18 @@ export function AppRequestRow(props: { readonly row: AppRow; readonly context: A
   // Continue is for what this card did (its Save or its sign-in), never an app the Bot already had.
   const [signedInHere, setSignedInHere] = useState(false);
   const acted = saved !== null || signedInHere;
+  // Apps off: Turn on apps right here (the launcher's route is computer only).
+  const phone = useIsPhoneCredential();
+  const executor = useExecutor();
+  const executorStatus = "value" in executor ? executor.value : null;
+  const [turning, setTurning] = useState(false);
+  const turnOn = async () => {
+    setTurning(true);
+    setError(null);
+    const result = await turnOnApps();
+    setTurning(false);
+    if (!result.ok) setError(addAppErrorText(result));
+  };
 
   // A failed call: ask Executor afresh (past the launcher's cache) whether its app needs a sign-in.
   useEffect(() => {
@@ -120,9 +133,23 @@ export function AppRequestRow(props: { readonly row: AppRow; readonly context: A
           actions: state.kind === "unavailable" && state.addInExecutor ? [{ label: "Open Connect apps", onClick: () => void navigate({ to: "/apps" }), tone: "secondary", testId: "app-request-open-apps" }] : [],
         };
         break;
-      case "no-executor":
-        view = { title, subtitle: "Apps aren't set up yet", line: state.line, tone: "blocked", actions: [{ label: "Open Connect apps", onClick: () => void navigate({ to: "/apps" }), tone: "secondary", testId: "app-request-open-apps" }] };
+      case "no-executor": {
+        const openApps: AppRequestAction = { label: "Open Connect apps", onClick: () => void navigate({ to: "/apps" }), tone: phone || !canTurnOn(executorStatus) ? "secondary" : "ghost", testId: "app-request-open-apps" };
+        const starting = turning || executorStatus?.turnOn?.state === "starting";
+        const hostProblem = appsHostProblem(executorStatus);
+        view = hostProblem !== null && !starting
+          ? { title, subtitle: "Apps can't run on this computer", line: `${hostProblem}.`, tone: "blocked", actions: [] }
+          : phone
+          ? { title, subtitle: "Apps aren't turned on yet", line: `${state.line} Turn on apps from your computer.`, tone: "blocked", actions: [] }
+          : {
+              title,
+              subtitle: starting ? "Starting Executor. The first time takes a minute." : "Apps aren't turned on yet",
+              line: state.line,
+              tone: "blocked",
+              actions: canTurnOn(executorStatus) || starting ? [{ label: starting ? "Turning on apps…" : "Turn on apps", onClick: () => void turnOn(), tone: "primary", busy: starting, testId: "app-request-turn-on" }, openApps] : [openApps],
+            };
         break;
+      }
       case "grant":
         view = {
           title,

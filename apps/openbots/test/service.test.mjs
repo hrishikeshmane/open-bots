@@ -33,7 +33,7 @@ import {
   writeCrontab,
 } from "../src/service.mjs";
 import { createServiceCli } from "../src/serviceCli.mjs";
-import { applyServiceEnv, mergeServiceEnv, readServiceEnv, serviceEnvChanges, serviceEnvText, servicePath, writeServiceEnv } from "../src/serviceEnv.mjs";
+import { applyHostEnv, applyServiceEnv, mergeServiceEnv, readServiceEnv, serviceEnvChanges, serviceEnvText, servicePath, writeServiceEnv } from "../src/serviceEnv.mjs";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-service-test-"));
 after(() => fs.rmSync(scratch, { recursive: true, force: true }));
@@ -348,6 +348,45 @@ describe("serviceEnv.mjs", () => {
     const target = {};
     assert.deepEqual(applyServiceEnv(layout, target).sort(), ["AWS_REGION", "PATH"]);
     assert.equal(target.PATH, "/a:/b");
+  });
+
+  it("applies host.env over the shell's values, never the root's names, and only a private file of ours", () => {
+    const layout = layoutFor();
+    const target = { OPEN_BOTS_DENY_MCP: "from-shell" };
+    assert.deepEqual(applyHostEnv(layout, target), [], "no file: nothing");
+    const file = path.join(layout.root, "config", "host.env");
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(file, "# this machine\nOPEN_BOTS_DENY_MCP=corp-mcp\nOPEN_BOTS_SECRET_DIRS=.corp-sso:.cache/corp\nOPEN_BOTS_HOME=/elsewhere\nnot a line\n", { mode: 0o600 });
+    assert.deepEqual(applyHostEnv(layout, target), ["OPEN_BOTS_DENY_MCP", "OPEN_BOTS_SECRET_DIRS"]);
+    assert.deepEqual(target, { OPEN_BOTS_DENY_MCP: "corp-mcp", OPEN_BOTS_SECRET_DIRS: ".corp-sso:.cache/corp" });
+    fs.chmodSync(file, 0o644);
+    assert.throws(() => applyHostEnv(layout, {}), /chmod 600/);
+    fs.chmodSync(file, 0o600);
+    assert.throws(() => applyHostEnv(layout, {}, { uid: fs.statSync(file).uid + 1 }), /another user/);
+  });
+
+  it("reads host.env and service.env only from a private file in a private dir, never through a link, and drops a CRLF's \\r (review L1, L5)", () => {
+    const layout = layoutFor();
+    const dir = path.join(layout.root, "config");
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = path.join(dir, "host.env");
+    fs.writeFileSync(file, "OPEN_BOTS_DENY_MCP=corp-mcp\r\nOPEN_BOTS_SECRET_DIRS=.corp-sso\r\n", { mode: 0o600 });
+    const target = {};
+    applyHostEnv(layout, target);
+    assert.deepEqual(target, { OPEN_BOTS_DENY_MCP: "corp-mcp", OPEN_BOTS_SECRET_DIRS: ".corp-sso" });
+    fs.writeFileSync(path.join(dir, "service.env"), "A=1\n", { mode: 0o600 });
+    fs.chmodSync(dir, 0o755);
+    assert.throws(() => applyHostEnv(layout, {}), /chmod 700/);
+    assert.throws(() => readServiceEnv(layout), /chmod 700/);
+    fs.chmodSync(dir, 0o700);
+    fs.rmSync(path.join(dir, "service.env"));
+    const elsewhere = path.join(layout.root, "elsewhere.env");
+    fs.writeFileSync(elsewhere, "OPEN_BOTS_DENY_MCP=x\n", { mode: 0o600 });
+    fs.rmSync(file);
+    fs.symlinkSync(elsewhere, file);
+    assert.throws(() => applyHostEnv(layout, {}), /is a link/);
+    fs.symlinkSync(elsewhere, path.join(dir, "service.env"));
+    assert.throws(() => readServiceEnv(layout), /is a link/);
   });
 
   it("builds the PATH from node's, claude's and the command's dirs plus the system dirs, nothing else of the shell's", () => {

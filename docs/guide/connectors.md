@@ -2,7 +2,9 @@
 
 Bots can use your apps (Gmail, Google Calendar, Slack, Google Drive and others) through
 [Executor](https://executor.sh/) (MIT), a vault that runs on your computer. Apps are for Claude
-Bots; Codex Bots don't get them yet.
+Bots; Codex Bots can't use apps yet.
+
+In one line: reads run; writes, sends and deletes ask you first; Move money is off.
 
 Status: connectors are tested end to end against Executor with a stand-in app. A live account
 (a real Gmail or Slack) hasn't been through the full loop in our QA yet.
@@ -25,7 +27,42 @@ Status: connectors are tested end to end against Executor with a stand-in app. A
 - **Every app call is logged.** The Bot's activity log records each call without its inputs (only
   a hash). See [Safety](safety.md#every-app-call-is-logged).
 
-## Set up Executor
+## Turn on apps
+
+Everything happens in the web app; no terminal needed.
+
+1. **Turn on apps.** Open **Connect apps** in the account menu and press **Turn on apps**. OpenBots sets up Executor
+   (its keys are made on this computer and kept out of every Bot's reach) and starts it next to
+   the server. The first start downloads the pinned Executor package, so it takes a minute. A
+   Bot that asks for an app while apps are off has the same **Turn on apps** button on its card.
+   `openbots setup` asks "Turn on connected apps?" too. On a phone, Connect apps says to turn
+   apps on from your computer.
+2. **Add an app.** Add any app with an MCP server; a few are one tap. **Notion**, **Linear** and
+   **Atlassian** (Jira, Confluence) run their own MCP servers with OAuth sign-in, so **Add** on
+   one fills the form and Executor does the rest. **Add a custom app** takes any other service
+   with an MCP server: a name and its URL (`https://`, or `http://` only for a server on this
+   computer; no user name, password, query or fragment). Executor checks the server before it
+   saves anything. Adding an app gives it to no Bot. Gmail, Google Calendar, Slack and GitHub
+   need an app registered with the vendor, so set those up in Executor's own dashboard: **Open
+   Executor**, under the list.
+3. **Connect an account.** Press **Connect** on the app. Executor's own sign-in page opens in a
+   new tab; OpenBots never sees the password or the token.
+4. **Give a Bot access** (below).
+
+Executor can also list a catalog of apps from a catalog feed. It ships none, so by default only
+the one-tap and custom apps show. If you have a feed, pass it once with
+`openbots executor setup --catalog-url <https URL>`. **Only use a feed you trust:** each app in
+it is code that Executor runs next to your sign-ins.
+
+A custom app on this computer (`http://127.0.0.1:<port>`) lets Executor reach that one address
+here, and the page says so. Executor reaches no other address on this computer.
+
+OpenAPI and GraphQL services aren't custom apps yet: Executor adds those by writing an app for
+them (its dashboard gives you a prompt for your coding agent).
+
+### From the terminal
+
+The same steps, if you prefer:
 
 ```sh
 openbots executor setup   # creates its keys and config (managed by OpenBots)
@@ -33,18 +70,15 @@ openbots executor start   # runs Executor next to the server, on 127.0.0.1:4312
 openbots executor status  # is it running (it never prints the key)
 ```
 
-The first start fetches the pinned Executor package with npx. From then on `openbots start` and
-`openbots stop` include it. `openbots executor stop` stops it. `openbots executor off` stops it
-and removes OpenBots' Executor config (its data and keys stay in place); Bots keep their grants,
-but their adapters can't reach it.
+From then on `openbots start` and `openbots stop` include it. `openbots executor stop` stops it.
+`openbots executor off` stops it and removes OpenBots' Executor config (its data and keys stay
+in place); Bots keep their grants, but their adapters can't reach it.
 
 Already run your own Executor (for example as its own Unix user)? Point OpenBots at it instead:
 
 ```sh
 openbots executor setup --external --url http://127.0.0.1:4312 --key-file /path/to/key
 ```
-
-Then open **Connect apps** in the sidebar to sign in to each app.
 
 ## Give a Bot an app
 
@@ -83,7 +117,7 @@ again", with **Reconnect**.
   sends one email to your own address or an address in your account's own domain, and you've
   sent there from a card before. Channels, direct messages and everything else always ask. The
   rule covers that tool and that address, never the message body, allows at most 20 sends a day,
-  and pushes you each time it's used in a routine. It's listed in **Settings › Rules**, where you
+  and pushes you each time it's used in a routine. It's listed in **Settings › Safety**, where you
   can revoke it.
 
 ## Remove access

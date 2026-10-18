@@ -46,9 +46,10 @@ describe("routine proposals in a reply", () => {
     expect(refused("{not json")).toBe("It isn't valid JSON.");
     expect(refused([])).toBe("It isn't a JSON object.");
     // No model, mode, project, thread or zone: always the Bot's home chat, Supervised, its model.
-    expect(refused({ ...brief, model: "opus" })).toBe('It has a field it can\'t have: "model".');
-    expect(refused({ ...brief, runtimeMode: "full-access", threadId: "t" })).toBe('It has fields it can\'t have: "runtimeMode", "threadId".');
-    expect(refused({ ...brief, schedule: { type: "daily", time: "07:30", timeZone: "UTC" } })).toBe('Its schedule has a field it can\'t have: "timeZone".');
+    expect(refused({ ...brief, model: "opus" })).toBe("It sets a model, which a proposal can't choose.");
+    expect(refused({ ...brief, runtimeMode: "full-access", threadId: "t" })).toBe("It sets how it asks and a chat, which a proposal can't choose.");
+    expect(refused({ ...brief, color: "red" })).toBe("It sets other settings, which a proposal can't choose.");
+    expect(refused({ ...brief, schedule: { type: "daily", time: "07:30", timeZone: "UTC" } })).toBe("Its schedule sets a time zone, which a proposal can't choose.");
     expect(refused({ title: "x" })).toBe("It needs a title and a prompt, as text.");
     expect(refused({ ...brief, title: "" })).toBe("Give it a name.");
     expect(refused({ ...brief, prompt: "   " })).toBe("Say what it should do each time.");

@@ -7,6 +7,7 @@
 import { assessDestination, presentOutboundDraft, type BotFeedRow } from "@open-bots/bot-kit/chat";
 import type { RuleOffer } from "@open-bots/bot-kit/control";
 import { ApprovalCard, DraftCard } from "@open-bots/bot-ui/chat/Cards";
+import { forgetCardMemory } from "@open-bots/bot-ui/lib/cardMemory";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -65,12 +66,14 @@ afterEach(async () => {
   host?.remove();
   root = null;
   host = null;
+  forgetCardMemory();
 });
 
 const $ = (scope: ParentNode, testId: string) => scope.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
 const $$ = (scope: ParentNode, testId: string) => [...scope.querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`)];
 const click = (element: HTMLElement | null) => act(async () => element!.click());
 const send = (scope: ParentNode) => $(scope, "draft-send") as HTMLButtonElement;
+const CHAT_A = "env-1|thread-a";
 
 describe("draft card destination", () => {
   it("a risky channel needs a tap on the destination before Send works", async () => {
@@ -187,6 +190,51 @@ describe("draft card destination", () => {
     expect(send(view).disabled).toBe(false);
   });
 
+  it("a confirm and a review outlive a remount (the dock remounts its card on a layout change, QA v0.4 bug 1)", async () => {
+    const onRespond = vi.fn(async () => null);
+    let view = await render(createElement(DraftCard, { onRespond, row: EXEC_TEAM, memoryScope: CHAT_A }));
+    await click($(view, "destination-confirm"));
+    expect(send(view).disabled).toBe(false);
+    await act(async () => root!.unmount());
+    view = await render(createElement(DraftCard, { onRespond, row: EXEC_TEAM, memoryScope: CHAT_A }));
+    expect($(view, "draft-destination")?.dataset.state).toBe("confirmed");
+    expect(send(view).disabled).toBe(false);
+    // Another request to the same place asks again.
+    await act(async () => root!.unmount());
+    view = await render(createElement(DraftCard, { onRespond, row: { ...EXEC_TEAM, key: "request:r2", approval: { ...EXEC_TEAM.approval, requestId: "r2" } }, memoryScope: CHAT_A }));
+    expect($(view, "draft-destination")?.dataset.state).toBe("confirm");
+    await act(async () => root!.unmount());
+    view = await render(createElement(DraftCard, { onRespond, row: NOWHERE, memoryScope: CHAT_A }));
+    await click($(view, "draft-view-request"));
+    await act(async () => root!.unmount());
+    view = await render(createElement(DraftCard, { onRespond, row: NOWHERE, memoryScope: CHAT_A }));
+    expect($(view, "draft-request")).not.toBeNull();
+    expect(send(view).disabled).toBe(false);
+  });
+
+  it("two chats with the same request id never share a confirm (ids may be per-session counters)", async () => {
+    const onRespond = vi.fn(async () => null);
+    let view = await render(createElement(DraftCard, { onRespond, row: EXEC_TEAM, memoryScope: CHAT_A }));
+    await click($(view, "destination-confirm"));
+    expect(send(view).disabled).toBe(false);
+    await act(async () => root!.unmount());
+    // Another thread, the same request id "r1": it asks again.
+    view = await render(createElement(DraftCard, { onRespond, row: EXEC_TEAM, memoryScope: "env-1|thread-b" }));
+    expect($(view, "draft-destination")?.dataset.state).toBe("confirm");
+    expect(send(view).disabled).toBe(true);
+    await act(async () => root!.unmount());
+    // Another server's thread of the same id too.
+    view = await render(createElement(DraftCard, { onRespond, row: EXEC_TEAM, memoryScope: "env-2|thread-a" }));
+    expect($(view, "draft-destination")?.dataset.state).toBe("confirm");
+    await act(async () => root!.unmount());
+    // Without a chat to keep it under, nothing is remembered.
+    view = await render(createElement(DraftCard, { onRespond, row: EXEC_TEAM }));
+    expect($(view, "draft-destination")?.dataset.state).toBe("confirm");
+    await act(async () => root!.unmount());
+    view = await render(createElement(DraftCard, { onRespond, row: EXEC_TEAM, memoryScope: CHAT_A }));
+    expect($(view, "draft-destination")?.dataset.state).toBe("confirmed");
+  });
+
   it("the footer's View full request counts as reviewing too, on every size", async () => {
     const view = await render(createElement(DraftCard, { onRespond: async () => null, row: NOWHERE }));
     const toggle = $(view, "draft-view-request")!;
@@ -201,16 +249,24 @@ describe("draft card: a destination rule (saved rules, step 4)", () => {
   it("offers Always allow with the rule's exact line and what it leaves open; a card whose session ended offers Allow next time", async () => {
     const onAlwaysAllow = vi.fn(async () => null);
     const exact = "mcp__connectors__slack_chat_post_message → #team-ops";
-    const view = await render(createElement(DraftCard, { onRespond: async () => null, row: TEAM_OPS, alwaysAllow: { exact, note: "Chief of Staff can then send anything there without asking.", onAlwaysAllow } }));
-    const button = $(view, "draft-always-allow") as HTMLButtonElement;
-    expect(button.textContent).toBe("Always allow");
-    // Without a tap on this new destination nothing goes, by rule or by hand.
-    expect(button.disabled).toBe(true);
+    const view = await render(createElement(DraftCard, { onRespond: async () => null, row: TEAM_OPS, alwaysAllow: { exact, label: "Always allow: Post to #team-ops", note: "Chief of Staff can then send anything there without asking.", onAlwaysAllow } }));
+    // A permanent rule is a deliberate act: it is in "⋯", never a visible button (simplify §6 row 4).
+    expect($(view, "draft-always-allow")).toBeNull();
+    const menu = async () => {
+      await click(view.querySelector<HTMLElement>('[aria-label="More actions"]'));
+      return $(document, "draft-always-allow")!;
+    };
+    let item = await menu();
+    // Its label names the scope; without a tap on this new destination nothing goes, by rule or by hand.
+    expect($(item, "always-allow-label")?.textContent).toBe("Always allow: Post to #team-ops");
+    expect(item.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     await click($(view, "destination-confirm"));
-    expect(button.disabled).toBe(false);
-    expect($(view, "approval-always-exact")?.textContent).toContain(exact);
-    expect($(view, "approval-always-exact")?.textContent).toContain("send anything there");
-    await click(button);
+    item = await menu();
+    expect(item.getAttribute("aria-disabled")).not.toBe("true");
+    expect($(item, "approval-always-exact")?.textContent).toContain(exact);
+    expect($(item, "approval-always-exact")?.textContent).toContain("send anything there");
+    await click(item);
     expect(onAlwaysAllow).toHaveBeenCalledTimes(1);
     await act(async () => root?.unmount());
     host?.remove();

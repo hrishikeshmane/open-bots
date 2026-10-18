@@ -7,6 +7,7 @@ import { UNREPORTED_STATUS, type ChatItem, type ChatItemOf, type ThreadChatView 
 
 import { connectorActionLabel, connectorTool, type ConnectorApp, type ConnectorCatalog } from "./connectors.ts";
 import { bareLabel, baseName, epochOf, firstLine, liveThoughtLine } from "./format.ts";
+import { liveSignInRetry } from "./providerErrors.ts";
 
 export type StepIcon =
   | "thought"
@@ -314,6 +315,8 @@ export function derivePendingStatus(chat: Pick<ThreadChatView, "items" | "activi
   if (todo && runningStep) return { label: bareLabel(runningStep.text), since: runStart };
   const error = items.findLast((item): item is ChatItemOf<"error"> => item.kind === "error");
   if (error?.retry && isLiveItem(error)) {
+    // A sign-in refusal won't pass on a retry: its card says what to do (feed.ts).
+    if (liveSignInRetry(error, true)) return { label: "Sign-in needed", since: runStart };
     return { label: `Retrying (${error.retry.attempt}${error.retry.maxAttempts ? `/${error.retry.maxAttempts}` : ""})`, since: runStart };
   }
   switch (chat.activity.runStatus) {

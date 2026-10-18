@@ -1,0 +1,59 @@
+// What keeps Bots from working, for the top of `openbots status` (QA v0.4: it buried a red sandbox,
+// a missing sign-in and a crashing Executor under ports and paths). From local facts only, so
+// status stays fast and needs no server session:
+//   sandbox  the same trial the Bots' readiness runs (bwrap sandboxes, socat relays), unless the
+//            owner made the sandbox optional; macOS: Claude Code's own, not checked here
+//   sign-in  the Bots' config dir has no login file and no cloud or API-key sign-in is set for the
+//            service (Bedrock, Vertex, ANTHROPIC_API_KEY); the server's own probe is what the web
+//            app shows, this is the hint. macOS keeps the login in the keychain: not judged there;
+//            nor on a dev stack (the fake agent)
+//   apps     a managed Executor this computer can't run, or one that keeps crashing (executorCli.mjs)
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+import { readOptions } from "./control/botsSettings.mjs";
+import { controlPaths } from "./control/config.mjs";
+import { botsSandboxSupport } from "./control/sandbox.mjs";
+import { managedExecutorTrouble } from "./executorCli.mjs";
+import { readServiceEnv } from "./serviceEnv.mjs";
+
+/** A cloud or API-key sign-in the Bots inherit: no login file is needed for it. */
+const INHERITED_SIGN_IN = Object.freeze(["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_API_KEY"]);
+
+/**
+ * `[{ id: "sandbox" | "sign-in" | "apps", text }]`, most basic first; empty when nothing local blocks.
+ * `sandbox`, `executorTrouble` and `serviceEnv` are for tests.
+ */
+export function statusBlockers(layout, { env = process.env, platform = process.platform, sandbox, executorTrouble = managedExecutorTrouble, serviceEnv } = {}) {
+  const paths = controlPaths(layout);
+  const blockers = [];
+  const optional = (() => {
+    try {
+      return readOptions(paths.controlDir).sandbox === "optional";
+    } catch {
+      return false;
+    }
+  })();
+  if (platform !== "darwin" && !optional) {
+    const support = sandbox ?? botsSandboxSupport(paths, { env });
+    if (!support.available) blockers.push({ id: "sandbox", text: `the sandbox isn't ready (${support.missing.join(", ")}): \`openbots tools install\` or \`openbots setup\`` });
+  }
+  // A dev stack runs the fake agent unless asked: no sign-in to need.
+  if (platform !== "darwin" && !layout.dev) {
+    const saved = serviceEnv !== undefined ? serviceEnv : (() => {
+      try {
+        return readServiceEnv(layout) ?? {};
+      } catch {
+        return {};
+      }
+    })();
+    const inherited = INHERITED_SIGN_IN.some((name) => Boolean(env[name]) || Boolean(saved[name]));
+    if (!fs.existsSync(paths.claudeBotsDir)) blockers.push({ id: "sign-in", text: "the Bots aren't set up yet: `openbots setup`" });
+    else if (!inherited && !fs.existsSync(path.join(paths.claudeBotsDir, ".credentials.json"))) {
+      blockers.push({ id: "sign-in", text: `the Bots aren't signed in: \`CLAUDE_CONFIG_DIR=${paths.claudeBotsDir} claude auth login\`` });
+    }
+  }
+  const apps = executorTrouble(layout);
+  if (apps) blockers.push({ id: "apps", text: apps });
+  return blockers;
+}

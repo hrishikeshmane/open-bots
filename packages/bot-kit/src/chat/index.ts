@@ -16,6 +16,7 @@ export * from "./connectors.ts";
 export * from "./destination.ts";
 export * from "./punycode.ts";
 export * from "./disclosure.ts";
+export * from "./dock.ts";
 export * from "./drafts.ts";
 export * from "./events.ts";
 export * from "./feed.ts";

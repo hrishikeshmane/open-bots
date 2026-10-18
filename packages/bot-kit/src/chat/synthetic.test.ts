@@ -162,6 +162,20 @@ describe("real-provider shapes", () => {
     expect(derive(waiting(chat([live]), {})).at(-1)).toMatchObject({ kind: "pending", label: "Retrying (2/5)" });
   });
 
+  it("a retry on a sign-in refusal says Sign in again at the first one, not after ten (QA v0.4 bug 11)", () => {
+    const retrying = (code: string, message = "Claude API 403.") => item("error", { status: "running", failureClass: "provider_error", message, code, retryable: true, resetAt: null, retry: { attempt: 1, maxAttempts: 10 } });
+    const rows = derive(waiting(chat([OWNER_MESSAGE, retrying("api_error_403")]), {}), { signInTo: "Amazon Bedrock" });
+    expect(only(rows, "error")).toEqual([expect.objectContaining({ title: "Sign in again", message: "Sign in to Amazon Bedrock again. It keeps retrying until you do or press Stop.", canRetry: false })]);
+    expect(rows.at(-1)).toMatchObject({ kind: "pending", label: "Sign-in needed" });
+    expect(only(derive(waiting(chat([OWNER_MESSAGE, retrying("api_error_401")]), {})), "error")).toHaveLength(1);
+    // Other retries stay the pending label; a 403 for a model the account can't use is not a sign-in.
+    expect(only(derive(waiting(chat([OWNER_MESSAGE, retrying("api_error_529")]), {})), "error")).toEqual([]);
+    expect(only(derive(waiting(chat([OWNER_MESSAGE, retrying("api_error_403", "You don't have access to the model with the specified model ID.")]), {})), "error")).toEqual([]);
+    // The server's signed-out error is a sign-in too, whatever its code.
+    const signedOut = item("error", { status: "failed", failureClass: "provider_error", message: "Claude could not authenticate. For subscription login, run `claude auth login` on this environment's machine, then start a new thread.", code: null, retryable: null, resetAt: null, retry: null });
+    expect(only(derive(failedRun(chat([OWNER_MESSAGE, signedOut])), { signInTo: "Amazon Bedrock" }), "error")[0]).toMatchObject({ title: "Sign in again", message: "Sign in to Amazon Bedrock again, then try again." });
+  });
+
   // Fresh-install QA FI-02/FI-12, as real Claude on Bedrock records it: the API error as the run's
   // reply ("invalid.." with Claude's doubled period), then T3's generic failure (api_error_400).
   const bedrockModelError = () => [
@@ -267,7 +281,7 @@ describe("real-provider shapes", () => {
     const real = item("command", { title: "Ran command", command: "rm -rf ./tmp/exports", program: "rm", exitCode: null, failed: false, outputOmitted: false, workspacePreparation: false, status: "running", nativeId: "c6" });
     const realCard = only(derive(waiting(chat([OWNER_MESSAGE, real]), { approvals: [approval({ requestId: "r2", nativeId: "c6", prompt: "rm -rf ./tmp/exports" })] })), "approval")[0]!;
     expect(realCard).toMatchObject({ detail: "rm -rf ./tmp/exports", detailIsCommand: true });
-    expect(realCard.actions.map((action) => action.label)).toEqual(["Allow once", "Allow this session", "Deny"]);
+    expect(realCard.actions.map((action) => action.label)).toEqual(["Allow once", "Allow this command this session", "Deny"]);
   });
 
   it("a tool's log duration leaves out the wait for its approval", () => {

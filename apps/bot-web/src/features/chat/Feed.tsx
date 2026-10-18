@@ -3,16 +3,18 @@
  * bottom while you are there, a "Jump to latest" pill when you are not, and older history loaded
  * from a top sentinel without moving what you are reading.
  */
-import { assessDestination, waitingSince, type BotFeedRow } from "@open-bots/bot-kit/chat";
+import { alwaysAllowLabel, assessDestination, folderRelativeTarget, waitingSince, type BotFeedRow } from "@open-bots/bot-kit/chat";
 import { RULE_DAILY_CAP, visibleRuleBytes } from "@open-bots/bot-kit/control";
 import { DraftCard, ApprovalCard, ErrorCard, NextTimeOffer, PlanCard, QuestionCard, SecretCard } from "@open-bots/bot-ui/chat/Cards";
 import { AssistantBody, BotRow, DayCaption, EventChip, OutcomeLine, PendingRow, StepList, UserBubble, WorkedToggle, type BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
+import { PendingApproval } from "@open-bots/bot-ui/chat/PendingApproval";
+import { PendingUserInput } from "@open-bots/bot-ui/chat/PendingUserInput";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { ArrowDownIcon, HourglassIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
-import type { EnvironmentId } from "@open-bots/t3-adapter";
+import { summarizeWorkSteps, type EnvironmentId } from "@open-bots/t3-adapter";
 
 import { browserTimeZone, installZone, useRoutineClock } from "~/lib/routineClock";
 
@@ -76,6 +78,10 @@ export interface FeedActions {
   readonly apps?: AppChatContext | null;
   /** A Bot's chat: its handoffs, from the launcher's ledger (cards, peer bubbles, answers); null elsewhere. */
   readonly handoffs?: HandoffChatContext | null;
+  /** A Bot's chat: its folder, which approval targets show their paths relative to; null elsewhere. */
+  readonly botFolder?: string | null;
+  /** This chat (`<environment>|<thread>`): what a waiting card remembers across remounts is kept under it. */
+  readonly chatScope?: string | null;
 }
 
 /**
@@ -107,12 +113,12 @@ function useMinute(): number {
  * card under a minute old, or one the server already closed. On the install's clock (Settings ›
  * Routines, the owner's zone; the pushes use it too), named when this browser's is another.
  */
-function CardWaiting(props: { readonly createdAt: string | null | undefined; readonly open: boolean }) {
+export function CardWaiting(props: { readonly createdAt: string | null | undefined; readonly open: boolean; readonly inline?: boolean | undefined }) {
   // Only a card that still waits keeps a minute timer and reads the install's clock.
-  return props.open ? <WaitingLine createdAt={props.createdAt} /> : null;
+  return props.open ? <WaitingLine createdAt={props.createdAt} inline={props.inline} /> : null;
 }
 
-function WaitingLine(props: { readonly createdAt: string | null | undefined }) {
+function WaitingLine(props: { readonly createdAt: string | null | undefined; readonly inline?: boolean | undefined }) {
   const now = useMinute();
   const clock = useRoutineClock();
   const info = "value" in clock ? clock.value : null;
@@ -122,16 +128,16 @@ function WaitingLine(props: { readonly createdAt: string | null | undefined }) {
   const text = since === null ? null : zone === browserTimeZone() ? since : `${since} (${zone})`;
   if (text === null) return null;
   return (
-    <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-muted-foreground max-md:text-[13px]" data-testid="card-waiting">
+    <p className={cn("flex items-center gap-1.5 text-[12px] text-muted-foreground max-md:text-[13px]", !props.inline && "mt-1.5")} data-testid="card-waiting">
       <HourglassIcon aria-hidden className="size-3 shrink-0" />
       {text}
     </p>
   );
 }
 
-type RowController = Pick<ChatController, "respond" | "answer" | "dismiss" | "answerSecret" | "toggleRun" | "retryLocal" | "retryFullInput" | "stop" | "alwaysAllow">;
+export type RowController = Pick<ChatController, "respond" | "answer" | "dismiss" | "answerSecret" | "toggleRun" | "retryLocal" | "retryFullInput" | "stop" | "alwaysAllow">;
 type FullFetch = ChatController["fullFetch"];
-const NO_FETCH: FullFetch = new Map();
+export const NO_FETCH: FullFetch = new Map();
 
 /**
  * The launcher's "Always allow" (or "Allow next time") offer for a card, as the card shows it: the
@@ -152,7 +158,8 @@ function ruleOfferFor(offers: ChatController["ruleOffers"] | undefined, requestI
           : null;
   // In a routine nobody watches the URL: fetches there are capped and pushed (step 4 review).
   const webNote = offer.kind === "web-host" ? ` In a routine, at most ${RULE_DAILY_CAP} fetches a day, each pushed to you.` : "";
-  return { exact: visibleRuleBytes(offer.exact), note: note === null ? null : `${note}${webNote}`, next: offer.next, saved: offer.saved, onAlwaysAllow };
+  const exact = visibleRuleBytes(offer.exact);
+  return { exact, label: alwaysAllowLabel({ kind: offer.kind, summary: offer.summary, exact }), note: note === null ? null : `${note}${webNote}`, next: offer.next, saved: offer.saved, onAlwaysAllow };
 }
 
 /** A draft card with its destination assessed (bot-kit `assessDestination`). */
@@ -172,6 +179,7 @@ function DraftRow(props: {
   }, [row.draft.destination, row.draft.app, drafts]);
   return (
     <DraftCard
+      memoryScope={props.actions.chatScope ?? null}
       alwaysAllow={ruleOfferFor(props.ruleOffers, row.approval.requestId, () => controller.alwaysAllow(row.approval.requestId), props.bot.name)}
       botName={props.bot.name}
       // Why this send never gets a rule (a channel, a DM, an outside address), said plainly.
@@ -195,7 +203,24 @@ function DraftRow(props: {
   );
 }
 
-const FeedRowView = memo(function FeedRowView(props: {
+/** A step group's one summary line, T3's (`summarizeWorkSteps` through the adapter). */
+function stepSummary(steps: Extract<BotFeedRow, { kind: "steps" }>["steps"]): string | null {
+  if (steps.length < 2) return null;
+  return summarizeWorkSteps(steps.map((step) => ({ id: step.key, kind: step.icon, label: step.label, mono: step.mono, failed: step.status === "fail", app: step.app ? { slug: step.app.slug, label: step.app.label } : null }))).summary;
+}
+
+/**
+ * What a folded turn did, after its time (review r1 SHOULD 4): one step in its own words ("Edited
+ * MEMORY.md"), several in T3's summary ("Read 3 files and ran 2 commands"); thoughts alone say nothing.
+ */
+export function foldSummary(steps: Extract<BotFeedRow, { kind: "worked" }>["steps"]): string | null {
+  const work = steps.filter((step) => step.icon !== "thought");
+  if (work.length === 0) return null;
+  if (work.length === 1) return [work[0]!.app?.label, work[0]!.label, work[0]!.mono].filter(Boolean).join(" ");
+  return stepSummary(work);
+}
+
+export const FeedRowView = memo(function FeedRowView(props: {
   readonly environmentId: EnvironmentId;
   readonly row: BotFeedRow;
   readonly bot: BotIdentity;
@@ -213,10 +238,13 @@ const FeedRowView = memo(function FeedRowView(props: {
   readonly lastUser?: boolean | undefined;
   /** Only reply rows get it: the newest reply (never folded). */
   readonly newestReply?: boolean | undefined;
+  /** In the decisions dock (DecisionDock): its place among the waiting decisions, and no Bot gutter. */
+  readonly docked?: { readonly index: number; readonly count: number } | undefined;
 }) {
   const { row, bot, controller, fullFetch } = props;
+  const docked = props.docked;
   const inBot = (children: ReactNode, testId?: string) =>
-    "header" in row ? (
+    docked === undefined && "header" in row ? (
       <BotRow bot={bot} header={row.header} testId={testId}>
         {children}
       </BotRow>
@@ -233,9 +261,10 @@ const FeedRowView = memo(function FeedRowView(props: {
     case "assistant":
       return inBot(<ReplyMessage environmentId={props.environmentId} newest={props.newestReply === true} row={row} />, "assistant-message");
     case "worked":
-      return inBot(<WorkedToggle controls={`steps-${row.runId}`} expanded={row.expanded} failed={row.failed} label={row.label} onToggle={() => controller.toggleRun(row.runId)} />);
+      return inBot(<WorkedToggle controls={`steps-${row.runId}`} expanded={row.expanded} failed={row.failed} label={row.label} onToggle={() => controller.toggleRun(row.runId)} summary={foldSummary(row.steps)} />);
     case "steps":
-      return inBot(<StepList id={row.runId ? `steps-${row.runId}` : undefined} steps={row.steps} />);
+      // A run's whole step list under its "Worked for" line shows as it is: a second summary would repeat that line (QA v0.4 bug 8).
+      return inBot(<StepList id={row.runId ? `steps-${row.runId}` : undefined} steps={row.steps} summary={row.inFold ? null : stepSummary(row.steps)} />);
     case "plan":
       return inBot(<PlanCard row={row} />);
     case "chip":
@@ -273,7 +302,31 @@ const FeedRowView = memo(function FeedRowView(props: {
           <CardWaiting createdAt={row.approval.createdAt} open={row.ended === null && row.approval.live} />
         </>,
       );
-    case "approval":
+    case "approval": {
+      // Paths in the Bot's folder read relative to it ("MEMORY.md"); the full request keeps them whole.
+      const folder = props.actions.botFolder ?? null;
+      const shown = folder !== null && row.detail !== null && !row.detailIsCommand ? { ...row, detail: folderRelativeTarget(row.detail, folder) } : row;
+      if (docked !== undefined) {
+        return (
+          <PendingApproval
+            memoryScope={props.actions.chatScope ?? null}
+            alwaysAllow={ruleOfferFor(props.ruleOffers, row.approval.requestId, () => controller.alwaysAllow(row.approval.requestId), bot.name)}
+            fullFailed={row.toolItemId !== null && fullFetch.get(row.toolItemId) === "failed"}
+            loadingFull={row.needsFullInput && row.toolItemId !== null && fullFetch.get(row.toolItemId) === "loading"}
+            onRespond={(decision) => {
+              if (row.via === "question" && row.answers) {
+                if (decision === "accept") return row.answers.allow ? controller.answer(row.approval.requestId, row.answers.allow) : controller.stop();
+                return row.answers.deny ? controller.answer(row.approval.requestId, row.answers.deny) : controller.stop();
+              }
+              return controller.respond(row.approval.requestId, decision, { toolName: row.toolName, connector: row.connector });
+            }}
+            onRetryFull={row.toolItemId ? () => controller.retryFullInput(row.toolItemId!) : undefined}
+            position={docked}
+            row={shown}
+            waiting={<CardWaiting createdAt={row.approval.createdAt} inline open={row.ended === null && row.approval.live} />}
+          />
+        );
+      }
       return inBot(
         <>
           <ApprovalCard
@@ -291,12 +344,24 @@ const FeedRowView = memo(function FeedRowView(props: {
               }
               return controller.respond(row.approval.requestId, decision, { toolName: row.toolName, connector: row.connector });
             }}
-            row={row}
+            row={shown}
           />
           <CardWaiting createdAt={row.approval.createdAt} open={row.ended === null && row.approval.live} />
         </>,
       );
+    }
     case "question":
+      if (docked !== undefined) {
+        return (
+          <PendingUserInput
+            onAnswer={(answers) => controller.answer(row.request.requestId, answers)}
+            onDismiss={row.request.dismissible ? () => controller.dismiss(row.request.requestId) : undefined}
+            position={docked}
+            row={row}
+            waiting={<CardWaiting createdAt={row.request.createdAt} inline open={row.answerable && row.request.live} />}
+          />
+        );
+      }
       return inBot(
         <>
           <QuestionCard
@@ -334,7 +399,7 @@ const FeedRowView = memo(function FeedRowView(props: {
     case "app-attention":
       return inBot(<AppRequestRow context={props.actions.apps ?? null} row={row} />, "app-request-row");
     case "handoff":
-      return inBot(<HandoffRow context={props.actions.handoffs ?? null} row={row} />, "handoff-row");
+      return inBot(<HandoffRow context={props.actions.handoffs ?? null} position={docked} row={row} />, "handoff-row");
     case "handoff-answer":
       return inBot(<HandoffAnswerRow context={props.actions.handoffs ?? null} row={row} />);
     case "peer":
@@ -378,23 +443,26 @@ export function Feed(props: {
   readonly filesSlug?: string | null | undefined;
   /** What a message's actions do (quote, send again, edit); null: no actions. */
   readonly messageActions?: MessageActions | null | undefined;
+  /** The rows to show (the chat's, without the decisions the dock holds); default the controller's. */
+  readonly rows?: ReadonlyArray<BotFeedRow> | undefined;
 }) {
   const { controller } = props;
+  const sourceRows = props.rows ?? controller.rows;
   const { chat } = controller;
   // A failed connector call's row shows only when its app needs signing in (connect from the chat),
   // and stays once shown: after Reconnect it says the app is signed in again.
   const apps = props.actions.apps ?? null;
   const shownAttention = useRef(new Set<string>());
   const rows = useMemo(() => {
-    if (!controller.rows.some((row) => row.kind === "app-attention")) return controller.rows;
-    return controller.rows.filter((row) => {
+    if (!sourceRows.some((row) => row.kind === "app-attention")) return sourceRows;
+    return sourceRows.filter((row) => {
       if (row.kind !== "app-attention") return true;
       if (shownAttention.current.has(row.key)) return true;
       if (!(apps?.needsAttention(row.app) ?? false)) return false;
       shownAttention.current.add(row.key);
       return true;
     });
-  }, [controller.rows, apps]);
+  }, [sourceRows, apps]);
   const { respond, answer, dismiss, answerSecret, toggleRun, retryLocal, sentAt, sentHere, fullFetch, retryFullInput, stop, alwaysAllow, ruleOffers } = controller;
   const handlers = useMemo(
     () => ({ respond, answer, dismiss, answerSecret, toggleRun, retryLocal, retryFullInput, stop, alwaysAllow }),

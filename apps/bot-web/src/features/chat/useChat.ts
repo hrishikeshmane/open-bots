@@ -91,6 +91,8 @@ export function useChat(
     readonly codexRunBlocker?: RunBlocker | null;
     /** The Bot's slug: a codex-bots Bot's folder is checked before every send. */
     readonly botSlug?: string | null;
+    /** A dev launcher's QA instances whose cards get "Always allow" offers too (`useThreadRules`). */
+    readonly ruleOfferInstances?: ReadonlyArray<string>;
     readonly serverStartedAt?: string | null;
     readonly extraEvents?: ReadonlyArray<FeedEvent>;
     /** A Bot's home chat: its routine runs in a fresh chat, as chips (docs/hld/side-chats.md). */
@@ -138,7 +140,7 @@ export function useChat(
   }, []);
   const editGrant = useEditGrant(environmentId, threadId, chat, attendedRun);
   // Saved approval rules ("Always allow"): the launcher's offers for open cards, and what rules allowed.
-  const threadRules = useThreadRules(threadId, chat, botSlug);
+  const threadRules = useThreadRules(threadId, chat, botSlug, options.ruleOfferInstances);
   const onCodex = chat?.model.instanceId === CODEX_BOTS_INSTANCE_ID;
   const runBlocker = onCodex ? codexBlocker : claudeRunBlocker;
   const codexBlockerRef = useRef(codexBlocker);

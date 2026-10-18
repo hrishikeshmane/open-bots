@@ -14,10 +14,12 @@ import type { CatalogApp, ConnectorAllowlist, ConnectorAuditEntry, ConnectorSand
 import type { BotSpec } from "../domain/botSpec.ts";
 import type { BotState } from "../domain/botState.ts";
 import { classLabel } from "./access.ts";
+import { CODEX_NO_APPS } from "./appsSetup.ts";
 
 export { connectorApp, type ConnectorApp };
 export * from "./access.ts";
 export * from "./appRequest.ts";
+export * from "./appsSetup.ts";
 
 /** Every class, least to most consequential. */
 export const CLASS_ORDER: ReadonlyArray<ToolClassName> = ["read", "write", "outbound", "destructive", "financial"];
@@ -251,7 +253,9 @@ export function connectorSupport(input: { readonly driver: string | null; readon
   if (input.driver === "claudeAgent") return { ok: true };
   if (input.dev === true && (input.instanceId === "fake" || input.driver === "acpRegistry")) return { ok: true };
   if (input.driver === null && input.instanceId === null) return { ok: false, reason: "Pick a provider for this Bot first." };
-  return { ok: false, reason: "Connectors need a Claude Bot for now." };
+  // Said plainly where it matters (M10): a Codex Bot is told it can't have apps yet.
+  if (input.driver === "codex" || input.instanceId === "codex-bots") return { ok: false, reason: CODEX_NO_APPS };
+  return { ok: false, reason: "Apps work with Claude Bots only." };
 }
 
 /** Bots granted an app (`slug`), from the launcher's overview. */

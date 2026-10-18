@@ -20,12 +20,12 @@ export { classVerb };
 import type { CatalogApp, ConnectorAllowlist, ConnectorSandboxPolicy, ConnectorsOverview, ToolClassName } from "../control/index.ts";
 
 /** Why a Bot's apps are off: the launcher's `paused`, or a grant that never installed. */
-export type AccessPause = "sandbox" | "mcp_json_changed" | "above_ceiling" | "not_installed";
+export type AccessPause = "sandbox" | "mcp_json_changed" | "above_ceiling" | "app_held" | "not_installed";
 
 export interface BotAccessInput {
   readonly allowlist: ConnectorAllowlist | null | undefined;
   /** The launcher's `paused` for this Bot (overview). */
-  readonly paused?: "sandbox" | "mcp_json_changed" | "above_ceiling" | null | undefined;
+  readonly paused?: "sandbox" | "mcp_json_changed" | "above_ceiling" | "app_held" | null | undefined;
   /** False when a grant is stored but not installed (its sessions get no apps). */
   readonly installed?: boolean | undefined;
   /** The launcher's policy: an acting grant pauses while acting grants are not allowed. */
@@ -86,6 +86,7 @@ const PAUSE_TEXT: Readonly<Record<AccessPause, string>> = {
   sandbox: "Apps paused: sandbox off",
   mcp_json_changed: "Apps paused: .mcp.json edited",
   above_ceiling: "Apps paused: more than this imported Bot asked for",
+  app_held: "Apps paused: an app in Executor took one of their names",
   not_installed: "Apps paused: not installed",
 };
 

@@ -6,6 +6,7 @@ import { AVATAR_SHAPES, BOT_COLORS, SHAPE_NAMES } from "@open-bots/bot-kit/bots"
 import type { AvatarShape } from "@open-bots/bot-kit/domain";
 import { BotAvatar } from "@open-bots/bot-ui/avatar/BotAvatar";
 import { cn } from "@open-bots/bot-ui/lib/utils";
+import { Popover, PopoverPopup, PopoverTrigger } from "@open-bots/bot-ui/components/popover";
 import { CheckIcon } from "lucide-react";
 import { useRef, type KeyboardEvent } from "react";
 
@@ -97,5 +98,27 @@ export function AvatarPicker(props: {
         })}
       </div>
     </div>
+  );
+}
+
+/** One avatar button that opens the picker (simplify-v04 change 8: 19 controls become one). */
+export function AvatarButton(props: {
+  readonly avatar: { readonly shape: AvatarShape; readonly color: string };
+  readonly onChange: (avatar: { readonly shape: AvatarShape; readonly color: string }) => void;
+}) {
+  return (
+    <Popover>
+      <PopoverTrigger
+        aria-label="Change avatar"
+        className="grid size-16 shrink-0 place-items-center rounded-2xl bg-control outline-none transition-colors hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring max-sm:size-14"
+        data-testid="avatar-button"
+        title="Change avatar"
+      >
+        <BotAvatar color={props.avatar.color} shape={props.avatar.shape} size={44} />
+      </PopoverTrigger>
+      <PopoverPopup align="start" data-testid="avatar-popover" side="bottom" sideOffset={6} width="md">
+        <AvatarPicker color={props.avatar.color} onChange={props.onChange} shape={props.avatar.shape} />
+      </PopoverPopup>
+    </Popover>
   );
 }

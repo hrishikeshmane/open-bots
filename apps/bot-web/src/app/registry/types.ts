@@ -28,8 +28,11 @@ export interface RouteContext {
  * with the full path (/bots/$slug/memory); do not nest into routes you do not own.
  */
 
-/** Where a sidebar section renders. */
-export type SidebarSlot = "top" | "main" | "footer";
+/**
+ * Where a sidebar section renders. `settings` replaces `top` and `main` on /settings (desktop and
+ * tablet), as T3's AppSidebarLayout swaps its sidebar for the settings nav.
+ */
+export type SidebarSlot = "top" | "main" | "footer" | "settings";
 
 export interface SidebarSection {
   /** Unique across features, e.g. "roster.bots". */
@@ -116,6 +119,7 @@ export interface PaletteSource {
 }
 
 export interface CommandContext {
+  /** A path, optionally with a "#hash" (a Settings section). */
   readonly navigate: (to: string) => void;
   readonly selection: ShellSelection;
   readonly shell: ShellControls;

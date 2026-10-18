@@ -446,6 +446,19 @@ export function botsNamed(name: string, records: ReadonlyArray<Pick<BotRecord, "
   return records.flatMap((record) => (record.slug !== exceptSlug && record.spec && nameKey(record.spec.name) === key ? [record.spec.name] : []));
 }
 
+/**
+ * A name no other Bot has (the same comparison as `botsNamed`): the name itself, else "Name 2",
+ * "Name 3"… One tap on a template never makes a second "Inbox Triage" silently.
+ */
+export function freeBotName(name: string, records: ReadonlyArray<Pick<BotRecord, "slug" | "spec">>): string {
+  const taken = new Set(records.flatMap((record) => (record.spec ? [nameKey(record.spec.name)] : [])));
+  if (!taken.has(nameKey(name))) return name;
+  for (let n = 2; ; n += 1) {
+    const candidate = `${name} ${n}`;
+    if (!taken.has(nameKey(candidate))) return candidate;
+  }
+}
+
 /** Named sections in use, for the section picker (alphabetical). */
 export function sectionsInUse(records: ReadonlyArray<BotRecord>): ReadonlyArray<string> {
   return [...new Set(records.flatMap((record) => (record.state?.placement.section ? [record.state.placement.section] : [])))].toSorted((a, b) =>

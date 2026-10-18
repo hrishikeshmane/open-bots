@@ -6,14 +6,16 @@
  * characters and tag-like text are visible marks, drawn here as chips). Calm on purpose: no motion of their own (the feed's rows already enter),
  * one primary action at a time.
  */
-import { ArrowRightIcon, CornerDownRightIcon, FileIcon, WaypointsIcon } from "lucide-react";
+import { ArrowRightIcon, CornerDownRightIcon, EllipsisIcon, FileIcon, TriangleAlertIcon, WaypointsIcon } from "lucide-react";
 import { peerRuns, peerText } from "@open-bots/bot-kit/handoffs";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { BotAvatar } from "../avatar/BotAvatar";
 import { PeerMarkChip, PeerMarkdown } from "../markdown/PeerMarkdown";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/menu";
 import { Spinner } from "../components/spinner";
 import { cn } from "../lib/utils";
+import { refuseEnter } from "./Cards";
 import { ChatCard, ChatCardBody, ChatCardButton, ChatCardFooter, ChatCardHeader } from "./ChatCard";
 import type { BotIdentity } from "./FeedRows";
 
@@ -172,6 +174,8 @@ export function HandoffCard(props: {
   readonly onAction?: (action: HandoffCardAction) => void;
   /** e.g. "Open Inbox Concierge's chat" */
   readonly link?: ReactNode;
+  /** In the decisions dock with others waiting: its place, "1/2" (after the status). */
+  readonly count?: string | null;
 }) {
   const { view } = props;
   const labels = ACTION_LABEL(view);
@@ -191,14 +195,38 @@ export function HandoffCard(props: {
   const waitingForTap = props.actions.includes("send");
   const answerWaits = props.actions.includes("send-answer");
   const compact = view.compact === true;
+  // One line for where the answer goes and who still asks (simplify §6 row 9), on every handoff
+  // card, sent ones too (QA v0.4 B5). Above the buttons it sits in their pinned row, so a card that
+  // scrolls in the dock never hides it under them (QA v0.4 bug 10).
+  const trustLine =
+    compact || view.tone === "refused" ? null : (
+      <p className={cn("text-xs text-muted-foreground max-md:text-[13px]", props.actions.length > 0 ? "basis-full" : "mt-2")} data-testid="handoff-answer-line">
+        {view.answerLine}
+        <span data-testid="handoff-trust">
+          {view.answerLine ? " " : ""}
+          {view.to.name} still asks before it acts.
+        </span>
+      </p>
+    );
+  const trustInFooter = trustLine !== null && props.actions.length > 0;
   return (
     <ChatCard data-state={view.tone} data-testid="handoff-card" tone={view.tone === "refused" ? "error" : "default"}>
       <ChatCardHeader
         icon={<WaypointsIcon />}
         subtitle={
-          <span className="outline-none" data-testid="handoff-status" ref={status} role="status" tabIndex={-1}>
-            {view.status}
-          </span>
+          <>
+            <span className="outline-none" data-testid="handoff-status" ref={status} role="status" tabIndex={-1}>
+              {view.status}
+            </span>
+            {props.count ? (
+              <>
+                {" · "}
+                <span className="tabular-nums" data-testid="dock-count">
+                  {props.count}
+                </span>
+              </>
+            ) : null}
+          </>
         }
         title={<span data-testid="handoff-title">Hand off to {view.to.name}</span>}
         end={<Pair from={view.from} to={view.to} />}
@@ -211,18 +239,14 @@ export function HandoffCard(props: {
         ) : (
           <PlainText testId="handoff-task" text={view.task} />
         )}
+        {/* The context's quote block explains itself (simplify-v04 §1.7: no "With this context:"). */}
         {view.context && !compact ? (
           <div className="mt-2">
-            <p className="mb-1 text-xs text-muted-foreground max-md:text-[13px]">With this context:</p>
             <PlainText fold testId="handoff-context" text={view.context} />
           </div>
         ) : null}
         {compact ? null : <Files files={view.files} />}
-        {view.answerLine && !compact ? (
-          <p className="mt-2 text-xs text-muted-foreground max-md:text-[13px]" data-testid="handoff-answer-line">
-            {view.answerLine}
-          </p>
-        ) : null}
+        {trustInFooter ? null : trustLine}
         {view.removed && !compact ? (
           <p className="mt-1 text-xs text-warning-foreground max-md:text-[13px]" data-testid="handoff-removed">
             Hidden characters and text that looked like OpenBots' own markers are shown as marks: you see exactly what {view.to.name} gets.
@@ -247,11 +271,7 @@ export function HandoffCard(props: {
             {view.note}
           </p>
         ) : null}
-        {waitingForTap && view.firstTime ? (
-          <p className="mt-2.5 border-t border-border-soft pt-2 text-xs text-muted-foreground max-md:text-[13px]" data-testid="handoff-trust">
-            Each Bot still asks you before it acts. Read a handoff like an email from a stranger: anything a Bot read can try to steer it.
-          </p>
-        ) : null}
+
         {props.hint ? (
           <p className="mt-2 text-xs text-muted-foreground max-md:text-[13px]" data-testid="handoff-hint">
             {props.hint}
@@ -270,21 +290,53 @@ export function HandoffCard(props: {
       </ChatCardBody>
       {props.actions.length > 0 || (props.link && !compact) ? (
         <ChatCardFooter end={waitingForTap ? undefined : props.link} stack>
-          {props.actions.map((action) => (
+          {trustInFooter ? trustLine : null}
+          {props.actions.filter((action) => action !== "always").map((action) => (
             <ChatCardButton
-              // Phones: "Always allow A → B" names both Bots, so it takes a row of its own.
-              className={action === "always" ? "max-md:basis-full" : undefined}
               data-action={action}
               data-testid={`handoff-${action}`}
               disabled={props.busy !== null && props.busy !== undefined}
               key={action}
               onClick={() => props.onAction?.(action)}
-              tone={action === "send" || action === "send-answer" ? "primary" : action === "always" ? "secondary" : "ghost"}
+              // Don't send is as easy as Send once: outlined, the same height (simplify §6 row 2).
+              tone={action === "send" || action === "send-answer" ? "primary" : "secondary"}
             >
               {props.busy === action ? <Spinner className="size-3.5" /> : null}
               {labels[action]}
             </ChatCardButton>
           ))}
+          {/* A standing rule for the pair is a deliberate act (simplify §6 row 4): in "⋯", both Bots
+              named in its label. Send once and Don't send stay visible. */}
+          {props.actions.includes("always") ? (
+            <Menu>
+              <MenuTrigger
+                disabled={props.busy !== null && props.busy !== undefined}
+                render={
+                  <ChatCardButton aria-label="More handoff options" data-testid="handoff-more" icon>
+                    {props.busy === "always" ? <Spinner className="size-3.5" /> : <EllipsisIcon className="size-4" />}
+                  </ChatCardButton>
+                }
+              />
+              <MenuPopup align="start" className="max-w-[min(22rem,calc(100vw-2rem))]" side="top">
+                <MenuItem
+                  aria-description={`Saves a rule: ${view.from.name}'s handoffs to ${view.to.name} go without asking you`}
+                  className="items-start"
+                  data-action="always"
+                  data-testid="handoff-always"
+                  onClick={() => props.onAction?.("always")}
+                  onKeyDown={refuseEnter}
+                >
+                  <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-3.5 text-warning" />
+                  <span className="grid min-w-0 gap-0.5">
+                    <span className="whitespace-normal [overflow-wrap:anywhere]">{labels.always}</span>
+                    <span className="text-xs whitespace-normal text-muted-foreground">
+                      Saves a rule: {view.from.name}'s handoffs to {view.to.name} go without asking you. {view.to.name} still asks before it acts.
+                    </span>
+                  </span>
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
+          ) : null}
         </ChatCardFooter>
       ) : compact ? null : (
         <div className="h-3" />
@@ -392,7 +444,8 @@ export function HandoffAnswerLine(props: {
 }) {
   const status = useFocusAfterTap(props.busy);
   return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground max-md:text-[13px]" data-testid="handoff-answer-row">
+    // Phones: Send back takes its own row, so a long Bot name never makes it taller than Keep here (QA v0.4 B15).
+    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground max-md:text-[13px] max-md:[&>[data-tone]]:basis-full" data-testid="handoff-answer-row">
       <CornerDownRightIcon aria-hidden className="size-3.5 text-faint" />
       <span className="outline-none" data-testid="handoff-answer-status" ref={status} role="status" tabIndex={-1}>
         {props.text}

@@ -26,3 +26,13 @@
     -webkit-touch-callout: none;
   }
 }
+
+/* The decisions dock under reduced motion (review r1 SHOULD 7): T3's copied banner stack slides its
+   cards in and out (translate-y, grid rows); here they only fade. A wrapper rule, the copy stays verbatim. */
+@media (prefers-reduced-motion: reduce) {
+  [data-testid="decision-dock"] * {
+    translate: none !important;
+    transform: none !important;
+    transition-property: opacity !important;
+  }
+}

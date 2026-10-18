@@ -7,6 +7,9 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { nativeBinaryProblem } from "../../apps/openbots/src/paths.mjs";
+import { hostSetting } from "./hostSettings.mjs";
+
 /**
  * A wrapper: a file not named as Claude's own (`claude`, `cli.js`, the installer's `<version>`), e.g.
  * a launcher binary every tool name links to, or a script that is not a node entry point
@@ -48,14 +51,14 @@ const onPath = (name) => {
 };
 
 /**
- * Native binaries, newest first: `$OPEN_BOTS_CLAUDE_NATIVE`, then Claude's installer's
+ * Native binaries, newest first: `$OPEN_BOTS_CLAUDE_NATIVE` (or host.env's: hostSettings.mjs), then Claude's installer's
  * (~/.local/share/claude/versions/<v>), then the `claude` on PATH unless it is a wrapper.
  */
 export function nativeCandidates() {
   const home = os.homedir();
   const out = [];
-  const named = process.env.OPEN_BOTS_CLAUDE_NATIVE;
-  if (typeof named === "string" && path.isAbsolute(named) && fs.existsSync(named)) out.push(named);
+  const named = hostSetting("OPEN_BOTS_CLAUDE_NATIVE");
+  if (typeof named === "string" && nativeBinaryProblem(named) === null) out.push(named);
   for (const [dir, file] of [[path.join(home, ".local", "share", "claude", "versions"), null]]) {
     let names = [];
     try {

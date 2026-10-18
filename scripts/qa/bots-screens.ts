@@ -101,8 +101,10 @@ steps.push(
   leave("/bots/new/blank"),
   // Hidden, so the Hidden Bots page has a row.
   { goto: `${web}/bots/${tempSlug}/edit` },
-  { waitFor: "[data-testid=toggle-hidden]" },
+  { waitFor: "[data-testid=edit-more]" },
   { sleep: 800 },
+  { click: "[data-testid=edit-more]" },
+  { waitFor: "[data-testid=toggle-hidden]" },
   { click: "[data-testid=toggle-hidden]" },
   { sleep: 1500 },
 );

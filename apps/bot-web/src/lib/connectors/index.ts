@@ -20,10 +20,16 @@
  *   revokeBotGrants(slug)        revoke every app of the Bot
  *   startConnect(app, req)       an Executor connect link (open it), then pollConnection(id)
  *   disconnectAccount(app, req, account)
+ *   turnOnApps()                 Turn on apps: the launcher sets up and starts Executor (then poll useExecutor)
+ *   addCatalogApp(entry)         add an app from Executor's catalog (useAvailableApps lists it)
+ *   addCustomApp(name, url)      add a custom app from an MCP server URL
+ *   Neither add grants anything: a Bot gets an app only from its Apps page or a chat's card.
  */
 import { connectorCatalogFromManifest, type ConnectorCatalog } from "@open-bots/bot-kit/chat";
 import { botAccessFromOverview, draftFromAllowlist, toAllowlist, type BotAccess, type GrantDraft } from "@open-bots/bot-kit/connectors";
 import type {
+  AddedApp,
+  AvailableApps,
   CatalogApp,
   ConnectionLink,
   ConnectionState,
@@ -35,6 +41,7 @@ import type {
   DisconnectResult,
   ExecutorCatalog,
   ExecutorStatus,
+  ExecutorTurnOn,
   GrantResult,
   RevokeResult,
 } from "@open-bots/bot-kit/control";
@@ -185,6 +192,11 @@ function keyed<A>(key: string, fetch: (client: ControlClient) => Promise<Control
 
 export function useExecutor(): Loadable<ExecutorStatus> {
   return useResource("executor", keyed("executor", (client) => client.executor()), { refreshMs: 30_000 });
+}
+
+/** Executor's own catalog of apps to add (Connect apps' "Add an app"). */
+export function useAvailableApps(enabled = true): Loadable<AvailableApps> {
+  return useResource(enabled ? "available" : null, keyed("available", (client) => client.availableApps()));
 }
 
 export function useConnectorCatalog(): Loadable<ExecutorCatalog> {
@@ -367,4 +379,55 @@ export async function executorDashboardLink(path: "/apps/add" | "/apps" | "/acco
   if (control === null) return missing;
   const result = await control.executorDashboardLink(path);
   return result.ok ? { ok: true, value: result.value } : { ok: false, error: result.error, status: result.status };
+}
+
+/**
+ * Turn on apps: the launcher runs `executor setup` + `start` in the background. Resolves once it
+ * is no longer starting (on, or failed with its reason), re-reading the status every 1.5 s.
+ */
+export async function turnOnApps({ timeoutMs = 180_000 }: { readonly timeoutMs?: number } = {}): Promise<ActionResult<ExecutorTurnOn>> {
+  const control = launcherControlClient();
+  if (control === null) return missing;
+  const started = await control.turnOnExecutor();
+  if (!started.ok) return { ok: false, error: started.error, status: started.status, ...(started.code === undefined ? {} : { code: started.code }) };
+  await refreshConnectors("executor");
+  const deadline = Date.now() + timeoutMs;
+  let state: ExecutorTurnOn = started.value;
+  while (state.state === "starting" && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const status = await control.executor();
+    if (status.ok && status.value.turnOn) state = status.value.turnOn;
+  }
+  await afterWrite();
+  await refreshConnectors("available");
+  if (state.state === "starting") return { ok: false, error: "Executor is still starting. Check again in a minute.", status: 0 };
+  return state.state === "failed" ? { ok: false, error: state.error ?? "Executor didn't start.", status: 0 } : { ok: true, value: state };
+}
+
+const added = async (result: ControlResult<AddedApp>): Promise<ActionResult<AddedApp>> => {
+  await Promise.all([refreshConnectors("available"), refreshConnectors("catalog")]);
+  return result.ok ? { ok: true, value: result.value } : { ok: false, error: result.error, status: result.status, ...(result.code === undefined ? {} : { code: result.code }) };
+};
+
+/** Adds an app from Executor's catalog; no Bot gets it until you grant it. */
+export async function addCatalogApp(entry: string, name?: string): Promise<ActionResult<AddedApp>> {
+  const control = launcherControlClient();
+  if (control === null) return missing;
+  return added(await control.addCatalogApp(name === undefined ? { entry } : { entry, name }));
+}
+
+/** A held-back app's slug back, once the owner removed that app in Executor. */
+export async function releaseHeldApp(slug: string): Promise<ActionResult<{ readonly released: string }>> {
+  const control = launcherControlClient();
+  if (control === null) return missing;
+  const result = await control.releaseHeldApp(slug);
+  await afterWrite();
+  return result.ok ? { ok: true, value: result.value } : { ok: false, error: result.error, status: result.status, ...(result.code === undefined ? {} : { code: result.code }) };
+}
+
+/** Adds a custom app from an MCP server URL (the launcher checks it again); no Bot gets it until you grant it. */
+export async function addCustomApp(name: string, url: string): Promise<ActionResult<AddedApp>> {
+  const control = launcherControlClient();
+  if (control === null) return missing;
+  return added(await control.addCustomApp({ name: name.trim(), url: url.trim() }));
 }

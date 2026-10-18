@@ -103,14 +103,17 @@ describe("the handoff card", () => {
     expect(node.querySelector("[data-testid=handoff-removed]")).not.toBeNull();
     // OpenBots marked text in it: Send once, never Always allow (design review r1).
     expect(actions(node)).toEqual(["send", "decline"]);
-    expect(node.querySelector("[data-testid=handoff-trust]")?.textContent).toBe("Each Bot still asks you before it acts. Read a handoff like an email from a stranger: anything a Bot read can try to steer it.");
+    // One line says where the answer goes and who still asks (simplify §6 row 9).
+    expect(node.querySelector("[data-testid=handoff-answer-line]")?.textContent).toBe("Its answer waits for you here. Inbox Concierge still asks before it acts.");
     await act(async () => (node.querySelector("[data-action=send]") as HTMLButtonElement).click());
     expect(taps).toEqual([["ho_0000000000000001", "send"]]);
     // After the tap settles, focus is on the card's status line.
     expect(document.activeElement?.getAttribute("data-testid")).toBe("handoff-status");
     act(() => root?.unmount());
     const clean = render(createElement(HandoffRow, { row: handoffRow('{"to":"inbox-concierge","task":"x"}'), context: context([record({ task: "Draft it", removed: 0 })]) }));
-    expect(actions(clean)).toEqual(["send", "always", "decline"]);
+    // Send once and Don't send stay visible; Always allow A → B waits in "⋯" (simplify §6 row 4).
+    expect(actions(clean)).toEqual(["send", "decline"]);
+    expect(clean.querySelector("[data-testid=handoff-more]")).not.toBeNull();
   });
 
   it("takes its state from the ledger only: working shows Stop; an answer waiting shows Send back and Keep here", () => {

@@ -7,8 +7,9 @@
 // hash to this release's pin and pass their trials where they were downloaded), when no recorded
 // tools work and the system has no working pair (`--force`: anyway). A recorded bwrap older than
 // 0.12.0 doesn't work (sandbox.mjs BWRAP_MIN_VERSION), so `install` replaces it.
-// `ensureSandboxTools` is that decision as a function, for `openbots setup` to call: nothing does
-// yet but `tools install` (the v0.4 M2 setup wires it in).
+// `ensureSandboxTools` is that decision as a function: `tools install` and `openbots setup` call it.
+// Their source is the copy this package carries (prebuiltTools.mjs bundledToolsDir) unless
+// `--from` names another, so neither needs a download.
 import { spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -16,7 +17,7 @@ import * as path from "node:path";
 
 import { controlPaths } from "./control/config.mjs";
 import { bwrapBelowFloor, BWRAP_FLAW_MESSAGE, BWRAP_MIN_VERSION, bwrapTrial, bwrapVersionText, checkToolsBin, findOnPath, recordedSha256, SANDBOX_BINARIES, sandboxToolsBin, socatTrial, TOOLS_MANIFEST } from "./control/sandbox.mjs";
-import { fetchPrebuiltTools, parseToolsSource, PREBUILT_SANDBOX_TOOLS, prebuiltOrigin, prebuiltWorkDir } from "./prebuiltTools.mjs";
+import { bundledToolsDir, fetchPrebuiltTools, parseToolsSource, PREBUILT_SANDBOX_TOOLS, prebuiltOrigin, prebuiltWorkDir } from "./prebuiltTools.mjs";
 
 const sha256 = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 /** Where `tools status` and `install` look for the system's own tools (root's dirs, as the Bots' PATH has them). */
@@ -167,20 +168,21 @@ function ownToolsArePinned(report, pin) {
 }
 
 /**
- * The prebuilt-tools decision, for `openbots setup` (M2 wires it in) and `openbots tools install`.
+ * The prebuilt-tools decision, for `openbots setup` and `openbots tools install`.
  * Recorded tools come first, because they are first on the Bots' PATH: kept when they work
  * (`keepOwn`; always when they are this release's prebuilt ones), else replaced. Only with no
  * recorded tools at all does the system's pair count, when it works and its bwrap is 0.12.0 or
- * newer. Otherwise the prebuilt tools from `from` (else the pin's `url`) are fetched into a scratch
+ * newer. Otherwise the prebuilt tools from `from` (else the package's own copy, `bundled`, else the
+ * pin's `url`) are fetched into a scratch
  * dir, checked against the pin and trialled THERE, and only then copied over the recorded ones;
  * a copy that doesn't hash to the pin, or tools that fail their trial in place, put the previous
  * tools back. `force` installs them whatever works. Resolves `{ action, report, manifest?, source?,
  * problem? }`, `action`: `system` | `own` (tools you recorded) | `own-prebuilt` (these prebuilt
  * ones, installed already) | `installed` | `trial-failed` (they don't run here; nothing changed) |
- * `needs-source` (no `from` and no download host yet) | `unsupported` (no prebuilt tools for this
- * architecture). A source that fails the pin throws, naming the file and both hashes.
+ * `needs-source` (no `from`, no copy in the package and no download host) | `unsupported` (no
+ * prebuilt tools for this architecture). A source that fails the pin throws, naming the file and both hashes.
  */
-export async function ensureSandboxTools(layout, { from = null, force = false, keepOwn = true, arch = process.arch, pins = PREBUILT_SANDBOX_TOOLS, trials = DEFAULT_TRIALS, versionOf, fetchImpl, cache, log = () => {}, cwd = process.cwd(), now, tmpdir } = {}) {
+export async function ensureSandboxTools(layout, { from = null, force = false, keepOwn = true, arch = process.arch, pins = PREBUILT_SANDBOX_TOOLS, bundled = bundledToolsDir({ arch }), trials = DEFAULT_TRIALS, versionOf, fetchImpl, cache, log = () => {}, cwd = process.cwd(), now, tmpdir } = {}) {
   const reportOptions = { trials, ...(versionOf ? { versionOf } : {}) };
   const before = toolsReport(layout, reportOptions);
   const pin = pins[arch] ?? null;
@@ -189,7 +191,7 @@ export async function ensureSandboxTools(layout, { from = null, force = false, k
   const ownWorks = before.own.dir !== null && before.trial === null && before.relay === null;
   if (!force && ownWorks && (keepOwn || ownToolsArePinned(before, pin))) return { action: ownToolsArePinned(before, pin) ? "own-prebuilt" : "own", report: before };
   if (!pin) return { action: "unsupported", report: before };
-  const where = from ?? pin.url;
+  const where = from ?? bundled ?? pin.url;
   if (!where) return { action: "needs-source", report: before };
   const source = parseToolsSource(where, { cwd });
   const workDir = prebuiltWorkDir(tmpdir);
@@ -241,16 +243,19 @@ function sayRecorded(report, say, again) {
   if (report.own.outdated) say(`recorded, but Bots don't start on a bwrap older than ${FLOOR}: \`openbots tools install\` (OpenBots' prebuilt bubblewrap), or build ${FLOOR} or newer and record it`);
   else if (report.own.dir && (report.trial || report.relay)) {
     say(`recorded, but Bots don't start on a sandbox that fails its trial: ${again}`);
-  } else if (report.own.dir) say("the Bots' PATH gets this dir first from the next `openbots start` (already running? `openbots restart`, or Set up again on the Get ready page)");
+  } else if (report.own.dir) say("the Bots' PATH gets this dir first from the next `openbots start` (already running? `openbots restart`)");
 }
 
 const NO_SOURCE =
-  "there is no download location for OpenBots' prebuilt sandbox tools yet: pass --from <dir | file:// URL | https:// URL> (a directory scripts/sandbox-tools/build.mjs wrote, or a copy of one; docs/guide/sandbox-without-root.md)";
+  "this copy of OpenBots doesn't carry its prebuilt sandbox tools: pass --from <dir | file:// URL | https:// URL> (a directory scripts/sandbox-tools/build.mjs wrote, or a copy of one; docs/guide/sandbox-without-root.md)";
+/** No pinned build for this computer: the build guide is the way. */
+export const UNSUPPORTED = (arch = process.arch, platform = process.platform) =>
+  `OpenBots' prebuilt sandbox tools are for Linux x64 only, and this computer is ${platform} ${arch}: build bubblewrap and socat once (docs/guide/sandbox-without-root.md), then \`openbots tools record --bwrap <file> --socat <file>\``;
 
-async function toolsInstall(values, layout, { say, die, trials, fetchImpl, pins, versionOf, tmpdir }) {
+async function toolsInstall(values, layout, { say, die, trials, fetchImpl, pins, versionOf, tmpdir, bundled }) {
   let result;
   try {
-    result = await ensureSandboxTools(layout, { from: values.from ?? null, force: values.force === true, keepOwn: false, ...(trials ? { trials } : {}), ...(versionOf ? { versionOf } : {}), ...(tmpdir ? { tmpdir } : {}), ...(fetchImpl ? { fetchImpl } : {}), ...(pins ? { pins } : {}), log: say });
+    result = await ensureSandboxTools(layout, { from: values.from ?? null, force: values.force === true, keepOwn: false, ...(trials ? { trials } : {}), ...(versionOf ? { versionOf } : {}), ...(tmpdir ? { tmpdir } : {}), ...(fetchImpl ? { fetchImpl } : {}), ...(pins ? { pins } : {}), ...(bundled !== undefined ? { bundled } : {}), log: say });
   } catch (error) {
     die(`could not install the prebuilt tools: ${error.message}`);
     return;
@@ -261,7 +266,7 @@ async function toolsInstall(values, layout, { say, die, trials, fetchImpl, pins,
   } else if (action === "own-prebuilt") {
     say(`OpenBots' prebuilt tools are installed already (${report.bin}) and pass their trials`);
   } else if (action === "unsupported") {
-    die(`this release has no prebuilt sandbox tools for ${process.arch}: build them by hand (docs/guide/sandbox-without-root.md) and run \`openbots tools record\``);
+    die(UNSUPPORTED());
     return;
   } else if (action === "needs-source") {
     die(NO_SOURCE);
@@ -278,8 +283,8 @@ async function toolsInstall(values, layout, { say, die, trials, fetchImpl, pins,
 }
 
 /** `openbots tools <sub>`; `install` returns a promise (it may download), the others finish synchronously. */
-export function toolsCommand(sub, values, layout, { say, die, trials, fetchImpl, pins, versionOf, tmpdir } = {}) {
-  if (sub === "install") return toolsInstall(values, layout, { say, die, trials, fetchImpl, pins, versionOf, tmpdir });
+export function toolsCommand(sub, values, layout, { say, die, trials, fetchImpl, pins, versionOf, tmpdir, bundled } = {}) {
+  if (sub === "install") return toolsInstall(values, layout, { say, die, trials, fetchImpl, pins, versionOf, tmpdir, bundled });
   const paths = controlPaths(layout);
   if (sub === "record") {
     const sources = Object.fromEntries(SANDBOX_BINARIES.filter((name) => typeof values[name] === "string").map((name) => [name, path.resolve(values[name])]));

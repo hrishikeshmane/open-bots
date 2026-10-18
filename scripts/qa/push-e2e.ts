@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// Push notifications end to end against the shared isolated T3 (:4773, fake provider), with THIS
-// checkout's notifier worker (apps/openbots/src/notify/worker.mjs) and a local fake ntfy. Never
-// the real ntfy.sh, never a real model, never the shared state: the notifications config and push
-// log live in a scratch state dir, the Bot in a scratch Bots root.
+// Push notifications end to end on a PRIVATE throwaway stack (this checkout's launcher, a scratch
+// state dir, T3 on --t3-port, its control API on --control-port, no web, the fake provider; the
+// shared :4773 is never touched), with THIS checkout's notifier worker
+// (apps/openbots/src/notify/worker.mjs) and a local fake ntfy. Never the real ntfy.sh, never a real
+// model: the worker's notifications config and push log live in a scratch state dir of their own
+// (not the stack's, so the stack's own notifier stays unconfigured), the Bot in a scratch Bots root.
 //
-//   node scripts/qa/push-e2e.ts [--port 4773] [--keep]
+//   node scripts/qa/push-e2e.ts [--t3-port 4971 --control-port 4972] [--keep]
 //
 // Checks (exit 1 on the first failure, everything cleaned up either way):
 //   1. `/script approval` → exactly one "needs you" push (fixed vocabulary, no arguments), then
@@ -31,10 +33,16 @@ import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const { values } = parseArgs({ options: { port: { type: "string", default: "4773" }, keep: { type: "boolean", default: false } } });
-if (["3773", "3774"].includes(values.port)) throw new Error("ports 3773/3774 belong to the user's live T3");
-const t3Url = `http://127.0.0.1:${values.port}`;
-const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8" });
+const { values } = parseArgs({ options: { "t3-port": { type: "string", default: "4971" }, "control-port": { type: "string", default: "4972" }, keep: { type: "boolean", default: false } } });
+for (const port of [values["t3-port"], values["control-port"]]) {
+  if (["3773", "3774", "4773", "4779", "5174"].includes(port)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's T3; 4773/4779/5174 the shared dev server)`);
+}
+const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-push-e2e-"));
+fs.chmodSync(scratch, 0o700);
+const stackRoot = path.join(scratch, "stack");
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: stackRoot, OPEN_BOTS_T3_PORT: values["t3-port"], OPEN_BOTS_CONTROL_PORT: values["control-port"] };
+const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const BATCH_MS = 1500;
 const QUIET_MS = 5000;
 const NTFY_TOKEN = `tk_e2e${randomBytes(6).toString("hex")}`;
@@ -82,8 +90,6 @@ async function waitForPushes(count: number, timeoutMs = 30_000): Promise<boolean
 }
 
 // ---- scratch state, the Bot ------------------------------------------------------------------
-const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-push-e2e-"));
-fs.chmodSync(scratch, 0o700);
 const stateRoot = path.join(scratch, "state");
 const botsRoot = path.join(scratch, "projects");
 fs.mkdirSync(botsRoot, { recursive: true });
@@ -93,6 +99,8 @@ const slug = `push-qa-${randomBytes(3).toString("hex")}`;
 const name = "Push QA";
 const topic = `openbots-e2e-${randomBytes(8).toString("hex")}`;
 
+process.stdout.write(`private stack: T3 :${values["t3-port"]}, launcher API :${values["control-port"]} (state ${stackRoot})\n`);
+openbots("start", "--no-web", "--port", values["t3-port"], "--control-port", values["control-port"]);
 const qaToken = (JSON.parse(openbots("token", "--json")) as { token: string }).token;
 const options = { url: t3Url, token: qaToken };
 // The worker's own session: read-only, fresh (never the shared cache), revoked at the end.
@@ -267,6 +275,11 @@ try {
     openbots("token", "--revoke", workerSession.sessionId);
   } catch {
     process.stdout.write(`could not revoke the worker's session ${workerSession.sessionId}\n`);
+  }
+  try {
+    openbots("stop");
+  } catch {
+    process.stdout.write("could not stop the private stack\n");
   }
   ntfy.closeAllConnections();
   ntfy.close();

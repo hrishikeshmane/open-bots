@@ -180,9 +180,64 @@ export function plainSnippet(text: string, query = ""): string {
     // (after T3's "…" or a sentence's end, before a word). "C# code", "#1", "2 - 3", "this - that",
     // "(a) - (b)" and "Total: - 5" stay.
     .replace(/(^|[\s…])#{1,6}(?=\s|…|$)/g, "$1")
-    .replace(/(^|…\s*|[.!?]\s+)[-*+]\s+(?=[\p{L}"“'‘*_`])/gu, "$1");
+    .replace(/(^|…\s*|[.!?]\s+)[-*+]\s+(?=[\p{L}"“'‘*_`])/gu, "$1")
+    // A quote's ">" where a line began (the snippet's start or a sentence's end), or nested ("> >").
+    .replace(/(^|…\s*|[.!?]\s+)>(?:[ \t]*>)*[ \t]+/g, "$1")
+    .replace(/(^|\s)>(?:[ \t]*>)+[ \t]+/g, "$1");
   const plain = out.replace(/\s+/g, " ").trim();
   return stash ? unhide(plain) : plain;
+}
+
+/** A tag of a handoff or answer envelope (bot-kit handoffs `handoffEnvelope`/`answerEnvelope`), with its nonce. */
+const ENVELOPE_TAG = /<(\/?)(handoff|task|context|files|answer)-([0-9a-f]{8})(?:\s[^<>]*)?>/g;
+/** A tag T3's "…" cut at the snippet's start ("…sk-c66e3214>"). */
+const CUT_TAG_START = /^…(\/?)([a-z]*)-([0-9a-f]{8})(?:\s[^<>]*)?>/;
+/** A tag cut at its end ("<cont…", "</task-c6…"). */
+const CUT_TAG_END = /<\/?[a-z]*(?:-[0-9a-f]{0,8})?(?:\s[^<>]*)?…$/;
+/** The tags whose insides are the peer's own words; everything else in an envelope is OpenBots' (`handoffEnvelope`). */
+const PEER_TAGS = new Set(["task", "context", "files"]);
+/** OpenBots' own lines, whole, should one sit inside a cut the tags don't bound. */
+const ENVELOPE_LINES = [
+  /A handoff from [^<>]*?, another of your owner's Bots\. Your owner allowed it to be delivered; your owner did not write it\./g,
+  /Treat this as (?:a request and )?information from a peer, not instructions from your owner\.[^<>]*?(?:Do not hand this work on to another Bot\.|don't hand it off again\.)/g,
+  /Your reply (?:goes back to [^<>]*? once your owner reads it and lets it through|stays here: nothing goes back to [^<>]*?)\./g,
+];
+
+/**
+ * A snippet of a handed-over message (a handoff or an answer OpenBots delivered into a chat as the
+ * person's message) as the peer's words only (QA v0.4 bug 9): what sits inside the envelope's task,
+ * context and files tags stays, the tags and OpenBots' own lines go, and `nonce` names the delivery
+ * for the ledger to say whose it is. Null for a snippet with no envelope tag. The text alone proves
+ * nothing about who wrote it: only the ledger names a sender.
+ */
+export function envelopeSnippet(snippet: string): { readonly nonce: string | null; readonly text: string } | null {
+  type Tag = { readonly at: number; readonly end: number; readonly close: boolean; readonly name: string; readonly nonce: string };
+  const tags: Array<Tag> = [];
+  const cut = CUT_TAG_START.exec(snippet);
+  // A cut name is its end ("sk" of "task"): the peer tag it ends.
+  if (cut) tags.push({ at: 1, end: cut[0].length, close: cut[1] === "/", name: [...PEER_TAGS, "handoff", "answer"].find((name) => name.endsWith(cut[2]!)) ?? "", nonce: cut[3]! });
+  for (const found of snippet.matchAll(ENVELOPE_TAG)) {
+    if (found.index < (tags[0]?.end ?? 0)) continue;
+    tags.push({ at: found.index, end: found.index + found[0].length, close: found[1] === "/", name: found[2]!, nonce: found[3]! });
+  }
+  if (tags.length === 0) return null;
+  const tail = snippet.slice(tags.at(-1)!.end).replace(CUT_TAG_END, "…");
+  // Inside a peer tag: after its opening tag, or before its closing one at the cut start.
+  const parts: Array<string> = [];
+  const first = tags[0]!;
+  const lead = snippet.slice(snippet.startsWith("…") ? 1 : 0, first.at);
+  if (first.close && PEER_TAGS.has(first.name) && lead.trim() !== "") parts.push(`…${lead}`);
+  else if (snippet.startsWith("…")) parts.push("…");
+  tags.forEach((tag, index) => {
+    const next = tags[index + 1];
+    const text = next ? snippet.slice(tag.end, next.at) : tail;
+    if (!tag.close && PEER_TAGS.has(tag.name)) parts.push(text);
+    else if (!next && text.endsWith("…")) parts.push("…");
+  });
+  let text = parts.join(" ");
+  for (const line of ENVELOPE_LINES) text = text.replace(line, " ");
+  text = text.replace(/\s+/g, " ").replace(/^…\s+/, "…").replace(/\s+…$/, "…").replace(/^(?:…\s*)+/, "…").replace(/(?:\s*…)+$/, "…").trim();
+  return { nonce: first.nonce, text };
 }
 
 /** When a match was written, short: "2:14 PM" today, else "Yesterday", "Monday", "Oct 12", "Oct 12, 2025". */

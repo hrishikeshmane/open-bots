@@ -247,9 +247,10 @@ function Routines(props: { readonly bot: DetailsBot }) {
             No routines yet. Add one on your computer.
           </p>
         ) : (
-          <button className="text-start text-[13px] text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-[15px]" data-testid="routines-empty" onClick={() => setOpen({ routineId: "new" })} type="button">
-            No routines yet. <span className="text-strong underline decoration-border underline-offset-2">New routine</span>
-          </button>
+          // The heading's "+" adds one: this line only says there are none (simplify §0, a second "New routine" was the same control).
+          <p className="text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="routines-empty">
+            No routines yet.
+          </p>
         )
       ) : (
         <RowList>

@@ -6,7 +6,7 @@
 already have, and ask before they act.**
 
 <p>
-  <img src="docs/showcase/web-chat-approval-1440-dark.png" width="620" alt="OpenBots on a desktop: a sidebar of four Bots in sections, Chief of Staff's chat with today's plan as a table and a card asking to change notes/today.md, and a details pane with its model, usage and routines">
+  <img src="docs/showcase/web-chat-approval-1440-dark.png" width="620" alt="OpenBots on a desktop: a sidebar of four Bots in sections, Chief of Staff's chat with today's plan as a table and, docked above the composer, a card asking to change notes/today.md with Deny and Allow once">
   <img src="docs/showcase/phone-home-390-dark.png" width="179" alt="OpenBots on a phone: pinned Bots as large avatars, two of them marked Approval, and an unread reply below">
 </p>
 
@@ -15,7 +15,7 @@ memory, routines and apps, and chat with them from your browser or your phone. E
 your machine, on the official `claude` and `codex` command-line tools, signed in with your own
 accounts.
 
-Status: 0.2.0, early. Tested on Linux x64 (Amazon Linux 2 and newer).
+Status: 0.4.0, early. Tested on Linux x64 (Amazon Linux 2 and newer).
 
 ## What you can do
 
@@ -62,17 +62,21 @@ One command and a few questions, each with a safe default. It asks before anythi
    exact chat server it was tested with) and puts the `openbots` command in `~/.local/bin`.
 2. **The sandbox:** checks bubblewrap and socat, and offers your distro's packages
    (`sudo apt-get install -y bubblewrap socat` and the like). No package for your OS, or no root?
-   Follow [the sandbox without root](docs/guide/sandbox-without-root.md).
+   It offers OpenBots' own prebuilt copies, carried in the package (Linux x64; elsewhere,
+   [the sandbox without root](docs/guide/sandbox-without-root.md)).
 3. **Claude for your Bots:** finds Claude Code (or offers Claude's own installer), sets up the
    Bots' own Claude config dir, `~/.openbots/claude-bots/` (your `~/.claude` is never touched),
    and signs the Bots in with Claude's own `claude auth login`. Using an API key, Amazon Bedrock or
    Vertex? Set it in this shell first; setup offers to keep the variables for the always-on service
    (an API key only if you say yes).
-4. **Always on:** a user service that starts at boot and restarts OpenBots if it stops (systemd
+4. **Connected apps:** after a yes, Executor (the vault for your apps' sign-ins) runs on this
+   computer. It needs glibc 2.35 or newer; on an older system setup says so and skips it.
+5. **Always on:** a user service that starts at boot and restarts OpenBots if it stops (systemd
    with lingering on Linux, a login item on macOS, or two crontab lines where there is neither).
-5. **Your phone:** with Tailscale on this computer, it offers to turn on your phone URL (private
-   to your tailnet) and **a first Bot**. It ends on a pairing link for this computer's browser,
-   then your phone URL, a QR code to scan and a pairing code (what `openbots url` prints).
+6. **Your phone:** with Tailscale on this computer, it offers to turn on your phone URL (private
+   to your tailnet). It ends on a pairing link for this computer's browser and where to make **a
+   first Bot** (one tap on New Bot), then your phone URL, a QR code to scan and a pairing code
+   (what `openbots url` prints).
 
 Run `openbots setup` again any time: it checks each step and repairs what's off, and changes
 nothing that's already right (`openbots setup --check` only reports). `openbots setup --yes`
@@ -81,7 +85,7 @@ lists those as next steps. Details, older hosts and other ports:
 [Install in detail](docs/guide/install.md).
 
 The npm package isn't published yet. Until it is, build the same package from a checkout
-(`npm run setup && npm run build && npm run pack`) and run `npx ./.cache/pack/openbots-<version>.tgz`.
+(`npm run setup && npm run build && npm run pack`) and run `npx --yes --package=./.cache/pack/openbots-<version>.tgz openbots`.
 
 **From a checkout (contributors):**
 
@@ -105,7 +109,7 @@ start also downloads a compatible glibc (about 3.5 MB, pinned by checksum).
 ### 3. Pair your browser
 
 Open the pairing link in a browser on the same computer. It connects that browser to your
-OpenBots and opens the **Get ready** page. The link works once and expires after 15 minutes;
+OpenBots and opens your first Bot's chat, or **Set up** if something still needs you. The link works once and expires after 15 minutes;
 `openbots pair` prints a new one. Treat it as a password.
 
 Running OpenBots on a Linux machine with no browser (a remote server)? Forward its
@@ -115,27 +119,31 @@ three ports to your laptop, then open the link there (use your own ports if you 
 ssh -N -L 5174:127.0.0.1:5174 -L 4773:127.0.0.1:4773 -L 4779:127.0.0.1:4779 <host>
 ```
 
-### 4. Get ready
+### 4. Set up, only if something needs you
 
-<img src="docs/showcase/get-ready-1440-dark.png" width="620" alt="The Get ready page on a fresh install: connected to the server my-laptop at 127.0.0.1:4773, the built-in Claude and Codex off, the launcher connected, and the Bots provider instance row offering Set up">
+<img src="docs/showcase/setup-1440-dark.png" width="620" alt="Set up OpenBots: three steps, Connect, Sign Bots in and First Bot, on Connect with one row offering Set up, and 5 checks passed folded into one line">
 
-Get ready checks each piece and fixes what it can. After `openbots setup` the first two are done
-already:
+When something keeps Bots from running, the app opens **Set up**: three steps, **Connect** →
+**Sign Bots in** → **First Bot**. It shows only what's left and moves on by itself once a step
+is done (it checks again every few seconds). **Skip for now** closes it; the full list of checks
+is in **Settings › Advanced › Diagnostics**. After `openbots setup` the first two are done
+already.
 
-1. **Set up** (on the **Bots provider instance** row) creates the Bots' own Claude config dir,
-   `~/.openbots/claude-bots/`, with their rules. Your `~/.claude` is never touched.
+1. **Connect.** **Set up** creates the Bots' own Claude config dir, `~/.openbots/claude-bots/`,
+   with their rules. Your `~/.claude` is never touched. The **Bash sandbox** must work here too;
+   if it doesn't, see [Troubleshooting](#troubleshooting).
 2. **Sign Bots in once** (setup offers it). By hand, in a terminal on this computer:
 
    ```sh
    CLAUDE_CONFIG_DIR=~/.openbots/claude-bots claude
    ```
 
-   Type `/login`, finish signing in, and quit. Then click **Re-check**.
+   Type `/login`, finish signing in, and quit. Set up notices on its own.
 
    Using an API key or Amazon Bedrock instead? Set it in your shell and run `openbots setup`
    again: it keeps the variables for the service (`~/.openbots/config/service.env`, readable only
    by you, never by Bots; an API key only after a yes). Without a service, set them in the shell
-   you run `openbots start` from. Restart, then click **Re-check**:
+   you run `openbots start` from, then restart; Set up notices on its own:
 
    ```sh
    export ANTHROPIC_API_KEY=sk-ant-…                                         # an API key, or:
@@ -147,24 +155,24 @@ already:
    real `~/.aws/config` and `~/.aws/credentials` (`AWS_CONFIG_FILE` and
    `AWS_SHARED_CREDENTIALS_FILE`, or yours if you set them). It never copies them. Profiles from
    those files work; an AWS SSO sign-in is untested.
-3. **Bash sandbox** should be green. If it isn't, see
-   [Troubleshooting](#troubleshooting).
-4. **Optional:** Codex Bots ([Codex Bots](docs/guide/codex-bots.md)), apps
-   ([Connected apps](docs/guide/connectors.md)) and **Push to your phone**
-   ([Your phone](docs/guide/remote-access.md)). You can come back to them any time from
-   **Settings › Bots runtime › Readiness**.
+3. **First Bot.** One tap on a template creates it (next section).
+
+Codex Bots ([Codex Bots](docs/guide/codex-bots.md)), apps
+([Connected apps](docs/guide/connectors.md)) and pushes ([Your phone](docs/guide/remote-access.md))
+are optional and wait until you want them: **Settings › Advanced**, a Bot's chat when it asks for
+an app, and **Settings › Notifications**.
 
 ### 5. Create your first Bot
 
 <img src="docs/showcase/new-bot-templates-1440-dark.png" width="560" alt="The New Bot page: templates for Chief of Staff, Inbox Triage, Expense Manager and Research Analyst, and Start blank">
 
-1. Click **Create a Bot** (or **New Bot** at the top of the sidebar).
-2. Pick a template (Chief of Staff, Inbox Triage, Expense Manager, Research Analyst) or **Start
-   blank**. Change anything you like, then **Create Bot**.
-3. If the template works best with some apps, its **Apps** page opens. Grant them, or **Skip for
-   now**.
-4. The Bot's chat opens and it introduces itself: its role, its apps, and 2–3 questions for you.
-   That's a real model call on your plan; **Skip intro** in the form turns it off.
+1. With no Bots yet, Home shows the templates; later, **New Bot** at the top of the sidebar.
+2. Tap a template (Chief of Staff, Inbox Triage, Expense Manager, Research Analyst): that creates
+   it. **Customize** on a tile opens a short form first (name, what it does, avatar, model; the
+   rest under **More options**), and **Start blank** starts from nothing.
+3. The Bot's chat opens and it introduces itself: its role, its apps, and 2–3 questions for you.
+   That's a real model call on your plan; **Skip intro** (in **More options**, or for every new
+   Bot in **Settings › General**) turns it off. A Bot that needs an app asks for it in the chat.
 
 A template's routines start paused, so nothing runs until you say so.
 
@@ -178,11 +186,12 @@ Type and press **Enter**; while a Bot works, Enter steers it or queues your mess
 
 ### Approvals
 
-<img src="docs/showcase/approval-card-1440-dark.png" width="560" alt="Chief of Staff asks to change notes/today.md: Allow once, Allow edits this session, Deny and Always allow">
+<img src="docs/showcase/approval-card-1440-dark.png" width="560" alt="Docked above the composer: Change files? with the exact file, Deny and Allow once, a ⋯ menu, and View full request">
 
-Anything that writes, sends or deletes shows a card: **Allow once**, **Allow this session**,
-**Always allow** (one exact rule, listed in **Settings › Rules**) or **Deny**. What each one
-does: [Approvals](docs/guide/chat.md#approvals).
+Anything that writes, sends or deletes shows a card docked above the composer, where it can't
+scroll away: **Deny** and **Allow once** side by side, and under **⋯** **Allow this session** and
+**Always allow** (one exact rule, listed in **Settings › Safety**). What each one does:
+[Approvals](docs/guide/chat.md#approvals).
 
 ### Routines and suggestions
 
@@ -203,7 +212,9 @@ Attach files with **+** (up to 25 MB) and they land in the Bot's `inbox/`; files
 ### Connect an app from the chat
 
 Ask for something in an app the Bot can't reach yet, and its card's **Give <Bot> <App>…** opens
-the access editor at read only. Apps need Executor and are for Claude Bots only. More in
+the access editor at read only. Apps are off until you turn them on: **Connect apps** in the
+account menu (or the card itself) has **Turn on apps**, then add an app, sign in and give a Bot access,
+all in the browser (`openbots setup` also asks). Apps are for Claude Bots only. More in
 [Connected apps](docs/guide/connectors.md).
 
 ### Search
@@ -226,7 +237,7 @@ A Bot can hand a task to another Bot: you allow each one (**Send once**, **Alway
 
 ### Codex Bots
 
-Click **Set up** on Get ready's **Codex Bots instance** row, sign in with
+Click **Set up** on the **Codex Bots instance** row (**Settings › Advanced › Diagnostics**), sign in with
 `CODEX_HOME=~/.openbots/codex-bots codex login`, and pick **Bots (Codex)** for a new Bot. No apps
 yet, and a read-only shell. More in [Codex Bots](docs/guide/codex-bots.md).
 
@@ -262,7 +273,7 @@ picture, and how to check each claim yourself: [Safety and your data](docs/guide
 | `openbots start` | Start OpenBots and print a pairing link (through the service, when there is one). `--port`, `--web-port` and `--control-port` pick other ports, and later commands remember them. |
 | `openbots stop` | Stop OpenBots (and a managed Executor). With a service it stays stopped until `openbots start` or the next boot. |
 | `openbots restart` | Restart the server, for example after an update or a new tool on your `PATH`. |
-| `openbots status` | Is it running, on which ports, where its data is, and what keeps it running. |
+| `openbots status` | First what keeps Bots from working (the sandbox, the sign-in, Executor), then: is it running, on which ports, where its data is, and what keeps it running. |
 | `openbots service install \| status \| show \| uninstall` | Keep OpenBots running across logouts and restarts (setup offers it). `show` prints the unit or crontab lines first. |
 | `openbots update <.tgz, folder or URL> --sha256 <sha256>` | Install another release beside this one, switch, and go back by itself if it doesn't come up within 2 minutes. |
 | `openbots uninstall [--purge]` | Remove the service, the command and the installed versions. Your data stays unless `--purge`. |
@@ -270,7 +281,7 @@ picture, and how to check each claim yourself: [Safety and your data](docs/guide
 | `openbots logs [lines] [--raw] [--service]` | The last lines of the launcher's and the server's logs, secrets removed. `--raw` shows the server's lines exactly as it wrote them (still without secrets); `--service` adds the service's log. Logs rotate at 10 MB. |
 | `openbots sessions` | List paired browsers; `--revoke <id>` signs one out. |
 | `openbots executor setup \| start \| stop \| status \| off` | The vault for connected apps (`off` removes OpenBots' Executor setup and keeps its data). |
-| `openbots tools status` | What the sandbox uses and whether it works. `tools install --from DIR` adds OpenBots' prebuilt tools (sha256-pinned); `tools record --bwrap F --socat F` adds your own builds. |
+| `openbots tools status` | What the sandbox uses and whether it works. `tools install` adds OpenBots' prebuilt tools (Linux x64, in the package, sha256-pinned; `--from DIR` another copy); `tools record --bwrap F --socat F` adds your own builds. |
 | `openbots url` | Your phone's address over Tailscale Serve (it sets it up if it's off), a QR code and a one-time pairing code. `url --plain` prints only the address; `url status \| check \| off` show, re-test or turn it off. |
 | `openbots pair --phone` | A new pairing code and QR code for another phone (the address must be on). |
 | `openbots devices` | List paired phones; `--revoke <id>` or `--revoke-all` signs them out. |
@@ -279,17 +290,17 @@ picture, and how to check each claim yourself: [Safety and your data](docs/guide
 
 ## Troubleshooting
 
-**Get ready says "Bash sandbox": Bot sessions refuse to start.**
+**Set up (or Settings › Safety) says "Bash sandbox": Bot sessions refuse to start.**
 `bwrap` or `socat` is missing. Install them (`sudo apt install bubblewrap socat` or
 `sudo dnf install bubblewrap socat`), or without root follow
 [the sandbox without root](docs/guide/sandbox-without-root.md). `openbots tools status` shows what's
-wrong. Then `openbots restart` and click **Re-check**.
+wrong. Then `openbots restart`; Set up notices on its own.
 
 **"Bots login" isn't green, or says `claude` was not found on PATH.**
 OpenBots finds `claude` on the `PATH` of the shell you ran `openbots start` from. Install Claude
-Code, run `openbots restart` from a shell where `claude --version` works, then click **Re-check**
-on Get ready (or **Set up**, if it's offered). If it says there's no login, run
-`CLAUDE_CONFIG_DIR=~/.openbots/claude-bots claude`, type `/login`, and click **Re-check**.
+Code, run `openbots restart` from a shell where `claude --version` works, then open **Set up**
+(⌘K › Set up; click **Set up** if it's offered). If it says there's no login, run
+`CLAUDE_CONFIG_DIR=~/.openbots/claude-bots claude` and type `/login`; Set up notices on its own.
 
 **`openbots start` says "Port 4773 (the server; pid …) is in use by another program".**
 Another program holds that port: the message names it, and `start` started nothing. Pick free ones:

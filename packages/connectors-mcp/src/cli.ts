@@ -129,6 +129,7 @@ const main = async (argv: readonly string[]): Promise<number> => {
       executorDataDir: resolve(values["executor-data-dir"] ?? process.env[ENV.executorDataDir] ?? join(homedir(), ".executor")),
       ...(values["executor-key-file"] === undefined ? {} : { executorKeyFile: resolve(values["executor-key-file"]) }),
       ...(values["bots-root"] === undefined ? {} : { botsRoot: resolve(values["bots-root"]) }),
+      // t3-copy-ok: a flag name (the internal check-host CLI), never prose
       ...(values["t3-settings"] === undefined ? {} : { t3Settings: resolve(values["t3-settings"]) }),
     });
     process.stdout.write(`${JSON.stringify({ findings }, null, 2)}\n`);

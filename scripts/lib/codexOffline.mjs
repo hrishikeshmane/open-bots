@@ -11,6 +11,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createInterface } from "node:readline";
 
+import { nativeBinaryProblem } from "../../apps/openbots/src/paths.mjs";
+import { hostSetting } from "./hostSettings.mjs";
+
 /**
  * Stops what a run left behind: a wrapper may start a detached OTel collector per CODEX_HOME or
  * CLAUDE_CONFIG_DIR (e.g. an `otelcol-contrib` child) that outlives the run, and inside a network
@@ -60,7 +63,7 @@ export function codexVersion(bin) {
 }
 
 /**
- * The native Codex binary: `--codex <path>`, else `$OPEN_BOTS_CODEX_NATIVE` (the binary a wrapper
+ * The native Codex binary: `--codex <path>`, else `$OPEN_BOTS_CODEX_NATIVE` (or host.env's: hostSettings.mjs; the binary a wrapper
  * around `codex` runs, what the launcher pins: codexVerify.mjs), else the first `codex` on PATH
  * that reports itself as `codex-cli`. `{ bin, version, wrapper }`: `wrapper` is the `codex` on
  * PATH when it is not that binary (a wrapper in front of it), else null.
@@ -68,8 +71,8 @@ export function codexVersion(bin) {
 export function findNativeCodex({ explicit, env = process.env, pathValue = process.env.PATH ?? "" } = {}) {
   const candidates = [];
   if (explicit) candidates.push(path.resolve(explicit));
-  const named = env.OPEN_BOTS_CODEX_NATIVE;
-  if (typeof named === "string" && path.isAbsolute(named)) candidates.push(named);
+  const named = hostSetting("OPEN_BOTS_CODEX_NATIVE", env);
+  if (typeof named === "string" && nativeBinaryProblem(named) === null) candidates.push(named);
   const onPath = pathValue.split(path.delimiter).filter(Boolean).map((dir) => path.join(dir, "codex"));
   candidates.push(...onPath);
   for (const bin of candidates) {

@@ -23,6 +23,7 @@ import {
   InfoIcon,
   KeyRoundIcon,
   LightbulbIcon,
+  ListIcon,
   type LucideIcon,
   MessageSquareReplyIcon,
   MinimizeIcon,
@@ -47,7 +48,7 @@ import { BotMarkdown } from "../markdown/BotMarkdown";
 import { AppTile } from "./AppTile";
 import { BotAvatar } from "./BotAvatar";
 import { EXPAND_EVENT } from "./events";
-import { WorkLogDetails, WorkLogList, WorkLogRow } from "./WorkLog";
+import { WorkLogButton, WorkLogDetails, WorkLogList, WorkLogRow } from "./WorkLog";
 
 export interface BotIdentity {
   readonly name: string;
@@ -352,33 +353,50 @@ function markInput(event: MouseEvent<HTMLElement>): void {
   event.currentTarget.dataset.inputAt = String(Math.round(event.timeStamp));
 }
 
+/**
+ * "Worked for 48s ›": a finished turn folded into one line (simplify-v04 change 6), on T3's work-log
+ * row (WorkLog.tsx's geometry, focus ring and hover). Phones: a 44px target.
+ */
 export const WorkedToggle = memo(function WorkedToggle(props: {
   readonly label: string;
   readonly expanded: boolean;
   readonly failed?: boolean | undefined;
   readonly onToggle: () => void;
   readonly controls?: string | undefined;
+  /** What ran, after the time ("Edited MEMORY.md"): a folded turn never hides what it did. */
+  readonly summary?: string | null | undefined;
 }) {
   return (
-    <button
-      aria-controls={props.controls}
-      aria-expanded={props.expanded}
-      className="group/worked press mb-2 inline-flex items-center gap-1 rounded-md text-[12.5px] text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-[13.5px] max-md:mb-0"
-      data-testid="worked-toggle"
-      onClick={(event) => {
-        markInput(event);
-        props.onToggle();
-      }}
-      type="button"
-    >
-      {props.label}
-      {props.failed ? <span aria-label="with a failure" className="size-1.5 rounded-full bg-destructive" role="img" /> : null}
-      <ChevronRightIcon
-        aria-hidden="true"
-        className={cn("size-3 text-faint transition-transform motion-reduce:transition-none group-hover/worked:text-muted-foreground group-data-[input=keyboard]/worked:transition-none", props.expanded && "rotate-90")}
-        strokeWidth={2}
+    <div className="mb-2 w-fit max-w-full max-md:mb-0 max-md:[&>button]:min-h-11">
+      <WorkLogButton
+        aria-controls={props.controls}
+        aria-expanded={props.expanded}
+        data-testid="worked-toggle"
+        label={
+          <span className="text-[12.5px] text-muted-foreground group-hover/timeline-row:text-foreground max-md:text-[13.5px]">
+            {props.label}
+            {props.summary ? <span data-testid="worked-summary"> · {props.summary}</span> : null}
+          </span>
+        }
+        onClick={(event) => {
+          markInput(event);
+          props.onToggle();
+        }}
+        trailing={
+          <>
+            {props.failed ? <span aria-label="with a failure" className="size-1.5 shrink-0 rounded-full bg-destructive" role="img" /> : null}
+            <ChevronRightIcon
+              aria-hidden="true"
+              className={cn(
+                "size-3 shrink-0 text-faint transition-transform motion-reduce:transition-none group-hover/timeline-row:text-muted-foreground group-data-[input=keyboard]/timeline-row:transition-none",
+                props.expanded && "rotate-90",
+              )}
+              strokeWidth={2}
+            />
+          </>
+        }
       />
-    </button>
+    </div>
   );
 });
 
@@ -399,9 +417,15 @@ const STEP_ICONS: Readonly<Record<StepRow["icon"], LucideIcon>> = {
   unknown: InfoIcon,
 };
 
-/** The steps of a run, in place (the log under "Worked for Xs ›"). Each line expands to its detail. */
-export const StepList = memo(function StepList(props: { readonly steps: ReadonlyArray<StepRow>; readonly id?: string | undefined }) {
+/**
+ * The steps of a run, in place (the log under "Worked for Xs ›"). Each line expands to its detail.
+ * Several consecutive steps sit behind T3's one summary line ("Read 3 files and ran 2 commands",
+ * `summary`: the adapter's `summarizeWorkSteps`), as T3's work groups do.
+ */
+export const StepList = memo(function StepList(props: { readonly steps: ReadonlyArray<StepRow>; readonly id?: string | undefined; readonly summary?: string | null | undefined }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const grouped = props.summary !== null && props.summary !== undefined && props.steps.length >= 2;
+  const [groupOpen, setGroupOpen] = useState(false);
   const toggle = (key: string) =>
     setOpen((current) => {
       const next = new Set(current);
@@ -417,7 +441,18 @@ export const StepList = memo(function StepList(props: { readonly steps: Readonly
       id={props.id}
     >
       <WorkLogList>
-        {props.steps.map((step) => {
+        {grouped ? (
+          <WorkLogButton
+            aria-expanded={groupOpen}
+            data-testid="step-group"
+            icon={<ListIcon aria-hidden="true" className="size-3.5 text-faint" strokeWidth={1.75} />}
+            label={<span className="text-[13px] text-muted-foreground max-md:text-[14px]">{props.summary}</span>}
+            onClick={() => setGroupOpen((value) => !value)}
+            trailing={<ChevronRightIcon aria-hidden="true" className={cn("size-3 shrink-0 text-faint transition-transform motion-reduce:transition-none", groupOpen && "rotate-90")} strokeWidth={2} />}
+          />
+        ) : null}
+        {/* A failed step never folds: a closed group still shows it (simplify §6 row 7). */}
+        {(grouped && !groupOpen ? props.steps.filter((step) => step.status === "fail") : props.steps).map((step) => {
           const Icon = STEP_ICONS[step.icon] ?? WrenchIcon;
           const expanded = open.has(step.key);
           const hasDetail = step.detail !== null && step.detail.trim().length > 0;

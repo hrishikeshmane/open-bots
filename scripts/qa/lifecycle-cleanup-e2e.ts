@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The real-Claude QA round 1 lifecycle fixes end to end, on a PRIVATE throwaway T3 (this
 // checkout's launcher, a scratch state dir, T3 on --t3-port, its control API on --control-port,
-// no web, this checkout's fake agent as `fake`), never the shared :4773:
+// this checkout's built web app on --web-port, this checkout's fake agent as `fake`), never the shared :4773:
 //
 //   RC-12  after `openbots restart`, the bots provider info has no "does not answer as T3"
 //          problem, and the startup check records a good probe once T3 is up;
@@ -15,8 +15,7 @@
 //          "Kept" line). Whether T3 writes its log again after the delete is reported.
 //
 //   node scripts/ws.mjs build @open-bots/bot-web                              # the production build (B1)
-//   OPEN_BOTS_WEB_PORT=5211 npm run preview:web &        # this checkout's bot-web
-//   node scripts/qa/lifecycle-cleanup-e2e.ts --web-port 5211 [--t3-port 4811 --control-port 4812] [--shots DIR] [--keep]
+//   node scripts/qa/lifecycle-cleanup-e2e.ts [--web-port 5211 --t3-port 4811 --control-port 4812] [--shots DIR] [--keep]
 //
 // About 2 minutes. Stops the private server and deletes its state at the end (--keep leaves it).
 import { execFileSync } from "node:child_process";
@@ -44,6 +43,7 @@ const { values } = parseArgs({
 for (const port of [values["web-port"], values["t3-port"], values["control-port"]]) {
   if (["3773", "3774", "4773", "4779", "5174"].includes(port!)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's T3; 4773/4779/5174 the shared server)`);
 }
+if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
 const web = `http://127.0.0.1:${values["web-port"]}`;
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-lifecycle-e2e-")));
 const env = {
@@ -59,7 +59,7 @@ delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_HOME;
 delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_PORT;
 const openbots = (...args: Array<string>) =>
   execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
-const serverArgs = ["--no-web", "--port", values["t3-port"]!, "--control-port", values["control-port"]!];
+const serverArgs = ["--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!];
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /**
@@ -84,7 +84,8 @@ const until = (name: string, expression: string, ms = 25_000): Step => ({
 const pointer = (target: string) =>
   `(() => { const el = ${target}; if (!el) return false; const o = { bubbles: true, cancelable: true, button: 0, pointerType: 'mouse', isPrimary: true }; for (const [C, t] of [[PointerEvent, 'pointerdown'], [MouseEvent, 'mousedown'], [PointerEvent, 'pointerup'], [MouseEvent, 'mouseup'], [MouseEvent, 'click']]) el.dispatchEvent(new C(t, o)); return true; })()`;
 const q = (selector: string) => `document.querySelector(${JSON.stringify(selector)})`;
-const introChips = `document.querySelectorAll('[data-testid=event-chip][data-icon=intro]').length`;
+// The intro shows neither a bubble nor a chip (simplify-v04 change 2): its turn is the Bot's reply and card.
+const introShown = `[...document.querySelectorAll('[data-row=user]')].some((row) => row.textContent.includes('[open-bots intro]')) || !!document.querySelector('[data-testid=event-chip][data-icon=intro]')`;
 const mainText = `document.querySelector('[data-testid=main-pane]').innerText`;
 const shot = (name: string): ReadonlyArray<Step> => (values.shots ? [{ sleep: 400 }, { screenshot: path.join(values.shots, `${name}.png`) }] : []);
 
@@ -160,21 +161,26 @@ try {
     { sleep: 900 },
     { type: ["[data-testid=bot-name]", "Lifecycle QA"] },
     { type: ["[data-testid=bot-description]", "Checks the intro restart and the delete."] },
-    { eval: pointer(q("[data-testid=bot-provider]")) },
+    // The short form (v0.4 M5 B): the provider sits under More options, and only when there is a choice.
+    { click: "[data-testid=more-options-toggle]" },
     { sleep: 500 },
-    { eval: pointer(`[...document.querySelectorAll('[role=option]')].find((o) => o.textContent.startsWith('Fake agent'))`) },
+    { eval: `(() => { const select = ${q("[data-testid=bot-provider]")}; if (select && !select.textContent.startsWith('Fake agent')) ${pointer("select")}; return 'noop'; })()` },
+    { sleep: 500 },
+    { eval: `(() => { const option = [...document.querySelectorAll('[role=option]')].find((o) => o.textContent.startsWith('Fake agent')); if (option) ${pointer("option")}; return 'noop'; })()` },
     { sleep: 700 },
-    { eval: `(() => { const t = ${q("[data-testid=bot-provider]")}.textContent; if (!t.startsWith('Fake agent')) throw new Error('refusing to create a Bot on ' + t); return t; })()` },
+    { eval: `(() => { const t = ${q("[data-testid=bot-provider]")}?.textContent ?? null; const instance = ${q("[data-testid=bot-model]")}?.getAttribute('data-instance') ?? null; if (t === null ? instance !== 'fake' : !t.startsWith('Fake agent')) throw new Error('refusing to create a Bot on ' + (t ?? instance)); return t ?? instance; })()` },
     { click: "[data-testid=create-bot]" },
     until("a.chat", `/^\\/bots\\/[a-z0-9-]+$/.test(location.pathname)`),
     probe("a.slug", `location.pathname.split('/')[2]`),
-    until("a.chip", `${introChips} === 1`),
     until("a.card", `!!${q("[data-testid=question-card]")}`),
+    probe("a.quiet", `!(${introShown})`),
+    probe("a.cardKey", `${q("[data-testid=question-card]")}?.closest('[data-row-key]')?.getAttribute('data-row-key') ?? null`),
     probe("a.offer", `!!${q("[data-testid=intro-cut-off]")}`),
+    probe("a.seen", `({ chips: [...document.querySelectorAll('[data-testid=event-chip]')].map((chip) => chip.getAttribute('data-icon') + ':' + chip.textContent), cards: [...document.querySelectorAll('[data-testid$=-card]')].map((card) => card.getAttribute('data-testid')) })`),
   ]);
   await settle();
   const slug = String(first.get("a.slug") ?? "");
-  check("RC-17: the Bot's chat opens on its intro and question card", first.get("a.chip") === true && first.get("a.card") === true, slug);
+  check("RC-17: the Bot's chat opens on its intro and question card", first.get("a.card") === true && first.get("a.quiet") === true, { slug, card: first.get("a.card"), quiet: first.get("a.quiet"), seen: first.get("a.seen") });
   check("RC-17: no restart offer while the intro runs", first.get("a.offer") === false);
   const state = await control.botState(slug);
   const stored = state.ok ? (state.value as { homeThreadId: string; workspaceRoot: string; intro?: { status: string } }) : null;
@@ -229,21 +235,25 @@ try {
     probe("b.offerText", `${q("[data-testid=intro-cut-off]")}?.innerText`),
     ...shot("1-intro-cut-off"),
     { click: "[data-testid=intro-restart]" },
-    until("b.chips", `${introChips} === 2`),
     until("b.card", `!!${q("[data-testid=question-card]")}`),
+    probe("b.cardKey", `${q("[data-testid=question-card]")}?.closest('[data-row-key]')?.getAttribute('data-row-key') ?? null`),
     probe("b.offerAfter", `!!${q("[data-testid=intro-cut-off]")}`),
     ...shot("2-intro-restarted"),
+    // A card that just came to the dock's front takes no input for DOCK_SETTLE_MS (400 ms).
+    until("b.settled", `!!${q("[data-testid=question-card]")} && !document.querySelector('[data-settling]')`),
+    { sleep: 200 },
     { click: "[data-testid=question-card] fieldset:nth-of-type(1) [data-testid=question-option]" },
     { click: "[data-testid=question-card] fieldset:nth-of-type(2) [data-testid=question-option]" },
     { type: ["[data-testid=question-card] fieldset:nth-of-type(3) [data-testid=question-custom]", "My calendar"] },
     { sleep: 200 },
     { click: "[data-testid=question-submit]" },
-    until("b.approval", `!!${q("[data-testid=approval-card] [data-decision=accept]")}`),
+    // The docked card just came to the front: its buttons wait 400 ms (DecisionDock DOCK_SETTLE_MS).
+    until("b.approval", `${q("[data-testid=approval-card] [data-decision=accept]")}?.matches(":enabled") === true`),
     { click: "[data-testid=approval-card] [data-decision=accept]" },
     until("b.saved", `${mainText}.includes('Saved to USER.md')`),
     { eval: "location.reload(), 'reloaded'" },
     { waitFor: "[data-testid=app-shell]" },
-    until("b.reload.chips", `${introChips} === 2`),
+    until("b.reload.ready", `${mainText}.includes('Saved to USER.md')`),
     { sleep: 2500 },
     probe("b.reload.offer", `!!${q("[data-testid=intro-cut-off]")}`),
     { goto: `${web}/bots/${slug}/delete` },
@@ -257,10 +267,11 @@ try {
   await settle();
   check("RC-17: after the restart the chat offers Restart intro (attempt 2)", second.get("b.offer") === true && second.get("b.attempt") === "2", [second.get("b.offer"), second.get("b.attempt")]);
   check("RC-17: the offer says what happened", String(second.get("b.offerText")).includes("The intro was cut off before it finished"), second.get("b.offerText"));
-  check("RC-17: Restart intro starts a second intro turn (two chips) with a question card", second.get("b.chips") === true && second.get("b.card") === true);
+  // A new card of the second intro turn (T3's ids for both turns are checked at the end).
+  check("RC-17: Restart intro starts a second intro turn with a question card of its own", second.get("b.card") === true && typeof second.get("b.cardKey") === "string" && typeof first.get("a.cardKey") === "string" && second.get("b.cardKey") !== first.get("a.cardKey"), [first.get("a.cardKey"), second.get("b.cardKey")]);
   check("RC-17: the offer is gone once it runs", second.get("b.offerAfter") === false);
   check("RC-17: answered and allowed, the restarted intro saves to USER.md", second.get("b.approval") === true && second.get("b.saved") === true);
-  check("RC-17: after a reload a completed intro is not offered again", second.get("b.reload.chips") === true && second.get("b.reload.offer") === false);
+  check("RC-17: after a reload a completed intro is not offered again", second.get("b.reload.ready") === true && second.get("b.reload.offer") === false);
   check("RC-09: the dialog names the transcripts and the server's logs", /Claude's transcript of its session and the server's logs of its chat \(\d+(\.\d)? KB\), outside the folder/.test(String(second.get("c.transcripts"))), second.get("c.transcripts"));
   check("RC-09: the dialog says what stays", String(second.get("c.kept")).includes("the server hides a deleted chat but doesn't erase it") && String(second.get("c.kept")).includes("which app tools it used"), second.get("c.kept"));
   check("RC-09: and that the project dir it shares with lifecycle/qa stays", String(second.get("c.kept")).includes("is shared with another folder"), second.get("c.kept"));

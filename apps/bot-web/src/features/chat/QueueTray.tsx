@@ -16,6 +16,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { queueWindow } from "./queueWindow";
 
 export function QueueTray(props: {
+  /** A card holds the turn (the decisions dock): no "Steer now", which would close it with nobody's answer. */
+  readonly steerBlocked?: boolean;
   readonly queue: ThreadChatView["queue"];
   readonly onResume: () => void;
   readonly onSteer: (runId: string) => void;
@@ -27,6 +29,8 @@ export function QueueTray(props: {
    * says what it waits for (docs/hld/handoffs-rooms.md "Phase 1 measurements").
    */
   readonly waitingFor?: { readonly name: string; readonly role: "handoff" | "answer" } | null;
+  /** The dock already says why your messages wait ("Sent. It reads this after you answer."): no "Queued" chip beside them, one explainer at a time. */
+  readonly explained?: boolean;
 }) {
   const { messages, held, canPromoteToSteer } = props.queue;
   const [expanded, setExpanded] = useState(false);
@@ -96,7 +100,7 @@ export function QueueTray(props: {
               key={message.runId}
               role="listitem"
             >
-              <span className="shrink-0 rounded-md bg-control px-1.5 py-px text-[11.5px] font-medium text-muted-foreground">Queued</span>
+              {props.explained && !message.scheduledTaskId ? null : <span className="shrink-0 rounded-md bg-control px-1.5 py-px text-[11.5px] font-medium text-muted-foreground">Queued</span>}
               {message.scheduledTaskId ? (
                 <span className="flex min-w-0 flex-1 items-center gap-1.5 text-foreground" title={message.text}>
                   <Repeat2Icon aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
@@ -110,7 +114,7 @@ export function QueueTray(props: {
                   {withoutQuote(message.text)}
                 </span>
               )}
-              {canPromoteToSteer && !message.scheduledTaskId ? (
+              {canPromoteToSteer && props.steerBlocked !== true && !message.scheduledTaskId ? (
                 <Button className="max-md:h-11" onClick={() => props.onSteer(message.runId)} size="xs" variant="ghost">
                   Steer now
                 </Button>

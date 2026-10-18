@@ -443,7 +443,7 @@ FOUNDATION §11j.
   - Measured: `cd` raises a card, and after an approved `cd notes` the same `touch here.txt` card
     wrote into `notes/`.
   - Proof: `verify:bots-offline` (sr-cwd) and (sr-cwd-control).
-- **(sr-scope):** `scripts/qa/rules-scope-e2e.ts`, against the isolated dev T3.
+- **(sr-scope):** `scripts/qa/rules-scope-e2e.ts`, on a private throwaway stack (its own T3 and ports).
   - The launcher's own session (`orchestration:read` + `orchestration:operate`) answers a fake-agent
     card.
   - Control: an `orchestration:read` session is refused ("missing required scope:

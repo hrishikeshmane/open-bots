@@ -340,7 +340,8 @@ try {
     "setup",
     [
       ...pairing(),
-      { goto: `${web}/welcome` },
+      // Every check is Settings › Advanced › Diagnostics now (the setup wizard shows only what blocks).
+      { goto: `${web}/settings#diagnostics` },
       { waitFor: "[data-testid=readiness]" },
       { sleep: 2000 },
       probe("s.botsSetup", rowAction("bots-instance", "readiness-setup-bots")),
@@ -351,7 +352,7 @@ try {
       until("s.codexLogin", `${rowStatus("codex-bots-login")} === 'ok'`, 90_000),
       probe("s.codexRows", `[...document.querySelectorAll('[data-testid^=check-codex][data-status]')].map((e) => e.dataset.testid.slice(6) + '=' + e.dataset.status + ': ' + e.textContent.slice(0, 140))`),
       ...shot("01-readiness"),
-      { goto: `${web}/settings` },
+      { goto: `${web}/settings#codex` },
       { sleep: 2500 },
       probe("s.t3Warning", `document.querySelector('[data-testid=codex-t3-warning]')?.textContent ?? null`),
     ],

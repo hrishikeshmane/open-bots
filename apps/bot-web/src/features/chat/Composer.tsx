@@ -88,6 +88,13 @@ function IconButton(props: { readonly label: string; readonly className?: string
 }
 
 // Memoized: the chat re-renders on every streamed frame, the composer only when its props change.
+/**
+ * Where the decisions dock attaches: T3's composer variables, so its banners (ComposerBanner) sit on
+ * the composer's top edge, inset from its corners, in our surface and border.
+ */
+const DOCK_FRAME =
+  "flex flex-col [--chat-composer-drawer-inset:1.375rem] [--chat-composer-glass-surface:var(--surface)] [--chat-composer-outline:var(--border)] [--glass-opacity:100%] max-md:[--chat-composer-drawer-inset:0.875rem]";
+
 export const Composer = memo(forwardRef<
   ComposerHandle,
   {
@@ -117,6 +124,11 @@ export const Composer = memo(forwardRef<
     readonly placeholder?: string | undefined;
     /** Shown above the input (editing a draft, queued messages). */
     readonly above?: ReactNode | undefined;
+    /**
+     * The decisions dock (DecisionDock), attached to the composer's top edge like T3's banners; the
+     * field below stays usable while a decision waits.
+     */
+    readonly dock?: ReactNode | undefined;
     /** Where unsent text is kept (`composerDraft.draftKey`): survives switching Bots and reloads. */
     readonly draftKey?: string | undefined;
   }
@@ -486,9 +498,11 @@ export const Composer = memo(forwardRef<
         {props.above}
         {quoteCard}
         {thumbnails}
+        <div className={DOCK_FRAME}>
+        {props.dock}
         <div
           className={cn(
-            "flex items-end gap-1 border border-composer-border-phone bg-surface ps-3.5 pe-[7px] shadow-composer",
+            "relative z-20 flex items-end gap-1 border border-composer-border-phone bg-surface ps-3.5 pe-[7px] shadow-composer",
             multiline ? "rounded-[28px] py-[5px]" : "h-14 items-center rounded-full",
           )}
           data-testid="composer"
@@ -506,6 +520,7 @@ export const Composer = memo(forwardRef<
           {!showStop || text.trim() || images.length > 0 || docs.length > 0 ? sendButton("lg") : null}
           {fileInput}
         </div>
+        </div>
       </div>
     );
   }
@@ -513,8 +528,10 @@ export const Composer = memo(forwardRef<
   return (
     <div className="flex flex-col gap-2">
       {props.above}
+      <div className={DOCK_FRAME}>
+      {props.dock}
       <div
-        className="rounded-3xl border border-composer-border bg-surface pt-3.5 pe-3 pb-2.5 ps-[18px] shadow-composer focus-within:border-[color-mix(in_srgb,var(--bot)_55%,var(--border))]"
+        className="relative z-20 rounded-3xl border border-composer-border bg-surface pt-3.5 pe-3 pb-2.5 ps-[18px] shadow-composer focus-within:border-[color-mix(in_srgb,var(--bot)_55%,var(--border))]"
         data-testid="composer"
         {...dropProps}
         onClick={(event) => {
@@ -606,6 +623,7 @@ export const Composer = memo(forwardRef<
           </span>
         </div>
         {fileInput}
+      </div>
       </div>
     </div>
   );

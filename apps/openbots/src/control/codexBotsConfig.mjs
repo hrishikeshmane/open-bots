@@ -24,7 +24,7 @@ import { canonicalPath } from "../paths.mjs";
 import { botFolderPaths, projectsTempDir } from "./bots.mjs";
 import { PERSONA_FILES, PROTECTED_DIRS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS } from "./botsSettings.mjs";
 import { joinEntries, renderToml, splitToml } from "./codexToml.mjs";
-import { codexNativeOverride, codexVerifyStatus } from "./codexVerify.mjs";
+import { codexNativeNamed, codexNativeOverride, codexVerifyStatus } from "./codexVerify.mjs";
 import { executorDenyPaths } from "./executor.mjs";
 import { ensureRoot, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
 import { botsPath, findOnPath, homePointers, providerExtraEnvironment, sandboxToolsBin } from "./sandbox.mjs";
@@ -182,8 +182,9 @@ export function resolveCodex(pathValue, { env = process.env } = {}) {
   try {
     real = fs.realpathSync(file);
   } catch {}
+  // Named but not trusted (nativeBinaryProblem): still a wrapper, so the verify gate finds no native binary.
   const native = codexNativeOverride(env);
-  return { path: file, realpath: real, wrapper: native !== null && native !== real };
+  return { path: file, realpath: real, wrapper: codexNativeNamed(env) && native !== real };
 }
 
 

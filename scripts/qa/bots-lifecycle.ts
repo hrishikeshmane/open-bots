@@ -3,7 +3,7 @@
 // fake provider. Drives the real UI (scripts/qa/browser.mjs, headless, throwaway profile) and
 // checks T3, the Bot folders and the launcher's BotState between steps:
 //
-//   1. create from the Chief of Staff template (keyboard: "1" in the gallery)
+//   1. create from the Chief of Staff template (Customize on its tile; the tile itself creates in one tap)
 //      → project on <state>/projects/<slug>, pinned Supervised home thread with auto-settle off,
 //        3 routines paused in it, bot.json + CLAUDE.md/AGENTS.md/SOUL.md/IDENTITY.md/USER.md/
 //        MEMORY.md written, BotState in <state>/bots-state/<slug> (none in the folder)
@@ -23,10 +23,16 @@
 // Everything it creates is removed again, also on failure (unless --keep).
 //
 //   node scripts/qa/bots-lifecycle.ts [--web-port 5176] [--control-port 4789] [--shots /tmp/dir] [--keep]
+//   node scripts/qa/bots-lifecycle.ts --private [--port 4971 --control-port 4972 --web-port 5371]
+//
+// --private: a PRIVATE throwaway stack instead of the shared one (this checkout's launcher, a scratch
+// state dir, the ports given, this checkout's fake agent, and this checkout's bot-web on Vite's dev
+// server: the rollback step imports the app's own modules from /src, which only Vite serves),
+// stopped and removed at the end.
 //
 // --control-port is the control API bot-web pairs with (the shared one is 4779; a worktree that
 // changed it runs scripts/qa/control-sidecar.mjs). Never contacts 3773/3774.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -39,23 +45,51 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { makePairing } from "./pairing.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const { values } = parseArgs({
+const { values: parsed } = parseArgs({
   options: {
     "web-port": { type: "string", default: process.env.OPEN_BOTS_WEB_PORT ?? "5174" },
     "control-port": { type: "string", default: process.env.OPEN_BOTS_CONTROL_PORT ?? "4779" },
     port: { type: "string", default: "4773" },
+    private: { type: "boolean", default: false },
     shots: { type: "string" },
     keep: { type: "boolean", default: false },
   },
 });
+const PRIVATE = parsed.private === true;
+const values = PRIVATE
+  ? {
+      ...parsed,
+      port: process.argv.includes("--port") ? parsed.port : "4971",
+      "control-port": process.argv.includes("--control-port") ? parsed["control-port"] : "4972",
+      "web-port": process.argv.includes("--web-port") ? parsed["web-port"] : "5371",
+    }
+  : parsed;
 for (const port of [values.port, values["web-port"], values["control-port"]]) {
   if (["3773", "3774"].includes(port)) throw new Error("ports 3773/3774 belong to the user's live T3");
+  if (PRIVATE && ["4773", "4779", "5174"].includes(port)) throw new Error(`--private never uses the shared stack's port ${port}`);
+}
+const privateState = PRIVATE ? fs.mkdtempSync(path.join(os.tmpdir(), "openbots-lifecycle-state-")) : null;
+if (privateState !== null) {
+  process.env.OPEN_BOTS_DEV = "1";
+  process.env.OPEN_BOTS_DEV_DIR = privateState;
+  process.env.OPEN_BOTS_T3_PORT = values.port;
 }
 const web = `http://127.0.0.1:${values["web-port"]}`;
 const stateRoot = path.resolve(process.env.OPEN_BOTS_DEV_DIR ?? path.join(os.homedir(), "opne-bots-dev"));
 const openbots = path.join(repo, "apps/openbots/bin/openbots.mjs");
 const env = { ...process.env, OPEN_BOTS_CONTROL_PORT: values["control-port"], OPEN_BOTS_WEB_PORT: values["web-port"] };
 
+let vite: ReturnType<typeof spawn> | null = null;
+if (privateState !== null) {
+  execFileSync(process.execPath, [openbots, "--dev", "start", "--no-web", "--port", values.port, "--control-port", values["control-port"]], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
+  // Its own process group, so the end stops Vite and its children by the PID started here.
+  vite = spawn("npm", ["run", "dev:web"], { cwd: repo, detached: true, stdio: "ignore", env: { ...env, OPEN_BOTS_VITE_WATCH: "0", OPEN_BOTS_DEFAULT_SERVER_URL: `http://127.0.0.1:${values.port}` } });
+  for (let tries = 0; ; tries += 1) {
+    if (await fetch(`http://127.0.0.1:${values["web-port"]}/`).then((response) => response.ok, () => false)) break;
+    if (tries > 120) throw new Error(`Vite never answered on :${values["web-port"]}`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
 const t3Options = {
   url: `http://127.0.0.1:${values.port}`,
   token: (JSON.parse(execFileSync(process.execPath, [openbots, "--dev", "token", "--json"], { encoding: "utf8", env })) as { token: string }).token,
@@ -73,6 +107,14 @@ const control = makeControlClient({
     }
   }) as typeof fetch,
 });
+
+if (privateState !== null) {
+  // This checkout's fake agent as the private server's `fake` instance (no model call).
+  const scoped = (JSON.parse(execFileSync(process.execPath, [openbots, "--dev", "token", "--json", "--scope", "providers:manage", "--scope", "orchestration:operate", "--scope", "orchestration:read"], { encoding: "utf8", env })) as { token: string }).token;
+  await withT3Script({ url: t3Options.url, token: scoped }, (client) =>
+    client.upsertLocalAcpInstance({ instanceId: "fake", displayName: "Fake agent (no model)", commandPath: process.execPath, commandArgs: [path.join(repo, "packages/fake-agent/src/main.ts")] }),
+  );
+}
 
 const failures: Array<string> = [];
 const passes: Array<string> = [];
@@ -99,7 +141,15 @@ function browser(steps: ReadonlyArray<Step>): ReadonlyArray<unknown> {
   sessions += 1;
   const file = path.join(scratch, `steps-${sessions}.json`);
   fs.writeFileSync(file, JSON.stringify([{ goto: pairLink() }, { waitFor: "[data-testid=app-shell]" }, { sleep: 2500 }, ...steps]), { mode: 0o600 });
-  const out = execFileSync(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--url", "about:blank", "--steps", file, "--timeout", "30000"], { encoding: "utf8" });
+  let out: string;
+  try {
+    // Vite's dev server compiles a page's modules on first use: a private stack gets more time.
+    out = execFileSync(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--url", "about:blank", "--steps", file, "--timeout", PRIVATE ? "60000" : "30000"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  } catch (error) {
+    const stdout = String((error as { stdout?: unknown }).stdout ?? "");
+    const reported = stdout.startsWith("{") ? (JSON.parse(stdout) as { error?: string }).error : null;
+    throw new Error(`browser session ${sessions}: ${reported ?? String(error).slice(0, 300)}`);
+  }
   fs.rmSync(file);
   const report = JSON.parse(out) as { evals: Array<unknown>; pageErrors: Array<unknown>; console: Array<string> };
   check(report.pageErrors.length === 0, `browser session ${sessions}: no page errors${report.pageErrors.length ? ` (${JSON.stringify(report.pageErrors).slice(0, 300)})` : ""}`);
@@ -121,11 +171,14 @@ const press = (target: string) =>
  * moment its chat opens). The run stops rather than create on anything else.
  */
 const pickFakeProvider = (): ReadonlyArray<Step> => [
-  { eval: press(`document.querySelector('[data-testid=bot-provider]')`) },
+  // The create form folds the rest under More options (simplify-v04 change 8); the provider shows there when more than one is ready.
+  { eval: `(() => { const toggle = document.querySelector('[data-testid=more-options-toggle]'); if (toggle && toggle.getAttribute('aria-expanded') !== 'true') toggle.click(); return !!toggle; })()` },
   { sleep: 500 },
-  { eval: press(`[...document.querySelectorAll('[role=option]')].find((o) => o.textContent.startsWith('Fake agent (no model)'))`) },
+  { eval: `document.querySelector('[data-testid=bot-provider]') ? ${press(`document.querySelector('[data-testid=bot-provider]')`)} : 'one provider'` },
+  { sleep: 500 },
+  { eval: `document.querySelector('[data-testid=bot-provider]') ? ${press(`[...document.querySelectorAll('[role=option]')].find((o) => o.textContent.startsWith('Fake agent (no model)'))`)} : 'one provider'` },
   { sleep: 700 },
-  { eval: `(() => { const t = document.querySelector('[data-testid=bot-provider]').textContent; if (!t.startsWith('Fake agent (no model)')) throw new Error('refusing to create a Bot on ' + t); return t; })()` },
+  { eval: `(() => { const t = document.querySelector('[data-testid=bot-model]')?.dataset.instance; if (t !== 'fake') throw new Error('refusing to create a Bot on ' + t); return t; })()` },
 ];
 const until = (expression: string): Step => ({
   eval: `new Promise((resolve) => { const t0 = Date.now(); const tick = () => (${expression} || Date.now() - t0 > 20000 ? resolve(Boolean(${expression})) : setTimeout(tick, 200)); tick(); })`,
@@ -202,18 +255,22 @@ try {
     { goto: `${web}/bots/new` },
     { waitFor: "[data-testid=template-gallery]" },
     ...shot("gallery"),
-    { press: "1" },
+    // A tile creates in one tap; Customize opens the form (simplify-v04 change 8).
+    { click: "[data-testid=template-customize-chief-of-staff]" },
     { waitFor: "[data-testid=new-bot-form]" },
     { sleep: 1200 },
     selectText("[data-testid=bot-name]"),
     { type: ["[data-testid=bot-name]", name] },
     ...pickFakeProvider(),
+    // As before the one-tap change: no intro turn (it used to wait behind the Apps step).
+    { eval: `(() => { const s = document.querySelector('[data-testid=skip-intro]'); if (s && s.getAttribute('aria-checked') !== 'true') s.click(); return s?.getAttribute('aria-checked') ?? null; })()` },
+    { sleep: 300 },
     { click: "[data-testid=create-bot]" },
     leave("/bots/new/chief-of-staff"),
   ]).at(-1);
   created.add(slug);
-  // Chief of Staff suggests apps, so create lands on the optional Connect apps step (F5; Skip goes to the chat).
-  check(createdPath === `/bots/${slug}/apps`, `create navigates to the Connect apps step /bots/${slug}/apps (got ${String(createdPath)})`);
+  // Straight into its chat, even though Chief of Staff suggests apps (no Connect apps detour, simplify-v04 change 8).
+  check(createdPath === `/bots/${slug}`, `create opens its chat /bots/${slug} (got ${String(createdPath)})`);
   const one = await inT3(slug);
   check(one.project !== null && one.project.workspaceRoot === path.join(root, slug), "a T3 project on the launcher-managed folder");
   const home = one.threads.find((thread) => thread.pinnedAt !== null);
@@ -284,14 +341,20 @@ try {
     { click: "[data-testid=confirm-duplicate]" },
     leave(`/bots/${slug}/duplicate`),
     { goto: `${web}/bots/${duplicateSlug}/edit` },
-    { waitFor: "[data-testid=toggle-hidden]" },
+    { waitFor: "[data-testid=edit-more]" },
     { sleep: 800 },
     selectText("[data-testid=bot-name]"),
     { type: ["[data-testid=bot-name]", renamed] },
     { click: "[data-testid=save-bot]" },
     until("document.querySelector('[data-testid=saved]')"),
+    // Hide lives in the header's "⋯" (simplify-v04 change 8).
+    { click: "[data-testid=edit-more]" },
+    { waitFor: "[data-testid=toggle-hidden]" },
     { click: "[data-testid=toggle-hidden]" },
+    { sleep: 600 },
+    { click: "[data-testid=edit-more]" },
     until("document.querySelector('[data-testid=toggle-hidden]')?.textContent?.includes('Show')"),
+    { press: "Escape" },
     { goto: `${web}/bots/hidden` },
     { waitFor: "[data-testid=hidden-bot-row]" },
     { eval: "[...document.querySelectorAll('[data-testid=hidden-bot-row]')].map((row) => row.textContent).join('|')" },
@@ -472,6 +535,21 @@ try {
     }
   }
   fs.rmSync(scratch, { recursive: true, force: true });
+  if (vite?.pid !== undefined) {
+    try {
+      process.kill(-vite.pid, "SIGTERM");
+    } catch {
+      // already gone
+    }
+  }
+  if (privateState !== null) {
+    try {
+      execFileSync(process.execPath, [openbots, "--dev", "stop"], { encoding: "utf8", env });
+    } catch {
+      // already stopped
+    }
+    if (!values.keep) fs.rmSync(privateState, { recursive: true, force: true });
+  }
   process.stdout.write(`\n${passes.length} passed, ${failures.length} failed, ${sessions} browser sessions\n`);
   process.exitCode = failures.length === 0 ? 0 : 1;
 }

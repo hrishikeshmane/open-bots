@@ -8,6 +8,10 @@
 //                       runtime and the sandbox tools stay in src/, unchanged)
 //   dist/kit/           each kit bundled on its own (scripts/lib/bundleKit.mjs), with manifest.json
 //                       (names, sources, sha256); its presence is what makes the launcher packaged
+//   sandbox-tools/      the pinned prebuilt bwrap and socat (apps/openbots/sandbox-tools/linux-x64:
+//                       scripts/sandbox-tools/build.mjs's output, its manifest and SHA256SUMS), checked
+//                       against prebuiltTools.mjs's pin here, so `openbots tools install` and setup
+//                       work offline
 //   web/                the built web app (apps/bot-web/dist) without source maps
 //   SHA256SUMS          every file above, which `openbots setup` checks when it installs a version
 //   package.json        `openbots`, the pinned server package `t3` as its only dependency
@@ -61,8 +65,25 @@ function filesUnder(dir, base = dir) {
 fs.rmSync(stage, { recursive: true, force: true });
 fs.mkdirSync(stage, { recursive: true });
 
-// 1. The launcher, as it runs from the checkout (tests stay behind).
-for (const dir of ["bin", "src"]) fs.cpSync(path.join(launcherDir, dir), path.join(stage, dir), { recursive: true });
+// 1. The launcher, as it runs from the checkout (tests stay behind), and the prebuilt sandbox tools,
+// only when every byte is the pinned build (a package whose copy fails its own pin helps no one).
+for (const dir of ["bin", "src", "sandbox-tools"]) fs.cpSync(path.join(launcherDir, dir), path.join(stage, dir), { recursive: true });
+{
+  const { PREBUILT_SANDBOX_TOOLS, BUILD_MANIFEST, checkBuildManifest } = await import(new URL("../apps/openbots/src/prebuiltTools.mjs", import.meta.url).href);
+  for (const [arch, pin] of Object.entries(PREBUILT_SANDBOX_TOOLS)) {
+    const dir = path.join(stage, "sandbox-tools", `linux-${arch}`);
+    for (const [name, want] of Object.entries(pin.tools)) {
+      const file = path.join(dir, name);
+      if (!fs.existsSync(file) || sha256(file) !== want.sha256) fail(`${path.relative(stage, file)} is not the pinned ${want.version} (prebuiltTools.mjs): rebuild it (scripts/sandbox-tools/build.mjs) or fix the pin`);
+    }
+    const { problem } = checkBuildManifest(fs.readFileSync(path.join(dir, BUILD_MANIFEST)), pin);
+    if (problem) fail(`sandbox-tools/linux-${arch}: ${problem}`);
+    for (const line of fs.readFileSync(path.join(dir, "SHA256SUMS"), "utf8").trim().split("\n")) {
+      const [hash, name] = line.split(/\s+/);
+      if (sha256(path.join(dir, name)) !== hash) fail(`sandbox-tools/linux-${arch}/SHA256SUMS doesn't match ${name}`);
+    }
+  }
+}
 
 // 2. The kits (in a child: the bundler's native binding may need the old-glibc shim, which run() adds).
 const kitDir = path.join(stage, "dist", "kit");
@@ -91,7 +112,7 @@ const manifest = {
   bin: { openbots: "./bin/openbots.mjs" },
   engines: launcher.engines,
   dependencies: { t3: pin },
-  files: ["bin", "src", "dist", "web", "SHA256SUMS"],
+  files: ["bin", "src", "sandbox-tools", "dist", "web", "SHA256SUMS"],
   openBots: { packaged: { commit, dirty, server: pin, kits: Object.keys(KIT_ENTRIES).length } },
 };
 fs.writeFileSync(path.join(stage, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
@@ -131,4 +152,5 @@ const [info] = JSON.parse(packed.stdout.slice(packed.stdout.indexOf("[")));
 const tarball = path.join(outDir, info.filename);
 log(`packed ${tarball}: ${(fs.statSync(tarball).size / 1048576).toFixed(1)} MB, ${info.entryCount} files, sha256 ${sha256(tarball)}`);
 log(`server pinned at t3@${pin}${dirty ? "; built from a checkout with uncommitted changes" : ""}${values.publishable ? "" : "; private (pass --publishable to drop that)"}`);
-log(`try it: npx --yes ${tarball} --version   (setup: npx --yes ${tarball} setup)`);
+// npm 11 runs `npx <path>.tgz` as a file (Permission denied): name the package, then its command.
+log(`try it: npx --yes --package=${tarball} openbots --version   (setup: npx --yes --package=${tarball} openbots setup)`);

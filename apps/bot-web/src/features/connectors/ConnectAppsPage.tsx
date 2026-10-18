@@ -1,10 +1,12 @@
 /**
- * `/apps` (Connect apps): the apps in Executor on this server, the account each is signed in
- * with, which Bots use it, and connect / disconnect. Connecting opens Executor's own page (its
- * one-use connect link); open-bots never sees a password or token. Granting an app to a Bot is
- * the Bot's Apps page.
+ * `/apps` (Connect apps): from nothing to a Bot that reads your mail, in the web app (v0.4 M10).
+ * Before Executor runs: what apps are, the three steps and Turn on apps (AppsStart). Then the apps
+ * in Executor, the account each is signed in with, which Bots use it, connect / disconnect, and
+ * Add an app (Executor's own catalog, or a custom MCP server). Connecting opens Executor's own
+ * page (its one-use connect link); OpenBots never sees a password or token. Granting an app to a
+ * Bot is the Bot's Apps page (or a chat's card); adding one grants nothing.
  */
-import { appAttention, botsUsingApp } from "@open-bots/bot-kit/connectors";
+import { appAttention, appsSetupSteps, botsUsingApp, CODEX_NO_APPS } from "@open-bots/bot-kit/connectors";
 import type { CatalogApp, ConnectorsOverview, ExecutorStatus } from "@open-bots/bot-kit/control";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
@@ -12,6 +14,7 @@ import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { CircleCheckIcon, ExternalLinkIcon, PlusIcon, RefreshCwIcon } from "lucide-react";
+import { AddApps, AppsStart, AppsSteps, HeldApps, TurnOnApps } from "./AppsStart";
 import { useState } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
@@ -35,7 +38,6 @@ export function ConnectAppsPage() {
         actions={
           status?.configured ? (
             <>
-              {status.mode !== "fake" && status.reachable ? <AddInExecutor /> : null}
               <Button aria-label="Refresh" className={PHONE_TAP} disabled={refreshing} onClick={() => void refresh()} size="icon-sm" variant="ghost">
                 <RefreshCwIcon className={refreshing ? "motion-safe:animate-spin" : undefined} />
               </Button>
@@ -43,14 +45,23 @@ export function ConnectAppsPage() {
           ) : null
         }
         noDetailsToggle
-        subtitle={status?.configured ? executorLine(status) : "Gmail, Calendar, Slack and more, through Executor"}
+        subtitle={status?.configured ? executorLine(status) : "Any app with an MCP server"}
         title="Connect apps"
       />
       <PageBody className="max-w-3xl">
-        <ExecutorGate executor={executor}>{(ready) => <ConnectAppsBody status={ready} />}</ExecutorGate>
+        <ExecutorGate executor={executor} notConfigured={(off) => <ConnectAppsStart status={off} />}>
+          {(ready) => <ConnectAppsBody status={ready} />}
+        </ExecutorGate>
       </PageBody>
     </>
   );
+}
+
+/** Apps aren't on yet: the empty state with its three steps and Turn on apps. */
+function ConnectAppsStart(props: { readonly status: ExecutorStatus }) {
+  const overview = useConnectorsOverview();
+  const { steps, current } = appsSetupSteps({ status: props.status, apps: null, overview: "value" in overview ? (overview.value ?? null) : null });
+  return <AppsStart current={current} status={props.status} steps={steps} />;
 }
 
 /** Opens Executor's dashboard at its catalog (a one-use pairing link) to add apps there. */
@@ -89,11 +100,26 @@ function ConnectAppsBody(props: { readonly status: ExecutorStatus }) {
   const toConnect = (apps ?? []).filter((app) => app.state === "not_connected");
   const unavailable = (apps ?? []).filter((app) => app.state !== "connected" && app.state !== "not_connected");
   const used = "value" in overview ? (overview.value ?? null) : null;
+  const [added, setAdded] = useState<{ readonly name: string; readonly needsAccount: boolean; readonly note?: string | undefined } | null>(null);
+  const { steps, current } = appsSetupSteps({ status: props.status, apps, overview: used });
 
   const policy = used?.policy ?? null;
   return (
     <div className="grid gap-7" data-testid="connect-apps-page">
-      <ExecutorProblems status={props.status} />
+      <HeldApps status={props.status} />
+      <ExecutorProblems status={props.status} turnOn={<TurnOnApps size="sm" status={props.status} />} />
+      {/* The way from here to a Bot that uses an app, until every step is done. */}
+      {apps !== null && current !== null && props.status.reachable ? (
+        <div className="rounded-xl border border-border-soft bg-surface px-4 py-3.5 shadow-card">
+          <AppsSteps compact current={current} steps={steps} />
+        </div>
+      ) : null}
+      {added ? (
+        <p className="enter-fade px-1 text-[13px] text-success-foreground max-md:text-[14px]" data-testid="app-added" role="status">
+          <CircleCheckIcon aria-hidden="true" className="me-1 inline size-3.5 align-[-2px]" />
+          Added {added.name}. {added.needsAccount ? "Connect it below to sign in." : "It needs no sign-in."} No Bot can use it until you give it access.{added.note ? ` ${added.note}` : ""}
+        </p>
+      ) : null}
       {apps === null ? (
         catalog.status === "error" ? (
           <p className="px-1 text-[13px] text-destructive-foreground" role="alert">
@@ -106,7 +132,7 @@ function ConnectAppsBody(props: { readonly status: ExecutorStatus }) {
         )
       ) : apps.length === 0 ? (
         <p className="px-1 text-[13px] text-muted-foreground" data-testid="no-apps">
-          No apps in Executor yet. {props.status.mode === "fake" ? "The fake Executor's fixture has none." : "Add them from Executor's catalog (Add apps, top right), then connect them here."}
+          No apps in Executor yet. Add one below, then connect your account.
         </p>
       ) : null}
       {connected.length > 0 ? (
@@ -130,9 +156,10 @@ function ConnectAppsBody(props: { readonly status: ExecutorStatus }) {
           ))}
         </Section>
       ) : null}
+      {props.status.reachable ? <AddApps existing={(apps ?? []).flatMap((app) => [app.name, app.slug])} onAdded={(name, needsAccount, note) => setAdded({ name, needsAccount, note })} status={props.status} /> : null}
       <p className="px-1 text-[12px] text-faint">
         Connections live in Executor on this server ({executorLine(props.status)}). Bots reach your apps only through what you grant them, and every
-        send, change or delete they make asks you first{policy?.sandboxed === false ? "; without the sandbox, an approved shell command is not held to that" : ""}.
+        send, change or delete they make asks you first{policy?.sandboxed === false ? "; without the sandbox, an approved shell command is not held to that" : ""}. {CODEX_NO_APPS}
       </p>
     </div>
   );

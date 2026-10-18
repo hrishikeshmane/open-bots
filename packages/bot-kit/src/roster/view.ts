@@ -135,6 +135,8 @@ export interface RosterViewOptions {
   readonly runBlocker?: { readonly blocker: RunBlocker | null; readonly botsInstanceId: string } | null;
   /** What stops Codex Bots (readiness `codexRunBlocker`) and their instance: used for Bots whose thread runs there. */
   readonly codexRunBlocker?: { readonly blocker: RunBlocker | null; readonly botsInstanceId: string } | null;
+  /** Who each provider instance signs in with (chat `signInName`), by instance id: a signed-out Bot's line names it. */
+  readonly signInNames?: Readonly<Record<string, string>>;
   /** The user's section order (names); others follow alphabetically. */
   readonly sectionOrder?: ReadonlyArray<string>;
   /** The user's pin order (slugs); other pinned Bots follow by name. */
@@ -176,7 +178,7 @@ export function displayName(name: string): string {
   return name.replace(UNSHOWN, "").replace(/\s+/g, " ").trim();
 }
 
-export function toRosterRow(bot: RosterBotInput, options: Pick<RosterViewOptions, "runBlocker" | "codexRunBlocker"> = {}): RosterRow {
+export function toRosterRow(bot: RosterBotInput, options: Pick<RosterViewOptions, "runBlocker" | "codexRunBlocker" | "signInNames"> = {}): RosterRow {
   const codex = options.codexRunBlocker ?? null;
   const blocked = codex !== null && bot.thread?.model?.instanceId === codex.botsInstanceId ? codex : (options.runBlocker ?? null);
   const attention = deriveAttention(bot.thread);
@@ -197,7 +199,7 @@ export function toRosterRow(bot: RosterBotInput, options: Pick<RosterViewOptions
     section: normalizeSectionName(bot.placement.section),
     status,
     statusWord: waiting !== null ? "Handoff" : statusWord(status, bot.thread?.pendingRuntimeRequest?.kind),
-    statusLine: waiting ?? awaiting ?? statusLine(bot.thread, attention, blocked),
+    statusLine: waiting ?? awaiting ?? statusLine(bot.thread, attention, blocked, options.signInNames?.[bot.thread?.model?.instanceId ?? ""] ?? null),
     unread: attention.unread || waiting !== null,
     activityAt: activityAt(bot.thread),
     threadId: bot.thread?.id ?? null,

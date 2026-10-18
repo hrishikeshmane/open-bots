@@ -14,7 +14,7 @@ import { explainRunFailure, type RunBlocker } from "../readiness/runFailure.ts";
 import { displayRecipient, presentOutboundDraft } from "../chat/drafts.ts";
 import { dayKey, epochOf } from "../chat/format.ts";
 import { withoutQuote } from "../chat/messageActions.ts";
-import { modelUnavailable, providerErrorReply } from "../chat/providerErrors.ts";
+import { modelUnavailable, providerErrorReply, signedOutMessage } from "../chat/providerErrors.ts";
 import { planLimitLabel, replyMarker } from "../routines/outcome.ts";
 import { deriveAttention, type Attention } from "./attention.ts";
 
@@ -192,6 +192,8 @@ export function statusLine(
   attention: Attention = deriveAttention(thread),
   /** What stops Bot sessions now (readiness `botRunBlocker`) and the bots instance (QA-045). */
   blocked: { readonly blocker: RunBlocker | null; readonly botsInstanceId: string } | null = null,
+  /** Who the thread's provider signs in with (chat `signInName`: "Amazon Bedrock", "Claude"…), for a signed-out error. */
+  signInTo: string | null = null,
 ): string {
   if (thread === null) return "No chat yet";
   if (thread.pendingRuntimeRequest) {
@@ -208,6 +210,8 @@ export function statusLine(
     // error is the generic "Claude gave up…", the reason is in Claude's API-error reply.
     const errorReply = thread.lastMessage && thread.lastMessage.role !== "user" && providerErrorReply(thread.lastMessage.text) ? thread.lastMessage.text : null;
     if (modelUnavailable(thread.lastError, errorReply)) return "Model not available";
+    // The server's signed-out error names `claude auth login` whatever the Bots sign in with.
+    if (signedOutMessage(thread.lastError)) return `Couldn't reply: sign in to ${signInTo ?? "your provider"} again`;
     const reason = thread.lastError ? summarizeMessage(thread.lastError, 90) : "";
     return reason ? `Couldn't reply: ${reason}` : "Couldn't reply";
   }

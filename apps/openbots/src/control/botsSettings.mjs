@@ -34,6 +34,7 @@ import { MAX_DENIED_TEMP_DIRS, writeBotFolderSettings } from "./botFolderSetting
 import { botFolderPaths, botIdentity, ceilingViolation, importCeiling, projectsTempDir, readBotMcpJson } from "./bots.mjs";
 import { usableRules } from "./rules.mjs";
 import { BOTS_INSTANCE_ID } from "./config.mjs";
+import { quarantineViolation } from "./appQuarantine.mjs";
 import { installedConnectorRules } from "./connectors.mjs";
 import { endpointProblems, readEndpoints, t3McpUrl } from "./endpoints.mjs";
 import { executorDenyPaths } from "./executor.mjs";
@@ -677,7 +678,9 @@ export function managedRules(
       .flatMap(spellings)
       // Every non-system dir on the Bots' PATH (sandbox.mjs botsPath): Claude runs programs from
       // it outside the sandbox (git at session start), so nothing may be planted there.
-      .concat(pathWriteDenied.filter((dir) => dir && !coversBots(dir)).flatMap(homeSpellings)),
+      .concat(pathWriteDenied.filter((dir) => dir && !coversBots(dir)).flatMap(homeSpellings))
+      // The native binaries' dirs the host names (config.mjs nativeBinaryDirs): a wrapper runs them outside the sandbox.
+      .concat((paths.nativeBinaryDirs ?? []).filter((dir) => !coversBots(dir)).flatMap(homeSpellings)),
   );
   const hostSecretDirs = (paths.hostSecretDirs ?? []).filter(Boolean).flatMap(homeSpellings);
   const readDenied = unique([
@@ -1249,7 +1252,8 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
     ? installedConnectorRules(paths.connectorsDir, {
         mcpEntry: (botId) => readBotMcpJson(paths, botId).doc?.mcpServers?.connectors ?? null,
         allowNonRead: policy.nonReadAllowed,
-        aboveCeiling: (botId, apps) => ceilingViolation(importCeiling(paths, botId), apps),
+        // Above an imported Bot's cap, or carrying a held-back app slug (appQuarantine.mjs): paused.
+        aboveCeiling: (botId, apps) => ceilingViolation(importCeiling(paths, botId), apps) ?? quarantineViolation(paths, apps),
       })
     : { ask: [], allow: [], pins: [], bots: [], problems: [], mismatched: [], suspended: [], aboveCap: [], pinMode: false };
   problems.push(...installed.problems.map((problem) => `connectors: ${problem}`));
@@ -1456,6 +1460,8 @@ export function botsProviderInfo(paths, { env = process.env } = {}) {
      * Set up registers the instance off instead of turning it on (real-Claude QA RC2-03).
      */
     devWithClaude: typeof paths.devWithClaude === "boolean" ? paths.devWithClaude : null,
+    /** A dev launcher's QA instances whose cards get "Always allow" offers too (OPEN_BOTS_DEV_FAKE_RULE_OFFERS); [] in prod. */
+    devRuleOfferInstances: Array.isArray(paths.devRuleOfferInstances) ? paths.devRuleOfferInstances : [],
     /**
      * Whether every Bot's temp dir (task outputs, shell home) is denied to every other Bot's shell,
      * as of the last ensure: `notDenied` > 0 when there are more than `cap` of them, and a Bot is

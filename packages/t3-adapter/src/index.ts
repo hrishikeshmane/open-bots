@@ -27,6 +27,7 @@ export { makeT3Client, type BotsOptions, type T3Client, type T3ClientOptions } f
 export { memoryStorage, type KeyValueStorage, type T3Host } from "./runtime.ts";
 export { describeError, runT3Command, sendFailure, type SendFailure, type T3Command } from "./commands.ts";
 export { serverCopy } from "./copy.ts";
+export { summarizeWorkSteps, type WorkStepInput } from "./workLog.ts";
 export {
   CONTROL_LINK_PARAMS,
   pairingRefusal,

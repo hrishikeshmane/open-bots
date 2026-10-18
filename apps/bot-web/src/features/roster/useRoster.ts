@@ -11,11 +11,13 @@
  * Handoffs come from the launcher's ledger (every Bot's open records, one read): a handoff or answer waiting for
  * the owner's tap makes its Bot's row need you, and a Bot waiting for another's answer says so.
  */
+import { signInName } from "@open-bots/bot-kit/chat";
 import { rosterHandoffs } from "@open-bots/bot-kit/handoffs";
 import { buildRosterView, displayName, PHONE_PIN_LIMIT, type RosterRow, type RosterView } from "@open-bots/bot-kit/roster";
 import { BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, type EnvironmentId } from "@open-bots/t3-adapter";
 import { useMemo, useSyncExternalStore } from "react";
 
+import { useServerInfo } from "../../connection/hooks";
 import { useOpenHandoffs } from "../../lib/handoffs";
 import { usePrefs } from "../../lib/prefs";
 import { useCodexRunBlocker, useRunBlocker } from "../onboarding/useReadiness";
@@ -42,6 +44,9 @@ export function useRoster(options: { readonly previews?: boolean } = {}): Roster
   const codexRunBlocker = useCodexRunBlocker();
   // Every Bot's open handoffs, one read for the whole roster.
   const open = useOpenHandoffs();
+  // Who each provider signs in with (Amazon Bedrock, Claude…): a signed-out Bot's line names it.
+  const providers = useServerInfo(environmentId)?.providers;
+  const signInNames = useMemo(() => Object.fromEntries((providers ?? []).map((provider) => [provider.instanceId, signInName(provider)] as const)), [providers]);
   const view = useMemo(() => {
     // The other Bot as its own row names it (no hidden characters).
     const names = new Map(directory.records.map((record) => [record.slug, displayName(record.spec?.name ?? "") || record.slug] as const));
@@ -59,10 +64,11 @@ export function useRoster(options: { readonly previews?: boolean } = {}): Roster
       phonePinLimit: PHONE_PIN_LIMIT,
       runBlocker: { blocker: runBlocker, botsInstanceId: BOTS_PROVIDER_INSTANCE_ID },
       codexRunBlocker: { blocker: codexRunBlocker, botsInstanceId: CODEX_BOTS_INSTANCE_ID },
+      signInNames,
     });
     // previewVersion: a preview arrived.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [directory.records, open, environmentId, roster.sectionOrder, roster.pinOrder, withPreviews, withPreviews ? previewVersion : 0, runBlocker, codexRunBlocker]);
+  }, [directory.records, open, environmentId, roster.sectionOrder, roster.pinOrder, withPreviews, withPreviews ? previewVersion : 0, runBlocker, codexRunBlocker, signInNames]);
   return useMemo(() => ({ status, error, environmentId, view }), [status, error, environmentId, view]);
 }
 

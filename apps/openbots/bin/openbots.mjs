@@ -11,6 +11,7 @@
 // `start` records its ports (run/ports.json); every later command uses them by default.
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
@@ -18,11 +19,12 @@ import { parseArgs } from "node:util";
 import { botsModelsInfo } from "../src/control/botsSettings.mjs";
 import { codexProviderEnvironment } from "../src/control/codexBotsConfig.mjs";
 import { challengeControl } from "../src/control/challenge.mjs";
-import { controlPaths, controlUrl } from "../src/control/config.mjs";
+import { controlPaths, controlUrl, credentialHint, credentialLookingDirs } from "../src/control/config.mjs";
 import { forgetPairingOrigins, launcherWebPort, pairingControlParams, prepareControl } from "../src/control/launcher.mjs";
 import { readControlToken } from "../src/control/token.mjs";
 import { botsProviderEnvironment, findOnPath, sandboxToolsBin } from "../src/control/sandbox.mjs";
 import { executorCommand, startManagedExecutor, stopManagedExecutor } from "../src/executorCli.mjs";
+import { statusBlockers } from "../src/statusBlockers.mjs";
 import { cleanEnv } from "../src/env.mjs";
 import { DEFAULT_WEB_ROOT, PACKAGED } from "../src/kit.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion, readInstall } from "../src/install.mjs";
@@ -31,7 +33,7 @@ import { fetchRelease, provideServer, runUpdate, supervisorVersion, versionLaunc
 import { installSelf, runSetup, runningFromInstall } from "../src/setup.mjs";
 import { markStopped, serviceProblemText, serviceWords, stopMarked } from "../src/service.mjs";
 import { createServiceCli } from "../src/serviceCli.mjs";
-import { applyServiceEnv } from "../src/serviceEnv.mjs";
+import { applyHostEnv, applyServiceEnv, HOST_LAYOUT_VARIABLES, hostEnvFile } from "../src/serviceEnv.mjs";
 import { checkListener, processGroup, processInfo } from "../src/listener.mjs";
 import { withLock } from "../src/lock.mjs";
 import { redactLog, serverLogText } from "../src/logRedact.mjs";
@@ -61,7 +63,7 @@ import {
 // Everything the launcher and the T3 it starts write is owner-only (fresh-install QA FI-15).
 process.umask(0o077);
 
-/** The release (apps/openbots/package.json); the web app's About and Get ready show it too. */
+/** The release (apps/openbots/package.json); the web app's About and Diagnostics show it too. */
 const VERSION = JSON.parse(fs.readFileSync(path.join(APP_DIR, "package.json"), "utf8")).version;
 
 const USAGE = `openbots: runs OpenBots (its own chat server, the web app and the launcher API) on this machine.
@@ -69,20 +71,21 @@ const USAGE = `openbots: runs OpenBots (its own chat server, the web app and the
 Usage: openbots <command> [options]
 
 Commands:
-  setup [--yes] [--check] [--no-service] [--cron] [--no-sign-in] [--url none|tailscale] [--no-first-bot]
+  setup [--yes] [--check] [--no-service] [--cron] [--no-sign-in] [--url none|tailscale] [--no-apps] [--no-first-bot]
         [--bin-dir DIR] [--tools-from DIR|URL] [--forget-env NAME]...
                         install this copy and set it up, asking before anything that needs sudo or
                         signs in: the sandbox, the Bots' sign-in, always on, your phone, and end on
                         its URL and QR code (no browser needed; run it again to repair; --check only
                         reports; --cron keeps it running with your crontab; --url tailscale turns
-                        the phone URL on without a terminal; --tools-from: OpenBots' prebuilt
-                        sandbox tools from a copy you have; --forget-env drops a variable the
-                        service kept)
+                        the phone URL on without a terminal; --tools-from: another copy of
+                        OpenBots' prebuilt sandbox tools than the one this package carries;
+                        --forget-env drops a variable the service kept)
   start                 start the server, the web app and the launcher API, then print a pairing link
                         (through the service when one is installed)
   stop                  stop them (and a managed Executor); with a service, it stays stopped
   restart               restart the server (a managed Executor keeps running)
-  status [--json]       is it running, on which ports, where its state is, what keeps it running
+  status [--json]       what blocks Bots (sandbox, sign-in, Executor), then: is it running, on
+                        which ports, where its state is, what keeps it running
   run                   OpenBots in the foreground: what a service runs
   service install [--cron] | status [--json] | show | restart | uninstall
                         keep OpenBots running across logouts and restarts (a systemd user service,
@@ -113,12 +116,12 @@ Commands:
                         the browsers paired with this install (label, paired, last seen, id); sign one out
   token [--json] [--ttl 15m] [--fresh] [--scope S]... | --revoke <id> | --prune
                         a scoped server bearer for scripts
-  executor setup [--external --url U --key-file F | --fake] | start | stop | status [--json] | off
+  executor setup [--catalog-url U] [--external --url U --key-file F | --fake] | start | stop | status [--json] | off
                         Executor, the vault for connected apps
   tools status | install [--from <dir | file:// URL | https:// URL>] [--force] | record --bwrap <file> --socat <file>
                         the sandbox's own bwrap and socat for hosts without them (<state>/tools): install
-                        takes OpenBots' prebuilt ones (sha256-pinned) when the system has none; record
-                        takes your own builds
+                        takes OpenBots' prebuilt ones (Linux x64, carried in this package, sha256-pinned;
+                        --from another copy) when the system has none; record takes your own builds
   reset [--confirm <server data dir>]
                         delete this install's server data (every chat and server setting); asks first
   help                  this text
@@ -218,6 +221,8 @@ try {
       "data-dir": { type: "string" },
       fixture: { type: "string" },
       "executor-port": { type: "string" },
+      "catalog-url": { type: "string" },
+      "no-apps": { type: "boolean", default: false },
       // url …, remote enable …, pair --phone, devices …
       ports: { type: "string" },
       "gate-port": { type: "string" },
@@ -283,7 +288,16 @@ try {
 const command = positionals[0] ?? (PACKAGED && !layout.dev && !fs.existsSync(appPaths(layout).launcher) && process.stdin.isTTY && process.stdout.isTTY ? "setup" : "status");
 // A service doesn't inherit a shell: `run` and the cron lines' `--from-service` apply the PATH and
 // the provider variables setup saved (serviceEnv.mjs), before anything resolves a program.
-if (!layout.dev && (command === "run" || values["from-service"])) applyServiceEnv(layout);
+// This host's own settings (config/host.env) follow, on every command and both layouts, last so they win.
+let hostSettings = [];
+try {
+  if (!layout.dev && (command === "run" || values["from-service"])) applyServiceEnv(layout);
+  hostSettings = applyHostEnv(layout);
+  // host.env may set what shapes the layout under the root (the dedicated $HOME, the server's data): again with it.
+  if (hostSettings.some((name) => HOST_LAYOUT_VARIABLES.includes(name))) layout = resolveLayout({ dev: values.dev });
+} catch (error) {
+  die(error.message);
+}
 // The release package run from somewhere else (npx's cache, an `npm i -g`) while an install exists:
 // that install's launcher answers, so there is one OpenBots per state dir (install-v04 §3.1).
 if (PACKAGED && !layout.dev && !["setup", "update", "uninstall"].includes(command)) {
@@ -1028,9 +1042,18 @@ async function status() {
   // Always on (install-v04 §3.6): what keeps it running, from the service manager, not only the pidfile.
   const service = layout.dev ? null : serviceCli().status();
   const install = layout.dev ? null : readInstall(layout);
+  // Credential-looking folders Bots may still read (a hint: OPEN_BOTS_SECRET_DIRS denies them).
+  const credentialDirs = credentialLookingDirs({ skip: [layout.root] });
+  // What keeps Bots from working comes first (QA v0.4): the sandbox, the sign-in, a managed
+  // Executor this computer can't run or that keeps crashing (statusBlockers.mjs).
+  const blockers = statusBlockers(layout);
+  if (!values.json && blockers.length > 0) {
+    say("needs you:");
+    for (const blocker of blockers) say(`  ! ${blocker.id}: ${blocker.text}`);
+  }
   if (values.json) {
     process.stdout.write(
-      `${JSON.stringify({ running, supervisorPid: alive ? pid : null, root: layout.root, version: VERSION, installed: install?.version ?? null, ports: { t3: t3Port, web: webPort, control: ctlPort, recorded: recordedPorts }, service, state, environment: foreign ? null : env }, null, 2)}\n`,
+      `${JSON.stringify({ running, supervisorPid: alive ? pid : null, root: layout.root, version: VERSION, installed: install?.version ?? null, ports: { t3: t3Port, web: webPort, control: ctlPort, recorded: recordedPorts }, service, hostSettings, serverHome: { path: layout.serverHome, dedicated: layout.dedicatedHome }, credentialDirs, blockers, state, environment: foreign ? null : env }, null, 2)}\n`,
     );
   } else if (running) {
     say(`running: server ${env.serverVersion} at ${t3Url}, environment ${env.environmentId}`);
@@ -1047,6 +1070,12 @@ async function status() {
     say(`starting: supervisor pid ${pid} is up, the server not healthy yet (${t3Url})`);
   } else {
     say(`not running (${portsLine}; state ${layout.root})`);
+  }
+  if (!values.json) {
+    say(`host settings: ${hostSettings.length}${hostSettings.length > 0 ? ` (${hostSettings.join(", ")})` : ""}`);
+    const home = os.homedir();
+    const short = (p) => (p === home || p.startsWith(`${home}${path.sep}`) ? `~${p.slice(home.length)}` : p);
+    for (const found of credentialDirs) say(`  ! ${credentialHint(found, { short, hostEnv: hostEnvFile(layout) })}`);
   }
   if (!values.json && service !== null) {
     say(`always on: ${service.kind === null ? serviceWords(null) : `${serviceWords(service.kind)} (${service.name})`}`);

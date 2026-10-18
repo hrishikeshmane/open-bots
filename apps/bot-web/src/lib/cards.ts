@@ -58,6 +58,9 @@ function reveal(row: HTMLElement, target: HTMLElement): void {
   }
 }
 
+/** The decisions dock brings the card with this row key (the event's detail) to the front. */
+export const DOCK_FRONT_EVENT = "openbots:dock-front";
+
 /** Scrolls the chat to a loaded message (its feed row key) and rings it: false when it isn't loaded. */
 export function scrollToMessage(rowKey: string): boolean {
   const row = document.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(rowKey)}"]`);
@@ -71,6 +74,8 @@ export function scrollToMessage(rowKey: string): boolean {
  * (after navigating to the Bot, or while history loads). Returns false when it never appeared.
  */
 export function scrollToRequest(requestId: string): Promise<boolean> {
+  // A waiting card sits in the decisions dock (features/chat/DecisionDock): in front first.
+  window.dispatchEvent(new CustomEvent(DOCK_FRONT_EVENT, { detail: `request:${requestId}` }));
   const selector = `[data-row-key="request:${CSS.escape(requestId)}"]`;
   return new Promise((resolve) => {
     const started = performance.now();

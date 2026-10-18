@@ -12,15 +12,18 @@
 //   2. Sandbox: the existing bwrap/socat trial; the distro's packages after a yes (sudo)
 //   3. Claude for your Bots: Claude Code, the provider variables the service keeps (service.env),
 //      the server started, the Bots' config dir and instance set up, the sign-in
+//  3b. Connected apps: Executor set up and started after a yes (executorCli.mjs `turnOnExecutor`)
 //   4. Always on: the service (serviceCli.mjs)
 //   5. Your phone: remoteCli.mjs `phoneUrl` (`openbots url`: the one-origin URL, a terminal QR, the code)
-//   6. A first Bot: the template link (M6's `openbots bots create` replaces it)
+//   6. A first Bot: no question (setup can't make one yet: M6's `openbots bots create`); the last
+//      lines say where the web app makes it in one tap (QA v0.4 bug 12: a "Y" that made nothing)
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { controlPaths, controlUrl } from "./control/config.mjs";
+import { controlPaths, controlUrl, credentialHint, credentialLookingDirs } from "./control/config.mjs";
+import { executorHostProblem, readExecutorConfig } from "./control/executor.mjs";
 import { botsSandboxSupport, findOnPath } from "./control/sandbox.mjs";
 import { readControlToken } from "./control/token.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion, onPath, pruneVersions, readInstall, switchCurrent, writeInstall, writeShim } from "./install.mjs";
@@ -29,9 +32,10 @@ import { loadScriptClient } from "./limits/kit.mjs";
 import { APP_DIR, REPO_ROOT, canonicalPath } from "./paths.mjs";
 import { parseIssuedSession } from "./scriptToken.mjs";
 import { readRemote, remoteState, remoteUrls } from "./remote/config.mjs";
-import { ensureSandboxTools } from "./toolsCli.mjs";
+import { ensureSandboxTools, UNSUPPORTED } from "./toolsCli.mjs";
+import { turnOnExecutor } from "./executorCli.mjs";
 import { detectKind, serviceWords } from "./service.mjs";
-import { mergeServiceEnv, readServiceEnv, serviceEnvChanges, serviceEnvFile, servicePath, writeServiceEnv } from "./serviceEnv.mjs";
+import { hostEnvFile, mergeServiceEnv, readServiceEnv, serviceEnvChanges, serviceEnvFile, servicePath, writeServiceEnv } from "./serviceEnv.mjs";
 import { readT3Settings } from "./t3Settings.mjs";
 
 /** Claude's own installer, the command T3's onboarding offers (providerReadiness.logic.ts NATIVE_INSTALL_COMMANDS.claudeAgent.posix). */
@@ -191,8 +195,8 @@ export async function runSetup(ctx) {
         try {
           const result = await ensureSandboxTools(layout, { from: values["tools-from"] ?? null });
           if (result.action === "installed") changes.push("sandbox tools");
-          if (result.action === "needs-source") toolsNext = "the sandbox: `openbots setup --tools-from <dir or https URL>` (or `openbots tools install --from …`) installs OpenBots' prebuilt tools from a copy you have";
-          if (result.action === "unsupported") toolsNext = `the sandbox: there are no prebuilt tools for ${process.arch}; build them once (docs/guide/sandbox-without-root.md), then \`openbots tools record\``;
+          if (result.action === "needs-source") toolsNext = "the sandbox: this copy doesn't carry the prebuilt tools; `openbots setup --tools-from <dir or https URL>` (or `openbots tools install --from …`) installs them from a copy you have";
+          if (result.action === "unsupported") toolsNext = `the sandbox: ${UNSUPPORTED()}`;
           if (result.action === "trial-failed") toolsNext = `the sandbox: OpenBots' prebuilt tools don't run here (${result.problem}); see docs/guide/sandbox-without-root.md`;
         } catch (error) {
           toolsNext = `the sandbox: the prebuilt tools weren't installed (${error?.message ?? error})`;
@@ -202,10 +206,15 @@ export async function runSetup(ctx) {
       if (support.available) ok("Sandbox", "bubblewrap and socat passed the sandbox check");
       else {
         warn("Sandbox", `not ready: ${support.missing.join(", ")}`);
-        nexts.push(toolsNext ?? (command === null ? "the sandbox: `openbots tools install --from <dir or https URL>` (OpenBots' prebuilt tools), or build them once (docs/guide/sandbox-without-root.md)" : `the sandbox: ${command.join(" ")}`));
+        nexts.push(toolsNext ?? (command === null ? "the sandbox: `openbots tools install` (OpenBots' prebuilt tools, no sudo), or build them once (docs/guide/sandbox-without-root.md)" : `the sandbox: ${command.join(" ")} (or \`openbots tools install\`: OpenBots' prebuilt tools, no sudo)`));
       }
     }
   }
+
+  // Credential-looking folders Bots may still read: a hint, OPEN_BOTS_SECRET_DIRS denies them.
+  const credentialDirs = credentialLookingDirs({ home, skip: [layout.root] });
+  if (credentialDirs.length === 0) ok("Secrets", "no other credential-looking folders in your home");
+  for (const found of credentialDirs) warn("Secrets", credentialHint(found, { short, hostEnv: hostEnvFile(layout) }));
 
   // 3. Claude for your Bots.
   out();
@@ -287,6 +296,38 @@ export async function runSetup(ctx) {
     }
   } else if (check) skip("Signed in", "checked by `openbots setup` (it reads the server's probe)");
 
+  // 3b. Connected apps (v0.4 M10): Executor, the vault Bots reach apps through, set up and started
+  // the way `openbots executor setup` and `start` do (turnOnExecutor). The web app's Connect apps
+  // page offers the same "Turn on apps" later.
+  out();
+  const apps = readExecutorConfig(paths, { dev: ctx.layout.dev });
+  // Executor's app runtime needs glibc 2.35: on an older system apps aren't offered (QA v0.4 bug 4).
+  const appsHostProblem = executorHostProblem();
+  if (appsHostProblem && (apps.config === null || apps.config.mode === "managed")) {
+    if (apps.config === null) skip("Apps", `${appsHostProblem}; skipped`);
+    else {
+      warn("Apps", `${appsHostProblem}, so Executor can't run here`);
+      nexts.push("apps: `openbots executor off` turns them off on this machine");
+    }
+  } else if (apps.config !== null) ok("Apps", apps.config.mode === "managed" ? `on (Executor at ${apps.config.url})` : `on (${apps.config.mode} Executor)`);
+  else if (values["no-apps"]) skip("Apps", "off (--no-apps); Connect apps in the web app turns them on");
+  else if (check) skip("Apps", "off (Connect apps in the web app, or `openbots setup`, turns them on)");
+  else if (await decide("Turn on connected apps? Bots can then use apps you add (any app with an MCP server), only as you allow.\n  It runs Executor, a vault for your sign-ins, on this computer (the first start downloads it).", true)) {
+    out("    (starting Executor; the first time takes a minute)");
+    try {
+      const turned = await turnOnExecutor(paths, { dev: ctx.layout.dev });
+      changes.push("apps on");
+      if (turned.reachable) ok("Apps", "on: connect an account on Connect apps");
+      else {
+        warn("Apps", `Executor isn't answering yet (${turned.error ?? "starting"})`);
+        nexts.push("apps: `openbots executor status` says when Executor answers");
+      }
+    } catch (error) {
+      warn("Apps", `didn't turn on: ${error?.message ?? error}`);
+      nexts.push("apps: Connect apps in the web app has Turn on apps");
+    }
+  } else skip("Apps", "off; Connect apps in the web app turns them on");
+
   // 4. Always on.
   out();
   const service = ctx.service.status();
@@ -336,8 +377,8 @@ export async function runSetup(ctx) {
     }
   }
 
-  // 6. A first Bot.
-  const firstBot = await firstBotStep(ctx, paths, decide);
+  // 6. A first Bot: where to make it, while there is none.
+  const firstBot = firstBotStep(ctx, paths);
 
   out();
   const seconds = Math.round((Date.now() - startedAt) / 1000);
@@ -352,7 +393,7 @@ export async function runSetup(ctx) {
     out("");
     out("On this computer: open the link below in a browser here.");
     await ctx.printPairing();
-    if (firstBot) out(`Your first Bot: once paired, ${ctx.webUrl}/bots/new/${firstBot.id} opens ${firstBot.name}; press Create Bot.`);
+    if (firstBot) out(`Then your first Bot: once paired, open ${ctx.webUrl}/bots/new and tap a template; one tap makes it (${firstBot.name} plans your day; its routines start paused).`);
   }
   out("");
   out("Later: openbots status · openbots url (a new phone code) · openbots pair (a new link) · openbots help");
@@ -371,11 +412,12 @@ export async function runSetup(ctx) {
 }
 
 /**
- * A first Bot (install-v04 §3.4 step 7), offered while there is none.
+ * A first Bot (install-v04 §3.4 step 7): while there is none, the template setup names at the end.
+ * No question: setup can't create a Bot yet, and a "Y" that made nothing misled (QA v0.4 bug 12).
  * TODO(M6): create it here with `openbots bots create --template <id>` (the adapter's script client,
- * routines paused, no intro); until then setup points at the template's one-tap page.
+ * routines paused, no intro) after a yes.
  */
-async function firstBotStep(ctx, paths, decide) {
+function firstBotStep(ctx, paths) {
   if (ctx.values["no-first-bot"]) return null;
   let bots = [];
   try {
@@ -383,8 +425,7 @@ async function firstBotStep(ctx, paths, decide) {
   } catch {
     // none yet
   }
-  if (bots.length > 0) return null;
-  return (await decide(`A first Bot to talk to? ${FIRST_BOT_TEMPLATE.name} plans your day; its routines start paused.`, true)) ? FIRST_BOT_TEMPLATE : null;
+  return bots.length > 0 ? null : FIRST_BOT_TEMPLATE;
 }
 
 /** --check: what the server's settings say about the Bots' instance, without starting or writing anything. */
@@ -409,7 +450,7 @@ async function controlPost(ctx, paths, route) {
 }
 
 /**
- * "Set up" without a browser (install-v04 §3.4 step 4), what Get ready's Set up does: the launcher
+ * "Set up" without a browser (install-v04 §3.4 step 4), what the web app's Set up does: the launcher
  * writes the Bots' config dir and settings (`POST /v1/bots-provider/ensure`), then the `claude-bots`
  * instance is registered with the server through the adapter's script client (T3 validates it;
  * skipped when the server's settings already hold exactly it), then the server's own probe says
@@ -452,7 +493,7 @@ async function setUpBots(ctx, paths, { changes, refresh = false }) {
       }
     }
   } catch (error) {
-    return { configDir: null, authenticated: false, problem: `couldn't set them up (${error?.message ?? error}); Get ready in the web app does the same` };
+    return { configDir: null, authenticated: false, problem: `couldn't set them up (${error?.message ?? error}); Set up in the web app's setup wizard (or Settings › Advanced › Diagnostics) does the same` };
   }
 }
 

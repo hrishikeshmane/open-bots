@@ -99,6 +99,8 @@ export interface BotsProviderInfo {
    * from an older launcher. Always set by `normalizeBotsProviderInfo`.
    */
   readonly devWithClaude?: boolean | null;
+  /** A dev launcher's QA instances whose cards get "Always allow" offers too (dock-e2e); empty otherwise. */
+  readonly devRuleOfferInstances?: ReadonlyArray<string>;
   /**
    * Whether every Bot's temp dir (task outputs, shell home) is denied to every other Bot's shell, as
    * of the last ensure: `notDenied` > 0 when there are more than `cap` and some stay readable. Always
@@ -390,6 +392,7 @@ export function normalizeBotsProviderInfo(raw: unknown): BotsProviderInfo {
       .filter((entry) => typeof entry.name === "string" && typeof entry.value === "string")
       .map((entry) => ({ name: text(entry.name), value: text(entry.value) })),
     devWithClaude: typeof info.devWithClaude === "boolean" ? info.devWithClaude : null,
+    devRuleOfferInstances: (Array.isArray(info.devRuleOfferInstances) ? info.devRuleOfferInstances : []).filter((entry): entry is string => typeof entry === "string"),
     savedRules: {
       broken: records(record(info.savedRules).broken)
         .filter((entry) => typeof entry.botId === "string" && typeof entry.reason === "string")
@@ -525,6 +528,10 @@ export interface ExecutorStatus {
     readonly running: boolean;
     readonly pid: number | null;
     readonly restarts: number;
+    /** Exits in a row, each right after it started (it keeps crashing); `gaveUp`: the sidecar stopped restarting it. */
+    readonly quickFailures?: number;
+    readonly gaveUp?: boolean;
+    readonly lastExit?: { readonly code: number | null; readonly signal: string | null; readonly at: string } | null;
     readonly log: string;
     /** Where Executor keeps its keys: `file` (keys.json), `env` (a legacy data dir, with a problem), `new`. */
     readonly keys?: { readonly storage: "file" | "env" | "new" | null; readonly problem: string | null } | null;
@@ -532,6 +539,56 @@ export interface ExecutorStatus {
   /** connectors-mcp check-host (Codex next to the vault, a readable keys.json…), ok ones left out. */
   readonly findings: ReadonlyArray<{ readonly id: string; readonly level: "info" | "warn"; readonly message: string }>;
   readonly problems: ReadonlyArray<string>;
+  /**
+   * Why this computer can't run a managed Executor ("Connected apps need a newer system (glibc
+   * 2.35+); this machine has glibc 2.26"), or null; absent on an older launcher. Turn on apps
+   * shows it instead of the button.
+   */
+  readonly hostProblem?: string | null;
+  /** Turn on apps (`POST /v1/executor/turn-on`), this launcher run; absent on an older launcher. */
+  readonly turnOn?: ExecutorTurnOn;
+  /**
+   * Apps held back from every Bot: Executor made one under a slug a Bot's grant names and OpenBots
+   * couldn't remove it. Until the owner removes it in Executor, that slug reaches no Bot.
+   */
+  readonly heldApps?: ReadonlyArray<{ readonly slug: string; readonly appId: string; readonly name: string; readonly at: string | null }>;
+}
+
+/** Turn on apps as the launcher runs it: in the background, one at a time. */
+export interface ExecutorTurnOn {
+  readonly state: "idle" | "starting" | "on" | "failed";
+  readonly error: string | null;
+  readonly at: string | null;
+}
+
+/** One app Executor's own catalog offers (`GET /v1/executor/available`). */
+export interface AvailableAppEntry {
+  readonly id: string;
+  readonly package: string;
+  readonly name: string;
+  readonly description: string;
+  readonly category: string | null;
+  readonly auth: ReadonlyArray<{ readonly kind: "oauth2" | "secrets"; readonly label: string | null }>;
+  /** Executor has an app made from it already. */
+  readonly added: boolean;
+}
+
+export interface AvailableApps {
+  readonly version: 1;
+  readonly configured: boolean;
+  readonly mode: ExecutorMode | null;
+  readonly entries: ReadonlyArray<AvailableAppEntry>;
+  /** Custom sources Executor adds by URL: `mcp` (an MCP server). */
+  readonly custom: ReadonlyArray<"mcp">;
+  readonly at: string;
+}
+
+/** An app just added to Executor; it reaches no Bot until a grant names it (`granted` stays empty). */
+export interface AddedApp {
+  readonly app: { readonly id: string; readonly slug: string; readonly name: string; readonly needsAccount: boolean };
+  readonly granted: ReadonlyArray<string>;
+  /** A server on this computer: the one local address Executor may now reach (`http://127.0.0.1:<port>`). */
+  readonly localOrigin?: string;
 }
 
 export type CatalogAppState = "connected" | "not_connected" | "unhealthy" | "not_installed" | "blocked";
@@ -653,7 +710,7 @@ export interface ConnectorsOverview {
      * Its sessions start without apps until fixed: `sandbox` (the grant can send, change or
      * delete and Bash runs unsandboxed), `mcp_json_changed` (its .mcp.json entry was edited).
      */
-    readonly paused?: "sandbox" | "mcp_json_changed" | "above_ceiling" | null;
+    readonly paused?: "sandbox" | "mcp_json_changed" | "above_ceiling" | "app_held" | null;
   }>;
   /** From a current launcher: whether acting grants are allowed now (and what the sandbox lacks). */
   readonly policy?: ConnectorSandboxPolicy & { readonly missing?: ReadonlyArray<string> };
@@ -1168,6 +1225,16 @@ export function makeControlClient(options: ControlClientOptions) {
     /** Unlinks an account from an app (and deletes it from Executor's vault when nothing else uses it). */
     disconnectAccount: (input: { readonly app: string; readonly requirement: string; readonly account: string; readonly scope?: "app" | "user" }) =>
       call<DisconnectResult>("POST", "/v1/executor/disconnect", { json: input }),
+    /** Turn on apps: the launcher sets up (managed) and starts Executor in the background; poll `executor()` for `turnOn`. */
+    turnOnExecutor: () => call<ExecutorTurnOn>("POST", "/v1/executor/turn-on", { json: {} }),
+    /** Executor's own catalog of apps to add (empty when Executor has no catalog feed). */
+    availableApps: () => call<AvailableApps>("GET", "/v1/executor/available"),
+    /** Adds an app from Executor's catalog (grants it to no Bot). */
+    addCatalogApp: (input: { readonly entry: string; readonly name?: string }) => call<AddedApp>("POST", "/v1/executor/apps", { json: input }),
+    /** Adds a custom app from an MCP server URL (https, or http on this computer; grants it to no Bot). */
+    addCustomApp: (input: { readonly name: string; readonly url: string }) => call<AddedApp>("POST", "/v1/executor/apps/custom", { json: input }),
+    /** Gives a held-back slug back once its app is gone from Executor (409 `still_there` before). */
+    releaseHeldApp: (slug: string) => call<{ readonly released: string }>("POST", "/v1/executor/held/release", { json: { slug } }),
     /** A one-use pairing link into Executor's own dashboard (add apps from its catalog). */
     executorDashboardLink: (path: "/apps" | "/apps/add" | "/accounts" | `/apps/${string}` = "/apps/add") =>
       call<{ readonly url: string; readonly expiresAt: string | null }>("POST", "/v1/executor/dashboard-link", { json: { path } }),

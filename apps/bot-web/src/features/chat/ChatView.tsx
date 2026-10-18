@@ -5,7 +5,7 @@
  */
 import { useAtomValue } from "@effect/atom-react";
 import { introCutOff } from "@open-bots/bot-kit/bots";
-import { chatSafetyLine, draftDeliveries, knownDestinationCheck, quotedMessageKey, shortBotName, splitQuote, type BotFeedRow } from "@open-bots/bot-kit/chat";
+import { chatSafetyLine, decisionAnnouncement, draftDeliveries, knownDestinationCheck, quotedMessageKey, shortBotName, splitDecisions, splitQuote, type BotFeedRow } from "@open-bots/bot-kit/chat";
 import { splitFileTrailers } from "@open-bots/bot-kit/files";
 import { grantAccount } from "@open-bots/bot-kit/connectors";
 import { RECOMMENDED_BOT_MODEL, modelUnavailableHere, restrictBotsModels, switchTargetModel } from "@open-bots/bot-kit/prefs";
@@ -35,8 +35,9 @@ import { chatStatus, type ChatStatus } from "./chatStatus";
 import { Composer, type ComposerHandle, type ModelChoice } from "./Composer";
 import { draftKey } from "./composerDraft";
 import { CardLinkNotice, useCardLink } from "./CardLink";
+import { DecisionDock } from "./DecisionDock";
 import { Feed, type DraftDestinationContext, type FeedActions, type FeedHandle } from "./Feed";
-import { useHandoffBots, useHandoffContext } from "./handoffChat";
+import { handoffCardView, useHandoffBots, useHandoffContext } from "./handoffChat";
 import { useBotHandoffs } from "../../lib/handoffs";
 import { useBotRules } from "../../lib/savedRules";
 import { renderedText, type MessageActions } from "./MessageRows";
@@ -186,7 +187,8 @@ export function ChatView(props: {
   const handoffBots = useHandoffBots();
   const handoffNameOf = useCallback((botId: string) => handoffBots.identityOf(botId).name, [handoffBots]);
   const handoffOption = useMemo(() => (props.isBot && slugOfBot !== null ? { ledger: handoffLedger, nameOf: handoffNameOf } : null), [props.isBot, slugOfBot, handoffLedger, handoffNameOf]);
-  const controller = useChat(environmentId, threadId, { connectorCatalog, isBot: props.isBot, runBlocker, codexRunBlocker, botSlug: slugOfBot, serverStartedAt, extraEvents, ...(chatLinks ? { chatLinks } : {}), handoffs: handoffOption });
+  const ruleOfferInstances = launcherInfo(useLauncher())?.devRuleOfferInstances;
+  const controller = useChat(environmentId, threadId, { connectorCatalog, ...(ruleOfferInstances ? { ruleOfferInstances } : {}), isBot: props.isBot, runBlocker, codexRunBlocker, botSlug: slugOfBot, serverStartedAt, extraEvents, ...(chatLinks ? { chatLinks } : {}), handoffs: handoffOption });
   const { chat, rows, running } = controller;
   useRememberDelivered(draftSlug, rows, acceptedDrafts);
   // A push that opened this chat at a card: jump to it, or say why it isn't open any more.
@@ -336,7 +338,11 @@ export function ChatView(props: {
       // Once per view: a second message sent before the server shows the first is never the first.
       const first = side !== null && !side.hadMessages && !titleTried.current;
       if (first) titleTried.current = true;
-      const sent = await send(text, options);
+      // While a card waits, a message queues: a steer would restart the turn and close the card with
+      // nobody's answer. So the Bot reads it once the card is answered (a "no" typed here is no Deny).
+      const waiting = waitingCards.current > 0 && runningRef.current;
+      const sent = await send(text, waiting ? { ...options, dispatch: "queue" } : options);
+      if (sent && waiting) setSentWhileWaiting(true);
       if (first && sent && slugOfBot !== null) void titleChatFromFirstMessage(slugOfBot, { threadId, ...side, text });
       if (first && !sent) titleTried.current = false;
       return sent;
@@ -511,10 +517,38 @@ export function ChatView(props: {
     return { name: handoffBots.identityOf(handoff ? record.source.botId : record.target.botId).name, role: handoff ? ("handoff" as const) : ("answer" as const) };
   }, [chat?.runs, handoffLedger.records, handoffBots]);
   const handoffs = useHandoffContext({ slug: props.isBot ? slugOfBot : null, threadId, homeThreadId: props.isBot ? (botRecord?.homeThread?.id ?? null) : null, handoffs: handoffLedger, chat });
+  const chatScope = `${environmentId}|${threadId}`;
+  const botFolder = props.isBot ? (botRecord?.workspaceRoot ?? null) : null;
   const feedActions = useMemo(
-    (): FeedActions => ({ ...actions, ...(modelSwitch === null ? {} : { modelSwitch }), proposals, apps, botSlug: linkSlug, handoffs }),
-    [actions, modelSwitch, proposals, apps, linkSlug, handoffs],
+    (): FeedActions => ({ ...actions, ...(modelSwitch === null ? {} : { modelSwitch }), proposals, apps, botSlug: linkSlug, handoffs, botFolder, chatScope }),
+    [actions, modelSwitch, proposals, apps, linkSlug, handoffs, botFolder, chatScope],
   );
+  // The decisions dock (simplify-v04 change 5): what waits on you leaves the feed for the dock above
+  // the composer. A handoff waits while its card offers a tap (on a phone too: the dock says where
+  // to answer), an answer while it waits to be sent back.
+  const handoffWaits = useCallback(
+    (row: Extract<BotFeedRow, { kind: "handoff" | "handoff-answer" }>) => {
+      if (handoffs === null) return false;
+      const record = handoffs.byKey.get(row.kind === "handoff" ? row.key : row.record.key) ?? null;
+      if (record === null) return false;
+      return row.kind === "handoff" ? record.state === "awaiting-owner" && handoffCardView(record, handoffs, Date.now()).actions.includes("send") : record.state === "answer-awaiting-owner";
+    },
+    [handoffs],
+  );
+  const decisions = useMemo(() => splitDecisions(rows, handoffWaits), [rows, handoffWaits]);
+  // Cards that hold the turn (a handoff's doesn't: its run is over): while one waits a steer would
+  // restart the turn and close it with nobody's answer, so messages queue and nothing offers to steer.
+  const blocking = decisions.dock.filter((row) => row.kind === "approval" || row.kind === "draft" || row.kind === "question" || row.kind === "secret").length;
+  // What waits, and how many, for the live region (review r1 NIT 10): "Scout needs you: Change files (1 of 2)".
+  const waitingOn = decisionAnnouncement(decisions.dock);
+  const liveText = pendingCards > 0 && waitingOn !== null ? `${bot.name} needs you: ${waitingOn}` : announcement;
+  // "Sent. It reads this after you answer." (review r1 SHOULD 6): until nothing waits any more.
+  const [sentWhileWaiting, setSentWhileWaiting] = useState(false);
+  const waitingCards = useRef(0);
+  useLayoutEffect(() => {
+    waitingCards.current = blocking;
+    if (blocking === 0) setSentWhileWaiting(false);
+  }, [blocking]);
   // An archived side chat can't take messages (the server refuses them): Unarchive first.
   const archived = sideChat?.archived === true;
   const [unarchiving, setUnarchiving] = useState<string | null>(null);
@@ -565,7 +599,7 @@ export function ChatView(props: {
           <IntroRestart attempt={introAttempt} driver={driver} environmentId={environmentId} failure={introFailure} record={introRecord} />
         ) : null}
         {queue && (queue.held || queue.messages.length > 0) ? (
-          <QueueTray onCancel={cancelQueued} onResume={modelBlocked ? refuseQueued : resumeQueue} onSteer={modelBlocked ? refuseQueued : steerQueued} queue={queue} routineTitles={routineTitles} waitingFor={handoffHolding} />
+          <QueueTray explained={sentWhileWaiting && blocking > 0} steerBlocked={blocking > 0} onCancel={cancelQueued} onResume={modelBlocked ? refuseQueued : resumeQueue} onSteer={modelBlocked ? refuseQueued : steerQueued} queue={queue} routineTitles={routineTitles} waitingFor={handoffHolding} />
         ) : null}
         {editGrant !== null ? (
           // "Allow edits this session" holds for this Claude session (RC3-08): said, and revocable at once.
@@ -603,7 +637,7 @@ export function ChatView(props: {
         ) : null}
       </>
     ),
-    [providerProblem, botInstance, botSlug, environmentId, providers, queue, cancelQueued, resumeQueue, steerQueued, routineTitles, editing, props.isBot, codexRunBlocker, introAttempt, introRecord, driver, introFailure, archived, unarchiving, unarchive, modelBlocked, modelSwitch, bot.name, blockedName],
+    [providerProblem, botInstance, botSlug, environmentId, providers, queue, cancelQueued, resumeQueue, steerQueued, routineTitles, editing, props.isBot, codexRunBlocker, introAttempt, introRecord, driver, introFailure, archived, unarchiving, unarchive, modelBlocked, modelSwitch, bot.name, blockedName, blocking, cardLink, handoffHolding, editGrant, revokeEditGrant, rulesSuspendedByDeny, revokeRule, resumeRule, sentWhileWaiting],
   );
 
   // "Asks first · <apps>" in every chat header (simplify-v04 change 3): a Bot's with what it can
@@ -741,7 +775,7 @@ export function ChatView(props: {
         </div>
       ) : null}
       <span aria-live="polite" className="sr-only" role="status">
-        {announcement}
+        {liveText}
       </span>
       {chat === null ? (
         <div className="grid flex-1 place-items-center text-sm text-muted-foreground" data-testid="chat-loading">
@@ -754,6 +788,7 @@ export function ChatView(props: {
       ) : (
         <Feed
           handle={feedHandle}
+          rows={decisions.feed}
           actions={feedActions}
           environmentId={environmentId}
           bot={bot}
@@ -789,12 +824,17 @@ export function ChatView(props: {
         <div className="pointer-events-auto mx-auto max-w-(--chat-max-width)" ref={composerBox}>
           <Composer
             above={above}
+            dock={
+              chat === null ? null : (
+                <DecisionDock actions={feedActions} bot={bot} controller={controller} drafts={drafts} environmentId={environmentId} note={sentWhileWaiting ? "Sent. It reads this after you answer." : null} phone={phone} rows={decisions.dock} threadId={threadId} />
+              )
+            }
             botName={bot.name}
             canAttachImages={provider?.imageAttachments === true}
             onUploadFile={uploadFile}
             onQuoteRemove={clearQuote}
             quote={quote}
-            canSteer={controller.canSteer}
+            canSteer={controller.canSteer && blocking === 0}
             disabled={offline || chat === null || providerProblem !== null || archived || modelBlocked}
             disabledReason={providerProblem !== null ? "Move it to Bots (Claude) to chat" : archived ? "Archived" : offline ? "Offline" : modelBlocked ? "Switch to a model that works here" : "Loading…"}
             draftKey={draftKey(props.environmentId, props.threadId)}

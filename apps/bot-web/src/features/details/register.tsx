@@ -85,7 +85,8 @@ export default defineFeature({
     { id: "details.overview", order: 30, title: "Computer and usage", bare: true, when: isBot, component: OverviewSection },
     { id: "details.routines", order: 40, title: "Routines", bare: true, when: isBot, component: RoutinesSection },
     { id: "details.memory", order: 50, title: "Memory", bare: true, when: isBot, component: MemorySection },
-    { id: "details.rules", order: 70, title: "Rules", bare: true, when: isBot, component: RulesSection },
+    // Rules sit in the panel's top block, under "Asks first" (simplify §6 row 6, QA v0.4 B12).
+    { id: "details.rules", order: 22, title: "Rules", bare: true, when: isBot, component: RulesSection },
   ],
   commands: [
     {
@@ -107,14 +108,8 @@ export default defineFeature({
       when: (context) => isBot(context.selection),
       run: (context) => context.navigate(`/bots/${slugOf(context)}/memory`),
     },
-    {
-      id: "details.computer",
-      title: "Open this Bot's computer",
-      group: "Bots",
-      keywords: ["browser", "screen", "watch", "take control"],
-      when: (context) => isBot(context.selection),
-      run: (context) => context.navigate(`/bots/${slugOf(context)}/computer`),
-    },
+    // No "Open this Bot's computer": Bots get no browser in the MVP, and its page only says "Not
+    // available yet" (simplify-v04 change 2: nothing unbuilt on offer; QA v0.4 B10).
   ],
   // Three entries per routine: with nothing typed, only the first few show (F1's emptyLimit).
   paletteSources: [{ id: "details.routines", group: "Routines", placement: "bottom", emptyLimit: 3, useCommands: useRoutineCommands }],

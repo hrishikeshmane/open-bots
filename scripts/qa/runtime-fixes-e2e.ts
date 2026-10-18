@@ -412,7 +412,7 @@ try {
       { viewport: [1440, 900] },
       // A new routine saved on this Bot (its model this host lacks) stays paused, with a toast (review LOW).
       { sleep: 800 },
-      { click: "[data-testid=routines-empty]" },
+      { click: "[data-testid=routine-new]" },
       { waitFor: "[data-testid=routine-title]" },
       { type: ["[data-testid=routine-title]", "Weekly"] },
       { type: ["[data-testid=routine-prompt]", "SCRIPT-weekly"] },
@@ -421,7 +421,8 @@ try {
       until("document.body.textContent.includes('Saved paused:')", 15_000),
       json("savedPaused", `return { toast: [...document.querySelectorAll('[data-testid=roster-notice], [role=status], [role=alert]')].map((node) => node.textContent).find((text) => text.includes('Saved paused:')) ?? null, error: document.querySelector('[data-testid=routine-error]')?.textContent ?? null };`),
       { screenshot: path.join(out, "b3-routine-saved-paused-1440-dark.png") },
-      { goto: `${web}/welcome` },
+      // The full checklist is Settings › Advanced › Diagnostics (v0.4 M5 B; /welcome is the setup wizard).
+      { goto: `${web}/settings#diagnostics` },
       { waitFor: "[data-testid=check-first-bot]" },
       until("document.querySelector('[data-testid=check-first-bot]')?.getAttribute('data-status') === 'warning'", 15_000),
       // Open the row (a click while the page still settles can be lost: try until it is open).

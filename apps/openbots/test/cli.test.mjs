@@ -131,6 +131,25 @@ describe("openbots --help, errors and reset (fresh-install QA FI-06, FI-08)", ()
     assert.match(cli(["--help"], { OPEN_BOTS_HOME: prod() }).stdout, new RegExp(`-v, --version +the OpenBots release \\(${version.replaceAll(".", "\\.")}\\)`));
   });
 
+  it("takes OPEN_BOTS_DEDICATED_HOME and the server's data dir from host.env, over the shell's (QA v0.4)", () => {
+    const state = prod();
+    fs.mkdirSync(path.join(state, "config"), { recursive: true, mode: 0o700 });
+    fs.chmodSync(state, 0o700);
+    fs.writeFileSync(path.join(state, "config", "host.env"), `OPEN_BOTS_DEDICATED_HOME=0\nOPEN_BOTS_SERVER_HOME=${path.join(state, "data")}\nOPEN_BOTS_HOME=/elsewhere\n`, { mode: 0o600 });
+    const result = cli(["status", "--json"], { OPEN_BOTS_HOME: state, OPEN_BOTS_DEDICATED_HOME: "1", OPEN_BOTS_SERVER_HOME: "", OPEN_BOTS_T3_HOME: "" });
+    const status = JSON.parse(result.stdout);
+    assert.equal(status.root, state, "OPEN_BOTS_HOME in it is ignored: the file picks the folder it is in");
+    assert.deepEqual(status.serverHome, { path: os.homedir(), dedicated: false });
+    assert.deepEqual(status.hostSettings, ["OPEN_BOTS_DEDICATED_HOME", "OPEN_BOTS_SERVER_HOME"]);
+  });
+
+  it("is one release: the web app's package.json says the same version (QA v0.4 bug 3)", () => {
+    const launcher = JSON.parse(fs.readFileSync(path.join(path.dirname(BIN), "..", "package.json"), "utf8")).version;
+    const web = path.join(path.dirname(BIN), "..", "..", "bot-web", "package.json");
+    // The packed launcher (package-e2e's suite) has no web app sources beside it.
+    if (fs.existsSync(web)) assert.equal(JSON.parse(fs.readFileSync(web, "utf8")).version, launcher);
+  });
+
   it("reset deletes this install's T3 home only after its path is typed back, in prod too", () => {
     const state = prod();
     const t3Home = path.join(state, "t3");

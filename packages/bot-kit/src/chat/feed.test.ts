@@ -13,7 +13,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { assessDestination, knownDestinationCheck, rememberDestinations } from "./destination.ts";
 import { feedDisclosureReducer, INITIAL_DISCLOSURE } from "./disclosure.ts";
 import { draftEditKey, draftEditKeyOfMessageId, draftEditMessageId } from "./drafts.ts";
-import { CODEX_GATE_CHECKING, createBotFeedDeriver, deriveWorkedFor, draftDeliveries, FILE_CONTENT_NOTE, waitingMs, type BotFeedRow, type FeedOptions } from "./feed.ts";
+import { CODEX_GATE_CHECKING, createBotFeedDeriver, deriveWorkedFor, draftDeliveries, FILE_CONTENT_NOTE, foldsWithTurn, waitingMs, type BotFeedRow, type FeedOptions } from "./feed.ts";
 import { derivePendingLabel, derivePendingStatus, stepFor } from "./steps.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -34,6 +34,8 @@ const NOW = Date.parse("2026-10-14T12:00:00Z");
 const options = (overrides: Partial<FeedOptions> = {}): FeedOptions => ({ expandedRunIds: new Set(), now: NOW, locale: "en-US", timeZone: "UTC", ...overrides });
 const derive = (chat: ThreadChatView, overrides: Partial<FeedOptions> = {}) => createBotFeedDeriver()(chat, options(overrides));
 const kinds = (rows: ReadonlyArray<BotFeedRow>) => rows.map((row) => row.kind);
+/** Every run opened, so what folds with a turn (simplify-v04 change 6) shows in place. */
+const openAll = (chat: ThreadChatView): Partial<FeedOptions> => ({ expandedRunIds: new Set(chat.runs.map((run) => run.id)) });
 const only = <K extends BotFeedRow["kind"]>(rows: ReadonlyArray<BotFeedRow>, kind: K) => rows.filter((row): row is Extract<BotFeedRow, { kind: K }> => row.kind === kind);
 
 /** The first replay step whose chat satisfies `predicate`. */
@@ -49,17 +51,19 @@ describe("feed: recorded approvals (adapter fixture)", () => {
   it("renders two settled turns: bubble, fold, bubble-less reply with a header", () => {
     const rows = derive(chat);
     // Each card leaves an outcome line where it was (like a sent draft): the first run's command
-    // was allowed, the second's declined (RC-14: a no shows outside the fold too).
-    expect(kinds(rows)).toEqual(["caption", "user", "worked", "outcome", "assistant", "user", "worked", "outcome", "assistant"]);
-    expect(only(rows, "outcome")).toMatchObject([
-      { icon: "allowed", text: "Allowed once", app: null, continues: true },
-      { icon: "denied", text: "Denied", app: null, continues: true },
-    ]);
+    // was allowed, a step of a turn you saw, so it folds with the turn (simplify-v04 change 6); the
+    // second's declined, and a no shows outside the fold (RC-14).
+    expect(kinds(rows)).toEqual(["caption", "user", "worked", "assistant", "user", "worked", "outcome", "assistant"]);
+    expect(only(rows, "outcome")).toMatchObject([{ icon: "denied", text: "Denied", app: null, continues: true }]);
+    // Opened, the first turn shows its "Allowed once" in place, under its steps.
+    const opened = derive(chat, { expandedRunIds: new Set([chat.runs[0]!.id]) });
+    expect(kinds(opened).slice(0, 6)).toEqual(["caption", "user", "worked", "steps", "outcome", "assistant"]);
+    expect(only(opened, "outcome")[0]).toMatchObject({ icon: "allowed", text: "Allowed once", app: null, continues: true });
     expect(rows[0]).toMatchObject({ kind: "caption", text: "Today" });
     const [first, second] = only(rows, "worked");
     expect(first!.label).toMatch(/^Worked for (<1s|\d)/);
     // The allowed approval is that line now, not a second step under the tool's.
-    expect(first!).toMatchObject({ header: { at: expect.any(String) }, continues: false, expanded: false, stepCount: 1 });
+    expect(first!).toMatchObject({ header: { at: expect.any(String) }, continues: false, expanded: false, stepCount: 2 });
     // The reply continues the fold's group: no second header.
     expect(only(rows, "assistant")[0]).toMatchObject({ header: null, continues: true, text: "Approved. I pretended to first." });
     // The second run's command was declined: the user's no is not a failure (no red dot).
@@ -74,7 +78,7 @@ describe("feed: recorded approvals (adapter fixture)", () => {
     // The fake's /approve command has only T3's "Ran command" placeholder, never shown as the
     // command; in the log the decline is one line (the tool's), not a second "Denied".
     expect(steps[0]!.steps.map((step) => [step.label, step.status])).toEqual([["Declined a command", "neutral"]]);
-    expect(kinds(rows).slice(5)).toEqual(["user", "worked", "steps", "outcome", "assistant"]);
+    expect(kinds(rows).slice(4)).toEqual(["user", "worked", "steps", "outcome", "assistant"]);
   });
 
   it("shows a pending approval card (and no pending row) while the run waits", () => {
@@ -245,7 +249,7 @@ describe.skipIf(!hasFake)("feed: fake-agent scripts", () => {
   });
 
   it("approval (allow / always): each allowed card leaves an outcome line where it was", () => {
-    const lines = (name: string) => only(derive(replayThreadChat(fake(name))!), "outcome").map((row) => [row.icon, row.text, row.detail, row.app?.label ?? null]);
+    const lines = (name: string) => only(derive(replayThreadChat(fake(name))!, openAll(replayThreadChat(fake(name))!)), "outcome").map((row) => [row.icon, row.text, row.detail, row.app?.label ?? null]);
     expect(lines("approval.allow")).toEqual([
       ["allowed", "Allowed once", "Create note", "Notes"],
       ["allowed", "Allowed once", "Run rm -rf ./tmp/exports", null],
@@ -255,7 +259,7 @@ describe.skipIf(!hasFake)("feed: fake-agent scripts", () => {
     // shown, so the line says so and names the file.
     const once = replayThreadChat(fake("approval.allow"))!;
     const granted = once.requests.find((request) => request.decision === "accept")!;
-    const auto = only(derive(once, { autoAllowedEdits: { [granted.id]: ["/b/scout/notes/plan.md", "/b/scout/notes/todo.md"] } }), "outcome").map((row) => [row.icon, row.text, row.detail]);
+    const auto = only(derive(once, { ...openAll(once), autoAllowedEdits: { [granted.id]: ["/b/scout/notes/plan.md", "/b/scout/notes/todo.md"] } }), "outcome").map((row) => [row.icon, row.text, row.detail]);
     expect(auto).toContainEqual(["allowed", "Allowed (this session)", "Edited plan.md +1"]);
     // Only that request reads so; another Allow once stays "Allowed once".
     expect(auto.filter(([, text]) => text === "Allowed (this session)")).toHaveLength(1);
@@ -266,7 +270,16 @@ describe.skipIf(!hasFake)("feed: fake-agent scripts", () => {
     const lost = only(derive(once, { ruleAllowed: { [granted.id]: { summary: "Edit notes/plan.md" } }, ruleDenyLost: new Set([granted.id]) }), "outcome").map((row) => row.text);
     expect(lost).toContain("Allowed by rule before your Deny");
     // The card "Always allow" was pressed on (a rule's origin; the launcher's Allow once): "Always allowed" (QA pass 2, shot 35).
-    const saved = only(derive(once, { ruleSavedFrom: new Set([granted.id]) }), "outcome").map((row) => row.text);
+    const saved = only(derive(once, { ...openAll(once), ruleSavedFrom: new Set([granted.id]) }), "outcome").map((row) => row.text);
+    // Folded, only "Allowed once" goes into the turn's fold (Fable decision 3): what a rule or a
+    // session grant allowed, or a rule you saved, stays in the chat (simplify §6 row 7).
+    const folded = (extra: Partial<FeedOptions>) => only(derive(once, extra), "outcome").map((row) => row.text);
+    expect(folded({})).toEqual([]);
+    expect(folded({ ruleAllowed: { [granted.id]: { summary: "Edit notes/plan.md" } } })).toEqual(["Allowed by rule"]);
+    expect(folded({ autoAllowedEdits: { [granted.id]: ["/b/scout/notes/plan.md"] } })).toEqual(["Allowed (this session)"]);
+    expect(folded({ ruleSavedFrom: new Set([granted.id]) })).toEqual(["Always allowed"]);
+    expect(only(derive(replayThreadChat(fake("approval.always"))!), "outcome").map((row) => row.text)).toContain("Allowed for the session");
+    expect(only(derive(replayThreadChat(fake("approval.deny"))!), "outcome").map((row) => row.text)).toEqual(["Denied", "Denied"]);
     expect(saved.filter((text) => text === "Always allowed")).toHaveLength(1);
     expect(saved.filter((text) => text === "Allowed once")).toHaveLength(1);
     // A no leaves "Denied" (RC-14); the log keeps the tool's own "Declined …" line.
@@ -368,8 +381,10 @@ describe.skipIf(!hasFake)("feed: fake-agent scripts", () => {
       ["Anything else?", [], true],
     ]);
     expect(card.answerable).toBe(true);
-    const final = derive(replayThreadChat(stream)!);
-    expect(only(final, "outcome")[0]).toMatchObject({ icon: "answered", detail: "Offsite venue: Lisbon · Anything else?: Avoid Nov 13 mornings" });
+    // Your answer folds with the finished turn (simplify-v04 change 6); opened, it is there.
+    const done = replayThreadChat(stream)!;
+    expect(only(derive(done), "outcome")).toEqual([]);
+    expect(only(derive(done, openAll(done)), "outcome")[0]).toMatchObject({ icon: "answered", detail: "Offsite venue: Lisbon · Anything else?: Avoid Nov 13 mornings" });
   });
 
   it("secret: a card while pending, a saved line afterwards, never the request_secret tool", () => {
@@ -420,13 +435,14 @@ describe.skipIf(!hasFake)("feed: fake-agent scripts", () => {
     const before = shifted(-3_600_000);
     const after = shifted(3_600_000);
     expect(card(withMessage(AUTH), before)).toMatchObject({ title: "Bash sandbox unavailable", message: blocker(before).message });
-    // Failed before the blocker was reported: history keeps its text.
-    expect(card(withMessage(AUTH), after).message).toBe(AUTH);
+    // Failed before the blocker was reported: a sign-in card (the server's signed-out text names
+    // `claude auth login` whatever the Bots sign in with: QA v0.4 bug 11), its words under Details.
+    expect(card(withMessage(AUTH), after)).toMatchObject({ title: "Sign in again", details: AUTH });
     // During the blocker but not its signature (the fake's scripted failure): its text.
     expect(card(withMessage("Fake agent: scripted failure"), before).message).toBe("Fake agent: scripted failure");
     // The run's own instance decides, not the thread's current model.
     const ranOnFake: ThreadChatView = { ...withMessage(AUTH), runs: recorded.runs.map((run) => ({ ...run, instanceId: "fake" })) };
-    expect(card(ranOnFake, before).message).toBe(AUTH);
+    expect(card(ranOnFake, before).title).toBe("Sign in again");
   });
 
   it("tools: every step kind has a readable line", () => {
@@ -509,6 +525,14 @@ describe("timing", () => {
     expect(deriveWorkedFor({ status: "running", startedAt: null, workStartedAt: null, completedAt: null }, [])).toBeNull();
   });
 
+  it("does not count the provider's retries as work either (QA v0.4 bug 11)", () => {
+    const retry = { kind: "error", retry: { attempt: 10, maxAttempts: 10 }, startedAt: "2026-10-14T10:00:05Z", completedAt: "2026-10-14T10:04:05Z" } as never;
+    const worked = deriveWorkedFor({ status: "failed", startedAt: "2026-10-14T10:00:00Z", workStartedAt: "2026-10-14T10:00:00Z", completedAt: "2026-10-14T10:04:10Z" }, [retry]);
+    expect(worked).toEqual({ label: "Worked for 10s", durationMs: 10_000 });
+    // Waiting on you is unchanged: a retry is not a wait for the person.
+    expect(waitingMs([retry])).toBe(0);
+  });
+
   it.skipIf(!hasFake)("times the pending row from the run start, minus waiting on you (the fold's number)", () => {
     const venues = replayThreadChatSteps(fake("demo.accept")).find((view) => derivePendingStatus(view)?.label === "Comparing offsite venues")!;
     expect(derivePendingStatus(venues)?.since).toBe(venues.activity.workStartedAt);
@@ -571,7 +595,7 @@ describe.skipIf(!hasFake)("feed: Stop while a card waits (RC-05)", () => {
   });
 
   it("names the card a Stop closed unanswered on its line, for Allow next time; never a card someone answered", () => {
-    const line = (chat: ThreadChatView) => only(derive(chat), "outcome").at(-1)!;
+    const line = (chat: ThreadChatView) => only(derive(chat, openAll(chat)), "outcome").at(-1)!;
     expect(line(stopped()).closedRequestId).toBe(approval.requestId);
     expect(line(stopped({ decision: "cancel", answeredAt: stoppedAt })).closedRequestId).toBe(approval.requestId);
     expect(line(stopped({ runStatus: "failed" })).closedRequestId).toBe(approval.requestId);
@@ -580,7 +604,7 @@ describe.skipIf(!hasFake)("feed: Stop while a card waits (RC-05)", () => {
 
   it("never says 'Memory updated' for an edit nobody allowed, whatever status it ended with", () => {
     const completedAnyway = (chat: ThreadChatView): ThreadChatView => ({ ...chat, items: chat.items.map((item) => (item.kind === "file_change" ? { ...item, status: "completed" } : item)) });
-    const memoryChips = (chat: ThreadChatView) => only(derive(chat), "chip").filter((chip) => chip.icon === "memory");
+    const memoryChips = (chat: ThreadChatView) => only(derive(chat, openAll(chat)), "chip").filter((chip) => chip.icon === "memory");
     expect(memoryChips(completedAnyway(stopped()))).toEqual([]);
     expect(memoryChips(completedAnyway(stopped({ decision: "decline", answeredAt: stoppedAt })))).toEqual([]);
     // Allowed and completed: it did.
@@ -840,5 +864,48 @@ describe("feed: WebFetch and WebSearch cards (QA RQ-03)", () => {
   it("keeps 'Run a command?' for a real command card", () => {
     const waiting = stepWhere(approvals.stream, (view) => view.pending.approvals.length > 0);
     expect(only(derive(waiting), "approval")[0]).toMatchObject({ title: "Run a command?", web: null });
+  });
+});
+
+describe("feed: what folds with a finished turn (simplify-v04 change 6)", () => {
+  const outcome = (icon: string, text: string) => ({ kind: "outcome" as const, icon, text });
+  const chip = (icon: string, text: string, tag: string | null = null) => ({ kind: "chip" as const, icon, text, tag });
+  it("folds your one-time allow, your answer, a memory update and the server's restart note", () => {
+    expect(foldsWithTurn(outcome("allowed", "Allowed once"))).toBe(true);
+    expect(foldsWithTurn(outcome("answered", "You answered"))).toBe(true);
+    expect(foldsWithTurn(chip("memory", "Memory updated"))).toBe(true);
+    expect(foldsWithTurn(chip("ok", "The server restarted and picked this up again", "server-note"))).toBe(true);
+  });
+  it("never folds what happened without you or against you", () => {
+    for (const text of ["Allowed by rule", "Allowed by rule before your Deny", "Allowed (this session)", "Allowed for the session", "Always allowed"]) expect(foldsWithTurn(outcome("allowed", text)), text).toBe(false);
+    expect(foldsWithTurn(outcome("denied", "Denied"))).toBe(false);
+    expect(foldsWithTurn(outcome("sent", "Sent to Lilet Park by rule"))).toBe(false);
+    expect(foldsWithTurn(outcome("ended", "Stopped before you answered"))).toBe(false);
+    expect(foldsWithTurn(chip("routine-created", "Created routine"))).toBe(false);
+    expect(foldsWithTurn(chip("fail", "Delegated task failed"))).toBe(false);
+    expect(foldsWithTurn(chip("notice", "marker-like text, removed"))).toBe(false);
+    for (const kind of ["error", "handoff", "peer", "approval", "draft", "question", "secret"] as const) expect(foldsWithTurn({ kind }), kind).toBe(false);
+  });
+});
+
+describe.skipIf(!hasFake)("feed: a failed step stays out of the fold (simplify-v04 change 6)", () => {
+  it("shows the failed step under the folded turn, and every step once opened", () => {
+    const chat = replayThreadChat(fake("tools.default"))!;
+    const folded = derive(chat);
+    const worked = only(folded, "worked")[0]!;
+    expect(worked).toMatchObject({ expanded: false, failed: true });
+    const outside = only(folded, "steps").flatMap((row) => row.steps);
+    expect(outside.length).toBeGreaterThan(0);
+    expect(outside.every((step) => step.status === "fail")).toBe(true);
+    const opened = only(derive(chat, openAll(chat)), "steps").flatMap((row) => row.steps);
+    expect(opened.length).toBeGreaterThan(outside.length);
+  });
+
+  it("opened, the run's whole step list is marked as under its fold (no second summary line), the failure kept apart is not (QA v0.4 bug 8)", () => {
+    const chat = replayThreadChat(fake("tools.default"))!;
+    expect(only(derive(chat), "steps").map((row) => row.inFold)).toEqual([false]);
+    const opened = only(derive(chat, openAll(chat)), "steps");
+    expect(opened.map((row) => row.inFold)).toEqual([true]);
+    expect(opened[0]!.steps.some((step) => step.status === "fail")).toBe(true);
   });
 });

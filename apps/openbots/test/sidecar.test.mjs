@@ -167,3 +167,33 @@ test("managed key storage: keys.json written once into a new data dir; file, ext
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("the sidecar gives up on a child that keeps dying young, and says so in its state (QA v0.4 bug 4)", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-sidecar-giveup-"));
+  try {
+    const config = {
+      name: "executor",
+      command: process.execPath,
+      args: ["-e", "process.exit(3)"],
+      cwd: dir,
+      env: {},
+      logFile: path.join(dir, "executor.log"),
+      pidFile: path.join(dir, "sidecar.pid"),
+      stateFile: path.join(dir, "state.json"),
+      maxQuickFailures: 3,
+    };
+    const configFile = path.join(dir, "sidecar.json");
+    fs.writeFileSync(configFile, JSON.stringify(config), { mode: 0o600 });
+    const sidecar = spawn(process.execPath, [path.join(APP_DIR, "src", "sidecar.mjs"), configFile], { stdio: "ignore" });
+    const code = await new Promise((resolve) => sidecar.once("exit", resolve));
+    assert.equal(code, 1);
+    const state = readState(config.stateFile);
+    assert.equal(state.gaveUp, true);
+    assert.equal(state.quickFailures, 3);
+    assert.equal(state.restarts, 2, "started three times, restarted twice");
+    assert.equal(state.lastExit.code, 3);
+    assert.equal(fs.existsSync(config.pidFile), false, "no pid file: it isn't running");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

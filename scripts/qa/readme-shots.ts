@@ -12,7 +12,7 @@
 //      ("[ROUTINE_FAILURE]") and a few messages: a reply with a table, a file change waiting for
 //      Allow, a command waiting in another Bot, an unread reply. Shots: the hero chat (1440 dark),
 //      the approval card, the details pane, the phone home and chat (390 dark).
-//   2. A normal-mode stack (no claude on PATH) for Get ready on a fresh install, before Set up, and
+//   2. A normal-mode stack (no claude on PATH) for the setup wizard on a fresh install, before Set up, and
 //      the installed app's saved copy at 390 once OpenBots is stopped (its service worker on).
 //   Scratch ports and paths show as a default install shows them (127.0.0.1:4773/:4779,
 //   ~/.openbots), rewritten in the page's text before a shot; nothing else is changed.
@@ -251,14 +251,24 @@ try {
   await page.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
   await sleep(3000);
 
-  // Four Bots from the templates, the way a person makes them (intro skipped: no first message).
+  // The New Bot page (one-tap tiles) for the guide, then four Bots from the templates through
+  // Customize (intro skipped: no first message; a tile alone would send the intro).
+  await page.goto(`${web}/bots/new`);
+  await page.waitFor("[data-testid=template-tiles]");
+  await sleep(1500);
+  const gallery = path.join(out, "new-bot-templates-full-1440-dark.png");
+  await page.screenshot(gallery);
+  const galleryPane = await rectOf(page, "[data-testid=main-pane]");
+  if (galleryPane) crop(gallery, path.join(out, "new-bot-templates-1440-dark.png"), { x: galleryPane.x, y: 0, width: galleryPane.width, height: 640 });
   const TEMPLATES = ["chief-of-staff", "inbox-triage", "research-analyst", "expense-manager"];
   for (const template of TEMPLATES) {
     await page.goto(`${web}/bots/new`);
-    await page.waitFor(`[data-testid=template-${template}]`);
-    await page.click(`[data-testid=template-${template}]`);
+    await page.waitFor(`[data-testid=template-customize-${template}]`);
+    await page.click(`[data-testid=template-customize-${template}]`);
     await page.waitFor("[data-testid=create-bot]");
     await sleep(800);
+    await page.click("[data-testid=more-options-toggle]");
+    await sleep(400);
     const skip = await page.evaluate(`document.querySelector('[data-testid=skip-intro]')?.getAttribute('aria-checked') ?? document.querySelector('[data-testid=skip-intro]')?.getAttribute('data-checked')`);
     if (skip !== "true" && skip !== "") await page.click("[data-testid=skip-intro]");
     await page.click("[data-testid=create-bot]");
@@ -375,20 +385,21 @@ try {
   dev("stop");
   devUp = false;
 
-  // ---- 2. a fresh normal-mode install: Get ready, then its saved app with OpenBots stopped ---------
+  // ---- 2. a fresh normal-mode install: setup (the wizard), then its saved app with OpenBots stopped -
   prod("start", "--port", prodPorts.t3, "--web-port", prodPorts.web, "--control-port", prodPorts.control);
   prodUp = true;
   const prodWeb = `http://127.0.0.1:${prodPorts.web}`;
   const fresh = await chrome!.newPage({ width: 1440, height: 900, dark: true });
   await fresh.goto(pairLink(prod("pair"))!);
-  await fresh.waitFor("[data-testid=readiness]", { timeout: 30_000 });
+  // The pairing link opens setup: a 3-step wizard, here on Connect (nothing is set up yet).
+  await fresh.waitFor("[data-testid=setup-wizard]", { timeout: 30_000 });
   await sleep(4000);
   await asDefaultInstall(fresh, [[`127.0.0.1:${prodPorts.t3}`, "127.0.0.1:4773"], [`127.0.0.1:${prodPorts.control}`, "127.0.0.1:4779"], [prodState, "~/.openbots"]]);
   await sleep(500);
-  const ready = path.join(out, "get-ready-full-1440-dark.png");
+  const ready = path.join(out, "setup-full-1440-dark.png");
   await fresh.screenshot(ready);
-  const main = await rectOf(fresh, "[data-testid=main-pane]");
-  if (main) crop(ready, path.join(out, "get-ready-1440-dark.png"), { x: main.x, y: 0, width: main.width, height: 700 });
+  const wizard = await rectOf(fresh, "[data-testid=setup-wizard]");
+  if (wizard) crop(ready, path.join(out, "setup-1440-dark.png"), { x: Math.max(0, wizard.x - 24), y: Math.max(0, wizard.y - 24), width: wizard.width + 48, height: wizard.height + 48 });
   await fresh.close();
   const saved = await chrome!.newPage({ width: 390, height: 844, dark: true });
   await saved.goto(`${prodWeb}/`);

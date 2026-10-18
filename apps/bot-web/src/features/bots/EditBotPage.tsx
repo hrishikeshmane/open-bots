@@ -38,12 +38,13 @@ import { Button } from "@open-bots/bot-ui/components/button";
 import { Checkbox } from "@open-bots/bot-ui/components/checkbox";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Input } from "@open-bots/bot-ui/components/input";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { showToast } from "@open-bots/bot-ui/components/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { CODEX_BOTS_INSTANCE_ID, type EnvironmentId } from "@open-bots/t3-adapter";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { CopyIcon, EyeIcon, EyeOffIcon, FileDownIcon, FileWarningIcon, MessageCircleIcon, ShieldAlertIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
+import { CopyIcon, EllipsisIcon, EyeIcon, EyeOffIcon, FileDownIcon, FileWarningIcon, MessageCircleIcon, ShieldAlertIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
@@ -85,11 +86,14 @@ export function EditBotPage(props: { readonly intent?: EditIntent }) {
     <>
       <PageHeader
         actions={
-          record?.homeThread ? (
-            <Button className={PHONE_TAP} render={<Link params={{ slug }} to="/bots/$slug" />} size="sm" variant="ghost">
-              <MessageCircleIcon /> Chat
-            </Button>
-          ) : null
+          <>
+            {record?.homeThread ? (
+              <Button className={PHONE_TAP} render={<Link params={{ slug }} to="/bots/$slug" />} size="sm" variant="ghost">
+                <MessageCircleIcon /> Chat
+              </Button>
+            ) : null}
+            {record?.spec ? <EditActionsMenu directory={directory} record={record} /> : null}
+          </>
         }
         subtitle={record ? <span className="font-mono text-[11.5px]">{record.workspaceRoot}</span> : undefined}
         title={record ? `Edit ${name}` : "Edit Bot"}
@@ -109,6 +113,47 @@ export function EditBotPage(props: { readonly intent?: EditIntent }) {
         </DirectoryGate>
       </PageBody>
     </>
+  );
+}
+
+/**
+ * Hide, Duplicate, Export and Delete in the header's "⋯" (simplify-v04 change 8; the roster's row
+ * menu has them too). Duplicate and Delete are this page's intents (their dialogs); Delete keeps its
+ * type-the-name confirm.
+ */
+function EditActionsMenu(props: { readonly directory: BotDirectory; readonly record: BotRecord }) {
+  const { directory, record } = props;
+  const navigate = useNavigate();
+  const hidden = record.state?.placement.hidden === true;
+  const toggleHidden = async () => {
+    const control = launcherControlClient();
+    if (directory.environmentId === null || control === null) return;
+    const result = await placeBot({ environmentId: directory.environmentId, control, record, placement: { hidden: !hidden } });
+    if (!result.ok) showToast(hidden ? "Couldn't show it" : "Couldn't hide it", "error", undefined, result.error);
+  };
+  const open = (intent: "duplicate" | "delete") => void navigate({ to: `/bots/${record.slug}/${intent}`, replace: true });
+  return (
+    <Menu>
+      <MenuTrigger render={<Button aria-label="More actions" className={PHONE_TAP} data-testid="edit-more" size="icon-sm" variant="ghost" />}>
+        <EllipsisIcon />
+      </MenuTrigger>
+      <MenuPopup align="end" data-testid="edit-menu">
+        <MenuItem data-hidden={hidden || undefined} data-testid="toggle-hidden" onClick={() => void toggleHidden()}>
+          {hidden ? <EyeIcon /> : <EyeOffIcon />}
+          {hidden ? "Show in the roster" : "Hide from the roster"}
+        </MenuItem>
+        <MenuItem data-testid="open-duplicate" onClick={() => open("duplicate")}>
+          <CopyIcon /> Duplicate…
+        </MenuItem>
+        <MenuItem data-testid="open-export" onClick={() => void navigate({ to: `/bots/${record.slug}/export` })}>
+          <FileDownIcon /> Export…
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem data-testid="open-delete" onClick={() => open("delete")} variant="destructive">
+          <Trash2Icon /> Delete…
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
   );
 }
 
@@ -323,12 +368,6 @@ function EditForm(props: {
     }
   };
 
-  const toggleHidden = async () => {
-    const control = launcherControlClient();
-    if (directory.environmentId === null || control === null) return;
-    const result = await placeBot({ environmentId: directory.environmentId, control, record, placement: { hidden: !hidden } });
-    if (!result.ok) setError(result.error);
-  };
 
   return (
     <>
@@ -419,45 +458,6 @@ function EditForm(props: {
         providers={providers.choices}
         sections={sectionsInUse(directory.records)}
       />
-      <FormSection className="mt-6" testId="bot-lifecycle" title="Bot">
-        <LifecycleRow
-          action={
-            <Button className={PHONE_TAP} data-testid="toggle-hidden" onClick={() => void toggleHidden()} size="sm" type="button" variant="outline">
-              {hidden ? <EyeIcon /> : <EyeOffIcon />}
-              {hidden ? "Show" : "Hide"}
-            </Button>
-          }
-          description={hidden ? "Hidden from the roster; find it under Hidden Bots." : "Takes it off the roster. Its routines keep running."}
-          title={hidden ? "Hidden" : "Hide from the roster"}
-        />
-        <LifecycleRow
-          action={
-            <Button className={PHONE_TAP} data-testid="open-duplicate" onClick={() => void setIntent("duplicate")} size="sm" type="button" variant="outline">
-              <CopyIcon /> Duplicate…
-            </Button>
-          }
-          description="Same persona and starter routines (paused), new name, no memory."
-          title="Duplicate"
-        />
-        <LifecycleRow
-          action={
-            <Button className={PHONE_TAP} data-testid="open-export" render={<Link params={{ slug: record.slug }} to="/bots/$slug/export" />} size="sm" variant="outline">
-              <FileDownIcon /> Export…
-            </Button>
-          }
-          description="An .openbots.json with the persona and routines. Never memory, state or secrets."
-          title="Export"
-        />
-        <LifecycleRow
-          action={
-            <Button className={PHONE_TAP} data-testid="open-delete" onClick={() => void setIntent("delete")} size="sm" type="button" variant="destructive-outline">
-              <Trash2Icon /> Delete…
-            </Button>
-          }
-          description="Removes its chat and Claude's transcripts of it, its routines, folder and memory. This can't be undone."
-          title="Delete"
-        />
-      </FormSection>
       <ActionBar
         error={error}
         start={
@@ -487,17 +487,6 @@ function EditForm(props: {
   );
 }
 
-function LifecycleRow(props: { readonly title: string; readonly description: string; readonly action: ReactNode }) {
-  return (
-    <div className="flex items-center gap-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
-      <div className="min-w-0 flex-1">
-        <div className="text-[13px] font-medium text-strong max-md:text-[15px]">{props.title}</div>
-        <div className="text-xs text-muted-foreground max-md:text-[13px]">{props.description}</div>
-      </div>
-      {props.action}
-    </div>
-  );
-}
 
 function DuplicateDialog(props: { readonly directory: BotDirectory; readonly record: BotRecord; readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
   const { directory, record } = props;

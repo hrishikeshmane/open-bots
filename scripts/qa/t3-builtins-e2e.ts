@@ -11,7 +11,8 @@
 //   2. claude-bots (driver claudeAgent, its own CLAUDE_CONFIG_DIR) works without them: T3 reports it
 //      enabled, installed, ready and authenticated, and a thread starts on it; a fake-agent turn runs;
 //   3. readiness (GET /v1/bots-provider and bot-kit's report on T3's real provider list) is quiet;
-//   4. restarts with and without --with-claude keep the built-ins off; only claude-bots follows the flag;
+//   4. restarts with and without --with-claude keep the built-ins off; only claude-bots follows the flag, and titles
+//      move to the fake agent without it (quiet readiness);
 //   5. re-enabled from T3's side (as T3's UI would), a built-in probes only its empty home, readiness
 //      flags it, and the next start turns it off again;
 //   6. nothing under the canary was created, changed or removed, and every claude/codex process the
@@ -173,7 +174,7 @@ async function probed(id: string, timeoutMs = 90_000): Promise<ProviderView | nu
   }
   return last;
 }
-const readSettings = () => JSON.parse(fs.readFileSync(settingsFile, "utf8")) as { providerInstances?: Record<string, { driver?: string; enabled?: boolean; config?: Record<string, unknown> }> };
+const readSettings = () => JSON.parse(fs.readFileSync(settingsFile, "utf8")) as { providerInstances?: Record<string, { driver?: string; enabled?: boolean; config?: Record<string, unknown> }>; textGenerationModelSelection?: { instanceId?: string } };
 const expectedBuiltIn = (id: string) => ({ driver: id, enabled: false, config: { homePath: builtInHome(id) } });
 function builtInsOffOnDisk(label: string): void {
   const instances = readSettings().providerInstances ?? {};
@@ -282,9 +283,11 @@ try {
   builtInsOffOnDisk("4 restart without --with-claude");
   if (!fakeOnly) {
     check("4 restart without --with-claude: claude-bots off", readSettings().providerInstances?.[BOTS_PROVIDER_INSTANCE_ID]?.enabled === false, readSettings().providerInstances?.[BOTS_PROVIDER_INSTANCE_ID]);
-    const off = await control.botsProvider();
-    check("4 …readiness warns that T3 has no other instance to fall back to for titles", off.ok && /no other instance to fall back to/.test(off.value.textGeneration?.warning ?? ""), off.ok ? off.value.textGeneration : off.error);
   }
+  // Without --with-claude the dev launcher writes titles on the fake agent (launcherT3Settings), so no
+  // real Claude runs for a title and readiness has nothing to warn about.
+  const off = await control.botsProvider();
+  check("4 …titles move to the fake agent, and readiness stays quiet", off.ok && off.value.textGeneration?.instanceId === "fake" && off.value.textGeneration.warning === null && readSettings().textGenerationModelSelection?.instanceId === "fake", off.ok ? off.value.textGeneration : off.error);
   await builtInsOffInT3("4 restart without --with-claude");
 
   // ---- 5. re-enabled from T3's side: only its empty home, flagged, turned off again --------------------

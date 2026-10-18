@@ -10,8 +10,11 @@
 //
 // A source is a local directory, a file:// URL of one, or an https:// URL (each file at
 // <url>/bwrap, <url>/socat, <url>/sandbox-tools-build.json; https only, redirects included, size
-// capped). There is no public download host yet: `url` is null until one exists, and `--from`
-// names where the tools are.
+// capped). The package carries the pinned build itself (`sandbox-tools/linux-<arch>/`: the two
+// binaries, the build manifest and its SHA256SUMS, from scripts/sandbox-tools/build.mjs), so
+// `tools install` and setup need no download: that dir is the default source (bundledToolsDir),
+// checked against the pin exactly like any other. `--from` still names another copy; there is no
+// public download host (`url` is null).
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -24,6 +27,8 @@ import { cacheDir, fetchHttps, fetchPinned } from "./compatFetch.mjs";
 export const BUILD_MANIFEST = "sandbox-tools-build.json";
 const MAX_TOOL_BYTES = 16 * 1024 * 1024;
 const MAX_BUILD_MANIFEST_BYTES = 256 * 1024;
+/** The pinned builds this package carries, one dir per architecture (`linux-x64`). */
+export const BUNDLED_TOOLS_ROOT = fileURLToPath(new URL("../sandbox-tools/", import.meta.url));
 
 /**
  * The prebuilt tools this release takes, per Node architecture. From scripts/sandbox-tools/build.mjs
@@ -46,6 +51,16 @@ export const PREBUILT_SANDBOX_TOOLS = Object.freeze({
 });
 
 const sha256 = (buffer) => crypto.createHash("sha256").update(buffer).digest("hex");
+
+/**
+ * The dir of the prebuilt tools this package carries for `arch` on Linux, or null (another OS or
+ * architecture, or a package without them). Only a source: what is in it still has to hash to the pin.
+ */
+export function bundledToolsDir({ arch = process.arch, platform = process.platform, root = BUNDLED_TOOLS_ROOT } = {}) {
+  if (platform !== "linux") return null;
+  const dir = path.join(root, `linux-${arch}`);
+  return fs.existsSync(path.join(dir, "bwrap")) && fs.existsSync(path.join(dir, "socat")) ? dir : null;
+}
 
 /**
  * Where `from` points: `{ kind: "dir", dir, label }` (a path, relative to `cwd`, or a file:// URL) or

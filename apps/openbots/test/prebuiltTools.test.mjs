@@ -8,8 +8,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { bwrapTrial, checkToolsBin, socatTrial, TOOLS_MANIFEST } from "../src/control/sandbox.mjs";
 import { resolveLayout } from "../src/paths.mjs";
-import { BUILD_MANIFEST, checkBuildManifest, fetchPrebuiltTools, parseToolsSource, PREBUILT_SANDBOX_TOOLS } from "../src/prebuiltTools.mjs";
-import { ensureSandboxTools, systemToolsWork, toolsCommand } from "../src/toolsCli.mjs";
+import { BUILD_MANIFEST, BUNDLED_TOOLS_ROOT, bundledToolsDir, checkBuildManifest, fetchPrebuiltTools, parseToolsSource, PREBUILT_SANDBOX_TOOLS } from "../src/prebuiltTools.mjs";
+import { ensureSandboxTools, systemToolsWork, toolsCommand, UNSUPPORTED } from "../src/toolsCli.mjs";
 import { BWRAP_UNSHARE_STAND_IN, SOCAT_STAND_IN, unshareWorks, writeExecutable } from "./sandboxStandIns.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -144,10 +144,11 @@ describe("prebuilt sandbox tools: when setup and `tools install` use them (ensur
     assert.equal(systemToolsWork({ system: { bwrap: null, socat: "/usr/bin/socat" } }, PASS), false);
   });
 
-  it("needs a source while there's no download host, and has none for an unpinned architecture", async () => {
-    assert.equal((await ensure()).action, "needs-source");
+  it("needs a source only without a copy in the package and a download host, and has none for an unpinned architecture", async () => {
+    assert.equal((await ensure({ bundled: null })).action, "needs-source");
     assert.equal((await ensure({ arch: "s390x" })).action, "unsupported");
     assert.equal(PREBUILT_SANDBOX_TOOLS.x64.url, null, "no public download host yet");
+    assert.match(UNSUPPORTED("arm64", "linux"), /Linux x64 only, and this computer is linux arm64: build bubblewrap and socat once \(docs\/guide\/sandbox-without-root\.md\)/);
   });
 
   it("installs a local bundle: recorded as `tools record` does, with where it came from, then kept", async () => {
@@ -233,7 +234,7 @@ describe("openbots tools install runs the trials (a bwrap that sandboxes, a soca
     if (fs.existsSync(bin)) fs.chmodSync(bin, 0o755);
     fs.rmSync(root, { recursive: true, force: true });
   });
-  const run = async (values, pins) => {
+  const run = async (values, pins, bundled) => {
     const lines = [];
     const before = process.exitCode;
     process.exitCode = undefined;
@@ -244,6 +245,7 @@ describe("openbots tools install runs the trials (a bwrap that sandboxes, a soca
         died = message;
       },
       pins,
+      ...(bundled !== undefined ? { bundled } : {}),
       trials: ownOnly(root, { bwrap: bwrapTrial, socat: socatTrial }),
       tmpdir: root,
     });
@@ -252,9 +254,9 @@ describe("openbots tools install runs the trials (a bwrap that sandboxes, a soca
     return { text: lines.join("\n"), code, died };
   };
 
-  it("says where to get them while there's no download host", async () => {
-    const { died } = await run({});
-    assert.match(died ?? "", /no download location for OpenBots' prebuilt sandbox tools yet: pass --from <dir \| file:\/\/ URL \| https:\/\/ URL>/);
+  it("says where to get them when this copy carries none", async () => {
+    const { died } = await run({}, undefined, null);
+    assert.match(died ?? "", /this copy of OpenBots doesn't carry its prebuilt sandbox tools: pass --from <dir \| file:\/\/ URL \| https:\/\/ URL>/);
   });
 
   it("installs pinned stand-ins that work and says the next start uses them", { skip: unshareWorks() ? false : "no unprivileged user namespaces for unshare here" }, async () => {
@@ -292,5 +294,47 @@ describe("the launcher's pin and the build's inputs agree (scripts/sandbox-tools
     assert.equal(pin.tools.bwrap.version, `bubblewrap ${bubblewrap.version}`);
     assert.match(pin.tools.socat.version, new RegExp(`^socat version ${socat.version.replaceAll(".", "\\.")} `));
     for (const entry of Object.values(pin.tools)) assert.match(entry.sha256, /^[0-9a-f]{64}$/);
+  });
+});
+
+describe("the prebuilt tools this package carries (sandbox-tools/linux-x64)", () => {
+  const dir = path.join(BUNDLED_TOOLS_ROOT, "linux-x64");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-prebuilt-carried-"));
+  const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state") } });
+  after(() => {
+    const bin = path.join(root, "state", "tools", "bin");
+    if (fs.existsSync(bin)) fs.chmodSync(bin, 0o755);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("are the source when no --from is given, checked against the pin like any other", async () => {
+    const own = path.join(root, "carried");
+    const carried = makeBundle(own, { bwrap: "#!/bin/sh\necho 'bubblewrap 9.9.8'\n" });
+    const options = { bundled: own, trials: ownOnly(root), tmpdir: root, force: true };
+    const result = await ensureSandboxTools(layout, { ...options, pins: { [process.arch]: carried } });
+    assert.equal(result.action, "installed");
+    assert.equal(result.source.label, own);
+    // Other bytes in the package's copy are refused all the same.
+    const other = makeBundle(path.join(root, "other"));
+    await assert.rejects(ensureSandboxTools(layout, { ...options, pins: { [process.arch]: other } }), /not OpenBots' prebuilt bwrap/);
+  });
+
+  it("are exactly the pinned build, with its manifest and SHA256SUMS agreeing", () => {
+    const pin = PREBUILT_SANDBOX_TOOLS.x64;
+    for (const [name, want] of Object.entries(pin.tools)) {
+      const bytes = fs.readFileSync(path.join(dir, name));
+      assert.equal(sha256(bytes), want.sha256, `${name} is the pinned build`);
+      assert.equal(bytes.length, want.size);
+    }
+    assert.equal(checkBuildManifest(fs.readFileSync(path.join(dir, BUILD_MANIFEST)), pin).problem, null);
+    const sums = fs.readFileSync(path.join(dir, "SHA256SUMS"), "utf8").trim().split("\n").map((line) => line.split(/\s+/));
+    assert.deepEqual(sums.map(([, name]) => name).sort(), ["bwrap", BUILD_MANIFEST, "socat"].sort());
+    for (const [hash, name] of sums) assert.equal(sha256(fs.readFileSync(path.join(dir, name))), hash, name);
+  });
+
+  it("are the default source on Linux x64 only", () => {
+    assert.equal(bundledToolsDir({ arch: "x64", platform: "linux" }), dir);
+    assert.equal(bundledToolsDir({ arch: "arm64", platform: "linux" }), null);
+    assert.equal(bundledToolsDir({ arch: "x64", platform: "darwin" }), null);
   });
 });

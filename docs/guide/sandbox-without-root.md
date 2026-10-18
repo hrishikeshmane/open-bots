@@ -13,7 +13,7 @@ unshare -Urn true && echo userns-ok
 ```
 
 If that prints `userns-ok`, go on. If it doesn't, the sandbox can't run on this host. Bots then
-don't start until you opt out of the sandbox on the Get ready page, and connected apps stay
+don't start until you opt out of the sandbox in **Settings › Advanced › Sandbox**, and connected apps stay
 read-only (see [Safety](safety.md)).
 
 ## 1. Use OpenBots' prebuilt tools
@@ -21,27 +21,30 @@ read-only (see [Safety](safety.md)).
 OpenBots has a prebuilt bubblewrap 0.13.1 and socat 1.8.1.3 for x86_64 Linux. Both are static
 binaries, so they don't depend on your C library and run on any x86_64 distro, old or new.
 
-There's no public download for them yet, so make the directory yourself. On any x86_64 Linux
-machine with Docker or Podman (this one, or another one, then copy the directory over), from an
-OpenBots checkout:
+They come inside the OpenBots package (`sandbox-tools/linux-x64/`: the two binaries, the build's
+manifest and its `SHA256SUMS`), so nothing is downloaded. `openbots setup` offers them when the
+sandbox check fails ("Use OpenBots' prebuilt bubblewrap and socat?"; yes is the default), and the
+web app's setup shows the same command:
+
+```sh
+openbots tools install
+```
+
+If OpenBots is already running, run `openbots restart` afterwards so the Bots get the new `PATH`.
+
+`--from` takes another copy instead: a directory `scripts/sandbox-tools/build.mjs` wrote, a
+`file://` URL of one, or an `https://` URL that serves the same files. To make one yourself on any
+x86_64 Linux machine with Docker or Podman, from an OpenBots checkout:
 
 ```sh
 node scripts/sandbox-tools/build.mjs --out ~/openbots-tools
-```
-
-That takes about 30 seconds. The build runs in a container and installs nothing on the machine.
-Then hand the tools to OpenBots, after `npm run install-cli` (so `openbots` exists):
-
-```sh
 openbots tools install --from ~/openbots-tools
 ```
 
-`--from` also takes a `file://` URL of the directory, or an `https://` URL that serves the same
-files. If OpenBots is already running, run `openbots restart` afterwards so the Bots get the new
-`PATH`.
+That takes about 30 seconds. The build runs in a container and installs nothing on the machine.
 
-`install` takes the tools only when their sha256 matches the hashes pinned in this OpenBots
-release. A rebuild from the same sources usually gives the same bytes (see "How they're built"),
+`install` takes the tools, the package's own copy too, only when their sha256 matches the hashes
+pinned in this OpenBots release. A rebuild from the same sources usually gives the same bytes (see "How they're built"),
 so a directory you built yourself passes. A different or altered binary is refused, and nothing
 changes. `install` also tries them where they were downloaded before it replaces anything, and
 puts your previous tools back if they fail once in place. If no tools are recorded and your
@@ -50,7 +53,7 @@ use and installs nothing (`--force` installs the prebuilt ones anyway).
 
 Tools you recorded before, with a bwrap older than 0.12.0 (this guide used to build 0.11.0), have a
 known flaw (below). OpenBots won't start Bots on them, unless your system's own bwrap is 0.12.0 or
-newer, and `openbots tools status` and Get ready say "Your sandbox tool has a known flaw; run
+newer, and `openbots tools status` and Set up say "Your sandbox tool has a known flaw; run
 `openbots tools install`". That replaces them.
 
 `openbots tools status` shows which tools the Bots' sandbox would use and what's wrong with them.
@@ -62,7 +65,8 @@ OpenBots' full offline sandbox check), and in containers of Amazon Linux 2023 (g
 Ubuntu 20.04 (glibc 2.31), Ubuntu 24.04 (glibc 2.39), Debian 12 (glibc 2.36) and Alpine 3.24 (musl)
 on that host's kernel. In each one, a command ran in a sandbox of its own and socat relayed. Being static, they don't need
 any particular glibc. They do need what every bubblewrap needs: a kernel that allows unprivileged
-user namespaces (the check above). There's no arm64 build yet; on arm64, build them by hand (§2).
+user namespaces (the check above). There's no arm64 build yet: on arm64 (and on any other architecture) `openbots tools install` and
+setup say so and point here; build them by hand (§2).
 
 ### How they're built
 
@@ -156,7 +160,7 @@ tool's version and where it came from. After `install` it also says which prebui
 checks the hashes on every probe: a swapped binary takes the tools dir off the Bots' `PATH`, and the
 sandbox reads as missing.
 
-`openbots tools status`, `install`, `record` and Get ready's **Bash sandbox** row also try both
+`openbots tools status`, `install`, `record` and the **Bash sandbox** check (Set up, Diagnostics) also try both
 tools:
 
 - a command inside bwrap must answer from its own PID and mount namespaces (a hidden path stays

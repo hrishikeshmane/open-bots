@@ -198,9 +198,12 @@ const NO_OFFERS: ReadonlyMap<string, RuleOffer> = new Map();
 const NO_TOOLS: Readonly<Record<string, string>> = Object.freeze({});
 const NO_IDS: ReadonlySet<string> = new Set();
 
-export function useThreadRules(threadId: string, chat: ThreadChatView | null, botSlug: string | null): ThreadRules {
+/** `devInstances`: a dev launcher's QA instances that get offers too (its `devRuleOfferInstances`, OPEN_BOTS_DEV_FAKE_RULE_OFFERS). */
+export function useThreadRules(threadId: string, chat: ThreadChatView | null, botSlug: string | null, devInstances: ReadonlyArray<string> = []): ThreadRules {
   const control = useMemo(() => (botSlug === null ? null : launcherControlClient()), [botSlug]);
-  const active = control !== null && botSlug !== null && chat?.model.instanceId === RULES_INSTANCE_ID;
+  // A dev launcher's QA may offer on the fake agent's cards too (offers only).
+  const instance = chat?.model.instanceId ?? null;
+  const active = control !== null && botSlug !== null && instance !== null && (instance === RULES_INSTANCE_ID || devInstances.includes(instance));
   // A phone never saves a rule (the launcher's admin scope), so a card it can't answer offers nothing there.
   const phone = useIsPhoneCredential();
   const [offers, setOffers] = useState<ReadonlyMap<string, RuleOffer>>(NO_OFFERS);

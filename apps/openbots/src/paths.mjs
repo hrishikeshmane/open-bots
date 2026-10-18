@@ -119,7 +119,13 @@ export function envPathList(name, env = process.env) {
   return String(env[name] ?? "")
     .split(path.delimiter)
     .map((entry) => entry.trim())
-    .filter((entry) => entry !== "" && (path.isAbsolute(entry) || !path.normalize(entry).split(path.sep).includes("..")));
+    .filter((entry) => entry !== "" && (path.isAbsolute(entry) || !path.normalize(entry).split(path.sep).includes("..")) && !coversHomeOrRoot(path.sep, entry)); // "." or "/": the whole home or disk (review L4)
+}
+
+/** Whether `entry` (relative to `home`, or absolute) is the home itself or `/`: never a pointer target or a host dir (review L4). */
+export function coversHomeOrRoot(home, entry) {
+  const resolved = path.resolve(home, entry);
+  return resolved === path.resolve(home) || resolved === path.parse(resolved).root;
 }
 
 /**
@@ -136,6 +142,25 @@ export function envPairs(name, env = process.env) {
     if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && value !== "" && !pairs.has(key)) pairs.set(key, value);
   }
   return [...pairs];
+}
+
+/**
+ * Why `file` can't be a native binary the host names (`$OPEN_BOTS_CODEX_NATIVE`,
+ * `$OPEN_BOTS_CLAUDE_NATIVE`), or null: it must be absolute, a regular file once links are
+ * resolved, owned by the user or root, and writable by no one else (review L3).
+ */
+export function nativeBinaryProblem(file, { uid = process.getuid?.() } = {}) {
+  if (typeof file !== "string" || !path.isAbsolute(file)) return "not an absolute path";
+  let stat;
+  try {
+    stat = fs.statSync(file);
+  } catch {
+    return "not found";
+  }
+  if (!stat.isFile()) return "not a regular file";
+  if (uid !== undefined && stat.uid !== uid && stat.uid !== 0) return "owned by another user";
+  if ((stat.mode & 0o022) !== 0) return "writable by others";
+  return null;
 }
 
 /**

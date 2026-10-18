@@ -16,7 +16,7 @@ installed yet. With an install present, any copy of the command runs that instal
   3774), OpenBots never changes it, reads from it or connects to it. The launcher refuses those
   ports on every command, and its service has its own name (`openbots`), never that server's.
 - **The npm package isn't published yet.** Build the same package from a checkout with
-  `npm run pack` (it prints the tarball's path and sha256), then `npx ./.cache/pack/openbots-<version>.tgz`.
+  `npm run pack` (it prints the tarball's path and sha256), then `npx --yes --package=./.cache/pack/openbots-<version>.tgz openbots` (npm 11 runs a bare tarball path as a file).
 - **Disk:** about 1 GB for an install: each version is about 350 MB, setup keeps two, and the
   server's runtime copy in `~/.openbots/runtime` is about 300 MB. Chats grow from there.
 
@@ -46,27 +46,35 @@ means yes). Every step checks first, so a second run repairs what's off and says
    version (a newer one is switched to; an older one only after a yes) and the command. If one of
    the ports is taken by another program, it stops and says which one: pick others with
    `--port`, `--web-port` and `--control-port`.
-2. **Sandbox.** The same check Get ready runs (bubblewrap must really start a sandbox, socat must
+2. **Sandbox.** The same check the web app's Set up runs (bubblewrap must really start a sandbox, socat must
    relay). If they're missing it offers your distro's packages with `sudo`. Where there's no
    package (Amazon Linux 2) or you said no, it offers OpenBots' prebuilt bubblewrap and socat
-   instead, no `sudo`: pinned by sha256 in this release and tried on this computer before they're
-   used, from `--tools-from` (a copy you have) until there's a download location
-   ([the sandbox without root](sandbox-without-root.md)).
+   instead, no `sudo` and no download: they come inside the package (Linux x64), pinned by sha256
+   in this release and tried on this computer before they're used (`--tools-from` takes another
+   copy; [the sandbox without root](sandbox-without-root.md)). On another architecture it says so
+   and points at the build guide.
 3. **Claude for your Bots.** It finds Claude Code, or offers Claude's own installer
    (`curl -fsSL https://claude.ai/install.sh | bash`). It keeps the provider variables of this shell
    for the service (`CLAUDE_CODE_USE_BEDROCK`, `AWS_REGION`, `AWS_PROFILE`, … by name; an
    `ANTHROPIC_API_KEY` only after a separate yes, default no). It starts OpenBots, sets up the
-   Bots' config dir and registers it with the server (what Get ready's **Set up** does), and reads
+   Bots' config dir and registers it with the server (what **Set up** in the web app does), and reads
    the server's own check of the sign-in. Not signed in: it runs Claude's
    `claude auth login` for the Bots' config dir, a browser on a desktop or a link and a code over SSH.
-4. **Always on.** See below.
-5. **Your phone.** With Tailscale on this computer it asks whether to turn on your phone URL
+4. **Connected apps.** It asks whether to turn on apps (yes by default; `--no-apps` skips it):
+   it sets up Executor, the vault for your apps' sign-ins, and starts it on this computer (the
+   first start downloads it). **Connect apps** in the account menu does the same later. Executor
+   needs glibc 2.35 or newer: on an older system (Amazon Linux 2 has 2.26) setup doesn't ask, says
+   "Connected apps need a newer system (glibc 2.35+); this machine has glibc 2.26" and skips it,
+   and the web app says the same instead of offering Turn on apps.
+5. **Always on.** See below.
+6. **Your phone.** With Tailscale on this computer it asks whether to turn on your phone URL
    (private to your tailnet, one Tailscale Serve mapping), and after a yes setup ends on what
    `openbots url` prints: the URL, a QR code to scan and a pairing code
    ([Your phone](remote-access.md)). It changes how this computer is reached, so without a terminal
    it needs `--url tailscale`. No Tailscale: setup says where to get it.
-6. **A first Bot.** While you have none, it offers Chief of Staff (routines start paused) and
-   prints the link that opens its template once your browser is paired.
+7. **A first Bot.** No question: while you have none, the last lines say where to make one, the
+   web app's New Bot page (`/bots/new`), where one tap on a template (Chief of Staff, routines
+   paused) makes it.
 
 At the end it prints a pairing link for this computer's browser, and the steps it couldn't do
 under **Next**.
@@ -75,9 +83,9 @@ under **Next**.
 | --- | --- |
 | `--check` | Only report; change nothing. |
 | `--yes` | Take every default without asking. |
-| `--no-service`, `--no-sign-in`, `--no-first-bot`, `--url none` | Skip that step. |
+| `--no-service`, `--no-sign-in`, `--no-apps`, `--no-first-bot`, `--url none` | Skip that step (`--no-first-bot`: no first-Bot line at the end). |
 | `--url tailscale` | Turn the phone URL on without asking (and without a terminal). |
-| `--tools-from DIR\|URL` | Where OpenBots' prebuilt sandbox tools come from, as `openbots tools install --from`. |
+| `--tools-from DIR\|URL` | Another copy of OpenBots' prebuilt sandbox tools than the package's own, as `openbots tools install --from`. |
 | `--cron` | Use the crontab even where a service manager exists. |
 | `--bin-dir DIR` | Put the command in DIR. |
 | `--forget-env NAME` | Stop keeping a variable for the service. Setup never drops a saved one otherwise: a shell without `AWS_PROFILE` or the API key leaves them as they are. |
@@ -158,6 +166,11 @@ Downloads are cached in `~/.cache/openbots` (`OPEN_BOTS_CACHE_DIR` moves it). It
 xz. Offline, set `OPEN_BOTS_GLIBC_DIR` to a Debian bookworm lib dir and `OPEN_BOTS_PATCHELF` to a
 patchelf.
 
+Connected apps are the exception: Executor's app runtime needs glibc 2.35 and has no such
+shim, so on an older system they stay off (setup and the web app say so). An Executor set up
+before keeps no restart loop going: after 5 crashes in a row right after starting it stops, and
+`openbots status` says so.
+
 ## No root for the sandbox
 
 See [The sandbox on a host without root](sandbox-without-root.md).
@@ -201,7 +214,7 @@ and run `openbots restart`.
 `openbots sessions` lists every browser paired with this install: its label, when it paired, when
 it was last seen, and its session id. `openbots sessions --revoke <id>` signs one out.
 
-The web app's **Forget** (Settings › Servers) only drops the server from that browser. Its session
+The web app's **Forget** (Settings › Advanced › Servers) only drops the server from that browser. Its session
 stays valid for up to 30 days unless you revoke it.
 
 ## Another state dir
@@ -232,6 +245,43 @@ Some installs need more than that. Each of these is read from the shell that run
 - `OPEN_BOTS_LIVE_T3_DIRS` (`:`-separated, the same form): the state folders of your own installs of
   the chat server OpenBots builds on, which the launcher refuses as its own and Bots never write.
   `~/.t3` is always included.
+- `OPEN_BOTS_DENY_MCP` (`,`-separated server names): MCP servers your `claude` or `codex` adds to
+  every session on its own; Bots never get them.
+- `OPEN_BOTS_CODEX_NATIVE`: the real Codex binary when the `codex` on your PATH is a wrapper
+  ([Codex Bots](codex-bots.md)).
+
+### Settings for this machine
+
+To keep these without exporting them in every shell (and for the always-on service, which doesn't
+read your shell), put them in `config/host.env` under the state folder (`~/.openbots/config/host.env`),
+one `NAME=value` per line, `#` for comments:
+
+```sh
+mkdir -p -m 700 ~/.openbots/config
+cat > ~/.openbots/config/host.env <<'EOF'
+OPEN_BOTS_SECRET_DIRS=.corp-sso:.cache/corp-cli
+OPEN_BOTS_DENY_MCP=corp-mcp
+EOF
+chmod 600 ~/.openbots/config/host.env
+```
+
+The launcher reads it on every command, before it works out the Bots' settings, and its values win
+over the shell's. It refuses to run while the file belongs to another user or others can read or
+write it. It takes any of the variables on this page and the others OpenBots reads
+(`OPEN_BOTS_DEDICATED_HOME`, `OPEN_BOTS_SERVER_HOME`, the provider variables, …), except the two
+that pick the folder it lives in: `OPEN_BOTS_HOME` and `OPEN_BOTS_DEV_DIR` in it are ignored. With
+`OPEN_BOTS_DEDICATED_HOME` or `OPEN_BOTS_SERVER_HOME` in it, the launcher works out its folders
+again with them, so they act as they would from your shell. That is no less safe than your shell:
+only you can write the file, and Bots can't read it. `openbots status`
+shows `host settings: N` and the names it applied, never the values. The file is yours: OpenBots
+never writes it, and Bots can't read it.
+
+Bots can never read the usual credential folders (`~/.ssh`, `~/.aws`, `~/.config/gh`, …). A tool
+of your own may keep its login somewhere else. `openbots setup` and `openbots status` list the
+folders in your home that look like credentials but that Bots could still read: a cloud CLI's
+folder, or a folder whose name or contents say cookie, token, credential, secret, auth or sso. For
+example, `~/.corp-login looks like credentials (cookie)`. Add the ones that are to
+`OPEN_BOTS_SECRET_DIRS` in `config/host.env`. It's only a hint: nothing is denied until you add it.
 
 ## The installable app's offline copy
 

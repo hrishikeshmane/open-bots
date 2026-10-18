@@ -20,8 +20,9 @@
 //      search;
 // and the binding safety invariants (simplify §6, plan §5), each an explicit check:
 //   S1 a pending decision stays visible until it's answered (card, roster word, header word, title);
-//   S2 Deny is never hidden in "⋯" (approval Deny, handoff Don't send: visible buttons, no menu);
-//   S3 Always-allow names its exact scope ("Always allow Chief of Staff → Inbox Triage");
+//   S2 Deny is never hidden in "⋯" (approval Deny, handoff Don't send: visible buttons);
+//   S3 Always-allow names its exact scope ("Always allow Chief of Staff → Inbox Triage"), in "⋯"
+//      since M5 (simplify-v04 change 5; scripts/qa/dock-e2e.ts checks the dock itself);
 //   S4 "Asks first" shows in every chat header;
 //   S5 a red sandbox never hides only in Advanced (Home's banner names it, outside Settings);
 //   S6 rule-driven actions and provenance never fold ("Sent by your rule", the peer label).
@@ -54,6 +55,8 @@ const { values } = parseArgs({
     "control-port": { type: "string", default: "4932" },
     out: { type: "string", default: path.join(os.tmpdir(), "v04-m1-shots") },
     before: { type: "boolean", default: false },
+    // On the build before M5 part B: only Get ready, Settings and New Bot, counted, into <out>/counts-m5b-before.json.
+    "m5b-before": { type: "boolean", default: false },
     keep: { type: "boolean", default: false },
   },
 });
@@ -88,20 +91,22 @@ fs.mkdirSync(shotsDir, { recursive: true });
  * (what is inside it is not counted again), and outside controls every visible text, icon and dot.
  * Message text (bubbles, replies, peer text) is content, not chrome. Only what is in the viewport.
  */
-function countAtoms() {
-  const root = document.querySelector("[data-testid=app-shell]") ?? document.body;
+function countAtoms(rootSelector, full) {
+  const root = (rootSelector ? document.querySelector(rootSelector) : null) ?? document.querySelector("[data-testid=app-shell]") ?? document.body;
   const CONTROL = "a[href],button,input,textarea,select,summary,[role=button],[role=switch],[role=checkbox],[role=tab],[role=menuitem],[role=radio]";
   const shown = (element) => {
     if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
     const box = element.getBoundingClientRect();
     if (box.width <= 1 || box.height <= 1) return false;
-    return box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth;
+    return full || (box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth);
   };
   const ownText = (element) => [...element.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim() !== "");
   const items = [];
   const walk = (element, inControl) => {
     if (element.matches("[data-find-text], [data-testid=peer-text], [data-testid=handoff-task]")) return;
     if (getComputedStyle(element).display === "none") return;
+    // Screen-reader-only text (live regions, labels) is never on screen: §0 counts what you see.
+    if (element.classList.contains("sr-only")) return;
     const control = element.matches(CONTROL) && shown(element);
     if (control) items.push({ kind: "control", text: (element.getAttribute("aria-label") || element.textContent || element.getAttribute("placeholder") || "").replace(/\s+/g, " ").trim().slice(0, 48) });
     else if (!inControl) {
@@ -113,7 +118,7 @@ function countAtoms() {
         const range = document.createRange();
         range.selectNodeContents(element);
         const box = range.getBoundingClientRect();
-        if (element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && box.width > 1 && box.height > 1 && box.top < innerHeight && box.bottom > 0) items.push({ kind: "text", text: element.textContent.replace(/\s+/g, " ").trim().slice(0, 48) });
+        if (element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && box.width > 1 && box.height > 1 && (full || (box.top < innerHeight && box.bottom > 0))) items.push({ kind: "text", text: element.textContent.replace(/\s+/g, " ").trim().slice(0, 48) });
       } else if (element.children.length === 0 && shown(element)) {
         const box = element.getBoundingClientRect();
         const background = getComputedStyle(element).backgroundColor;
@@ -124,6 +129,50 @@ function countAtoms() {
   };
   walk(root, false);
   return { total: items.length, items };
+}
+
+/**
+ * Settings (simplify-v04 change 9): the rows a section shows before a fold (each visible row of a
+ * card group, and each closed fold as one), the nav, and where the theme and readiness appear.
+ */
+function settingsState() {
+  const vis = (element) => !!element && element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && element.getBoundingClientRect().height > 1;
+  const page = document.querySelector("[data-testid=settings]");
+  const groups = [...(page?.querySelectorAll("[data-settings-group]") ?? [])].filter(vis);
+  const groupRows = groups.reduce((sum, group) => sum + [...group.children].filter(vis).length, 0);
+  const folds = [...(page?.querySelectorAll("[data-testid^=fold-]") ?? [])].filter(vis);
+  return {
+    section: page?.getAttribute("data-section") ?? null,
+    rows: groupRows + folds.length,
+    groupRows,
+    folds: folds.map((fold) => fold.getAttribute("data-testid")),
+    nav: [...document.querySelectorAll("[data-testid=settings-nav-item]")].filter(vis).map((item) => item.getAttribute("data-section")),
+    sidebarNav: vis(document.querySelector("[data-testid=sidebar] [data-testid=settings-nav]")),
+    roster: vis(document.querySelector("[data-testid=sidebar] [data-testid=roster]")),
+    theme: [...(page?.querySelectorAll("[data-testid=appearance-control]") ?? [])].length,
+    readiness: [...(page?.querySelectorAll("[data-testid=fold-diagnostics], [data-testid=settings-readiness], [data-testid=readiness]") ?? [])].length,
+    shortcuts: !!page?.querySelector("[data-testid=shortcut-list], #shortcuts"),
+    runtimeRow: !!page?.querySelector("[data-testid=runtime-mode-locked]"),
+    safetyLine: vis(document.querySelector("[data-testid=safety-line]")) ? document.querySelector("[data-testid=safety-line]").textContent.trim() : null,
+    safetyWarning: vis(document.querySelector("[data-testid=safety-warning]")) ? { check: document.querySelector("[data-testid=safety-warning]").getAttribute("data-check"), text: document.querySelector("[data-testid=safety-warning]").textContent.trim() } : null,
+  };
+}
+
+/** The setup wizard (simplify-v04 change 7): which step, what it shows, and nothing to re-check. */
+function wizardState() {
+  const vis = (element) => !!element && element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && element.getBoundingClientRect().height > 1;
+  const wizard = document.querySelector("[data-testid=setup-wizard]");
+  return {
+    path: location.pathname,
+    shown: vis(wizard),
+    step: wizard?.getAttribute("data-step") ?? null,
+    steps: [...(wizard?.querySelectorAll("[aria-label='Setup progress'] li") ?? [])].map((li) => li.textContent.trim()),
+    rows: [...(wizard?.querySelectorAll("[data-testid^=wizard-check-]") ?? [])].map((row) => ({ id: row.getAttribute("data-testid").slice(13), status: row.getAttribute("data-status"), text: row.textContent.replace(/\s+/g, " ").trim().slice(0, 140) })),
+    passed: wizard?.querySelector("[data-testid=wizard-passed]")?.textContent.trim() ?? null,
+    recheck: [...(wizard?.querySelectorAll("button") ?? [])].some((button) => /re-check/i.test(button.textContent)),
+    skip: vis(wizard?.querySelector("[data-testid=wizard-skip]")),
+    fits: wizard ? wizard.getBoundingClientRect().bottom <= innerHeight + 1 && wizard.getBoundingClientRect().top >= -1 : null,
+  };
 }
 
 /** What the checks read on any screen. */
@@ -369,6 +418,35 @@ try {
     return seen;
   };
 
+  if (values["m5b-before"]) {
+    const countAll = (label: string, root: string) => json(label, `return (${countAtoms.toString()})(${JSON.stringify(root)}, true);`);
+    const old = browse("m5b-before", [
+      { goto: `${web}/welcome` },
+      { waitFor: "[data-testid=readiness]" },
+      ...dark,
+      { sleep: 2_500 },
+      countAll("count:setup-1440", "[data-testid=main-pane]"),
+      ...shots("m5b-before-get-ready-1440"),
+      { goto: `${web}/settings` },
+      { waitFor: "[data-testid=settings]" },
+      { sleep: 2_000 },
+      countAll("count:settings-all-1440", "[data-testid=main-pane]"),
+      json("settings-sections", "return document.querySelectorAll('[data-testid=settings] nav a').length;"),
+      { goto: `${web}/bots/new` },
+      { waitFor: "[data-testid=template-gallery]" },
+      { sleep: 1_200 },
+      countAll("count:new-bot-1440", "[data-testid=main-pane]"),
+      { goto: `${web}/bots/new/inbox-triage` },
+      { waitFor: "[data-testid=new-bot-form]" },
+      { sleep: 1_200 },
+      countAll("count:customize-1440", "[data-testid=main-pane]"),
+    ]);
+    const counts = Object.fromEntries([...old.entries()].filter(([label]) => label.startsWith("count:")).map(([label, value]) => [label.slice(6), value]));
+    fs.writeFileSync(path.join(out, "counts-m5b-before.json"), JSON.stringify({ ...counts, settingsSections: old.get("settings-sections") ?? null }, null, 2));
+    for (const [label, value] of Object.entries(counts)) say(`count ${label}: ${(value as { total: number }).total}`);
+    throw Object.assign(new Error("before"), { before: true });
+  }
+
   // ---- the resting screens: shots and counts (before and after) --------------------------------
   const rest = browse("rest", [
     { goto: `${web}/` },
@@ -382,6 +460,14 @@ try {
     ...screen("chat-idle-1440", `${web}/bots/${INBOX}`, "[data-testid=composer-input]"),
     ...screen("chat-approval-1440", `${web}/bots/${SCOUT}`, "[data-testid=approval-card]"),
     ...screen("chat-handoff-1440", `${web}/bots/${CHIEF}`, "[data-testid=handoff-card]"),
+    // The Bot panel, every element down its whole scroll (simplify §0's "Bot panel ~19"), then closed again.
+    { click: '[aria-label="Toggle details"]' },
+    { waitFor: "[data-testid=details-pane] [data-testid=details-identity]" },
+    { sleep: 1_200 },
+    json("count:panel-full-1440", `return (${countAtoms.toString()})("[data-testid=details-pane]", true);`),
+    ...shots("08b-panel-full-1440"),
+    { click: '[aria-label="Toggle details"]' },
+    { sleep: 600 },
     { viewport: [390, 844] },
     { goto: `${web}/` },
     { waitFor: "[data-testid=roster-row]" },
@@ -442,8 +528,8 @@ try {
   const handoff = at("chat-handoff-1440");
   const card = handoff?.handoff.find((entry) => entry.state !== "done") ?? null;
   const action = (name: string) => card?.actions.find((entry) => entry.action === name) ?? null;
-  check("S3: Always allow names its exact scope: 'Always allow Chief of Staff → Inbox Triage'", action("always")?.text === "Always allow Chief of Staff → Inbox Triage" && action("always")!.visible, card?.actions);
-  check("S2: Don't send is a visible button beside Send once, never in a menu", action("decline")?.visible === true && action("decline")?.inMenu === false && action("send")?.visible === true && card?.menus === 0, card?.actions);
+  check("S3: Always allow is no button beside Send once: it waits in \"⋯\" (its scoped label is checked below)", action("always") === null && card?.menus === 1, card && { actions: card.actions, menus: card.menus });
+  check("S2: Don't send is a visible button beside Send once, never in a menu", action("decline")?.visible === true && action("decline")?.inMenu === false && action("send")?.visible === true, card?.actions);
   check("3/S4: Chief's header says 'Asks first · No apps'", handoff?.safety[0]?.text === "Asks first · No apps", handoff?.safety);
   check("S1: a handoff waiting on you makes Chief's header say 'Needs you'", JSON.stringify(handoff?.chatStatus) === '["Needs you"]', handoff?.chatStatus);
   const phoneHome = at("home-390");
@@ -607,7 +693,10 @@ try {
     state("denied"),
     { goto: `${web}/bots/${CHIEF}` },
     ...settle("[data-testid=handoff-card]"),
-    { click: "[data-testid=handoff-card] [data-action=always]" },
+    { click: "[data-testid=handoff-card] [data-testid=handoff-more]" },
+    { waitFor: "[data-testid=handoff-always]" },
+    json("always-item", "const item = document.querySelector('[data-testid=handoff-always]'); return item ? { text: (item.innerText ?? '').replace(/\\s+/g, ' ').trim(), inMenu: !!item.closest('[role=menu]') } : null;"),
+    { click: "[data-testid=handoff-always]" },
     waitUntil("document.querySelector('[data-testid=handoff-card]')?.getAttribute('data-state') !== 'waiting'", 20_000),
     { sleep: 1_200 },
     state("always-tapped"),
@@ -622,6 +711,8 @@ try {
     d("denied") !== null && d("denied")!.chatStatus.length === 0 && d("denied")!.rows[SCOUT]?.status !== "needs-you" && waitingCount(d("denied")) === waitingCount(d("scrolled")) - 1,
     d("denied") && { status: d("denied")!.chatStatus, row: d("denied")!.rows[SCOUT], before: d("scrolled")?.title, after: d("denied")!.title },
   );
+  const alwaysItem = (decide.get("always-item") ?? null) as { text: string; inMenu: boolean } | null;
+  check("S3: Always allow names its exact scope: 'Always allow Chief of Staff → Inbox Triage' (in \"⋯\")", alwaysItem !== null && alwaysItem.inMenu && alwaysItem.text.startsWith("Always allow Chief of Staff → Inbox Triage"), alwaysItem);
   const tapped = d("always-tapped")?.handoff[0] ?? null;
   check("S3: Always allow sent the handoff (the card moved on)", tapped !== null && tapped.state !== "waiting", tapped);
 
@@ -706,6 +797,152 @@ try {
   );
   check("S6: …the one the rule sent says so: 'Allowed by your rule (Chief of Staff → Inbox Triage)'", ruleInbox?.peers.some((peer) => (peer.consent ?? "").startsWith("Allowed by your rule (Chief of Staff → Inbox Triage)")) === true, ruleInbox?.peers.map((peer) => peer.consent));
 
+  // ---- M5 part B: the setup wizard, New Bot in one tap, Settings in six sections ------------------
+  const sstate = (label: string) => json(label, `return (${settingsState.toString()})();`);
+  const wstate = (label: string) => json(label, `return (${wizardState.toString()})();`);
+  const countIn = (label: string, root: string | null, full = false) => json(label, `return (${countAtoms.toString()})(${JSON.stringify(root)}, ${full});`);
+  const SECTION_IDS = ["general", "notifications", "phone", "safety", "advanced", "about"];
+  const sectionSteps = (width: number) =>
+    SECTION_IDS.flatMap((id) => [{ goto: `${web}/settings#${id}` }, { waitFor: "[data-testid=settings]" }, ...dark, { sleep: 1_200 }, sstate(`settings-${id}-${width}`), countIn(`count:settings-${id}-${width}`, "[data-testid=main-pane]", true), ...shots(`m5b-settings-${id}-${width}`)]);
+  const m5b = browse("m5b", [
+    // 7. Setup: the wizard (here the sandbox is red, so it shows), or straight to a Bot when nothing blocks.
+    { goto: `${web}/welcome` },
+    waitUntil("document.querySelector('[data-testid=setup-wizard]') || location.pathname.startsWith('/bots/')", 30_000),
+    ...dark,
+    { sleep: 1_500 },
+    wstate("wizard-1440"),
+    countIn("count:setup-1440", "[data-testid=setup-wizard]"),
+    ...shots("m5b-setup-1440"),
+    { click: "[data-testid=wizard-passed]" },
+    { sleep: 500 },
+    ...shots("m5b-setup-passed-1440"),
+    { viewport: [390, 844] },
+    { goto: `${web}/welcome` },
+    waitUntil("document.querySelector('[data-testid=setup-wizard]') || location.pathname.startsWith('/bots/')", 30_000),
+    ...dark,
+    { sleep: 1_500 },
+    wstate("wizard-390"),
+    countIn("count:setup-390", "[data-testid=setup-wizard]"),
+    ...shots("m5b-setup-390"),
+    { viewport: [1440, 900] },
+    // 8. New Bot: tiles, one tap each; Customize opens the short form.
+    { goto: `${web}/bots/new` },
+    { waitFor: "[data-testid=template-tiles]" },
+    ...dark,
+    { sleep: 1_200 },
+    json("new-bot", "return { tiles: document.querySelectorAll('[data-testid^=template-create-]').length, customize: document.querySelectorAll('[data-testid^=template-customize-]').length, form: !!document.querySelector('[data-testid=new-bot-form]'), kbd: document.querySelectorAll('[data-testid=template-gallery] kbd').length };"),
+    countIn("count:new-bot-1440", "[data-testid=main-pane]", true),
+    ...shots("m5b-new-bot-1440"),
+    { goto: `${web}/bots/new/inbox-triage` },
+    { waitFor: "[data-testid=new-bot-form]" },
+    ...dark,
+    { sleep: 1_200 },
+    json("form", "return { fields: ['bot-name', 'bot-description', 'avatar-button', 'bot-model'].filter((id) => !!document.querySelector(`[data-testid=${id}]`)), hidden: ['bot-rules', 'bot-soul', 'bot-role', 'bot-section', 'skip-intro', 'avatar-picker'].filter((id) => { const el = document.querySelector(`[data-testid=${id}]`); return el && el.checkVisibility(); }), more: !!document.querySelector('[data-testid=more-options-toggle]'), asks: document.querySelector('[data-testid=bot-runtime-mode]')?.textContent ?? null };"),
+    countIn("count:customize-1440", "[data-testid=main-pane]", true),
+    ...shots("m5b-customize-1440"),
+    { viewport: [390, 844] },
+    { goto: `${web}/bots/new` },
+    { waitFor: "[data-testid=template-tiles]" },
+    ...dark,
+    { sleep: 1_000 },
+    ...shots("m5b-new-bot-390"),
+    { viewport: [1440, 900] },
+    // …one tap: the Bot is made and its chat opens (no Apps detour).
+    { goto: `${web}/bots/new` },
+    { waitFor: "[data-testid=template-create-research-analyst]" },
+    { sleep: 1_200 },
+    { click: "[data-testid=template-create-research-analyst]" },
+    waitUntil("/^\\/bots\\/research-analyst/.test(location.pathname) && document.querySelector('[data-testid=composer-input]')", 40_000),
+    { sleep: 800 },
+    json("one-tap", "return { path: location.pathname, composer: !!document.querySelector('[data-testid=composer-input]'), asks: document.querySelector('[data-testid=chat-access]')?.textContent?.trim() ?? null };"),
+    json("one-tap-toast", "return [...document.querySelectorAll('[data-testid=roster-notice]')].map((n) => n.textContent.replace(/\\s+/g, ' ').trim());"),
+    // A digit only moves to a tile; a second tap on a taken name makes "Research Analyst 2", and its Undo removes it.
+    { goto: `${web}/bots/new` },
+    { waitFor: "[data-testid=template-create-research-analyst]" },
+    { sleep: 1_200 },
+    { press: "4" },
+    { sleep: 800 },
+    json("digit", "return { path: location.pathname, focused: document.activeElement?.getAttribute('data-testid') ?? null };"),
+    { click: "[data-testid=template-create-research-analyst]" },
+    waitUntil("/^\\/bots\\/research-analyst-2/.test(location.pathname) && document.querySelector('[data-testid=toast-action]')", 40_000),
+    { sleep: 600 },
+    json("second-tap", "return { path: location.pathname, toast: [...document.querySelectorAll('[data-testid=roster-notice]')].map((n) => n.textContent.replace(/\\s+/g, ' ').trim()) };"),
+    { click: "[data-testid=toast-action]" },
+    waitUntil("location.pathname === '/' && !document.querySelector('[data-testid=roster-row][data-slug=research-analyst-2]') && !!document.querySelector('[data-testid=roster-row][data-slug=research-analyst]')", 40_000),
+    { sleep: 800 },
+    json("undone", "return { path: location.pathname, rows: [...document.querySelectorAll('[data-testid=roster-row]')].map((r) => r.getAttribute('data-slug')) };"),
+    // 9. Settings: six sections at 1440 and 390.
+    ...sectionSteps(1440),
+    { viewport: [390, 844] },
+    ...sectionSteps(390),
+    { viewport: [1440, 900] },
+  ]);
+  type WizardState = ReturnType<typeof wizardState>;
+  type SettingsState = ReturnType<typeof settingsState>;
+  const m5bCounts = Object.fromEntries([...m5b.entries()].filter(([label]) => label.startsWith("count:")).map(([label, value]) => [label.slice(6), value as Count]));
+  fs.writeFileSync(path.join(out, "counts-m5b.json"), JSON.stringify(m5bCounts, null, 2));
+  for (const [label, value] of Object.entries(m5bCounts)) say(`count ${label}: ${value.total}`);
+  const m5bBeforeFile = path.join(out, "counts-m5b-before.json");
+  if (fs.existsSync(m5bBeforeFile)) {
+    const old = JSON.parse(fs.readFileSync(m5bBeforeFile, "utf8")) as Record<string, { total: number } | number | null>;
+    const total = (value: unknown) => (typeof value === "object" && value !== null ? (value as { total: number }).total : "?");
+    const table = ["| Screen | Before | After |", "| --- | ---: | ---: |", `| Get ready → setup wizard, 1440 | ${total(old["setup-1440"])} | ${m5bCounts["setup-1440"]?.total ?? "?"} |`, `| New Bot, 1440 | ${total(old["new-bot-1440"])} | ${m5bCounts["new-bot-1440"]?.total ?? "?"} |`, `| Customize (the form), whole page, 1440 | ${total(old["customize-1440"])} | ${m5bCounts["customize-1440"]?.total ?? "?"} |`, `| Settings, whole page (before: one page, ${old.settingsSections ?? "?"} sections) | ${total(old["settings-all-1440"])} | ${["general", "notifications", "phone", "safety", "advanced", "about"].map((id) => m5bCounts[`settings-${id}-1440`]?.total ?? "?").join(" / ")} |`].join("\n");
+    fs.writeFileSync(path.join(out, "counts-m5b.md"), `${table}\n`);
+    say(table);
+  }
+  const wizard = (m5b.get("wizard-1440") ?? null) as WizardState | null;
+  if (sandboxRed) {
+    check("7: with a red sandbox, /welcome is the 3-step wizard on Connect", wizard?.shown === true && wizard.step === "connect" && wizard.steps.length === 3, wizard);
+    check("7/S5: the red sandbox is the Connect step's row, outside Advanced", wizard?.rows.some((row) => row.id === "sandbox" && row.status === "error") === true, wizard?.rows);
+  } else check("7: nothing blocks, so /welcome went straight to a Bot's chat", wizard?.path.startsWith("/bots/") === true && wizard.shown === false, wizard);
+  if (wizard?.shown) {
+    check("7: no Re-check (it polls); Skip for now is there; passed checks fold into one line", !wizard.recheck && wizard.skip && /checks? passed/.test(wizard.passed ?? ""), wizard);
+    // simplify §0 hand-counts the old page at ~55 and the wizard at ~8; this counter takes each step's number and name apart (6 of them).
+    check(`7: setup at 1440 has ${m5bCounts["setup-1440"]?.total} elements (Get ready ~55 by hand; the wizard ≤18 here with the red sandbox's command to copy, one thing at a time)`, (m5bCounts["setup-1440"]?.total ?? 99) <= 18, m5bCounts["setup-1440"]?.items);
+    const phoneWizard = (m5b.get("wizard-390") ?? null) as WizardState | null;
+    check("7: at 390 the wizard fits the screen", phoneWizard?.shown === true && phoneWizard.fits === true, phoneWizard);
+  }
+  check(`8: New Bot at 1440 has ${m5bCounts["new-bot-1440"]?.total} elements (four tiles, Customize each, Start blank)`, (m5bCounts["new-bot-1440"]?.total ?? 99) <= 16, m5bCounts["new-bot-1440"]?.items);
+  check(`8: the short form has ${m5bCounts["customize-1440"]?.total} elements (the full form was ~60 by hand)`, (m5bCounts["customize-1440"]?.total ?? 99) <= 24, m5bCounts["customize-1440"]?.items);
+  const gallery = m5b.get("new-bot") as { tiles: number; customize: number; form: boolean; kbd: number } | undefined;
+  check("8: New Bot shows four one-tap tiles with Customize, no form, no key hints", gallery?.tiles === 4 && gallery.customize === 4 && !gallery.form && gallery.kbd === 0, gallery);
+  const form = m5b.get("form") as { fields: Array<string>; hidden: Array<string>; more: boolean; asks: string | null } | undefined;
+  check("8: Customize: name, what it does, one avatar button and the model; the rest under More options", form?.fields.length === 4 && form.hidden.length === 0 && form.more, form);
+  check("8/S4: the form keeps its one 'asks before it acts' line", /asks before it acts/.test(form?.asks ?? ""), form?.asks);
+  const oneTap = m5b.get("one-tap") as { path: string; composer: boolean; asks: string | null } | undefined;
+  check("8: one tap on a tile made the Bot and opened its chat, not the Apps page", oneTap?.path === "/bots/research-analyst" && oneTap.composer, oneTap);
+  check("8/S4: …and its header says Asks first", /Asks first/.test(oneTap?.asks ?? ""), oneTap?.asks);
+  const oneTapToast = m5b.get("one-tap-toast") as Array<string> | undefined;
+  check("8: the tap says 'Created Research Analyst' with Undo", oneTapToast?.some((text) => text.includes("Created Research Analyst") && text.includes("Undo")) === true, oneTapToast);
+  const digit = m5b.get("digit") as { path: string; focused: string | null } | undefined;
+  check("8: a digit only focuses its tile (no Bot made)", digit?.path === "/bots/new" && digit.focused === "template-create-research-analyst", digit);
+  const second = m5b.get("second-tap") as { path: string; toast: Array<string> } | undefined;
+  check("8: a second tap on a taken name makes 'Research Analyst 2'", second?.path === "/bots/research-analyst-2" && second.toast.some((text) => text.includes("Created Research Analyst 2")), second);
+  const undone = m5b.get("undone") as { path: string; rows: Array<string> } | undefined;
+  check("8: Undo removes it from the roster and lands Home; the first one stays", undone?.path === "/" && !undone.rows.includes("research-analyst-2") && undone.rows.includes("research-analyst"), undone);
+  const leftFolder = fs.existsSync(path.join(listing.ok ? listing.value.root : path.join(scratch, "projects"), "research-analyst-2"));
+  const leftState = fs.existsSync(path.join(scratch, "bots-state", "research-analyst-2"));
+  check("8: …and cleanly: no folder and no BotState left", !leftFolder && !leftState, { leftFolder, leftState });
+  const sections1440 = SECTION_IDS.map((id) => (m5b.get(`settings-${id}-1440`) ?? null) as SettingsState | null);
+  const sections390 = SECTION_IDS.map((id) => (m5b.get(`settings-${id}-390`) ?? null) as SettingsState | null);
+  const rowsTable = SECTION_IDS.map((id, index) => `${id} ${sections1440[index]?.rows ?? "?"}/${sections390[index]?.rows ?? "?"}`).join(" · ");
+  say(`settings rows per section (1440/390): ${rowsTable}`);
+  fs.writeFileSync(path.join(out, "settings-rows.json"), JSON.stringify(Object.fromEntries(SECTION_IDS.map((id, index) => [id, { 1440: sections1440[index], 390: sections390[index] }])), null, 2));
+  check("9: each section opens by its #hash", sections1440.every((entry, index) => entry?.section === SECTION_IDS[index]), sections1440.map((entry) => entry?.section));
+  check("9: at 1440 the sidebar lists the six sections in place of the roster", sections1440.every((entry) => entry?.sidebarNav === true && entry.roster === false && entry.nav.length === 6), sections1440.map((entry) => entry && { nav: entry.nav, roster: entry.roster }));
+  check("9: at 390 the six sections are chips", sections390.every((entry) => entry?.nav.length === 6), sections390.map((entry) => entry?.nav));
+  check("9: at most 10 rows per section before a fold (1440 and 390)", [...sections1440, ...sections390].every((entry) => entry !== null && entry.rows <= 10), rowsTable);
+  check("9: the theme appears once in Settings (General), readiness once (Advanced › Diagnostics)", sections1440.reduce((sum, entry) => sum + (entry?.theme ?? 0), 0) === 1 && sections1440[0]?.theme === 1 && sections1440.reduce((sum, entry) => sum + (entry?.readiness ?? 0), 0) === 1 && (sections1440[4]?.readiness ?? 0) === 1, sections1440.map((entry) => entry && { theme: entry.theme, readiness: entry.readiness }));
+  check("9: no shortcut list and no locked runtime row", sections1440.every((entry) => entry !== null && !entry.shortcuts && !entry.runtimeRow));
+  const safetySection = sections1440[3];
+  // It says what holds when rules exist too (QA v0.4 B13: "always" sat above a rule that sends without asking).
+  check("9/S4: Safety leads with 'Bots ask before they act', naming the rules' exception", /Bots ask before they act, except where a rule/.test(safetySection?.safetyLine ?? ""), safetySection?.safetyLine);
+  check(
+    `9/S5: ${sandboxRed ? "the red sandbox shows in Safety, not only in Advanced" : "a green sandbox adds no warning to Safety"}`,
+    sandboxRed ? safetySection?.safetyWarning?.check === "sandbox" : safetySection?.safetyWarning === null,
+    safetySection?.safetyWarning,
+  );
+
   // ---- counts, before and after -----------------------------------------------------------------
   const beforeFile = path.join(out, "counts-before.json");
   if (fs.existsSync(beforeFile)) {
@@ -734,4 +971,4 @@ try {
 }
 const failed = checks.filter((entry) => !entry.ok).length;
 say(JSON.stringify({ checks: checks.length, failed }));
-process.exit(BEFORE ? 0 : failed > 0 || exitCode !== 0 ? 1 : 0);
+process.exit(BEFORE || values["m5b-before"] ? 0 : failed > 0 || exitCode !== 0 ? 1 : 0);

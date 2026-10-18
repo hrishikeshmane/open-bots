@@ -10,8 +10,8 @@
 //   2. reload: still nothing for the intro, the reply still there, the state unchanged;
 //   3. answer the card → the Bot's USER.md edit asks first → Allow → "Saved to USER.md";
 //   4. Skip intro: the chat opens empty and BotState.intro is "skipped";
-//   5. a template that suggests apps: Connect apps comes first (the intro stays pending, nothing is
-//      sent), "Skip for now" → the intro goes out then;
+//   5. one tap on a template tile that suggests apps (Inbox Triage): the Bot is made and its chat
+//      opens on the intro at once (no Connect apps detour; simplify-v04 change 8);
 //   --shots DIR: create → intro → question card at 1440×900 and 390×844, light and dark (a fresh
 //      Bot each).
 // Then from here: T3 has exactly one intro message and run per Bot (and none for the skipped one),
@@ -112,12 +112,15 @@ function fillForm(name: string, description: string, skip: boolean): Array<Step>
     { eval: `(() => { const f = ${q("[data-testid=bot-name]")}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(f, ''); f.dispatchEvent(new Event('input', { bubbles: true })); return 'cleared'; })()` },
     { type: ["[data-testid=bot-name]", name] },
     { type: ["[data-testid=bot-description]", description] },
-    { eval: pointer(q("[data-testid=bot-provider]")) },
+    // The rest of the form folds under More options (simplify-v04 change 8); the provider shows there when more than one is ready.
+    { click: "[data-testid=more-options-toggle]" },
     { sleep: 500 },
-    { eval: pointer(`[...document.querySelectorAll('[role=option]')].find((o) => o.textContent.startsWith(${JSON.stringify(agentLabel)}))`) },
+    { eval: `(() => { const select = document.querySelector('[data-testid=bot-provider]'); if (select) ${pointer("select")}; return !!select; })()` },
+    { sleep: 500 },
+    { eval: `(() => { if (!document.querySelector('[data-testid=bot-provider]')) return 'one provider'; ${pointer(`[...document.querySelectorAll('[role=option]')].find((o) => o.textContent.startsWith(${JSON.stringify(agentLabel)}))`)}; return 'picked'; })()` },
     { sleep: 700 },
     // The guard: never Create on another instance (a real model).
-    { eval: `(() => { const t = ${q("[data-testid=bot-provider]")}.textContent; if (!t.startsWith(${JSON.stringify(agentLabel)})) throw new Error('refusing to create a Bot on ' + t); return t; })()` },
+    { eval: `(() => { const t = ${q("[data-testid=bot-model]")}.dataset.instance; if (t !== ${JSON.stringify(instance)}) throw new Error('refusing to create a Bot on ' + t); return t; })()` },
     ...(skip ? [{ click: "[data-testid=skip-intro]" }, { sleep: 200 }] : []),
     { eval: `${q("[data-testid=bot-intro]")}.scrollIntoView({ block: 'center' })` },
     { sleep: 300 },
@@ -160,7 +163,8 @@ steps.push(
   { type: ["[data-testid=question-card] fieldset:nth-of-type(3) [data-testid=question-custom]", "My calendar"] },
   { sleep: 200 },
   { click: "[data-testid=question-submit]" },
-  until("a.approval", `!!${q("[data-testid=approval-card] [data-decision=accept]")}`),
+  // The docked card just came to the front: its buttons wait 400 ms (DecisionDock DOCK_SETTLE_MS).
+  until("a.approval", `${q("[data-testid=approval-card] [data-decision=accept]")}?.matches(":enabled") === true`),
   { click: "[data-testid=approval-card] [data-decision=accept]" },
   until("a.saved", `document.querySelector('[data-testid=main-pane]').innerText.includes('Saved to USER.md: updates as Short bullets, reach you Weekdays 9–5.')`),
   probe("a.saved.chips", introChips),
@@ -183,17 +187,18 @@ steps.push(
   probe("b.state", inPageIntro()),
 );
 
-// 5. A template that suggests apps: Connect apps first, the intro after.
+// 5. One tap on a template tile that suggests apps (simplify-v04 change 8): the Bot is made and its
+//    chat opens on the intro, no Connect apps detour (a Bot that needs an app asks in the chat).
 steps.push(
-  { goto: `${web}/bots/new/inbox-triage` },
-  ...fillForm(`Intro Inbox ${stamp}`, "Checks the intro after Connect apps.", false),
-  { click: "[data-testid=create-bot]" },
-  probe("c.path", pathAfter("/bots/new/inbox-triage")),
+  { goto: `${web}/bots/new` },
+  { waitFor: "[data-testid=template-create-inbox-triage]" },
+  { sleep: 1200 },
+  // The guard: the tiles create on the default model's instance; never on anything but the fake agent.
+  { eval: `(() => { const t = ${q("[data-testid=template-tiles]")}.dataset.instance; if (t !== ${JSON.stringify(instance)}) throw new Error('refusing to create a Bot on ' + t); return t; })()` },
+  { click: "[data-testid=template-create-inbox-triage]" },
+  probe("c.path", pathAfter("/bots/new")),
   slugOfPath("c.slug"),
   probe("c.search", "location.search"),
-  { sleep: 4000 },
-  probe("c.setup.state", inPageIntro()),
-  { eval: pointer(`[...document.querySelectorAll('a, button')].find((el) => el.textContent.trim() === 'Skip for now')`) },
   until("c.reply", introReply),
   until("c.card", `!!${q("[data-testid=question-card]")}`),
   probe("c.chips", introChips),
@@ -310,9 +315,8 @@ try {
   check("Skip intro: BotState.intro is skipped", (got("b.state") as { status?: string } | null)?.status === "skipped", got("b.state"));
 
   const c = String(got("c.slug") ?? "");
-  check("template with suggested apps: Connect apps comes first", got("c.path") === `/bots/${c}/apps` && got("c.search") === "?setup=1", [got("c.path"), got("c.search")]);
-  check("on Connect apps the intro waits (pending)", (got("c.setup.state") as { status?: string } | null)?.status === "pending", got("c.setup.state"));
-  check("Skip for now → the chat opens on the intro's reply and card", got("c.reply") === true && got("c.card") === true);
+  check("one tap on a template that suggests apps: its chat opens, no Connect apps detour", got("c.path") === `/bots/${c}` && got("c.search") === "", [got("c.path"), got("c.search")]);
+  check("…on the intro's reply and card", got("c.reply") === true && got("c.card") === true);
   check("template Bot: no intro chip or bubble, nothing of the intro", got("c.chips") === 0 && got("c.bubbles") === 0 && got("c.hidden") === true, [got("c.chips"), got("c.bubbles"), got("c.hidden")]);
   check("template Bot: BotState.intro is sent", (got("c.state") as { status?: string } | null)?.status === "sent", got("c.state"));
 

@@ -1,0 +1,244 @@
+/**
+ * A pending approval docked above the composer (simplify-v04 change 5). Adapted by hand from T3's
+ * ComposerPendingApprovalPanel.tsx (what is asked, `1/N`) and ComposerPendingApprovalActions.tsx
+ * (two visible buttons, the rest behind "⋯" with warnings), on our rows and labels: the plain verb
+ * title and the exact target (bot-kit feed), Deny and Allow once visible and never in "⋯" (bot-kit
+ * `splitApprovalActions`), "Always allow" in "⋯" with its scope in its own label, "View full request"
+ * one tap away. Props only; bot-web's DecisionDock renders it inside a ComposerBanner.
+ */
+import { dockPositionLabel, FILE_CONTENT_NOTE, NO_COMMAND_DETAIL, NO_DETAIL, splitApprovalActions, type ApprovalAction } from "@open-bots/bot-kit/chat";
+import type { ApprovalDecision } from "@open-bots/t3-adapter/types";
+import { EllipsisIcon, GlobeIcon, SearchIcon, ShieldCheckIcon, TriangleAlertIcon } from "lucide-react";
+import { memo, useId, useSyncExternalStore, type ReactNode } from "react";
+
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/menu";
+import { useCardMemory } from "../lib/cardMemory";
+import { cn } from "../lib/utils";
+import { AppChip, appIcon } from "./AppTile";
+import { AlwaysAllowItem, CardError, EndedLine, KIND_ICON, useRunner, type AlwaysAllowOffer, type ApprovalRow, type CardCommand } from "./Cards";
+import { ChatCardButton } from "./ChatCard";
+import { ComposerBanner } from "./ComposerBanner";
+
+const PHONE_QUERY = "(max-width: 767px)";
+const subscribePhone = (listener: () => void) => {
+  const query = typeof window === "undefined" || !window.matchMedia ? null : window.matchMedia(PHONE_QUERY);
+  query?.addEventListener?.("change", listener);
+  return () => query?.removeEventListener?.("change", listener);
+};
+/** The app's phone width (Tailwind's `max-md`), live. */
+function usePhoneWidth(): boolean {
+  return useSyncExternalStore(subscribePhone, () => (typeof window === "undefined" || !window.matchMedia ? false : window.matchMedia(PHONE_QUERY).matches), () => false);
+}
+
+export const PendingApproval = memo(function PendingApproval(props: {
+  readonly row: ApprovalRow;
+  readonly onRespond: CardCommand<[ApprovalDecision]>;
+  /** This card's place among the decisions waiting in this chat (`1/N`, T3's counter). */
+  readonly position?: { readonly index: number; readonly count: number } | undefined;
+  readonly loadingFull?: boolean | undefined;
+  readonly fullFailed?: boolean | undefined;
+  readonly onRetryFull?: (() => void) | undefined;
+  readonly alwaysAllow?: AlwaysAllowOffer | null | undefined;
+  /** "Waiting since 9:14 AM", under the card. */
+  readonly waiting?: ReactNode;
+  /** The chat it is in (`<environment>|<thread>`), for what it remembers across remounts (DraftCard's `memoryScope`). */
+  readonly memoryScope?: string | null | undefined;
+}) {
+  const { row } = props;
+  const { request } = row;
+  const { busy, error, run } = useRunner();
+  const [full, setFull] = useCardMemory(props.memoryScope ? `${props.memoryScope}|approval:${row.approval.requestId}:full` : null, false);
+  const titleId = useId();
+  const requestId = useId();
+  const Icon = row.app ? appIcon(row.app.icon) : row.web === "search" ? SearchIcon : row.web !== null ? GlobeIcon : (KIND_ICON[row.approval.requestKind] ?? ShieldCheckIcon);
+  const disabled = busy !== null || !row.approval.live;
+  // Nothing is allowed unseen: while the arguments are only a preview, only Deny works.
+  const unseen = row.needsFullInput;
+  const { visible, more } = splitApprovalActions(row.ended ? [] : row.actions);
+  const always = props.alwaysAllow && !props.alwaysAllow.next && !row.ended ? props.alwaysAllow : null;
+  const label = (action: ApprovalAction) => (busy === action.decision ? `${action.label}…` : action.label);
+  const blocks = (action: ApprovalAction) => disabled || (unseen && action.decision !== "decline" && action.decision !== "cancel");
+  const Detail = row.detailIsCommand ? "code" : "span";
+  // The provider didn't say what it would run: Deny is the primary there (review r1 NIT 11).
+  const primary = row.detail === NO_COMMAND_DETAIL || row.detail === NO_DETAIL ? "decline" : "accept";
+  // "⋯": beside the buttons on a desktop; on a phone beside View full request, so
+  // Allow once and Deny each take the full width (§6 row 2, QA v0.4 bug 5).
+  const phone = usePhoneWidth();
+  const options =
+    more.length > 0 || always !== null ? (
+      <Menu>
+        <MenuTrigger
+          disabled={busy !== null}
+          render={
+            <ChatCardButton aria-label="More approval options" data-testid="approval-more" icon tone="secondary">
+              <EllipsisIcon aria-hidden="true" className="size-4" />
+            </ChatCardButton>
+          }
+        />
+        <MenuPopup align="end" className="max-w-[min(22rem,calc(100vw-2rem))]" side="top">
+          {more.map((action) => (
+            <MenuItem
+              aria-description={action.warning ?? undefined}
+              data-decision={action.decision}
+              disabled={blocks(action)}
+              key={action.decision}
+              onClick={() => void run(action.decision, () => props.onRespond(action.decision))}
+            >
+              {action.warning ? <TriangleAlertIcon aria-hidden="true" className="size-3 text-warning" /> : null}
+              <span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{label(action)}</span>
+            </MenuItem>
+          ))}
+          {always !== null ? <AlwaysAllowItem disabled={busy !== null || unseen || !row.approval.live} offer={always} onSelect={() => void run("always", always.onAlwaysAllow)} testId="approval-always-allow" /> : null}
+        </MenuPopup>
+      </Menu>
+    ) : null;
+  return (
+    <div aria-labelledby={titleId} className="grid gap-1.5" data-request-id={row.approval.requestId} data-testid="approval-card" role="group">
+      <ComposerBanner.Row layout="approval">
+        <ComposerBanner.Icon>
+          <Icon />
+        </ComposerBanner.Icon>
+        <ComposerBanner.Content>
+          <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
+            <span className="flex w-full min-w-0 items-center gap-2 text-xs text-muted-foreground max-md:text-[13px]">
+              <span className="shrink-0 font-medium text-warning-foreground" id={titleId}>
+                {row.title}
+              </span>
+              {row.subtitle ? <span className="min-w-0 truncate">{row.subtitle}</span> : null}
+              {row.app ? <AppChip app={row.app} /> : null}
+              {props.position && props.position.count > 1 ? (
+                <span className="ms-auto shrink-0 tabular-nums" data-testid="dock-count">
+                  {dockPositionLabel(props.position)}
+                </span>
+              ) : null}
+            </span>
+            {row.meta ? <span className="text-[12.5px] text-muted-foreground">{row.meta}</span> : null}
+            {row.detail ? (
+              // Phones: "⋯" sits beside the target's View full request line, not on a row of its own.
+              <span className="flex w-full min-w-0 items-end gap-2">
+                {/* The exact target, never cut without a way to see all of it: it scrolls in place, and a
+                    tap on it shows everything asked, as View full request does (§6 row 3). */}
+              <button
+                aria-controls={full ? requestId : undefined}
+                aria-expanded={full}
+                aria-label={`What it asks: ${row.detail}. ${full ? "Hide" : "Show"} the full request`}
+                className="block min-w-0 flex-1 cursor-pointer rounded-sm text-start focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none"
+                data-testid="approval-target-toggle"
+                onClick={() => setFull(!full)}
+                type="button"
+              >
+                <Detail
+                  className={cn(
+                    "block max-h-20 w-full min-w-0 overflow-auto text-[13px] text-foreground [scrollbar-width:thin] max-md:text-[14px]",
+                    row.detailIsCommand ? "font-mono text-[12.5px] whitespace-pre-wrap break-all" : "whitespace-pre-line [overflow-wrap:anywhere]",
+                  )}
+                  data-testid="approval-target"
+                  dir="auto"
+                >
+                  {row.detail}
+                </Detail>
+                {/* Phones: the target and View full request are one 44px tap, not two controls (simplify §0's phone count). */}
+                {phone ? (
+                  <span className="flex min-h-11 items-center text-[13px] text-muted-foreground" data-testid="approval-view-request">
+                    {full ? "Hide request" : "View full request"}
+                  </span>
+                ) : null}
+              </button>
+                {phone && options !== null ? <span className="shrink-0">{options}</span> : null}
+              </span>
+            ) : null}
+          </span>
+        </ComposerBanner.Content>
+        <ComposerBanner.Actions className="max-md:grid max-md:grid-cols-1 max-md:gap-2">
+          {visible.map((action) => (
+            <ChatCardButton
+              // Phones: one button a row, the primary (Allow once, or Deny when the target is unknown) first (§7).
+              className={cn(action.decision === primary && "max-md:order-first")}
+              data-decision={action.decision}
+              disabled={blocks(action)}
+              key={action.decision}
+              onClick={() => void run(action.decision, () => props.onRespond(action.decision))}
+              title={action.warning ?? undefined}
+              // Deny is as easy as Allow: outlined, the same height and width, never in "⋯" (§6 row 2).
+              tone={action.decision === primary ? "primary" : "secondary"}
+            >
+              {action.warning ? <TriangleAlertIcon aria-hidden="true" className="size-3 shrink-0" /> : null}
+              {label(action)}
+            </ChatCardButton>
+          ))}
+          {phone ? null : options}
+        </ComposerBanner.Actions>
+      </ComposerBanner.Row>
+      <ComposerBanner.Body className="grid gap-1 pe-1 text-xs text-muted-foreground max-md:ps-1 max-md:text-[13px]">
+        {/* "The server doesn't send the file's new content…" is under View full request (§1.7); any other note says why the card is as it is. */}
+        {row.note && row.note !== FILE_CONTENT_NOTE ? <p data-testid="approval-note">{row.note}</p> : null}
+        {unseen ? (
+          <p data-testid="approval-unseen" role={props.fullFailed ? "alert" : undefined}>
+            {props.fullFailed ? "Couldn't load the whole request, so it can't be allowed yet. " : "Loading the whole request before it can be allowed…"}
+            {props.fullFailed && props.onRetryFull ? (
+              <button className="font-medium text-foreground underline underline-offset-2 max-md:min-h-11" onClick={props.onRetryFull} type="button">
+                Retry
+              </button>
+            ) : null}
+          </p>
+        ) : null}
+        {row.ended ? <EndedLine detail="nothing was allowed or denied" text={row.ended} /> : null}
+        <div className="flex flex-wrap items-center gap-x-3">
+          {phone && row.detail ? null : (
+            <button
+              aria-controls={full ? requestId : undefined}
+              aria-expanded={full}
+              className="text-xs text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-[13px]"
+              data-testid="approval-view-request"
+              onClick={() => setFull(!full)}
+              type="button"
+            >
+              {full ? "Hide request" : "View full request"}
+            </button>
+          )}
+          {props.waiting}
+          {phone && options !== null && !row.detail ? <span className="ms-auto">{options}</span> : null}
+        </div>
+        {full ? (
+          <ComposerBanner.Scroll>
+            <div className="grid gap-2.5 pb-1" data-testid="approval-request" id={requestId}>
+              {row.note === FILE_CONTENT_NOTE ? <p data-testid="approval-note">{row.note}</p> : null}
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12.5px]">
+                {request.tool ? (
+                  <>
+                    <dt className="text-muted-foreground">Tool</dt>
+                    <dd className="font-mono break-all text-foreground">{request.tool}</dd>
+                  </>
+                ) : null}
+                <dt className="text-muted-foreground">Kind</dt>
+                <dd className="font-mono text-foreground">{request.kind}</dd>
+                {request.prompt ? (
+                  <>
+                    <dt className="text-muted-foreground">Prompt</dt>
+                    <dd className="whitespace-pre-wrap break-words text-foreground" dir="auto">
+                      {request.prompt}
+                    </dd>
+                  </>
+                ) : null}
+              </dl>
+              {request.input !== null ? (
+                <div className="grid gap-1">
+                  <div className="text-[12px] text-muted-foreground">
+                    {request.inputLabel}
+                    {request.inputTruncated ? (props.fullFailed ? " (preview: couldn't load the rest)" : props.loadingFull ? " (preview, loading the rest…)" : " (preview)") : null}
+                  </div>
+                  <pre className="rounded-lg bg-control px-2.5 py-2 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-all text-foreground" data-testid="approval-input">
+                    {request.input}
+                  </pre>
+                </div>
+              ) : (
+                <p className="text-[12.5px] text-muted-foreground">The provider sent no arguments with this request.</p>
+              )}
+            </div>
+          </ComposerBanner.Scroll>
+        ) : null}
+        <CardError error={error} />
+      </ComposerBanner.Body>
+    </div>
+  );
+});

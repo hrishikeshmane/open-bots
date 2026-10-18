@@ -11,7 +11,7 @@ import { after, describe, it } from "node:test";
 
 import { controlPaths } from "../src/control/config.mjs";
 import { createClaims } from "../src/control/ruleClaims.mjs";
-import { closedApproval, createRulesAnswerer, decideRule, destinationContext, qualifyCard, ruleCard, ruleContext, withRawInput } from "../src/control/rulesAnswerer.mjs";
+import { closedApproval, createRulesAnswerer, decideRule, destinationContext, devRuleOfferInstances, qualifyCard, ruleCard, ruleContext, withRawInput } from "../src/control/rulesAnswerer.mjs";
 import { RULE_DAILY_CAP, internalProblem, loadDestinationKit, qualifyDestination } from "../src/control/ruleDestination.mjs";
 import { onRuleEvent } from "../src/control/ruleEvents.mjs";
 import { addRule, readRuleAudit, readRules, recordRuleUse, ruleUses, suspendRule, usesSince } from "../src/control/rules.mjs";
@@ -99,6 +99,15 @@ describe("ruleCard and decideRule", () => {
       ["two files", chatOf({ file, paths: [file, "/f/b.md"] }), /more than one/],
     ]) assert.match(ruleCard(chat, "req-1", { linkApprovalTool }).reason, expect, why);
     assert.match(ruleCard(chatOf({ file }), "req-2", { linkApprovalTool }).reason, /not open/);
+  });
+
+  it("reads the fake agent's cards only for a dev launcher's QA offers (OPEN_BOTS_DEV_FAKE_RULE_OFFERS), never by default", () => {
+    const file = "/f/notes/a.md";
+    assert.match(ruleCard(chatOf({ file, instanceId: "fake" }), "req-1", { linkApprovalTool }).reason, /Claude Bot/);
+    assert.equal(ruleCard(chatOf({ file, instanceId: "fake" }), "req-1", { linkApprovalTool, instances: ["claude-bots", "fake"] }).file, file);
+    assert.deepEqual(devRuleOfferInstances({ dev: false, env: { OPEN_BOTS_DEV_FAKE_RULE_OFFERS: "1" } }), []);
+    assert.deepEqual(devRuleOfferInstances({ dev: true, env: {} }), []);
+    assert.deepEqual(devRuleOfferInstances({ dev: true, env: { OPEN_BOTS_DEV_FAKE_RULE_OFFERS: "1" } }), ["fake"]);
   });
 
   it("a card T3 closed with nobody's answer is read only for Allow next time (from its request and item), never as one to answer", () => {

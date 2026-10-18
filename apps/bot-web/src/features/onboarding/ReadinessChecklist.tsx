@@ -1,25 +1,19 @@
 import { codexWarningsOf, type ReadinessCheck, type ReadinessReport, type ReadinessWarning } from "@open-bots/bot-kit/readiness";
 import { Button } from "@open-bots/bot-ui/components/button";
-import { Kbd } from "@open-bots/bot-ui/components/kbd";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon, RefreshCwIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { PageBody, PageHeader } from "../../app/shell/PageHeader";
-import { useShell } from "../../app/shell/ShellContext";
-import { formatChord } from "../../app/shell/shortcuts";
-import { useLauncherControl } from "../../connection/control";
-import { writePrefs } from "../../lib/prefs";
+
 import { launcherInfo, recheck, refreshLauncher, setUpBots } from "../connection/launcher";
 import { CommandLine, PHONE_TAP, StatusGlyph } from "../connection/ui";
-import { readinessSummary, readinessVerdict } from "./readinessText";
+import { readinessSummary } from "./readinessText";
 import { McpPanel, SandboxPanel, SettingsFilePanel, WarningList } from "./BotsRuntime";
 import { recheckCodexBots, setUpCodexBots } from "../../lib/codexBots";
 import { useReadiness } from "./useReadiness";
 
-export { readinessSummary, readinessVerdict } from "./readinessText";
 
 const GROUPS: ReadonlyArray<{ readonly id: ReadinessCheck["group"]; readonly title: string; readonly note?: string }> = [
   { id: "server", title: "Server" },
@@ -32,7 +26,7 @@ const GROUPS: ReadonlyArray<{ readonly id: ReadinessCheck["group"]; readonly tit
 const opensItself = (item: ReadinessCheck) => item.status === "error" || item.status === "todo";
 
 /** Re-check: T3 re-probes the bots instance (login, models) and the launcher is read again. */
-function useRecheck(environmentId: EnvironmentId | null) {
+export function useRecheck(environmentId: EnvironmentId | null) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = useCallback(async () => {
@@ -45,7 +39,7 @@ function useRecheck(environmentId: EnvironmentId | null) {
   return { busy, error, run };
 }
 
-function ActionButton(props: { readonly item: ReadinessCheck; readonly environmentId: EnvironmentId | null; readonly httpBaseUrl: string | null }) {
+export function ActionButton(props: { readonly item: ReadinessCheck; readonly environmentId: EnvironmentId | null; readonly httpBaseUrl: string | null }) {
   const { item, environmentId } = props;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -221,7 +215,7 @@ function CheckRow(props: {
   );
 }
 
-/** The grouped checklist. */
+/** The grouped checklist: every check, as Get ready showed it. Settings › Advanced › Diagnostics. */
 export function ReadinessChecklist(props: { readonly report: ReadinessReport; readonly info: ReturnType<typeof launcherInfo>; readonly environmentId: EnvironmentId | null; readonly httpBaseUrl: string | null }) {
   const codexWarnings = codexWarningsOf(props.report.warnings);
   return (
@@ -247,130 +241,31 @@ export function ReadinessChecklist(props: { readonly report: ReadinessReport; re
   );
 }
 
-const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
-
-/** /welcome: first-run readiness. Skippable at any time (Esc); re-open from Settings or ⌘K. */
-export function ReadinessPage() {
-  const navigate = useNavigate();
-  const { mode } = useShell();
-  const { report, probe, environment, health } = useReadiness();
-  const info = launcherInfo(probe);
+/**
+ * Settings › Advanced › Diagnostics: the whole checklist, unchanged from the old Get ready page,
+ * with its Re-check (the setup wizard polls instead).
+ */
+export function Diagnostics() {
+  const { report, probe, environment } = useReadiness();
   const environmentId = environment?.environmentId ?? null;
   const check = useRecheck(environmentId);
-  const runCheck = check.run;
-  const finish = useCallback(() => {
-    writePrefs({ welcome: { seenAt: new Date().toISOString() } });
-    void navigate({ to: "/" });
-  }, [navigate]);
-
-  // Keyboard: ↑/↓ (or j/k) move between rows from anywhere on the page, Enter opens, R re-checks, Esc skips.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
-      // Dialogs and popovers handle their own keys.
-      if (document.querySelector("[role=dialog],[role=alertdialog]") !== null) return;
-      const key = event.key;
-      if (key === "Escape") {
-        event.preventDefault();
-        finish();
-      } else if (key === "r" || key === "R") {
-        event.preventDefault();
-        void runCheck();
-      } else if (key === "ArrowDown" || key === "ArrowUp" || key === "j" || key === "k") {
-        const toggles = [...document.querySelectorAll<HTMLButtonElement>("[data-check-toggle]:not(:disabled)")];
-        if (toggles.length === 0) return;
-        event.preventDefault();
-        const index = toggles.indexOf(document.activeElement as HTMLButtonElement);
-        const down = key === "ArrowDown" || key === "j";
-        const next = index === -1 ? (down ? 0 : toggles.length - 1) : Math.max(0, Math.min(toggles.length - 1, index + (down ? 1 : -1)));
-        toggles[next]?.focus();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [finish, runCheck]);
-
-  // Once everything has answered, start on the first row that blocks (the keyboard is then already there).
-  const focused = useRef(false);
-  const hasToken = useLauncherControl(environmentId) !== null;
-  const settled =
-    health.state === "connected"
-      ? probe.state === "ok" || probe.state === "unreachable" || probe.state === "unauthorized" || probe.state === "error" || (probe.state === "missing" && !hasToken)
-      : health.state !== "connecting" && health.state !== "syncing";
-  const firstBlocking = report.checks.find((item) => opensItself(item) && item.blocking)?.id ?? report.checks.find(opensItself)?.id ?? null;
-  useEffect(() => {
-    if (focused.current || !settled || firstBlocking === null) return;
-    focused.current = true;
-    document.querySelector<HTMLButtonElement>(`[data-testid="check-${firstBlocking}"] [data-check-toggle]`)?.focus({ preventScroll: true });
-  }, [firstBlocking, settled]);
-
-  const phone = mode === "phone";
   return (
-    <>
-      <PageHeader
-        actions={
-          <>
-            <Button
-              className={PHONE_TAP}
-              data-testid="readiness-recheck"
-              disabled={check.busy}
-              onClick={() => void check.run()}
-              size={phone ? "sm" : "xs"}
-              title="Re-check: the server probes the bots instance again (R)"
-              variant="ghost"
-            >
-              <RefreshCwIcon className={check.busy ? "motion-safe:animate-spin" : undefined} />
-              <span className="max-md:hidden">{check.busy ? "Re-checking…" : "Re-check"}</span>
-            </Button>
-            <Button className={PHONE_TAP} data-testid="readiness-skip" onClick={finish} size={phone ? "sm" : "xs"} variant={report.ready ? "default" : "outline"}>
-              {report.ready ? "Done" : "Skip for now"}
-              <Kbd className="ms-0.5 max-md:hidden">Esc</Kbd>
-            </Button>
-          </>
-        }
-        noDetailsToggle
-        subtitle={phone ? (report.attention > 0 ? `${report.attention} need${report.attention === 1 ? "s" : ""} you` : "All set") : readinessSummary(report)}
-        title="Get ready"
-      />
-      <PageBody narrow>
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-5" data-ready={report.ready || undefined} data-testid="readiness">
-          <div className="grid gap-2 px-1">
-            <p className="text-[15px] font-medium text-strong max-md:text-[17px]" data-testid="readiness-verdict">
-              {readinessVerdict(report)}
-            </p>
-            <div aria-hidden="true" className="flex h-1 gap-0.5 overflow-hidden rounded-full">
-              {report.checks
-                .filter((item) => item.status !== "off")
-                .map((item) => (
-                  <span
-                    className={cn(
-                      "flex-1",
-                      item.status === "ok"
-                        ? "bg-success"
-                        : item.status === "error"
-                          ? "bg-destructive"
-                          : item.status === "warning" || item.status === "unknown"
-                            ? "bg-warning"
-                            : "bg-control",
-                    )}
-                    key={item.id}
-                  />
-                ))}
-            </div>
-            {check.error ? (
-              <p className="text-xs text-destructive-foreground" role="alert">
-                Re-check failed: {check.error}
-              </p>
-            ) : null}
-          </div>
-          <ReadinessChecklist environmentId={environmentId} httpBaseUrl={environment?.httpBaseUrl ?? null} info={info} report={report} />
-          <p className="px-1 text-xs text-muted-foreground max-md:hidden">
-            <Kbd>↑</Kbd> <Kbd>↓</Kbd> move · <Kbd>Enter</Kbd> open · <Kbd>R</Kbd> re-check · <Kbd>Esc</Kbd> skip. Re-open any time from Settings or{" "}
-            <Kbd>{formatChord("mod+k")}</Kbd>.
-          </p>
-        </div>
-      </PageBody>
-    </>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4" data-ready={report.ready || undefined} data-testid="readiness">
+      <div className="flex items-center gap-3 px-1">
+        <p className="min-w-0 flex-1 text-[13px] text-muted-foreground max-md:text-[14px]" data-testid="readiness-summary">
+          {readinessSummary(report)}
+        </p>
+        <Button className={PHONE_TAP} data-testid="readiness-recheck" disabled={check.busy} onClick={() => void check.run()} size="xs" variant="outline">
+          <RefreshCwIcon className={check.busy ? "motion-safe:animate-spin" : undefined} />
+          {check.busy ? "Re-checking…" : "Re-check"}
+        </Button>
+      </div>
+      {check.error ? (
+        <p className="px-1 text-xs text-destructive-foreground" role="alert">
+          Re-check failed: {check.error}
+        </p>
+      ) : null}
+      <ReadinessChecklist environmentId={environmentId} httpBaseUrl={environment?.httpBaseUrl ?? null} info={launcherInfo(probe)} report={report} />
+    </div>
   );
 }

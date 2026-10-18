@@ -9,6 +9,7 @@ import {
   ACTING_CLASSES,
   actingClasses,
   addApp,
+  appsSetupSteps,
   CLASS_LABEL,
   classConsequence,
   connectorApp,
@@ -41,6 +42,7 @@ import { useServerInfo } from "../../connection/hooks";
 import { runtimeConfig } from "../../connection/runtimeConfig";
 import { useBotRecord } from "../../lib/bots";
 import { revokeBotGrants, saveBotGrants, useBotConnectors, useConnectorCatalog, useConnectorsOverview, useExecutor } from "../../lib/connectors";
+import { AppsStart, TurnOnApps } from "./AppsStart";
 import { AllowUnsandboxedDialog, AppMark, ClassChips, ExecutorGate, ExecutorProblems, Notice, PHONE_TAP, SandboxNotice, Section, SmallButton, SWITCH_HIT } from "./parts";
 
 const devBuild = () => import.meta.env.DEV || runtimeConfig().allowAnyBotProvider === true;
@@ -95,10 +97,10 @@ export function BotAppsPage() {
             run on the Claude bots instance.
           </Notice>
         ) : (
-          <ExecutorGate executor={executor}>
+          <ExecutorGate executor={executor} notConfigured={(off) => <AppsStart current="turn-on" status={off} steps={appsSetupSteps({ status: off, apps: null, overview: null }).steps} />}>
             {(status) => (
               <>
-                <ExecutorProblems status={status} />
+                <ExecutorProblems status={status} turnOn={<TurnOnApps size="sm" status={status} />} />
                 <GrantEditor botName={name} setup={Boolean(search.setup)} slug={slug} spec={record.spec} state={record.state} />
               </>
             )}
@@ -205,6 +207,10 @@ function GrantEditor(props: {
       {paused === "mcp_json_changed" ? (
         <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-[13px] text-destructive-foreground" data-testid="apps-paused" role="status">
           {props.botName}'s .mcp.json was edited outside OpenBots, so its apps don't start. Save its apps again to put back the reviewed entry.
+        </div>
+      ) : paused === "app_held" ? (
+        <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-[13px] text-destructive-foreground" data-paused="app_held" data-testid="apps-paused" role="status">
+          <span className="font-semibold">Paused: an app in Executor took one of its apps' names.</span> None of its apps run until you remove that app in Executor (Connect apps says which).
         </div>
       ) : paused === "above_ceiling" ? (
         <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-[13px] text-destructive-foreground" data-paused="above_ceiling" data-testid="apps-paused" role="status">

@@ -1,6 +1,6 @@
 /** Pieces the connectors pages and the details section share. */
 import type { ConnectorAppKind } from "@open-bots/bot-kit/chat";
-import { CLASS_LABEL, CLASS_ORDER, classLabel, connectorApp } from "@open-bots/bot-kit/connectors";
+import { appsHostProblem, CLASS_LABEL, CLASS_ORDER, classLabel, connectorApp } from "@open-bots/bot-kit/connectors";
 import type { ConnectorsOverview, ExecutorStatus, ToolClassName } from "@open-bots/bot-kit/control";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
@@ -85,10 +85,10 @@ export function Section(props: { readonly title: string; readonly description?: 
 
 /**
  * What a connectors page shows until Executor can be used: the pairing hint without a launcher
- * token, the setup commands until Executor is configured. Children render when it is configured
- * (down or not: pages show that themselves).
+ * token; until Executor is set up, `notConfigured` (the pages pass AppsStart: Turn on apps and
+ * the three steps). Children render when it is configured (down or not: pages show that themselves).
  */
-export function ExecutorGate(props: { readonly executor: Loadable<ExecutorStatus>; readonly children: (status: ExecutorStatus) => ReactNode }) {
+export function ExecutorGate(props: { readonly executor: Loadable<ExecutorStatus>; readonly notConfigured: (status: ExecutorStatus) => ReactNode; readonly children: (status: ExecutorStatus) => ReactNode }) {
   const { executor } = props;
   const { cli } = launcherCli();
   if (executor.status === "no-control") {
@@ -113,23 +113,8 @@ export function ExecutorGate(props: { readonly executor: Loadable<ExecutorStatus
       </p>
     );
   }
-  if (!status.configured) {
-    return (
-      <Notice
-        action={
-          <>
-            <CommandLine command={`${cli} executor setup`} />
-            <CommandLine command={`${cli} executor start`} />
-          </>
-        }
-        testId="connectors-setup"
-        title="Set up Executor to connect apps"
-      >
-        Executor keeps your app sign-ins (Gmail, Calendar, Slack…) on this server, and Bots reach them only through what you grant them. The launcher
-        runs it next to the server and keeps its keys out of Bots' reach. Run these on the server host, then reload.
-      </Notice>
-    );
-  }
+  // Not set up, or Turn on apps is setting it up now.
+  if (!status.configured || (status.turnOn?.state === "starting" && !status.reachable)) return <div data-testid="connectors-setup">{props.notConfigured(status)}</div>;
   return <>{props.children(status)}</>;
 }
 
@@ -141,13 +126,17 @@ export function executorLine(status: ExecutorStatus): string {
 }
 
 /** The banner when Executor is set up but something needs fixing. */
-export function ExecutorProblems(props: { readonly status: ExecutorStatus }) {
+export function ExecutorProblems(props: { readonly status: ExecutorStatus; readonly turnOn?: ReactNode }) {
   const { status } = props;
   const { cli } = launcherCli();
   const problems: Array<{ readonly text: string; readonly commands: ReadonlyArray<string> }> = [];
-  if (!status.reachable) problems.push({ text: `Executor is not answering${status.error ? `: ${status.error}` : "."}`, commands: status.mode === "managed" ? [`${cli} executor start`] : [`${cli} executor status`] });
+  // A managed Executor this computer can't run (an old glibc): that, plainly, and no Turn on.
+  const hostProblem = appsHostProblem(status);
+  if (hostProblem !== null) problems.push({ text: `${hostProblem}.`, commands: [`${cli} executor off`] });
+  // A managed Executor that's down starts again from the page (Turn on apps); yours, from its host.
+  else if (!status.reachable) problems.push({ text: `Executor is not answering${status.error ? `: ${status.error}` : "."}`, commands: status.mode === "managed" && props.turnOn ? [] : status.mode === "managed" ? [`${cli} executor start`] : [`${cli} executor status`] });
   if (status.keyFile && !status.keyFile.ok) problems.push({ text: `Its key file ${status.keyFile.problem}.`, commands: [] });
-  if (status.protection && !status.protection.ok) problems.push({ text: "Bots could read Executor's key or vault: run Set up on the readiness page to rewrite the bots settings.", commands: [] });
+  if (status.protection && !status.protection.ok) problems.push({ text: "Bots could read Executor's key or vault: run Set up in Settings › Advanced › Diagnostics to rewrite the bots settings.", commands: [] });
   for (const finding of status.findings.filter((item) => item.level === "warn")) problems.push({ text: finding.message, commands: [] });
   for (const problem of status.problems) problems.push({ text: problem, commands: [] });
   if (problems.length === 0) return null;
@@ -161,8 +150,9 @@ export function ExecutorProblems(props: { readonly status: ExecutorStatus }) {
           ))}
         </div>
       ))}
-      <Link className="text-xs underline underline-offset-2" to="/welcome">
-        Readiness checklist
+      {!status.reachable && status.mode === "managed" && hostProblem === null ? props.turnOn : null}
+      <Link className="text-xs underline underline-offset-2" hash="diagnostics" to="/settings">
+        Diagnostics
       </Link>
     </div>
   );

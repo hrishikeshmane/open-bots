@@ -133,7 +133,7 @@ export const checkHost = (input: HostCheckInput): Finding[] => {
       findings.push({
         id: "executor_same_user",
         level: "info",
-        message: "Executor's data dir belongs to the T3 user. Optional hardening: run Executor as its own Unix user so agents cannot read its vault at all.",
+        message: "Executor's data dir belongs to your user, the one Bots run as. Optional hardening: run Executor as its own Unix user so agents cannot read its vault at all.",
       });
     }
   }
@@ -149,7 +149,7 @@ export const checkHost = (input: HostCheckInput): Finding[] => {
     findings.push({ id: "codex_hardened", level: "info", message: `Hardened Codex Bots instance (its commands cannot read Executor's data dir): ${kinds.hardened.join(", ")}.` });
   }
   if (instances.length > 0) {
-    findings.push({ id: "codex_instances", level: executor ? "warn" : "info", message: `Enabled Codex provider instances in T3 settings: ${instances.join(", ")}.` });
+    findings.push({ id: "codex_instances", level: executor ? "warn" : "info", message: `Enabled Codex provider instances in the server's settings: ${instances.join(", ")}.` });
   }
   if (binary) findings.push({ id: "codex_binary", level: "info", message: "A codex binary is on PATH." });
 
@@ -158,7 +158,7 @@ export const checkHost = (input: HostCheckInput): Finding[] => {
       id: "codex_with_executor",
       level: "warn",
       message:
-        "With Executor installed, every Codex instance but the hardened codex-bots one is a risk: its threads run as the T3 user and nothing denies them Executor's data dir (keys.json and the vault). Disable those instances (or run Executor as its own Unix user); Codex Bots belong on codex-bots.",
+        "With Executor installed, every Codex instance but the hardened codex-bots one is a risk: its sessions run as your user and nothing denies them Executor's data dir (keys.json and the vault). Disable those instances (or run Executor as its own Unix user); Codex Bots belong on codex-bots.",
     });
   } else if (executor) {
     findings.push({ id: "codex_with_executor", level: "ok", message: kinds.hardened.length > 0 ? "Codex runs next to Executor only on the hardened codex-bots instance." : "No Codex Bots found next to Executor." });

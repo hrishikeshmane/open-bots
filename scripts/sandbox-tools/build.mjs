@@ -120,7 +120,8 @@ function hostDescription() {
     // no os-release
   }
   const glibc = capture("ldd", ["--version"]).stdout.split("\n")[0] || null;
-  return { os: pretty, kernel: `${os.type()} ${os.release()} ${os.machine()}`, glibc, cpus: os.cpus().length };
+  // No kernel release: it names the build machine, not the build (the manifest ships in the package).
+  return { os: pretty, kernel: `${os.type()} ${os.machine()}`, glibc, cpus: os.cpus().length };
 }
 
 function checkout() {

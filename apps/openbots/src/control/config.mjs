@@ -6,7 +6,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { APP_DIR, canonicalPath, envPairs, envPathList, liveInstallDirs, liveT3Entries, REPO_ROOT } from "../paths.mjs";
+import { APP_DIR, canonicalPath, coversHomeOrRoot, envPairs, envPathList, liveInstallDirs, liveT3Entries, nativeBinaryProblem, REPO_ROOT } from "../paths.mjs";
 
 export const DEFAULT_CONTROL_PORT = 4779;
 /** The T3 provider instance Bots run on (adapter: BOTS_PROVIDER_INSTANCE_ID). */
@@ -58,6 +58,61 @@ export const HOST_SECRET_DIRS = Object.freeze([
 export function hostSecretDirEntries(env = process.env) {
   return [...new Set([...HOST_SECRET_DIRS, ...envPathList("OPEN_BOTS_SECRET_DIRS", env)])];
 }
+
+/** A folder or file name that says it holds credentials. */
+const CREDENTIAL_NAME = /cookie|token|credential|secret|auth|sso/i;
+/** Cloud CLIs' own config folders (credentials inside), relative to $HOME. */
+export const CLOUD_CLI_DIRS = Object.freeze([".oci", ".aliyun", ".ibmcloud", ".bluemix", ".terraform.d", ".fly", path.join(".config", "doctl"), path.join(".config", "hcloud"), path.join(".config", "linode-cli"), path.join(".config", "heroku")]);
+/** Where a tool keeps its own folder, relative to $HOME: the home's dot folders and the XDG dirs' entries. */
+const CREDENTIAL_SCAN_BASES = Object.freeze(["", ".cache", ".config", path.join(".local", "state"), path.join(".local", "share")]);
+const MAX_SCANNED = 400;
+
+/**
+ * Folders in the user's home that look like they hold credentials and that Bots may still read:
+ * a cloud CLI's folder, or a folder whose name, or a name directly in it, says cookie, token,
+ * credential, secret, auth or sso. Each `{ dir, why }` (`why`: the name that matched). Covered
+ * by HOST_SECRET_DIRS or `$OPEN_BOTS_SECRET_DIRS` (or `skip`: the state root, live T3 installs):
+ * not listed. A hint for `openbots setup` and `status`, never a deny of its own.
+ */
+export function credentialLookingDirs({ home = os.homedir(), env = process.env, skip = [] } = {}) {
+  const covered = [...hostSecretDirEntries(env), ...liveT3Entries(env)].map((dir) => path.resolve(home, dir)).concat(skip.map((dir) => path.resolve(dir)));
+  const inside = (child, parent) => child === parent || child.startsWith(`${parent}${path.sep}`);
+  const isCovered = (dir) => covered.some((entry) => inside(dir, entry) || inside(entry, dir));
+  const names = (dir) => {
+    try {
+      return fs.readdirSync(dir).slice(0, MAX_SCANNED);
+    } catch {
+      return [];
+    }
+  };
+  const isDir = (dir) => {
+    try {
+      return fs.lstatSync(dir).isDirectory();
+    } catch {
+      return false;
+    }
+  };
+  const found = new Map();
+  for (const rel of CLOUD_CLI_DIRS) {
+    const dir = path.join(home, rel);
+    if (isDir(dir) && !isCovered(dir)) found.set(dir, rel);
+  }
+  const bases = new Set(CREDENTIAL_SCAN_BASES.map((rel) => path.join(home, rel)));
+  for (const base of bases) {
+    for (const name of names(base)) {
+      if (base === home && !name.startsWith(".")) continue;
+      const dir = path.join(base, name);
+      if (bases.has(dir) || found.has(dir) || !isDir(dir) || isCovered(dir)) continue;
+      const why = CREDENTIAL_NAME.test(name) ? name : names(dir).filter((child) => CREDENTIAL_NAME.test(child)).sort((a, b) => a.length - b.length)[0];
+      if (why) found.set(dir, why);
+    }
+  }
+  return [...found].map(([dir, why]) => ({ dir, why }));
+}
+
+/** The hint for one of credentialLookingDirs (`short`: how to write a path; `hostEnv`: the file). */
+export const credentialHint = ({ dir, why }, { short = (p) => p, hostEnv }) =>
+  `${short(dir)} looks like credentials (${why}); add it to OPEN_BOTS_SECRET_DIRS in ${short(hostEnv)} so Bots can't read it`;
 /** `$OPEN_BOTS_DENY_MCP` as server names (letters, digits, `_`, `-`, `.`), in order, once each. */
 export function injectedMcpServers(env = process.env) {
   const names = String(env?.OPEN_BOTS_DENY_MCP ?? "").split(",").map((name) => name.trim());
@@ -206,7 +261,7 @@ export function controlPaths(layout, { home = os.homedir(), env = process.env } 
     secretDirs: [
       layout.logDir,
       layout.runDir,
-      // The install record and service.env (the service's PATH and provider variables; an API key only with a yes).
+      // The install record, service.env (the service's PATH and provider variables; an API key only with a yes) and host.env.
       path.join(layout.root, "config"),
       path.join(layout.t3Home, "userdata", "secrets"),
       path.join(layout.t3Home, "userdata", "logs"),
@@ -237,7 +292,20 @@ export function controlPaths(layout, { home = os.homedir(), env = process.env } 
      * The targets of `$OPEN_BOTS_HOME_POINTERS` (sandbox.mjs homePointers), e.g. a wrapper's install:
      * never read-allowed inside the hidden home (its binaries run outside the sandbox, RC2-08).
      */
-    wrapperDirs: [...new Set(envPairs("OPEN_BOTS_HOME_POINTERS", env).map(([, target]) => path.resolve(home, target)))],
+    wrapperDirs: [...new Set(envPairs("OPEN_BOTS_HOME_POINTERS", env).filter(([, target]) => !coversHomeOrRoot(home, target)).map(([, target]) => path.resolve(home, target)))],
+    /**
+     * The dirs of the native binaries the host names (`$OPEN_BOTS_CODEX_NATIVE`,
+     * `$OPEN_BOTS_CLAUDE_NATIVE`, trusted ones only): write-denied to Bots, so none can swap the
+     * binary a wrapper runs (review L3).
+     */
+    nativeBinaryDirs: [
+      ...new Set(
+        ["OPEN_BOTS_CODEX_NATIVE", "OPEN_BOTS_CLAUDE_NATIVE"]
+          .map((name) => (typeof env[name] === "string" ? env[name].trim() : ""))
+          .filter((file) => file !== "" && nativeBinaryProblem(file) === null)
+          .map((file) => path.dirname(fs.realpathSync(file))),
+      ),
+    ],
     hostSecretFiles: homes.flatMap((base) => HOST_SECRET_FILES.map((file) => path.join(base, file))),
     /** Claude credential files Bots must never read (the bots dir's own and the user's). */
     credentialFiles: [path.join(layout.root, "claude-bots", ".credentials.json"), ...homes.map((base) => path.join(base, ".claude", ".credentials.json"))],

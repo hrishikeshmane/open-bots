@@ -1,6 +1,6 @@
 // `openbots executor <setup|start|stop|status|off>`: the Executor lifecycle for a self-hoster.
 //
-//   openbots executor setup [--port N] [--data-dir D] managed (default): the launcher mints Executor's
+//   openbots executor setup [--port N] [--data-dir D] [--catalog-url U] managed (default): the launcher mints Executor's
 //                                                   keys in <state>/executor/secrets and supervises
 //                                                   `executor serve` (pinned) next to T3
 //   openbots executor setup --external --url U --key-file F [--data-dir D]
@@ -20,6 +20,7 @@ import {
   checkKeyFile,
   DEFAULT_EXECUTOR_PORT,
   ensureManagedKeys,
+  executorHostProblem,
   executorStatus,
   holdFakeExecutor,
   installFakeFixture,
@@ -34,10 +35,32 @@ import { REPO_ROOT } from "./paths.mjs";
 const DEFAULT_FIXTURE = path.join(REPO_ROOT, "packages", "connectors-mcp", "integration", "fake-executor.json");
 
 /** Re-applies the bots settings when the bots dir exists (so the Executor paths are denied now). */
-function reapply(paths) {
+export function reapply(paths) {
   if (!fs.existsSync(paths.claudeBotsDir)) return false;
   ensureBotsSettings(paths);
   return true;
+}
+
+/**
+ * What's wrong with a managed Executor, as one line for `openbots status` and `executor status`,
+ * or null: this computer can't run it (executorHostProblem), its sidecar gave up after it kept
+ * crashing, or it keeps crashing now. `sidecar` is sidecarStatus's answer.
+ */
+export function executorTrouble(sidecar, { hostProblem = executorHostProblem() } = {}) {
+  if (hostProblem) return `${hostProblem}, so Executor can't run here: \`openbots executor off\` turns apps off`;
+  if (sidecar === null || sidecar === undefined) return null;
+  const exit = sidecar.lastExit ? `; last exit ${sidecar.lastExit.signal ? `signal ${sidecar.lastExit.signal}` : `code ${sidecar.lastExit.code}`}` : "";
+  if (sidecar.gaveUp) return `Executor stopped: it crashed ${sidecar.quickFailures} times in a row right after starting${exit} (log ${sidecar.log}); \`openbots executor start\` tries again`;
+  if (sidecar.running && sidecar.quickFailures >= 2) return `Executor keeps crashing: ${sidecar.quickFailures} times in a row${exit} (log ${sidecar.log})`;
+  return null;
+}
+
+/** `executorTrouble` for this install's managed Executor (null when there is none, or it is fine). */
+export function managedExecutorTrouble(layout) {
+  const paths = controlPaths(layout);
+  const { config } = readExecutorConfig(paths, { dev: layout.dev });
+  if (config?.mode !== "managed") return null;
+  return executorTrouble(sidecarStatus(paths, config));
 }
 
 /** The managed Executor, if configured: start it (used by `openbots start`). Never fatal. */
@@ -45,6 +68,11 @@ export async function startManagedExecutor(layout, say) {
   const paths = controlPaths(layout);
   const { config } = readExecutorConfig(paths, { dev: layout.dev });
   if (config?.mode !== "managed") return;
+  const hostProblem = executorHostProblem();
+  if (hostProblem) {
+    say(`Executor not started: ${hostProblem}`);
+    return;
+  }
   try {
     const result = await startSidecar(paths, config, { probe: () => probeExecutor(config), timeoutMs: 90_000 });
     say(result.started ? `Executor ${config.executorVersion} starting at ${config.url} (sidecar pid ${result.pid})` : `Executor already running (sidecar pid ${result.pid})`);
@@ -60,36 +88,97 @@ export async function stopManagedExecutor(layout, say) {
   if (result.stopped) say(`stopped Executor (sidecar pid ${result.pid})`);
 }
 
+/**
+ * `openbots executor setup` as a function (the CLI, `openbots setup` and the launcher's Turn on
+ * apps share it): writes executor.json for `mode` (managed by default: keys minted once in
+ * <state>/executor/secrets), then rewrites the bots settings so the key file and data dir are
+ * denied to Bots before any Bot uses an app. `{ config, keys, reapplied }`. Throws on a bad input.
+ */
+export function setUpExecutor(paths, { dev = false, mode = "managed", fixture, url, keyFile, dataDir, port, catalogUrl } = {}) {
+  let config;
+  let keys = null;
+  if (mode === "fake") {
+    if (!dev) throw new Error("the fake Executor is for --dev only");
+    const installed = installFakeFixture(paths, path.resolve(fixture ?? DEFAULT_FIXTURE));
+    config = writeExecutorConfig(paths, { version: 1, mode: "fake", fixture: installed }, { dev });
+  } else if (mode === "external") {
+    const file = path.resolve(keyFile);
+    const check = checkKeyFile(file);
+    if (!check.ok) throw new Error(`the key file ${check.problem}`);
+    config = writeExecutorConfig(paths, { version: 1, mode: "external", url, keyFile: file, ...(dataDir ? { dataDir: path.resolve(dataDir) } : {}) }, { dev });
+  } else {
+    keys = ensureManagedKeys(paths);
+    config = writeExecutorConfig(
+      paths,
+      {
+        version: 1,
+        mode: "managed",
+        port: Number(port ?? (dev ? DEFAULT_EXECUTOR_PORT.dev : DEFAULT_EXECUTOR_PORT.prod)),
+        keyFile: keys.keyFile,
+        ...(dataDir ? { dataDir: path.resolve(dataDir) } : {}),
+        ...(catalogUrl ? { catalogUrl } : {}),
+      },
+      { dev },
+    );
+  }
+  return { config, keys, reapplied: reapply(paths) };
+}
+
+/**
+ * Turn on apps (v0.4 M10): what `openbots executor setup` then `openbots executor start` do, in
+ * one step, for `openbots setup` and the launcher's `POST /v1/executor/turn-on`. An Executor
+ * already set up is kept as it is (managed: started if it is down; external or fake: nothing to
+ * start); none yet is set up managed (`fake: true`, a dev launcher's QA, the fake instead).
+ * Resolves `{ mode, setUp, started, reachable, error }` once it answers or `timeoutMs` passes.
+ */
+export async function turnOnExecutor(paths, { dev = false, fake = false, timeoutMs = 120_000, hostProblem = executorHostProblem() } = {}) {
+  const read = readExecutorConfig(paths, { dev });
+  if (read.config === null && read.problem) throw new Error(read.problem);
+  // A managed Executor this computer can't run is never set up or started (QA v0.4 bug 4).
+  if (hostProblem && !fake && (read.config === null || read.config.mode === "managed")) throw new Error(hostProblem);
+  let config = read.config;
+  const setUp = config === null;
+  if (config === null) config = setUpExecutor(paths, { dev, mode: fake ? "fake" : "managed" }).config;
+  let started = false;
+  if (config.mode === "managed") {
+    const result = await startSidecar(paths, config, { probe: () => probeExecutor(config), timeoutMs });
+    started = result.started;
+    if (result.keys?.problem) throw new Error(result.keys.problem);
+  }
+  const probe = await probeExecutor(config);
+  return { mode: config.mode, setUp, started, reachable: probe.reachable, error: probe.error };
+}
+
 export async function executorCommand(sub, values, layout, { say, die }) {
   const paths = assertManagedRoots(controlPaths(layout));
   const dev = layout.dev;
   switch (sub) {
     case "setup": {
-      let config;
-      if (values.fake) {
-        if (!dev) die("the fake Executor is for --dev only");
-        // Not over a QA run that is using the shared fake Executor now (holdFakeExecutor).
-        const release = await holdFakeExecutor(layout, { say });
-        try {
-          const fixture = installFakeFixture(paths, path.resolve(values.fixture ?? DEFAULT_FIXTURE));
-          config = writeExecutorConfig(paths, { version: 1, mode: "fake", fixture }, { dev });
-        } finally {
-          release();
-        }
-      } else if (values.external) {
-        if (!values.url || !values["key-file"]) die("--external needs --url and --key-file");
-        const keyFile = path.resolve(values["key-file"]);
-        const check = checkKeyFile(keyFile);
-        if (!check.ok) die(`the key file ${check.problem}`);
-        config = writeExecutorConfig(paths, { version: 1, mode: "external", url: values.url, keyFile, ...(values["data-dir"] ? { dataDir: path.resolve(values["data-dir"]) } : {}) }, { dev });
-      } else {
-        const port = Number(values["executor-port"] ?? (dev ? DEFAULT_EXECUTOR_PORT.dev : DEFAULT_EXECUTOR_PORT.prod));
-        const keys = ensureManagedKeys(paths);
-        config = writeExecutorConfig(paths, { version: 1, mode: "managed", port, keyFile: keys.keyFile, ...(values["data-dir"] ? { dataDir: path.resolve(values["data-dir"]) } : {}) }, { dev });
-        say(keys.minted ? `minted Executor keys in ${path.dirname(keys.keyFile)} (0600)` : `reusing Executor keys in ${path.dirname(keys.keyFile)}`);
+      if (values.fake && !dev) die("the fake Executor is for --dev only");
+      if (values.external && (!values.url || !values["key-file"])) die("--external needs --url and --key-file");
+      // Not over a QA run that is using the shared fake Executor now (holdFakeExecutor).
+      const release = values.fake ? await holdFakeExecutor(layout, { say }) : () => {};
+      let result;
+      try {
+        result = setUpExecutor(paths, {
+          dev,
+          mode: values.fake ? "fake" : values.external ? "external" : "managed",
+          fixture: values.fixture,
+          url: values.url,
+          keyFile: values["key-file"],
+          dataDir: values["data-dir"],
+          port: values["executor-port"],
+          catalogUrl: values["catalog-url"],
+        });
+      } catch (error) {
+        die(error.message);
+      } finally {
+        release();
       }
+      const { config, keys } = result;
+      if (keys) say(keys.minted ? `minted Executor keys in ${path.dirname(keys.keyFile)} (0600)` : `reusing Executor keys in ${path.dirname(keys.keyFile)}`);
       say(`Executor: ${config.mode}${config.url ? ` at ${config.url}` : ""}`);
-      if (reapply(paths)) say("bots settings rewritten: Executor's key file and data dir are denied to Bots");
+      if (result.reapplied) say("bots settings rewritten: Executor's key file and data dir are denied to Bots");
       if (config.mode === "managed") say("start it with `openbots executor start` (or `openbots start`)");
       return;
     }
@@ -97,6 +186,8 @@ export async function executorCommand(sub, values, layout, { say, die }) {
       const { config, problem } = readExecutorConfig(paths, { dev });
       if (config === null) die(problem ?? "Executor is not set up: `openbots executor setup`");
       if (config.mode !== "managed") die(`Executor is ${config.mode}: the launcher does not run it`);
+      const hostProblem = executorHostProblem();
+      if (hostProblem) die(hostProblem);
       const result = await startSidecar(paths, config, { probe: () => probeExecutor(config) });
       const probe = await probeExecutor(config);
       say(`${result.started ? "started" : "already running"}: Executor ${config.executorVersion} at ${config.url} (sidecar pid ${result.pid}); ${probe.reachable ? "answering" : `not answering yet (${probe.error}); log ${result.log}`}`);
@@ -121,7 +212,9 @@ export async function executorCommand(sub, values, layout, { say, die }) {
       say(`${status.mode}${status.url ? ` at ${status.url}` : ""}: ${status.reachable ? "answering" : `not answering (${status.error})`}`);
       if (status.keyFile && !status.keyFile.ok) say(`key file ${status.keyFile.path}: ${status.keyFile.problem}`);
       if (status.protection && !status.protection.ok) say(`not denied to Bots yet: ${status.protection.uncovered.join(", ") || status.protection.settings}`);
-      if (status.sidecar) say(`sidecar: ${status.sidecar.running ? `pid ${status.sidecar.pid}, ${status.sidecar.restarts} restarts` : "stopped"}; log ${status.sidecar.log}`);
+      if (status.sidecar) say(`sidecar: ${status.sidecar.running ? `pid ${status.sidecar.pid}, ${status.sidecar.restarts} restarts` : status.sidecar.gaveUp ? "gave up" : "stopped"}; log ${status.sidecar.log}`);
+      const trouble = status.mode === "managed" ? executorTrouble(status.sidecar, { hostProblem: status.hostProblem }) : null;
+      if (trouble) say(`! ${trouble}`);
       for (const finding of status.findings) say(`${finding.level}: ${finding.message}`);
       for (const problem of status.problems) say(`warning: ${problem}`);
       return;

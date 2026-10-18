@@ -95,7 +95,7 @@ export function collectFeatures(
   const area = (name: ToolbarItem["area"]) => toolbar.filter((item) => item.area === name).toSorted(byOrder);
   return {
     features,
-    sidebar: { top: slot("top"), main: slot("main"), footer: slot("footer") },
+    sidebar: { top: slot("top"), main: slot("main"), footer: slot("footer"), settings: slot("settings") },
     details: details.toSorted(byOrder),
     commands,
     toolbar: { start: area("start"), end: area("end") },

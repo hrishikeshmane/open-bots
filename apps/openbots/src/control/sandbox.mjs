@@ -24,7 +24,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { canonicalPath, envPairs } from "../paths.mjs";
+import { canonicalPath, coversHomeOrRoot, envPairs } from "../paths.mjs";
 import { namespaceLinks, TRIAL_NAMESPACES, TRIAL_OUTPUT_LIMIT, TRIAL_READY } from "./bwrapTrialRunner.mjs";
 
 export const SANDBOX_BINARIES = Object.freeze(["bwrap", "socat"]);
@@ -266,8 +266,11 @@ export const MANAGED_BOTS_ENVIRONMENT = Object.freeze(["PATH", "AWS_CONFIG_FILE"
 /** Names the extra environment can never set: the launcher's own, and the homes T3 sets per instance. */
 const RESERVED_ENV_NAMES = Object.freeze(new Set([...MANAGED_BOTS_ENVIRONMENT, "HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "ZDOTDIR"]));
 
-/** paths.mjs envPairs without the reserved names. */
-export const extraEnvPairs = (name, env = process.env) => envPairs(name, env).filter(([key]) => !RESERVED_ENV_NAMES.has(key));
+/** Names that change how a program loads or which startup file a shell runs: never extra environment. */
+const LOADER_ENV_NAME = /^(LD_|DYLD_)|^(NODE_OPTIONS|BASH_ENV|ENV)$/;
+
+/** paths.mjs envPairs without the reserved names or the loader's. */
+export const extraEnvPairs = (name, env = process.env) => envPairs(name, env).filter(([key]) => !RESERVED_ENV_NAMES.has(key) && !LOADER_ENV_NAME.test(key));
 
 /** The names `$OPEN_BOTS_HOME_POINTERS` and `$OPEN_BOTS_PROVIDER_ENV` may set: managed while they are set. */
 export function extraEnvironmentNames(env = process.env) {
@@ -318,7 +321,9 @@ export function homePointers({ env = process.env, home, serverHome }) {
   return [
     ...pointer("AWS_CONFIG_FILE", path.join(home, ".aws", "config"), isFileAt),
     ...pointer("AWS_SHARED_CREDENTIALS_FILE", path.join(home, ".aws", "credentials"), isFileAt),
-    ...extraEnvPairs("OPEN_BOTS_HOME_POINTERS", env).flatMap(([name, target]) => pointer(name, path.resolve(home, target), fs.existsSync)),
+    ...extraEnvPairs("OPEN_BOTS_HOME_POINTERS", env)
+      .filter(([, target]) => !coversHomeOrRoot(home, target))
+      .flatMap(([name, target]) => pointer(name, path.resolve(home, target), fs.existsSync)),
   ];
 }
 

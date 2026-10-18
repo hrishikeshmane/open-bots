@@ -193,7 +193,9 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
     if (recorded?.name === name) writeInstall(layout, { service: null });
     markStopped(layout.runDir, false);
     if (!quiet) {
-      say(removed ? `service ${name} removed${kind === "cron" || kind === null ? "; OpenBots keeps running until `openbots stop` or a reboot" : ""}` : `no service ${name} to remove`);
+      // Only while it still runs (uninstall stops it first: "keeps running" would be wrong then, QA v0.4 bug 12).
+      const stillUp = (kind === "cron" || kind === null) && ops.running?.() === true;
+      say(removed ? `service ${name} removed${stillUp ? "; OpenBots keeps running until `openbots stop` or a reboot" : ""}` : `no service ${name} to remove`);
       // Lingering is per user: another service of yours may rely on it, so it stays as it is.
       if (kind === "systemd-user") say('lingering stays on for your user (other services may use it); `loginctl disable-linger "$(id -un)"` turns it off');
     }

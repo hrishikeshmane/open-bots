@@ -133,6 +133,8 @@
   --sidebar-control-surface: var(--control);
   /* T3's primitives read these "contrast" variants directly. */
   --contrast-foreground: var(--foreground);
+  /* T3's raised surface (its composer banners' glass in dark); ours is the plain surface. */
+  --surface-raised: var(--surface);
   --contrast-muted-foreground: var(--muted-foreground);
   --control-icon-color: var(--muted-text);
 
@@ -380,6 +382,17 @@
   --shadow-card: var(--shadow-card);
   --shadow-float: var(--shadow-float);
   --shadow-composer: var(--shadow-composer);
+  /* T3's composer banners name a dark shadow of their own; ours already switches with .dark. */
+  --shadow-composer-dark: var(--shadow-composer);
+  /* T3's seam where an attached banner meets the composer (index.css), for ComposerBanner. */
+  --background-image-composer-seam-above:
+    linear-gradient(var(--chat-composer-attached-tint), var(--chat-composer-attached-tint)),
+    linear-gradient(
+      to top,
+      transparent 0 var(--chat-composer-attachment-overlap),
+      rgb(0 0 0 / 18%) var(--chat-composer-attachment-overlap),
+      transparent calc(var(--chat-composer-attachment-overlap) + 10px)
+    );
   --shadow-sheet: var(--shadow-sheet);
 
   --radius-sm: calc(var(--radius) - 4px);
@@ -485,6 +498,14 @@
 
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     background: var(--popover) !important;
+  }
+
+  /* Phones: solid. Over the decisions dock (itself on a blurred layer) the glass blurred nothing and
+     the white Allow once showed through "Always allow…" (QA v0.4 B11); a blur is costly there too. */
+  @media (max-width: 767px) {
+    background: var(--popover);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
 

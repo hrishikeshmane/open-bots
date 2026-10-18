@@ -2,6 +2,18 @@
   "upstreamRoot": "apps/web/src",
   "files": [
     {
+      "upstream": "components/chat/ComposerBanner.tsx",
+      "local": "src/chat/ComposerBanner.tsx",
+      "mode": "copy",
+      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+    },
+    {
+      "upstream": "components/chat/ComposerBannerStack.tsx",
+      "local": "src/chat/ComposerBannerStack.tsx",
+      "mode": "copy",
+      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+    },
+    {
       "upstream": "components/chat/ComposerControl.tsx",
       "local": "src/chat/ComposerControl.tsx",
       "mode": "copy",
@@ -22,6 +34,27 @@
       "note": "props only: src/failed/theme/onOpen replace the asset-URL hooks and ChatFileAttachment"
     },
     {
+      "upstream": "components/chat/ComposerPendingApprovalPanel.tsx",
+      "local": "src/chat/PendingApproval.tsx",
+      "mode": "adapted",
+      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5",
+      "note": "with ComposerPendingApprovalActions.tsx; our approval rows and labels (bot-kit), Deny and Allow once visible, Always allow in the menu with its scope"
+    },
+    {
+      "upstream": "components/chat/ComposerPendingApprovalActions.tsx",
+      "local": "src/chat/PendingApproval.tsx",
+      "mode": "adapted",
+      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5",
+      "note": "merged into PendingApproval.tsx (see ComposerPendingApprovalPanel.tsx)"
+    },
+    {
+      "upstream": "components/chat/ComposerPendingUserInputPanel.tsx",
+      "local": "src/chat/PendingUserInput.tsx",
+      "mode": "adapted",
+      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5",
+      "note": "our question rows: lettered options as keys, free text in the card (the composer stays the chat's), Answer for what a tap can't finish"
+    },
+    {
       "upstream": "components/chat/WorkLog.tsx",
       "local": "src/chat/WorkLog.tsx",
       "mode": "copy",
@@ -36,6 +69,12 @@
     {
       "upstream": "components/ui/alert.tsx",
       "local": "src/components/alert.tsx",
+      "mode": "copy",
+      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+    },
+    {
+      "upstream": "components/AnimatedHeight.tsx",
+      "local": "src/components/AnimatedHeight.tsx",
       "mode": "copy",
       "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
     },
@@ -110,6 +149,13 @@
       "local": "src/components/empty.tsx",
       "mode": "copy",
       "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+    },
+    {
+      "upstream": "components/settings/FoldedSettingsSection.tsx",
+      "local": "src/components/FoldedSettingsSection.tsx",
+      "mode": "adapted",
+      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5",
+      "note": "opens on a targeted #hash instead of the settings-search context; the outside-header variant dropped"
     },
     {
       "upstream": "components/ui/group.tsx",
@@ -208,6 +254,12 @@
       "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
     },
     {
+      "upstream": "components/settings/SettingsGroup.tsx",
+      "local": "src/components/SettingsGroup.tsx",
+      "mode": "copy",
+      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+    },
+    {
       "upstream": "components/ui/sheet.tsx",
       "local": "src/components/sheet.tsx",
       "mode": "copy",
@@ -258,6 +310,12 @@
     {
       "upstream": "components/ui/tooltip.tsx",
       "local": "src/components/tooltip.tsx",
+      "mode": "copy",
+      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+    },
+    {
+      "upstream": "components/ui/wizard.tsx",
+      "local": "src/components/wizard.tsx",
       "mode": "copy",
       "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
     },

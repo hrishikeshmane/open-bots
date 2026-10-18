@@ -49,8 +49,8 @@ describe("openbots logs says the server's names the way OpenBots does (QA pass 2
     assert.equal(serverLogLine(`Shell command executed in a ${NAME} Code terminal`), "Shell command executed in a server terminal");
   });
 
-  it("says the remote link for T3's relay, keeping its searchable name (QA v0.2, C3)", () => {
-    const connect = `remote link (${NAME} Connect)`;
+  it("says the remote link for T3's relay, and no other name for it (QA v0.2, C3; v0.4 bug 12)", () => {
+    const connect = "remote link";
     assert.equal(serverLogLine(`[00:09:19.115] INFO (#4659): agent activity publishing standby; waiting for ${NAME} Connect link reconciliation`), `[00:09:19.115] INFO (#4659): agent activity publishing standby; waiting for ${connect} reconciliation`);
     assert.equal(serverLogLine(`Failed to read the ${NAME} Connect link`), `Failed to read the ${connect}`);
     assert.equal(serverLogLine(`Failed to start the stored ${NAME} Connect tunnel`), `Failed to start the stored ${connect} tunnel`);

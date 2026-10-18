@@ -46,7 +46,10 @@ function livePid(files) {
   }
 }
 
-/** `{ running, pid, childPid, startedAt, restarts, lastExit, log }` for GET /v1/executor. */
+/**
+ * `{ running, pid, childPid, startedAt, restarts, quickFailures, gaveUp, lastExit, log }` for GET
+ * /v1/executor. `gaveUp`: the sidecar stopped restarting a child that kept dying young (sidecar.mjs).
+ */
 export function sidecarStatus(paths, config = null) {
   const files = runFiles(paths);
   const pid = livePid(files);
@@ -62,6 +65,8 @@ export function sidecarStatus(paths, config = null) {
     childPid: pid !== null ? (state?.childPid ?? null) : null,
     startedAt: pid !== null ? (state?.startedAt ?? null) : null,
     restarts: state?.restarts ?? 0,
+    quickFailures: state?.quickFailures ?? 0,
+    gaveUp: pid === null && state?.gaveUp === true,
     lastExit: state?.lastExit ?? null,
     log: files.logFile,
     /** Where its keys live (read-only check): `env` (a legacy data dir) comes with a problem to show. */
@@ -158,6 +163,13 @@ export function managedCommand(paths, config, { npx = path.join(path.dirname(pro
     EXECUTOR_PORT: port,
     // Keys from <data>/keys.json (managedKeyStorage), never the environment.
     ...(storage === "file" ? { EXECUTOR_KEY_STORAGE: "file" } : {}),
+    // Loopback http off (review r-m10 finding 4: a remote server's OAuth metadata could steer
+    // Executor's discovery at http://127.0.0.1:<any port>); a local app the owner added is
+    // allowed by its exact origin only.
+    EXECUTOR_URL_ALLOW_LOOPBACK_HTTP: "false",
+    ...(Array.isArray(config.localOrigins) && config.localOrigins.length > 0 ? { EXECUTOR_URL_ALLOW_HTTP_ORIGINS: JSON.stringify(config.localOrigins) } : {}),
+    // Executor's app catalog (empty without one); `openbots executor setup --catalog-url`.
+    ...(config.catalogUrl ? { EXECUTOR_CATALOG_URL: config.catalogUrl } : {}),
     // workerd looks for Debian-style CA paths; point it at the host bundle when there is one.
     ...(process.env.SSL_CERT_FILE === undefined && fs.existsSync("/etc/pki/tls/certs/ca-bundle.crt") ? { SSL_CERT_FILE: "/etc/pki/tls/certs/ca-bundle.crt" } : {}),
   };
@@ -179,6 +191,8 @@ export async function startSidecar(paths, config, { probe, timeoutMs = 120_000 }
   const keys = managedKeyStorage(paths, config);
   if (keys.storage === null) throw new Error(`the managed Executor cannot start: ${keys.problem}`);
   const spec = managedCommand(paths, config, { storage: keys.storage });
+  // A state file a sidecar that gave up left behind (sidecarStatus `gaveUp`) goes with this new try.
+  fs.rmSync(files.stateFile, { force: true });
   const sidecarConfig = { name: "executor", cwd: files.dir, logFile: files.logFile, pidFile: files.pidFile, stateFile: files.stateFile, ...spec };
   fs.writeFileSync(files.configFile, `${JSON.stringify(sidecarConfig, null, 2)}\n`, { mode: 0o600 });
   const out = fs.openSync(files.logFile, "a", 0o600);

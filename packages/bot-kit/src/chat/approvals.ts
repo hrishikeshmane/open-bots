@@ -31,6 +31,20 @@ const DEFAULT_LABELS: Readonly<Record<ApprovalDecision, string>> = {
 /** A Claude Bot's file-change card: the grant lasts the Claude session (RC3-08), and says it is about edits. */
 export const EDITS_SESSION_LABEL = "Allow edits this session";
 
+/** "Allow this session" with what it covers, from the request's kind: never a grant without a scope. */
+export function sessionLabel(requestKind: string | undefined): string {
+  switch (requestKind) {
+    case "file-change":
+      return EDITS_SESSION_LABEL;
+    case "command":
+      return "Allow this command this session";
+    case "file-read":
+      return "Allow reads this session";
+    default:
+      return DEFAULT_LABELS.acceptForSession;
+  }
+}
+
 const TONE: Readonly<Record<ApprovalDecision, ApprovalAction["tone"]>> = {
   accept: "primary",
   acceptForSession: "secondary",
@@ -51,9 +65,11 @@ export function approvalActions(input: {
   readonly sessionAllowed: boolean;
   /** A Claude Bot's file change: "Allow edits this session" (the adapter keeps it for the Claude session, RC3-08). */
   readonly editsForSession?: boolean;
+  /** What is asked (T3's request kind): the session grant names its scope from it (review r1 SHOULD 5). */
+  readonly requestKind?: string;
 }): ReadonlyArray<ApprovalAction> {
   const allowed = (decision: string) => isSendable(decision) && (decision !== "acceptForSession" || input.sessionAllowed);
-  const label = (decision: ApprovalDecision) => (decision === "acceptForSession" && input.editsForSession === true ? EDITS_SESSION_LABEL : DEFAULT_LABELS[decision]);
+  const label = (decision: ApprovalDecision) => (decision === "acceptForSession" ? (input.editsForSession === true ? EDITS_SESSION_LABEL : sessionLabel(input.requestKind)) : DEFAULT_LABELS[decision]);
   const fromOptions = (input.options ?? [])
     .filter((option) => allowed(option.decision))
     .map((option) => {
@@ -170,4 +186,18 @@ export function approvalRequestView(approval: Pick<ChatPendingApproval, "request
     input,
     inputTruncated,
   };
+}
+
+/**
+ * An approval's target with the paths inside the Bot's folder relative to it ("MEMORY.md", not
+ * "/home/me/.openbots/projects/scout/MEMORY.md"), line by line; a path anywhere else stays whole,
+ * so it stands out. Only for showing: the full request, and a rule's scope, keep the exact path.
+ */
+export function folderRelativeTarget(detail: string, folder: string | null): string {
+  const root = folder?.replace(/\/+$/, "") ?? "";
+  if (root === "") return detail;
+  return detail
+    .split("\n")
+    .map((line) => (line.startsWith(`${root}/`) && line.length > root.length + 1 ? line.slice(root.length + 1) : line))
+    .join("\n");
 }

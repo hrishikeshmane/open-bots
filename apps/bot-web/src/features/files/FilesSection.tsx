@@ -27,6 +27,9 @@ function Files(props: { readonly slug: string; readonly name: string }) {
   // What you sent (inbox/) is listed and opened on the computer only (files.mjs FILE_ROUTE_SCOPES).
   const phone = useIsPhoneCredential();
   const inbox = useBotFiles(props.slug, "inbox", { enabled: !phone });
+  // Quiet at rest (simplify §0): no files either way, no section; the chat's + and a reply's links make the first.
+  const none = (list: FilesList) => list.status === "ready" && list.files.length === 0;
+  if (none(out.list) && (phone || none(inbox.list))) return null;
   return (
     <div className="grid gap-3" data-testid="details-files">
       <div>

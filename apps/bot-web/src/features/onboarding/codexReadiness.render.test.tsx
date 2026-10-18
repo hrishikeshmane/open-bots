@@ -14,7 +14,7 @@ vi.mock("../../lib/codexBots", () => ({ CODEX_T3_WARNING: "t3 warning", recheckC
 vi.mock("../../connection/control", () => ({ useLauncherControl: () => null }));
 vi.mock("./useReadiness", () => ({ useReadiness: () => ({}) }));
 
-const { ReadinessChecklist } = await import("./ReadinessPage");
+const { ReadinessChecklist } = await import("./ReadinessChecklist");
 const { CodexPanel } = await import("./BotsRuntime");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

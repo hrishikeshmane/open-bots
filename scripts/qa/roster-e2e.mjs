@@ -251,11 +251,18 @@ try {
     check("a Bot waiting on you is not stopped", `row("${chief}").dataset.status`, "needs-you"),
     check("stopped Bots are marked read once T3 records the stop", `await until(() => ["${slug("talent-scout")}", "${slug("latency-watch")}"].every((s) => row(s).dataset.status === "idle"), 12000)`, true),
     // Settings: raw T3 projects for power users.
-    { goto: `${web}/settings` },
+    // "Show other chats" is in Settings › Advanced (simplify-v04 change 9).
+    { goto: `${web}/settings#advanced` },
     { waitFor: "[data-testid=show-raw-t3-projects]" },
     { click: "[data-testid=show-raw-t3-projects]" },
+    // On /settings the sidebar is the settings nav: the roster (and its section) shows once you leave.
+    { goto: `${web}/` },
     check("Show raw T3 projects adds the section", `!!(await until(() => document.querySelector("[data-testid=threads-section]")))`, true),
+    { goto: `${web}/settings#advanced` },
+    { waitFor: "[data-testid=show-raw-t3-projects]" },
     { click: "[data-testid=show-raw-t3-projects]" },
+    { goto: `${web}/` },
+    { waitFor: "[data-testid=roster]" },
     check("and removes it", `await until(() => document.querySelector("[data-testid=threads-section]") === null)`, true),
     // Tablet: two panes, details as a drawer.
     { viewport: [820, 1180] },

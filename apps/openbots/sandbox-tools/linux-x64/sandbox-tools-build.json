@@ -1,0 +1,158 @@
+{
+  "schema": 1,
+  "purpose": "bwrap and socat for Claude Code's Bash sandbox on Linux hosts that have none (OpenBots, docs/guide/sandbox-without-root.md). Static: no C library needed on the host. Self-reported by scripts/sandbox-tools/build.mjs: provenance to read, not proof; what OpenBots trusts is its own pin of these sha256s (apps/openbots/src/prebuiltTools.mjs).",
+  "arch": "x64",
+  "tools": {
+    "bwrap": {
+      "file": "bwrap",
+      "sha256": "e6761302a3a52ec86d19d789661f25cfed160efc98104675a90019e764ba41e7",
+      "size": 149928,
+      "version": "bubblewrap 0.13.1",
+      "linkage": "static-pie",
+      "libc": "musl (static)"
+    },
+    "socat": {
+      "file": "socat",
+      "sha256": "f88ac9b8a508fa8cf1d202c6a2abddaac90ab384492d2a87603a46289536dc63",
+      "size": 597240,
+      "version": "socat version 1.8.1.3 on 14 Oct 2026 00:00:00",
+      "linkage": "static-pie",
+      "libc": "musl (static)"
+    }
+  },
+  "sources": [
+    {
+      "name": "bubblewrap",
+      "version": "0.13.1",
+      "url": "https://github.com/containers/bubblewrap/releases/download/v0.13.1/bubblewrap-0.13.1.tar.xz",
+      "downloadedFrom": "https://github.com/containers/bubblewrap/releases/download/v0.13.1/bubblewrap-0.13.1.tar.xz",
+      "file": "bubblewrap-0.13.1.tar.xz",
+      "size": 129472,
+      "sha256": "0e85c8702248b8dd64144f594147553650cdd0e4c951690345faace79c217c4d",
+      "crossChecks": [
+        "the v0.13.1 GitHub release notes and the release asset's digest (sha256)",
+        "Debian bubblewrap_0.13.1-1.dsc, Checksums-Sha256 of bubblewrap_0.13.1.orig.tar.xz (sha256)",
+        "Fedora rpms/bubblewrap rawhide `sources` (sha512 8c8b7e2ec0362e60e88674a1ffb001a9cc7e4107d754ba0db262fe4f14453df2c9a2f0f18a9267f56f0c89d97cdf7f2e244315e86d03b1404477f21e8184dd1c)"
+      ]
+    },
+    {
+      "name": "socat",
+      "version": "1.8.1.3",
+      "url": "http://www.dest-unreach.org/socat/download/socat-1.8.1.3.tar.gz",
+      "downloadedFrom": "https://src.fedoraproject.org/repo/pkgs/socat/socat-1.8.1.3.tar.gz/sha512/cd5f88a347fc7ea9431e235d7151d2007cd37143132eea625f7520b68e703e4c95f99fe6959869b3f0300633f039f666850cf3b0e26d43affd540967a119a3f3/socat-1.8.1.3.tar.gz",
+      "file": "socat-1.8.1.3.tar.gz",
+      "size": 767082,
+      "sha256": "06602ffd591e98c75b3dc1d66f0f19136cc666b0b2d95caad987d6ab2cb28097",
+      "crossChecks": [
+        "Alpine aports main/socat APKBUILD sha512sums (sha512 cd5f88a347fc7ea9431e235d7151d2007cd37143132eea625f7520b68e703e4c95f99fe6959869b3f0300633f039f666850cf3b0e26d43affd540967a119a3f3)",
+        "Fedora rpms/socat rawhide `sources` (the same sha512)"
+      ]
+    }
+  ],
+  "build": {
+    "script": "scripts/sandbox-tools/build.mjs",
+    "commit": "0998e0b98ecfad70716ebae7bd662c8aa179a75f",
+    "scriptsChanged": true,
+    "scriptSha256": {
+      "build.mjs": "9842265cf6c803479b7dd90c0c17e93fe6aa46965b7129907553340a2afa78be",
+      "build-in-container.sh": "93a88d477aa4c8469fa7851054a41e148b660cff26b09902e089635ba9cc4611",
+      "sources.json": "040a5367259e05813e5466c60d94393076afb5036cdd9424b7c9486a70a8cbbc"
+    },
+    "runtime": "docker 25.0.16",
+    "image": "public.ecr.aws/docker/library/alpine:3.24.2@sha256:d56c381f961d307a21b3ca004cf1e3910f106644aefb1f43e654c8a56c4fd395",
+    "imageId": "sha256:320994c3b997e2ec6433f717f153e108023c5bec8fefa8d76b83451d16d05ea8",
+    "alpine": "3.24.2",
+    "gcc": "gcc (Alpine 15.2.0) 15.2.0",
+    "musl": "musl-1.2.6-r2",
+    "meson": "1.11.1",
+    "packagesRequested": [
+      "gcc",
+      "musl-dev",
+      "fortify-headers",
+      "binutils",
+      "make",
+      "meson",
+      "samurai",
+      "pkgconf",
+      "libcap-dev",
+      "libcap-static",
+      "linux-headers"
+    ],
+    "packagesInstalled": [
+      "alpine-baselayout-3.7.2-r1",
+      "alpine-baselayout-data-3.7.2-r1",
+      "alpine-keys-2.6-r0",
+      "alpine-release-3.24.2-r0",
+      "apk-tools-3.0.8-r0",
+      "binutils-2.45.1-r1",
+      "busybox-1.37.0-r31",
+      "busybox-binsh-1.37.0-r31",
+      "ca-certificates-bundle-20260909-r0",
+      "fortify-headers-3.0.1-r2",
+      "gcc-15.2.0-r5",
+      "gdbm-1.26-r0",
+      "gmp-6.3.0-r4",
+      "isl26-0.26-r2",
+      "jansson-2.15.0-r0",
+      "libapk-3.0.8-r0",
+      "libatomic-15.2.0-r5",
+      "libbz2-1.0.8-r6",
+      "libcap-dev-2.78-r0",
+      "libcap-static-2.78-r0",
+      "libcap2-2.78-r0",
+      "libcrypto3-3.5.8-r0",
+      "libexpat-2.9.0-r0",
+      "libffi-3.5.2-r1",
+      "libgcc-15.2.0-r5",
+      "libgcc-static-15.2.0-r5",
+      "libgomp-15.2.0-r5",
+      "libncursesw-6.6_p20260516-r0",
+      "libpanelw-6.6_p20260516-r0",
+      "libssl3-3.5.8-r0",
+      "libstdc++-15.2.0-r5",
+      "linux-headers-7.0.0-r1",
+      "make-4.4.1-r4",
+      "meson-1.11.1-r0",
+      "meson-pyc-1.11.1-r0",
+      "mpc1-1.3.1-r1",
+      "mpdecimal-4.0.1-r0",
+      "mpfr4-4.2.2-r0",
+      "musl-1.2.6-r2",
+      "musl-dev-1.2.6-r2",
+      "musl-utils-1.2.6-r2",
+      "ncurses-terminfo-base-6.6_p20260516-r0",
+      "pkgconf-2.5.1-r0",
+      "pyc-3.14.8-r0",
+      "python3-3.14.8-r0",
+      "python3-pyc-3.14.8-r0",
+      "python3-pycache-pyc0-3.14.8-r0",
+      "readline-8.3.3-r1",
+      "samurai-1.2-r8",
+      "scanelf-1.3.9-r1",
+      "sqlite-libs-3.53.4-r0",
+      "ssl_client-1.37.0-r31",
+      "xz-libs-5.8.4-r0",
+      "zlib-1.3.2-r0",
+      "zstd-libs-1.5.7-r2"
+    ],
+    "cflags": "-O2 -fstack-protector-strong -D_FORTIFY_SOURCE=2 -fPIE -ffile-prefix-map=/build/=",
+    "ldflags": "-static-pie -Wl,-z,relro -Wl,-z,now",
+    "bubblewrap": "meson setup --buildtype=plain -Dprefer_static=true -Dselinux=disabled -Dman=disabled -Dtests=false -Dbash_completion=disabled -Dzsh_completion=disabled",
+    "socat": "./configure --disable-openssl --disable-readline --disable-libwrap",
+    "sourceDateEpoch": 1791936000,
+    "reproducible": "checked: a second build in a fresh container gave the same bytes",
+    "host": {
+      "os": "Amazon Linux 2",
+      "kernel": "Linux x86_64",
+      "glibc": "ldd (GNU libc) 2.26",
+      "cpus": 48
+    },
+    "startedAt": "2026-10-17T22:54:44.082Z",
+    "finishedAt": "2026-10-17T22:55:42.600Z",
+    "seconds": {
+      "total": 58.5,
+      "containerBuild": 28.5,
+      "secondBuild": 28.6
+    }
+  }
+}

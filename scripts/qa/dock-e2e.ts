@@ -1,0 +1,677 @@
+#!/usr/bin/env node
+// v0.4 M5 part A (docs/design/simplify-v04.md changes 5 and 6, docs/build/v04-plan.md M5 and §5) end
+// to end on a PRIVATE throwaway server (this checkout's launcher, a scratch state dir, its own ports;
+// the shared :4773/:4779/:5174 and the user's 3773/3774 are never touched) with the fake agent (no
+// model call), in headless Chrome against the web app the launcher serves from this checkout's
+// PRODUCTION build (`node scripts/ws.mjs build @open-bots/bot-web` first) on --web-port.
+//
+// Three Bots: Research Scout waits on a file edit (memory-edit), Chief of Staff on a handoff AND an
+// approval (two decisions in one chat), Inbox Triage has finished a turn with many tool steps. The
+// binding invariants (plan §5, simplify §6), each an explicit check at 1440 and 390:
+//   I1 every pending approval shows its target, Deny and Allow once without scrolling (both cards of
+//      a stack too, once in front or expanded);
+//   I2 Deny is never in "⋯";
+//   I3 Enter never means Always allow (nothing in the dock takes the focus, Enter in the composer
+//      answers nothing, Enter on "⋯" opens a menu and answers nothing);
+//   I4 Always allow names its exact scope in its label;
+//   I5 the "Asks first" header line stays;
+//   I6 decisions are never folded or auto-dismissed (out of the feed, in the dock, still there after
+//      the feed scrolls and time passes; gone only once answered);
+// and change 5's other promises (the composer stays usable, several stack with 1/N) and change 6's
+// (a finished turn is one "Worked for" line; "Allowed once" and your answer fold, a deny never;
+// consecutive steps get T3's one summary line). Shots at 1440 and 390, dark and light.
+//
+//   node scripts/qa/dock-e2e.ts [--web-port 5361 --t3-port 4961 --control-port 4962] --out /tmp/v04-m5a-shots
+import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
+import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
+import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
+import type { HandoffRecord } from "../../packages/bot-kit/src/handoffs/record.ts";
+import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const { values } = parseArgs({
+  options: {
+    "web-port": { type: "string", default: "5361" },
+    "t3-port": { type: "string", default: "4961" },
+    "control-port": { type: "string", default: "4962" },
+    out: { type: "string", default: path.join(os.tmpdir(), "v04-m5a-shots") },
+    keep: { type: "boolean", default: false },
+  },
+});
+for (const port of [values["web-port"], values["t3-port"], values["control-port"]]) {
+  if (["3773", "3774", "4773", "4779", "5174"].includes(port!)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's own; 4773/4779/5174 the shared stack)`);
+}
+if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
+
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "dock-e2e-state-"));
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]!, OPEN_BOTS_DEV_FAKE_RULE_OFFERS: "1" };
+const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
+const say = (text: string) => process.stdout.write(`${text}\n`);
+const checks: Array<{ readonly name: string; readonly ok: boolean }> = [];
+const check = (name: string, ok: boolean, detail?: unknown) => {
+  checks.push({ name, ok });
+  say(`${ok ? "ok  " : "FAIL"} ${name}${ok || detail === undefined ? "" : ` ${JSON.stringify(detail)}`}`);
+};
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const FAKE = { instanceId: "fake", model: "default" };
+const CHIEF = "chief";
+const INBOX = "inbox";
+const SCOUT = "scout";
+const out = path.resolve(values.out!);
+const shotsDir = path.join(out, "dock");
+fs.mkdirSync(shotsDir, { recursive: true });
+
+// ---- page functions (plain JS: serialized with toString and run in the page) ------------------
+
+/** What the checks read about the dock, the feed and the composer. */
+function dockState() {
+  const q = (selector) => document.querySelector(selector);
+  const all = (selector, scope = document) => [...scope.querySelectorAll(selector)];
+  const vis = (element) => !!element && element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && element.getBoundingClientRect().width > 1 && element.getBoundingClientRect().height > 1;
+  // In view: inside the viewport and below the phone header's solid part (it floats over the chat).
+  const phoneHeader = q("[data-testid=chat-phone-header]");
+  const top = phoneHeader ? phoneHeader.getBoundingClientRect().bottom - 18 : 0;
+  const inView = (element) => {
+    if (!vis(element)) return false;
+    const box = element.getBoundingClientRect();
+    return box.top >= top && box.bottom <= innerHeight + 1 && box.left >= 0 && box.right <= innerWidth + 1;
+  };
+  const text = (element) => (element?.innerText ?? element?.textContent ?? "").replace(/\s+/g, " ").trim();
+  const inMenu = (element) => !!element.closest("[role=menu], [data-slot=menu-popup]");
+  const buttons = (scope, selector) => all(selector, scope).map((element) => ({ text: text(element), visible: vis(element), inView: inView(element), inMenu: inMenu(element), disabled: element.matches(':disabled'), tone: element.getAttribute("data-tone") }));
+  const dock = q("[data-testid=decision-dock]");
+  const feed = q("[data-testid=chat-feed]");
+  const input = q("[data-testid=composer-input]");
+  return {
+    path: location.pathname,
+    dock: dock ? { count: Number(dock.getAttribute("data-count")), inView: inView(dock) } : null,
+    cards: all("[data-testid=decision-dock] [data-dock-item]").map((item) => {
+      const target = item.querySelector("[data-testid=approval-target]");
+      return {
+        kind: item.getAttribute("data-dock-item"),
+        key: item.getAttribute("data-row-key"),
+        front: !!item.closest("[data-composer-banner-drawer]"),
+        visible: vis(item),
+        target: target ? { text: text(target), inView: inView(target) } : null,
+        deny: buttons(item, "[data-decision=decline], [data-action=decline]"),
+        allow: buttons(item, "[data-decision=accept], [data-action=send]"),
+        always: buttons(item, "[data-decision=always], [data-action=always]"),
+        more: buttons(item, "[data-testid=approval-more], [data-testid=handoff-more]"),
+        count: text(item.querySelector("[data-testid=dock-count]")) || null,
+        // A card behind the front one is hidden until the stack opens: its number as written.
+        countText: item.querySelector("[data-testid=dock-count]")?.textContent?.trim() ?? null,
+        // A question: its header row and Answer (or, for one tap, its first option) in view.
+        question: item.querySelector("[data-testid=question-card]") ? { header: inView(item.querySelector("[data-pending-user-input-toggle]")), answer: inView(item.querySelector("[data-testid=question-submit]") ?? item.querySelector("[data-testid=question-option]")) } : null,
+        title: text(item.querySelector("[data-testid=handoff-title]")) || null,
+      };
+    }),
+    peek: vis(q("[data-slot=composer-banner-peek]")),
+    // Decisions never sit (or fold) in the feed while they wait.
+    feedDecisions: feed ? all("[data-testid=approval-card], [data-testid=question-card], [data-testid=draft-card], [data-testid=secret-card]", feed).length + all("[data-testid=handoff-card]", feed).filter((card) => card.querySelector("[data-action=send]")).length : null,
+    composer: input ? { disabled: input.disabled === true || input.getAttribute("aria-disabled") === "true", focused: document.activeElement === input, value: input.value ?? input.textContent ?? "" } : null,
+    focusInDock: !!dock && dock.contains(document.activeElement),
+    firstTab: (() => {
+      const first = dock?.querySelector("button[data-decision]:not(:disabled), button[data-action]:not(:disabled)");
+      return first ? first.getAttribute("data-decision") ?? first.getAttribute("data-action") ?? first.getAttribute("data-testid") ?? first.getAttribute("aria-label") : null;
+    })(),
+    // The header's own line: in the viewport (the header-aware inView is for what sits under it).
+    safety: all("[data-testid=chat-access]").filter(vis).map((element) => ({ text: text(element), inView: element.getBoundingClientRect().top >= 0 && element.getBoundingClientRect().bottom <= innerHeight })),
+    worked: all("[data-testid=worked-toggle]").filter(vis).map((element) => ({ text: text(element), expanded: element.getAttribute("aria-expanded") })),
+    outcomes: feed ? all("[data-row=outcome]", feed).filter(vis).map(text) : [],
+    chips: feed ? all("[data-testid=event-chip]", feed).filter(vis).map(text) : [],
+    stepGroups: all("[data-testid=step-group]").filter(vis).map(text),
+    stepRows: all("[data-testid=step-list] [data-status]").filter(vis).length,
+    failedSteps: all("[data-testid=step-list] [data-status=fail]").filter(vis).length,
+    menu: all("[role=menu] [role=menuitem]").filter(vis).map((element) => ({
+      decision: element.getAttribute("data-decision") ?? element.getAttribute("data-action"),
+      label: text(element.querySelector("[data-testid=always-allow-label]")) || text(element),
+      title: element.getAttribute("title"),
+      highlighted: element.hasAttribute("data-highlighted"),
+    })),
+  };
+}
+
+// ---- the run --------------------------------------------------------------------------------
+
+let exitCode = 0;
+try {
+  openbots("start", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!);
+  const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
+  let cached: { readonly token: string; readonly at: number } | null = null;
+  const t3 = (...scopes: Array<string>) => {
+    if (scopes.length > 0) return { url: t3Url, token: (JSON.parse(openbots("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token };
+    if (cached === null || Date.now() - cached.at > 10 * 60_000) cached = { token: (JSON.parse(openbots("token", "--json")) as { token: string }).token, at: Date.now() };
+    return { url: t3Url, token: cached.token };
+  };
+  const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim() });
+  await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) =>
+    client.upsertLocalAcpInstance({ instanceId: "fake", displayName: "Fake agent", commandPath: process.execPath, commandArgs: [path.join(repo, "packages/fake-agent/src/main.ts")] }),
+  );
+  const environmentId = ((await (await fetch(`${t3Url}/.well-known/t3/environment`)).json()) as { environmentId: string }).environmentId;
+  const listing = await control.listBots();
+  if (!listing.ok) throw new Error(`private control API: ${listing.error}`);
+
+  const homes: Record<string, string> = {};
+  for (const [slug, name, color, description] of [
+    [CHIEF, "Chief of Staff", "#7c6cf2", "Keeps the week in order."],
+    [INBOX, "Inbox Triage", "#0f9d8a", "Sorts mail so you don't have to."],
+    [SCOUT, "Research Scout", "#e8590c", "Finds what you need to know."],
+  ] as const) {
+    const workspaceRoot = path.join(listing.value.root, slug);
+    await control.createBotFolder(slug);
+    const spec = { specVersion: 1, id: slug, version: "1.0.0", name, description, avatar: { shape: "squircle", color }, persona: { soul: "", rules: "Be brief." }, provenance: { createdWith: "open-bots qa dock" } };
+    const botJson = `${JSON.stringify(spec, null, 2)}\n`;
+    const projectId = await withT3Script(t3(), (client) => client.ensureProject({ workspaceRoot, title: name }));
+    await withT3Script(t3(), (client) => client.writeFile(workspaceRoot, "bot.json", botJson));
+    await withT3Script(t3(), (client) => client.writeFile(workspaceRoot, "MEMORY.md", "# Memory\n"));
+    const threadId = await withT3Script(t3(), (client) => client.launchThread({ projectId, title: name, model: FAKE, runtimeMode: "approval-required" }));
+    await withT3Script(t3(), (client) => client.pinThread(threadId));
+    const state = { ...(botStateJson(adoptBotState({ slug, environmentId, projectId, workspaceRoot, homeThreadId: threadId, spec: spec as never, model: FAKE, now: new Date().toISOString() })) as Record<string, unknown>), generated: { "bot.json": integrityOf(botJson) } };
+    const saved = await control.putBotState(slug, state as never, { create: true });
+    if (!saved.ok) throw new Error(`BotState ${slug}: ${saved.error}`);
+    homes[slug] = threadId;
+  }
+  await control.ensureBotsProvider();
+  const handoffSettings = path.join(scratch, "control", "handoffs", "settings.json");
+  for (let tries = 0; tries < 60 && !fs.existsSync(handoffSettings); tries += 1) await sleep(500);
+  check("three Bots on the private server, and its handoff worker runs", fs.existsSync(handoffSettings));
+
+  const idle = async (slug: string, ms = 60_000) => {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const view = await withT3Script(t3(), (client) => client.thread(homes[slug]!));
+      if (!view.running) return view;
+      if (Date.now() > deadline) throw new Error(`${slug} not idle after ${ms} ms`);
+      await sleep(300);
+    }
+  };
+  const ownerSend = async (slug: string, text: string) => {
+    await idle(slug);
+    await withT3Script(t3(), (client) => client.send(homes[slug]!, text));
+    await sleep(400);
+    await idle(slug);
+  };
+  const waitRecord = async (slug: string, find: (record: HandoffRecord) => boolean, ms = 60_000) => {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const list = await control.handoffs.list(slug);
+      const found = (list.ok ? list.value.records : []).find(find);
+      if (found) return found;
+      if (Date.now() > deadline) return null;
+      await sleep(400);
+    }
+  };
+  const pendingCard = async (slug: string, ms = 30_000) => {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const chat = await withT3Script(t3(), (client) => client.threadChat(homes[slug]!));
+      const card = chat.pending.approvals.find((approval) => approval.live);
+      if (card) return card;
+      if (Date.now() > deadline) return null;
+      await sleep(300);
+    }
+  };
+
+  await ownerSend(INBOX, "/script tools");
+  await ownerSend(CHIEF, "/script handoff inbox");
+  const r1 = await waitRecord(CHIEF, (record) => record.source.botId === CHIEF && record.state === "awaiting-owner");
+  check("Chief's handoff to Inbox Triage waits for the owner", r1 !== null, r1);
+  await withT3Script(t3(), (client) => client.send(homes[CHIEF]!, "/approve publish the notes"));
+  check("…and an approval waits in the same chat: two decisions", (await pendingCard(CHIEF)) !== null);
+  const onlyQuestion = process.env.DOCK_E2E_ONLY === "question";
+  if (!onlyQuestion) {
+    await withT3Script(t3(), (client) => client.send(homes[SCOUT]!, "/script memory-edit"));
+    check("Research Scout waits on a file edit", (await pendingCard(SCOUT)) !== null);
+  }
+
+  const web = `http://127.0.0.1:${values["web-port"]}`;
+  type Step = Record<string, unknown>;
+  type Report = { readonly evals?: ReadonlyArray<unknown>; readonly error?: string; readonly pageErrors?: ReadonlyArray<string> };
+  const json = (label: string, body: string): Step => ({ eval: `JSON.stringify({ label: ${JSON.stringify(label)}, value: (() => { ${body} })() })` });
+  const state = (label: string) => json(label, `return (${dockState.toString()})();`);
+  const waitUntil = (expression: string, ms = 20_000): Step => ({
+    eval: `new Promise((resolve) => { const started = Date.now(); const tick = () => { let ok = false; try { ok = Boolean(${expression}); } catch {} if (ok || Date.now() - started > ${ms}) resolve('noop'); else setTimeout(tick, 200); }; tick(); })`,
+  });
+  const dark: ReadonlyArray<Step> = [{ dark: true }, { eval: "document.documentElement.classList.toggle('dark', true), 'noop'" }];
+  const light: ReadonlyArray<Step> = [{ dark: false }, { eval: "document.documentElement.classList.toggle('dark', false), 'noop'" }];
+  const shots = (name: string): ReadonlyArray<Step> => [...dark, { sleep: 450 }, { screenshot: path.join(shotsDir, `${name}-dark.png`) }, ...light, { sleep: 450 }, { screenshot: path.join(shotsDir, `${name}-light.png`) }, ...dark];
+  const settle = (selector: string, ms = 1_500): ReadonlyArray<Step> => [{ waitFor: selector }, ...dark, { sleep: ms }];
+  const dockOf = (count: number) => `document.querySelector('[data-testid=decision-dock]')?.getAttribute('data-count') === '${count}'`;
+  const press = (key: string): Step => ({ eval: `(() => { const target = document.activeElement ?? document.body; for (const type of ['keydown', 'keypress', 'keyup']) target.dispatchEvent(new KeyboardEvent(type, { key: ${JSON.stringify(key)}, code: ${JSON.stringify(key)}, bubbles: true, cancelable: true })); return 'noop'; })()` });
+
+  const browse = (label: string, steps: ReadonlyArray<Step>): Map<string, unknown> => {
+    const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
+    if (!link) throw new Error("no pairing link");
+    const file = path.join(scratch, `steps-${label}.json`);
+    fs.writeFileSync(file, JSON.stringify([{ goto: link }, { waitFor: "[data-testid=app-shell]" }, { sleep: 1500 }, { viewport: [1440, 900] }, ...steps]), { mode: 0o600 });
+    let report: Report;
+    try {
+      report = JSON.parse(execFileSync(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", file, "--timeout", "60000", "--fine-pointer"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })) as Report;
+    } catch (error) {
+      const stdout = (error as { stdout?: string }).stdout;
+      report = stdout ? (JSON.parse(stdout) as Report) : { error: String(error) };
+    }
+    check(`${label}: the browser run finished with no page errors`, !report.error && (report.pageErrors ?? []).length === 0, report.error ?? report.pageErrors);
+    const seen = new Map<string, unknown>();
+    for (const value of report.evals ?? []) {
+      if (typeof value !== "string" || !value.startsWith('{"label"')) continue;
+      const parsed = JSON.parse(value) as { label: string; value: unknown };
+      seen.set(parsed.label, parsed.value);
+    }
+    fs.writeFileSync(path.join(shotsDir, `seen-${label}.json`), JSON.stringify(Object.fromEntries(seen), null, 2));
+    return seen;
+  };
+  type State = ReturnType<typeof dockState>;
+  type Card = State["cards"][number];
+
+  if (!onlyQuestion) {
+  // ---- at rest with decisions waiting: 1440, then 390 -------------------------------------------
+  const scoutDock = `${dockOf(1)} && document.querySelector('[data-testid=decision-dock] [data-testid=approval-card]')`;
+  const chiefDock = `${dockOf(2)}`;
+  const peek: Step = { click: "[data-slot=composer-banner-peek]" };
+  const waiting = browse("waiting", [
+    { goto: `${web}/bots/${SCOUT}` },
+    waitUntil(scoutDock, 30_000),
+    ...settle("[data-testid=decision-dock]"),
+    state("scout-1440"),
+    ...shots("01-approval-docked-1440"),
+    // Scrolled to the top: the decision can't scroll away.
+    { eval: "document.querySelector('[data-testid=chat-feed]')?.scrollTo({ top: 0 }), 'noop'" },
+    { sleep: 600 },
+    state("scout-1440-scrolled"),
+    { sleep: 8_000 },
+    state("scout-1440-later"),
+    // I3: the composer keeps the focus; Enter there answers nothing.
+    { eval: "document.querySelector('[data-testid=composer-input]')?.focus(), 'noop'" },
+    { sleep: 200 },
+    press("Enter"),
+    { sleep: 1_200 },
+    state("scout-1440-enter"),
+    // The composer stays usable while a decision waits ("no, do X instead"): it takes text.
+    { type: ["[data-testid=composer-input]", "no, do X instead"] },
+    { sleep: 300 },
+    state("scout-1440-typed"),
+    { eval: "(() => { const input = document.querySelector('[data-testid=composer-input]'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(input, ''); input.dispatchEvent(new Event('input', { bubbles: true })); return 'noop'; })()" },
+    // "⋯" from the keyboard: Enter opens the menu and answers nothing. (A keyboard activation is a
+    // click with detail 0 on the focused button: browser.mjs's press sends Enter without a key code.)
+    { eval: "(() => { const more = document.querySelector('[data-testid=decision-dock] [data-testid=approval-more]'); more?.focus(); more?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 })); return 'noop'; })()" },
+    { sleep: 600 },
+    state("scout-1440-menu-key"),
+    press("Escape"),
+    { sleep: 400 },
+    { click: "[data-testid=decision-dock] [data-testid=approval-more]" },
+    { sleep: 600 },
+    state("scout-1440-menu"),
+    ...shots("02-approval-menu-1440"),
+    press("Escape"),
+    { sleep: 400 },
+    { goto: `${web}/bots/${CHIEF}` },
+    waitUntil(chiefDock, 30_000),
+    ...settle("[data-testid=decision-dock]"),
+    state("chief-1440"),
+    json("chat-live", "return [...document.querySelectorAll('[data-testid=chat-view] > [aria-live=polite]')].map((element) => element.textContent);"),
+    json("sr-labels", "return { peek: document.querySelector('[data-testid=decision-dock] [data-slot=composer-banner-peek]')?.getAttribute('aria-label') ?? null, group: document.querySelector('[data-testid=decision-dock] [data-composer-banner-stack-expanded-items]')?.getAttribute('aria-label') ?? null, live: document.querySelector('[data-testid=dock-announcement]')?.textContent ?? null };"),
+    ...shots("03-two-decisions-1440"),
+    peek,
+    { sleep: 700 },
+    state("chief-1440-expanded"),
+    ...shots("04-two-decisions-expanded-1440"),
+    // The handoff's own "⋯": Always allow A → B. Opened from the keyboard, its one item is the
+    // highlighted one; Enter on it does nothing (I3).
+    { eval: "document.body.click(), 'noop'" },
+    { sleep: 500 },
+    { eval: "(() => { const more = document.querySelector('[data-testid=decision-dock] [data-testid=handoff-more]'); more?.focus(); more?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 })); return 'noop'; })()" },
+    { sleep: 600 },
+    state("chief-1440-handoff-menu"),
+    { eval: "document.querySelector('[data-testid=handoff-always]')?.focus(), 'noop'" },
+    press("Enter"),
+    { sleep: 2_000 },
+    state("chief-1440-handoff-enter"),
+    press("Escape"),
+    { sleep: 400 },
+    { viewport: [390, 844] },
+    { touch: true },
+    { goto: `${web}/bots/${SCOUT}` },
+    waitUntil(scoutDock, 30_000),
+    ...settle("[data-testid=decision-dock]"),
+    state("scout-390"),
+    ...shots("05-approval-docked-390"),
+    // NIT 9: on a phone the target itself opens the full request: its "View full request" is inside that one button, no second control (QA v0.4 bug 5 wants the words shown).
+    json("phone-link", "const link = document.querySelector('[data-testid=decision-dock] [data-testid=approval-view-request]'); return link ? (link.checkVisibility() && !link.closest('[data-testid=approval-target-toggle]')) : null;"),
+    { tap: "[data-testid=decision-dock] [data-testid=approval-target-toggle]" },
+    { sleep: 600 },
+    json("phone-full", "return !!document.querySelector('[data-testid=decision-dock] [data-testid=approval-request]');"),
+    { tap: "[data-testid=decision-dock] [data-testid=approval-target-toggle]" },
+    { sleep: 400 },
+    { tap: "[data-testid=decision-dock] [data-testid=approval-more]" },
+    { sleep: 700 },
+    state("scout-390-menu"),
+    ...shots("06-approval-menu-390"),
+    press("Escape"),
+    { sleep: 400 },
+    { goto: `${web}/bots/${CHIEF}` },
+    waitUntil(chiefDock, 30_000),
+    ...settle("[data-testid=decision-dock]"),
+    state("chief-390"),
+    ...shots("07-two-decisions-390"),
+    { tap: "[data-slot=composer-banner-peek]" },
+    { sleep: 800 },
+    state("chief-390-expanded"),
+    ...shots("08-two-decisions-expanded-390"),
+    // A short phone (or the keyboard up): 390×500, collapsed and with the next card brought forward.
+    { viewport: [390, 500] },
+    { goto: `${web}/bots/${CHIEF}` },
+    waitUntil(chiefDock, 30_000),
+    ...settle("[data-testid=decision-dock]"),
+    state("chief-500"),
+    ...shots("15-two-decisions-390x500"),
+    { tap: "[data-slot=composer-banner-peek]" },
+    { sleep: 900 },
+    state("chief-500-expanded"),
+    ...shots("16-next-decision-390x500"),
+    { goto: `${web}/bots/${SCOUT}` },
+    waitUntil(scoutDock, 30_000),
+    ...settle("[data-testid=decision-dock]"),
+    state("scout-500"),
+    { touch: false },
+    { reducedMotion: true },
+    { sleep: 300 },
+    json("reduced-motion", "const moving = [...document.querySelectorAll('[data-testid=decision-dock] *')].filter((element) => { const style = getComputedStyle(element); return (style.transitionProperty !== 'opacity' && style.transitionProperty !== 'all' && style.transitionDuration !== '0s') || (style.translate !== 'none' && style.translate !== '') ; }); return moving.length;"),
+    { reducedMotion: false },
+  ]);
+  const w = (label: string) => (waiting.get(label) ?? null) as State | null;
+  const approvalIn = (value: State | null) => value?.cards.find((card) => card.kind === "approval") ?? null;
+  const shown = (card: Card | null) => card !== null && card.target?.inView === true && card.deny.length === 1 && card.deny[0]!.inView && !card.deny[0]!.inMenu && !card.deny[0]!.disabled && card.allow.length === 1 && card.allow[0]!.inView && !card.allow[0]!.inMenu;
+  for (const size of ["1440", "390"]) {
+    const scout = w(`scout-${size}`);
+    check(`I1 (${size}): the pending approval shows its target, Deny and Allow once without scrolling, in the dock`, scout?.dock?.count === 1 && shown(approvalIn(scout)), scout && { dock: scout.dock, card: approvalIn(scout) });
+    check(`I6 (${size}): …and not in the feed`, scout?.feedDecisions === 0, scout?.feedDecisions);
+    check(`I5 (${size}): the header still says "Asks first"`, scout?.safety.length === 1 && scout.safety[0]!.text.startsWith("Asks first") && scout.safety[0]!.inView, scout?.safety);
+    check(`I3 (${size}): nothing in the dock took the focus`, scout !== null && !scout.focusInDock, scout?.focusInDock);
+    check(`I2 (${size}): Deny comes before Allow once in the tab order, Always allow is no button on the card`, scout?.firstTab === "decline" && approvalIn(scout)?.always.length === 0, scout && { first: scout.firstTab, always: approvalIn(scout)?.always });
+    const chief = w(`chief-${size}`);
+    const front = chief?.cards.find((card) => card.front) ?? null;
+    check(`several stack (${size}): two decisions, the first in front with "1 of 2", the other "2 of 2" peeking (B6)`, chief?.dock?.count === 2 && chief.cards.length === 2 && front !== null && front.count === "1 of 2" && chief.cards.filter((card) => !card.front).every((card) => card.countText === "2 of 2") && chief.peek, chief && { dock: chief.dock, cards: chief.cards.map((card) => [card.kind, card.front, card.count, card.countText]), peek: chief.peek });
+    check(`I2 (${size}): the handoff in front shows Send once and Don't send, both visible, Don't send not in "⋯"`, front?.kind === "handoff" && front.allow[0]?.inView === true && front.deny[0]?.inView === true && front.deny[0]?.inMenu === false && front.always.length === 0, front);
+    const expanded = w(`chief-${size}-expanded`);
+    check(`I1 (${size}): expanded, the approval behind it shows its target, Deny and Allow once without scrolling`, shown(approvalIn(expanded)), approvalIn(expanded));
+    check(`I6 (${size}): neither decision is in the feed`, chief?.feedDecisions === 0, chief?.feedDecisions);
+  }
+  const short = w("chief-500");
+  const shortFront = short?.cards.find((card) => card.front) ?? null;
+  check("MUST 3 (390×500): the handoff in front keeps Send once and Don't send in view (its card scrolls, its actions don't)", shortFront?.kind === "handoff" && shortFront.allow[0]?.inView === true && shortFront.deny[0]?.inView === true, shortFront);
+  check("MUST 3/I1 (390×500): the approval brought forward shows its target, Deny and Allow once in view", shown(approvalIn(w("chief-500-expanded"))) && approvalIn(w("chief-500-expanded"))!.front, approvalIn(w("chief-500-expanded")));
+  check("MUST 3/I1 (390×500): a lone approval shows its target, Deny and Allow once in view", shown(approvalIn(w("scout-500"))), approvalIn(w("scout-500")));
+  check("NIT 9 (390): no separate 'View full request' control on the phone (the words sit in the target's button); a tap on the target opens the full request", waiting.get("phone-link") === false && waiting.get("phone-full") === true, { link: waiting.get("phone-link"), full: waiting.get("phone-full") });
+  const unknown = approvalIn(w("chief-1440-expanded"));
+  check("NIT 11: when the provider didn't say which command, Deny is the primary button", unknown?.target?.text === "The provider didn't say which command." && unknown.deny[0]?.tone === "primary" && unknown.allow[0]?.tone === "secondary", unknown);
+  const labels = waiting.get("sr-labels") as { peek: string | null; group: string | null; live: string | null } | undefined;
+  check("SHOULD 8: screen readers hear 'Show 1 more decision' and 'Other decisions'", labels?.peek === "Show 1 more decision" && labels.group === "Other decisions", labels);
+  check("NIT 10: the dock's live region says what and the count ('Waiting on you: A handoff (1 of 2)')", labels?.live === "Waiting on you: A handoff (1 of 2)", labels?.live);
+  check("NIT 10: the chat's live region says who, what and the count ('Chief of Staff needs you: A handoff (1 of 2)')", (waiting.get("chat-live") as Array<string> | undefined)?.includes("Chief of Staff needs you: A handoff (1 of 2)") === true, waiting.get("chat-live"));
+  check("SHOULD 7: under reduced motion nothing in the dock slides (only fades)", waiting.get("reduced-motion") === 0, waiting.get("reduced-motion"));
+  const scrolled = w("scout-1440-scrolled");
+  check("I6: scrolled to the top of the chat, the decision is still in view", shown(approvalIn(scrolled)) && scrolled?.dock?.inView === true, approvalIn(scrolled));
+  check("I6: …and 8 s later it is still there (never auto-dismissed)", shown(approvalIn(w("scout-1440-later"))), approvalIn(w("scout-1440-later")));
+  const entered = w("scout-1440-enter");
+  check("I3: Enter in the empty composer answers nothing (the card still waits)", entered?.dock?.count === 1 && shown(approvalIn(entered)) && entered.composer?.focused === true, entered && { dock: entered.dock, composer: entered.composer });
+  const typed = w("scout-1440-typed");
+  check("change 5: the composer stays usable while a decision waits (it takes 'no, do X instead')", typed?.composer?.disabled === false && /no, do X instead/.test(typed.composer.value), typed?.composer);
+  const keyMenu = w("scout-1440-menu-key");
+  check("I3: Enter on \"⋯\" opens the menu and answers nothing", keyMenu?.dock?.count === 1 && (keyMenu?.menu.length ?? 0) > 0, keyMenu && { dock: keyMenu.dock, menu: keyMenu.menu });
+  const menu = w("scout-1440-menu");
+  check("I2: \"⋯\" never holds Deny (1440)", menu !== null && menu.menu.length > 0 && menu.menu.every((item) => item.decision !== "decline"), menu?.menu);
+  // The launcher's real offer for the fake agent's edit (OPEN_BOTS_DEV_FAKE_RULE_OFFERS, offers only),
+  // through bot-web's ruleOfferFor → alwaysAllowLabel: exactly one Always allow, its scope named.
+  const memoryPath = (title: string | null) => /^Saves a rule for exactly: \/\S*\/scout\/MEMORY\.md$/.test(title ?? "");
+  const exactAlways = (items: State["menu"]) => {
+    const always = items.filter((item) => item.decision === "always");
+    return always.length === 1 && always[0]!.label === "Always allow edits to MEMORY.md" && memoryPath(always[0]!.title) && !always[0]!.highlighted;
+  };
+  check("I4: \"⋯\" holds one Always allow, labelled with its exact scope: 'Always allow edits to MEMORY.md' (1440)", menu !== null && exactAlways(menu.menu), menu?.menu);
+  check("SHOULD 5: the session grant names its scope: 'Allow edits this session'", menu?.menu.some((item) => item.decision === "acceptForSession" && item.label === "Allow edits this session") === true, menu?.menu);
+  const phoneMenu = w("scout-390-menu");
+  check("I2/I4 (390): \"⋯\" never holds Deny; its Always allow says 'Always allow edits to MEMORY.md'", phoneMenu !== null && phoneMenu.menu.every((item) => item.decision !== "decline") && exactAlways(phoneMenu.menu), phoneMenu?.menu);
+  const handoffMenu = w("chief-1440-handoff-menu");
+  check("I4: the handoff's Always allow names both Bots: 'Always allow Chief of Staff → Inbox Triage'", handoffMenu?.menu.some((item) => item.decision === "always" && item.label.startsWith("Always allow Chief of Staff → Inbox Triage")) === true && handoffMenu.menu.every((item) => item.decision !== "decline"), handoffMenu?.menu);
+
+  // ---- answers: what leaves, what folds, what never does -----------------------------------------
+  const answers = browse("answers", [
+    { goto: `${web}/bots/${CHIEF}` },
+    waitUntil(chiefDock, 30_000),
+    ...settle("[data-testid=decision-dock]"),
+    peek,
+    { sleep: 700 },
+    { click: "[data-testid=decision-dock] [data-dock-item=approval] [data-decision=decline]" },
+    waitUntil(dockOf(1), 20_000),
+    { sleep: 2_500 },
+    state("chief-denied"),
+    // Only the handoff waits now: it holds no turn, so a message goes as usual and no note says otherwise.
+    { type: ["[data-testid=composer-input]", "Thanks, that's all for now"] },
+    { eval: "document.querySelector('[data-testid=composer-input]')?.focus(), 'noop'" },
+    press("Enter"),
+    { sleep: 1_500 },
+    json("chief-note", "return document.querySelector('[data-testid=dock-sent-note]')?.textContent ?? null;"),
+    { goto: `${web}/bots/${SCOUT}` },
+    waitUntil(scoutDock, 30_000),
+    ...settle("[data-testid=decision-dock]"),
+    { click: "[data-testid=decision-dock] [data-decision=accept]" },
+    waitUntil("!document.querySelector('[data-testid=decision-dock]')", 20_000),
+    waitUntil("document.querySelector('[data-testid=worked-toggle]')", 20_000),
+    { sleep: 1_500 },
+    state("scout-allowed"),
+    ...shots("09-allowed-folded-1440"),
+    { eval: "[...document.querySelectorAll('[data-testid=worked-toggle]')].at(-1)?.click(), 'noop'" },
+    { sleep: 900 },
+    state("scout-unfolded"),
+    ...shots("10-allowed-unfolded-1440"),
+    { goto: `${web}/bots/${INBOX}` },
+    ...settle("[data-testid=worked-toggle]"),
+    state("inbox-folded"),
+    { eval: "[...document.querySelectorAll('[data-testid=worked-toggle]')].at(-1)?.click(), 'noop'" },
+    { sleep: 900 },
+    state("inbox-unfolded"),
+    ...shots("11-steps-summary-1440"),
+    { viewport: [390, 844] },
+    { goto: `${web}/bots/${INBOX}` },
+    ...settle("[data-testid=worked-toggle]"),
+    state("inbox-390"),
+    ...shots("12-folded-turn-390"),
+  ]);
+  const a = (label: string) => (answers.get(label) ?? null) as State | null;
+  const denied = a("chief-denied");
+  check("answered (Deny), the approval leaves the dock; the handoff still waits there", denied?.dock?.count === 1 && denied.cards[0]?.kind === "handoff", denied && { dock: denied.dock, cards: denied.cards.map((card) => card.kind) });
+  check("NIT (r2): no 'Sent…' note when only a handoff waits (it holds no turn)", answers.get("chief-note") === null, answers.get("chief-note"));
+  check("change 6: 'Denied' stays in the feed, never folded", denied?.outcomes.some((line) => line.startsWith("Denied")) === true, denied?.outcomes);
+  const allowed = a("scout-allowed");
+  check("change 6: once the turn ended, it is one 'Worked for' line and 'Allowed once' is folded into it", allowed !== null && allowed.dock === null && allowed.worked.length >= 1 && allowed.outcomes.every((line) => !line.startsWith("Allowed once")), allowed && { dock: allowed.dock, worked: allowed.worked, outcomes: allowed.outcomes });
+  check("SHOULD 4: the folded line says what ran: 'Worked for … · Edited MEMORY.md'", allowed?.worked.some((entry) => /^Worked for .+ · Edited MEMORY\.md$/.test(entry.text)) === true, allowed?.worked);
+  check("change 6: …and 'Memory updated' folds with it", allowed !== null && allowed.chips.every((chip) => !chip.includes("Memory updated")), allowed?.chips);
+  const unfolded = a("scout-unfolded");
+  check("change 6: opened, the fold shows 'Allowed once' and 'Memory updated' in place", unfolded?.outcomes.some((line) => line.startsWith("Allowed once")) === true && unfolded.chips.some((chip) => chip.includes("Memory updated")), unfolded && { outcomes: unfolded.outcomes, chips: unfolded.chips });
+  const inbox = a("inbox-unfolded");
+  const inboxFolded = a("inbox-folded");
+  check("change 6: consecutive steps get T3's one summary line ('…ran 2 commands…') on the fold", inboxFolded?.worked.some((entry) => /· .*\b(Ran|Read|Searched|Changed|Used|ran|read|searched|changed|used)\b/.test(entry.text)) === true, inboxFolded?.worked);
+  check("bug 8: a failed step shows while the turn is folded", (inboxFolded?.failedSteps ?? 0) >= 1, inboxFolded && { failed: inboxFolded.failedSteps, rows: inboxFolded.stepRows });
+  check("bug 8: opened, the fold lists its steps with no second line repeating it, the failure still in view", inbox !== null && inbox.stepGroups.length === 0 && inbox.stepRows > 1 && inbox.failedSteps >= 1, inbox && { groups: inbox.stepGroups, rows: inbox.stepRows, failed: inbox.failedSteps });
+  check("change 6: on a phone the finished turn is one 'Worked for' line", (a("inbox-390")?.worked.length ?? 0) >= 1 && a("inbox-390")!.worked.every((entry) => entry.expanded === "false"), a("inbox-390")?.worked);
+
+  // ---- a double tap never answers the next card unseen (review r1 MUST 1) ------------------------
+  await idle(INBOX);
+  await withT3Script(t3(), (client) => client.send(homes[INBOX]!, "/script approval"));
+  check("Inbox Triage asks twice in one turn (the next card comes into the same place)", (await pendingCard(INBOX)) !== null);
+  const double = browse("double", [
+    { goto: `${web}/bots/${INBOX}` },
+    waitUntil(`${dockOf(1)} && document.querySelector('[data-testid=decision-dock] [data-decision=accept]:not(:disabled)')`, 30_000),
+    ...settle("[data-testid=decision-dock]"),
+    // Allow once, then the same spot again the moment the next card is there: as a double tap lands.
+    {
+      eval: `new Promise((resolve) => {
+        const key = () => document.querySelector('[data-testid=decision-dock] [data-composer-banner-drawer] [data-dock-item]')?.getAttribute('data-row-key') ?? null;
+        const first = key();
+        const button = document.querySelector('[data-testid=decision-dock] [data-composer-banner-drawer] [data-decision=accept]');
+        const box = button.getBoundingClientRect();
+        const x = box.x + box.width / 2, y = box.y + box.height / 2;
+        button.click();
+        const started = Date.now();
+        const tick = () => {
+          const now = key();
+          if (now !== null && now !== first) {
+            const hit = document.elementFromPoint(x, y)?.closest('button');
+            const live = hit ? !hit.disabled && !hit.closest('fieldset:disabled') : false;
+            hit?.click();
+            resolve(JSON.stringify({ label: 'double-tap', value: { first, second: now, after: Date.now() - started, hit: hit?.getAttribute('data-decision') ?? hit?.textContent ?? null, live } }));
+          } else if (Date.now() - started > 15000) resolve(JSON.stringify({ label: 'double-tap', value: null }));
+          else setTimeout(tick, 10);
+        };
+        tick();
+      })`,
+    },
+    { sleep: 1_500 },
+    state("double-after"),
+    { sleep: 500 },
+    state("double-settled"),
+  ]);
+  const tap = double.get("double-tap") as { first: string; second: string; hit: string | null; live: boolean } | null | undefined;
+  const second = await pendingCard(INBOX, 3_000);
+  check("MUST 1: a second tap the moment the next card takes the spot does nothing (its buttons wait)", tap !== null && tap !== undefined && tap.first !== tap.second && tap.live === false && second !== null, { tap, pending: second?.requestId ?? null });
+  const settled = (double.get("double-settled") ?? null) as State | null;
+  check("MUST 1: …then the next card is answerable, still waiting, Deny and Allow once live", settled?.dock?.count === 1 && settled.cards[0]?.allow[0]?.disabled === false && settled.cards[0]?.deny[0]?.disabled === false, settled?.cards[0]);
+  }
+  // ---- a question docks too (T3's user-input panel, our letters) --------------------------------
+  await idle(SCOUT);
+  await withT3Script(t3(), (client) => client.send(homes[SCOUT]!, "/script question"));
+  const deadline = Date.now() + 30_000;
+  let asked = false;
+  while (!asked && Date.now() < deadline) {
+    asked = (await withT3Script(t3(), (client) => client.threadChat(homes[SCOUT]!))).pending.questions.length > 0;
+    if (!asked) await sleep(300);
+  }
+  check("Research Scout asks a question", asked);
+  const question = browse("question", [
+    { goto: `${web}/bots/${SCOUT}` },
+    waitUntil("document.querySelector('[data-testid=decision-dock] [data-testid=question-card]')", 30_000),
+    ...settle("[data-testid=decision-dock]"),
+    state("question-1440"),
+    ...shots("13-question-docked-1440"),
+    // Sending while a card waits: one line says when the Bot reads it (review r1 SHOULD 6).
+    { type: ["[data-testid=composer-input]", "Lisbon, unless it rains"] },
+    { eval: "document.querySelector('[data-testid=composer-input]')?.focus(), 'noop'" },
+    press("Enter"),
+    waitUntil("document.querySelector('[data-testid=dock-sent-note]')", 10_000),
+    json("sent-note", "return document.querySelector('[data-testid=dock-sent-note]')?.textContent ?? null;"),
+    { sleep: 1_500 },
+    state("question-after-send"),
+    json("steer-now", "return [...document.querySelectorAll('button')].filter((button) => button.textContent.trim() === 'Steer now').length;"),
+    ...shots("18-sent-while-waiting-1440"),
+    { viewport: [390, 844] },
+    { sleep: 600 },
+    ...shots("14-question-docked-390"),
+    { viewport: [390, 500] },
+    { sleep: 800 },
+    state("question-500"),
+    ...shots("17-question-390x500"),
+    { viewport: [1440, 900] },
+    { sleep: 600 },
+    { click: "[data-testid=decision-dock] [data-testid=question-option]" },
+    // The second question ("Anything else?") is free text: type its answer.
+    { type: ["[data-testid=decision-dock] fieldset:nth-of-type(2) [data-testid=question-custom]", "Avoid Nov 13 mornings"] },
+    { sleep: 300 },
+    json("question-before-submit", "const card = document.querySelector('[data-testid=decision-dock] [data-testid=question-card]'); const button = card?.querySelector('[data-testid=question-submit]'); const box = button?.getBoundingClientRect(); const hit = box ? document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) : null; return { disabled: button?.disabled ?? null, hit: hit === button || !!button?.contains(hit), checked: [...(card?.querySelectorAll('[aria-checked=true]') ?? [])].map((option) => option.textContent), custom: [...(card?.querySelectorAll('[data-testid=question-custom] input, input[data-testid=question-custom]') ?? [])].map((input) => input.value) };"),
+    { click: "[data-testid=decision-dock] [data-testid=question-submit]" },
+    { sleep: 1_500 },
+    json("question-after-submit", "const card = document.querySelector('[data-testid=decision-dock] [data-testid=question-card]'); return card ? { error: card.querySelector('[role=alert]')?.textContent ?? null, text: card.innerText.slice(0, 300) } : null;"),
+    { screenshot: path.join(shotsDir, "debug-question-after-submit.png") },
+    waitUntil("!document.querySelector('[data-testid=decision-dock]')", 20_000),
+    waitUntil("document.querySelectorAll('[data-testid=worked-toggle]').length >= 2", 20_000),
+    { sleep: 1_500 },
+    state("question-answered"),
+  ]);
+  const q = (label: string) => (question.get(label) ?? null) as State | null;
+  const asking = q("question-1440");
+  check("a question docks above the composer, out of the feed, the composer still usable", asking?.cards[0]?.kind === "question" && asking.feedDecisions === 0 && asking.composer?.disabled === false && !asking.focusInDock, asking && { cards: asking.cards.map((card) => card.kind), feed: asking.feedDecisions, composer: asking.composer, focus: asking.focusInDock });
+  say(`question before submit: ${JSON.stringify(question.get("question-before-submit"))}; after: ${JSON.stringify(question.get("question-after-submit"))}`);
+  check("SHOULD 6: sent while a card waits, the dock says 'Sent. It reads this after you answer.'", question.get("sent-note") === "Sent. It reads this after you answer.", question.get("sent-note"));
+  check("SHOULD 6: …and it queued: the question still waits in the dock (a steer would have closed it unanswered)", q("question-after-send")?.cards[0]?.kind === "question", q("question-after-send")?.cards.map((card) => card.kind));
+  check("MUST (r2): while the card waits, the queued message offers no 'Steer now' (it would close the card unanswered)", question.get("steer-now") === 0, question.get("steer-now"));
+  const shortQuestion = q("question-500")?.cards.find((card) => card.kind === "question") ?? null;
+  check("MUST 3 (390×500): a two-question card keeps its header and Answer in view (its body scrolls)", shortQuestion?.question?.header === true && shortQuestion.question.answer === true, shortQuestion);
+  const answered = q("question-answered");
+  check("answered, it leaves the dock, and 'You answered' folds with the finished turn", answered !== null && answered.dock === null && answered.outcomes.every((line) => !line.startsWith("You answered")), answered && { dock: answered.dock, outcomes: answered.outcomes });
+
+  // ---- docked questions answered end to end: three at once (picks in one go, free text), at 1440
+  // and 390; one question with one choice (a tap answers); one free-text question (d8c8e24) -------
+  const ask = async (script: unknown) => {
+    await idle(SCOUT);
+    await withT3Script(t3(), (client) => client.send(homes[SCOUT]!, `/script ${JSON.stringify(script)}`));
+    const until = Date.now() + 30_000;
+    while (Date.now() < until) {
+      if ((await withT3Script(t3(), (client) => client.threadChat(homes[SCOUT]!))).pending.questions.length > 0) return true;
+      await sleep(300);
+    }
+    return false;
+  };
+  const answeredRun = async () => {
+    await idle(SCOUT, 30_000).catch(() => undefined);
+    const chat = await withT3Script(t3(), (client) => client.threadChat(homes[SCOUT]!));
+    return chat.pending.questions.length === 0 && !chat.activity.working;
+  };
+  const THREE = { steps: [{ question: "Three quick questions to set me up.", fields: [{ id: "role", title: "Your role", options: ["Plans your day", "Sorts your mail"] }, { id: "updates", title: "Updates", options: ["Short bullets", "A paragraph"] }, { id: "hours", title: "Working hours", description: "When should I reach you?" }] }, { say: "Noted." }] };
+  const ONE = { steps: [{ question: "One thing first.", fields: [{ id: "venue", title: "Venue", options: ["Lisbon", "Porto"] }] }, { say: "Holding it." }] };
+  const FREE = { steps: [{ question: "Anything to avoid?", fields: [{ id: "avoid", title: "Avoid", description: "Dates, places…" }] }, { say: "Got it." }] };
+  const dockQuestion = "document.querySelector('[data-testid=decision-dock] [data-testid=question-card]')";
+  const answerThree: ReadonlyArray<Step> = [
+    waitUntil(dockQuestion, 30_000),
+    { sleep: 700 },
+    // Every first option in one go (as a quick double tap lands), then the free text.
+    { eval: "document.querySelectorAll('[data-testid=decision-dock] [data-testid=question-card] fieldset').forEach((set) => set.querySelector('[data-testid=question-option]')?.click()), 'noop'" },
+    { type: ["[data-testid=decision-dock] fieldset:nth-of-type(3) [data-testid=question-custom]", "Weekdays 9–5"] },
+    { sleep: 300 },
+    json("three-submit", "const button = document.querySelector('[data-testid=decision-dock] [data-testid=question-submit]'); return button ? button.matches(':enabled') : null;"),
+    { click: "[data-testid=decision-dock] [data-testid=question-submit]" },
+    waitUntil(`!${dockQuestion}`, 15_000),
+  ];
+  const results: Record<string, unknown> = {};
+  for (const [label, width, height] of [["1440", 1440, 900], ["390", 390, 844]] as const) {
+    const asked3 = await ask(THREE);
+    const run3 = browse(`three-${label}`, [{ viewport: [width, height] }, { goto: `${web}/bots/${SCOUT}` }, ...answerThree, ...(label === "390" ? shots("19-three-questions-answered-390") : [])]);
+    results[label] = { asked: asked3, enabled: run3.get("three-submit"), answered: await answeredRun() };
+    check(`d8c8e24 (${label}): a docked three-question card takes every pick and the free text, Answer works, and the turn goes on`, asked3 && run3.get("three-submit") === true && (await answeredRun()), results[label]);
+  }
+  const askedOne = await ask(ONE);
+  browse("one-question", [{ viewport: [390, 844] }, { goto: `${web}/bots/${SCOUT}` }, waitUntil(dockQuestion, 30_000), { sleep: 700 }, { tap: "[data-testid=decision-dock] [data-testid=question-option]" }, waitUntil(`!${dockQuestion}`, 15_000)]);
+  check("d8c8e24: one question with one choice is answered by a tap (390)", askedOne && (await answeredRun()));
+  const askedFree = await ask(FREE);
+  const free = browse("free-question", [
+    { goto: `${web}/bots/${SCOUT}` },
+    waitUntil(dockQuestion, 30_000),
+    { sleep: 700 },
+    { type: ["[data-testid=decision-dock] [data-testid=question-custom]", "Nov 13 mornings"] },
+    { sleep: 300 },
+    json("free-submit", "return document.querySelector('[data-testid=decision-dock] [data-testid=question-submit]')?.matches(':enabled') ?? null;"),
+    { click: "[data-testid=decision-dock] [data-testid=question-submit]" },
+    waitUntil(`!${dockQuestion}`, 15_000),
+  ]);
+  check("d8c8e24: a free-text question is answered with what you type (1440)", askedFree && free.get("free-submit") === true && (await answeredRun()), free.get("free-submit"));
+  say(`screenshots in ${shotsDir}`);
+} catch (error) {
+  exitCode = 1;
+  check("the run", false, String((error as Error)?.stack ?? error));
+} finally {
+  try {
+    openbots("stop");
+  } catch {
+    // already stopped
+  }
+  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+}
+const failed = checks.filter((entry) => !entry.ok).length;
+say(JSON.stringify({ checks: checks.length, failed }));
+process.exit(failed > 0 || exitCode !== 0 ? 1 : 0);

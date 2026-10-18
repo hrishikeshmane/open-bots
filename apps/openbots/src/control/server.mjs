@@ -26,6 +26,11 @@
 //   POST   /v1/executor/connections/:id/cancel
 //   POST   /v1/executor/disconnect {app,requirement,account}  unlink (and delete when unused); refreshes Bots
 //   POST   /v1/executor/dashboard-link {path}          a one-use pairing link into Executor's dashboard
+//   POST   /v1/executor/turn-on {}                     Turn on apps: set up (managed) and start Executor, in the background
+//   GET    /v1/executor/available                      Executor's own catalog of apps to add, each with `added`
+//   POST   /v1/executor/apps {entry,name?}             add an app from that catalog (grants nothing to any Bot)
+//   POST   /v1/executor/apps/custom {name,url}         add a custom app from an MCP server URL (validated; grants nothing)
+//   POST   /v1/executor/held/release {slug}            a held-back slug (appQuarantine.mjs) back, once Executor no longer has that app
 //   GET    /v1/connectors                              every Bot's grant and install state
 //   POST   /v1/connectors/refresh {app?}               regenerate installed Bots (grants.mjs)
 //   GET    /v1/connectors/:botId                       { allowlist, manifest, bundle: [{name,size}] }
@@ -102,6 +107,8 @@ import { probeT3, probeWhenUp, readEndpoints } from "./endpoints.mjs";
 import * as Connectors from "./connectors.mjs";
 import * as Executor from "./executor.mjs";
 import { sidecarStatus } from "./executorSidecar.mjs";
+import * as ExecutorApps from "./executorApps.mjs";
+import { turnOnExecutor } from "../executorCli.mjs";
 import * as Grants from "./grants.mjs";
 import { fdChecksAvailable, GuardError } from "./fsguard.mjs";
 import * as Files from "./files.mjs";
@@ -280,6 +287,8 @@ export async function startControlServer({
   codexEnsureEveryMs = CODEX_ENSURE_EVERY_MS,
   limits = null,
   t3StartupMs = 120_000,
+  /** Turn on apps (executorCli.mjs `turnOnExecutor`: set up and start Executor); tests pass a stand-in. */
+  executorTurnOn = turnOnExecutor,
   resweepMs = RESWEEP_MS,
   scheduleSweep = (run, ms) => void setTimeout(run, ms).unref(),
   /**
@@ -479,6 +488,30 @@ export async function startControlServer({
   /** The Executor config, read per request (`openbots executor setup` may change it while we run). */
   const executorConfig = () => Executor.readExecutorConfig(paths, { dev: paths.dev }).config;
   const refreshedConnections = new Set();
+  /**
+   * Turn on apps (POST /v1/executor/turn-on): one at a time, in the background (a first start
+   * downloads Executor); GET /v1/executor reports it as `turnOn` so the page can wait for it.
+   */
+  let turnOn = { state: "idle", error: null, at: null };
+  // A dev launcher's QA turns on the fake Executor instead (never a prod launcher).
+  const fakeTurnOn = () => paths.dev === true && process.env.OPEN_BOTS_DEV_EXECUTOR === "fake";
+  const startTurnOn = () => {
+    if (turnOn.state === "starting") return turnOn;
+    const fake = fakeTurnOn();
+    turnOn = { state: "starting", error: null, at: new Date().toISOString() };
+    void Promise.resolve()
+      .then(() => executorTurnOn(paths, { dev: paths.dev === true, fake }))
+      .then(
+        (result) => {
+          Executor.invalidateCatalog();
+          turnOn = { state: result.reachable ? "on" : "failed", error: result.reachable ? null : (result.error ?? "Executor isn't answering yet"), at: new Date().toISOString() };
+        },
+        (error) => {
+          turnOn = { state: "failed", error: String(error?.message ?? error).slice(0, 500), at: new Date().toISOString() };
+        },
+      );
+    return turnOn;
+  };
   /** codex-bots approval lookups since start: how many found the model's call, the last that did not. */
   const codexChecks = { read: 0, unread: 0, lastReadAt: null, lastUnread: null };
   const query = (request) => new URL(String(request.url ?? "/"), "http://control.invalid").searchParams;
@@ -548,7 +581,18 @@ export async function startControlServer({
       return { ...result, sessionAllowed: result.verdict === "sandboxed" ? codexBotsVerify(paths).state === "verified" : result.verdict === "allowed" };
     }],
     // Executor (executor.mjs): status, the grantable catalog, the connect flow, disconnect.
-    ["GET", ["v1", "executor"], () => Executor.executorStatus(paths, { dev: paths.dev, sidecar: (config) => sidecarStatus(paths, config) })],
+    // A dev launcher whose Turn on starts the fake Executor (QA) has no glibc to need.
+    ["GET", ["v1", "executor"], async () => ({ ...(await Executor.executorStatus(paths, { dev: paths.dev, sidecar: (config) => sidecarStatus(paths, config), ...(fakeTurnOn() ? { hostProblem: null } : {}) })), turnOn, heldApps: ExecutorApps.heldApps(paths) })],
+    // Turn on apps from the web app: `openbots executor setup` + `start` as one step (computer only).
+    ["POST", ["v1", "executor", "turn-on"], async (request) => {
+      await readJson(request, 1024);
+      return startTurnOn();
+    }],
+    // Adding apps inside OpenBots (executorApps.mjs): Executor's catalog, an entry from it, a custom MCP server.
+    ["GET", ["v1", "executor", "available"], () => ExecutorApps.availableApps(executorConfig())],
+    ["POST", ["v1", "executor", "apps"], async (request) => ExecutorApps.addCatalogApp(paths, executorConfig(), await readJson(request, 4096))],
+    ["POST", ["v1", "executor", "apps", "custom"], async (request) => ExecutorApps.addCustomApp(paths, executorConfig(), await readJson(request, 4096))],
+    ["POST", ["v1", "executor", "held", "release"], async (request) => ExecutorApps.releaseHeldApp(paths, executorConfig(), await readJson(request, 1024))],
     ["GET", ["v1", "executor", "catalog"], (request) => Executor.executorCatalog(paths, executorConfig(), { fresh: query(request).get("fresh") === "1" })],
     ["POST", ["v1", "executor", "connections"], async (request) => Executor.startConnection(paths, executorConfig(), await readJson(request))],
     ["GET", ["v1", "executor", "connections", ":id"], async (_request, params) => {

@@ -142,8 +142,8 @@ describe("sandbox tools on the bots PATH", () => {
     assert.deepEqual(built.problems, []);
     // Without a dedicated $HOME: the PATH, no home pointers.
     assert.deepEqual(botsProviderEnvironment({ env: { PATH: serverPath() }, toolsBin: tools, nodeBin, systemDirs: SYSTEM }), [{ name: "PATH", value: built.value }]);
-    // The host's extra environment ($OPEN_BOTS_PROVIDER_ENV), never one of the launcher's own names.
-    assert.deepEqual(botsProviderEnvironment({ env: { PATH: serverPath(), OPEN_BOTS_PROVIDER_ENV: "WRAPPER_SKIP_SETUP=1, PATH=/evil,HOME=/x,bad name=1,=2,EMPTY=" }, toolsBin: tools, nodeBin, systemDirs: SYSTEM }), [
+    // The host's extra environment ($OPEN_BOTS_PROVIDER_ENV), never one of the launcher's own names, nor a loader's or shell startup's (review L2).
+    assert.deepEqual(botsProviderEnvironment({ env: { PATH: serverPath(), OPEN_BOTS_PROVIDER_ENV: "WRAPPER_SKIP_SETUP=1, PATH=/evil,HOME=/x,bad name=1,=2,EMPTY=,LD_PRELOAD=/x.so,LD_LIBRARY_PATH=/x,DYLD_INSERT_LIBRARIES=/x,NODE_OPTIONS=--require=/x,BASH_ENV=/x,ENV=/x" }, toolsBin: tools, nodeBin, systemDirs: SYSTEM }), [
       { name: "PATH", value: built.value },
       { name: "WRAPPER_SKIP_SETUP", value: "1" },
     ]);

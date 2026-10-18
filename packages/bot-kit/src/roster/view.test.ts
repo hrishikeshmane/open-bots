@@ -69,6 +69,12 @@ describe("attention for the roster", () => {
     expect(statusLine(seen)).toBe("Couldn't reply: Provider crashed");
   });
 
+  it("never suggests `claude auth login` for a signed-out Bot: it names the provider the Bots sign in with (QA v0.4 bug 11)", () => {
+    const failed = thread({ status: "failed", lastError: "Claude could not authenticate. For subscription login, run `claude auth login` on this environment's machine, then start a new thread.", latestRunCompletedAt: at("09:00") });
+    expect(statusLine(failed, deriveAttention(failed), null, "Amazon Bedrock")).toBe("Couldn't reply: sign in to Amazon Bedrock again");
+    expect(statusLine(failed)).toBe("Couldn't reply: sign in to your provider again");
+  });
+
   it("says 'Model not available' for a model this account can't use, as the chat's card does (FI-12)", () => {
     const failed = thread({
       status: "failed",
@@ -91,12 +97,13 @@ describe("attention for the roster", () => {
     expect(statusLine(failed, deriveAttention(failed), { blocker, botsInstanceId: "claude-bots" })).toBe(blocker.message);
     // An older failure, or one that isn't login-shaped, keeps its own line (R3-013).
     const older = { ...failed, latestRunCompletedAt: "2026-10-07T10:00:00.000Z" };
-    expect(statusLine(older, deriveAttention(older), { blocker, botsInstanceId: "claude-bots" })).toMatch(/^Couldn't reply: Claude could not/);
+    // (the server's signed-out text names `claude auth login`, so it reads as a sign-in: QA v0.4 bug 11)
+    expect(statusLine(older, deriveAttention(older), { blocker, botsInstanceId: "claude-bots" })).toBe("Couldn't reply: sign in to your provider again");
     const crashed = { ...failed, lastError: "Provider crashed" };
     expect(statusLine(crashed, deriveAttention(crashed), { blocker, botsInstanceId: "claude-bots" })).toBe("Couldn't reply: Provider crashed");
-    expect(statusLine(failed, deriveAttention(failed), { blocker: null, botsInstanceId: "claude-bots" })).toBe(`Couldn't reply: ${summarizeMessage(auth, 90)}`);
+    expect(statusLine(failed, deriveAttention(failed), { blocker: null, botsInstanceId: "claude-bots" })).toBe("Couldn't reply: sign in to your provider again");
     const onFake = { ...failed, model: { instanceId: "fake" } };
-    expect(statusLine(onFake, deriveAttention(onFake), { blocker, botsInstanceId: "claude-bots" })).toMatch(/^Couldn't reply: Claude could not/);
+    expect(statusLine(onFake, deriveAttention(onFake), { blocker, botsInstanceId: "claude-bots" })).toBe("Couldn't reply: sign in to your provider again");
   });
 });
 

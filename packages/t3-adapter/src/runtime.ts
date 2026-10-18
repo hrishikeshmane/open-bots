@@ -167,6 +167,25 @@ function hostLayer(host: T3Host) {
     Persistence.EnvironmentOwnedDataCleanup.of({ clear: () => Effect.void }),
   );
 
+  /**
+   * The global WebSocket, except that a send on a socket already closing is dropped quietly. Effect's
+   * socket writer sends without checking the state, so a request that races the server's close (the
+   * launcher stopping, a restart) made Chrome log "WebSocket is already in CLOSING or CLOSED state"
+   * as a page error; the browser drops that data anyway, and the client reconnects on the close.
+   */
+  const layerWebSocketConstructor = Layer.succeed(Socket.WebSocketConstructor)((url, protocols) => {
+    if (protocols !== undefined && typeof protocols !== "string" && !Array.isArray(protocols)) {
+      throw new TypeError("WebSocket client options are not supported by the global WebSocket constructor");
+    }
+    const socket = new globalThis.WebSocket(url, protocols);
+    const send = socket.send.bind(socket);
+    socket.send = (data) => {
+      if (socket.readyState === globalThis.WebSocket.CLOSING || socket.readyState === globalThis.WebSocket.CLOSED) return;
+      send(data);
+    };
+    return socket;
+  });
+
   /** Command ids and other randomness come from WebCrypto. */
   const layerCrypto = Layer.succeed(
     Crypto.Crypto,
@@ -188,7 +207,7 @@ function hostLayer(host: T3Host) {
     layerEnvironmentOwnedDataCleanup,
   );
 
-  const layerTransport = Layer.mergeAll(layerHttpClient, Socket.layerWebSocketConstructorGlobal, layerNoRelay);
+  const layerTransport = Layer.mergeAll(layerHttpClient, layerWebSocketConstructor, layerNoRelay);
 
   const layerSnapshotLoaders = Layer.mergeAll(
     ShellSnapshotLoader.layer,

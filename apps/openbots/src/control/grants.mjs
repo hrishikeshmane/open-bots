@@ -40,6 +40,7 @@ import {
   assertBotId,
   connectorBotIds,
   getAllowlist,
+  installedApps,
   INSTALLED_FILE,
   NON_READ,
   readInstalled,
@@ -48,6 +49,7 @@ import {
   validateAllowlist,
   writeInstalled,
 } from "./connectors.mjs";
+import { quarantineViolation, withoutQuarantined } from "./appQuarantine.mjs";
 import { auditChainStatus, moveHeadsToArchive, recordAuditHeads } from "./auditChain.mjs";
 import { backendArgs, CONNECTORS_CLI, readExecutorConfig, runConnectorsCli } from "./executor.mjs";
 import { ensureRoot, GuardError, listManaged, readManaged, removeManaged, resolveManaged, writeManaged } from "./fsguard.mjs";
@@ -225,6 +227,8 @@ async function applyUnlocked(paths, botId, allowlist, { dev }) {
   }
   const { config, problem } = readExecutorConfig(paths, { dev });
   if (config === null) throw new GuardError(409, problem ?? "Executor is not set up (openbots executor setup)");
+  // A held-back slug (appQuarantine.mjs) is installed for no Bot; the saved allowlist keeps it.
+  const apps = withoutQuarantined(paths, allowlist.apps);
   // Without the sandbox, approving any shell command hands out the Executor key: no acting grant
   // then, unless the user opted in with its own confirm (botsSettings.mjs).
   const policy = connectorSandboxPolicy(paths);
@@ -256,7 +260,7 @@ async function applyUnlocked(paths, botId, allowlist, { dev }) {
         "--bot",
         botId,
         "--apps",
-        FORMATTED(allowlist.apps),
+        FORMATTED(apps),
         "--bot-dir",
         folder,
         ...backendArgs(config),
@@ -272,7 +276,7 @@ async function applyUnlocked(paths, botId, allowlist, { dev }) {
     if (run.code !== 0) throw new GuardError(502, `connectors-mcp rules failed: ${run.stderr.trim().split("\n").at(-1) ?? "error"}`);
     bundle = readBundle(paths, botId);
     const servers = isRecord(bundle.mcp?.mcpServers) ? bundle.mcp.mcpServers : {};
-    expected = expectedEntry(paths, config, { botId, folder, apps: allowlist.apps, snapshot: bundle.snapshot });
+    expected = expectedEntry(paths, config, { botId, folder, apps, snapshot: bundle.snapshot });
     if (Object.keys(servers).join(",") !== "connectors" || !sameEntry(servers.connectors, expected)) {
       throw new GuardError(500, "the generated .mcp.json entry is not the one this launcher expects; nothing was installed");
     }
@@ -421,7 +425,15 @@ export function connectorsOverview(paths) {
   for (const botId of connectorBotIds(paths.connectorsDir)) {
     // `paused`: the last ensure did not pin this Bot (an acting grant without the sandbox, or a
     // changed .mcp.json entry): its sessions start without apps until that is fixed.
-    const flags = { paused: aboveCap.includes(botId) ? "above_ceiling" : suspended.includes(botId) ? "sandbox" : mismatched.includes(botId) ? "mcp_json_changed" : null };
+    const held = (() => {
+      try {
+        const record = readInstalled(paths.connectorsDir, botId);
+        return record !== null && quarantineViolation(paths, installedApps(record.entry)) !== null;
+      } catch {
+        return false;
+      }
+    })();
+    const flags = { paused: held ? "app_held" : aboveCap.includes(botId) ? "above_ceiling" : suspended.includes(botId) ? "sandbox" : mismatched.includes(botId) ? "mcp_json_changed" : null };
     try {
       const installed = readInstalled(paths.connectorsDir, botId);
       bots.push({ botId, allowlist: getAllowlist(paths.connectorsDir, botId), installed: installed !== null, snapshot: installed?.snapshot ?? null, installedAt: installed?.installedAt ?? null, problem: null, ...flags });

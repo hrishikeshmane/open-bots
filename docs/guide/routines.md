@@ -25,7 +25,7 @@ A schedule is one of:
 - **Every N minutes** (15 minutes at least, 31 days at most);
 - **Once** at a date and time (a one-time reminder).
 
-Each routine has its own time zone; the default is this install's, which **Settings › Routines**
+Each routine has its own time zone; the default is this install's, which **Settings › General › Routines**
 shows and changes.
 
 By default a routine runs in the Bot's home chat. Turn on **Run in a fresh chat each time** in the

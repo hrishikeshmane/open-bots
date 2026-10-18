@@ -301,7 +301,7 @@ try {
 
     // Settings: push only (no "In this browser"); the details pane's per-Bot switch.
     { viewport: [1440, 900] },
-    { goto: `${web}/settings` },
+    { goto: `${web}/settings#notifications` },
     { waitFor: "[data-testid=settings]" },
     { eval: "document.getElementById('notifications')?.scrollIntoView({ block: 'start' }), 'noop'" },
     { sleep: 700 },
@@ -317,7 +317,7 @@ try {
     { sleep: 1_500 },
     json("details-after", "const row = document.querySelector('[data-testid=details-notifications]'); return { text: row?.textContent ?? null, on: row?.getAttribute('data-push') ?? null };"),
     { viewport: [390, 844] },
-    { goto: `${web}/settings` },
+    { goto: `${web}/settings#notifications` },
     { waitFor: "[data-testid=settings]" },
     { eval: "document.getElementById('notifications')?.scrollIntoView({ block: 'start' }), 'noop'" },
     { sleep: 700 },

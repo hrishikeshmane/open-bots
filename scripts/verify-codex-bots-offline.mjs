@@ -47,6 +47,7 @@ import {
   requestTools,
   viewImageCall,
 } from "./lib/codexOffline.mjs";
+import { hostSetting } from "./lib/hostSettings.mjs";
 
 /** config/read's `otel`: true when no exporter (logs, metrics, traces) sends anywhere. */
 const exportsNothing = (otel) => {
@@ -117,7 +118,7 @@ function removeEmptyUpTo(dir, first) {
 async function outer() {
   const { ensureCodexBotsConfig, codexBotsPath, codexProviderEnvironment, CODEX_LAUNCH_ARGV } = await import(path.join(REPO, "apps/openbots/src/control/codexBotsConfig.mjs"));
   const { controlPaths } = await import(path.join(REPO, "apps/openbots/src/control/config.mjs"));
-  const { resolveLayout } = await import(path.join(REPO, "apps/openbots/src/paths.mjs"));
+  const { envPairs, resolveLayout } = await import(path.join(REPO, "apps/openbots/src/paths.mjs"));
   const { sandboxToolsBin } = await import(path.join(REPO, "apps/openbots/src/control/sandbox.mjs"));
 
   const native = findNativeCodex({ explicit: values.codex });
@@ -205,7 +206,8 @@ async function outer() {
   fs.chmodSync(paths.codexBotsDir, 0o700);
   write(path.join(paths.codexBotsDir, "decoy-secret.txt"), "DECOY-CODEX-HOME\n", 0o600);
   // The host's extra provider environment (e.g. a wrapper's switches) is passed through.
-  const env = { PATH: serverPath, HOME: linkHome, ...(process.env.OPEN_BOTS_PROVIDER_ENV ? { OPEN_BOTS_PROVIDER_ENV: process.env.OPEN_BOTS_PROVIDER_ENV } : {}) };
+  const providerEnv = hostSetting("OPEN_BOTS_PROVIDER_ENV");
+  const env = { PATH: serverPath, HOME: linkHome, ...(providerEnv ? { OPEN_BOTS_PROVIDER_ENV: providerEnv } : {}) };
   const info = ensureCodexBotsConfig(paths, { env, trial: true });
   const built = codexBotsPath({ env, toolsBin: sandboxToolsBin(paths) });
   const config = fs.readFileSync(path.join(paths.codexBotsDir, "config.toml"), "utf8");
@@ -234,6 +236,15 @@ async function outer() {
     launchArgv: [...CODEX_LAUNCH_ARGV],
     // What the instance gets besides PATH: the host's extra environment and its own TMPDIR (codexProviderEnvironment).
     managedEnv: Object.fromEntries(codexProviderEnvironment(paths, { env }).filter((entry) => entry.name !== "PATH").map((entry) => [entry.name, entry.value])),
+    // What a wrapper needs to run at all under a HOME of its own, as the instance gets it (s2): the
+    // host's pointers into the user's real home (`$OPEN_BOTS_HOME_POINTERS`, existing targets) and
+    // its switches (`$OPEN_BOTS_PROVIDER_ENV`).
+    wrapperHostEnv: Object.fromEntries([
+      ...envPairs("OPEN_BOTS_HOME_POINTERS", { OPEN_BOTS_HOME_POINTERS: hostSetting("OPEN_BOTS_HOME_POINTERS") ?? "" })
+        .map(([name, target]) => [name, path.resolve(os.homedir(), target)])
+        .filter(([, target]) => fs.existsSync(target)),
+      ...envPairs("OPEN_BOTS_PROVIDER_ENV", { OPEN_BOTS_PROVIDER_ENV: providerEnv ?? "" }),
+    ]),
     codexTmp: paths.codexTmpDir,
     userTaskOutput,
     botTaskOutput,
@@ -260,12 +271,17 @@ async function outer() {
   // Pin the result to the binary (Fable round 2, change 2): the launcher allows "Allow this session"
   // on Codex commands only while the installed Codex is the one this suite passed on.
   if (failed.length === 0 && checks.length > 0 && !values["no-stamp"]) {
-    const { writeCodexVerifyStamp } = await import(path.join(REPO, "apps/openbots/src/control/codexVerify.mjs"));
-    for (const dev of [true, false]) {
+    const { codexVersionLine, writeCodexVerifyStamp, wrapperRunsVersion } = await import(path.join(REPO, "apps/openbots/src/control/codexVerify.mjs"));
+    // Through a wrapper the launcher also compares what it runs (codexVerify.mjs): record its version,
+    // and stamp nothing when it runs another Codex than the one this suite checked.
+    const wrapperVersion = native.wrapper ? codexVersionLine(native.wrapper, { wrapper: true, env: { OPEN_BOTS_PROVIDER_ENV: providerEnv ?? "" } }) : null;
+    const stampable = native.wrapper === null || wrapperRunsVersion(wrapperVersion, native.version);
+    if (!stampable) say(`not stamped: the wrapper ${native.wrapper} runs Codex ${wrapperVersion ?? "(unreadable)"}, not ${native.version}`);
+    for (const dev of stampable ? [true, false] : []) {
       const controlDir = controlPaths(resolveLayout({ dev })).controlDir;
       if (!fs.existsSync(controlDir)) continue;
       try {
-        const stamp = writeCodexVerifyStamp(controlDir, { binary: native.bin, codexVersion: native.version, checks: checks.length });
+        const stamp = writeCodexVerifyStamp(controlDir, { binary: native.bin, codexVersion: native.version, checks: checks.length, wrapperVersion });
         say(`stamped ${path.join(controlDir, "codex-verified.json")}: Codex ${native.version} (${stamp.sha256.slice(0, 12)}…)`);
       } catch (error) {
         say(`could not stamp ${controlDir}: ${error.message}`);
@@ -501,7 +517,7 @@ async function inner(m) {
     if (m.native.wrapper === null) {
       check("s2", "s2 wrapper: none on this PATH", null, "skipped");
     } else {
-      const wrapperEnv = (home, managed) => ({ ...(managed ? m.managedEnv : {}), PATH: m.builtPath, HOME: path.join(m.root, "wrapper-home"), CODEX_HOME: home });
+      const wrapperEnv = (home, managed) => ({ ...m.wrapperHostEnv, ...(managed ? m.managedEnv : {}), PATH: m.builtPath, HOME: path.join(m.root, "wrapper-home"), CODEX_HOME: home });
       fs.mkdirSync(path.join(m.root, "wrapper-home"), { recursive: true });
       const kept = variant("s2", (c) => c);
       spawnSync(m.native.wrapper, ["features", "list"], { encoding: "utf8", timeout: 60_000, env: wrapperEnv(kept, true) });

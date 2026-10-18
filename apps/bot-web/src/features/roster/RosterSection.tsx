@@ -46,6 +46,7 @@ import { HandoffsPausedNote } from "./HandoffsPausedNote";
 import { botPath, rowKey, STATUS_TEXT } from "./model";
 import { BADGE, dotMotion, rowDot, RosterAvatar, StatusDot, StatusSlot, WORD_TONE } from "./parts";
 import { RowMenuPopup } from "./RowMenu";
+import { TemplateTiles } from "../bots/TemplateTiles";
 import { RowSheet } from "./RowSheet";
 import { usePreviewRequest, usePreviewScope } from "./previews";
 import { useRoster, type Roster } from "./useRoster";
@@ -371,6 +372,9 @@ function PhoneHome({ roster, ready }: { readonly roster: Roster; readonly ready:
   return (
     <div className="-mx-2" data-roster-ready={ready || undefined} data-testid="roster">
       <HandoffsPausedNote phone />
+      <div className="px-3 pt-3 empty:hidden">
+        <PhoneReadiness />
+      </div>
       {view.pinnedShown.length > 0 ? (
         <div className="grid grid-cols-3 gap-2 px-4 pt-[18px] pb-2.5" data-testid="roster-pins">
           {view.pinnedShown.map((row) => (
@@ -389,40 +393,67 @@ function PhoneHome({ roster, ready }: { readonly roster: Roster; readonly ready:
   );
 }
 
+/** Connected, and something keeps Bots from running here. */
+function useUnready(): boolean {
+  const { environment, health, report } = useReadiness();
+  return environment !== null && health.state === "connected" && !report.ready;
+}
+
+/**
+ * Whether Bots can run here yet, on the phone home (phones show the roster at "/", not the desktop
+ * Home's banner): the readiness summary, to /welcome; with Bots too (QA v0.4 B9: a red sandbox
+ * showed nothing there). Nothing while all is well.
+ */
+function PhoneReadiness() {
+  const { environment, health, report } = useReadiness();
+  if (environment === null || health.state !== "connected" || report.ready) return null;
+  return (
+    <Link
+      className="grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border border-border-soft bg-surface px-4 py-3 shadow-card active:bg-row-hover"
+      data-testid="roster-readiness"
+      to="/welcome"
+    >
+      <StatusGlyph status={report.blocked.some((item) => item.status === "error") ? "error" : "todo"} />
+      <span className="min-w-0">
+        <span className="block text-[15px] font-medium text-strong">
+          Finish setting up <span className="font-normal text-muted-foreground">· {readinessSummary(report)}</span>
+        </span>
+        <span className="block text-[13.5px] text-muted-foreground">{readinessVerdict(report)}</span>
+      </span>
+      <ChevronRightIcon className="size-4 text-faint" />
+    </Link>
+  );
+}
+
 /**
  * The phone home with no Bots (QA-013): phones show the roster at "/", not the desktop Home, so
  * this carries what Home says: whether Bots can run here yet (the readiness summary, to
  * /welcome), and a full-size "Create a Bot".
  */
 function PhoneEmpty() {
-  const { environment, health, report } = useReadiness();
-  const unready = environment !== null && health.state === "connected" && !report.ready;
+  const unready = useUnready();
   return (
     <div className="grid gap-4 px-1 pt-4" data-testid="roster-empty">
+      <PhoneReadiness />
       {unready ? (
-        <Link
-          className="grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border border-border-soft bg-surface px-4 py-3 shadow-card active:bg-row-hover"
-          data-testid="roster-readiness"
-          to="/welcome"
-        >
-          <StatusGlyph status={report.blocked.some((item) => item.status === "error") ? "error" : "todo"} />
-          <span className="min-w-0">
-            <span className="block text-[15px] font-medium text-strong">
-              Finish setting up <span className="font-normal text-muted-foreground">· {readinessSummary(report)}</span>
-            </span>
-            <span className="block text-[13.5px] text-muted-foreground">{readinessVerdict(report)}</span>
-          </span>
-          <ChevronRightIcon className="size-4 text-faint" />
-        </Link>
-      ) : null}
-      <div className="flex flex-col items-center px-4 py-8 text-center">
-        <p className="text-[17px] font-semibold text-strong">No Bots yet</p>
-        <p className="mt-1 max-w-xs text-[15px] text-muted-foreground">A Bot is a teammate with its own chat, memory and routines.</p>
-        <Button className="mt-5 h-11 px-5 text-[15px]" data-testid="roster-create" render={<Link to="/bots/new" />}>
-          <PlusIcon />
-          Create a Bot
-        </Button>
-      </div>
+        <div className="flex flex-col items-center px-4 py-8 text-center">
+          <p className="text-[17px] font-semibold text-strong">No Bots yet</p>
+          <p className="mt-1 max-w-xs text-[15px] text-muted-foreground">A Bot is a teammate with its own chat, memory and routines.</p>
+          <Button className="mt-5 h-11 px-5 text-[15px]" data-testid="roster-create" render={<Link to="/bots/new" />}>
+            <PlusIcon />
+            Create a Bot
+          </Button>
+        </div>
+      ) : (
+        // Bots can run: the templates straight away, one tap each (simplify-v04 §4).
+        <div className="grid gap-3 px-1 pt-2">
+          <div className="px-1">
+            <p className="text-[17px] font-semibold text-strong">No Bots yet</p>
+            <p className="text-[15px] text-muted-foreground">Pick one to start. One tap creates it and opens its chat.</p>
+          </div>
+          <TemplateTiles compact />
+        </div>
+      )}
     </div>
   );
 }

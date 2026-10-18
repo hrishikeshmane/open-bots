@@ -46,9 +46,28 @@ const DAYS: Readonly<Record<string, number>> = { sun: 0, mon: 1, tue: 2, wed: 3,
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 const fail = (reason: string): ProposalParse => ({ ok: false, reason });
 
+/** What a field a proposal can't carry would set, in words (QA v0.4 B14: never a raw field name). */
+const FIELD_WORDS: Readonly<Record<string, string>> = {
+  model: "a model",
+  modelSelection: "a model",
+  runtimeMode: "how it asks",
+  mode: "how it asks",
+  interactionMode: "how it asks",
+  threadId: "a chat",
+  thread: "a chat",
+  projectId: "a chat",
+  project: "a chat",
+  environmentId: "a server",
+  timeZone: "a time zone",
+  timezone: "a time zone",
+};
+
 function onlyKeys(value: Record<string, unknown>, allowed: ReadonlyArray<string>, where: string): string | null {
   const extra = Object.keys(value).filter((key) => !allowed.includes(key));
-  return extra.length === 0 ? null : `${where} has ${extra.length === 1 ? "a field" : "fields"} it can't have: ${extra.slice(0, 4).map((key) => JSON.stringify(key.slice(0, 30))).join(", ")}.`;
+  if (extra.length === 0) return null;
+  const words = [...new Set(extra.map((key) => (Object.hasOwn(FIELD_WORDS, key) ? FIELD_WORDS[key]! : "other settings")))];
+  const list = words.length === 1 ? words[0]! : `${words.slice(0, -1).join(", ")} and ${words.at(-1)!}`;
+  return `${where} sets ${list}, which a proposal can't choose.`;
 }
 
 function parseSchedule(value: unknown, options: { readonly timeZone: string; readonly nowMs: number }): { readonly when: RoutineWhen } | { readonly reason: string } {

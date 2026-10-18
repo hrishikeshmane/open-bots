@@ -54,7 +54,7 @@ function Memory(props: { readonly bot: DetailsBot }) {
         <p className="text-xs text-error-foreground">Couldn't read memory: {memory.error}</p>
       ) : featured.length === 0 ? (
         <p className="text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="memory-empty">
-          Nothing remembered yet. {bot.name} keeps durable facts in <span className="font-mono text-[11.5px]">MEMORY.md</span>.
+          Nothing remembered yet.
         </p>
       ) : (
         <ul className="grid gap-3" data-testid="memory-featured">

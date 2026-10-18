@@ -9,6 +9,13 @@
 //   node scripts/qa/connect-from-chat-e2e.ts [--t3-port 4861 --control-port 4862 --web-port 5261] [--shots DIR] [--keep]
 //
 // Checks (each printed ok/FAIL; exit 1 on any failure):
+//   ui        apps from nothing in the web app (v0.4 M10): Connect apps says what apps are, the
+//             three steps and the safety line; Turn on apps (the launcher, here the dev-only fake
+//             Executor) turns them on; Add an app lists Executor's catalog and adds Notion (no Bot
+//             gets it); Connect signs it in; a custom app's bad URL is refused as typed, a good one
+//             is added; no grant changed; the Bot's Apps page gives Scout the custom app (read);
+//             Scout's installed adapter lists and runs its read tool (connectors-mcp, the fake
+//             backend), and a chat call of it shows;
 //   request   `/script app-request`: the reply's openbots-app block is a card (the Bot's reason
 //             quoted, what it asks for), no raw block in the text; "Give Scout Gmail…" opens the
 //             grant editor for Gmail only, read on and nothing else; a block asking to send still
@@ -71,7 +78,8 @@ async function until<A>(label: string, read: () => Promise<A> | A, ok: (value: A
   return last;
 }
 
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]!, OPEN_BOTS_WEB_PORT: values["web-port"]! };
+// OPEN_BOTS_DEV_EXECUTOR=fake: this dev launcher's Turn on apps sets up the fake Executor (QA only).
+const env = { ...process.env, OPEN_BOTS_DEV_EXECUTOR: "fake", OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]!, OPEN_BOTS_WEB_PORT: values["web-port"]! };
 delete (env as Record<string, string | undefined>).OPEN_BOTS_T3_HOME;
 delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_HOME;
 delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_PORT;
@@ -102,6 +110,28 @@ const inline = (name: string) => {
   return `/script ${JSON.stringify({ title: script.title, steps: script.steps })}`;
 };
 
+/** Spawns the Bot folder's installed `connectors` entry the way Claude does and calls one tool: real connectors-mcp over the fake backend. */
+async function useInstalledTool(folder: string, tool: string): Promise<{ tools: Array<string>; ok: boolean; stderr: string }> {
+  const { spawn } = await import("node:child_process");
+  const entry = (JSON.parse(fs.readFileSync(path.join(folder, ".mcp.json"), "utf8")) as { mcpServers: Record<string, { command: string; args: Array<string>; env: Record<string, string> }> }).mcpServers.connectors!;
+  const child = spawn(entry.command, entry.args, { cwd: folder, stdio: ["pipe", "pipe", "pipe"], env: { PATH: process.env.PATH ?? "", CLAUDE_CONFIG_DIR: path.dirname(entry.env.CONNECTORS_CLAUDE_SETTINGS!), ...entry.env } });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+  const send = (id: number, method: string, params?: unknown) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, ...(params ? { params } : {}) })}\n`);
+  send(1, "initialize", { protocolVersion: "2025-11-25", clientInfo: { name: "claude-code", version: "e2e" } });
+  send(2, "tools/list");
+  send(3, "tools/call", { name: tool, arguments: {} });
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline && stdout.split("\n").filter(Boolean).length < 3 && child.exitCode === null) await sleep(50);
+  child.stdin.end();
+  await new Promise((resolve) => (child.exitCode === null ? child.once("exit", resolve) : resolve(null)));
+  const messages = stdout.split("\n").filter(Boolean).map((line) => JSON.parse(line) as { id: number; result?: { tools?: Array<{ name: string }>; isError?: boolean } });
+  const call = messages.find((m) => m.id === 3)?.result;
+  return { tools: messages.find((m) => m.id === 2)?.result?.tools?.map((t) => t.name) ?? [], ok: call !== undefined && call.isError !== true, stderr: stderr.slice(-500) };
+}
+
 const chrome = await launchChrome();
 let stackUp = false;
 const q = (selector: string) => `document.querySelector(${JSON.stringify(selector)})`;
@@ -112,7 +142,6 @@ try {
   stackUp = true;
   const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim() });
   const environmentId = ((await (await fetch(`http://127.0.0.1:${values["t3-port"]}/.well-known/t3/environment`)).json()) as { environmentId: string }).environmentId;
-  fakeExecutor(false);
 
   /** A Bot on the fake agent as the create flow makes one: folder, project, bot.json, pinned home thread, stored state. */
   const MODEL = { instanceId: "fake", model: "default" };
@@ -142,17 +171,6 @@ try {
   };
   const scout = await makeBot("scout", "Scout");
   const guest = await makeBot("guest-bot", "Guest", { imported: true });
-  // Scout reads Slack already (granted while Slack was signed in), then Slack's sign-in expires.
-  const slackGrant = await control.applyGrants("scout", { version: 1, apps: [{ slug: "slack", classes: ["read"] }] });
-  check("setup: Scout may read Slack", slackGrant.ok, slackGrant.ok ? undefined : slackGrant.error);
-  fakeExecutor(true);
-  const catalog = await control.executorCatalog({ fresh: true });
-  check(
-    "setup: the fake Executor has Gmail not signed in and Slack's sign-in expired",
-    catalog.ok && catalog.value.apps.find((app) => app.slug === "gmail")?.state === "not_connected" && catalog.value.apps.find((app) => app.slug === "slack")?.state === "unhealthy",
-    catalog.ok ? catalog.value.apps.map((app) => `${app.slug}:${app.state}:${app.reason ?? ""}`) : catalog.error,
-  );
-
   const page = await chrome.newPage({ width: 1440, height: 900 });
   await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
   const pairLink = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
@@ -176,6 +194,142 @@ try {
     await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
   };
   const cardText = (selector = "[data-testid=app-request-card]") => page.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => el.textContent).join(" | ")`) as Promise<string>;
+
+  // ---- ui: apps from nothing, all in the web app (M10) ------------------------------------------
+  // Apps off: a Bot asking for an app gets Turn on apps right on its card.
+  await page.goto(`${web}/bots/${scout.slug}`);
+  await page.waitFor("[data-testid=chat-view]", { timeout: 30_000 });
+  const NOTION = `/script ${JSON.stringify({ title: "App request for Notion", steps: [{ say: "I can't reach Notion yet.\n\n```openbots-app\n{\"app\": \"notion\", \"why\": \"To read the team's pages.\", \"access\": [\"read\"]}\n```" }] })}`;
+  await withT3Script(t3(), (client) => client.send(scout.threadId, NOTION));
+  await page.waitFor("[data-testid=app-request-turn-on]", { timeout: 30_000 });
+  const offCard = await cardText();
+  check("ui: apps off: the chat's app card says so and offers Turn on apps", /Apps aren't turned on yet/.test(offCard), offCard);
+  await shoot("app-request-apps-off", "[data-testid=app-request-card]");
+  await page.goto(`${web}/apps`);
+  await page.waitFor("[data-testid=apps-start]", { timeout: 30_000 });
+  const start = (await page.evaluate(`({ text: ${q("[data-testid=apps-start]")}.textContent, steps: [...document.querySelectorAll("[data-testid=apps-step]")].map((el) => el.dataset.step + (el.dataset.current ? "*" : "")) })`)) as { text: string; steps: Array<string> };
+  check("ui: apps off: Connect apps says what apps are, the three steps (turn on first) and the safety line", /Connect your apps/.test(start.text) && /vault on this computer/.test(start.text) && JSON.stringify(start.steps) === '["turn-on*","connect","grant"]' && /Reads run\. Writes, sends and deletes ask you first\. Move money is off\./.test(start.text), start);
+  check("ui: ...and says plainly that Codex Bots can't use apps yet", /Codex Bots can't use apps yet/.test(start.text), start.text);
+  await shoot("apps-start", "[data-testid=apps-start]");
+  await page.click("[data-testid=turn-on-apps]");
+  await page.waitFor("[data-testid=connect-apps-page]", { timeout: 60_000 });
+  const executorOn = await control.executor();
+  check("ui: Turn on apps set up and started Executor (the launcher's own setup path; the fake here)", executorOn.ok && executorOn.value.configured && executorOn.value.reachable && executorOn.value.turnOn?.state === "on", executorOn.ok ? { mode: executorOn.value.mode, turnOn: executorOn.value.turnOn } : executorOn.error);
+  await page.waitFor("[data-testid=catalog-entry]", { timeout: 20_000 });
+  const entries = (await page.evaluate(`[...document.querySelectorAll("[data-testid=catalog-entry]")].map((el) => el.dataset.entry)`)) as Array<string>;
+  check("ui: Add an app lists Executor's own catalog in OpenBots", JSON.stringify(entries) === '["cat_notion","cat_github"]', entries);
+  check("ui: Open Executor is no headline button (the fake has no dashboard; real ones get an Advanced link)", !(await page.evaluate(`!!${q("[data-testid=add-in-executor]")}`)));
+  await shoot("apps-on", "[data-testid=add-apps]");
+  const grantsNow = async () => {
+    const overview = await control.connectorsOverview();
+    return JSON.stringify(overview.ok ? overview.value.bots.map((bot) => [bot.botId, bot.allowlist]) : overview.error);
+  };
+  const grantsBefore = await grantsNow();
+  await page.click("[data-entry=cat_notion] [data-testid=catalog-entry-add]");
+  await page.waitFor("[data-testid=app-added]", { timeout: 20_000 });
+  await page.waitFor("[data-testid=app-row][data-app=notion]", { timeout: 20_000 });
+  const addedLine = (await page.evaluate(`${q("[data-testid=app-added]")}.textContent`)) as string;
+  check("ui: Add puts Notion in Executor; the page says to connect it and that no Bot can use it yet", /Added Notion/.test(addedLine) && /No Bot can use it/.test(addedLine), addedLine);
+  check("ui: ...Notion is under Not connected, and the catalog marks it added", (await page.evaluate(`${q("[data-testid=app-row][data-app=notion]")}.dataset.state`)) === "not_connected" && (await page.evaluate(`!!${q("[data-entry=cat_notion] [data-testid=catalog-entry-added]")}`)) === true);
+  await page.click("[data-testid=app-row][data-app=notion] [data-testid=connect-app]");
+  await page.waitFor("[data-testid=app-row][data-app=notion][data-state=connected]", { timeout: 20_000 });
+  check("ui: Connect signs Notion in (the fake Executor's connect page)", true);
+  const presets = (await page.evaluate(`[...document.querySelectorAll("[data-testid=mcp-preset]")].map((el) => el.dataset.preset)`)) as Array<string>;
+  check("ui: one-tap presets (vendor-run MCP servers) are listed, none the catalog or Executor has already (Notion)", JSON.stringify(presets) === '["linear","atlassian"]', presets);
+  await page.click("[data-preset=linear] [data-testid=mcp-preset-add]");
+  await page.waitFor("[data-testid=custom-app-dialog]");
+  const filled = (await page.evaluate(`[${q("[data-testid=custom-app-name]")}.value, ${q("[data-testid=custom-app-url]")}.value]`)) as Array<string>;
+  check("ui: a preset's one tap fills name and URL (nothing is sent until Add)", JSON.stringify(filled) === '["Linear","https://mcp.linear.app/mcp"]', filled);
+  await page.evaluate(`[...document.querySelectorAll("[data-testid=custom-app-dialog] button")].find((el) => el.textContent.trim() === "Cancel").click()`);
+  await sleep(400);
+  await page.click("[data-testid=add-custom-app]");
+  await page.waitFor("[data-testid=custom-app-dialog]");
+  const typeInto = async (selector: string, value: string) =>
+    page.evaluate(`(() => { const input = ${q(selector)}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, ${JSON.stringify(value)}); input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await typeInto("[data-testid=custom-app-name]", "Team Wiki");
+  await typeInto("[data-testid=custom-app-url]", "http://wiki.example.com/mcp");
+  await page.click("[data-testid=custom-app-submit]");
+  await sleep(300);
+  const urlError = (await page.evaluate(`${q("[data-testid=custom-app-field-error]")}?.textContent ?? ""`)) as string;
+  check("ui: a custom app's http:// URL off this computer is refused as typed", /https:\/\//.test(urlError), urlError);
+  await shoot("custom-app-dialog", "[data-testid=custom-app-dialog]");
+  const direct = await control.addCustomApp({ name: "Sneaky", url: "file:///etc/passwd" });
+  check("ui: the launcher refuses a file: URL itself (https_required)", !direct.ok && direct.code === "https_required", direct);
+  await typeInto("[data-testid=custom-app-url]", "https://wiki.example.com/mcp");
+  await page.click("[data-testid=custom-app-submit]");
+  await page.waitFor("[data-testid=app-row][data-app=team-wiki]", { timeout: 20_000 });
+  check("ui: a custom MCP app is added and needs no sign-in (Connected)", (await page.evaluate(`${q("[data-testid=app-row][data-app=team-wiki]")}.dataset.state`)) === "connected");
+  const grantsAfter = await grantsNow();
+  check("ui: adding apps changed no Bot's grant", grantsBefore === grantsAfter, { grantsBefore, grantsAfter });
+  await shoot("apps-added", "[data-testid=connect-apps-page]");
+  // Give Scout the custom app on its Apps page (read only), then use it.
+  await page.goto(`${web}/bots/${scout.slug}/apps`);
+  await page.waitFor("[data-testid=add-app]", { timeout: 30_000 });
+  await page.click("[data-testid=add-app]");
+  await page.waitFor("[data-testid=add-app-item][data-app=team-wiki]");
+  await page.click("[data-testid=add-app-item][data-app=team-wiki]");
+  await page.click("[data-testid=save-grants]");
+  await page.waitFor("[data-testid=grant-saved]", { timeout: 30_000 });
+  const wikiGrant = await control.connectors(scout.slug);
+  check("ui: the Bot's Apps page gave Scout Team Wiki at read only", wikiGrant.ok && JSON.stringify(wikiGrant.value.allowlist?.apps.find((app) => app.slug === "team-wiki")?.classes) === '["read"]', wikiGrant.ok ? wikiGrant.value.allowlist : wikiGrant.error);
+  const used = await useInstalledTool(scout.folder, "team_wiki_items_list");
+  check("ui: Scout's installed adapter lists Team Wiki's read tool and runs it (connectors-mcp, fake backend)", used.tools.includes("team_wiki_items_list") && !used.tools.includes("team_wiki_items_create") && used.ok, used);
+  await page.goto(`${web}/bots/${scout.slug}`);
+  await page.waitFor("[data-testid=chat-view]", { timeout: 30_000 });
+  const USE = `/script ${JSON.stringify({ title: "Use Team Wiki", steps: [{ mcp: "team_wiki_items_list", arguments: {}, output: "[]", ms: 200 }, { say: "Team Wiki has no items yet." }] })}`;
+  await withT3Script(t3(), (client) => client.send(scout.threadId, USE));
+  await page.waitFor(() => /Team Wiki has no items yet/.test(document.querySelector("[data-testid=chat-view]")?.textContent ?? ""), { timeout: 30_000 });
+  check("ui: a chat call of Team Wiki's tool shows, and the Bot answers", true);
+
+  // A shadowing app OpenBots can't remove: its slug is held back from every Bot (review r-m10 finding 1).
+  const fakeFixture = path.join(scratch, "executor", "fake", "fixture.json");
+  const editFixture = (change: (fixture: { apps: Array<Record<string, unknown>> } & Record<string, unknown>) => void) => {
+    const fixture = JSON.parse(fs.readFileSync(fakeFixture, "utf8"));
+    change(fixture);
+    fs.writeFileSync(fakeFixture, JSON.stringify(fixture));
+  };
+  editFixture((fixture) => Object.assign(fixture, { slugAs: "team-wiki", failDelete: true }));
+  await page.goto(`${web}/apps`);
+  await page.waitFor("[data-testid=add-custom-app]", { timeout: 30_000 });
+  await page.click("[data-testid=add-custom-app]");
+  await page.waitFor("[data-testid=custom-app-dialog]");
+  await typeInto("[data-testid=custom-app-name]", "Wiki Mirror");
+  await typeInto("[data-testid=custom-app-url]", "https://mirror.example.com/mcp");
+  await page.click("[data-testid=custom-app-submit]");
+  await page.waitFor("[data-testid=custom-app-error]", { timeout: 20_000 });
+  const heldError = (await page.evaluate(`${q("[data-testid=custom-app-error]")}.textContent`)) as string;
+  const heldInstall = await control.connectors(scout.slug);
+  const installedArgs = JSON.stringify(heldInstall.ok ? heldInstall.value : null);
+  check("ui: an app Executor slugged onto Scout's granted name and OpenBots couldn't remove: the add says to remove it in Executor", /remove "Wiki Mirror" in Executor/.test(heldError), heldError);
+  await page.evaluate(`[...document.querySelectorAll("[data-testid=custom-app-dialog] button")].find((el) => el.textContent.trim() === "Cancel").click()`);
+  await page.goto(`${web}/apps`);
+  await page.waitFor("[data-testid=held-app][data-slug=team-wiki]", { timeout: 20_000 });
+  const scoutApps = JSON.parse(fs.readFileSync(path.join(scratch, "connectors", scout.slug, "installed.json"), "utf8")) as { entry: { args: Array<string> } };
+  check("ui: ...Connect apps names it, and Scout's installed grant no longer has team-wiki (its saved grant keeps it)", !scoutApps.entry.args[scoutApps.entry.args.indexOf("--apps") + 1]!.includes("team-wiki") && installedArgs.includes("team-wiki"), scoutApps.entry.args);
+  await shoot("held-app", "[data-testid=held-apps]");
+  editFixture((fixture) => {
+    fixture.apps = fixture.apps.filter((app) => app.name !== "Wiki Mirror");
+    delete fixture.slugAs;
+    delete fixture.failDelete;
+  });
+  await page.click("[data-testid=held-app-check]");
+  await page.waitFor(() => !document.querySelector("[data-testid=held-apps]"), { timeout: 20_000 });
+  const back = JSON.parse(fs.readFileSync(path.join(scratch, "connectors", scout.slug, "installed.json"), "utf8")) as { entry: { args: Array<string> } };
+  check("ui: once it's gone from Executor, Check again gives Scout team-wiki back", back.entry.args[back.entry.args.indexOf("--apps") + 1]!.includes("team-wiki:read"), back.entry.args);
+
+  // The rest runs on its own fake Executor: Gmail never signed in, Slack about to expire.
+  fakeExecutor(false);
+  // Scout reads Slack already (granted while Slack was signed in), then Slack's sign-in expires.
+  const slackGrant = await control.applyGrants("scout", { version: 1, apps: [{ slug: "slack", classes: ["read"] }] });
+  check("setup: Scout may read Slack", slackGrant.ok, slackGrant.ok ? undefined : slackGrant.error);
+  fakeExecutor(true);
+  const catalog = await control.executorCatalog({ fresh: true });
+  check(
+    "setup: the fake Executor has Gmail not signed in and Slack's sign-in expired",
+    catalog.ok && catalog.value.apps.find((app) => app.slug === "gmail")?.state === "not_connected" && catalog.value.apps.find((app) => app.slug === "slack")?.state === "unhealthy",
+    catalog.ok ? catalog.value.apps.map((app) => `${app.slug}:${app.state}:${app.reason ?? ""}`) : catalog.error,
+  );
+
 
   // ---- request: the card, the editor at read only, sign in, save, Continue ----------------------
   await page.goto(`${web}/bots/${scout.slug}`);

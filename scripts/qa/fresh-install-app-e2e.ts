@@ -8,6 +8,8 @@
 // the production build like the other e2e runs: step 3 needs /dev/chat-cases, a route only dev
 // builds have. No model call, no Claude process:
 //
+//   0. the first run (simplify-v04 §4): the pairing link opens setup, a 3-step wizard only while
+//      something blocks (here: the sandbox where the host has none), else the Bot's chat at once;
 //   1. a new Bot whose intro fails the way Claude on Bedrock fails for a model id this account
 //      rejects (the fake agent's intro replaced, through OPEN_BOTS_FAKE_SCRIPT_DIR, by Claude's
 //      own reply "API Error (claude-haiku-4-5): 400 The provided model identifier is invalid.."
@@ -163,9 +165,23 @@ try {
       }),
     })`,
   });
+  const firstRun = (label: string) => ({
+    eval: `new Promise((resolve) => { const t0 = Date.now(); const tick = () => { const wizard = document.querySelector('[data-testid=setup-wizard]'); if (wizard || location.pathname.startsWith('/bots/') || Date.now() - t0 > 25000) resolve(JSON.stringify({ label: ${JSON.stringify(label)}, path: location.pathname, wizard: wizard ? { step: wizard.getAttribute('data-step'), rows: [...wizard.querySelectorAll('[data-testid^=wizard-check-]')].map((row) => row.getAttribute('data-testid').slice(13) + ':' + row.getAttribute('data-status')), recheck: [...wizard.querySelectorAll('button')].some((button) => /re-check/i.test(button.textContent)) } : null })); else setTimeout(tick, 200); }; tick(); })`,
+  });
   const steps = [
+    // 0. the first run (simplify-v04 §4, change 7): the pairing link opens setup, which shows only
+    //    when something blocks (the sandbox, on a host without one), else goes straight to the Bot.
     { goto: link },
     { waitFor: "[data-testid=app-shell]" },
+    firstRun("first-run-desktop"),
+    { sleep: 1_200 },
+    ...shots("00-first-run-1440"),
+    { viewport: [390, 844] },
+    { goto: `${web}/welcome` },
+    firstRun("first-run-phone"),
+    { sleep: 1_000 },
+    ...shots("00-first-run-390"),
+    { viewport: [1440, 900] },
     { sleep: 1_500 },
     // 1. the intro on a model this account can't use
     { goto: `${web}/bots/${slug}` },
@@ -200,6 +216,9 @@ try {
     { sleep: 300 },
     { click: "[data-testid=question-submit]" },
     { sleep: 2_500 },
+    // "You answered" folds with the finished turn (simplify-v04 change 6): open the fold to read it.
+    { eval: "[...document.querySelectorAll('[data-testid=worked-toggle]')].at(-1)?.click(), 'noop'" },
+    { sleep: 600 },
     toBottom,
     { sleep: 400 },
     read("answered-real-phone"),
@@ -208,6 +227,9 @@ try {
     { sleep: 600 },
     // 2. the create form's model hints (Bots (Claude) off: listed, never run)
     { goto: `${web}/bots/new/blank` },
+    // The provider is under More options (simplify-v04 change 8), shown when more than one is ready.
+    { waitFor: "[data-testid=more-options-toggle]" },
+    { click: "[data-testid=more-options-toggle]" },
     { waitFor: "[data-testid=bot-provider]" },
     { sleep: 1_000 },
     { click: "[data-testid=bot-provider]" },
@@ -269,6 +291,14 @@ try {
   const at = (label: string) => seen.get(label);
 
   const failed = at("intro-failed-desktop");
+  const first = at("first-run-desktop") as unknown as { path: string; wizard: { step: string | null; rows: Array<string>; recheck: boolean } | null } | undefined;
+  check(
+    "first run: the pairing link opens setup only when something blocks (the wizard on its failing step, no Re-check), else the Bot's chat",
+    first !== undefined && (first.wizard !== null ? first.wizard.rows.length > 0 && !first.wizard.recheck && first.wizard.step !== null : first.path === `/bots/${slug}`),
+    first,
+  );
+  const firstPhone = at("first-run-phone") as unknown as { path: string; wizard: unknown } | undefined;
+  check("…the same at 390", firstPhone !== undefined && (firstPhone.wizard !== null) === (first?.wizard !== null), firstPhone);
   check("the raw API error is never the Bot's reply", failed !== undefined && !failed.replies.some((reply) => reply.includes("API Error")), failed?.replies);
   const card = failed?.cards[0];
   check("one card: the model isn't available on your account", failed?.cards.length === 1 && card?.cause === "model-unavailable" && card.text.includes("This model isn't available on your account"), failed?.cards);

@@ -34,13 +34,13 @@ export function redactLog(text) {
 // The server is an internal abstraction (docs/build/PLAN.md): `openbots logs` labels its lines as
 // the server's and says its product's names the way OpenBots does (QA v0.2 C3); `--raw` shows them
 // as written, and the file keeps what T3 wrote. Only the product's names: "T3 Code", "the T3
-// server" and "T3 Connect" (logs are for debugging, so its searchable name stays in parentheses).
+// server" and "T3 Connect" (the remote link: QA v0.4 bug 12, no name of it in parentheses either;
+// `--raw` has it for a search).
 // Never a bare "T3" (`ls T3`, "Compare T3 and T4", `[T3] boot`), a `T3:` token, a key=value field,
 // JSON, quoted text, a path or an id (`t3.bin`, `mcp__t3-code__*`, `T3CODE_HOME`, `OPEN_BOTS_T3_PORT`).
-/** T3's relay ("T3 Connect", "the T3 Connect link"): the remote link, its own name kept for a search. */
+/** T3's relay ("T3 Connect", "the T3 Connect link"): the remote link. */
 const CONNECT = /\b(the\s+)?T3\s+Connect(?:\s+link)?\b(?![:=])/g;
-// t3-copy-ok: a debugging log keeps the searchable name in parentheses (`openbots logs`).
-const CONNECT_COPY = "remote link (T3 Connect)";
+const CONNECT_COPY = "remote link";
 /** "T3 Code", "T3 Code server", "the T3 server" (with its article), never a bare "T3". */
 const PRODUCT = /(?<![\w./\\:=[-])(?:([Tt]he|[Aa]n?)\s+)?(?:T3\s+Code(?:\s+[Ss]erver)?|(?<=[Tt]he\s+)T3\s+[Ss]erver)\b(?![\w./\\:=\]-])/g;
 /** What the rewrite never enters: JSON, quoted text, a key=value field, a path, a dotted or dashed name. */

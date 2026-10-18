@@ -230,3 +230,23 @@ describe("reset deletes only a T3 home inside the state root (security review of
     fs.rmSync(base, { recursive: true, force: true });
   });
 });
+
+describe("host path lists and pointers never name the whole home or / (review L4)", () => {
+  it("drops `.`, `./` and `/` from path lists, and a pointer to the home or /", async () => {
+    const { coversHomeOrRoot, envPathList } = await import("../src/paths.mjs");
+    const { homePointers } = await import("../src/control/sandbox.mjs");
+    assert.deepEqual(envPathList("X", { X: [".", "./", "/", ".corp-sso", "/opt/secrets"].join(path.delimiter) }), [".corp-sso", "/opt/secrets"]);
+    assert.equal(coversHomeOrRoot("/home/u", "."), true);
+    assert.equal(coversHomeOrRoot("/home/u", "/home/u/"), true);
+    assert.equal(coversHomeOrRoot("/home/u", "/"), true);
+    assert.equal(coversHomeOrRoot("/home/u", ".wrapper"), false);
+    const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pointers-")));
+    try {
+      fs.mkdirSync(path.join(home, ".wrapper"));
+      const names = homePointers({ env: { OPEN_BOTS_HOME_POINTERS: "WHOLE=.,ROOT=/,TOOL=.wrapper" }, home, serverHome: path.join(home, "srv") }).map((entry) => entry.name);
+      assert.deepEqual(names, ["TOOL"]);
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+});

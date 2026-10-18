@@ -265,7 +265,12 @@ describe("readinessReport", () => {
     const refused = readinessReport(input({ control: okControl(devInfo({ sandbox: { available: false, missing: [flaw], required: true, reported: true } })) }));
     expect(byId(refused, "sandbox")).toMatchObject({ status: "error", blocking: true });
     expect(byId(refused, "sandbox")?.summary).toBe("Bot sessions refuse to start: your sandbox tool has a known flaw (bubblewrap older than 0.12.0, CVE-2026-87766).");
-    expect(byId(refused, "sandbox")?.hint).toContain("Run `openbots tools install` on the server host");
+    expect(byId(refused, "sandbox")?.hint).toContain("Run this on the server host");
+    expect(byId(refused, "sandbox")?.commands.at(0)).toMatch(/ tools install$/);
+    // The missing tools: something to copy (simplify review r1), the pinned prebuilt pair first.
+    const missing = readinessReport(input({ control: okControl(devInfo({ sandbox: { available: false, missing: ["bwrap", "socat"], required: true, reported: true } })) }));
+    expect(byId(missing, "sandbox")?.commands).toEqual([expect.stringMatching(/ tools install$/), "sudo apt install bubblewrap socat"]);
+    expect(byId(missing, "sandbox")?.hint).toContain("sandbox-without-root");
     const warning = "/usr/bin/bwrap is bubblewrap 0.9.0, older than 0.12.0, which fixed CVE-2026-87766 (your distribution may have patched it): `openbots tools install` puts OpenBots' build first";
     const warned = readinessReport(input({ control: okControl(devInfo({ sandbox: { available: true, missing: [], required: true, reported: true, warnings: [warning] } })) }));
     expect(byId(warned, "sandbox")).toMatchObject({ status: "warning", blocking: false, hint: warning });

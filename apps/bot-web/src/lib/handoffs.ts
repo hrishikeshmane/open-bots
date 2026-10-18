@@ -15,6 +15,7 @@ import type { ThreadChatView } from "@open-bots/t3-adapter";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 
 import { launcherControlClient } from "~/connection/control";
+import { notifyRulesChanged } from "~/lib/savedRules";
 
 export interface BotHandoffs {
   /** `ready`: the ledger answered and reads; `broken`: it can't be read (`problem`); `off`: no launcher here; `loading`: not yet. */
@@ -114,9 +115,12 @@ const listeners = new Map<string, Set<() => void>>();
 const timers = new Map<string, number>();
 const inflight = new Map<string, Promise<void>>();
 
+/** Counts every Bot's published changes (`useHandoffsOf` reads several Bots at once). */
+let generation = 0;
 const publish = (slug: string, next: BotHandoffs) => {
   const serialized = changed(published.get(slug), next);
   if (serialized === null) return;
+  generation += 1;
   values.set(slug, next);
   published.set(slug, { serialized });
   for (const listener of listeners.get(slug) ?? []) listener();
@@ -182,6 +186,20 @@ export function useBotHandoffs(slug: string | null): BotHandoffs {
   const subscribeSlug = useCallback((listener: () => void) => (slug === null ? () => {} : subscribe(slug, listener)), [slug]);
   const snapshot = useCallback(() => (slug === null ? OFF : (values.get(slug) ?? LOADING)), [slug]);
   return useSyncExternalStore(subscribeSlug, snapshot);
+}
+
+/**
+ * Several Bots' handoffs at once (search results that are handed-over messages: whose they are),
+ * read like a chat's; the map keeps its identity until one of them changed.
+ */
+export function useHandoffsOf(slugs: ReadonlyArray<string>): ReadonlyMap<string, BotHandoffs> {
+  const key = [...new Set(slugs)].sort().join("\n");
+  const subscribeAll = useCallback((listener: () => void) => {
+    const offs = key === "" ? [] : key.split("\n").map((slug) => subscribe(slug, listener));
+    return () => offs.forEach((off) => off());
+  }, [key]);
+  const version = useSyncExternalStore(subscribeAll, () => generation);
+  return useMemo(() => new Map(key === "" ? [] : key.split("\n").map((slug) => [slug, version >= 0 ? (values.get(slug) ?? LOADING) : LOADING])), [key, version]);
 }
 
 // ---- every Bot's open records, for the roster and the badge (review of v0.3 polish: one read) ----
@@ -302,6 +320,8 @@ export async function tapHandoff(record: HandoffRecord, tap: HandoffTap, slug: s
           ? await control.handoffs.sendAnswer(record.id)
           : await control.handoffs.stop(record.id);
   refreshBoth(record, slug);
+  // Always allow saved the pair's rule: every Rules list and the chat header's "· 1 rule" read again (QA v0.4 bug 7).
+  if (tap === "always" && result.ok) for (const bot of new Set([slug, record.source.botId])) notifyRulesChanged(bot);
   return result.ok ? null : result.error;
 }
 

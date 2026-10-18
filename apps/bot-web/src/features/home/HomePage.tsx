@@ -11,6 +11,7 @@ import { ConnectionNotice } from "../connection/ConnectionNotice";
 import { StatusGlyph } from "../connection/ui";
 import { readinessSummary, readinessVerdict } from "../onboarding/readinessText";
 import { useReadiness } from "../onboarding/useReadiness";
+import { TemplateTiles } from "../bots/TemplateTiles";
 import { homeEmptyCopy } from "./homeCopy";
 
 /**
@@ -69,7 +70,16 @@ export function HomePage() {
           ) : null}
           {connected ? <PlanWarning notice={plan} /> : null}
         </div>
-        {connected ? (
+        {connected && bots === 0 && report.ready ? (
+          // No Bots yet (setup skipped the first one): the templates straight away, one tap each (simplify-v04 §4).
+          <div className="mx-auto grid w-full max-w-xl gap-4 px-4 py-10 sm:px-6" data-testid="home-empty" data-empty="no-bots">
+            <div className="px-1">
+              <h2 className="text-[17px] font-semibold text-strong">{copy.title}</h2>
+              <p className="text-[13.5px] text-muted-foreground">Pick one to start. One tap creates it and opens its chat.</p>
+            </div>
+            <TemplateTiles compact />
+          </div>
+        ) : connected ? (
           <Empty data-testid="home-empty">
             <EmptyHeader>
               <EmptyTitle className="text-strong">{copy.title}</EmptyTitle>

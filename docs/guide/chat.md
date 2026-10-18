@@ -18,24 +18,27 @@
 
 ## Approvals
 
-<img src="../showcase/approval-card-1440-dark.png" width="620" alt="Chief of Staff asks to change notes/today.md: Allow once, Allow edits this session, Deny and Always allow, with a note that Always allow saves a rule for exactly that file">
+<img src="../showcase/approval-card-1440-dark.png" width="620" alt="Docked above the composer: Change files? with the exact file, Deny and Allow once, a ⋯ menu, and View full request">
 
-When a Bot wants to change something, it shows a card with exactly what it will do:
+When a Bot wants to change something, a card docks above the composer with exactly what it will
+do (**View full request** shows all of it). It stays there until you answer; with more than one
+waiting it says `1/N`, and the composer still works, so you can tell the Bot to do something else.
+**Deny** and **Allow once** are always in view; the session and rule choices are under **⋯**:
 
-| Button | What it does |
-| --- | --- |
-| **Allow once** | Runs this one request. |
-| **Allow this session** | Lets the same kind of request through without a card until the Bot's session ends (after about 30 idle minutes, a restart, or a change to its persona or apps). On a file change it reads **Allow edits this session**. Never offered for app calls. |
-| **Always allow** | Saves one exact rule for this Bot: one simple file command in its folder (`mkdir`, `touch`, `cp`, `mv`, `rm` or `rmdir`), one file, one website, or one internal email address. Matching requests then run with "Allowed by rule" in the chat. Claude Bots only. |
-| **Allow next time** | Shown instead of Always allow on a card that closed (after a Stop or a restart): saves the same rule, runs nothing now. |
-| **Deny** | Says no. The Bot is told. |
+| Button | Where | What it does |
+| --- | --- | --- |
+| **Allow once** | on the card | Runs this one request. |
+| **Deny** | on the card | Says no. The Bot is told. |
+| **Allow this session** | **⋯** | Lets the same kind of request through without a card until the Bot's session ends (after about 30 idle minutes, a restart, or a change to its persona or apps). On a file change it reads **Allow edits this session**. Never offered for app calls. |
+| **Always allow** | **⋯** | Saves one exact rule for this Bot: one simple file command in its folder (`mkdir`, `touch`, `cp`, `mv`, `rm` or `rmdir`), one file, one website, or one internal email address. Matching requests then run with "Allowed by rule" in the chat. Claude Bots only. |
+| **Allow next time** | the closed card, in the chat | Shown instead of Always allow on a card that closed (after a Stop or a restart): saves the same rule, runs nothing now. |
 
 - **Drafts.** Emails and posts show as drafts with where they go: **Send**, **Edit** (tell the
   Bot what to change) and **Discard** (under **⋯**). A new, outside or look-alike recipient needs
   a tap first, and **View full request** shows everything the call would send.
 - **Without a card:** read-only work (listing files, reading its own folder, reading your granted
   apps). Every command shows in the work log ("Worked for 12s ›").
-- **Saved rules:** see and revoke them in **Settings › Rules**, or in the Bot's own Rules section.
+- **Saved rules:** see and revoke them in **Settings › Safety**, or in the Bot's own Rules section.
 - How rules are matched, and what never qualifies: [Safety](safety.md#the-rules-bots-run-under).
 
 ## Side chats

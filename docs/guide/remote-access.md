@@ -38,7 +38,7 @@ sharing) is refused, and turns remote access off if it's ever switched on for it
 Port 443 is the default. If another app on this computer already uses 443 for its own Tailscale
 HTTPS, `openbots url` uses 8443 and says so: it never changes a mapping it didn't make.
 `--https-port N` picks a port. `openbots url` again later prints a fresh pairing code for another
-phone (so does **Settings › Devices › Add a phone**, or `openbots pair --phone`). If `tailscale`
+phone (so does **Settings › Phone › Add a phone**, or `openbots pair --phone`). If `tailscale`
 isn't on your `PATH`, set `OPEN_BOTS_TAILSCALE` to its path.
 
 ### What a phone can and can't do
@@ -71,7 +71,7 @@ could be changing at the same moment. On Linux a phone has all of it.
 
 ### Keeping it safe
 
-- **A lost phone:** **Settings › Devices › Revoke** (or **Revoke all phones**), or
+- **A lost phone:** **Settings › Phone › Revoke** (or **Revoke all phones**), or
   `openbots devices --revoke <id>`. It's signed out of OpenBots and its server at once, and gets no
   more pushes. A phone holds its own credential, never this computer's. It can't change what a Bot
   may do, but it can chat and answer cards until you revoke it, so revoke it.
@@ -87,7 +87,7 @@ could be changing at the same moment. On Linux a phone has all of it.
 - `openbots url status` and `openbots url check` show and re-test it; `openbots url --plain`
   prints just the address, for scripts.
 - `openbots url off` turns it off and removes the Tailscale Serve mapping it made (**Settings ›
-  Devices › Turn off** turns it off too; the mapping then goes at the next `openbots stop`). Phones
+  Phone › Turn off** turns it off too; the mapping then goes at the next `openbots stop`). Phones
   stay paired for when you turn it on again.
 - `openbots stop` removes that mapping too, so nothing answers your phone's address while OpenBots
   is stopped, and the next `openbots start` brings it back.
@@ -139,7 +139,7 @@ There are two ways to receive pushes. Both are off until you turn them on.
 
 <img src="../showcase/this-device-390-dark.png" width="260" alt="Settings, This device on a phone: Push to this device on, an offer to also push when a Bot replies, Send a test, and the list of devices that get pushes">
 
-- **This device** (**Settings › This device**): Web Push to the browser you're in, encrypted for
+- **This device** (**Settings › Notifications › This device**): Web Push to the browser you're in, encrypted for
   that browser, so the push service (Google's, Apple's, Mozilla's or Microsoft's) can't read it. It
   arrives while OpenBots is closed, and tapping it opens the Bot's chat at the card. Settings lists
   every device that gets pushes, and Remove stops one at once.

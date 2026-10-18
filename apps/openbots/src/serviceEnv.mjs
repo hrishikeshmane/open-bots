@@ -29,17 +29,45 @@ export const SECRET_VARIABLES = Object.freeze(["ANTHROPIC_API_KEY"]);
 
 export const serviceEnvFile = (layout) => path.join(layout.root, "config", SERVICE_ENV_FILE);
 
-/** `{ NAME: value }` from service.env (null: no file). Lines that aren't NAME=value are skipped. */
-export function readServiceEnv(layout) {
+/** `{ NAME: value }` from service.env (null: no file). Lines that aren't NAME=value are skipped. Throws as readEnvFile. */
+export function readServiceEnv(layout, options = {}) {
+  return readEnvFile(serviceEnvFile(layout), options);
+}
+
+/**
+ * `{ NAME: value }` from a launcher env file (service.env, host.env), or null when there is none.
+ * It can set PATH and the Bots' denies, so it is read only when it is ours and private: opened
+ * without following a link, checked on the open descriptor and read from it (no swap between the
+ * check and the read), in a dir that is ours and owner-only. Throws otherwise. A CRLF line's `\r`
+ * is dropped.
+ */
+function readEnvFile(file, { uid = process.getuid?.() } = {}) {
+  const ours = (stat) => uid === undefined || stat.uid === uid;
+  let fd;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    if (error?.code === "ELOOP") throw new Error(`${file} is a link; refusing it`);
+    throw new Error(`${file} can't be read (${error?.code ?? error?.message})`);
+  }
   let text;
   try {
-    text = fs.readFileSync(serviceEnvFile(layout), "utf8");
-  } catch {
-    return null;
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) throw new Error(`${file} is not a file`);
+    if (!ours(stat)) throw new Error(`${file} belongs to another user; refusing it`);
+    if ((stat.mode & 0o077) !== 0) throw new Error(`${file} is open to other users; run \`chmod 600 ${file}\``);
+    const dir = path.dirname(file);
+    const dirStat = fs.lstatSync(dir);
+    if (!dirStat.isDirectory() || !ours(dirStat)) throw new Error(`${dir} is not a folder of yours; refusing ${path.basename(file)}`);
+    if ((dirStat.mode & 0o077) !== 0) throw new Error(`${dir} is open to other users; run \`chmod 700 ${dir}\``);
+    text = fs.readFileSync(fd, "utf8");
+  } finally {
+    fs.closeSync(fd);
   }
   const env = {};
   for (const line of text.split("\n")) {
-    const match = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
+    const match = /^([A-Za-z_][A-Za-z0-9_]*)=(.*?)\r?$/.exec(line);
     if (match) env[match[1]] = match[2];
   }
   return env;
@@ -90,6 +118,39 @@ export function mergeServiceEnv(saved, { set = {}, forget = [] } = {}) {
 export function applyServiceEnv(layout, target = process.env) {
   const env = readServiceEnv(layout);
   if (env === null) return [];
+  for (const [name, value] of Object.entries(env)) target[name] = value;
+  return Object.keys(env);
+}
+
+// The host's own settings (install.md "Settings for this machine"): <root>/config/host.env, which
+// the owner writes and nothing commits, read the same way as service.env on every command, dev
+// and installed, so a host's protections (`$OPEN_BOTS_SECRET_DIRS`, `$OPEN_BOTS_DENY_MCP`, …) hold
+// whatever shell or service starts the launcher. Its values win over the shell's and service.env's.
+export const HOST_ENV_FILE = "host.env";
+export const hostEnvFile = (layout) => path.join(layout.root, "config", HOST_ENV_FILE);
+/**
+ * What host.env takes: any `NAME=value` but the two that choose the root (the file lives in the
+ * root, so they're resolved before it can be found: ignored in it). The ones that shape the
+ * layout under the root, `HOST_LAYOUT_VARIABLES`, make the launcher resolve its layout again once
+ * the file is applied (QA v0.4: `OPEN_BOTS_DEDICATED_HOME=0` in it used to change nothing). That
+ * is as safe as the shell's own: the file is the owner's (0600, theirs, in a 0700 dir; Bots can't
+ * read or write it), and the launcher's isolation checks run on the layout that results.
+ */
+const ROOT_VARIABLES = Object.freeze(["OPEN_BOTS_HOME", "OPEN_BOTS_DEV_DIR"]);
+export const HOST_LAYOUT_VARIABLES = Object.freeze(["OPEN_BOTS_DEDICATED_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_T3_HOME"]);
+
+/**
+ * `{ NAME: value }` from host.env without the root's names (`{}`: no file). Throws when the file
+ * or its dir is not ours or is open to others (readEnvFile).
+ */
+export function readHostEnv(layout, options = {}) {
+  const env = readEnvFile(hostEnvFile(layout), options) ?? {};
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !ROOT_VARIABLES.includes(name)));
+}
+
+/** Puts host.env's variables into `target` (readHostEnv); returns the names applied. */
+export function applyHostEnv(layout, target = process.env, options = {}) {
+  const env = readHostEnv(layout, options);
   for (const [name, value] of Object.entries(env)) target[name] = value;
   return Object.keys(env);
 }

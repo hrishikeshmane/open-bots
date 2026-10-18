@@ -100,6 +100,7 @@ export function fuzzyScore(query: string, fields: ReadonlyArray<string>): number
 }
 
 export {
+  envelopeSnippet,
   findOccurrences,
   highlightSegments,
   locateMatchRow,

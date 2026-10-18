@@ -4,7 +4,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
-import { codexVerifyStatus, nativeCodexBinary, readCodexVerifyStamp, writeCodexVerifyStamp } from "../src/control/codexVerify.mjs";
+import { nativeBinaryProblem } from "../src/paths.mjs";
+import { codexNativeOverride, codexVerifyStatus, nativeCodexBinary, readCodexVerifyStamp, versionNumber, writeCodexVerifyStamp, wrapperRunsVersion } from "../src/control/codexVerify.mjs";
 
 const roots = [];
 after(() => {
@@ -67,5 +68,70 @@ describe("codexVerifyStatus (Fable round 2, change 2)", () => {
     assert.equal(nativeCodexBinary(wrapper, { env: {} }), null, "a wrapper with no native binary named can't be told");
     assert.equal(nativeCodexBinary(wrapper, { env: { OPEN_BOTS_CODEX_NATIVE: "relative/codex" } }), null);
     assert.equal(nativeCodexBinary({ ...wrapper, wrapper: false }, { env: { OPEN_BOTS_CODEX_NATIVE: native } }), wrapper.realpath);
+  });
+
+  it("through a wrapper, compares what the wrapper runs with the named binary and the stamp (review H1)", () => {
+    const { root, control } = scratch();
+    const native = path.join(root, "tools", "codex", "0.162.1.656", "codex");
+    fs.mkdirSync(path.dirname(native), { recursive: true });
+    fs.writeFileSync(native, "#!/bin/sh\necho codex-cli 0.162.1\n", { mode: 0o755 });
+    const front = path.join(root, "wrapper-bin", "codex");
+    fs.mkdirSync(path.dirname(front));
+    const wrapperPrints = (line, status = 0) => fs.writeFileSync(front, `#!/bin/sh\necho '${line}'\nexit ${status}\n`, { mode: 0o755 });
+    wrapperPrints("0.162.1.656 (stable)");
+    const codex = { path: front, realpath: front, wrapper: true };
+    const env = { OPEN_BOTS_CODEX_NATIVE: native };
+    let now = 0;
+    const status = () => codexVerifyStatus(control, codex, { env, home: root, now: (now += 60_000) });
+    writeCodexVerifyStamp(control, { binary: native, codexVersion: "0.162.1", checks: 57, wrapperVersion: "0.162.1.656 (stable)" });
+    assert.equal(status().state, "verified");
+    // The wrapper updated Codex: the named binary still matches its stamp, the gate must not.
+    wrapperPrints("0.163.0.700 (stable)");
+    const updated = status();
+    assert.equal(updated.state, "changed");
+    assert.match(updated.reason, /wrapper runs Codex 0\.163\.0\.700, not .*0\.162\.1/);
+    // A build-only update (same Codex number) is caught by the wrapper version the suite recorded.
+    wrapperPrints("0.162.1.660 (stable)");
+    assert.equal(status().state, "changed");
+    // A stamp without the wrapper's version: the number alone decides.
+    writeCodexVerifyStamp(control, { binary: native, codexVersion: "0.162.1", checks: 57 });
+    assert.equal(status().state, "verified");
+    // The suite passed on another Codex than the one the named binary is now.
+    writeCodexVerifyStamp(control, { binary: native, codexVersion: "0.161.0", checks: 57 });
+    assert.equal(status().state, "changed");
+    // Unreadable: the wrapper fails, or the named binary prints nothing.
+    writeCodexVerifyStamp(control, { binary: native, codexVersion: "0.162.1", checks: 57 });
+    wrapperPrints("", 1);
+    assert.equal(status().state, "unverified");
+    wrapperPrints("0.162.1.656 (stable)");
+    fs.writeFileSync(native, "#!/bin/sh\nexit 3\n", { mode: 0o755 });
+    assert.equal(status().state, "unverified");
+  });
+
+  it("reads version numbers from both spellings", () => {
+    assert.equal(versionNumber("codex-cli 0.162.1"), "0.162.1");
+    assert.equal(versionNumber("0.162.1.656 (stable)"), "0.162.1.656");
+    assert.equal(wrapperRunsVersion("0.162.1.656 (stable)", "codex-cli 0.162.1"), true);
+    assert.equal(wrapperRunsVersion("codex-cli 0.162.1", "codex-cli 0.162.1"), true);
+    assert.equal(wrapperRunsVersion("0.162.10 (stable)", "codex-cli 0.162.1"), false);
+    assert.equal(wrapperRunsVersion(null, "codex-cli 0.162.1"), false);
+  });
+
+  it("trusts a named native binary only as a regular file of the user's or root's that no one else can write (review L3)", () => {
+    const { root, control } = scratch();
+    const native = path.join(root, "native-codex");
+    fs.writeFileSync(native, "#!/bin/sh\necho codex-cli 0.162.1\n", { mode: 0o755 });
+    assert.equal(nativeBinaryProblem(native), null);
+    assert.equal(nativeBinaryProblem("relative/codex"), "not an absolute path");
+    assert.equal(nativeBinaryProblem(root), "not a regular file");
+    assert.equal(nativeBinaryProblem(native, { uid: fs.statSync(native).uid + 1 }), fs.statSync(native).uid === 0 ? null : "owned by another user");
+    fs.chmodSync(native, 0o775);
+    assert.equal(nativeBinaryProblem(native), "writable by others");
+    assert.equal(codexNativeOverride({ OPEN_BOTS_CODEX_NATIVE: native }), null);
+    // Named but refused: still a wrapper with no native binary, so the gate stays closed.
+    writeCodexVerifyStamp(control, { binary: native, codexVersion: "0.162.1", checks: 57 });
+    const front = path.join(root, "front-codex");
+    fs.writeFileSync(front, "#!/bin/sh\necho 0.162.1\n", { mode: 0o755 });
+    assert.equal(codexVerifyStatus(control, { path: front, realpath: front, wrapper: true }, { env: { OPEN_BOTS_CODEX_NATIVE: native } }).state, "unverified");
   });
 });

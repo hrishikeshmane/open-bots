@@ -8,7 +8,8 @@
 //   sums      the tarball's files match its SHA256SUMS, and its kits their manifest
 //   suite     the launcher's own `node --test` suite against the PACKED launcher (its src/ and
 //             bundled kits), in a layout that mirrors the checkout so the tests' own fixtures resolve
-//   lifecycle the packed launcher installed like `npm i` would: --version, start, status, stop
+//   lifecycle the packed launcher installed like `npm i` would: --version, start, status, stop, and
+//             `tools install` taking the package's own prebuilt sandbox tools (Linux x64)
 //   setup     `openbots setup --yes` twice (no service, no sign-in): the second run changes nothing
 //   run       `openbots run` in the foreground: up, SIGTERM stops it and exits 0; a killed
 //             supervisor makes it exit non-zero (what a service manager restarts)
@@ -92,6 +93,9 @@ if (only.has("sums")) {
   const pinned = JSON.parse(fs.readFileSync(path.join(repoRoot, "apps", "openbots", "package.json"), "utf8")).dependencies.t3;
   check("the server is pinned exactly", manifest.dependencies?.t3 === pinned && Object.keys(manifest.dependencies).length === 1, `t3@${manifest.dependencies?.t3}`);
   check("no fake agent, tests or source maps in the package", !lines.some((line) => /fake-agent|\/test\/|\.map$|\.ts$/.test(line)));
+  const { PREBUILT_SANDBOX_TOOLS } = await import(new URL(`file://${path.join(pkg, "src", "prebuiltTools.mjs")}`).href);
+  const carried = Object.entries(PREBUILT_SANDBOX_TOOLS.x64.tools).every(([name, pin]) => lines.includes(`${pin.sha256}  sandbox-tools/linux-x64/${name}`));
+  check("the package carries the pinned prebuilt sandbox tools (in SHA256SUMS)", carried && lines.some((line) => line.endsWith("  sandbox-tools/linux-x64/sandbox-tools-build.json")));
 }
 
 if (only.has("suite")) {
@@ -179,13 +183,38 @@ if (only.has("lifecycle") && openbots) {
   check("status after stop says not running", after.status === 1 && /not running/.test(after.stdout));
 }
 
+if (only.has("lifecycle") && openbots && process.platform === "linux" && process.arch === "x64") {
+  // `tools install` with no --from and no download host: the package's own copy, on a home of its own.
+  const toolsHome = path.join(scratch, "tools-home");
+  const installed = openbots(["tools", "install"], { env: { OPEN_BOTS_HOME: toolsHome } });
+  const recorded = (() => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(toolsHome, "tools", "sandbox-tools.json"), "utf8"));
+    } catch {
+      return null;
+    }
+  })();
+  check("tools install takes the package's own prebuilt tools (no --from, nothing downloaded)", installed.status === 0 && recorded?.prebuilt?.from?.endsWith(path.join("sandbox-tools", "linux-x64")) === true, `${installed.stdout}${installed.stderr}`.trim().split("\n").slice(-2).join(" | "));
+  check("and they pass their trials here", /sandbox trial with .*: works/.test(installed.stdout) && /relay trial with .*: works/.test(installed.stdout));
+  spawnSync("chmod", ["-R", "u+w", toolsHome]);
+}
+
 if (only.has("setup") && openbots) {
-  const flags = ["setup", "--yes", "--no-service", "--no-sign-in", "--url", "none", "--no-first-bot"];
+  const flags = ["setup", "--yes", "--no-service", "--no-sign-in", "--url", "none", "--no-apps", "--no-first-bot"];
   const first = openbots(flags);
   fs.writeFileSync(path.join(scratch, "setup-1.log"), `${first.stdout}\n${first.stderr}`);
   check("setup --yes (first run)", first.status === 0, first.status === 0 ? "" : `${first.stdout}${first.stderr}`.slice(-800));
   const current = path.join(home, "app", "current");
   check("setup installed a version and the command", fs.existsSync(path.join(current, "bin", "openbots.mjs")) && fs.existsSync(path.join(bin, "openbots")));
+  // A host without a working sandbox (no root, no package) gets the carried prebuilt tools from the "[Y/n]".
+  check("setup ends with a sandbox that passed its check", /✓ Sandbox\s+bubblewrap and socat passed/.test(first.stdout), first.stdout.split("\n").filter((line) => /Sandbox|sandbox/.test(line)).join(" | ").slice(0, 300));
+  check("setup's Next names no sandbox step", !/^\s+- the sandbox/m.test(first.stdout));
+  // Executor's workerd needs glibc 2.35: on an older host the apps step says so and turns nothing on.
+  const glibc = process.report?.getReport?.().header?.glibcVersionRuntime ?? null;
+  const [major, minor] = String(glibc ?? "9.99").split(".").map(Number);
+  if (major === 2 && minor < 35) {
+    check("on an older glibc setup says apps need a newer system and skips them", new RegExp(`- Apps\\s+Connected apps need a newer system \\(glibc 2\\.35\\+\\); this machine has glibc ${glibc.replaceAll(".", "\\.")}; skipped`).test(first.stdout) && !fs.existsSync(path.join(home, "control", "executor.json")));
+  }
   const second = openbots(flags);
   fs.writeFileSync(path.join(scratch, "setup-2.log"), `${second.stdout}\n${second.stderr}`);
   check("setup --yes (second run)", second.status === 0, second.status === 0 ? "" : `${second.stdout}${second.stderr}`.slice(-800));

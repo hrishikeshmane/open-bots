@@ -81,7 +81,11 @@ fs.cpSync(dist, webRoot, { recursive: true });
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let failures = 0;
+/** The page's console errors so far (set once the page is open): each new one is noted under the check it came before. */
+let pageErrors: ReadonlyArray<string> = [];
+let pageErrorsSeen = 0;
 function check(label: string, ok: boolean, detail?: unknown) {
+  for (; pageErrorsSeen < pageErrors.length; pageErrorsSeen += 1) say(`     page error before this check: ${pageErrors[pageErrorsSeen]!.slice(0, 300)}`);
   say(`${ok ? "ok  " : "FAIL"} ${label}${!ok && detail !== undefined ? `\n     ${JSON.stringify(detail)?.slice(0, 600)}` : ""}`);
   if (!ok) failures += 1;
   return ok;
@@ -228,6 +232,7 @@ try {
 
   await chrome.send("Browser.grantPermissions", { origin: web, permissions: ["notifications"] });
   const page = await chrome.newPage({ width: 1440, height: 900 });
+  pageErrors = page.consoleErrors;
   // A headless page has no window focus: emulate it, as a tab you look at has (presence counts focus).
   await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: STUB });
@@ -366,7 +371,7 @@ try {
   await until("the run ends", () => withT3Script(t3(), (client) => client.threadChat(threadId)), (chat) => chat.runs.every((run) => run.status !== "running" && run.status !== "waiting" && run.status !== "queued"), 30_000);
 
   // ---- reply ready: a run you didn't watch ----------------------------------------------------
-  await page.goto(`${web}/settings`);
+  await page.goto(`${web}/settings#notifications`);
   await page.waitFor("[data-testid=settings-notifications]");
   const beforeReply = received.length;
   await sleep(1500);
@@ -479,7 +484,7 @@ try {
   await declineAll();
 
   // Nobody watching: needs-you, then two reminders, then nothing.
-  await page.goto(`${web}/settings`);
+  await page.goto(`${web}/settings#notifications`);
   await page.waitFor("[data-testid=settings-notifications]");
   await sleep(2500);
   const beforeReminders = received.length;
@@ -515,7 +520,7 @@ try {
   await declineAll();
 
   // ---- offline: this device, then the computer --------------------------------------------------
-  await page.goto(`${web}/settings`);
+  await page.goto(`${web}/settings#notifications`);
   await page.waitFor("[data-testid=settings-notifications]");
   await page.send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   // A notification opened while offline: the worker notes it and the app opens the chat.

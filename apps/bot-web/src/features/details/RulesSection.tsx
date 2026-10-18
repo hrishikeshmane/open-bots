@@ -153,6 +153,8 @@ export function RulesSection(props: DetailsSectionProps) {
   const [nowMs] = useState(() => Date.now());
   if (state.status !== "ready" || rules.status === "off") return null;
   const list = rules.view?.rules ?? [];
+  // Quiet at rest: no rules, nothing to say ("Asks first" above already says it asks every time).
+  if (rules.status !== "error" && rules.view?.status !== "broken" && list.length === 0) return null;
   return (
     <div data-testid="details-rules">
       <BlockHeading title="Rules" />

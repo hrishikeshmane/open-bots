@@ -44,7 +44,7 @@ const check = (fields: { id: string; title: string; status: CheckStatus; summary
 });
 
 function describe(status: BotsProviderStatus): string {
-  if (status.authType === "amazonBedrock" || /bedrock/i.test(status.authLabel ?? "")) return "Amazon Bedrock (through the toolbox Codex)";
+  if (status.authType === "amazonBedrock" || /bedrock/i.test(status.authLabel ?? "")) return "Amazon Bedrock";
   if (status.authType === "apiKey") return "OpenAI API key";
   return status.authLabel ?? "Logged in";
 }

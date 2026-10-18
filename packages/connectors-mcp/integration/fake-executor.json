@@ -1,5 +1,5 @@
 {
-  "_comment": "The fake Executor for dev/QA (openbots executor setup --fake): connectors-mcp FakeBackend apps shaped like Executor catalog apps, plus accountInfo (the fake vault). Mutations ask (Executor's catalog convention). No real accounts. `forward` (a loopback mock API URL) is filled in by QA scripts that need outbound calls to land somewhere observable.",
+  "_comment": "The fake Executor for dev/QA (openbots executor setup --fake): connectors-mcp FakeBackend apps shaped like Executor catalog apps, plus accountInfo (the fake vault). Mutations ask (Executor's catalog convention). No real accounts. `forward` (a loopback mock API URL) is filled in by QA scripts that need outbound calls to land somewhere observable. `catalog` is the fake's Executor catalog (GET /dashboard/api/catalog): entries the launcher can add as apps; each entry's `app` is what adding it makes.",
   "apps": [
     {
       "id": "app_fake_gmail",
@@ -63,6 +63,33 @@
       "name": "Executor",
       "owner": "executor-local",
       "tools": [{ "name": "apps.deploy", "readOnly": false }]
+    }
+  ],
+  "catalog": [
+    {
+      "id": "cat_notion", "package": "@catalog/notion", "name": "Notion", "description": "Search and edit pages and databases in your Notion workspace.", "category": "Docs",
+      "auth": [{ "method": "token", "kind": "secrets", "label": "Integration token" }],
+      "app": {
+        "requirements": [{ "name": "notion", "scope": "user", "provider": "prv_fake_notion" }],
+        "failWith": "AccountRequired",
+        "tools": [
+          { "name": "pages.search", "description": "Search pages.", "readOnly": true },
+          { "name": "pages.get", "description": "Get a page.", "readOnly": true },
+          { "name": "pages.update", "description": "Update a page.", "readOnly": false, "approval": "always" }
+        ]
+      }
+    },
+    {
+      "id": "cat_github", "package": "@catalog/github", "name": "GitHub", "description": "Issues, pull requests and repositories.", "category": "Code",
+      "auth": [{ "method": "oauth", "kind": "oauth2", "label": "Sign in with GitHub" }],
+      "app": {
+        "requirements": [{ "name": "github", "scope": "user", "provider": "prv_fake_github" }],
+        "failWith": "AccountRequired",
+        "tools": [
+          { "name": "issues.list", "description": "List issues.", "readOnly": true },
+          { "name": "issues.create", "description": "Open an issue.", "readOnly": false, "approval": "always" }
+        ]
+      }
     }
   ],
   "accountInfo": {

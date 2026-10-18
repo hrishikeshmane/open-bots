@@ -48,6 +48,33 @@ const CATALOG_TTL_MS = 10_000;
 const HOST_CHECK_TTL_MS = 60_000;
 const CONNECTION_TTL_MS = 30 * 60_000;
 
+/**
+ * The glibc the managed Executor needs: its app runtime (workerd, in the pinned `executor`
+ * package) links against glibc 2.35 and exits at once on an older one (QA v0.4 bug 4: on a
+ * glibc 2.26 host it restarted every 30 s while setup said "apps on").
+ */
+export const EXECUTOR_MIN_GLIBC = Object.freeze([2, 35]);
+
+/** This process's glibc ("2.26"), or null (not Linux, musl, or Node can't tell). */
+export function hostGlibc() {
+  if (process.platform !== "linux") return null;
+  const version = process.report?.getReport?.().header?.glibcVersionRuntime;
+  return typeof version === "string" && /^\d+\.\d+/.test(version) ? version : null;
+}
+
+/**
+ * Why a managed Executor can't run on this computer, in the words setup, `status` and the web
+ * app's Turn on apps show, or null. Only a glibc it can read and that is older counts: an external
+ * Executor (another machine, a container) and the fake are never refused.
+ */
+export function executorHostProblem({ glibc = hostGlibc() } = {}) {
+  if (glibc === null) return null;
+  const [major, minor] = glibc.split(".").map(Number);
+  const [needMajor, needMinor] = EXECUTOR_MIN_GLIBC;
+  if (major > needMajor || (major === needMajor && minor >= needMinor)) return null;
+  return `Connected apps need a newer system (glibc ${needMajor}.${needMinor}+); this machine has glibc ${glibc}`;
+}
+
 const APP_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const NAME = /^[A-Za-z0-9_.-]{1,64}$/;
 const CONNECTION_ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -102,6 +129,41 @@ export function validateExecutorUrl(raw, { launcherPorts: taken = new Set() } = 
 }
 
 /**
+ * Where a managed Executor reads its app catalog (`EXECUTOR_CATALOG_URL`; without one its catalog
+ * is empty): an https feed, or http on loopback (QA), no credentials, query or fragment.
+ */
+export function validateCatalogUrl(raw) {
+  let url;
+  try {
+    url = new URL(String(raw));
+  } catch {
+    throw new GuardError(400, "the catalog URL is not a valid URL");
+  }
+  if (url.username || url.password || url.search || url.hash) throw new GuardError(400, "the catalog URL must not carry credentials, a query or a fragment");
+  if (!(url.protocol === "https:" || (url.protocol === "http:" && LOOPBACK.has(url.hostname)))) throw new GuardError(400, "the catalog URL must be https (http only on loopback)");
+  if (url.href.length > 2048) throw new GuardError(400, "the catalog URL is too long");
+  return url.href;
+}
+
+/**
+ * An app on this computer the owner added (a loopback http origin, exact: no path): the one kind
+ * of loopback address a managed Executor may reach (`EXECUTOR_URL_ALLOW_HTTP_ORIGINS`; its
+ * blanket `EXECUTOR_URL_ALLOW_LOOPBACK_HTTP` stays off, so OAuth metadata can't steer it at
+ * OpenBots' own ports). Never 3773/3774.
+ */
+export function validateLocalOrigin(raw) {
+  let url;
+  try {
+    url = new URL(String(raw));
+  } catch {
+    throw new GuardError(400, "a local app origin is not a URL");
+  }
+  if (url.protocol !== "http:" || !LOOPBACK.has(url.hostname) || url.origin !== String(raw)) throw new GuardError(400, "a local app origin is exactly http://127.0.0.1:<port> (or localhost, [::1])");
+  if (RESERVED_PORTS.has(portOf(url))) throw new GuardError(400, `port ${portOf(url)} belongs to another app's server on this machine`);
+  return url.origin;
+}
+
+/**
  * A link Executor returned opens Executor itself: same scheme and port as the configured URL,
  * on a loopback host (Executor may spell it localhost), never one of the user's T3 ports.
  */
@@ -138,7 +200,14 @@ export function validateExecutorConfig(value, paths, { dev = false } = {}) {
   const keyFile = absolute("keyFile", value.keyFile ?? dirs.keyFile);
   const dataDir = absolute("dataDir", value.dataDir ?? dirs.dataDir);
   const out = { version: 1, mode: value.mode, url, keyFile, dataDir };
-  if (value.mode === "managed") return { ...out, executorVersion: typeof value.executorVersion === "string" ? value.executorVersion : EXECUTOR_VERSION };
+  if (value.mode === "managed") {
+    return {
+      ...out,
+      executorVersion: typeof value.executorVersion === "string" ? value.executorVersion : EXECUTOR_VERSION,
+      ...(value.catalogUrl === undefined || value.catalogUrl === null ? {} : { catalogUrl: validateCatalogUrl(value.catalogUrl) }),
+      ...(Array.isArray(value.localOrigins) && value.localOrigins.length > 0 ? { localOrigins: [...new Set(value.localOrigins.map(validateLocalOrigin))].slice(0, 20) } : {}),
+    };
+  }
   return out;
 }
 
@@ -276,6 +345,10 @@ export class ExecutorError extends GuardError {
 }
 
 /** One request to Executor with the launcher's key; JSON in and out. No `Origin` (Executor refuses browsers). */
+export async function executorRequest(config, method, route, options) {
+  return call(config, method, route, options);
+}
+
 async function call(config, method, route, { body, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
   const key = readKey(config.keyFile);
   let response;
@@ -575,11 +648,11 @@ async function hostFindings(paths, config) {
  * GET /v1/executor: `{ configured, mode, url, version, reachable, error, keyFile, protection,
  * sidecar, findings, problems }`. Never the key.
  */
-export async function executorStatus(paths, { dev = false, sidecar = () => null } = {}) {
+export async function executorStatus(paths, { dev = false, sidecar = () => null, hostProblem = executorHostProblem() } = {}) {
   ensureRoot(paths.controlDir);
   const { config, problem } = readExecutorConfig(paths, { dev });
   if (config === null) {
-    return { configured: false, mode: null, url: null, version: null, reachable: false, error: null, keyFile: null, dataDir: null, protection: null, sidecar: null, findings: [], problems: problem ? [problem] : [], cli: CONNECTORS_CLI };
+    return { configured: false, mode: null, url: null, version: null, reachable: false, error: null, keyFile: null, dataDir: null, protection: null, sidecar: null, findings: [], problems: problem ? [problem] : [], hostProblem, cli: CONNECTORS_CLI };
   }
   const probe = await probeExecutor(config);
   const keyFile = config.mode === "fake" ? null : { path: config.keyFile, ...checkKeyFile(config.keyFile) };
@@ -599,6 +672,8 @@ export async function executorStatus(paths, { dev = false, sidecar = () => null 
     sidecar: side,
     findings: await hostFindings(paths, config),
     problems,
+    // Only a managed Executor runs here; an external or fake one is not this computer's to run.
+    hostProblem: config.mode === "managed" ? hostProblem : null,
     cli: CONNECTORS_CLI,
   };
 }
@@ -606,6 +681,10 @@ export async function executorStatus(paths, { dev = false, sidecar = () => null 
 // ---- the fake Executor (dev/QA) -----------------------------------------------------------
 
 const fakeRoot = (config) => path.dirname(config.fixture);
+
+/** The fake's fixture (its apps, the fake vault and, for adding apps, its `catalog`); executorApps.mjs edits it. */
+export const readFakeFixture = (config) => readFixture(config);
+export const writeFakeFixture = (config, value) => writeFixture(config, value);
 
 function readFixture(config) {
   const raw = readManaged(fakeRoot(config), [path.basename(config.fixture)], { maxBytes: MAX_FIXTURE_BYTES });

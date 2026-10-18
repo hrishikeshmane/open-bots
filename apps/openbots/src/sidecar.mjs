@@ -1,8 +1,12 @@
 // A supervised sidecar process (the managed Executor): `node sidecar.mjs <config.json>`.
 // Detached, its own process group; restarts the child with backoff (1 s to 30 s) like the T3
 // supervisor, writes <pidFile> and <stateFile>, and stops the child on SIGTERM/SIGINT/SIGHUP.
+// A child that keeps dying young (`maxQuickFailures` exits in a row, each within a minute of its
+// start, default 5) is not started again: the sidecar records `gaveUp` in the state file, which it
+// keeps, and exits 1 (QA v0.4 bug 4: an Executor that can't run on this glibc restarted forever).
+// The next `openbots start` or Turn on apps tries again.
 //
-// Config: { name, command, args, cwd, env, secretEnvFiles: { VAR: file }, logFile, pidFile, stateFile }.
+// Config: { name, command, args, cwd, env, secretEnvFiles: { VAR: file }, logFile, pidFile, stateFile, maxQuickFailures? }.
 // Secrets never sit in the config: each `secretEnvFiles` entry is read (trimmed) from its file,
 // which must be a regular owner-only file, right before every launch.
 import { spawn } from "node:child_process";
@@ -14,19 +18,22 @@ const config = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 const MIN_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 30_000;
 const HEALTHY_AFTER_MS = 60_000;
+const MAX_QUICK_FAILURES = Number.isInteger(config.maxQuickFailures) && config.maxQuickFailures > 0 ? config.maxQuickFailures : 5;
 
 let child = null;
 let stopping = false;
 let backoffMs = MIN_BACKOFF_MS;
 let restarts = 0;
 let startedAt = null;
+let quickFailures = 0;
+let lastExit = null;
 
 function note(message) {
   process.stdout.write(`[${new Date().toISOString()}] ${config.name}: ${message}\n`);
 }
 
 function writeState(extra = {}) {
-  const state = { name: config.name, sidecarPid: process.pid, childPid: child?.pid ?? null, startedAt, restarts, updatedAt: new Date().toISOString(), ...extra };
+  const state = { name: config.name, sidecarPid: process.pid, childPid: child?.pid ?? null, startedAt, restarts, quickFailures, lastExit, updatedAt: new Date().toISOString(), ...extra };
   fs.writeFileSync(config.stateFile, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
 }
 
@@ -46,6 +53,7 @@ function launch() {
     env = { ...cleanEnv(config.env ?? {}), ...secrets() };
   } catch (error) {
     note(`not started: ${error.message}`);
+    quickFailures += 1;
     writeState({ lastError: error.message });
     return scheduleRestart();
   }
@@ -62,14 +70,24 @@ function launch() {
     note(`exited (code ${code}, signal ${signal})`);
     child = null;
     if (stopping) return;
-    if (Date.now() - launchedAt > HEALTHY_AFTER_MS) backoffMs = MIN_BACKOFF_MS;
-    writeState({ lastExit: { code, signal, at: new Date().toISOString() } });
+    if (Date.now() - launchedAt > HEALTHY_AFTER_MS) {
+      backoffMs = MIN_BACKOFF_MS;
+      quickFailures = 0;
+    } else quickFailures += 1;
+    lastExit = { code, signal, at: new Date().toISOString() };
+    writeState();
     scheduleRestart();
   });
   child.on("error", (error) => note(`could not start: ${error.message}`));
 }
 
 function scheduleRestart() {
+  if (quickFailures >= MAX_QUICK_FAILURES) {
+    note(`gave up: it exited ${quickFailures} times in a row within a minute of starting (see above); not starting it again`);
+    writeState({ gaveUp: true, childPid: null });
+    fs.rmSync(config.pidFile, { force: true });
+    process.exit(1);
+  }
   restarts += 1;
   note(`restarting in ${backoffMs}ms`);
   setTimeout(launch, backoffMs);

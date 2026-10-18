@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS } from "../src/control/botsSettings.mjs";
+import { nativeCodexBinary } from "../src/control/codexVerify.mjs";
 import {
   codexProviderEnvironment,
   resolveCodex,
@@ -370,9 +371,13 @@ describe("resolveCodex", () => {
       assert.equal(resolveCodex(version, { env })?.wrapper, false);
       assert.equal(resolveCodex(path.join(version, "bin"), { env })?.wrapper, true);
       assert.equal(resolveCodex(path.join(root, ".wrapper", "bin"), { env })?.wrapper, false, "a link to the native binary is no wrapper");
-      // Unset (or relative): `codex` is taken as native.
+      // Unset: `codex` is taken as native. Named but refused (relative, or writable by others):
+      // still a wrapper, with no native binary for the verify gate (review L3).
       assert.equal(resolveCodex(path.join(version, "bin"), { env: {} })?.wrapper, false);
-      assert.equal(resolveCodex(path.join(version, "bin"), { env: { OPEN_BOTS_CODEX_NATIVE: "codex" } })?.wrapper, false);
+      assert.equal(resolveCodex(path.join(version, "bin"), { env: { OPEN_BOTS_CODEX_NATIVE: "codex" } })?.wrapper, true);
+      fs.chmodSync(path.join(version, "codex"), 0o777);
+      assert.equal(resolveCodex(path.join(version, "bin"), { env })?.wrapper, true);
+      assert.equal(nativeCodexBinary(resolveCodex(path.join(version, "bin"), { env }), { env }), null);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

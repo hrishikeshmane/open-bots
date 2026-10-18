@@ -3,14 +3,17 @@
 // through the launcher's OWN T3 session (limits/t3.mjs LAUNCHER_SESSION_SCOPES: orchestration:read
 // + orchestration:operate), because `runtime-request.respond` is an `orchestration.dispatchCommand`
 // payload and dispatchCommand needs `orchestration:operate` on the pinned T3. This proves it on the
-// running T3 (the isolated dev server, never 3773/3774), with a control: a session holding only
+// pinned T3 on a PRIVATE throwaway stack (this checkout's launcher, a scratch state dir, T3 on
+// --t3-port, its control API on --control-port, no web; never the shared :4773 or 3773/3774), with a control: a session holding only
 // `orchestration:read` is refused the same respond. No model call: the fake agent's `/approve`
 // raises the card. Rerun on every T3 bump.
 //
-//   node scripts/qa/rules-scope-e2e.ts [--port 4773] [--instance fake] [--model default]
-import { spawnSync } from "node:child_process";
+//   node scripts/qa/rules-scope-e2e.ts [--t3-port 4975 --control-port 4976] [--instance fake] [--model default] [--keep]
+import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 
@@ -28,16 +31,27 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 
 const { values } = parseArgs({
   options: {
-    port: { type: "string", default: process.env.OPEN_BOTS_T3_PORT ?? "4773" },
+    "t3-port": { type: "string", default: "4975" },
+    "control-port": { type: "string", default: "4976" },
     instance: { type: "string", default: "fake" },
     model: { type: "string", default: "default" },
+    keep: { type: "boolean", default: false },
   },
 });
-if (["3773", "3774"].includes(values.port!)) throw new Error(`port ${values.port} is the user's live T3`);
-const layout = resolveLayout({ dev: true });
-assertIsolated(layout, [Number(values.port)]);
+for (const port of [values["t3-port"]!, values["control-port"]!]) {
+  if (["3773", "3774", "4773", "4779", "5174"].includes(port)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's T3; 4773/4779/5174 the shared dev server)`);
+}
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-rules-scope-")));
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_SERVER_PORT"]) delete (env as Record<string, string | undefined>)[name];
+const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
+process.stdout.write(`private T3 on :${values["t3-port"]}, control API :${values["control-port"]} (state ${scratch})\n`);
+openbots("start", "--no-web", "--port", values["t3-port"]!, "--control-port", values["control-port"]!);
+const layout = resolveLayout({ dev: true, env });
+assertIsolated(layout, [Number(values["t3-port"])]);
 const t3 = resolveT3(layout);
-const url = `http://127.0.0.1:${values.port}`;
+const url = `http://127.0.0.1:${values["t3-port"]}`;
 const say = (text: string) => process.stdout.write(`${text}\n`);
 let failures = 0;
 const check = (name: string, ok: boolean, detail = "") => {
@@ -117,6 +131,12 @@ try {
     }
   }
   fs.rmSync(workspaceRoot, { recursive: true, force: true });
+  try {
+    openbots("stop");
+  } catch {
+    // already stopped
+  }
+  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
 }
 say(failures === 0 ? "sr-scope: all checks passed" : `sr-scope: ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { MessageSearchMatch, ProjectId, ThreadId } from "@open-bots/t3-adapter/types";
 
-import { findOccurrences, highlightSegments, locateMatchRow, matchTime, messageResults, parsePaletteQuery, plainSnippet } from "./index.ts";
+import { handoffEnvelope } from "../handoffs/index.ts";
+import { envelopeSnippet, findOccurrences, highlightSegments, locateMatchRow, matchTime, messageResults, parsePaletteQuery, plainSnippet } from "./index.ts";
 
 const match = (threadId: string, projectId: string, extra: Partial<MessageSearchMatch> = {}): MessageSearchMatch => ({
   threadId: threadId as ThreadId,
@@ -173,5 +174,33 @@ describe("a snippet as plain text (QA RQ-05)", () => {
     expect(plainSnippet("(a) - (b)")).toBe("(a) - (b)");
     expect(plainSnippet("Total: - 5")).toBe("Total: - 5");
     expect(plainSnippet("It fell. - 5 points since Monday")).toBe("It fell. - 5 points since Monday");
+  });
+});
+
+describe("a handed-over message's snippet (QA v0.4 bug 9)", () => {
+  const envelope = handoffEnvelope({ nonce: "c66e3214", id: "h1", from: { name: "Note Taker", botId: "notes" }, task: "Find venues for the offsite", context: "Lisbon or Porto, 40 people", files: [], reply: true });
+  const flat = envelope.replace(/\s+/g, " ");
+
+  it("drops the envelope's tags and OpenBots' own lines, keeps the peer's text and names the delivery", () => {
+    expect(envelopeSnippet(flat)).toEqual({ nonce: "c66e3214", text: "Find venues for the offsite Lisbon or Porto, 40 people" });
+  });
+
+  it("reads a snippet T3 cut on both sides", () => {
+    const at = flat.indexOf("</task-");
+    // T3's own cut (QA shot 68): "…</task-…> <context-…>Lisbon… Treat this as a reques…".
+    expect(envelopeSnippet(`…${flat.slice(at, at + 110)}…`)).toEqual({ nonce: "c66e3214", text: "…Lisbon or Porto, 40 people…" });
+    expect(envelopeSnippet(`…${flat.slice(at - 10, at + 50)}…`)).toEqual({ nonce: "c66e3214", text: "…he offsite Lisbon or Porto…" });
+    const start = flat.indexOf("sk-c66e3214>");
+    expect(envelopeSnippet(`…${flat.slice(start, start + 50)}…`)?.text).toBe("…Find venues for the offsite…");
+  });
+
+  it("leaves every other snippet alone", () => {
+    expect(envelopeSnippet("the quarterly report")).toBeNull();
+    expect(envelopeSnippet("a <b> tag and <task-1> without a nonce")).toBeNull();
+  });
+
+  it("drops nested quote marks T3 flattened into the text", () => {
+    expect(plainSnippet("> > Lisbon works best. > Book it?")).toBe("Lisbon works best. Book it?");
+    expect(plainSnippet("if a > b then")).toBe("if a > b then");
   });
 });

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { encodeBotSpec, integrityOf } from "../domain/index.ts";
 import { describeSchedule, toT3Schedule } from "./routines.ts";
 import {
+  freeBotName,
   botFolderProjectKey,
   botsNamed,
   decodeBotJson,
@@ -165,6 +166,15 @@ describe("routine schedules", () => {
       "Every 15 minutes",
       "On a webhook",
     ]);
+  });
+});
+
+describe("freeBotName", () => {
+  const named = (...names: Array<string>) => names.map((name, index) => ({ slug: `b${index}`, spec: { name } as never }));
+  it("keeps a free name, numbers a taken one past every number in use", () => {
+    expect(freeBotName("Inbox Triage", named("Chief of Staff"))).toBe("Inbox Triage");
+    expect(freeBotName("Inbox Triage", named("inbox  triage"))).toBe("Inbox Triage 2");
+    expect(freeBotName("Inbox Triage", named("Inbox Triage", "Inbox Triage 2"))).toBe("Inbox Triage 3");
   });
 });
 

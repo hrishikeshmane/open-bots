@@ -31,7 +31,8 @@ import { useBotDirectory } from "../../lib/bots";
 import { savePush, sendTestPush, usePush, type PushResult } from "../../lib/push";
 import { PHONE_HIT, PHONE_INPUT, PHONE_SELECT, PHONE_TAP } from "../connection/ui";
 import { DevicePushRows, GroupLabel } from "./DevicePush";
-import { Row, Section, SwitchRow } from "./rows";
+import { Row, Section, SwitchRow, useTargeted } from "./rows";
+import { FoldedSettingsSection } from "@open-bots/bot-ui/components/FoldedSettingsSection";
 import { useIsPhoneCredential } from "../../connection/control";
 import { LocalOnlyNote } from "../connection/LocalOnly";
 
@@ -382,6 +383,7 @@ export function PushSettings() {
   // A phone (device token): quieter or saying less only; ntfy's server, topic, the cap and links are the computer's.
   const phone = useIsPhoneCredential();
   const now = useNow();
+  const targets = { events: useTargeted("push-events"), bots: useTargeted("push-bots"), ntfy: useTargeted("push-ntfy"), limits: useTargeted("push-limits") };
   const [message, setMessage] = useState<FormMessage | null>(null);
   const info = "value" in push ? push.value : null;
   const save = (patch: PushConfigInput) => {
@@ -406,33 +408,20 @@ export function PushSettings() {
   const status = statusLine(info, now);
   const config = info.config;
   const canEnable = config.topic !== "";
+  const events = [config.events.needsYou, config.events.needsYou && config.events.reminders !== false, config.events.replyReady === true, config.events.routineDone, config.events.failed, config.events.limits !== false];
+  const muted = info.config.mutedBots?.length ?? 0;
   return (
     <>
-      <Section description={phone ? "Sent by the launcher on your computer when a Bot needs you. Here you can make pushes quieter or say less." : description} id="notifications" title={phone ? "Pushes" : "Push to your phone"}>
-        {phone ? null : (
-          <>
-            <GroupLabel>ntfy</GroupLabel>
-            <SwitchRow
-              checked={config.enabled}
-              description={canEnable ? NTFY_HONEST_COPY : `${NTFY_HONEST_COPY} Save a topic below first.`}
-              disabled={!canEnable && !config.enabled}
-              onCheckedChange={(checked) => save({ enabled: checked })}
-              testId="push-enabled"
-              title="Push through ntfy"
-            />
-            <div className="flex items-start gap-2 px-4 py-2.5" data-state={info.configured ? info.worker.state : "off"} data-testid="push-status" role="status">
-              <span aria-hidden className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", status.tone === "ok" ? "bg-success" : status.tone === "warn" ? "bg-warning" : "bg-faint")} />
-              <span className={cn("min-w-0 text-[12px] max-md:text-[13.5px]", status.tone === "warn" ? "text-warning-foreground" : "text-muted-foreground")}>{status.text}</span>
-            </div>
-            <ConnectionForm info={info} onResult={setMessage} />
-          </>
-        )}
+      {/* This browser first: the push most people want (Notifications = push and This device, merged). */}
+      <Section description="Pushes to this browser, sent by the launcher and encrypted for it, even while OpenBots is closed." id="this-device" title="This device">
+        <DevicePushRows info={info} save={save} />
+      </Section>
+      <Section description={phone ? "Sent by the launcher on your computer when a Bot needs you. Here you can make pushes quieter or say less." : description} id="notifications" title={phone ? "Pushes" : "What pushes say"}>
         {message ? (
           <p className={cn("px-4 py-2.5 text-[12px] max-md:text-[13.5px]", message.tone === "ok" ? "text-success-foreground" : "text-destructive-foreground")} data-code={message.code} data-reason={message.reason} data-testid={message.tone === "ok" ? "push-message" : "push-error"} role={message.tone === "ok" ? "status" : "alert"}>
             {message.text}
           </p>
         ) : null}
-        <GroupLabel>What gets pushed, by ntfy and to this device</GroupLabel>
         <SwitchRow
           checked={config.privacy === "title-only"}
           description={
@@ -447,8 +436,12 @@ export function PushSettings() {
           testId="push-title-only"
           title="Title only"
         />
+        <QuietHoursRow info={info} save={save} />
+      </Section>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+      <FoldedSettingsSection id="push-events" summary={`${events.filter(Boolean).length} of ${events.length} on`} targeted={targets.events} title="What gets pushed">
         <SwitchRow checked={config.events.needsYou} description="Approvals and questions waiting for you" onCheckedChange={(checked) => save({ events: { needsYou: checked } })} size="sm" disabled={phone && !(config.events.needsYou)} testId="push-event-needsYou" title="A Bot needs you" />
-      <SwitchRow
+        <SwitchRow
         checked={config.events.needsYou && config.events.reminders !== false}
         description="If nobody has seen the card: once 15 minutes after it arrived, once after 2 hours. Never while you're looking at that chat"
         disabled={!config.events.needsYou || (phone && !(config.events.needsYou && config.events.reminders !== false))}
@@ -485,8 +478,28 @@ export function PushSettings() {
           testId="push-event-limits"
           title="A limit stopped work"
         />
-        <QuietHoursRow info={info} save={save} />
-        {phone ? null : (
+      </FoldedSettingsSection>
+      <FoldedSettingsSection id="push-bots" summary={muted === 0 ? "Every Bot" : `${muted} muted`} targeted={targets.bots} title="Per Bot">
+        <BotToggles info={info} save={save} />
+      </FoldedSettingsSection>
+      {phone ? null : (
+        <>
+          <FoldedSettingsSection id="push-ntfy" summary={config.enabled ? status.text : "Off"} targeted={targets.ntfy} title="Use your own ntfy server">
+            <SwitchRow
+              checked={config.enabled}
+              description={canEnable ? NTFY_HONEST_COPY : `${NTFY_HONEST_COPY} Save a topic below first.`}
+              disabled={!canEnable && !config.enabled}
+              onCheckedChange={(checked) => save({ enabled: checked })}
+              testId="push-enabled"
+              title="Push through ntfy"
+            />
+            <div className="flex items-start gap-2 px-4 py-2.5" data-state={info.configured ? info.worker.state : "off"} data-testid="push-status" role="status">
+              <span aria-hidden className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", status.tone === "ok" ? "bg-success" : status.tone === "warn" ? "bg-warning" : "bg-faint")} />
+              <span className={cn("min-w-0 text-[12px] max-md:text-[13.5px]", status.tone === "warn" ? "text-warning-foreground" : "text-muted-foreground")}>{status.text}</span>
+            </div>
+            <ConnectionForm info={info} onResult={setMessage} />
+          </FoldedSettingsSection>
+          <FoldedSettingsSection id="push-limits" summary={`At most ${config.maxPerBotPerHour} an hour per Bot`} targeted={targets.limits} title="Limits and links">
         <Row
           control={
             <Select onValueChange={(value) => typeof value === "string" && save({ maxPerBotPerHour: Number(value) })} value={String(config.maxPerBotPerHour)}>
@@ -505,13 +518,11 @@ export function PushSettings() {
           description="Per Bot. A burst within a few seconds arrives as one push."
           title="At most"
         />
-        )}
-        {phone ? null : <ClickOriginRow info={info} save={save} />}
-        <BotToggles info={info} save={save} />
-      </Section>
-      <Section description="Pushes to this browser, sent by the launcher and encrypted for it, even while OpenBots is closed." id="this-device" title="This device">
-        <DevicePushRows info={info} save={save} />
-      </Section>
+            <ClickOriginRow info={info} save={save} />
+          </FoldedSettingsSection>
+        </>
+      )}
+      </div>
     </>
   );
 }

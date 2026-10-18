@@ -111,6 +111,7 @@ try {
         note: card.querySelector('[data-testid=approval-note]')?.textContent ?? null,
         view: (() => { const button = card.querySelector('[data-testid=approval-view-request]'); if (!button) return null; const box = button.getBoundingClientRect(); return { width: Math.round(box.width), height: Math.round(box.height), text: button.textContent }; })(),
         request: card.querySelector('[data-testid=approval-request]')?.textContent ?? null,
+        widths: [card, card.querySelector('[data-decision=decline]'), card.querySelector('[data-decision=accept]')].map((element) => (element ? Math.round(element.getBoundingClientRect().width) : 0)),
       })),
       outcomes: [...document.querySelectorAll('[data-testid=outcome-line]')].map((line) => line.textContent.replace(/\\s+/g, ' ').trim()),
       status: document.querySelector('[data-testid=chat-status]')?.textContent.trim() ?? null,
@@ -275,7 +276,7 @@ try {
   const report: Report = { ...built, evals: [...(built.evals ?? []), ...(dev.evals ?? [])] };
   type Seen = {
     label: string;
-    cards: Array<{ note: string | null; view: { width: number; height: number; text: string } | null; request: string | null }>;
+    cards: Array<{ note: string | null; view: { width: number; height: number; text: string } | null; request: string | null; widths: Array<number> }>;
     outcomes: Array<string>;
     status: string | null;
     pending: string | null;
@@ -286,10 +287,13 @@ try {
   const seen = new Map((report.evals ?? []).filter((value) => value !== "noop").map((value) => JSON.parse(value) as Seen).map((entry) => [entry.label, entry]));
   fs.writeFileSync(path.join(out, "seen.json"), JSON.stringify(Object.fromEntries(seen), null, 2));
   const at = (label: string) => seen.get(label);
-  check("the file-change card says the server sent no content", at("card-desktop")?.cards[0]?.note === "The server doesn't send the file's new content with this request, so it can't be shown here.", at("card-desktop")?.cards);
+  // The note sits under View full request since simplify-v04 §1.7 (explainer text out of the card).
+  check("the file-change card says the server sent no content (under View full request)", at("card-desktop")?.cards[0]?.note === null && at("card-phone-full")?.cards[0]?.request?.includes("The server doesn't send the file's new content with this request, so it can't be shown here.") === true, { desktop: at("card-desktop")?.cards, opened: at("card-phone-full")?.cards });
   check("…and the header says Needs you while it waits", at("card-desktop")?.status?.includes("Needs you") === true, at("card-desktop")?.status);
   const phoneView = at("card-phone")?.cards[0]?.view;
   check("View full request shows at 390, a 44px target", phoneView !== null && phoneView !== undefined && phoneView.width > 0 && phoneView.height >= 44, phoneView);
+  const [cardWidth = 0, denyWidth = 0, allowWidth = 0] = at("card-phone")?.cards[0]?.widths ?? [];
+  check("bug 5: at 390 Deny is as wide as Allow once, each the card's full width", denyWidth > 0 && denyWidth === allowWidth && denyWidth >= cardWidth * 0.8, { card: cardWidth, deny: denyWidth, allow: allowWidth });
   check("…and opens the request (Files)", at("card-phone-full")?.cards[0]?.request?.includes("MEMORY.md") === true, at("card-phone-full")?.cards[0]?.request);
   const stopped = at("stopped-desktop");
   // At rest the header has no status word at all (simplify-v04 change 2), so an absent one counts.

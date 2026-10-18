@@ -44,6 +44,7 @@ import { memo, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, 
 
 import { Input } from "../components/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/menu";
+import { useCardMemory } from "../lib/cardMemory";
 import { cn } from "../lib/utils";
 import { BotMarkdown } from "../markdown/BotMarkdown";
 import { appIcon, AppChip } from "./AppTile";
@@ -53,7 +54,8 @@ import { DraftDestinationPanel } from "./Destination";
 /** A command the card runs; resolves to an error message, or null on success. */
 export type CardCommand<A extends unknown[] = []> = (...args: A) => Promise<string | null>;
 
-function useRunner() {
+/** One command at a time per card: what runs (`busy`), and its error to show inline. */
+export function useRunner() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const run = async (key: string, action: () => Promise<string | null>) => {
@@ -76,7 +78,7 @@ function useRunner() {
  * A card the server closed with nobody's answer ("Interrupted: the server restarted", B13): what it
  * asked stays readable, the buttons go, and this line says nothing was decided.
  */
-function EndedLine(props: { readonly text: string; readonly detail: string }) {
+export function EndedLine(props: { readonly text: string; readonly detail: string }) {
   return (
     <p className="flex items-center gap-2 px-3.5 pt-2.5 pb-3 text-[13px] text-muted-foreground max-md:text-sm" data-testid="card-ended" role="status">
       <PowerIcon aria-hidden="true" className="size-3.5 shrink-0" />
@@ -87,7 +89,7 @@ function EndedLine(props: { readonly text: string; readonly detail: string }) {
   );
 }
 
-function CardError(props: { readonly error: string | null }) {
+export function CardError(props: { readonly error: string | null }) {
   if (!props.error) return null;
   return (
     <p className="px-3.5 pb-3 text-xs text-destructive-foreground max-md:text-[13px]" role="alert">
@@ -125,6 +127,8 @@ export const DraftCard = memo(function DraftCard(props: {
   readonly alwaysAllow?: AlwaysAllowOffer | null | undefined;
   /** Why this send never gets "Always allow" (the launcher's: a channel, a DM, an outside address…). */
   readonly ruleNote?: string | null | undefined;
+  /** The chat it is in (`<environment>|<thread>`): what it remembers across remounts is kept under it, never by request id alone (ids may restart per session). Without it, nothing is remembered. */
+  readonly memoryScope?: string | null | undefined;
 }) {
   const { draft, approval } = props.row;
   const { busy, error, run } = useRunner();
@@ -135,14 +139,17 @@ export const DraftCard = memo(function DraftCard(props: {
   const where = useMemo(() => props.destination ?? assessDestination(draft.destination, draft.app), [props.destination, draft.destination, draft.app]);
   // A confirmation holds for the destination it was given to: a changed input asks again.
   const whereKey = `${where.status}|${where.summary}|${where.keys.join(",")}`;
-  const [confirmedFor, setConfirmedFor] = useState<string | null>(null);
+  // Kept per request across remounts (the dock remounts a card on a layout change): lib/cardMemory.
+  const memoryKey = props.memoryScope ? `${props.memoryScope}|draft:${approval.requestId}` : null;
+  const keyOf = (part: string) => (memoryKey === null ? null : `${memoryKey}:${part}`);
+  const [confirmedFor, setConfirmedFor] = useCardMemory<string | null>(keyOf("confirmed"), null);
   const confirmed = confirmedFor === whereKey;
   const { request } = props.row;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useCardMemory(keyOf("open"), false);
   // A review holds for the request it was given to (this destination, this input) and never for
   // a preview: when the full input arrives, it needs a look of its own (Fable r1).
   const reviewKey = request.inputTruncated ? null : `${whereKey}|${shortDigest(request.input ?? "")}`;
-  const [reviewedFor, setReviewedFor] = useState<string | null>(null);
+  const [reviewedFor, setReviewedFor] = useCardMemory<string | null>(keyOf("reviewed"), null);
   const reviewed = reviewKey !== null && reviewedFor === reviewKey;
   const showRequest = () => {
     setOpen(true);
@@ -219,17 +226,6 @@ export const DraftCard = memo(function DraftCard(props: {
             Edit
           </ChatCardButton>
         ) : null}
-        {props.alwaysAllow && !props.alwaysAllow.next ? (
-          <ChatCardButton
-            data-testid="draft-always-allow"
-            disabled={busy !== null || blocked !== null || !approval.live}
-            onClick={() => void run("always", props.alwaysAllow!.onAlwaysAllow)}
-            title={`Saves a rule for exactly: ${props.alwaysAllow.exact}`}
-            tone="secondary"
-          >
-            {busy === "always" ? "Always allow…" : "Always allow"}
-          </ChatCardButton>
-        ) : null}
         <Menu>
           <MenuTrigger
             render={
@@ -242,6 +238,10 @@ export const DraftCard = memo(function DraftCard(props: {
             <MenuItem data-testid="draft-discard" onClick={() => void run("discard", () => props.onRespond("decline"))} variant="destructive">
               Discard {draft.kind === "email" ? "email" : draft.kind === "message" ? "post" : "draft"}
             </MenuItem>
+            {/* A permanent rule is a deliberate act: in "⋯", its exact scope in its label (simplify §6 row 4). */}
+            {props.alwaysAllow && !props.alwaysAllow.next ? (
+              <AlwaysAllowItem disabled={busy !== null || blocked !== null || !approval.live} offer={props.alwaysAllow} onSelect={() => void run("always", props.alwaysAllow!.onAlwaysAllow)} testId="draft-always-allow" />
+            ) : null}
           </MenuPopup>
         </Menu>
         {/* Every size (an approval card's toggle hides on phones): an unshown destination needs it. */}
@@ -257,7 +257,6 @@ export const DraftCard = memo(function DraftCard(props: {
         </button>
       </ChatCardFooter>
       )}
-      {props.alwaysAllow && !props.alwaysAllow.next && !props.row.ended ? <AlwaysAllowLine offer={props.alwaysAllow} /> : null}
       {/* It can't be answered any more (its session ended, or the server closed it): "Allow next time" can still save its rule. */}
       {props.alwaysAllow?.next && !approval.live ? <NextTimeOffer disabled={blocked !== null} disabledReason={blocked} inCard offer={props.alwaysAllow} /> : null}
       {!props.alwaysAllow && props.ruleNote && !props.row.ended ? (
@@ -270,7 +269,7 @@ export const DraftCard = memo(function DraftCard(props: {
   );
 });
 
-type ApprovalRow = Extract<BotFeedRow, { kind: "approval" }>;
+export type ApprovalRow = Extract<BotFeedRow, { kind: "approval" }>;
 
 /**
  * "Always allow" on a card (saved rules, docs/hld/saved-rules.md): offered by the launcher for
@@ -281,11 +280,54 @@ type ApprovalRow = Extract<BotFeedRow, { kind: "approval" }>;
  */
 export interface AlwaysAllowOffer {
   readonly exact: string;
+  /** The item's label with its scope ("Always allow edits to notes/today.md", bot-kit `alwaysAllowLabel`). */
+  readonly label?: string;
   readonly note?: string | null;
   readonly next?: boolean;
   /** "Allow next time" whose rule is saved already: the card says so instead of offering it again. */
   readonly saved?: boolean;
   readonly onAlwaysAllow: CardCommand;
+}
+
+/**
+ * Enter never means Always allow (simplify §6 tests): on that item Enter does nothing, so a rule
+ * is saved only by a click, a tap or Space, never by the key that sends and answers elsewhere.
+ */
+export function refuseEnter(event: KeyboardEvent<HTMLElement>): void {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
+}
+
+/**
+ * "Always allow" as a "⋯" item (T3's approval options with a warning): the scope in its label, the
+ * exact bytes as its description with a warning icon. Never a default focus, never Enter's.
+ */
+export function AlwaysAllowItem(props: { readonly offer: AlwaysAllowOffer; readonly disabled: boolean; readonly onSelect: () => void; readonly testId: string }) {
+  const { offer } = props;
+  return (
+    <MenuItem
+      aria-description={`Saves a rule for exactly: ${offer.exact}`}
+      className="items-start"
+      data-decision="always"
+      data-testid={props.testId}
+      disabled={props.disabled}
+      onClick={props.onSelect}
+      onKeyDown={refuseEnter}
+      title={`Saves a rule for exactly: ${offer.exact}`}
+    >
+      <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-3.5 text-warning" />
+      <span className="grid min-w-0 gap-0.5">
+        <span className="whitespace-normal [overflow-wrap:anywhere]" data-testid="always-allow-label">
+          {offer.label ?? "Always allow"}
+        </span>
+        <span className="text-xs whitespace-normal text-muted-foreground" data-testid="approval-always-exact">
+          Saves a rule for exactly <span className="font-mono break-all text-foreground">{offer.exact}</span>, and nothing else.
+          {offer.note ? <> {offer.note}</> : null}
+        </span>
+      </span>
+    </MenuItem>
+  );
 }
 
 /** The line under a card that says what the rule is for, word for word. */
@@ -346,7 +388,7 @@ export function NextTimeOffer(props: { readonly offer: AlwaysAllowOffer; readonl
   );
 }
 
-const KIND_ICON: Readonly<Record<string, typeof TerminalIcon>> = {
+export const KIND_ICON: Readonly<Record<string, typeof TerminalIcon>> = {
   command: TerminalIcon,
   "file-change": FilePenIcon,
   "file-read": FileTextIcon,
@@ -490,7 +532,7 @@ export const ApprovalCard = memo(function ApprovalCard(props: {
   );
 });
 
-type QuestionRow = Extract<BotFeedRow, { kind: "question" }>;
+export type QuestionRow = Extract<BotFeedRow, { kind: "question" }>;
 
 function focusSite(): FocusSite {
   const active = document.activeElement;
@@ -505,21 +547,27 @@ function focusSite(): FocusSite {
 /** Answerable question cards on screen, newest last: letters typed with nothing focused go to the newest. */
 const keyTargets: Array<symbol> = [];
 
-/** Lettered options (A, B, C…), free text when allowed, multi-select when the provider asks. */
-export const QuestionCard = memo(function QuestionCard(props: {
-  readonly row: QuestionRow;
-  readonly onAnswer: CardCommand<[ChatAnswers]>;
-  readonly onDismiss?: CardCommand | undefined;
-}) {
+/** What a question card and the dock's question panel share: the drafts, the keys and the answer. */
+export function useQuestionForm(props: { readonly row: QuestionRow; readonly onAnswer: CardCommand<[ChatAnswers]>; readonly autoFocus?: boolean }) {
   const { request } = props.row;
-  const [drafts, setDrafts] = useState<Readonly<Record<string, QuestionDraft>>>(() => seedDrafts(request.questions, {}));
+  const [drafts, setDraftsState] = useState<Readonly<Record<string, QuestionDraft>>>(() => seedDrafts(request.questions, {}));
+  // Every change reads the newest drafts, not the render's: two picks before React renders again
+  // (a quick double tap across questions) both count. A render-time copy kept only the last one,
+  // so the first question lost its pick and Answer stayed off (the docked intro card, d8c8e24).
+  const latest = useRef(drafts);
+  const setDrafts = (change: Readonly<Record<string, QuestionDraft>> | ((current: Readonly<Record<string, QuestionDraft>>) => Readonly<Record<string, QuestionDraft>>)) => {
+    const next = typeof change === "function" ? change(latest.current) : change;
+    latest.current = next;
+    setDraftsState(next);
+    return next;
+  };
   const { busy, error, run } = useRunner();
   const titleId = useId();
   const answers = useMemo(() => buildAnswers(request.questions, drafts), [request.questions, drafts]);
   const disabled = busy !== null || !props.row.answerable;
   const single = request.questions.length === 1 ? request.questions[0]! : null;
-  const submit = () => {
-    if (answers) void run("answer", () => props.onAnswer(answers));
+  const submit = (ready: ChatAnswers | null = answers) => {
+    if (ready) void run("answer", () => props.onAnswer(ready));
   };
   const cardRef = useRef<HTMLElement>(null);
   const pick = (questionIndex: number, optionIndex: number) => {
@@ -532,7 +580,7 @@ export const QuestionCard = memo(function QuestionCard(props: {
   const answerable = props.row.answerable && !disabled;
   const hasOptions = request.questions.some((question) => question.options.length > 0);
   useEffect(() => {
-    if (!props.row.answerable || !hasOptions || !questionTakesFocus(focusSite())) return;
+    if (props.autoFocus === false || !props.row.answerable || !hasOptions || !questionTakesFocus(focusSite())) return;
     cardRef.current?.querySelector<HTMLElement>("[data-testid=question-option]")?.focus({ preventScroll: true });
     // Once per request: a re-render never pulls focus back.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -584,8 +632,108 @@ export const QuestionCard = memo(function QuestionCard(props: {
       submit();
     }
   };
+  return { request, drafts, setDrafts, answers, disabled, single, submit, cardRef, onKeyDown, busy, error, run, titleId };
+}
+
+/**
+ * The questions' fields: lettered options (A, B, C…), free text when allowed. `onPicked`: a
+ * single-choice option was tapped (the dock answers a one-question, one-choice card at once,
+ * as T3's panel advances on a tap).
+ */
+export function QuestionFields(props: { readonly form: ReturnType<typeof useQuestionForm>; readonly onPicked?: ((drafts: Readonly<Record<string, QuestionDraft>>) => void) | undefined }) {
+  const { form } = props;
+  const { request, drafts, disabled, single, titleId } = form;
   return (
-    <ChatCard aria-labelledby={titleId} data-testid="question-card" ref={cardRef}>
+    <>
+      {request.questions.map((question) => {
+        const draft = drafts[question.id];
+        const groupId = `${titleId}-${question.id}`;
+        return (
+          <fieldset className="grid gap-1.5" disabled={disabled} key={question.id} onKeyDown={(event) => form.onKeyDown(event, question.id)}>
+            {single ? null : (
+              <legend className="mb-1 text-[13px] text-foreground">
+                <span className="font-medium text-strong">{question.header}</span>
+                <span className="text-muted-foreground"> · {question.question}</span>
+                {/* Answer waits for every required one: say which (QA v0.4 B7). */}
+                {question.required && !isQuestionAnswered(question, draft) ? <span className="ms-1.5 text-[11.5px] font-medium text-warning-foreground">Required</span> : null}
+              </legend>
+            )}
+            {question.options.length > 0 ? (
+              <div aria-label={question.question} className="grid gap-1" id={groupId} role={question.multiSelect ? "group" : "radiogroup"}>
+                {question.options.map((option, index) => {
+                  const selected = draft?.selected.includes(option.value) === true;
+                  return (
+                    <button
+                      aria-checked={selected}
+                      className={cn(
+                        "group/option flex min-h-9 items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-start transition-colors max-md:min-h-11",
+                        selected ? "border-strong/40 bg-control text-strong" : "border-border-soft hover:bg-row-hover",
+                      )}
+                      data-testid="question-option"
+                      key={option.value}
+                      onClick={() => {
+                        const next = form.setDrafts((current) => ({ ...current, [question.id]: toggleOption(question, current[question.id], option.value) }));
+                        if (!question.multiSelect) props.onPicked?.(next);
+                      }}
+                      role={question.multiSelect ? "checkbox" : "radio"}
+                      type="button"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "grid size-5 shrink-0 place-items-center border font-mono text-[11px] font-medium",
+                          question.multiSelect ? "rounded-[5px]" : "rounded-md",
+                          selected ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground",
+                        )}
+                      >
+                        {question.multiSelect && selected ? <CheckIcon className="size-3" strokeWidth={2.5} /> : optionLetter(index)}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-[13.5px] font-medium max-md:text-[15px]" dir="auto">
+                          {option.label}
+                        </span>
+                        {option.description && option.description !== option.label ? (
+                          <span className="block text-xs text-muted-foreground max-md:text-[13px]" dir="auto">
+                            {option.description}
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+            {question.allowCustomAnswer ? (
+              <Input
+                aria-label={question.options.length > 0 ? `${question.header}: something else` : question.question}
+                className="max-md:[&_input]:h-11 max-md:[&_input]:text-base"
+                data-testid="question-custom"
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  form.setDrafts((current) => ({ ...current, [question.id]: setCustomAnswer(question, current[question.id], value) }));
+                }}
+                placeholder={question.options.length > 0 ? "Something else…" : "Type your answer"}
+                value={draft?.custom ?? ""}
+              />
+            ) : null}
+            {!question.required && !isQuestionAnswered(question, draft) ? <span className="text-[11.5px] text-faint">Optional</span> : null}
+          </fieldset>
+        );
+      })}
+    </>
+  );
+}
+
+/** Lettered options (A, B, C…), free text when allowed, multi-select when the provider asks. */
+export const QuestionCard = memo(function QuestionCard(props: {
+  readonly row: QuestionRow;
+  readonly onAnswer: CardCommand<[ChatAnswers]>;
+  readonly onDismiss?: CardCommand | undefined;
+}) {
+  const form = useQuestionForm(props);
+  const { request, single, disabled, answers, busy, run, titleId } = form;
+  return (
+    <ChatCard aria-labelledby={titleId} data-testid="question-card" ref={form.cardRef}>
       <ChatCardHeader
         icon={<MessageCircleQuestionIcon />}
         subtitle={single ? single.question : "Answer to continue"}
@@ -593,79 +741,10 @@ export const QuestionCard = memo(function QuestionCard(props: {
         titleId={titleId}
       />
       <ChatCardBody className="grid gap-4">
-        {request.questions.map((question) => {
-          const draft = drafts[question.id];
-          const groupId = `${titleId}-${question.id}`;
-          return (
-            <fieldset className="grid gap-1.5" disabled={disabled} key={question.id} onKeyDown={(event) => onKeyDown(event, question.id)}>
-              {single ? null : (
-                <legend className="mb-1 text-[13px] text-foreground">
-                  <span className="font-medium text-strong">{question.header}</span>
-                  <span className="text-muted-foreground"> · {question.question}</span>
-                </legend>
-              )}
-              {question.options.length > 0 ? (
-                <div aria-label={question.question} className="grid gap-1" id={groupId} role={question.multiSelect ? "group" : "radiogroup"}>
-                  {question.options.map((option, index) => {
-                    const selected = draft?.selected.includes(option.value) === true;
-                    return (
-                      <button
-                        aria-checked={selected}
-                        className={cn(
-                          "group/option flex min-h-9 items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-start transition-colors max-md:min-h-11",
-                          selected ? "border-strong/40 bg-control text-strong" : "border-border-soft hover:bg-row-hover",
-                        )}
-                        data-testid="question-option"
-                        key={option.value}
-                        onClick={() => setDrafts((current) => ({ ...current, [question.id]: toggleOption(question, current[question.id], option.value) }))}
-                        role={question.multiSelect ? "checkbox" : "radio"}
-                        type="button"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={cn(
-                            "grid size-5 shrink-0 place-items-center border font-mono text-[11px] font-medium",
-                            question.multiSelect ? "rounded-[5px]" : "rounded-md",
-                            selected ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground",
-                          )}
-                        >
-                          {question.multiSelect && selected ? <CheckIcon className="size-3" strokeWidth={2.5} /> : optionLetter(index)}
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block text-[13.5px] font-medium max-md:text-[15px]" dir="auto">
-                            {option.label}
-                          </span>
-                          {option.description && option.description !== option.label ? (
-                            <span className="block text-xs text-muted-foreground max-md:text-[13px]" dir="auto">
-                              {option.description}
-                            </span>
-                          ) : null}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
-              {question.allowCustomAnswer ? (
-                <Input
-                  aria-label={question.options.length > 0 ? `${question.header}: something else` : question.question}
-                  className="max-md:[&_input]:h-11 max-md:[&_input]:text-base"
-                  data-testid="question-custom"
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    setDrafts((current) => ({ ...current, [question.id]: setCustomAnswer(question, current[question.id], value) }));
-                  }}
-                  placeholder={question.options.length > 0 ? "Something else…" : (single ? "Type your answer" : question.question)}
-                  value={draft?.custom ?? ""}
-                />
-              ) : null}
-              {!question.required && !isQuestionAnswered(question, draft) ? <span className="text-[11.5px] text-faint">Optional</span> : null}
-            </fieldset>
-          );
-        })}
+        <QuestionFields form={form} />
       </ChatCardBody>
       <ChatCardFooter end={props.row.answerable ? (single && single.options.length > 0 ? `Press ${optionLetter(0)}–${optionLetter(single.options.length - 1)} to pick` : null) : "Answer it in the chat that asked"}>
-        <ChatCardButton data-testid="question-submit" disabled={disabled || answers === null} onClick={submit} tone="primary">
+        <ChatCardButton data-testid="question-submit" disabled={disabled || answers === null} onClick={() => form.submit()} tone="primary">
           {busy === "answer" ? "Sending…" : "Answer"}
         </ChatCardButton>
         {request.dismissible && props.onDismiss ? (
@@ -674,7 +753,7 @@ export const QuestionCard = memo(function QuestionCard(props: {
           </ChatCardButton>
         ) : null}
       </ChatCardFooter>
-      <CardError error={error} />
+      <CardError error={form.error} />
     </ChatCard>
   );
 });

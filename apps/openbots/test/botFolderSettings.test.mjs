@@ -271,6 +271,26 @@ describe("the user's own Claude temp, and node in the hidden home (RC2-06, RC2-0
     }
   });
 
+  it("write-denies the dirs of the native binaries the host names, and only trusted ones (review L3)", () => {
+    const host = machine();
+    try {
+      const trusted = path.join(host.realHome, ".wrapper", "tools", "codex", "1.0", "codex");
+      const loose = path.join(host.realHome, ".loose", "claude");
+      for (const [file, mode] of [[trusted, 0o755], [loose, 0o777]]) {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, "#!/bin/sh\n");
+        fs.chmodSync(file, mode);
+      }
+      const paths = controlPaths(host.layout, { home: host.linkHome, env: { OPEN_BOTS_CODEX_NATIVE: trusted, OPEN_BOTS_CLAUDE_NATIVE: loose } });
+      assert.deepEqual(paths.nativeBinaryDirs, [path.dirname(trusted)]);
+      const rules = managedRules(paths);
+      assert.ok(rules.sandboxDenyWrite.includes(path.dirname(trusted)));
+      assert.ok(!rules.sandboxDenyWrite.includes(path.dirname(loose)));
+    } finally {
+      host.cleanup();
+    }
+  });
+
   it("re-allows node's install prefix read-only in the hidden home, and never one that is or holds something denied (a wrapper's install, a home, ~/.local)", () => {
     const host = machine();
     try {

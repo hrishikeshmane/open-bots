@@ -194,9 +194,10 @@ function UsageBreakdown(props: {
 function NotificationsRow(props: { readonly bot: DetailsBot }) {
   const push = usePush();
   const pushInfo = "value" in push ? push.value : null;
+  // Not set up: one link that says so (simplify §0 cut "On · push isn't set up yet, set up push in Settings").
   const settings = (
-    <Link className="underline decoration-border underline-offset-2 hover:text-foreground" data-testid="details-notifications-settings" hash="notifications" to="/settings">
-      set up push in Settings
+    <Link className="underline decoration-border underline-offset-2 hover:text-foreground max-md:inline-flex max-md:min-h-11 max-md:items-center" data-testid="details-notifications-settings" hash="notifications" to="/settings">
+      Push isn't set up
     </Link>
   );
   if (pushInfo === null) {
@@ -204,7 +205,7 @@ function NotificationsRow(props: { readonly bot: DetailsBot }) {
       <RowStatic
         data-testid="details-notifications"
         icon={<BellIcon />}
-        subtitle={push.status === "loading" ? "Loading…" : <>Pushes come from the launcher: {settings}</>}
+        subtitle={push.status === "loading" ? "Loading…" : settings}
         heading="Notifications"
         wrapSubtitle
       />
@@ -227,7 +228,7 @@ function NotificationsRow(props: { readonly bot: DetailsBot }) {
         />
       }
       icon={<BellIcon />}
-      subtitle={!on ? "Muted for this Bot" : pushInfo.configured ? "Pushes to your phone" : delivering ? "Pushes to your devices" : <>On · push isn't set up yet, {settings}</>}
+      subtitle={!on ? "Muted for this Bot" : pushInfo.configured ? "Pushes to your phone" : delivering ? "Pushes to your devices" : settings}
       heading="Notifications"
       // Not set up, the line carries the Settings link: it wraps rather than truncating the link away.
       wrapSubtitle={on && !delivering}

@@ -117,7 +117,8 @@ describe("ceilings and issues", () => {
 describe("who may have connectors", () => {
   it("Claude Bots only in v1 (the fake agent in dev)", () => {
     expect(connectorSupport({ driver: "claudeAgent", instanceId: "claude-bots" })).toEqual({ ok: true });
-    expect(connectorSupport({ driver: "codex", instanceId: "codex" })).toEqual({ ok: false, reason: "Connectors need a Claude Bot for now." });
+    expect(connectorSupport({ driver: "codex", instanceId: "codex" })).toEqual({ ok: false, reason: "Apps work with Claude Bots. Codex Bots can't use apps yet." });
+    expect(connectorSupport({ driver: "opencode", instanceId: "other" })).toEqual({ ok: false, reason: "Apps work with Claude Bots only." });
     expect(connectorSupport({ driver: "acpRegistry", instanceId: "fake" })).toMatchObject({ ok: false });
     expect(connectorSupport({ driver: "acpRegistry", instanceId: "fake", dev: true })).toEqual({ ok: true });
   });

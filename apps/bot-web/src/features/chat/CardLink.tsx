@@ -7,7 +7,7 @@
  */
 import type { ThreadChatView } from "@open-bots/t3-adapter/types";
 import { CheckIcon, XIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { scrollToRequest } from "../../lib/cards";
 
@@ -72,7 +72,7 @@ export function useCardLink(chat: ThreadChatView | null): { readonly text: strin
     if (closed !== null) setNotice(closed);
     else void scrollToRequest(card);
   }, [card, live, chat]);
-  return notice === null ? null : { text: notice, dismiss: () => setNotice(null) };
+  return useMemo(() => (notice === null ? null : { text: notice, dismiss: () => setNotice(null) }), [notice]);
 }
 
 export function CardLinkNotice(props: { readonly text: string; readonly onDismiss: () => void }) {

@@ -222,7 +222,9 @@ setuid. Installed with no sudo and no system package, under `~/opne-bots-dev/too
   were downloaded, replaces recorded tools that don't work (the system's pair counts only with
   nothing recorded), and records them like `tools record` (the checks above unchanged), restoring
   the previous tools if the copy or an in-place trial fails. `ensureSandboxTools` is the same for
-  `openbots setup` (M2 wires it in). A recorded bwrap below 0.12.0 fails `checkToolsBin` ("Your
+  `openbots setup`. Without `--from` the source is the copy the package carries
+  (`apps/openbots/sandbox-tools/linux-x64/`, committed, checked against the pin by `npm run pack`
+  and again on install), so neither needs a download (v0.4 QA bug 2). A recorded bwrap below 0.12.0 fails `checkToolsBin` ("Your
   sandbox tool has a known flaw; run `openbots tools install`"): Bots don't start on it unless the
   system's own bwrap is 0.12.0 or newer (then they use that, with a warning); a system bwrap below
   0.12.0 is a readiness warning only (distributions backport fixes). No download host yet (`url:
@@ -1702,6 +1704,15 @@ credential caches or runs another T3 build says so in the launcher's environment
 - **`OPEN_BOTS_DENY_MCP`** (comma-separated server names): MCP servers the host is known to slip into
   every agent session (a wrapper's user-scope seed, a server in `~/.mcp.json`). Denied by name on top
   of the allowlist (§11a) and written as a disabled placeholder into codex-bots' `config.toml`.
+- **`<root>/config/host.env`** (2026-10-18): a host keeps these in a file it owns instead of a shell
+  export (the always-on service reads no shell). One `NAME=value` per line, service.env's parser;
+  the launcher applies it on every command, dev and installed, after service.env and before
+  anything resolves a program or computes Bot settings, so its values win. It refuses a file that is
+  not the user's or is open to group or others (it can set PATH and the denies), ignores the
+  root-choosing names (`OPEN_BOTS_HOME`, `OPEN_BOTS_DEV_DIR`), and `openbots status` prints
+  `host settings: N (names)`. Never committed, never written by OpenBots; `<root>/config` is
+  already read-denied to Bots. The offline verify scripts read only the two `*_NATIVE` names from
+  it (scripts/lib/hostSettings.mjs), never the rest: they build their scratch host's settings.
 - Host-provided variables reach the instances when the launcher starts (it writes T3's settings);
   bot-web's Set up compares and replaces only the fixed managed names, so they stay as the
   instance's own variables there.
@@ -1969,8 +1980,8 @@ push on with a topic. Web Push to the PWA is the next step (research 16 §6.1 #2
   returned, protection after an ensure; the pipeline with a fake shell: dedupe across a restart,
   answered-in-time, routine vs user runs, silent replies, title-only reads nothing, muted Bots,
   toggles, the hourly limit, quiet hours, retries; the notifier: no worker until on, token over
-  IPC, leftovers revoked, others untouched). End to end: `node scripts/qa/push-e2e.ts` (shared
-  :4773, fake provider, scratch state, a local fake ntfy, this checkout's worker with a fresh
+  IPC, leftovers revoked, others untouched). End to end: `node scripts/qa/push-e2e.ts` (a private
+  throwaway stack, fake provider, scratch state, a local fake ntfy, this checkout's worker with a fresh
   read-only session revoked at the end): `/script approval` → one push, none while it stays
   pending or after Stop; `/script fail` → one; a routine's Run now → one with its title; a
   restarted worker sends nothing again.

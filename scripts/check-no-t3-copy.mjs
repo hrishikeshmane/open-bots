@@ -2,7 +2,8 @@
 // T3 is an internal abstraction (the user, 2026-10-16; docs/build/PLAN.md): no user-facing string
 // names it. This scans the strings that can reach a user (string literals, template text and JSX
 // text, never comments or identifiers) in bot-web, bot-ui and bot-kit (the UI and the copy it
-// shows), the adapter (its errors become toasts), the launcher (CLI output, its logs and the
+// shows), the adapter (its errors become toasts), connectors-mcp (its host findings reach
+// `openbots executor status` and the Connect apps page), the launcher (CLI output, its logs and the
 // control API's problems and warnings, which readiness shows) and the scripts the README has a
 // person run (CLI_SCRIPTS: setup, install-cli, dev and what they print through), and fails on `t3`
 // as a word in any case, or `T3Code`/`T3 Code`, outside the command, file and package names that
@@ -35,7 +36,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 export const CLI_SCRIPTS = ["scripts/setup.mjs", "scripts/install-cli.mjs", "scripts/dev.mjs", "scripts/check-lockstep.mjs", "scripts/lib/launcher.mjs"];
 
 /** Where user-facing strings live (folders, or single files). */
-export const SCANNED = ["apps/bot-web/src", "packages/bot-ui/src", "packages/bot-kit/src", "packages/t3-adapter/src", "apps/openbots/src", "apps/openbots/bin", ...CLI_SCRIPTS];
+export const SCANNED = ["apps/bot-web/src", "packages/bot-ui/src", "packages/bot-kit/src", "packages/t3-adapter/src", "packages/connectors-mcp/src", "apps/openbots/src", "apps/openbots/bin", ...CLI_SCRIPTS];
 
 /**
  * Whole files no user sees (repo-relative), each with why. Keep it short: a single internal
@@ -77,6 +78,8 @@ export const NAMES = [
   // T3's own env names (T3CODE_HOME…) and its live install's state dirs (t3code…).
   /\bT3CODE_\w*\*?/g,
   /\bt3code-[\w-]+/g,
+  // T3's own theme id inside a CSS selector of a verbatim copy (bot-ui chat/ComposerBanner.tsx).
+  /data-theme-id=t3-chat/g,
 ];
 
 /** JSX attributes no user reads (ids, classes, routes, test hooks): their values are code. */

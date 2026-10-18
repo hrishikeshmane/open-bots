@@ -6,7 +6,7 @@
  * message the ledger doesn't name is the owner's.
  */
 import type { BotFeedRow, FeedOptions } from "@open-bots/bot-kit/chat";
-import { formatClock } from "@open-bots/bot-kit/chat";
+import { dockPositionLabel, formatClock } from "@open-bots/bot-kit/chat";
 import { handoffView, parseHandoffBlock, peerText, type HandoffAction, type HandoffBot, type HandoffRecord } from "@open-bots/bot-kit/handoffs";
 import { HandoffAnswerLine, HandoffCard, PeerBubble, type HandoffCardAction, type HandoffCardView } from "@open-bots/bot-ui/chat/HandoffCard";
 import type { BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
@@ -110,7 +110,7 @@ export function handoffCardView(record: HandoffRecord, context: HandoffChatConte
       task: record.task,
       context: record.context === "" ? null : record.context,
       files: record.delivery?.files.length ? record.delivery.files : record.files,
-      answerLine: record.state === "awaiting-owner" || record.state === "queued" || record.state === "working" ? (record.reply ? "Its answer comes back here once you let it." : "No answer back: it's a one-way note.") : "",
+      answerLine: record.state === "awaiting-owner" || record.state === "queued" || record.state === "working" ? (record.reply ? "Its answer waits for you here." : "No answer back: it's a one-way note.") : "",
       status: state.status,
       tone: state.tone,
       reason: record.state === "awaiting-owner" ? null : state.reason,
@@ -127,7 +127,7 @@ export function handoffCardView(record: HandoffRecord, context: HandoffChatConte
 }
 
 /** The sender's card, where its Bot wrote the block. */
-export function HandoffRow(props: { readonly row: Extract<BotFeedRow, { kind: "handoff" }>; readonly context: HandoffChatContext | null }) {
+export function HandoffRow(props: { readonly row: Extract<BotFeedRow, { kind: "handoff" }>; readonly context: HandoffChatContext | null; readonly position?: { readonly index: number; readonly count: number } | undefined }) {
   const { row, context } = props;
   const phone = useIsPhoneCredential();
   const tap = useTap(context);
@@ -149,6 +149,7 @@ export function HandoffRow(props: { readonly row: Extract<BotFeedRow, { kind: "h
       <HandoffCard
         actions={allowed}
         busy={tap.busy}
+        count={props.position && props.position.count > 1 ? dockPositionLabel(props.position) : null}
         error={tap.error}
         hint={phone && actions.length > 0 ? "Answer handoffs on your computer." : null}
         pausedLink={

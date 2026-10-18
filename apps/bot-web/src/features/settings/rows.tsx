@@ -1,6 +1,8 @@
-/** Settings page building blocks: a titled card of rows, a row, a whole-row switch. */
+/** Settings page building blocks: a titled card of rows (T3's SettingsGroup), a row, a whole-row switch. */
+import { SettingsGroup } from "@open-bots/bot-ui/components/SettingsGroup";
 import { Switch } from "@open-bots/bot-ui/components/switch";
 import { cn } from "@open-bots/bot-ui/lib/utils";
+import { useLocation } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { PHONE_HIT } from "../connection/ui";
@@ -22,7 +24,9 @@ export function Section(props: {
         </div>
         {props.actions}
       </div>
-      <div className="grid grid-cols-[minmax(0,1fr)] divide-y divide-border-soft overflow-hidden rounded-xl border border-border-soft bg-surface shadow-card">{props.children}</div>
+      <SettingsGroup className="grid grid-cols-[minmax(0,1fr)] overflow-hidden" data-settings-group="">
+        {props.children}
+      </SettingsGroup>
     </section>
   );
 }
@@ -75,4 +79,9 @@ export function SwitchRow(props: {
       />
     </label>
   );
+}
+
+/** The page was opened on this anchor (`/settings#id`): a fold with this id opens. */
+export function useTargeted(id: string): boolean {
+  return useLocation({ select: (location) => location.hash.replace(/^#/, "") === id });
 }

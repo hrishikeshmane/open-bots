@@ -1,16 +1,18 @@
 import { useAtomValue } from "@effect/atom-react";
 import { modelCostHints, modelLabel, pickNewBotModel, recommendedMissingNote, resolveDefaultBotModel, restrictBotsModels } from "@open-bots/bot-kit/prefs";
-import { codexWarningsOf } from "@open-bots/bot-kit/readiness";
+import { codexWarningsOf, safetyCheckNeedingLook } from "@open-bots/bot-kit/readiness";
 import { Button } from "@open-bots/bot-ui/components/button";
-import { Kbd } from "@open-bots/bot-ui/components/kbd";
+import { FoldedSettingsSection } from "@open-bots/bot-ui/components/FoldedSettingsSection";
 import { Select, SelectGroup, SelectGroupLabel, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@open-bots/bot-ui/components/select";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { BOT_RUNTIME_MODE, botProviderRefusal, BOTS_PROVIDER_INSTANCE_ID, type ModelRef, type ProviderView } from "@open-bots/t3-adapter";
-import { Link } from "@tanstack/react-router";
-import { LockIcon } from "lucide-react";
+import { botProviderRefusal, BOTS_PROVIDER_INSTANCE_ID, type ModelRef, type ProviderView } from "@open-bots/t3-adapter";
+import { Link, useLocation } from "@tanstack/react-router";
+import { ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
+import { useEffect } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { formatChord } from "../../app/shell/shortcuts";
+import { useShell } from "../../app/shell/ShellContext";
 import { APP_NAME, APP_VERSION, EXPECTED_T3_VERSION } from "../../app/version";
 import { t3 } from "../../connection/client";
 import { runtimeConfig } from "../../connection/runtimeConfig";
@@ -25,30 +27,17 @@ import { CodexPanel, McpPanel, SandboxPanel, SettingsFilePanel } from "../onboar
 import { readinessSummary } from "../onboarding/readinessText";
 import { useReadiness } from "../onboarding/useReadiness";
 import { PHONE_TAP } from "../connection/ui";
-import { ShortcutList } from "../../app/shell/ShortcutList";
 import { useIsPhoneCredential } from "../../connection/control";
 import { DevicesSettings } from "./DevicesSettings";
 import { PushSettings } from "./PushSettings";
 import { RoutineZoneSection } from "./RoutineZone";
 import { RulesSettings } from "./RulesSettings";
 import { HandoffSettings } from "./HandoffSettings";
-import { Row, Section, SwitchRow } from "./rows";
+import { Row, Section, SwitchRow, useTargeted } from "./rows";
+import { SETTINGS_SECTIONS, settingsSectionOf, type SettingsSectionId } from "./sections";
+import { Diagnostics } from "../onboarding/ReadinessChecklist";
+import { SectionChips } from "./SettingsNav";
 
-const SECTIONS = [
-  ["new-bots", "New Bots"],
-  ["routines", "Routines"],
-  ["appearance", "Appearance"],
-  ["notifications", "Notifications"],
-  ["this-device", "This device"],
-  ["devices", "Devices"],
-  ["bots-runtime", "Bots runtime"],
-  ["rules", "Rules"],
-  ["handoffs", "Handoffs"],
-  ["shortcuts", "Shortcuts"],
-  ["servers", "Servers"],
-  ["advanced", "Advanced"],
-  ["about", "About"],
-] as const;
 
 const modelKey = (ref: ModelRef) => `${ref.instanceId}\u0000${ref.model}`;
 
@@ -131,24 +120,16 @@ function DefaultModelRow(props: { readonly providers: ReadonlyArray<ProviderView
   );
 }
 
-/** The same list as the `?` sheet (the roster feature generates both from the registry). */
-function ShortcutRows() {
-  return (
-    <div className="grid gap-2 px-4 py-3">
-      <ShortcutList />
-      <p className="pb-1 text-[11.5px] text-faint">
-        Every command, with or without a key, is in the palette ({formatChord("mod+k")}); <Kbd>?</Kbd> opens this list anywhere.
-      </p>
-    </div>
-  );
-}
-
 export function SettingsPage() {
   const prefs = usePrefs();
   const { environment, info } = useActiveServer();
   const probe = useLauncher();
   const bots = launcherInfo(probe);
   const { report } = useReadiness();
+  const { mode } = useShell();
+  const hash = useLocation({ select: (location) => location.hash.replace(/^#/, "") });
+  const section: SettingsSectionId = settingsSectionOf(hash);
+  const title = SETTINGS_SECTIONS.find((entry) => entry.id === section)?.title ?? "Settings";
   const codexApprovals = report.checks.find((item) => item.id === "codex-approvals") ?? null;
   const codexWarnings = codexWarningsOf(report.warnings);
   const codexShown = (codexApprovals !== null && codexApprovals.status !== "off") || codexWarnings.length > 0;
@@ -157,137 +138,163 @@ export function SettingsPage() {
   const proven = useProvenModels(environment?.environmentId ?? null);
   // A phone (a device token): the Bots runtime and Set up are the computer's.
   const phone = useIsPhoneCredential();
-  const sections = SECTIONS.filter(([id]) => !(phone && id === "bots-runtime"));
+  const safety = safetyCheckNeedingLook(report);
+  const sandbox = report.checks.find((item) => item.id === "sandbox") ?? null;
+  const targeted = { sandbox: useTargeted("sandbox"), mcp: useTargeted("mcp"), file: useTargeted("settings-file"), codex: useTargeted("codex"), servers: useTargeted("servers"), diagnostics: useTargeted("diagnostics") };
+  // An anchor inside a section (#handoffs, #this-device…): bring it into view once it renders.
+  useEffect(() => {
+    if (hash === "" || hash === section) return;
+    const timer = window.setTimeout(() => document.getElementById(hash)?.scrollIntoView({ block: "start" }), 60);
+    return () => window.clearTimeout(timer);
+  }, [hash, section]);
+
   return (
     <>
-      <PageHeader noDetailsToggle subtitle="This browser and the bots provider" title="Settings" />
+      <PageHeader noDetailsToggle subtitle={mode === "phone" ? undefined : "Settings"} title={title} />
       <PageBody narrow>
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-7" data-testid="settings">
-          <nav aria-label="Settings sections" className="-mb-2 flex flex-wrap gap-1 px-0.5">
-            {sections.map(([id, title]) => (
-              <a
-                className={cn(
-                  "rounded-md px-2 py-1 text-[12px] text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:inline-flex max-md:min-h-11 max-md:items-center max-md:px-3 max-md:text-[14px]",
-                  id === "shortcuts" && "max-md:hidden",
-                )}
-                href={`#${id}`}
-                key={id}
-              >
-                {title}
-              </a>
-            ))}
-          </nav>
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6" data-section={section} data-testid="settings">
+          {/* Phones have no sidebar: the six sections as a row of chips (desktop and tablet: the sidebar's nav). */}
+          {mode === "phone" ? <SectionChips current={section} /> : null}
           <ConnectionNotice />
-          <Section description="What a new Bot starts with." id="new-bots" title="New Bots">
-            <DefaultModelRow botsVerified={botsStatus.authenticated && botsStatus.enabled} prefs={prefs} proven={proven} providers={info?.providers ? restrictBotsModels(info.providers, BOTS_PROVIDER_INSTANCE_ID, bots?.models) : null} />
-            <SwitchRow
-              checked={prefs.newBotIntro}
-              description="When you first open a new Bot's chat, it sums up its role and apps and asks you 2–3 questions. Skip it for one Bot in the create form."
-              onCheckedChange={(checked) => writePrefs({ newBotIntro: checked })}
-              testId="new-bot-intro"
-              title="Intro chat"
-            />
-            <Row
-              control={
-                <span className="inline-flex items-center gap-1.5 rounded-md bg-control px-2 py-1 text-[12px] font-medium text-strong" data-mode={BOT_RUNTIME_MODE} data-testid="runtime-mode-locked">
-                  <LockIcon className="size-3" />
-                  Asks first
-                </span>
-              }
-              description="Bots always ask before they act: approvals are what keeps connectors, files and shell commands in your hands."
-              title="Approvals"
-            />
-          </Section>
-          <RoutineZoneSection />
-          <Section id="appearance" title="Appearance">
-            <Row control={<AppearanceControl />} description={`Light, dark or follow the system · ${formatChord("mod+shift+l")} toggles`} title="Theme" />
-            <SwitchRow
-              checked={prefs.chat.tintedBubbles}
-              description="Your messages take the color of the Bot you're talking to. Off, they're a quiet gray in every chat."
-              onCheckedChange={(checked) => writePrefs({ chat: { tintedBubbles: checked } })}
-              testId="tinted-bubbles"
-              title="Colored bubbles"
-            />
-          </Section>
-          <PushSettings />
-          <DevicesSettings />
-          {phone ? null : (
-          <Section
-            actions={
-              <Button className={cn(PHONE_TAP, "max-sm:w-full")} data-testid="settings-readiness" render={<Link to="/welcome" />} size="xs" variant="outline">
-                <span className="max-md:hidden">Readiness · {readinessSummary(report)}</span>
-                <span className="md:hidden">Readiness · {report.attention > 0 ? `${report.attention} need${report.attention === 1 ? "s" : ""} you` : "all set"}</span>
-              </Button>
-            }
-            description="The bots provider instance: its sandbox, MCP policy and settings file, managed by the launcher."
-            id="bots-runtime"
-            title="Bots runtime"
-          >
-            {probe.state === "ok" && bots !== null ? (
-              <>
-                <Row description="Claude's Bash sandbox for Bot sessions." title="Sandbox">
-                  <SandboxPanel info={bots} />
-                </Row>
-                <Row description="Bots get only OpenBots tools, their apps and what you opt in." title="MCP servers">
-                  <McpPanel info={bots} />
-                </Row>
-                <Row description="The launcher rewrites it on every ensure; your own keys stay." title="settings.json">
-                  <SettingsFilePanel info={bots} />
-                </Row>
-                {codexShown ? (
-                  <Row description="How OpenBots checks a Codex Bot's approval cards, and what to know about them." title="Codex Bots">
-                    <CodexPanel check={codexApprovals} warnings={codexWarnings} />
-                  </Row>
-                ) : null}
-              </>
-            ) : (
+          {section === "general" ? (
+            <>
+              <Section description="What a new Bot starts with. A new Bot asks before it acts." id="new-bots" title="New Bots">
+                <DefaultModelRow botsVerified={botsStatus.authenticated && botsStatus.enabled} prefs={prefs} proven={proven} providers={info?.providers ? restrictBotsModels(info.providers, BOTS_PROVIDER_INSTANCE_ID, bots?.models) : null} />
+                <SwitchRow
+                  checked={prefs.newBotIntro}
+                  description="When you first open a new Bot's chat, it sums up its role and apps and asks you 2–3 questions. Skip it for one Bot in the create form."
+                  onCheckedChange={(checked) => writePrefs({ newBotIntro: checked })}
+                  testId="new-bot-intro"
+                  title="Intro chat"
+                />
+              </Section>
+              <RoutineZoneSection />
+              <Section id="appearance" title="Appearance">
+                <Row control={<AppearanceControl />} description={`Light, dark or follow the system · ${formatChord("mod+shift+l")} toggles`} title="Theme" />
+                <SwitchRow
+                  checked={prefs.chat.tintedBubbles}
+                  description="Your messages take the color of the Bot you're talking to. Off, they're a quiet gray in every chat."
+                  onCheckedChange={(checked) => writePrefs({ chat: { tintedBubbles: checked } })}
+                  testId="tinted-bubbles"
+                  title="Colored bubbles"
+                />
+              </Section>
+            </>
+          ) : null}
+          {section === "notifications" ? <PushSettings /> : null}
+          {section === "phone" ? <DevicesSettings /> : null}
+          {section === "safety" ? (
+            <>
+              {/* The one sentence that replaces the locked runtime-mode row (simplify-v04 §1.5), and the sandbox when it isn't green (§6 row 12). */}
+              <div className="flex items-start gap-3 rounded-xl border border-border-soft bg-surface px-4 py-3" data-testid="safety-line">
+                <ShieldCheckIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                <p className="text-[13px] text-strong max-md:text-[15px]">Bots ask before they act, except where a rule below lets one go ahead. Approvals keep apps, files and shell commands in your hands.</p>
+              </div>
+              {safety !== null && !phone ? (
+                <Link
+                  className="flex items-start gap-3 rounded-xl border border-warning/30 bg-warning-surface px-4 py-3 text-warning-foreground hover:bg-warning-surface/80"
+                  data-check={safety.id}
+                  data-status={safety.status}
+                  data-testid="safety-warning"
+                  hash={safety.id === "sandbox" ? "sandbox" : "diagnostics"}
+                  to="/settings"
+                >
+                  <ShieldAlertIcon className="mt-0.5 size-4 shrink-0" />
+                  <span className="min-w-0 text-[13px] max-md:text-[15px]">
+                    <span className="block font-medium">{safety.title}</span>
+                    <span className="block">{safety.summary}</span>
+                    <span className="mt-1 block font-medium underline underline-offset-2">{safety.id === "sandbox" ? "Sandbox options ›" : "Diagnostics ›"}</span>
+                  </span>
+                </Link>
+              ) : null}
+              <RulesSettings />
+              <HandoffSettings />
+            </>
+          ) : null}
+          {section === "advanced" ? (
+            <>
+              <Section id="sidebar" title="Sidebar">
+                <SwitchRow
+                  checked={prefs.roster.showRawT3Projects}
+                  description="Also list the server's chats that belong to no Bot, under your Bots in the sidebar."
+                  onCheckedChange={(checked) => writePrefs({ roster: { showRawT3Projects: checked } })}
+                  testId="show-raw-t3-projects"
+                  title="Show other chats"
+                />
+              </Section>
+              {phone ? null : (
+                <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2" data-testid="settings-bots-runtime" id="bots-runtime">
+                  <h2 className="px-1 text-[13px] font-semibold text-strong max-md:text-[15px]">Bots runtime</h2>
+                  {probe.state === "ok" && bots !== null ? (
+                    <>
+                      <FoldedSettingsSection id="sandbox" summary={sandbox?.summary ?? null} targeted={targeted.sandbox} title="Sandbox">
+                        <Row description="Claude's Bash sandbox for Bot sessions." title="Sandbox">
+                          <SandboxPanel info={bots} />
+                        </Row>
+                      </FoldedSettingsSection>
+                      <FoldedSettingsSection id="mcp" summary={report.checks.find((item) => item.id === "mcp")?.summary ?? null} targeted={targeted.mcp} title="MCP servers">
+                        <Row description="Bots get only OpenBots tools, their apps and what you opt in." title="MCP servers">
+                          <McpPanel info={bots} />
+                        </Row>
+                      </FoldedSettingsSection>
+                      <FoldedSettingsSection id="settings-file" summary="Rewritten by the launcher; your own keys stay" targeted={targeted.file} title="settings.json">
+                        <Row description="The launcher rewrites it on every ensure; your own keys stay." title="settings.json">
+                          <SettingsFilePanel info={bots} />
+                        </Row>
+                      </FoldedSettingsSection>
+                      {codexShown ? (
+                        <FoldedSettingsSection id="codex" summary={codexApprovals?.summary ?? null} targeted={targeted.codex} title="Codex Bots">
+                          <Row description="How OpenBots checks a Codex Bot's approval cards, and what to know about them." title="Codex Bots">
+                            <CodexPanel check={codexApprovals} warnings={codexWarnings} />
+                          </Row>
+                        </FoldedSettingsSection>
+                      ) : null}
+                    </>
+                  ) : (
+                    <Section id="launcher" title="Launcher">
+                      <Row
+                        description={
+                          // The same words as the readiness row (never a raw fetch error).
+                          report.checks.find((item) => item.id === "control")?.summary ?? "Checking the launcher…"
+                        }
+                        title="Launcher control API"
+                      />
+                    </Section>
+                  )}
+                  {/* Readiness appears once in Settings: here, every check (the old Get ready page). */}
+                  <FoldedSettingsSection id="diagnostics" summary={readinessSummary(report)} targeted={targeted.diagnostics} title="Diagnostics">
+                    <div className="px-3 py-3">
+                      <Diagnostics />
+                    </div>
+                  </FoldedSettingsSection>
+                </section>
+              )}
+              <FoldedSettingsSection id="servers" summary="Remembered in this browser" targeted={targeted.servers} title="Servers">
+                <div className="grid gap-2 px-3 py-3" data-testid="settings-servers">
+                  <div className="flex justify-end">
+                    <Button className={cn(PHONE_TAP, "max-sm:w-full")} render={<Link to="/connect" />} size="xs" variant="outline">
+                      Add a server
+                    </Button>
+                  </div>
+                  <ServerList empty={<p className="px-1 text-sm text-muted-foreground">No server yet.</p>} />
+                </div>
+              </FoldedSettingsSection>
+            </>
+          ) : null}
+          {section === "about" ? (
+            <Section id="about" title="About">
               <Row
                 description={
-                  // The same words as the readiness row (never a raw fetch error).
-                  report.checks.find((item) => item.id === "control")?.summary ?? "Checking the launcher…"
+                  <span className="font-mono text-[11.5px]">
+                    {APP_NAME} web {APP_VERSION} · built for server {EXPECTED_T3_VERSION || "?"} · server {info?.serverVersion ?? "?"}
+                    {probe.state === "ok" ? ` · launcher (openbots) ${probe.launcher ?? "?"} (server ${probe.t3Version ?? "?"})` : ""}
+                  </span>
                 }
-                title="Launcher control API"
+                title="Versions"
               />
-            )}
-          </Section>
-          )}
-          <RulesSettings />
-          <HandoffSettings />
-          <Section className="max-md:hidden" description="Generated from the registered commands." id="shortcuts" title="Keyboard shortcuts">
-            <ShortcutRows />
-          </Section>
-          <section className="grid scroll-mt-4 gap-2" data-testid="settings-servers" id="servers">
-            <div className="flex items-end gap-3 px-1 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
-              <div className="min-w-0 flex-1">
-                <h2 className="text-[13px] font-semibold text-strong max-md:text-[15px]">Servers</h2>
-                <p className="text-[12px] text-muted-foreground max-md:text-[13.5px]">Remembered in this browser. Use one, retry, or forget it.</p>
-              </div>
-              <Button className={cn(PHONE_TAP, "max-sm:w-full")} render={<Link to="/connect" />} size="xs" variant="outline">
-                Add a server
-              </Button>
-            </div>
-            <ServerList empty={<p className="px-1 text-sm text-muted-foreground">No server yet.</p>} />
-          </section>
-          <Section id="advanced" title="Advanced">
-            <SwitchRow
-              checked={prefs.roster.showRawT3Projects}
-              description="Also list the server's chats that belong to no Bot, under your Bots in the sidebar."
-              onCheckedChange={(checked) => writePrefs({ roster: { showRawT3Projects: checked } })}
-              testId="show-raw-t3-projects"
-              title="Show other chats"
-            />
-          </Section>
-          <Section id="about" title="About">
-            <Row
-              description={
-                <span className="font-mono text-[11.5px]">
-                  {APP_NAME} web {APP_VERSION} · built for server {EXPECTED_T3_VERSION || "?"} · server {info?.serverVersion ?? "?"}
-                  {probe.state === "ok" ? ` · launcher (openbots) ${probe.launcher ?? "?"} (server ${probe.t3Version ?? "?"})` : ""}
-                </span>
-              }
-              title="Versions"
-            />
-          </Section>
+              <Row description={<>Every command is in the palette ({formatChord("mod+k")}); ? lists the keys anywhere.</>} title="Keyboard" />
+            </Section>
+          ) : null}
         </div>
       </PageBody>
     </>
