@@ -10,9 +10,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # Submodules come from `npm run setup` (shallow, not recursive): T3 Code's repo has nested
+      # submodule paths with no URL, which make checkout's recursive pass fail.
       - uses: actions/checkout@v4
         with:
-          submodules: true
+          submodules: false
           fetch-depth: 1
       - uses: actions/setup-node@v4
         with:
