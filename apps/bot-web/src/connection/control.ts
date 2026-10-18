@@ -1,0 +1,203 @@
+/**
+ * The openbots launcher's control API (writes outside project roots: the bots
+ * provider config dir, connector state). Its URL and bearer token arrive in
+ * the pairing link (`?control=<url>#…&controlToken=<token>`) and are kept in
+ * localStorage per paired server (environment id): a token is used only while
+ * its server is the active one, and Forget drops it with the server. Use
+ * `useLauncherControl()` and the typed client from @open-bots/bot-kit/control.
+ *
+ *   const control = launcherControlClient();   // the active server's launcher, or null
+ *
+ * Over remote access (a phone, phase C) the launcher is this origin's own remote launcher URL from
+ * /openbots.json, and the token a device token (`device: true`): `allowedControlUrl` takes nothing
+ * else, so a link with `control=https://evil…` is refused (docs/hld/phone-loop.md §7.5).
+ */
+import { makeControlClient, type ControlClient } from "@open-bots/bot-kit/control";
+import { CONTROL_LINK_PARAMS } from "@open-bots/t3-adapter";
+import { useSyncExternalStore } from "react";
+
+import { readActiveEnvironmentPreference, subscribeActiveEnvironment } from "./hooks";
+import { remoteConfig, runtimeConfigReady } from "./runtimeConfig";
+
+/** `{ [environmentId]: { url, token } }`. */
+const STORAGE_KEY = "openbots:launcher-control:v2";
+/** Before round 2 one global entry; bound once to the active server, then removed. */
+const LEGACY_KEY = "openbots:launcher-control:v1";
+const listeners = new Set<() => void>();
+
+export interface LauncherControl {
+  /** The paired T3 server this launcher belongs to. */
+  readonly environmentId: string;
+  readonly url: string;
+  readonly token: string;
+  /** A phone's device token (narrow scopes), not the computer's own. */
+  readonly device: boolean;
+}
+
+type Entry = { readonly url: string; readonly token: string; readonly device?: boolean };
+type Entries = Readonly<Record<string, Entry>>;
+
+function storage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+let cachedEntries: { raw: string | null; remote: string | null; value: Entries } = { raw: null, remote: null, value: {} };
+
+function readEntries(): Entries {
+  const raw = storage()?.getItem(STORAGE_KEY) ?? null;
+  const remote = remoteConfig()?.launcher ?? null;
+  if (raw === cachedEntries.raw && remote === cachedEntries.remote) return cachedEntries.value;
+  const value: Record<string, Entry> = {};
+  try {
+    const parsed = raw === null ? null : (JSON.parse(raw) as unknown);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      for (const [environmentId, entry] of Object.entries(parsed as Record<string, unknown>)) {
+        const candidate = entry as { url?: unknown; token?: unknown; device?: unknown } | null;
+        const url = typeof candidate?.url === "string" ? allowedControlUrl(candidate.url) : null;
+        if (url !== null && typeof candidate?.token === "string" && candidate.token) value[environmentId] = { url, token: candidate.token, ...(candidate.device === true ? { device: true } : {}) };
+      }
+    }
+  } catch {
+    // corrupt: no tokens
+  }
+  cachedEntries = { raw, remote, value };
+  return value;
+}
+
+// The remote launcher URL arrives with /openbots.json: entries for it become readable then.
+void runtimeConfigReady.then(() => {
+  for (const listener of listeners) listener();
+});
+
+function writeEntries(entries: Entries): void {
+  const store = storage();
+  try {
+    if (Object.keys(entries).length === 0) store?.removeItem(STORAGE_KEY);
+    else store?.setItem(STORAGE_KEY, JSON.stringify(entries));
+  } catch {
+    // ignore
+  }
+  for (const listener of listeners) listener();
+}
+
+/**
+ * The pre-round-2 global token says nothing about its server. Bind it only when that is
+ * certain: exactly one saved server, and it is the active one. Otherwise drop it (one re-pair).
+ * Call once the saved-server catalog has loaded.
+ */
+export function migrateLegacyLauncherControl(savedEnvironmentIds: ReadonlyArray<string>, activeEnvironmentId: string | null): void {
+  const store = storage();
+  const raw = store?.getItem(LEGACY_KEY) ?? null;
+  if (raw === null || store === null) return;
+  try {
+    store.removeItem(LEGACY_KEY);
+    const parsed = JSON.parse(raw) as { url?: unknown; token?: unknown };
+    const url = typeof parsed.url === "string" ? loopbackUrl(parsed.url) : null;
+    const only = savedEnvironmentIds.length === 1 ? savedEnvironmentIds[0] : undefined;
+    if (only !== undefined && only === activeEnvironmentId && url !== null && typeof parsed.token === "string" && !(only in readEntries())) {
+      writeEntries({ ...readEntries(), [only]: { url, token: parsed.token } });
+    }
+  } catch {
+    // drop it
+  }
+}
+
+/**
+ * The launcher URLs this app may hold a token for: on the remote origin exactly the remote
+ * launcher its own /openbots.json announces (never one from a link); elsewhere a loopback URL.
+ */
+export function allowedControlUrl(value: string | null): string | null {
+  if (!value) return null;
+  const remote = remoteConfig();
+  if (remote) {
+    try {
+      return new URL(value).origin === new URL(remote.launcher).origin ? new URL(remote.launcher).origin : null;
+    } catch {
+      return null;
+    }
+  }
+  return loopbackUrl(value);
+}
+
+/** Only loopback http(s) URLs: the computer's own launcher. */
+export function loopbackUrl(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    const loopback = url.hostname === "127.0.0.1" || url.hostname === "localhost" || url.hostname === "[::1]";
+    return loopback && (url.protocol === "http:" || url.protocol === "https:") ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The launcher URL and token a pairing link carries (`?control=` + `#controlToken=`, or `?controlToken=`), without saving them. */
+export function controlFromLink(link: URL): { readonly url: string; readonly token: string } | null {
+  const hash = new URLSearchParams(link.hash.startsWith("#") ? link.hash.slice(1) : link.hash);
+  const token = (hash.get(CONTROL_LINK_PARAMS.token) ?? link.searchParams.get(CONTROL_LINK_PARAMS.token) ?? "").trim();
+  const url = loopbackUrl(link.searchParams.get(CONTROL_LINK_PARAMS.url));
+  return token && url !== null ? { url, token } : null;
+}
+
+/** Saves (or with null, forgets) the launcher control token of one paired server. */
+export function setLauncherControl(environmentId: string, control: { readonly url: string; readonly token: string; readonly device?: boolean } | null): void {
+  const { [environmentId]: _previous, ...rest } = readEntries();
+  writeEntries(control === null ? rest : { ...rest, [environmentId]: { url: control.url, token: control.token, ...(control.device === true ? { device: true } : {}) } });
+}
+
+/** The control token for this server (default: the active one), or null. */
+export function readLauncherControl(environmentId: string | null = readActiveEnvironmentPreference()): LauncherControl | null {
+  if (environmentId === null) return null;
+  const entry = readEntries()[environmentId];
+  return entry === undefined ? null : snapshot(environmentId, entry);
+}
+
+// useSyncExternalStore needs the same object until something changes.
+let cachedSnapshot: LauncherControl | null = null;
+function snapshot(environmentId: string, entry: Entry): LauncherControl {
+  const device = entry.device === true;
+  if (cachedSnapshot?.environmentId !== environmentId || cachedSnapshot.url !== entry.url || cachedSnapshot.token !== entry.token || cachedSnapshot.device !== device) {
+    cachedSnapshot = { environmentId, url: entry.url, token: entry.token, device };
+  }
+  return cachedSnapshot;
+}
+
+/** The control token of `environmentId` (default: the active server); re-renders on pairing, Forget and server switches. */
+export function useLauncherControl(environmentId?: string | null): LauncherControl | null {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      const unsubscribe = subscribeActiveEnvironment(listener);
+      return () => {
+        listeners.delete(listener);
+        unsubscribe();
+      };
+    },
+    () => (environmentId === undefined ? readLauncherControl() : readLauncherControl(environmentId)),
+    () => null,
+  );
+}
+
+/** A typed client for the active server's launcher (or `control`), or null when this browser has no token for it. */
+export function launcherControlClient(control: LauncherControl | null = readLauncherControl()): ControlClient | null {
+  return control === null ? null : makeControlClient(control);
+}
+
+/**
+ * Whether this browser talks to the launcher as a phone (a device token over remote access): it
+ * may use Bots and answer them, never change what they can do (docs/hld/phone-loop.md §7.6). The
+ * launcher enforces it (403 `local_only`); the app hides those controls and says "Change this on
+ * your computer." For non-hook code (palette `when`).
+ */
+export function isPhoneCredential(): boolean {
+  return readLauncherControl()?.device === true;
+}
+
+/** `isPhoneCredential` as a hook: re-renders on pairing and server switches. */
+export function useIsPhoneCredential(): boolean {
+  return useLauncherControl()?.device === true;
+}

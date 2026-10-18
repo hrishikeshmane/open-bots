@@ -1,0 +1,21 @@
+# Dependencies live inside vendor/t3code (pnpm workspace); these are reverse links.
+node_modules
+# Build output and tool caches
+dist/
+.vite-plus/
+.tanstack/
+*.tsbuildinfo
+*.log
+# Local caches (glibc compat shim, dev server state, pids)
+.cache/
+# Isolated dev T3 home if someone points it inside the repo
+.t3/
+.t3home/
+# Env files
+.env
+.env.*
+!.env.example
+.DS_Store
+
+# Agent worktrees (kept out of T3 checkpoint snapshots)
+.claude/worktrees/

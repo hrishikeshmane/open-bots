@@ -1,0 +1,70 @@
+/**
+ * What the delete dialog says goes and stays (RC-09, FI-05): the conversation outside the Bot's
+ * folder (the launcher's `transcripts` in the folder info: Claude's transcripts of its sessions,
+ * Codex's session logs, T3's logs of its chats) and what OpenBots keeps on purpose. Pure, so the
+ * sentences are tested.
+ */
+import type { BotTranscriptsInfo, BotTranscriptsRemoval } from "@open-bots/bot-kit/control";
+
+/** "604 KB", "1.4 MB": decimal units, like a file manager. */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1000) return `${bytes} B`;
+  const units = ["KB", "MB", "GB"];
+  let value = bytes / 1000;
+  let unit = 0;
+  while (value >= 1000 && unit < units.length - 1) {
+    value /= 1000;
+    unit += 1;
+  }
+  return `${value >= 10 ? Math.round(value) : Math.round(value * 10) / 10} ${units[unit]}`;
+}
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+/**
+ * The "goes" line for the conversation outside the folder, or null when there is none to name
+ * (nothing there, or the launcher couldn't say: then `deleteKeptLines` covers it).
+ */
+export function transcriptsLine(info: BotTranscriptsInfo | null | undefined): string | null {
+  const codex = info?.codexSessions ?? 0;
+  if (!info || (info.sessions === 0 && info.files === 0 && info.providerLogs === 0 && codex === 0)) return null;
+  const parts = [
+    info.sessions === 1 ? "Claude's transcript of its session" : info.sessions > 1 ? `Claude's transcripts of its ${plural(info.sessions, "session")}` : info.files > 0 ? "Claude's transcripts of its sessions" : null,
+    codex === 1 ? "Codex's log of its session" : codex > 1 ? `Codex's logs of its ${plural(codex, "session")}` : null,
+    info.providerLogs > 0 ? "the server's logs of its chat" : null,
+  ].filter((part): part is string => part !== null);
+  const listed = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]!;
+  // A line of its own: "The server's logs…" when they start it.
+  return `${listed.charAt(0).toUpperCase()}${listed.slice(1)} (${formatBytes(info.bytes)}), outside the folder`;
+}
+
+/**
+ * What stays, in order: what the launcher can't or won't remove of the conversation, then what
+ * OpenBots keeps by design. `managed`: the folder is the launcher's to delete (else it and what
+ * Claude or Codex filed under it stay); `transcripts` undefined: a launcher that predates removing
+ * them. `codex`: the Bot runs on Codex, or Codex logged sessions of it (its databases keep a copy).
+ */
+export function deleteKeptLines(input: { readonly managed: boolean; readonly transcripts: BotTranscriptsInfo | null | undefined; readonly codex?: boolean }): ReadonlyArray<string> {
+  const codex = input.codex === true || (input.transcripts?.codexSessions ?? 0) > 0;
+  const logs = codex ? "Claude's transcripts and Codex's session logs of its chats" : "Claude's transcripts of its chats";
+  const lines: Array<string> = [];
+  if (!input.managed) lines.push(`${logs}, filed under that folder`);
+  else if (input.transcripts === undefined) lines.push(`${logs}: this launcher is too old to remove them (update it, then delete)`);
+  else if (input.transcripts === null) lines.push(`Possibly ${logs}: the launcher couldn't list them`);
+  else if (input.transcripts.kept.length > 0) lines.push(`Part of its transcripts: ${input.transcripts.kept.length === 1 ? input.transcripts.kept[0] : `${input.transcripts.kept.length} entries the launcher won't remove (a link or a non-file on the way)`}`);
+  // T3's thread delete sets deleted_at; its event store and projections keep the messages.
+  lines.push("The chat's copy in the server's database: the server hides a deleted chat but doesn't erase it");
+  // Codex indexes each thread (title, first message) and keeps its items in its own SQLite files
+  // under the codex-bots home; it has no delete (only archive), and they are shared by every Codex Bot.
+  if (codex) lines.push("Its chats' copy in Codex's own databases (chat list and history, in the codex-bots home): Codex can't erase a chat, and OpenBots doesn't edit them");
+  // grants.mjs archives the connectors audit on revoke and never serves it to a new Bot on the slug.
+  lines.push("The record of which app tools it used (names and times, no contents), if it had apps");
+  return lines;
+}
+
+/** After the delete: a sentence for what the launcher reported it couldn't remove, or null. */
+export function deleteLeftoversNotice(transcripts: BotTranscriptsRemoval | null): string | null {
+  if (transcripts === null || transcripts.kept.length === 0) return null;
+  const first = transcripts.kept[0]!;
+  return `Deleted, but ${transcripts.kept.length === 1 ? "one part of its transcripts" : `${transcripts.kept.length} parts of its transcripts`} stayed: ${first}${transcripts.kept.length > 1 ? " …" : ""}`;
+}

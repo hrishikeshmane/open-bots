@@ -1,0 +1,323 @@
+// Background supervisor started by `openbots start`. It runs T3 Code as a
+// child, restarts it with exponential backoff when it exits unexpectedly, and
+// optionally serves the bot-web bundle. It is the leader of its own process
+// group, so `openbots stop` signals the whole group and nothing is orphaned.
+//
+// Usage (internal): node supervisor.mjs <run-dir>/supervisor.json
+import { spawn } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { createChatSweeper } from "./control/chatSweep.mjs";
+import { startControlServer } from "./control/server.mjs";
+import { cleanEnv } from "./env.mjs";
+import { createErrorBudget, ERROR_EXIT_CODE, ERROR_WINDOW_MS } from "./errorBudget.mjs";
+import { ROTATE_EVERY_MS, rotateLogs } from "./logRotate.mjs";
+import { createLimitsService } from "./limits/service.mjs";
+import { createSessionRestarter } from "./control/sessionRestarts.mjs";
+import { cachedSession, mintWithT3Cli, revokeWithT3Cli, t3Connector } from "./limits/t3.mjs";
+import { createNotifier } from "./notify/notifier.mjs";
+import { createClaims } from "./control/ruleClaims.mjs";
+import * as Executor from "./control/executor.mjs";
+import { createRulesAnswerer } from "./control/rulesAnswerer.mjs";
+import { createHandoffWorker } from "./control/handoffWorker.mjs";
+import { readClock } from "./limits/clock.mjs";
+import { startStaticServer } from "./static.mjs";
+import { activeRemote } from "./remote/config.mjs";
+import { createDeviceSessions } from "./remote/deviceSessions.mjs";
+import { createRemoteManager } from "./remote/manager.mjs";
+import { runTailscale } from "./remote/tailscale.mjs";
+import { createServerGuard, guardedSession } from "./serverGuard.mjs";
+
+// T3, Executor and everything they start create owner-only files (fresh-install QA FI-15).
+process.umask(0o077);
+
+const config = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+const SUPERVISOR_APP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const statePath = path.join(config.runDir, "state.json");
+const MIN_BACKOFF_MS = 1_000;
+const MAX_BACKOFF_MS = 30_000;
+const HEALTHY_AFTER_MS = 60_000;
+
+let child = null;
+let stopping = false;
+let backoffMs = MIN_BACKOFF_MS;
+let restarts = 0;
+let webServer = null;
+let controlServer = null;
+let limits = null;
+let limitsSession = null;
+let sessionRestarter = null;
+let notifier = null;
+let rulesAnswerer = null;
+let handoffWorker = null;
+let chatSweeper = null;
+let remoteManager = null;
+/**
+ * How binding the web app's and the launcher API's ports went: `{ web, control }`, each
+ * `{ ok: true }` or `{ ok: false, code, message }` once tried. `openbots start` waits for both
+ * and stops everything when one is taken (ports.mjs startupPortFailure).
+ */
+const listeners = {};
+
+function note(message) {
+  process.stdout.write(`[${new Date().toISOString()}] supervisor: ${message}\n`);
+}
+
+function writeState(extra = {}) {
+  const state = {
+    supervisorPid: process.pid,
+    t3Pid: child?.pid ?? null,
+    t3Url: config.t3Url,
+    webUrl: config.webRoot ? `http://${config.webHost}:${config.webPort}` : null,
+    t3Home: config.t3Home,
+    t3Version: config.t3Version,
+    dev: config.dev,
+    // Which copy of the launcher this is (an update checks the new version came up, on every platform).
+    appDir: SUPERVISOR_APP_DIR,
+    restarts,
+    listeners,
+    updatedAt: new Date().toISOString(),
+    ...extra,
+  };
+  fs.writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
+}
+
+/** When the current T3 child was started (ISO), for the control API's health. */
+let t3StartedAtIso = null;
+
+function launch() {
+  // T3 prints an admin token and pairing URLs to this log: owner-only.
+  const log = fs.openSync(config.logFile, "a", 0o600);
+  fs.fchmodSync(log, 0o600);
+  fs.writeSync(log, `\n=== ${new Date().toISOString()} starting ${config.command} ${config.args.join(" ")}\n`);
+  const startedAt = Date.now();
+  t3StartedAtIso = new Date(startedAt).toISOString();
+  child = spawn(config.command, config.args, {
+    cwd: config.t3Home,
+    env: cleanEnv(config.extraEnv ?? {}),
+    stdio: ["ignore", log, log],
+  });
+  fs.closeSync(log);
+  writeState();
+  note(`server started (pid ${child.pid})`);
+  child.on("exit", (code, signal) => {
+    note(`server exited (code ${code}, signal ${signal})`);
+    child = null;
+    if (stopping) return;
+    if (Date.now() - startedAt > HEALTHY_AFTER_MS) backoffMs = MIN_BACKOFF_MS;
+    restarts += 1;
+    writeState({ lastExit: { code, signal, at: new Date().toISOString() } });
+    note(`restarting in ${backoffMs}ms`);
+    setTimeout(launch, backoffMs);
+    backoffMs = Math.min(backoffMs * 2, MAX_BACKOFF_MS);
+  });
+  child.on("error", (error) => note(`could not start the server: ${error.message}`));
+}
+
+function shutdown(signal, exitCode = 0) {
+  if (stopping) return;
+  stopping = true;
+  note(signal === "errors" ? "stopping" : `received ${signal}; stopping`);
+  webServer?.close();
+  controlServer?.close();
+  limits?.stop();
+  sessionRestarter?.close();
+  // The worker's T3 session ends with the launcher.
+  try {
+    limitsSession?.close();
+  } catch (error) {
+    note(`could not revoke the limits session: ${error?.message ?? error}`);
+  }
+  notifier?.stop();
+  rulesAnswerer?.stop();
+  handoffWorker?.stop();
+  chatSweeper?.stop();
+  void remoteManager?.stop();
+  const done = () => {
+    try {
+      fs.rmSync(statePath, { force: true });
+      fs.rmSync(config.pidFile, { force: true });
+    } finally {
+      process.exit(exitCode);
+    }
+  };
+  if (child === null) return done();
+  child.once("exit", done);
+  child.kill("SIGTERM");
+  setTimeout(() => {
+    child?.kill("SIGKILL");
+    done();
+  }, 10_000).unref();
+}
+
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGHUP", () => shutdown("SIGHUP"));
+// Last resort: never leave T3 running without its supervisor.
+process.on("exit", () => child?.kill("SIGKILL"));
+// The supervisor outlives one bug in its own helpers (e.g. the static server): an uncaught error
+// is logged and the server keeps running. Repeated ones (errorBudget.mjs: 5 in a minute) mean it
+// is broken: it stops the server and exits 70, so the service manager starts a fresh one.
+const errorBudget = createErrorBudget();
+const uncaught = (what) => (error) => {
+  const spent = errorBudget.note();
+  note(`${what} (${spent ? "the last of" : "ignored,"} ${errorBudget.count} within ${ERROR_WINDOW_MS / 1000} s): ${error?.stack ?? error}`);
+  if (!spent || stopping) return;
+  note(`too many uncaught errors: stopping the server and exiting ${ERROR_EXIT_CODE} for a fresh start`);
+  shutdown("errors", ERROR_EXIT_CODE);
+};
+process.on("uncaughtException", uncaught("uncaught error"));
+process.on("unhandledRejection", uncaught("unhandled rejection"));
+
+// Logs (supervisor.log is this process's stdout, server.log the server's, service.log the service
+// manager's): rotated at 10 MB, two copies kept, at start and every hour (logRotate.mjs).
+const logDir = path.dirname(config.logFile);
+const rotate = () => {
+  const rotated = rotateLogs([path.join(logDir, "supervisor.log"), config.logFile, path.join(logDir, "service.log"), path.join(logDir, "notifier.log")]);
+  if (rotated.length > 0) note(`rotated ${rotated.map((file) => path.basename(file)).join(", ")}`);
+};
+rotate();
+setInterval(rotate, ROTATE_EVERY_MS).unref();
+
+fs.writeFileSync(config.pidFile, `${process.pid}\n`);
+launch();
+// Remote access (remote/): remote.json lives in the control dir; the static server reads it per request.
+const controlDir = config.control?.paths?.controlDir ?? null;
+const remoteNow = () => (controlDir === null ? { record: null, state: "off" } : activeRemote(controlDir));
+if (config.webRoot) {
+  try {
+    webServer = await startStaticServer({
+      root: config.webRoot,
+      host: config.webHost,
+      port: config.webPort,
+      config: config.webConfig,
+      serviceWorker: config.serviceWorker === true,
+      remote: remoteNow,
+      onError: (error) => note(`web request error: ${error?.message ?? error}`),
+    });
+    note(`serving ${config.webRoot} on http://${config.webHost}:${config.webPort}`);
+    listeners.web = { ok: true };
+  } catch (error) {
+    note(`could not serve bot-web on port ${config.webPort}: ${error.message}`);
+    listeners.web = { ok: false, code: error?.code ?? null, message: String(error?.message ?? error) };
+  }
+  writeState();
+}
+// No credential goes to the server's port unless this install's server process holds it (serverGuard.mjs):
+// while it is down or restarting, another program could have taken the port.
+const serverGuard = createServerGuard({ port: Number(new URL(config.t3Url).port), pids: () => (child?.pid ? [child.pid] : []) });
+if (config.control) {
+  // The cap on automatic work: its worker looks at T3 with the launcher's own session (behind the guard:
+  // limits, session restarts, saved rules, chat deletes and the chat sweep all get their bearer from it).
+  const t3Cli = { command: config.command, env: config.extraEnv ?? {}, t3Home: config.t3Home };
+  limitsSession = guardedSession(cachedSession({ mint: mintWithT3Cli(t3Cli), revoke: revokeWithT3Cli(t3Cli), file: path.join(config.runDir, "launcher-t3-session.json"), log: note }), serverGuard, { log: note });
+  // Handoffs between Bots (handoffWorker.mjs): the ledger's one writer, with the same (guarded) session. Its
+  // daily caps count in the install's (the owner's) zone, the routine clock's; else the host's.
+  const hostZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const ownerZone = async () => {
+    try {
+      return (await readClock(config.control.paths)).timeZone ?? hostZone;
+    } catch {
+      return hostZone;
+    }
+  };
+  handoffWorker = createHandoffWorker({ paths: config.control.paths, t3Url: config.t3Url, session: limitsSession, log: note, timeZone: ownerZone, limits: { botStatus: (botId) => limits.botStatus(botId) } });
+  limits = createLimitsService({ paths: config.control.paths, connect: t3Connector({ url: config.t3Url, session: limitsSession }), log: note, handoffRuns: (bot) => handoffWorker.automaticRuns(bot.botId) });
+  // Chats deleted on the server directly (a phone's session): what they left, swept hourly with the same session.
+  chatSweeper = createChatSweeper({ paths: config.control.paths, connect: t3Connector({ url: config.t3Url, session: limitsSession }), log: note });
+  // After an ensure rewrote a Bot's AGENTS.md: its quiet sessions restart, with the same session.
+  sessionRestarter = createSessionRestarter({ connect: t3Connector({ url: config.t3Url, session: limitsSession }), log: note });
+  // Saved approval rules ("Always allow"): one answerer, with the launcher's own session (sr-scope).
+  const ruleClaims = createClaims();
+  // A destination rule needs the account its app sends as: Executor's catalog (cached in executor.mjs).
+  const rulesPaths = config.control.paths;
+  const executorCatalog = () => Executor.executorCatalog(rulesPaths, Executor.readExecutorConfig(rulesPaths, { dev: rulesPaths.dev }).config);
+  rulesAnswerer = createRulesAnswerer({ paths: rulesPaths, t3Url: config.t3Url, session: limitsSession, claims: ruleClaims, log: note, executorCatalog });
+  // Push notifications: the notifier runs its worker only while the config says push is on.
+  const webOrigin = `http://${config.webHost ?? "127.0.0.1"}:${config.webPort}`;
+  try {
+    notifier = createNotifier({
+      paths: config.control.paths,
+      t3: { command: config.command, env: config.extraEnv ?? {}, home: config.t3Home },
+      t3Url: config.t3Url,
+      defaultClickOrigin: webOrigin,
+      logFile: path.join(path.dirname(config.logFile), "notifier.log"),
+      runDir: config.runDir,
+      guard: serverGuard,
+      note,
+    });
+  } catch (error) {
+    note(`push notifications unavailable: ${error.message}`);
+  }
+  // Remote access: the gate while remote.json is on, re-verified every 10 minutes (remote/manager.mjs).
+  const t3Port = Number(new URL(config.t3Url).port);
+  remoteManager = createRemoteManager({
+    controlDir,
+    ports: { t3: t3Port, web: config.webPort, control: config.control.port },
+    // No Serve mapping may reach the server itself, Executor (prod and dev) or the user's own T3.
+    forbidden: [t3Port, 4312, 4399, ...(config.remote?.forbiddenPorts ?? [])],
+    run: (args) => runTailscale(args, { bin: config.remote?.tailscale ?? "tailscale", env: { ...process.env, ...(config.remote?.tailscaleEnv ?? {}) } }),
+    log: note,
+    onOff: (change) => controlServer?.remoteOff?.(change),
+    // A phone's bearer goes upstream only to this install's server.
+    upstreamGuard: () => serverGuard.check().ok,
+    // One origin: the router hands `/v1/*` to the launcher API and the rest to the web app, these listeners.
+    destinations: { launcher: () => controlServer, web: () => webServer },
+  });
+  try {
+    controlServer = await startControlServer({
+      ...config.control,
+      limits,
+      notifier,
+      sessionRestarter,
+      rulesAnswerer,
+      ruleClaims,
+      handoffWorker,
+      // A side chat's delete reads and deletes the thread through the launcher's own session.
+      t3Connect: limitsSession === null ? null : t3Connector({ url: config.t3Url, session: limitsSession }),
+      // A phone's narrowed session on the server, through the pinned server's CLI (remote/deviceSessions.mjs).
+      deviceSessions: createDeviceSessions({ command: config.command, env: config.extraEnv ?? {}, t3Home: config.t3Home }),
+      remoteVerifier: () => remoteManager.verifyNow(),
+      gateStatus: () => remoteManager.gateStatus(),
+      routerStatus: () => remoteManager.routerStatus(),
+      onRemoteOff: () => void remoteManager.tick(),
+      defaultClickOrigin: webOrigin,
+      t3StartedAt: () => (child === null ? null : t3StartedAtIso),
+      onError: (error) => note(`control API error: ${error?.message ?? error}`),
+    });
+    note(`control API on http://127.0.0.1:${config.control.port}`);
+    listeners.control = { ok: true };
+  } catch (error) {
+    note(`could not start the control API on port ${config.control.port}: ${error.message}`);
+    listeners.control = { ok: false, code: error?.code ?? null, message: String(error?.message ?? error) };
+  }
+  writeState();
+  remoteManager.start();
+  try {
+    rulesAnswerer.start();
+    note("rules answerer started (saved approval rules)");
+  } catch (error) {
+    note(`rules answerer not started: ${error.message}`);
+  }
+  try {
+    handoffWorker.start();
+    note("handoff worker started (handoffs between Bots)");
+  } catch (error) {
+    note(`handoff worker not started: ${error.message}`);
+  }
+  try {
+    limits.start();
+    note("limits worker started (automatic runs per Bot per day)");
+  } catch (error) {
+    note(`limits worker not started: ${error.message}`);
+  }
+  chatSweeper.start();
+  note("chat sweep started (chats deleted on the server directly)");
+  try {
+    notifier?.reload();
+  } catch (error) {
+    note(`could not start push notifications: ${error.message}`);
+  }
+}

@@ -1,0 +1,357 @@
+// Helpers for `npm run verify:codex-bots-offline` (scripts/verify-codex-bots-offline.mjs): find
+// the native Codex, stand in for the model (a loopback Responses API that streams scripted tool
+// calls), for T3's own MCP server, and drive `codex app-server` the way T3's CodexAdapterV2 does.
+// Nothing here calls a model; the verify runs every Codex process in a network namespace that
+// has only loopback.
+import { spawn, spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import { createServer } from "node:http";
+import * as net from "node:net";
+import * as os from "node:os";
+import * as path from "node:path";
+import { createInterface } from "node:readline";
+
+/**
+ * Stops what a run left behind: a wrapper may start a detached OTel collector per CODEX_HOME or
+ * CLAUDE_CONFIG_DIR (e.g. an `otelcol-contrib` child) that outlives the run, and inside a network
+ * namespace it keeps that namespace alive.
+ * Matches only processes of this user whose environment names `root` (CODEX_HOME,
+ * CLAUDE_CONFIG_DIR, OPEN_BOTS_DEV_DIR, HOME); reads nothing else from it. Returns the pids.
+ */
+export function reapProcessesUnder(root, { names = ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "OPEN_BOTS_DEV_DIR", "HOME"], signal = "SIGTERM" } = {}) {
+  const reaped = [];
+  const prefix = root.endsWith(path.sep) ? root : `${root}${path.sep}`;
+  let pids = [];
+  try {
+    pids = fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name) && Number(name) !== process.pid);
+  } catch {
+    return reaped;
+  }
+  for (const pid of pids) {
+    let environ;
+    try {
+      if (fs.statSync(`/proc/${pid}`).uid !== process.getuid?.()) continue;
+      environ = fs.readFileSync(`/proc/${pid}/environ`, "latin1");
+    } catch {
+      continue;
+    }
+    const mine = environ.split("\0").some((entry) => {
+      const eq = entry.indexOf("=");
+      if (eq === -1 || !names.includes(entry.slice(0, eq))) return false;
+      const value = entry.slice(eq + 1);
+      return value === root || value.startsWith(prefix);
+    });
+    if (!mine) continue;
+    try {
+      process.kill(Number(pid), signal);
+      reaped.push(Number(pid));
+    } catch {
+      // gone already
+    }
+  }
+  return reaped;
+}
+
+/** `codex-cli 0.162.1` → "0.162.1" (a wrapper may print something else, e.g. "0.162.1.656 (stable)"). */
+export function codexVersion(bin) {
+  const result = spawnSync(bin, ["--version"], { encoding: "utf8", timeout: 20_000, env: { PATH: "/usr/bin:/bin", HOME: os.tmpdir(), CODEX_HOME: os.tmpdir() } });
+  const match = /^codex-cli (\S+)/m.exec(result.stdout ?? "");
+  return match ? match[1] : null;
+}
+
+/**
+ * The native Codex binary: `--codex <path>`, else `$OPEN_BOTS_CODEX_NATIVE` (the binary a wrapper
+ * around `codex` runs, what the launcher pins: codexVerify.mjs), else the first `codex` on PATH
+ * that reports itself as `codex-cli`. `{ bin, version, wrapper }`: `wrapper` is the `codex` on
+ * PATH when it is not that binary (a wrapper in front of it), else null.
+ */
+export function findNativeCodex({ explicit, env = process.env, pathValue = process.env.PATH ?? "" } = {}) {
+  const candidates = [];
+  if (explicit) candidates.push(path.resolve(explicit));
+  const named = env.OPEN_BOTS_CODEX_NATIVE;
+  if (typeof named === "string" && path.isAbsolute(named)) candidates.push(named);
+  const onPath = pathValue.split(path.delimiter).filter(Boolean).map((dir) => path.join(dir, "codex"));
+  candidates.push(...onPath);
+  for (const bin of candidates) {
+    if (!fs.existsSync(bin)) continue;
+    const version = codexVersion(bin);
+    if (version === null) continue;
+    const real = fs.realpathSync(bin);
+    const front = onPath.find((file) => fs.existsSync(file));
+    return { bin: real, version, wrapper: front !== undefined && fs.realpathSync(front) !== real ? front : null };
+  }
+  return null;
+}
+
+/** A free TCP port on 127.0.0.1 (in the caller's network namespace). */
+export function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+const message = (text) => ({ type: "message", role: "assistant", content: [{ type: "output_text", text }] });
+/** An `exec_command` call (Codex 0.162's shell tool). */
+export const execCall = (callId, cmd, extra = {}) => ({ type: "function_call", name: "exec_command", arguments: JSON.stringify({ cmd, ...extra }), call_id: callId });
+/** A call of an MCP tool, as Codex names it to the model: namespace `mcp__<server>`, the tool's own name. */
+export const mcpCall = (callId, server, tool, args = {}) => ({ type: "function_call", name: tool, namespace: `mcp__${server.replace(/-/g, "_")}`, arguments: JSON.stringify(args), call_id: callId });
+export const viewImageCall = (callId, file) => ({ type: "function_call", name: "view_image", arguments: JSON.stringify({ path: file }), call_id: callId });
+/** `apply_patch` through the shell tool (Codex intercepts it). */
+export const patchCall = (callId, patchBody) => execCall(callId, `apply_patch <<'PATCH'\n*** Begin Patch\n${patchBody}\n*** End Patch\nPATCH\n`);
+
+/**
+ * A loopback Responses API (SSE). `turns` is the list of model outputs, one per POST to
+ * `…/responses`, each an array of output items or a function of the request body returning one
+ * (to use what Codex returned, e.g. a process session id); past its end it answers "done". Every request is
+ * kept (`requests`, bodies parsed) so checks can read what Codex sent: instructions, tools,
+ * function call outputs. Other paths answer 404 and are kept too (ChatGPT-mode checks).
+ */
+export async function startResponsesStub({ turns = [], port = 0 } = {}) {
+  const queue = [...turns];
+  const requests = [];
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => (body += chunk));
+    req.on("end", () => {
+      let parsed = null;
+      try {
+        parsed = JSON.parse(body);
+      } catch {}
+      requests.push({ method: req.method, url: req.url, body: parsed });
+      if (req.method !== "POST" || !String(req.url).includes("/responses")) {
+        res.writeHead(404, { "content-type": "application/json" });
+        res.end('{"error":{"message":"stub: not found"}}');
+        return;
+      }
+      const next = queue.shift();
+      const items = (typeof next === "function" ? next(parsed ?? {}) : next) ?? [message("done")];
+      const n = requests.length;
+      const sse = (type, payload) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...payload })}\n\n`);
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+      sse("response.created", { response: { id: `resp_${n}` } });
+      items.forEach((item, index) => {
+        const full = { id: `item_${n}_${index}`, ...item };
+        sse("response.output_item.added", { output_index: index, item: full });
+        sse("response.output_item.done", { output_index: index, item: full });
+      });
+      sse("response.completed", {
+        response: { id: `resp_${n}`, usage: { input_tokens: 10, input_tokens_details: { cached_tokens: 0 }, output_tokens: 5, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 15 } },
+      });
+      res.end();
+    });
+  });
+  await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
+  return {
+    port: server.address().port,
+    requests,
+    /** The model-facing requests (POST …/responses). */
+    modelRequests: () => requests.filter((r) => r.method === "POST" && String(r.url).includes("/responses")),
+    close: () => new Promise((resolve) => server.close(resolve)),
+  };
+}
+
+/** The output Codex returned for `callId` in a request body (as text), or null. */
+export function outputOf(body, callId) {
+  const item = (body?.input ?? []).find((entry) => entry.type === "function_call_output" && entry.call_id === callId);
+  if (!item) return null;
+  return typeof item.output === "string" ? item.output : JSON.stringify(item.output);
+}
+
+/** What Codex returned to the model for each call id, from the last model request. */
+export function callOutputs(stub) {
+  const last = stub.modelRequests().at(-1)?.body?.input ?? [];
+  const out = {};
+  for (const item of last) {
+    if (item.type !== "function_call_output") continue;
+    out[item.call_id] = typeof item.output === "string" ? item.output : JSON.stringify(item.output);
+  }
+  return out;
+}
+
+/** The text Codex sent the model on request `index` (instructions, input, tools). */
+export const requestText = (stub, index = 0) => JSON.stringify(stub.modelRequests()[index]?.body ?? {});
+/** Tool names on request `index`, namespaces as `ns/tool`. */
+export function requestTools(stub, index = 0) {
+  const tools = stub.modelRequests()[index]?.body?.tools ?? [];
+  return tools.flatMap((tool) => (tool.type === "namespace" ? (tool.tools ?? []).map((t) => `${tool.name}/${t.name}`) : [tool.name ?? tool.type]));
+}
+
+/** A streamable-HTTP MCP server standing in for T3's `t3-code` endpoint. */
+export async function startMcpStub({ tools, port = 0 }) {
+  const calls = [];
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => (body += chunk));
+    req.on("end", () => {
+      let msg = null;
+      try {
+        msg = JSON.parse(body);
+      } catch {}
+      if (req.method !== "POST" || msg === null) {
+        res.writeHead(405);
+        res.end();
+        return;
+      }
+      if (msg.method === "tools/call") calls.push(msg.params?.name);
+      if (msg.id === undefined) {
+        res.writeHead(202);
+        res.end();
+        return;
+      }
+      let result = {};
+      if (msg.method === "initialize") result = { protocolVersion: msg.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "t3-code-stub", version: "0" } };
+      else if (msg.method === "tools/list") result = { tools: tools.map((name) => ({ name, description: `stub ${name}`, inputSchema: { type: "object", properties: { text: { type: "string" } } } })) };
+      else if (msg.method === "tools/call") result = { content: [{ type: "text", text: `called ${msg.params?.name}` }] };
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
+    });
+  });
+  await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
+  return { url: `http://127.0.0.1:${server.address().port}/mcp`, calls, close: () => new Promise((resolve) => server.close(resolve)) };
+}
+
+/**
+ * The Supervised turn T3 sends (vendor/t3code/apps/server/src/orchestration-v2/Adapters/
+ * CodexAdapterV2.ts codexRuntimeModeTurnDefaults, "approval-required").
+ */
+export const SUPERVISED_TURN = Object.freeze({ approvalPolicy: "untrusted", approvalsReviewer: "user", sandboxPolicy: { type: "readOnly" } });
+
+/**
+ * `codex app-server` over stdio, driven like T3: initialize (clientInfo "T3 Code",
+ * experimentalApi), thread/start with T3's per-thread config (CodexAdapterV2.ts
+ * codexThreadRuntimeParams), Supervised turn/start. Server requests (approvals) go to
+ * `answer(method, params)`; everything is kept in `log`.
+ */
+export class AppServer {
+  static async start({ bin, args = [], env, answer = () => ({}) }) {
+    const server = new AppServer();
+    server.log = [];
+    server.answer = answer;
+    server.pending = new Map();
+    server.nextId = 1;
+    server.waiters = [];
+    server.child = spawn(bin, ["app-server", ...args], { env, stdio: ["pipe", "pipe", "pipe"] });
+    server.stderr = "";
+    server.child.stderr.on("data", (chunk) => (server.stderr = `${server.stderr}${chunk}`.slice(-20_000)));
+    server.exited = new Promise((resolve) => server.child.on("exit", (code, signal) => resolve({ code, signal })));
+    createInterface({ input: server.child.stdout }).on("line", (line) => server.onLine(line));
+    const init = await server.request("initialize", {
+      clientInfo: { name: "T3 Code", title: "T3 Code", version: "0.0.45" },
+      capabilities: { experimentalApi: true, optOutNotificationMethods: ["turn/diff/updated"] },
+    });
+    if (init.error) return server;
+    server.send({ method: "initialized" });
+    return server;
+  }
+
+  send(msg) {
+    if (!this.child.stdin.destroyed) this.child.stdin.write(`${JSON.stringify(msg)}\n`);
+  }
+
+  request(method, params, { timeoutMs = 60_000 } = {}) {
+    const id = this.nextId++;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        resolve({ error: { message: `timeout waiting for ${method}` } });
+      }, timeoutMs);
+      this.pending.set(id, (msg) => {
+        clearTimeout(timer);
+        resolve(msg);
+      });
+      this.exited.then(() => {
+        if (this.pending.has(id)) {
+          this.pending.delete(id);
+          clearTimeout(timer);
+          resolve({ error: { message: `codex app-server exited: ${this.stderr.trim().split("\n").at(-1) ?? ""}` } });
+        }
+      });
+      this.send({ id, method, params });
+    });
+  }
+
+  async onLine(line) {
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (msg.id !== undefined && msg.method === undefined) {
+      const resolve = this.pending.get(msg.id);
+      this.pending.delete(msg.id);
+      resolve?.(msg);
+      return;
+    }
+    if (msg.id !== undefined && msg.method) {
+      const result = await this.answer(msg.method, msg.params ?? {});
+      this.log.push({ request: msg.method, params: msg.params ?? {}, answered: result });
+      this.send({ id: msg.id, result });
+      return;
+    }
+    this.log.push({ notification: msg.method, params: msg.params ?? {} });
+    for (const waiter of [...this.waiters]) waiter(msg);
+  }
+
+  /** Requests the server sent (approvals and elicitations), in order. */
+  requests(method) {
+    return this.log.filter((entry) => entry.request !== undefined && (method === undefined || entry.request === method));
+  }
+
+  async startThread({ cwd, model = "stub-model", mcpUrl = null }) {
+    const config = { "tools.update_plan.enabled": true };
+    if (mcpUrl) config.mcp_servers = { "t3-code": { url: mcpUrl, http_headers: { Authorization: "Bearer stub-not-a-secret" } } };
+    const started = await this.request("thread/start", { cwd, model, config });
+    return started.error ? { error: started.error } : { threadId: started.result.thread.id, result: started.result };
+  }
+
+  /** One Supervised turn; resolves at turn/completed (or the timeout). */
+  async runTurn({ threadId, cwd, text = "probe", model = "stub-model", turn = SUPERVISED_TURN, timeoutMs = 90_000 }) {
+    const done = new Promise((resolve) => {
+      const timer = setTimeout(() => resolve({ timeout: true }), timeoutMs);
+      this.waiters.push((msg) => {
+        if (msg.method === "turn/completed") {
+          clearTimeout(timer);
+          resolve({ completed: msg.params });
+        }
+      });
+    });
+    const started = await this.request("turn/start", { threadId, input: [{ type: "text", text, text_elements: [] }], cwd, model, summary: "detailed", ...turn });
+    if (started.error) return { error: started.error };
+    return done;
+  }
+
+  async close() {
+    this.child.stdin.end();
+    this.child.kill("SIGTERM");
+    const timer = setTimeout(() => this.child.kill("SIGKILL"), 3000);
+    await this.exited;
+    clearTimeout(timer);
+  }
+}
+
+/** A Unix socket listener that answers one line (the n1 check: can a sandboxed command connect?). */
+export async function startUnixListener(file) {
+  const server = net.createServer((socket) => socket.end("SOCKET-REACHED\n"));
+  await new Promise((resolve) => server.listen(file, resolve));
+  return { file, close: () => new Promise((resolve) => server.close(resolve)) };
+}
+
+/** True when nothing outside loopback can be reached (the namespace the verify runs Codex in). */
+export function cannotReachOutside({ host = "1.1.1.1", port = 443, timeoutMs = 3000 } = {}) {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host, port });
+    const finish = (value) => {
+      socket.destroy();
+      resolve(value);
+    };
+    socket.setTimeout(timeoutMs, () => finish(false));
+    socket.on("connect", () => finish(false));
+    socket.on("error", (error) => finish(["ENETUNREACH", "EHOSTUNREACH", "ECONNREFUSED", "EACCES", "EPERM"].includes(error.code) ? true : error.code));
+  });
+}

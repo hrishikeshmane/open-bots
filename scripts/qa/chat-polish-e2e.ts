@@ -1,0 +1,371 @@
+#!/usr/bin/env node
+// Chat polish (research 18 item 10), end to end on a PRIVATE throwaway server (this checkout's
+// launcher, a scratch state dir, its own ports; the shared :4773 is never touched) with the fake
+// agent (no model call), in headless Chrome against the web app the launcher serves from this
+// checkout's build (`node scripts/ws.mjs build @open-bots/bot-web` first) on --web-port.
+//   - a long older reply folds with Show more, the newest stays open, ⌘F opens a folded one;
+//   - each message's toolbar: its time, react (kept in this browser, after a reload too), quote,
+//     copy, Send again, and Edit on your last message;
+//   - a quote-reply: the quote waits above the composer, goes to the model as Markdown quote lines,
+//     shows as a card in the bubble, and the card jumps to the quoted reply and rings it;
+//   - your bubbles take the Bot's color; Settings › Appearance › Colored bubbles off makes them gray;
+//   - Send again: a double click sends once; while the Bot works it queues (never steers); Edit never
+//     writes over what you're typing;
+//   - on a phone a long press opens the sheet (time, reactions at 44 px and more, quote, copy what it
+//     reads, select text).
+// Screenshots at 1440x900 (dark and light) and 390x844 (dark).
+//
+//   node scripts/qa/chat-polish-e2e.ts --web-port 5301 [--t3-port 4901 --control-port 4902] --out /tmp/chat-polish-shots
+import { execFileSync, spawn } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
+import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
+import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
+import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const { values } = parseArgs({
+  options: {
+    "web-port": { type: "string", default: "5301" },
+    "t3-port": { type: "string", default: "4901" },
+    "control-port": { type: "string", default: "4902" },
+    out: { type: "string", default: path.join(os.tmpdir(), "chat-polish-shots") },
+    keep: { type: "boolean", default: false },
+  },
+});
+for (const port of [values["web-port"], values["t3-port"], values["control-port"]]) {
+  if (["3773", "3774", "4773", "4779", "5174"].includes(port!)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's own; 4773/4779/5174 the shared stack)`);
+}
+if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
+
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "chat-polish-e2e-state-"));
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
+const say = (text: string) => process.stdout.write(`${text}\n`);
+const checks: Array<{ readonly name: string; readonly ok: boolean }> = [];
+const check = (name: string, ok: boolean, detail?: unknown) => {
+  checks.push({ name, ok });
+  say(`${ok ? "ok  " : "FAIL"} ${name}${ok || detail === undefined ? "" : ` ${JSON.stringify(detail)}`}`);
+};
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const FAKE = { instanceId: "fake", model: "default" };
+const BOT_COLOR = "#e5534b";
+
+let exitCode = 0;
+try {
+  openbots("start", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!);
+  const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
+  let cached: { readonly token: string; readonly at: number } | null = null;
+  const t3 = (...scopes: Array<string>) => {
+    if (scopes.length > 0) return { url: t3Url, token: (JSON.parse(openbots("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token };
+    if (cached === null || Date.now() - cached.at > 10 * 60_000) cached = { token: (JSON.parse(openbots("token", "--json")) as { token: string }).token, at: Date.now() };
+    return { url: t3Url, token: cached.token };
+  };
+  const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim() });
+  await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) =>
+    client.upsertLocalAcpInstance({ instanceId: "fake", displayName: "Fake agent", commandPath: process.execPath, commandArgs: [path.join(repo, "packages/fake-agent/src/main.ts")] }),
+  );
+  const environmentId = ((await (await fetch(`${t3Url}/.well-known/t3/environment`)).json()) as { environmentId: string }).environmentId;
+  const listing = await control.listBots();
+  if (!listing.ok) throw new Error(`private control API: ${listing.error}`);
+
+  const slug = "chief";
+  const workspaceRoot = path.join(listing.value.root, slug);
+  await control.createBotFolder(slug);
+  const spec = { specVersion: 1, id: slug, version: "1.0.0", name: "Chief of Staff", description: "Keeps the week in order.", avatar: { shape: "squircle", color: BOT_COLOR }, persona: { soul: "", rules: "Be brief." }, provenance: { createdWith: "open-bots qa chat polish" } };
+  const botJson = `${JSON.stringify(spec, null, 2)}\n`;
+  const projectId = await withT3Script(t3(), (client) => client.ensureProject({ workspaceRoot, title: spec.name }));
+  await withT3Script(t3(), (client) => client.writeFile(workspaceRoot, "bot.json", botJson));
+  const threadId = await withT3Script(t3(), (client) => client.launchThread({ projectId, title: spec.name, model: FAKE, runtimeMode: "approval-required" }));
+  await withT3Script(t3(), (client) => client.pinThread(threadId));
+  const state = { ...(botStateJson(adoptBotState({ slug, environmentId, projectId, workspaceRoot, homeThreadId: threadId, spec: spec as never, model: FAKE, now: new Date().toISOString() })) as Record<string, unknown>), generated: { "bot.json": integrityOf(botJson) } };
+  const saved = await control.putBotState(slug, state as never, { create: true });
+  if (!saved.ok) throw new Error(`BotState: ${saved.error}`);
+
+  const userTexts = async () => (await withT3Script(t3(), (client) => client.thread(threadId))).messages.filter((message) => message.role === "user").map((message) => message.text);
+  async function idle(match: (text: string) => boolean, label: string) {
+    const started = Date.now();
+    for (;;) {
+      const view = await withT3Script(t3(), (client) => client.thread(threadId));
+      const last = view.messages.findLast((message) => message.role === "user")?.text ?? null;
+      if (!view.running && last !== null && match(last)) return last;
+      if (Date.now() - started > 120_000) throw new Error(`not idle after 2 min waiting for ${label} (newest user message ${JSON.stringify(last)})`);
+      await sleep(400);
+    }
+  }
+  for (const text of ["/script long-reply", "/script markdown"]) {
+    await withT3Script(t3(), (client) => client.send(threadId, text));
+    await idle((last) => last === text, text);
+  }
+
+  const out = path.resolve(values.out!);
+  fs.mkdirSync(out, { recursive: true });
+  const pairLink = () => {
+    const found = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
+    if (!found) throw new Error("no pairing link");
+    return found;
+  };
+  const web = `http://127.0.0.1:${values["web-port"]}`;
+  const json = (label: string, body: string) => ({ eval: `Promise.resolve((async () => { ${body} })()).then((value) => JSON.stringify({ label: ${JSON.stringify(label)}, value }))` });
+  const waitFor = (expression: string, ms = 20_000) => ({
+    eval: `new Promise((resolve) => { const started = Date.now(); const tick = () => { if (${expression}) resolve('noop'); else if (Date.now() - started > ${ms}) resolve('noop'); else setTimeout(tick, 150); }; tick(); })`,
+  });
+  const theme = (dark: boolean) => [{ dark }, { eval: `document.documentElement.classList.toggle('dark', ${dark}), 'noop'` }];
+  const rowOf = (kind: string, n: string) => `[...document.querySelectorAll('[data-row-key^="${kind}:"]')].at(${n})`;
+  const clickIn = (row: string, inner: string) => ({ eval: `(() => { (${row})?.querySelector(${JSON.stringify(inner)})?.click(); return 'noop'; })()` });
+  // Shows a row's toolbar as a hover would (focus inside it: group-focus-within), for the screenshot.
+  const longPress = (row: string) => ({
+    eval: `(() => { const target = (${row})?.querySelector('[data-message-target]'); const box = target.getBoundingClientRect(); const init = { bubbles: true, pointerType: 'touch', isPrimary: true, button: 0, clientX: box.left + 20, clientY: box.top + 10 }; target.dispatchEvent(new PointerEvent('pointerdown', init)); return new Promise((resolve) => setTimeout(() => { target.dispatchEvent(new PointerEvent('pointerup', init)); target.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: init.clientX, clientY: init.clientY })); resolve('noop'); }, 700)); })()`,
+  });
+  const showToolbar = (row: string) => ({ eval: `(() => { (${row})?.querySelector('[data-testid=message-copy]')?.focus({ preventScroll: true }); return 'noop'; })()` });
+  const recorder = `
+    window.__copied = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.__copied.push(text); } } });`;
+  const bubbleColor = json("bubble-color", "const bubble = [...document.querySelectorAll('[data-testid=user-message] [data-message-target]')].at(-1); return bubble ? getComputedStyle(bubble).backgroundColor : null;");
+
+  const steps: Array<Record<string, unknown>> = [
+    { initScript: recorder },
+    { goto: pairLink() },
+    { waitFor: "[data-testid=app-shell]" },
+    { sleep: 1_000 },
+    { viewport: [1440, 900] },
+    { goto: `${web}/bots/${slug}` },
+    waitFor("document.querySelectorAll('[data-testid=assistant-message]').length >= 2"),
+    ...theme(true),
+    { sleep: 1_200 },
+    json("fold", `const replies = [...document.querySelectorAll('[data-testid=assistant-message]')]; return replies.map((reply) => ({ folded: !!reply.querySelector('[data-folded]'), more: reply.querySelector('[data-testid=assistant-message-more]')?.textContent ?? null, height: reply.getBoundingClientRect().height }));`),
+    { eval: `${rowOf("assistant", "0")}?.scrollIntoView({ block: 'center' }), 'noop'` },
+    { sleep: 400 },
+    { screenshot: path.join(out, "01-folded-reply-1440-dark.png") },
+    // ⌘F (from the composer) for a word only near the folded reply's end opens it.
+    { eval: "document.querySelector('[data-testid=composer-input]')?.focus({ preventScroll: true }), 'noop'" },
+    { eval: "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', ctrlKey: true, bubbles: true })), 'noop'" },
+    { waitFor: "[data-testid=chat-find-input]" },
+    { type: ["[data-testid=chat-find-input]", "Appendix lists"] },
+    { sleep: 900 },
+    json("find-opened", `return !${rowOf("assistant", "0")}?.querySelector('[data-folded]');`),
+    { press: "Escape" },
+    { sleep: 300 },
+    json("find-closed-focus", "return document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName ?? null;"),
+    // The newest reply: its toolbar, a reaction, a quote.
+    { eval: `${rowOf("assistant", "-1")}?.scrollIntoView({ block: 'center' }), 'noop'` },
+    showToolbar(rowOf("assistant", "-1")),
+    { sleep: 300 },
+    json("toolbar", `const bar = ${rowOf("assistant", "-1")}?.querySelector('[data-testid=message-toolbar]'); return bar ? { visible: getComputedStyle(bar).opacity, time: bar.querySelector('[data-testid=message-time]')?.textContent ?? null, labels: [...bar.querySelectorAll('button')].map((button) => button.getAttribute('aria-label')) } : null;`),
+    { screenshot: path.join(out, "02-toolbar-1440-dark.png") },
+    clickIn(rowOf("assistant", "-1"), "[data-testid=message-react]"),
+    { sleep: 200 },
+    { screenshot: path.join(out, "03-react-picker-1440-dark.png") },
+    { eval: `(() => { [...(${rowOf("assistant", "-1")}?.querySelectorAll('[data-testid=reaction-pick]') ?? [])].find((button) => button.textContent === '🎉')?.click(); return 'noop'; })()` },
+    waitFor(`${rowOf("assistant", "-1")}?.querySelector('[data-testid=reaction-pill]')`),
+    { sleep: 500 },
+    clickIn(rowOf("assistant", "-1"), "[data-testid=message-copy]"),
+    { sleep: 300 },
+    json("copied", "return window.__copied;"),
+    clickIn(rowOf("assistant", "-1"), "[data-testid=message-quote]"),
+    waitFor("document.querySelector('[data-testid=composer-quote]')"),
+    json("composer-quote", "return document.querySelector('[data-testid=composer-quote]')?.textContent ?? null;"),
+    { type: ["[data-testid=composer-input]", "Book Lisbon then."] },
+    { sleep: 300 },
+    { screenshot: path.join(out, "04-quote-in-composer-1440-dark.png") },
+    { click: "[data-testid=composer-send]" },
+    waitFor("[...document.querySelectorAll('[data-testid=user-message] [data-testid=bubble-quote]')].length >= 1", 20_000),
+    waitFor("document.querySelectorAll('[data-testid=assistant-message]').length >= 3", 30_000),
+    { sleep: 1_000 },
+    json("after-quote", "return { composerQuote: !!document.querySelector('[data-testid=composer-quote]'), bubbleQuote: document.querySelector('[data-testid=user-message] [data-testid=bubble-quote]')?.textContent ?? null };"),
+    bubbleColor,
+    { eval: `${rowOf("user", "-1")}?.scrollIntoView({ block: 'center' }), 'noop'` },
+    { sleep: 400 },
+    { screenshot: path.join(out, "05-quote-in-bubble-1440-dark.png") },
+    // The quote card jumps to the quoted reply and rings it.
+    { eval: "(() => { [...document.querySelectorAll('[data-testid=bubble-quote]')].at(-1)?.click(); return 'noop'; })()" },
+    waitFor("document.querySelector('[data-attention]')", 4_000),
+    json("jumped", `return { ring: document.querySelector('[data-attention]')?.closest('[data-row-key]')?.getAttribute('data-row-key') ?? null, quotedKey: ${rowOf("assistant", "1")}?.getAttribute('data-row-key') ?? null };`),
+    { sleep: 600 },
+    { screenshot: path.join(out, "06-quote-jump-1440-dark.png") },
+    // Send again (a double click sends it once), then again while the Bot works (it queues), then Edit.
+    { eval: `(() => { const button = ${rowOf("user", "-1")}?.querySelector('[data-testid=message-send-again]'); button?.click(); button?.click(); return 'noop'; })()` },
+    waitFor("document.querySelectorAll('[data-testid=assistant-message]').length >= 4", 30_000),
+    { sleep: 1_000 },
+    { type: ["[data-testid=composer-input]", "/slow keep working"] },
+    { click: "[data-testid=composer-send]" },
+    waitFor("document.querySelector('[data-testid=composer-stop]')", 15_000),
+    { sleep: 800 },
+    clickIn(rowOf("user", "-2"), "[data-testid=message-send-again]"),
+    waitFor("document.body.innerText.includes('Queued for after this reply')", 5_000),
+    json("queued", "return { toast: document.body.innerText.includes('Queued for after this reply'), running: !!document.querySelector('[data-testid=composer-stop]') };"),
+    waitFor("!document.querySelector('[data-testid=composer-stop]') && document.querySelectorAll('[data-testid=assistant-message]').length >= 6", 60_000),
+    { sleep: 1_200 },
+    // Edit never writes over what you're typing.
+    { type: ["[data-testid=composer-input]", "a draft in progress"] },
+    clickIn(rowOf("user", "-1"), "[data-testid=message-edit]"),
+    { sleep: 400 },
+    json("edit-guard", "return { field: document.querySelector('[data-testid=composer-input]')?.value ?? null, toast: document.body.innerText.includes(\"Send or clear what you're writing first\") };"),
+    { eval: "(() => { const field = document.querySelector('[data-testid=composer-input]'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(field, ''); field.dispatchEvent(new Event('input', { bubbles: true })); return 'noop'; })()" },
+    { sleep: 300 },
+    json("edit-buttons", "return [...document.querySelectorAll('[data-row-key^=\"user:\"]')].map((row) => !!row.querySelector('[data-testid=message-edit]'));"),
+    clickIn(rowOf("user", "-1"), "[data-testid=message-edit]"),
+    { sleep: 400 },
+    json("edit", "return { field: document.querySelector('[data-testid=composer-input]')?.value ?? null, quote: document.querySelector('[data-testid=composer-quote]')?.textContent ?? null };"),
+    { eval: "(() => { document.querySelector('[data-testid=composer-quote-remove]')?.click(); const field = document.querySelector('[data-testid=composer-input]'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(field, ''); field.dispatchEvent(new Event('input', { bubbles: true })); return 'noop'; })()" },
+    // A reload: the reaction is still there (this browser keeps it).
+    { goto: `${web}/bots/${slug}` },
+    waitFor("document.querySelectorAll('[data-testid=assistant-message]').length >= 4"),
+    ...theme(true),
+    { sleep: 800 },
+    json("reaction-after-reload", "return [...document.querySelectorAll('[data-testid=reaction-pill]')].map((pill) => pill.textContent);"),
+    // Light theme.
+    ...theme(false),
+    { sleep: 400 },
+    { eval: `${rowOf("user", "-2")}?.scrollIntoView({ block: 'center' }), 'noop'` },
+    showToolbar(rowOf("user", "-2")),
+    { sleep: 300 },
+    { screenshot: path.join(out, "07-chat-1440-light.png") },
+    // Colored bubbles off (Settings › Appearance).
+    { goto: `${web}/settings` },
+    waitFor("document.querySelector('[data-testid=tinted-bubbles]')"),
+    ...theme(false),
+    { eval: "document.getElementById('appearance')?.scrollIntoView({ block: 'start' }), 'noop'" },
+    { sleep: 400 },
+    { screenshot: path.join(out, "08-settings-appearance-1440-light.png") },
+    { click: "[data-testid=tinted-bubbles]" },
+    { sleep: 300 },
+    json("pref", "return JSON.parse(localStorage.getItem('openbots.prefs.v1') ?? '{}').chat ?? null;"),
+    { goto: `${web}/bots/${slug}` },
+    waitFor("document.querySelectorAll('[data-testid=assistant-message]').length >= 4"),
+    ...theme(false),
+    { sleep: 800 },
+    { ...bubbleColor, eval: bubbleColor.eval.replace('"bubble-color"', '"bubble-plain"') },
+    { eval: `${rowOf("user", "-1")}?.scrollIntoView({ block: 'center' }), 'noop'` },
+    { sleep: 300 },
+    { screenshot: path.join(out, "09-plain-bubbles-1440-light.png") },
+    // The phone: a long press opens the sheet.
+    { viewport: [390, 844] },
+    ...theme(true),
+    { goto: `${web}/bots/${slug}` },
+    waitFor("document.querySelectorAll('[data-testid=assistant-message]').length >= 4"),
+    ...theme(true),
+    { sleep: 1_000 },
+    json("phone-toolbar", "return document.querySelectorAll('[data-testid=message-toolbar]').length;"),
+    { eval: `${rowOf("assistant", "-1")}?.scrollIntoView({ block: 'center' }), 'noop'` },
+    { sleep: 300 },
+    longPress(rowOf("assistant", "-1")),
+    waitFor("document.querySelector('[data-testid=message-sheet]')", 4_000),
+    { sleep: 600 },
+    json("sheet", "const sheet = document.querySelector('[data-testid=message-sheet]'); return sheet ? { time: sheet.querySelector('[data-testid=message-sheet-time]')?.textContent ?? null, picks: [...sheet.querySelectorAll('[data-testid=reaction-pick]')].map((button) => Math.round(button.getBoundingClientRect().height)), rows: [...sheet.querySelectorAll('button[data-testid^=sheet-message]')].map((row) => [row.textContent, Math.round(row.getBoundingClientRect().height)]), text: sheet.innerText } : null;"),
+    { screenshot: path.join(out, "10-phone-sheet-390-dark.png") },
+    { click: "[data-testid=sheet-message-quote]" },
+    waitFor("document.querySelector('[data-testid=composer-quote]')"),
+    { sleep: 600 },
+    json("phone-quote", "const remove = document.querySelector('[data-testid=composer-quote-remove]'); return { quote: !!document.querySelector('[data-testid=composer-quote]'), removeHeight: remove ? Math.round(remove.getBoundingClientRect().height) : null };"),
+    { screenshot: path.join(out, "11-phone-quote-390-dark.png") },
+    // The sheet's Copy copies what the reply reads (no Markdown marks); Select text lifts the press.
+    { sleep: 900 },
+    longPress(rowOf("assistant", "-1")),
+    waitFor("document.querySelector('[data-testid=sheet-message-copy]')", 4_000),
+    { sleep: 500 },
+    { click: "[data-testid=sheet-message-copy]" },
+    { sleep: 900 },
+    longPress(rowOf("assistant", "-1")),
+    waitFor("document.querySelector('[data-testid=sheet-message-select]')", 4_000),
+    { sleep: 500 },
+    { click: "[data-testid=sheet-message-select]" },
+    { sleep: 900 },
+    json("phone-copy-select", `return { copied: window.__copied.at(-1) ?? null, held: !!${rowOf("assistant", "-1")}?.querySelector('[data-hold]'), otherHeld: !!${rowOf("assistant", "-2")}?.querySelector('[data-hold]'), selected: String(window.getSelection() ?? '').length };`),
+    { screenshot: path.join(out, "12-phone-select-text-390-dark.png") },
+  ];
+  const stepsFile = path.join(scratch, "steps.json");
+  fs.writeFileSync(stepsFile, JSON.stringify(steps), { mode: 0o600 });
+  const stdout = await new Promise<string>((resolve) => {
+    const child = spawn(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", stepsFile, "--timeout", "60000"], { stdio: ["ignore", "pipe", "inherit"] });
+    let text = "";
+    child.stdout.on("data", (chunk) => (text += chunk));
+    child.on("close", () => resolve(text));
+  });
+  let report: { readonly evals?: ReadonlyArray<string>; readonly error?: string; readonly pageErrors?: ReadonlyArray<string> } = {};
+  try {
+    report = JSON.parse(stdout);
+  } catch {
+    report = { error: `unreadable browser report: ${stdout.slice(0, 400)}` };
+  }
+  check("the browser run finished", !report.error, report.error);
+  check("no page errors", (report.pageErrors ?? []).length === 0, report.pageErrors);
+  const seen = new Map(
+    (report.evals ?? [])
+      .filter((value) => value !== "noop")
+      .map((value) => {
+        const parsed = JSON.parse(value) as { label: string; value: unknown };
+        return [parsed.label, parsed.value] as const;
+      }),
+  );
+  fs.writeFileSync(path.join(out, "seen.json"), JSON.stringify(Object.fromEntries(seen), null, 2));
+
+  const fold = (seen.get("fold") as Array<{ folded: boolean; more: string | null; height: number }> | undefined) ?? [];
+  check("a long older reply folds with Show more; the newest stays open", fold.length >= 2 && fold[0]!.folded && fold[0]!.more === "Show more" && !fold.at(-1)!.folded && fold.at(-1)!.more === null, fold);
+  check("find opens a folded reply to a match inside it", seen.get("find-opened") === true, seen.get("find-opened"));
+  check("Esc on the find bar puts focus back where it was (the composer)", seen.get("find-closed-focus") === "composer-input", seen.get("find-closed-focus"));
+  const toolbar = seen.get("toolbar") as { visible: string; time: string | null; labels: Array<string> } | null | undefined;
+  check("a reply's toolbar shows its time and React, Quote and Copy", toolbar?.visible === "1" && /\d{1,2}:\d{2}/u.test(toolbar.time ?? "") && JSON.stringify(toolbar.labels) === JSON.stringify(["React", "Quote in reply", "Copy"]), toolbar);
+  const copied = (seen.get("copied") as Array<string> | undefined) ?? [];
+  check("Copy copies the reply's text", copied.length === 1 && copied[0]!.startsWith("## Offsite options"), copied.map((text) => text.slice(0, 40)));
+  check("Quote puts the reply above the composer", String(seen.get("composer-quote") ?? "").startsWith("Quoting Chief of StaffOffsite options I compared"), seen.get("composer-quote"));
+  const texts = await userTexts();
+  const quoted = texts.find((text) => text.endsWith("Book Lisbon then.")) ?? "";
+  check("the model gets the quote (the reply as it reads, no Markdown marks) as quote lines above your text", /^> Offsite options I compared three venues.+…\n\nBook Lisbon then\.$/su.test(quoted), quoted.slice(0, 200));
+  const after = seen.get("after-quote") as { composerQuote: boolean; bubbleQuote: string | null } | undefined;
+  check("once sent, the quote leaves the composer and shows as a card in your bubble", after?.composerQuote === false && (after.bubbleQuote ?? "").startsWith("Offsite options I compared"), after);
+  const jumped = seen.get("jumped") as { ring: string | null; quotedKey: string | null } | undefined;
+  check("the quote card jumps to the quoted reply and rings it", jumped !== undefined && jumped.ring !== null && jumped.ring === jumped.quotedKey, jumped);
+  check("Send again sends the message again: once for a double click, and once more queued while the Bot worked", texts.filter((text) => text === quoted).length === 3, texts.map((text) => text.slice(0, 30)));
+  const queued = seen.get("queued") as { toast: boolean; running: boolean } | undefined;
+  check("while the Bot works, Send again says it's queued for after the reply", queued?.toast === true && queued.running === true, queued);
+  const slowAt = texts.indexOf("/slow keep working");
+  check("…and it waits its turn (after the reply it would have steered into)", slowAt !== -1 && texts.at(-1) === quoted && texts.lastIndexOf(quoted) > slowAt, texts.map((text) => text.slice(0, 30)));
+  const guard = seen.get("edit-guard") as { field: string | null; toast: boolean } | undefined;
+  check("Edit never writes over what you're typing (it says so)", guard?.field === "a draft in progress" && guard.toast === true, guard);
+  const editButtons = (seen.get("edit-buttons") as Array<boolean> | undefined) ?? [];
+  check("Edit is on your last message only", editButtons.length >= 3 && editButtons.at(-1) === true && editButtons.slice(0, -1).every((has) => !has), editButtons);
+  const edit = seen.get("edit") as { field: string | null; quote: string | null } | undefined;
+  check("Edit puts your text in the field and the quote back above it", edit?.field === "Book Lisbon then." && (edit.quote ?? "").startsWith("QuotingOffsite options"), edit);
+  check("a reaction stays in this browser after a reload", JSON.stringify(seen.get("reaction-after-reload")) === JSON.stringify(["🎉"]), seen.get("reaction-after-reload"));
+  // rgb(…) or color(srgb r g b) (what a color-mix computes to), as 0–255.
+  const rgb = (value: unknown) => {
+    const text = String(value);
+    const srgb = /color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)/u.exec(text);
+    if (srgb) return srgb.slice(1).map((part) => Math.round(Number(part) * 255));
+    return (/rgba?\((\d+), (\d+), (\d+)/u.exec(text) ?? []).slice(1).map(Number);
+  };
+  const [r = 0, g = 0, b = 0] = rgb(seen.get("bubble-color"));
+  check("your bubble takes the Bot's color (a red Bot: a red tint)", r > g + 8 && r > b + 8, seen.get("bubble-color"));
+  check("Settings › Appearance › Colored bubbles is saved", JSON.stringify(seen.get("pref")) === JSON.stringify({ tintedBubbles: false }), seen.get("pref"));
+  const [pr = 0, pg = 0, pb = 0] = rgb(seen.get("bubble-plain"));
+  check("…and with it off your bubble is gray", Math.max(pr, pg, pb) - Math.min(pr, pg, pb) <= 3, seen.get("bubble-plain"));
+  check("a phone shows no hover toolbar", seen.get("phone-toolbar") === 0, seen.get("phone-toolbar"));
+  const sheet = seen.get("sheet") as { time: string | null; picks: Array<number>; rows: Array<[string, number]>; text: string } | null | undefined;
+  check("a long press opens the sheet with the time, six reactions, Quote, Copy and Select text", sheet !== null && sheet !== undefined && /\d{1,2}:\d{2}/u.test(sheet.time ?? "") && sheet.picks.length === 6 && JSON.stringify(sheet.rows.map((row) => row[0])) === JSON.stringify(["Quote in reply", "Copy", "Select text"]), sheet);
+  check("phone tap targets are at least 44 px", sheet !== null && sheet !== undefined && sheet.picks.every((height) => height >= 44) && sheet.rows.every((row) => row[1] >= 44) && Number((seen.get("phone-quote") as { removeHeight: number } | undefined)?.removeHeight) >= 44, { sheet: sheet?.picks, rows: sheet?.rows, quote: seen.get("phone-quote") });
+  check("the sheet's Quote puts the reply above the composer", (seen.get("phone-quote") as { quote: boolean } | undefined)?.quote === true, seen.get("phone-quote"));
+  check("nothing in the sheet says T3", !/\bT3\b/u.test(sheet?.text ?? ""), sheet?.text);
+  const copySelect = seen.get("phone-copy-select") as { copied: string | null; held: boolean; otherHeld: boolean; selected: number } | undefined;
+  check("the sheet's Copy copies what the reply reads, not its Markdown", (copySelect?.copied ?? "").startsWith("Fake agent here") && !(copySelect?.copied ?? "").includes("**"), copySelect?.copied?.slice(0, 60));
+  check("Select text lifts the press on that message only and selects its text", copySelect?.held === false && copySelect.otherHeld === true && copySelect.selected > 0, copySelect);
+  say(`screenshots in ${out}`);
+} catch (error) {
+  exitCode = 1;
+  check("the run", false, String((error as Error)?.stack ?? error));
+} finally {
+  try {
+    openbots("stop");
+  } catch {
+    // already stopped
+  }
+  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+}
+const failed = checks.filter((entry) => !entry.ok).length;
+say(JSON.stringify({ checks: checks.length, failed }));
+process.exit(failed > 0 || exitCode !== 0 ? 1 : 0);

@@ -1,0 +1,127 @@
+/**
+ * Messages waiting for the running turn, above the composer. A long queue collapses to the
+ * newest few behind "+N more queued", and the list never grows past 40% of the screen (it
+ * scrolls instead), so the composer and the newest queued message always stay in reach. A routine's
+ * fire queued behind the work (T3 queues scheduled prompts) reads as that routine, not as a
+ * message you wrote, and offers no Steer now (it would push the routine's prompt into the run).
+ */
+import { withoutQuote } from "@open-bots/bot-kit/chat";
+import { routineTitle } from "@open-bots/bot-kit/routines";
+import { Button } from "@open-bots/bot-ui/components/button";
+import { cn } from "@open-bots/bot-ui/lib/utils";
+import type { ThreadChatView } from "@open-bots/t3-adapter";
+import { Repeat2Icon, XIcon } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+
+import { queueWindow } from "./queueWindow";
+
+export function QueueTray(props: {
+  readonly queue: ThreadChatView["queue"];
+  readonly onResume: () => void;
+  readonly onSteer: (runId: string) => void;
+  readonly onCancel: (runId: string) => void;
+  /** Routine titles by id, for a routine's queued fire. */
+  readonly routineTitles?: ReadonlyMap<string, string>;
+  /**
+   * A handoff (or its answer) holds the chat while OpenBots starts it fresh: whose, so the queue
+   * says what it waits for (docs/hld/handoffs-rooms.md "Phase 1 measurements").
+   */
+  readonly waitingFor?: { readonly name: string; readonly role: "handoff" | "answer" } | null;
+}) {
+  const { messages, held, canPromoteToSteer } = props.queue;
+  const [expanded, setExpanded] = useState(false);
+  const view = queueWindow(messages.length, expanded);
+  // The messages the tray mounted with arrive with it (one rise, the tray's): only later ones rise
+  // in on their own (motion review 1, should-fix 4).
+  const [arrivedWith] = useState<ReadonlySet<string>>(() => new Set(messages.map((message) => message.runId)));
+  const listId = useId();
+  const list = useRef<HTMLDivElement>(null);
+  const newest = messages.at(-1)?.runId ?? null;
+
+  // Short again: the next long queue starts collapsed.
+  useEffect(() => {
+    if (!view.collapsible) setExpanded(false);
+  }, [view.collapsible]);
+
+  // The newest stays in view: after Show more / Show fewer, and when another message is queued.
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }, [expanded, newest]);
+
+  return (
+    <div className="mx-auto flex w-full flex-col gap-1 rounded-2xl border border-border-soft bg-surface px-3 py-2 text-[13px] shadow-float in-data-[chat-ready]:enter-rise-lg" data-testid="queue-tray">
+      {props.waitingFor ? (
+        <div className="flex items-center gap-2 text-muted-foreground" data-testid="queue-handoff" role="status">
+          <span className="size-1.5 shrink-0 rounded-full bg-faint" aria-hidden="true" />
+          <span>
+            {props.waitingFor.role === "answer" ? `Waiting for ${props.waitingFor.name}'s answer to come in.` : `Waiting for ${props.waitingFor.name}'s handoff to start.`} Yours goes right after.
+          </span>
+        </div>
+      ) : null}
+      {held ? (
+        <div className="flex items-center gap-2 text-muted-foreground in-data-[chat-ready]:enter-rise">
+          <span>Paused after Stop{messages.length > 0 ? ` · ${messages.length} queued` : ""}</span>
+          <Button className="ms-auto max-md:h-11" onClick={props.onResume} size="xs" variant="outline">
+            Resume queue
+          </Button>
+        </div>
+      ) : null}
+      {view.collapsible ? (
+        <button
+          aria-controls={listId}
+          aria-expanded={expanded}
+          className="self-start rounded-md text-[12.5px] text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-sm"
+          data-testid="queue-more"
+          onClick={() => setExpanded((value) => !value)}
+          type="button"
+        >
+          {expanded ? "Show fewer" : `+${view.hidden} more queued`}
+        </button>
+      ) : null}
+      {messages.length > 0 ? (
+        // Its own scroll past 40% of the screen; a little inset so focus rings aren't clipped.
+        <div
+          aria-label="Queued messages"
+          className="-mx-1 -my-0.5 flex max-h-[40dvh] flex-col gap-1 overflow-y-auto overscroll-contain px-1 py-0.5"
+          data-testid="queue-list"
+          id={listId}
+          ref={list}
+          role="list"
+        >
+          {messages.slice(view.hidden).map((message, index) => (
+            <div
+              className={cn("flex min-w-0 items-center gap-2", view.hidden + index >= view.enterFrom && !arrivedWith.has(message.runId) && "in-data-[chat-ready]:enter-rise")}
+              data-routine={message.scheduledTaskId ? "true" : undefined}
+              key={message.runId}
+              role="listitem"
+            >
+              <span className="shrink-0 rounded-md bg-control px-1.5 py-px text-[11.5px] font-medium text-muted-foreground">Queued</span>
+              {message.scheduledTaskId ? (
+                <span className="flex min-w-0 flex-1 items-center gap-1.5 text-foreground" title={message.text}>
+                  <Repeat2Icon aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
+                  <span className="truncate">
+                    <span className="font-medium">{routineTitle(props.routineTitles?.get(message.scheduledTaskId) ?? "A routine")}</span>
+                    <span className="text-muted-foreground"> · runs next, after the current reply</span>
+                  </span>
+                </span>
+              ) : (
+                <span className="min-w-0 flex-1 truncate text-foreground" title={withoutQuote(message.text)}>
+                  {withoutQuote(message.text)}
+                </span>
+              )}
+              {canPromoteToSteer && !message.scheduledTaskId ? (
+                <Button className="max-md:h-11" onClick={() => props.onSteer(message.runId)} size="xs" variant="ghost">
+                  Steer now
+                </Button>
+              ) : null}
+              <Button aria-label="Cancel queued message" className="max-md:size-11" onClick={() => props.onCancel(message.runId)} size="icon-xs" variant="ghost-muted">
+                <XIcon />
+              </Button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}

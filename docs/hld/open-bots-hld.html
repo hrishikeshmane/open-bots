@@ -1,0 +1,711 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenBots — High-Level Design</title>
+<style>
+  :root {
+    --fg: var(--foreground, #18181b);
+    --mfg: var(--muted-foreground, #6b6b76);
+    --bd: var(--border, #e4e4e7);
+    --cardbg: var(--card, #f7f7f8);
+    --mutedbg: var(--muted, #f1f1f3);
+    --acc: var(--accent, #7c3aed);
+    --ok: var(--success, #16a34a);
+    --warn: var(--warning, #d97706);
+    --inf: var(--info, #2563eb);
+    --bad: var(--destructive, #dc2626);
+    --codebg: var(--code-background, #f1f1f3);
+    --r: var(--radius, 10px);
+    --sans: var(--font-sans, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+    --mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  }
+  :root[data-theme="dark"] {
+    --fg: var(--foreground, #f5f5f5);
+    --mfg: var(--muted-foreground, #8a8a8a);
+    --bd: var(--border, #222222);
+    --cardbg: var(--card, #111111);
+    --mutedbg: var(--muted, #161616);
+    --acc: var(--accent, #a594ff);
+    --ok: var(--success, #4ade80);
+    --warn: var(--warning, #ffb900);
+    --inf: var(--info, #60a5fa);
+    --bad: var(--destructive, #f87171);
+    --codebg: var(--code-background, #161616);
+    color-scheme: dark;
+  }
+  html { background: var(--background, #ffffff); }
+  :root[data-theme="dark"] { background: var(--background, #0a0a0a); }
+  * { box-sizing: border-box; }
+  body { font-family: var(--sans); color: var(--fg); line-height: 1.55; font-size: 14.5px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 0; }
+  @media (min-width: 1180px) { main { padding: 32px 0 64px; } }
+  h1 { font-size: 28px; line-height: 1.2; margin: 4px 0 6px; letter-spacing: -0.01em; }
+  h2 { font-size: 20px; margin: 44px 0 10px; padding-top: 14px; border-top: 1px solid var(--bd); letter-spacing: -0.005em; }
+  h3 { font-size: 15.5px; margin: 22px 0 8px; }
+  h4 { font-size: 13.5px; margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .04em; color: var(--mfg); }
+  p { margin: 8px 0; }
+  a { color: var(--acc); }
+  code { font-family: var(--mono); font-size: 12.5px; background: var(--codebg); padding: 1px 5px; border-radius: 5px; }
+  pre { font-family: var(--mono); font-size: 12px; background: var(--codebg); padding: 14px 16px; border-radius: var(--r); overflow-x: auto; line-height: 1.5; }
+  ul, ol { padding-left: 20px; margin: 6px 0; }
+  li { margin: 3px 0; }
+  .sub { color: var(--mfg); margin: 0 0 14px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--mfg); margin-bottom: 18px; }
+  .meta b { color: var(--fg); font-weight: 600; }
+  .toc { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+  .toc a { text-decoration: none; font-size: 12.5px; padding: 3px 10px; border: 1px solid var(--bd); border-radius: 999px; color: var(--fg); }
+  .toc a:hover { border-color: var(--acc); color: var(--acc); }
+  .tldr { border-left: 3px solid var(--acc); padding: 4px 0 4px 16px; margin: 16px 0; }
+  .tldr li { margin: 6px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; margin: 10px 0; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--bd); }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--mfg); font-weight: 600; }
+  .tw { overflow-x: auto; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; white-space: nowrap; line-height: 1.6; }
+  .t-reuse { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
+  .t-adapt { background: color-mix(in srgb, var(--warn) 17%, transparent); color: var(--warn); }
+  .t-new { background: color-mix(in srgb, var(--acc) 15%, transparent); color: var(--acc); }
+  .t-ext { background: color-mix(in srgb, var(--inf) 15%, transparent); color: var(--inf); }
+  .t-risk { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+  .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .card { background: var(--cardbg); border: 1px solid var(--bd); border-radius: var(--r); padding: 16px; }
+  .card h3 { margin-top: 0; }
+  .card p, .card li { font-size: 13.5px; }
+  .kicker { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--mfg); font-weight: 600; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--mfg); margin: 6px 0 10px; align-items: center; }
+
+  /* ---------- architecture diagram ---------- */
+  .arch { display: grid; gap: 10px; }
+  .lane { border: 1px dashed var(--bd); border-radius: var(--r); padding: 12px 14px 14px; }
+  .lane > .kicker { margin-bottom: 8px; display: block; }
+  .boxes { display: flex; flex-wrap: wrap; gap: 8px; }
+  .box { flex: 1 1 150px; border: 1px solid var(--bd); background: var(--cardbg); border-radius: 8px; padding: 9px 11px; font-size: 12.5px; min-width: 0; }
+  .box b { display: block; font-size: 13px; margin-bottom: 2px; }
+  .box small { color: var(--mfg); display: block; line-height: 1.4; }
+  .box small code { overflow-wrap: anywhere; }
+  .box.new { border-color: color-mix(in srgb, var(--acc) 55%, var(--bd)); background: color-mix(in srgb, var(--acc) 7%, var(--cardbg)); }
+  .box.reuse { border-color: color-mix(in srgb, var(--ok) 50%, var(--bd)); background: color-mix(in srgb, var(--ok) 6%, var(--cardbg)); }
+  .box.adapt { border-color: color-mix(in srgb, var(--warn) 55%, var(--bd)); background: color-mix(in srgb, var(--warn) 7%, var(--cardbg)); }
+  .box.ext { border-color: color-mix(in srgb, var(--inf) 50%, var(--bd)); background: color-mix(in srgb, var(--inf) 6%, var(--cardbg)); }
+  .vm { border: 2px solid var(--bd); border-radius: calc(var(--r) + 4px); padding: 12px; display: grid; gap: 10px; }
+  .vm > .kicker { color: var(--fg); }
+  .arrow { text-align: center; color: var(--mfg); font-size: 12px; line-height: 1.2; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 640px) { .split { grid-template-columns: 1fr; } }
+
+  /* ---------- flows ---------- */
+  .flow { counter-reset: step; list-style: none; padding: 0; margin: 8px 0; }
+  .flow li { counter-increment: step; position: relative; padding: 6px 0 6px 34px; border-left: 1px solid var(--bd); margin-left: 11px; font-size: 13.5px; }
+  .flow li::before { content: counter(step); position: absolute; left: -12px; top: 6px; width: 22px; height: 22px; border-radius: 50%; background: var(--cardbg); border: 1px solid var(--bd); font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+  .flow li:last-child { border-left-color: transparent; }
+  .actor { font-family: var(--mono); font-size: 11.5px; font-weight: 600; padding: 0 6px; border-radius: 4px; background: var(--mutedbg); }
+
+  /* ---------- roadmap ---------- */
+  .ms { display: grid; grid-template-columns: 92px 1fr; gap: 0 14px; border-bottom: 1px solid var(--bd); padding: 12px 0; }
+  .ms .when { font-weight: 700; font-size: 13px; }
+  .ms .when small { display: block; font-weight: 400; color: var(--mfg); font-size: 11.5px; }
+  .ms ul { margin: 2px 0 6px; }
+  .ms li { font-size: 13.5px; }
+  .exit { font-size: 12.5px; color: var(--mfg); }
+  .exit b { color: var(--fg); }
+  @media (max-width: 520px) { .ms { grid-template-columns: 1fr; } }
+
+  /* ---------- mockup screenshots ---------- */
+  .shot { margin: 12px 0 6px; }
+  .shot img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--bd); box-shadow: 0 24px 48px -28px rgb(0 0 0 / 35%); }
+  .shot .dark { display: none; }
+  :root[data-theme="dark"] .shot .light { display: none; }
+  :root[data-theme="dark"] .shot .dark { display: block; }
+  .cap { font-size: 12.5px; color: var(--mfg); margin-top: 10px; }
+  .shot.phones img { border: 0; box-shadow: none; border-radius: 0; }
+  .shot.tablet img { max-width: 520px; margin: 0 auto; }
+  .theme-toggle { margin-left: auto; font: inherit; font-size: 12.5px; color: var(--fg); background: transparent; border: 1px solid var(--bd); border-radius: 999px; padding: 2px 10px; cursor: pointer; }
+  .note { font-size: 12.5px; color: var(--mfg); }
+</style>
+</head>
+<body>
+<main>
+
+<div class="kicker">High-level design · v0.3 draft</div>
+<h1>OpenBots: a self-hosted Grok Bot alternative built on T3 Code</h1>
+<p class="sub">AI teammates that run on your own machine or VM, use the Claude Code or Codex subscription you already pay for, and offer the Grok Bot customer experience in the browser.</p>
+<div class="meta">
+  <span><b>Date</b> 2026-10-14</span>
+  <span><b>Scope</b> Web v1 (React Native and multi-channel come later)</span>
+  <span><b>Base</b> pingdotgg/t3code @ <code>85272ee</code> (MIT)</span>
+  <span><b>Backend</b> stock T3 server</span>
+  <span><b>Connectors</b> executor.sh v2</span>
+  <span><b>Research</b> <a href="../research/">docs/research/01–06</a></span>
+  <span><b>Mockup</b> <a href="mockup.html">mockup.html</a></span>
+  <button class="theme-toggle" id="theme-toggle" type="button">Dark mode</button>
+</div>
+<nav class="toc">
+  <a href="#tldr">TL;DR</a><a href="#goals">Goals</a><a href="#benchmark">Grok Bot benchmark</a><a href="#love">Why people love it</a><a href="#cx">Customer experience</a>
+  <a href="#arch">Architecture</a><a href="#model">Domain model</a><a href="#flows">Key flows</a><a href="#subsystems">Subsystems</a>
+  <a href="#t3">Building on T3</a><a href="#gaps">Gap matrix</a><a href="#roadmap">Roadmap</a><a href="#risks">Risks</a><a href="#questions">Open questions</a>
+</nav>
+
+<h2 id="tldr">TL;DR</h2>
+<ul class="tldr">
+  <li><b>Grok Bot is a roster of named teammates, not a chat app.</b> Cursor builds and operates it for SpaceXAI. Each Bot is one persistent 1:1 conversation with its own memory and routines. All Bots share a cloud computer, and connectors come from Cursor's MCP marketplace. Progress shows quietly through the avatar, and anything the Bot sends goes out as a draft first. open-bots copies this experience. The difference is that the "computer" is the user's own VM, and the agent is the user's Claude Code or Codex CLI.</li>
+  <li><b>T3 Code is the backend, unmodified.</b> Its orchestration already runs the whole bot loop: durable runs that survive a closed tab, queue and steer, approval, question and secret requests, scheduled and webhook tasks, an MCP toolset it gives every agent, file RPCs and usage limits. <b>We don't write, run or fork a server.</b></li>
+  <li><b>What we build is mostly UI:</b> <code>bot-web</code>, a chat-first app that <b>imports</b> T3's own web components and client runtime (composer, timeline, markdown, approval/question/secret panels, HTML cards, routine editor, settings, pairing). Around it: Bot folders (persona and memory as plain files, written through T3's file RPCs) and a small stdio connector adapter that the CLI launches in front of Executor.</li>
+  <li><b>Use T3 as-is, pinned to a release tag.</b> T3 lives in our repo as an unedited submodule so bot-web can import its private workspace packages. Anything T3 lacks (Web Push, scheduler time zones and cron) is offered upstream as a PR, never carried as a fork.</li>
+  <li><b>Connectors:</b> Executor holds the OAuth tokens. The adapter gives each app its own tool names (<code>gmail_send</code>, <code>slack_post</code>…), so Claude and Codex permission rules can mark outbound tools as "ask". The ask then shows up in bot-web as a normal T3 approval, rendered as a draft card.</li>
+</ul>
+
+<h3>Key decisions</h3>
+<div class="tw"><table>
+  <tr><th>Decision</th><th>Choice</th><th>Why</th><th>Alternatives rejected</th></tr>
+  <tr><td>Backend</td><td><b>Stock T3 server, unmodified</b>, official install, pinned version</td><td>T3's orchestration already covers chat, durable background runs, approvals, schedules, MCP tools and usage. No server to build, host or keep merged with upstream (~50 commits a day).</td><td>An open-bots backend service. A server fork with bot modules (the previous plan).</td></tr>
+  <tr><td>UI</td><td><b>bot-web imports T3's web components</b> rather than copying them</td><td>T3's composer, streaming timeline, markdown, approval panels, HTML cards, routine editor, settings and pairing come for free, and upstream fixes arrive on every T3 bump.</td><td>A new UI from scratch. Copying components (they drift). A "bot mode" inside <code>apps/web</code> (edits T3 files).</td></tr>
+  <tr><td>What a Bot is</td><td>A T3 project on a non-Git folder with <code>bot.json</code>, <code>CLAUDE.md</code>/<code>AGENTS.md</code>, <code>memory/</code>, and a pinned home thread</td><td>Both CLIs read these files natively. bot-web writes them through T3's <code>projects.writeFile</code>.</td><td>Server tables, which would need a backend.</td></tr>
+  <tr><td>Memory</td><td><b>Markdown files</b> the agent maintains. bot-web's Memory panel reads, edits and searches them through T3 (<code>projects.readFile/writeFile/searchContents</code>).</td><td>Visible, portable between Claude and Codex, and versionable. Grok Bot has no memory browser.</td><td>A vector DB or a custom memory service.</td></tr>
+  <tr><td>Routines</td><td>T3 scheduled tasks as they are (interval, fixed time, webhook), bound to the Bot's home thread</td><td>They already persist, catch up after restarts and post into the thread. Set the VM's time zone to the user's.</td><td>Our own scheduler. Time zones and cron go upstream as a PR.</td></tr>
+  <tr><td>Connectors</td><td>Executor plus a <b>stdio MCP adapter</b> listed in each Bot's <code>.mcp.json</code></td><td>Tokens stay in Executor. Per-app tool names let the CLI's own permission rules gate outbound actions, and T3 shows those as approval cards.</td><td>A gateway service (needs a backend). Executor's MCP endpoint used directly, which lets the agent answer its own approvals.</td></tr>
+  <tr><td>Safety posture</td><td>Bots run in a supervised T3 runtime mode. Outbound tools are on the CLI "ask" list, and the CLI sandbox blocks the agent's direct network access to Executor.</td><td>Approvals are enforced by the CLI harness, not by the model's good behavior.</td><td>T3's default of <code>full-access</code>.</td></tr>
+  <tr><td>Subscription use</td><td><b>Compliance contract</b>: unmodified <code>claude</code>/<code>codex</code> binaries, the owner's own login, credentials never touched, one owner per install, an optional API-key lane</td><td>This is the pattern Anthropic's current terms allow ("signing in to the unmodified Claude Code binary with their own Claude subscription") and the one OpenAI's "Sign in with ChatGPT" was built for. T3 Code is an official integration.</td><td>Reusing consumer login tokens directly (forbidden); Bots shared with other people on one login.</td></tr>
+  <tr><td>Hosting bot-web</td><td>A static bundle on its own origin. It pairs with the user's T3 server over Tailscale HTTPS using a bearer token, the same model as T3's hosted app.</td><td>Needs no server patch. Users can self-host the bundle anywhere, or use a hosted URL we publish.</td><td>Serving from T3's origin (needs a server patch).</td></tr>
+  <tr><td>Notifications</td><td>v1: in-tab notifications (T3's coordinator), plus an optional ntfy push the Bot sends itself. Later: Web Push as an upstream PR.</td><td>T3 has no Web Push; its mobile push goes through T3 Connect.</td><td>Our own push service.</td></tr>
+</table></div>
+
+<h2 id="goals">Goals and non-goals</h2>
+<div class="grid2">
+  <div class="card">
+    <h3>Goals (web v1)</h3>
+    <ul>
+      <li>The Grok Bot customer experience in a browser: a Bot roster, persistent per-Bot chat, quiet progress, routines created from chat, memory, just-in-time connectors, approvals and drafts.</li>
+      <li>One-command install on macOS or a Linux VM; works with an existing <code>claude</code> or <code>codex</code> login.</li>
+      <li>Data, credentials and logs stay on the user's hardware.</li>
+      <li>Claude Code or Codex can be chosen per Bot.</li>
+      <li>Safe by default against prompt injection and accidental sends.</li>
+      <li>Run on a stock T3 server with zero edits to T3 code.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3>Non-goals (for now)</h3>
+    <ul>
+      <li>React Native app (designed for: shared <code>packages/bot-client</code>).</li>
+      <li>Messaging channels such as Telegram, Slack, WhatsApp and email (designed for: channel origin metadata and a ChannelHost; delivered in M4).</li>
+      <li>Multi-user or team Bots, SSO, enterprise admin.</li>
+      <li>A hosted SaaS, our own models, or billing.</li>
+      <li>Payments, teach-by-demonstration recording, live voice.</li>
+      <li>Coding-IDE features in the bot UI (T3's own web app stays available for those).</li>
+    </ul>
+  </div>
+</div>
+
+<h2 id="benchmark">Benchmark: what Grok Bot is</h2>
+<p>Grok Bot launched in beta on 2026-08-11. It is branded SpaceXAI/SpaceXSI, but <b>Cursor builds and runs it</b>: Cursor accounts, Cursor cloud microVMs, Cursor marketplace plugins, and Cursor Cloud Agents for coding. It ships as a desktop app plus iOS and Android companions, with @bot on X and Slack for Team Bots. <b>It has no web chat client</b>, so our web v1 translates the desktop layout to the browser.</p>
+<div class="grid3">
+  <div class="card"><div class="kicker">Five primitives</div><p><b>Bots</b> (identity, memory, runtime, tools) · <b>Chats</b> · <b>Prompts</b> (used once, saved as Skills, or automated as Routines) · <b>Tools</b> · <b>Artifacts</b>. "Everything else could remain beneath the interface."</p></div>
+  <div class="card"><div class="kicker">Runtime</div><p>One persistent Firecracker VM per user (Linux, Chrome, terminal, <code>/workspace</code>). All Bots share it; each Bot gets its own screen. The VM hibernates when idle. The apps are thin clients.</p></div>
+  <div class="card"><div class="kicker">Trust</div><p>Allow once / Always allow / Deny cards. Natural-language "Ask first" rules checked by a reviewer model. Email and Slack drafts by default. Takeover for 2FA. Approvals for unattended work expire after about 10 minutes.</p></div>
+  <div class="card"><div class="kicker">Proactivity</div><p>Routines are created in chat ("can you do this every morning?"). Triggers are schedules (at least 5 minutes apart) or events (Slack, GitHub, Linear, webhooks, email), with Test run and run history. The primary Bot offers to take on work it spots.</p></div>
+  <div class="card"><div class="kicker">Connectors</div><p>Cursor Marketplace MCP plugins (Gmail, Calendar, Drive, Slack, Notion, GitHub, Salesforce…). OAuth tokens stay in Cursor's backend. Connectors are account-wide, which caused the Slack data-leak incident.</p></div>
+  <div class="card"><div class="kicker">Pricing</div><p>Part of the X subscription (Premium $30 / Super $100 / Ultra $200; Plus $8 excludes Grok Bot): one weekly usage pool shared across Grok, Grok Bot and Cursor.</p></div>
+</div>
+
+<h3>Where OpenBots can win</h3>
+<div class="tw"><table>
+  <tr><th>Dimension</th><th>Grok Bot</th><th>open-bots</th></tr>
+  <tr><td>Where it runs</td><td>Cursor's US cloud VM</td><td>The user's laptop, home server or VM: real local files, a home IP, no vendor lock-in</td></tr>
+  <tr><td>Model and cost</td><td>Vendor-chosen model, metered weekly pool</td><td>The user's existing Claude Code or Codex subscription, picked per Bot</td></tr>
+  <tr><td>Credentials</td><td>Held by Cursor's connector backend</td><td>Encrypted in local Executor, never shown to the model</td></tr>
+  <tr><td>Isolation</td><td>Bots share connectors and computer; "not a security boundary"</td><td>Per-Bot connector allowlists and workspaces; a confirmation before data moves between channels</td></tr>
+  <tr><td>Memory</td><td>Only editable by chatting; no browser</td><td>A Memory tab you can view, edit and delete, backed by plain markdown files</td></tr>
+  <tr><td>Logs</td><td>Audit log is Enterprise-only</td><td>Local audit log of every tool call, for everyone</td></tr>
+  <tr><td>Channels</td><td>No web, Telegram, WhatsApp or iMessage</td><td>Web first, then Telegram, Slack, WhatsApp, email (M4)</td></tr>
+</table></div>
+
+<h2 id="love">Why people love Grok Bot, and how we beat the field</h2>
+<p>Grok Bot has <b>4.9★ from 10.3k App Store ratings</b>, and 131 of the 150 most recent reviews are 5★. Across HN, X, more than 1,100 store reviews and a dozen hands-on write-ups, the pattern is consistent. People aren't paying for new capability: OpenClaw, Hermes, Codex and Claude Code could already do most of this. <b>They pay for relief</b>: no setup, no babysitting, and finished work that lands in the real tool. In one reviewer's words: "literally magic … It just works."</p>
+
+<div class="grid2">
+  <div class="card">
+    <h3>What people love</h3>
+    <ul>
+      <li><b>It just works.</b> "OpenClaw, but super easy, reliable, and less scary." Setup is a conversation, and older users say so ("I'm 66 years old so anybody can use these tools").</li>
+      <li><b>Named teammates, not threads.</b> Users name their Bots, bond with them, and come back to the same one tomorrow.</li>
+      <li><b>One front door.</b> A Chief of Staff Bot coordinates the others.</li>
+      <li><b>Quiet reassurance.</b> The avatar's motion and an instant "on it" replace progress logs.</li>
+      <li><b>Its own computer</b> that you can watch and take over. When v1.14 removed the live screen from the home screen, users asked for it back.</li>
+      <li><b>Drafts first, so autonomy is earned.</b> One user switched to auto-send only "after 100/100 being perfect".</li>
+      <li><b>Always on, reaches out first:</b> overnight runs, morning briefs, nudges. People with ADHD especially value the nudges.</li>
+      <li><b>Outcomes land in the real tool</b> (Gmail, CRM, Docs), and the chat carries only the summary.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3>Why people leave</h3>
+    <ul>
+      <li><b>Usage limits and cost, by far the #1 reason:</b> "A weeks usage runs in about a day or 2." Users can't see which Bot spent what; chatty Bots, self-created routines and captcha loops burn the allowance.</li>
+      <li><b>Account bans with no explanation,</b> cutting people off from their business data, plus billing confusion.</li>
+      <li><b>Ghosting and false "done".</b> Bots go quiet after "on it", or claim they sent something they didn't.</li>
+      <li><b>Trust in the shared cloud computer.</b> Typing 2FA codes there "just feels wrong". The Slack/bank-balance leak happened because the Bots looked separate but shared every connection.</li>
+      <li><b>Hidden tool calls and memory,</b> no model choice, US-only availability, and distrust of Musk/X.</li>
+      <li><b>Sign-in loops and a paywall surprise</b> drive most of the one-star mobile reviews.</li>
+    </ul>
+  </div>
+</div>
+
+<h3>What the alternatives teach us</h3>
+<div class="tw"><table>
+  <tr><th>Product</th><th>Take</th><th>Avoid</th></tr>
+  <tr><td><b>OpenClaw</b><br><small>MIT, ~392k★, foundation-backed</small></td><td>Workspace files people can read and edit (<code>AGENTS.md</code>, <code>SOUL.md</code>, <code>USER.md</code>, <code>MEMORY.md</code>, daily notes). An opt-in heartbeat that replies <code>NO_REPLY</code> when nothing needs attention and respects active hours. Pairing codes for unknown senders, Telegram first. Standard <code>SKILL.md</code>. Onboarding that detects an existing Claude/Codex login and checks it actually works.</td><td>Host execution and every tool on by default. An admin console posing as the product. An open in-process plugin marketplace (341 malicious skills). Docker binding to all network interfaces. Main-session heartbeats at ~100K tokens each. Releases that break things.</td></tr>
+  <tr><td><b>Meta Muse</b><br><small>US/CA, 5M+ downloads</small></td><td>An approval authority ("Sentinel") that sits outside the chat and that the agent can't answer. A token vault that swaps credentials in at the network edge. Notifying only when something is "meaningfully new". Instant acknowledgement, steering mid-run, editable markdown memory with a nightly review.</td><td>"Always allow" without a stated scope (it led to auto-replies that gave out a user's home address). Profiling people in the user's life, training on data by default, purchase nudges. <b>WhatsApp: Meta bans third-party assistants</b>, so Telegram should be our first channel.</td></tr>
+  <tr><td><b>OpenAI Dots</b><br><small>Pro $100+, no API</small></td><td>Four-level rules (act / act when asked / ask first / hand off) plus hard limits: drafting never authorizes sending. Read-only background research enforced in code. A reviewer the agent can't modify. An Activity view (In progress / Scheduled / Completed). "Sign in with ChatGPT" plan usage, with <b>T3 Code listed as an official integration</b>.</td><td>Memory you can't see. Double confirmations. Stop buttons split across tasks and schedules. Silent hangs. Ignoring <code>AGENTS.md</code>.</td></tr>
+  <tr><td><b>Claude Code Routines / Channels</b>, Genspark CLI agents, Hermes Bot Mode</td><td>Short-code approvals relayed to the phone. One forever-chat per Bot with routines posting into it. A durable inbound queue while the laptop sleeps.</td><td>Cloud-only routines that run without asking. Clones that reuse consumer login tokens directly, which the terms forbid.</td></tr>
+</table></div>
+
+<h3>Where OpenBots wins</h3>
+<p>The opening is a <b>local, open, multi-Bot roster on the user's own subscription</b>, with no vendor relay. Nobody ships that combination. Our wedge users are people who gave up running OpenClaw or Hermes themselves, privacy-first people, non-US users, people who won't use Musk's or Meta's products, and power users who want control. On HN people ask for exactly this: "an easy to use Muse/Dots/GrokBot self hosted solution".</p>
+
+<h3>Design principles</h3>
+<div class="grid3">
+  <div class="card"><b>1. Delegate outcomes, not steps.</b><p>Results land in the real tool; the chat carries the ✓ summary.</p></div>
+  <div class="card"><b>2. Relationships, not threads.</b><p>One named Bot, one ongoing chat, one memory.</p></div>
+  <div class="card"><b>3. Quiet by default.</b><p>Interrupt only for decisions; routines stay silent unless something matters.</p></div>
+  <div class="card"><b>4. Reassure in the background.</b><p>Avatar state and "Worked for 48s ›"; the full log on demand.</p></div>
+  <div class="card"><b>5. Never ghost.</b><p>Every run ends in a result, a question or a failure card with Retry.</p></div>
+  <div class="card"><b>6. Drafts first; autonomy is earned.</b><p>A trust ladder per Bot and per action class.</p></div>
+  <div class="card"><b>7. Cost is visible before it bites.</b><p>Usage per Bot, per routine and per run, measured against the plan's windows.</p></div>
+  <div class="card"><b>8. Boundaries are real, not just felt.</b><p>Per-Bot folders, connections and browser profiles; destinations resolved by ID.</p></div>
+  <div class="card"><b>9. Everything is inspectable.</b><p>Memory, actions and data flows are files and logs on your disk.</p></div>
+</div>
+
+<h3>What this changes in the plan</h3>
+<div class="tw"><table>
+  <tr><th>Move</th><th>Fixes / amplifies</th><th>How (on our stack)</th><th>When</th></tr>
+  <tr><td><b>Compliance contract</b></td><td>Account bans; subscription-policy risk</td><td>Run unmodified <code>claude</code>/<code>codex</code> binaries under the owner's own login, never touch credentials, one owner per install, no Bots shared with other people on one login, an optional API-key lane for heavy unattended routines. Published in the docs.</td><td>v1</td></tr>
+  <tr><td><b>Usage receipts and budgets</b></td><td>#1 churn reason</td><td>T3's usage windows, broken down per Bot, routine and run; a cost-per-day estimate before saving a routine; pause (not kill) at a budget. Shown in the profile sheet and account sheet in the mockup.</td><td>v1 receipts · v1.1 budgets</td></tr>
+  <tr><td><b>Never ghost</b></td><td>Silent Bots, false "done"</td><td>A watchdog on T3 run status posts a failure card (Retry / Resume at reset) when a run ends without a result or stalls.</td><td>v1</td></tr>
+  <tr><td><b>Real per-Bot isolation</b></td><td>The Slack/bank incident class</td><td>Each Bot gets its own folder, its own Executor connection allowlist (read-only by default) and its own browser profile. Delivery destinations are resolved by ID against an allowlist, never by display name.</td><td>v1</td></tr>
+  <tr><td><b>Two permission profiles</b></td><td>Too many or too few approvals</td><td>Interactive runs get approval cards by side-effect class. Unattended runs turn writes into queued proposals that expire to <i>deny</i> and roll up into a digest, so nothing silently drops.</td><td>v1</td></tr>
+  <tr><td><b>Quiet, cheap routines</b></td><td>Token burn; notification noise</td><td>Each routine run starts with fresh context seeded from memory, plus a zero-token pre-check (script or file diff) before waking the model. The heartbeat is opt-in, 1h by default, within active hours.</td><td>v1 · pre-checks v1.1</td></tr>
+  <tr><td><b>Your browser, your IP, 2FA on your machine</b></td><td>Trust in the cloud computer; site blocks</td><td>The computer view is T3's preview browser on the user's own machine, so sign-ins and 2FA happen locally and sites see a residential IP. Stop after repeated captcha failures.</td><td>v1</td></tr>
+  <tr><td><b>First finished task in 10 minutes</b></td><td>"It just works"</td><td>The first Bot works from local files and the web; OAuth connectors come later through a guided wizard. Onboarding verifies the Claude/Codex login with one real completion.</td><td>v1</td></tr>
+  <tr><td><b>Files people already know</b></td><td>Hidden memory; migration</td><td>OpenClaw/Muse names (<code>SOUL.md</code>, <code>USER.md</code>, <code>MEMORY.md</code>, <code>AGENTS.md</code>), size caps, provenance tags and git undo. Importers for OpenClaw, Hermes and a Muse data export.</td><td>v1 files · v1.1 importers</td></tr>
+  <tr><td><b>Standard skills and plugins</b></td><td>Ecosystem</td><td><code>SKILL.md</code> and Agent Plugins 1.0 bundles, installed only with explicit consent and pinned in a lockfile. No marketplace in v1.</td><td>v1.1</td></tr>
+  <tr><td><b>Approve from anywhere</b></td><td>Phone-first use without native push</td><td>ntfy push in v1. Then Telegram as the first channel, with pairing codes, short-code approvals and "first answer wins".</td><td>v1 · v1.1</td></tr>
+</table></div>
+<p class="note"><b>Don't copy:</b>
+<ul class="note">
+  <li>Bots that share everything but look like separate people.</li>
+  <li>Hidden tool calls or memory.</li>
+  <li>Pooled, opaque metering.</li>
+  <li>Bots silently creating frequent routines.</li>
+  <li>Unlimited Bot-to-Bot chatter.</li>
+  <li>Approvals that silently expire and drop the work.</li>
+  <li>Unscoped "Always allow".</li>
+  <li>Changing the Bot's face.</li>
+  <li>Lock-in.</li>
+</ul>
+<b>Be honest about weaknesses:</b>
+<ul class="note">
+  <li>The user's machine must stay on.</li>
+  <li>Connector OAuth is harder without a broker.</li>
+  <li>Token burn moves onto the user's own plan; we make it visible and smaller, not zero.</li>
+  <li>Mobile starts as a responsive web app.</li>
+</ul></p>
+
+<h2 id="cx">Customer experience (web v1)</h2>
+<h3>Experience principles (from Grok Bot's design essay)</h3>
+<div class="grid3">
+  <div class="card"><b>The Bot is the object, not the chat.</b><p>The roster is the home screen. When you come back tomorrow, you return to the same Bot. There is no global task board, schedules page or activity feed.</p></div>
+  <div class="card"><b>Show progress quietly.</b><p>The avatar's motion carries state (Idle, Thinking, Working, Waiting, Blocked, Done), with a one-line pending label. Hover for the current step; the full step log is expandable, never shown by default.</p></div>
+  <div class="card"><b>Answers take the shape of the information.</b><p>The <code>✓ Thing → result · detail</code> summary, then exactly what needs you. Cards for files, drafts, questions, approvals and pages.</p></div>
+  <div class="card"><b>Drafts first, ask instead of guessing.</b><p>Nothing irreversible happens without approval. The Bot says the boundary out loud: "nothing sends until you've read them."</p></div>
+  <div class="card"><b>Connect apps just in time.</b><p>No connector wall during onboarding. The Bot asks for Gmail in the chat at the moment it needs it.</p></div>
+  <div class="card"><b>Voice: a colleague, not a chatbot.</b><p>Terse, answer first, key numbers in bold, states the boundary ("nothing sends until you approve"), ends with a light offer. Shipped as a persona preset.</p></div>
+</div>
+
+<h3>Main layout (mockup)</h3>
+<figure class="shot">
+  <img class="light" src="mockup-light.png" alt="open-bots web app on desktop, light theme: Bot roster, Chief of Staff chat with a morning briefing, an email draft card and a Slack approval card, and a details pane with computer, usage, routines and memory">
+  <img class="dark" src="mockup-dark.png" alt="open-bots web app on desktop, dark theme">
+</figure>
+<p class="cap">Desktop (≥1180px): roster | chat | details. It follows T3 Code's design language: zinc neutrals, a near-black dark theme, a 46rem chat column, a rounded composer, Lucide icons and the "Worked for 48s ›" line. The structure comes from Grok Bot: named Bots, one chat per Bot, ✓ summaries, event chips, draft and approval cards, and the Bot's color as the only accent. The interactive version, with a theme toggle, is <a href="mockup.html">mockup.html</a>. Resize the window to see the tablet and phone layouts.</p>
+
+<h3>Phone and tablet</h3>
+<figure class="shot phones">
+  <img class="light" src="mockup-phone-light.png" alt="Phone screens, light theme: home roster with pinned Bots and status, chat, Bot profile sheet with usage, computer view with take control, and account sheet with plan usage">
+  <img class="dark" src="mockup-phone-dark.png" alt="Phone screens, dark theme">
+</figure>
+<p class="cap">Phone (&lt;768px), after Grok Bot's iPhone app and T3 Code's iOS app:</p>
+<ul class="cap">
+  <li><b>Home:</b> pinned Bots with status badges, then a list sorted by recency with label chips and T3-style status words.</li>
+  <li><b>Chat:</b> a floating header (back · Bot pill · computer), agent replies without bubbles, full-width cards, and a single pill composer.</li>
+  <li><b>Bot profile sheet:</b> computer, <b>usage this week</b>, notifications, routines and memory.</li>
+  <li><b>Computer view:</b> an action log and "Take control".</li>
+  <li><b>Account sheet:</b> the plan meter with usage per Bot, connect apps, appearance and settings.</li>
+</ul>
+<p class="cap">Every tap target is ≥44pt. All screens were checked by clicking through T3's preview browser, not just by rendering them.</p>
+<figure class="shot tablet">
+  <img class="light" src="mockup-tablet-light.png" alt="Tablet layout, light theme: roster and chat, details as a drawer">
+  <img class="dark" src="mockup-tablet-dark.png" alt="Tablet layout, dark theme">
+</figure>
+<p class="cap">Tablet (768–1179px): roster and chat side by side, with the details pane as a drawer, like Grok Bot's iPad layout.</p>
+
+<h3>Screens for v1</h3>
+<div class="tw"><table>
+  <tr><th>#</th><th>Screen</th><th>Grok Bot equivalent</th><th>Built from</th><th>Milestone</th></tr>
+  <tr><td>S1</td><td><b>First-run setup</b>: pair the device, check the <code>claude</code>/<code>codex</code> logins, pick the default provider, choose a workspace root</td><td>Sign in + "Starting your computer"</td><td><span class="tag t-reuse">reuse</span> pairing, provider readiness, <code>provider.auth</code> RPCs</td><td>M0</td></tr>
+  <tr><td>S2</td><td><b>Onboarding</b>: short tour → "What do you use every day?" → "Meet a future teammate" (starter Bots) → Primary Bot intro</td><td>Same</td><td><span class="tag t-new">new</span> UI + starter Bot templates</td><td>M1</td></tr>
+  <tr><td>S3</td><td><b>Create/Edit Bot</b>: avatar (color + shape), name, label, description (operating rules), provider/model, notifications</td><td>"Create your first Bot" + settings</td><td><span class="tag t-new">new</span> UI writing <code>bot.json</code> + persona files; <span class="tag t-reuse">reuse</span> ProviderModelPicker</td><td>M0 basic · M1 full</td></tr>
+  <tr><td>S4</td><td><b>Roster sidebar</b>: pinned tiles, user sections, attention states, Hidden, Connect apps, account/usage</td><td>Sidebar</td><td><span class="tag t-reuse">reuse</span> ThreadShell status/unread/snooze + inbox sort; <span class="tag t-new">new</span> roster grouping</td><td>M1</td></tr>
+  <tr><td>S5</td><td><b>Bot chat</b>: mixed transcript, system chips, ✓ summaries, question, approval, secret, draft and file cards, steer while running, Stop</td><td>Chat</td><td><span class="tag t-reuse">reuse</span> ChatComposer, MessagesTimeline, ChatMarkdown, approval/question/secret panels, HtmlRenderFrame; <span class="tag t-new">new</span> draft-card view of outbound approvals</td><td>M0 core · M2 drafts</td></tr>
+  <tr><td>S6</td><td><b>Details pane</b>: screen thumbnail, Routines + editor (Active, Test run, When to run, Run history), Memory, Library, Runs</td><td>Details pane (no Memory tab)</td><td><span class="tag t-reuse">reuse</span> ScheduledTasksSettings; <span class="tag t-new">new</span> Memory panel (T3 file RPCs), Library</td><td>M1</td></tr>
+  <tr><td>S7</td><td><b>Computer view</b>: Watching (screenshots) → Take control (live) → hand back</td><td>Computer view</td><td><span class="tag t-reuse">reuse</span> T3 preview browser and its panel</td><td>M2 watch · M3 takeover</td></tr>
+  <tr><td>S8</td><td><b>Connect apps</b>: catalog search, categories, Add (OAuth or token), per-tool toggles, per-Bot access</td><td>Plugins / Connect apps modal</td><td><span class="tag t-ext">Executor</span> catalog + <span class="tag t-new">new</span> UI</td><td>M2</td></tr>
+  <tr><td>S9</td><td><b>Settings</b>: General, Approvals (rules), Notifications, Providers, Usage, Remote access, Updates</td><td>Settings dialog</td><td><span class="tag t-reuse">reuse</span> server settings, usage, provider panels</td><td>M1–M2</td></tr>
+  <tr><td>S10</td><td><b>Command palette</b> (⌘K): Bots, routines, messages, files</td><td>Search palette</td><td><span class="tag t-reuse">reuse</span> T3 command palette + thread search</td><td>M3</td></tr>
+  <tr><td>S11</td><td><b>Group chats</b> (2–6 Bots), bot-to-bot messages, cascading Stop</td><td>Group rooms</td><td><span class="tag t-adapt">adapt</span> delegate_task / t3_thread_send</td><td>M3</td></tr>
+  <tr><td>S12</td><td><b>Phone layout</b>: home roster, chat, profile sheet, account sheet, computer view; tablet two-pane with drawer</td><td>iOS/iPadOS apps</td><td><span class="tag t-reuse">reuse</span> T3 notification coordinator; Web Push via upstream PR</td><td>M1</td></tr>
+</table></div>
+
+<h2 id="arch">Architecture</h2>
+<div class="legend"><span class="tag t-reuse">T3, unmodified</span><span class="tag t-new">new open-bots code</span><span class="tag t-ext">external process</span></div>
+<div class="arch">
+  <div class="lane">
+    <span class="kicker">Clients</span>
+    <div class="boxes">
+      <div class="box new"><b>bot-web</b><small>static SPA on its own origin · imports T3 <code>apps/web</code> components + <code>client-runtime</code></small></div>
+      <div class="box reuse"><b>T3 web</b><small>stock UI served by <code>t3</code>, still available for power users</small></div>
+      <div class="box new"><b>Future: RN app</b><small>on <code>client-runtime</code> + <code>packages/bot-kit</code></small></div>
+      <div class="box new"><b>Future: channels</b><small>bridge over T3's MCP / WebSocket API</small></div>
+    </div>
+  </div>
+  <div class="arrow">▼ HTTPS (Tailscale Serve) · bearer token from pairing · WebSocket RPC + HTTP snapshots ▼</div>
+  <div class="vm">
+    <span class="kicker">User's machine / VM: stock <code>t3</code> server (official install, pinned release), low-privilege Unix user</span>
+    <div class="split">
+      <div class="lane">
+        <span class="kicker">T3 server, unmodified</span>
+        <div class="boxes">
+          <div class="box reuse"><b>Transport + auth</b><small><code>/ws</code> RPC · HTTP API · pairing · scoped sessions</small></div>
+          <div class="box reuse"><b>Orchestration v2</b><small>event store · durable runs · queue/steer · restart recovery</small></div>
+          <div class="box reuse"><b>Provider adapters</b><small>Claude Agent SDK · Codex app-server · ACP</small></div>
+          <div class="box reuse"><b>Scheduled tasks</b><small>interval · fixed time · webhook · bound to a thread</small></div>
+          <div class="box reuse"><b>MCP server <code>/mcp</code></b><small>schedule_task, delegate_task, t3_thread_send, request_secret, html_render, preview_*</small></div>
+          <div class="box reuse"><b>Runtime requests</b><small>approvals · questions · secret cards</small></div>
+          <div class="box reuse"><b>Project file RPCs</b><small>readFile · writeFile · searchContents</small></div>
+          <div class="box reuse"><b>Usage + inbox</b><small>subscription windows · unread/snooze/settle</small></div>
+        </div>
+      </div>
+      <div class="lane">
+        <span class="kicker">open-bots pieces (no server code)</span>
+        <div class="boxes">
+          <div class="box new"><b>Bot folders</b><small><code>bot.json</code> · <code>CLAUDE.md</code> · <code>AGENTS.md</code> · <code>memory/</code> · <code>.mcp.json</code> · <code>.claude/settings.json</code>, written by bot-web via T3</small></div>
+          <div class="box new"><b>Connector adapter</b><small>stdio MCP, launched by the CLI per Bot · per-app tool names · only that Bot's apps</small></div>
+          <div class="box new"><b>Templates</b><small>starter Bots, persona presets, routine prompts</small></div>
+        </div>
+      </div>
+    </div>
+    <div class="boxes">
+      <div class="box ext"><b><code>claude</code> CLI</b><small>user's Pro/Max login · permission rules + sandbox</small></div>
+      <div class="box ext"><b><code>codex</code> app-server</b><small>user's ChatGPT login · workspace-write sandbox</small></div>
+      <div class="box ext"><b>Executor v2</b><small><code>127.0.0.1:4312</code> · encrypted vault · 1.8k-app catalog</small></div>
+      <div class="box reuse"><b>Chromium profile</b><small>the Bot's computer, via T3's preview tools</small></div>
+    </div>
+    <div class="boxes">
+      <div class="box reuse"><b><code>statev2.sqlite</code></b><small>T3's own state, untouched</small></div>
+      <div class="box new"><b><code>~/open-bots/bots/&lt;slug&gt;/</code></b><small>one T3 project per Bot</small></div>
+      <div class="box ext"><b><code>~/.executor/v2</code></b><small>PGlite · keys via file/env, outside Bot folders</small></div>
+    </div>
+  </div>
+  <div class="arrow">▼ outbound only ▼</div>
+  <div class="boxes">
+    <div class="box ext"><b>Anthropic / OpenAI</b><small>through the user's own subscription</small></div>
+    <div class="box ext"><b>SaaS APIs</b><small>Gmail, Calendar, Slack, Notion, GitHub… via Executor only</small></div>
+    <div class="box ext"><b>ntfy (optional)</b><small>push sent by the Bot until Web Push lands upstream</small></div>
+  </div>
+</div>
+
+<h2 id="model">Domain model: OpenBots concepts mapped to T3 primitives</h2>
+<div class="tw"><table>
+  <tr><th>open-bots concept</th><th>Grok Bot equivalent</th><th>Implemented as</th><th></th></tr>
+  <tr><td><b>Bot</b></td><td>Bot (name, avatar, label, description)</td><td>A T3 project on a non-Git folder <code>bots/&lt;slug&gt;/</code>. <code>bot.json</code> holds name, avatar shape and color, label, section, pinned, provider and model.</td><td><span class="tag t-reuse">T3</span> <span class="tag t-new">files</span></td></tr>
+  <tr><td><b>Persona</b></td><td>Description = operating rules</td><td><code>CLAUDE.md</code> + <code>AGENTS.md</code>, written by bot-web, read natively by both CLIs</td><td><span class="tag t-new">files</span></td></tr>
+  <tr><td><b>Bot chat</b></td><td>One persistent 1:1 thread</td><td>The Bot's pinned home thread (auto-settle off). When context gets long, start a new thread seeded with a summary plus memory; bot-web stitches them into one timeline.</td><td><span class="tag t-reuse">T3</span></td></tr>
+  <tr><td><b>Primary Bot</b></td><td>Proactive default, @bot target</td><td>A flag in <code>bot.json</code>; the default target for webhooks and, later, channels</td><td><span class="tag t-new">files</span></td></tr>
+  <tr><td><b>Routine</b></td><td>Schedule or event, Test run, history</td><td>A T3 scheduled task bound to the home thread, created by the Bot (<code>schedule_task</code>) or by bot-web (<code>scheduledTasks.*</code>). "Run now" is Test run.</td><td><span class="tag t-reuse">T3</span></td></tr>
+  <tr><td><b>Memory</b></td><td>Per-Bot memory, edited by chatting</td><td><code>memory/*.md</code>, maintained by the agent. The Memory panel reads, edits and searches through T3's file RPCs.</td><td><span class="tag t-new">files</span></td></tr>
+  <tr><td><b>Connector</b></td><td>Marketplace plugin</td><td>An Executor app, exposed to a Bot by the connector adapter listed in that Bot's <code>.mcp.json</code> (only the apps that Bot is granted)</td><td><span class="tag t-new">adapter</span> <span class="tag t-ext">Executor</span></td></tr>
+  <tr><td><b>Approval card</b></td><td>Allow once / Always allow / Deny</td><td>T3 <code>RuntimeRequest</code> → <code>runtime-request.respond</code> (<code>accept</code> / <code>acceptAlways</code> / <code>decline</code>) via T3's approval panel</td><td><span class="tag t-reuse">T3</span></td></tr>
+  <tr><td><b>Draft card</b></td><td>Email/Slack draft (Send / Discard)</td><td>A T3 approval on an outbound connector tool, rendered by bot-web as a draft (To, Subject, body from the tool input). Send = accept; edits happen by replying in chat.</td><td><span class="tag t-new">UI only</span></td></tr>
+  <tr><td><b>Question / secret card</b></td><td>Lettered choices · secure form</td><td><code>user_input_request</code> and <code>request_secret</code> with T3's panels</td><td><span class="tag t-reuse">T3</span></td></tr>
+  <tr><td><b>Rich result</b></td><td>Pages, files, widgets</td><td><code>html_render</code>, attachments, MCP Apps</td><td><span class="tag t-reuse">T3</span></td></tr>
+  <tr><td><b>Attention</b></td><td>Waiting for you / unread / working</td><td><code>ThreadShell</code> status, pending request and unread, rolled up per Bot by bot-web</td><td><span class="tag t-reuse">T3</span></td></tr>
+  <tr><td><b>Computer</b></td><td>Own cloud VM + screen</td><td>The user's VM plus T3's preview browser (persistent logins) and its panel</td><td><span class="tag t-reuse">T3</span></td></tr>
+  <tr><td><b>Channels</b> (M4)</td><td>Slack DM, @bot, email</td><td>A bridge process that talks to T3 over MCP or WebSocket, like any other client</td><td><span class="tag t-new">later</span></td></tr>
+</table></div>
+
+<h2 id="flows">Key flows</h2>
+<div class="grid2">
+  <div class="card">
+    <h3>A. Message round trip</h3>
+    <ol class="flow">
+      <li><span class="actor">web</span> The user types in Chief of Staff's chat. T3's composer sends <code>message.dispatch</code> to the Bot's home thread, or steers the active run.</li>
+      <li><span class="actor">t3</span> T3 commits the command and starts a provider turn in <code>bots/chief/</code>.</li>
+      <li><span class="actor">claude</span> The CLI loads <code>CLAUDE.md</code> (persona + memory index), the Bot's <code>.mcp.json</code> (connector adapter) and T3's own MCP tools.</li>
+      <li><span class="actor">web</span> <code>subscribeThread</code> streams turn items into T3's timeline components. bot-web shows the avatar state and a one-line progress label, not raw logs.</li>
+      <li><span class="actor">claude</span> Questions, approvals and secret requests render with T3's panels and are answered through <code>runtime-request.respond</code>.</li>
+      <li><span class="actor">t3</span> The run completes even if the tab was closed. Unread is set, and bot-web raises an in-tab notification (or the Bot sends ntfy).</li>
+    </ol>
+  </div>
+  <div class="card">
+    <h3>B. Routine created from chat</h3>
+    <ol class="flow">
+      <li><span class="actor">user</span> "…and do this every Friday at 5."</li>
+      <li><span class="actor">claude</span> Calls T3's <code>schedule_task</code> (fixed time, Fridays 17:00), bound to its home thread.</li>
+      <li><span class="actor">web</span> bot-web sees the new scheduled task and shows a "Created routine" chip and a row in the details pane (T3's routine editor for changes).</li>
+      <li><span class="actor">t3</span> At fire time T3 queues the routine prompt into the home thread; it never interrupts a running turn.</li>
+      <li><span class="actor">claude</span> The Bot answers with a ✓ summary, or a one-line "nothing new" per its persona.</li>
+      <li><span class="actor">t3</span> T3 keeps run history; "Run now" is Test run. Quiet runs in separate threads wait for the upstream fix to unbound tasks.</li>
+    </ol>
+  </div>
+  <div class="card">
+    <h3>C. Outbound connector call as a draft</h3>
+    <ol class="flow">
+      <li><span class="actor">claude</span> Calls <code>mcp__connectors__gmail_send {to, subject, body}</code>.</li>
+      <li><span class="actor">claude</span> The Bot's <code>.claude/settings.json</code> lists outbound tools under <code>permissions.ask</code>, so the CLI pauses and asks.</li>
+      <li><span class="actor">t3</span> T3 turns the ask into an approval request on the thread.</li>
+      <li><span class="actor">web</span> bot-web renders it as an email draft card. Send = accept; Discard = decline; edits happen by replying in chat.</li>
+      <li><span class="actor">adapter</span> The adapter calls Executor, which refreshes the OAuth token and sends. The token never reaches the agent.</li>
+      <li><span class="actor">t3</span> The tool call and decision are kept in the thread history, so there is an audit trail with no extra service.</li>
+    </ol>
+  </div>
+  <div class="card">
+    <h3>D. Connect Gmail</h3>
+    <ol class="flow">
+      <li><span class="actor">claude</span> The adapter reports Gmail as not connected. The Bot says so and links "Connect Gmail".</li>
+      <li><span class="actor">web</span> Connect apps opens Executor's own connect flow, exposed on a second Tailscale Serve port (or the VM's browser).</li>
+      <li><span class="actor">user</span> If there's no Google OAuth client yet, a guided step creates one. Slack, Notion and GitHub can use a token instead.</li>
+      <li><span class="actor">executor</span> Executor completes OAuth and stores the tokens encrypted.</li>
+      <li><span class="actor">web</span> bot-web adds Gmail to this Bot's adapter allowlist in <code>.mcp.json</code> through <code>projects.writeFile</code>; the next turn picks it up. <i>The connect flow over Tailscale is an M2 spike.</i></li>
+    </ol>
+  </div>
+</div>
+
+<h2 id="subsystems">Subsystem design notes</h2>
+<div class="grid2">
+  <div class="card">
+    <h3>Bots, persona and chat</h3>
+    <ul>
+      <li>Create a Bot: <code>project.create {createWorkspaceRootIfMissing}</code> on <code>bots/&lt;slug&gt;/</code>, write <code>bot.json</code> and the persona files with <code>projects.writeFile</code>, then launch the home thread with <code>workspaceStrategy:{type:"root"}</code>, pin it and turn auto-settle off.</li>
+      <li>Optional dedicated provider instances (<code>claude-bot</code> with its own <code>CLAUDE_CONFIG_DIR</code>, <code>codex-bot</code> with its own <code>CODEX_HOME</code>) via <code>server.updateSettings</code> keep Bot settings out of the user's coding setup.</li>
+      <li>Persona presets: a Grok-style voice (answer first, ✓ summaries, state the boundary) plus role templates.</li>
+      <li>T3 still appends its own coding-oriented instructions (such as PR linking). That's harmless for Bots; a per-project toggle is an upstream PR candidate.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3>Memory</h3>
+    <ul>
+      <li><code>memory/{profile,preferences,rules,facts,people}.md</code>. <code>CLAUDE.md</code>/<code>AGENTS.md</code> import a short index and the rules file; the rest is read on demand.</li>
+      <li>The persona tells the Bot to record durable facts and preferences and to say "Memory updated" when it does. bot-web shows that as a chip.</li>
+      <li>Memory panel: list, search (<code>projects.searchContents</code>), edit and delete (<code>projects.writeFile</code>). Shared user facts live in a read-only <code>shared/memory/</code> every Bot imports.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3>Routines</h3>
+    <ul>
+      <li>T3 scheduled tasks as-is: interval (≥60s), fixed time with weekdays, webhook with HMAC and templates. Bound tasks queue into the home thread.</li>
+      <li>Set the VM time zone to the user's, because T3 schedules use server local time.</li>
+      <li>bot-web reuses T3's scheduled-task editor and live subscription for Active, Test run, When to run and Run history.</li>
+      <li>Upstream PR candidates: per-task time zone, cron, one-shot reminders, and the fix for unbound agent-created tasks hard-coding a <code>main</code> worktree.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3>Connectors</h3>
+    <ul>
+      <li>Executor runs as the user's own service (<code>executor serve</code>, loopback, <code>DO_NOT_TRACK=1</code>, file key storage for headless VMs).</li>
+      <li>The adapter is a small stdio MCP program, not a service. The CLI starts it per Bot with that Bot's allowed apps. It exposes <code>&lt;app&gt;_&lt;tool&gt;</code> tools, classifies them (read / write / outbound), and never exposes Executor's management tools.</li>
+      <li>bot-web writes the matching permission rules: read tools allowed, outbound and destructive tools on the CLI "ask" list (Claude <code>permissions.ask</code>, Codex approval policy).</li>
+      <li>Executor's key lives outside Bot folders, and the CLI sandbox denies the agent direct network access to <code>127.0.0.1:4312</code>, so approvals can't be bypassed from the shell.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3>Trust and safety</h3>
+    <ul>
+      <li><b>Defaults:</b> Bot threads launch in a supervised T3 runtime mode, never <code>full-access</code>. Writes outside the Bot folder ask; anything outbound becomes a draft card; no payments in v1.</li>
+      <li><b>Enforcement is in the CLI harness</b> (permission rules + sandbox), surfaced by T3's approval system. It never depends on the model choosing to ask.</li>
+      <li><b>Kill switch:</b> T3's interrupt stops a run; "Pause all" disables every scheduled task through <code>scheduledTasks.*</code>.</li>
+      <li><b>Isolation:</b> run <code>t3</code> as a dedicated Unix user; one folder and one adapter allowlist per Bot.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3>Access, notifications, usage</h3>
+    <ul>
+      <li><b>Install:</b> T3's official install and <code>t3 service install</code>, then <code>t3 pair --tailscale</code>. Set <code>T3CODE_TELEMETRY_ENABLED=false</code>.</li>
+      <li><b>bot-web</b> is a static bundle: self-hosted anywhere, or a hosted URL we publish. It connects with a bearer token like T3's hosted app, so the server needs HTTPS (Tailscale Serve).</li>
+      <li><b>Notifications:</b> T3's in-tab notification coordinator; an optional ntfy push the Bot sends at the end of a turn; Web Push later via an upstream PR.</li>
+      <li><b>Usage:</b> T3's subscription windows (session and weekly, with reset times) shown in the account row and Settings.</li>
+    </ul>
+  </div>
+</div>
+
+<h2 id="t3">Building on T3 Code</h2>
+<h3>Repository layout</h3>
+<pre>open-bots/
+├─ t3code/                    # git submodule → pingdotgg/t3code @ release tag. Never edited.
+├─ apps/
+│  └─ bot-web/                # our UI. Imports ~/components and ~/state from t3code/apps/web
+│     └─ src/{shell,roster,details,memory,connect,onboarding,routes}   # only what T3 doesn't have
+├─ packages/
+│  ├─ bot-kit/                # pure TS: bot.json schema, persona/memory templates, roster + feed derivation (shared with future RN app)
+│  └─ connectors-mcp/         # stdio MCP adapter in front of Executor
+├─ templates/bots/            # starter Bots: Chief of Staff, Inbox Triage, Expense Manager…
+└─ docs/{research,hld}/</pre>
+<p class="note">Our pnpm workspace includes T3's packages, so bot-web can import <code>@t3tools/client-runtime</code>, <code>@t3tools/contracts</code> and <code>apps/web</code> components. Those are private, source-only packages and not on npm. Getting the build glue right (T3's catalog versions, Vite aliases for <code>~</code>) is the first M0 spike.</p>
+
+<h3>What bot-web takes from T3 as-is</h3>
+<div class="tw"><table>
+  <tr><th>T3 piece</th><th>Used for</th></tr>
+  <tr><td><code>components/ui/*</code></td><td>Every primitive: buttons, menus, dialogs, sidebar, toasts, command palette</td></tr>
+  <tr><td><code>chat/ChatComposer</code> + primary actions + model picker</td><td>The composer, including attachments, @ mentions, model and runtime mode</td></tr>
+  <tr><td><code>MessagesTimeline</code>, <code>ChatMarkdown</code>, work log</td><td>The transcript, with streaming markdown and collapsible tool steps</td></tr>
+  <tr><td><code>ComposerPendingApprovalPanel</code>, <code>ComposerPendingUserInputPanel</code>, <code>SecretRequestCard</code></td><td>Approval, question and secret cards (bot-web adds the draft-style presentation for outbound tools)</td></tr>
+  <tr><td><code>HtmlRenderFrame</code>, <code>McpAppFrame</code>, <code>MermaidDiagram</code></td><td>Rich results</td></tr>
+  <tr><td><code>ScheduledTasksSettings</code></td><td>The routine editor and run history</td></tr>
+  <tr><td>Usage page, provider and settings panels, pairing and onboarding readiness</td><td>Settings and first run</td></tr>
+  <tr><td><code>client-runtime</code> atoms and commands</td><td>All data: shell and thread sync, inbox sort, start/steer/interrupt, approvals</td></tr>
+</table></div>
+<p><b>New in bot-web:</b> the Bot roster sidebar, Bot header and avatars, the details pane, the Memory panel, onboarding with starter Bots, Connect apps, and the draft-card view of outbound approvals.</p>
+
+<h3>Upstream PR wishlist (nice-to-have, not blockers)</h3>
+<div class="tw"><table>
+  <tr><th>PR</th><th>Unlocks</th></tr>
+  <tr><td>Per-task time zone, cron and one-shot schedules; fix unbound agent-created tasks hard-coding a <code>main</code> worktree</td><td>Routines in the user's time zone; reminders; quiet routine runs in their own threads</td></tr>
+  <tr><td>Web Push notification sink</td><td>Push to phone and desktop browsers without T3 Connect</td></tr>
+  <tr><td>Per-project agent instructions and a "no coding instructions" toggle</td><td>Persona without files; no PR-linking text in Bot prompts</td></tr>
+  <tr><td>Message origin metadata on <code>message.dispatch</code></td><td>Routing replies back to Telegram/Slack (M4)</td></tr>
+</table></div>
+<p class="note">Version coupling is the real cost: bot-web compiles against T3 internals that aren't a public API. Mitigation: pin T3 to a release tag, ship one bot-web build per T3 release, check the server version when bot-web connects, and tell users not to auto-update <code>t3</code> past the supported version.</p>
+
+<h2 id="gaps">Gap matrix</h2>
+<div class="tw"><table>
+  <tr><th>Capability</th><th>In T3 today</th><th>We add (no server code)</th><th>Effort</th></tr>
+  <tr><td>Chat</td><td><span class="tag t-reuse">✓</span> threads, Claude/Codex, non-Git projects, queue/steer, durable runs, composer and timeline UI</td><td>Bot shell around T3's chat components</td><td>S</td></tr>
+  <tr><td>Long-running tasks</td><td><span class="tag t-reuse">✓</span> daemon, restart recovery, delegate_task, auto-resume at limit reset</td><td>Nothing</td><td>—</td></tr>
+  <tr><td>Routines</td><td><span class="tag t-reuse">✓</span> interval / fixed time / webhook, schedule_task, run now, editor UI</td><td>Chips and the details-pane list; set the VM time zone</td><td>S</td></tr>
+  <tr><td>Memory</td><td><span class="tag t-adapt">~</span> CLAUDE.md/AGENTS.md, file RPCs</td><td>Memory files, persona rules, Memory panel</td><td>S–M</td></tr>
+  <tr><td>Connectors</td><td><span class="tag t-adapt">~</span> provider-native MCP, preview browser</td><td>Executor setup, stdio adapter, permission rules, Connect apps</td><td>M–L</td></tr>
+  <tr><td>Approvals / drafts</td><td><span class="tag t-reuse">✓</span> request model and panels, permission modes</td><td>Draft-card presentation for outbound tools</td><td>S</td></tr>
+  <tr><td>Notifications</td><td><span class="tag t-adapt">~</span> in-tab alerts; mobile push via T3 Connect</td><td>ntfy from the Bot; Web Push upstream</td><td>S (+ PR)</td></tr>
+  <tr><td>Rich cards / files</td><td><span class="tag t-reuse">✓</span> html_render, MCP Apps, attachments</td><td>Library list</td><td>S</td></tr>
+  <tr><td>Persona</td><td><span class="tag t-adapt">~</span> files</td><td>Bot settings UI and presets</td><td>S</td></tr>
+  <tr><td>Usage</td><td><span class="tag t-reuse">✓</span> subscription windows and resets</td><td>Account-row meter</td><td>S</td></tr>
+  <tr><td>Multi-channel</td><td><span class="tag t-risk">✗</span></td><td>A channel bridge over T3's API (M4)</td><td>L</td></tr>
+</table></div>
+
+<h2 id="roadmap">Roadmap</h2>
+<p class="note">Sizes assume 1–2 engineers. Each milestone ends with something you can show, running against a stock T3 server.</p>
+<div class="ms"><div class="when">M0<small>~1–2 weeks</small></div><div>
+  <b>Walking skeleton</b>
+  <ul>
+    <li>Repo with T3 as a pinned submodule; workspace glue so bot-web builds against T3's packages and imports <code>apps/web</code> components.</li>
+    <li>bot-web shell: pairing to a stock <code>t3</code> over Tailscale HTTPS, provider login checks.</li>
+    <li>Create a Bot (folder, <code>bot.json</code>, persona files, home thread); chat using T3's composer, timeline and approval panels.</li>
+    <li>Spike: confirm approvals survive a long wait and a closed tab.</li>
+  </ul>
+  <div class="exit"><b>Exit:</b> from a phone, create "Chief of Staff", chat, approve a command, close the tab, and come back to the finished answer.</div>
+</div></div>
+<div class="ms"><div class="when">M1<small>~3 weeks</small></div><div>
+  <b>The Bot experience</b>
+  <ul>
+    <li>Roster sidebar with sections, pins and attention states; Bot header and avatars; details pane.</li>
+    <li>Onboarding with starter Bots and a Primary Bot; persona presets.</li>
+    <li>Routines on T3 scheduled tasks with chips and T3's editor; Memory files and Memory panel.</li>
+    <li>In-tab notifications, optional ntfy, light and dark themes, phone and tablet layouts.</li>
+    <li>Usage receipts per Bot and per routine; a "never ghost" watchdog with failure cards; opt-in heartbeat within active hours.</li>
+  </ul>
+  <div class="exit"><b>Exit:</b> a 7:30 morning briefing lands in the Chief of Staff chat with a ✓ summary, and the Bot remembers "keep replies short" across days.</div>
+</div></div>
+<div class="ms"><div class="when">M2<small>~3–4 weeks</small></div><div>
+  <b>Connectors and trust</b>
+  <ul>
+    <li>Executor setup guide, the stdio connector adapter, per-Bot allowlists and permission rules.</li>
+    <li>Connect apps screen; guided Google OAuth client; tokens for Slack, Notion and GitHub.</li>
+    <li>Draft cards for outbound tools; sandbox network rules; "Pause all"; computer panel from T3's preview browser.</li>
+    <li>Per-Bot isolation (connection allowlists, browser profiles, destinations resolved by ID); interactive and unattended permission profiles.</li>
+  </ul>
+  <div class="exit"><b>Exit:</b> Inbox Triage reads Gmail and drafts replies; one is sent only after Send; a prompt-injection test email can't cause an unapproved send.</div>
+</div></div>
+<div class="ms"><div class="when">M3<small>~3 weeks</small></div><div>
+  <b>Power features</b>
+  <ul>
+    <li>Group chats and Bot-to-Bot messages over <code>t3_thread_send</code> / <code>delegate_task</code>.</li>
+    <li>Skills library (<code>SKILL.md</code>, Agent Plugins 1.0), Bot templates export/import, importers for OpenClaw, Hermes and Muse, command palette, computer takeover, per-Bot budgets.</li>
+    <li>Land upstream PRs: schedule time zones and cron, Web Push.</li>
+  </ul>
+</div></div>
+<div class="ms"><div class="when">M4<small>later</small></div><div>
+  <b>Channels and mobile</b>
+  <ul>
+    <li>Channel bridge (Telegram first; WhatsApp is blocked by Meta's ban on third-party assistants) that talks to T3 like any client: pairing codes, short-code approvals, cards as PNG via <code>html_preview</code>.</li>
+    <li>React Native app on <code>client-runtime</code> + <code>bot-kit</code>, borrowing from T3's mobile app.</li>
+  </ul>
+</div></div>
+
+<h2 id="risks">Risks and mitigations</h2>
+<div class="tw"><table>
+  <tr><th>Risk</th><th>Impact</th><th>Mitigation</th></tr>
+  <tr><td><b>Prompt injection</b> through email or web content driving real actions</td><td><span class="tag t-risk">high</span></td><td>Outbound tools always ask (CLI-enforced); per-Bot app allowlists; supervised runtime mode; dedicated Unix user; injection tests in CI.</td></tr>
+  <tr><td><b>Approval bypass from the shell</b>: the agent calls Executor directly or reads its key</td><td><span class="tag t-risk">high</span></td><td>Key stored outside Bot folders; CLI sandbox denies network access to Executor's port; verify in M2. If sandboxing isn't enough, a tiny broker process is the fallback.</td></tr>
+  <tr><td><b>Subscription terms and rate limits</b> for always-on use of consumer Claude/Codex plans</td><td><span class="tag t-risk">high</span></td><td>The rules changed four times in 2026, and Anthropic enforced against OpenClaw first. Mitigation: the compliance contract above, cheap opt-in heartbeats, usage receipts and budgets, Codex via "Sign in with ChatGPT" as a second lane, and an API-key lane. Never evade enforcement. <i>Still needs a policy read before launch.</i></td></tr>
+  <tr><td><b>Version coupling</b>: bot-web uses T3 internals that change daily</td><td><span class="tag t-adapt">med</span></td><td>Pin to T3 release tags; one bot-web build per T3 release; version check on connect; compile-time breakage caught in CI.</td></tr>
+  <tr><td><b>No push when the tab is closed</b></td><td><span class="tag t-adapt">med</span></td><td>ntfy sent by the Bot; Web Push upstream PR.</td></tr>
+  <tr><td><b>Google OAuth friction</b> (user-created client, 7-day tokens in Testing mode)</td><td><span class="tag t-adapt">med</span></td><td>Guided setup; token-based apps where possible; reconnect prompts.</td></tr>
+  <tr><td><b>Executor v2 is beta</b></td><td><span class="tag t-adapt">med</span></td><td>Pin the version; the adapter can also front plain MCP servers.</td></tr>
+  <tr><td><b>Approvals tied to live provider sessions</b></td><td><span class="tag t-adapt">med</span></td><td>M0 spike; re-ask on expiry.</td></tr>
+  <tr><td><b>T3 defaults</b> (full access, telemetry on)</td><td><span class="tag t-adapt">low</span></td><td>bot-web sets the runtime mode per Bot thread; telemetry env var in the install guide.</td></tr>
+</table></div>
+
+<h2 id="questions">Open questions for you</h2>
+<ol>
+  <li><b>Repo:</b> keep T3 as an unedited, pinned submodule inside this repo (recommended), and rename the repo from <code>opne-bots</code>?</li>
+  <li><b>Hosting bot-web:</b> do we publish a hosted static URL (like T3's hosted app), or only document self-hosting the bundle?</li>
+  <li><b>Push:</b> is "in-tab notifications + optional ntfy" acceptable for v1 until Web Push lands upstream?</li>
+  <li><b>Drafts:</b> are approve/deny draft cards OK for v1, with edits made by replying in chat?</li>
+  <li><b>Executor:</b> OK to depend on v2 beta, or start with plain MCP servers behind the same adapter?</li>
+  <li><b>Subscription policy:</b> lead with "use your Claude/Codex subscription", or with API keys for unattended routines?</li>
+  <li><b>License:</b> MIT, to match T3 Code and Executor?</li>
+</ol>
+
+<h2 id="appendix">Appendix: research artifacts</h2>
+<div class="tw"><table>
+  <tr><th>File</th><th>Contents</th></tr>
+  <tr><td><a href="../research/01-grok-bot-capabilities.md"><code>01-grok-bot-capabilities.md</code></a></td><td>Full capability surface, runtime, connectors, safety, pricing, competitors, parity list (~70 sources)</td></tr>
+  <tr><td><a href="../research/02-grok-bot-experience.md"><code>02-grok-bot-experience.md</code></a></td><td>End-to-end UX reconstruction: onboarding, screens, card types, voice, verbatim demos and starter prompts, UX spec S1–S14</td></tr>
+  <tr><td><a href="../research/03-executor-connectors.md"><code>03-executor-connectors.md</code></a></td><td>Executor v1/v2 architecture, auth, self-hosting, approvals, integration design, alternatives</td></tr>
+  <tr><td><a href="../research/04-t3code-server-core.md"><code>04-t3code-server-core.md</code></a></td><td>T3 server internals: runtime, domain model, providers, transport and auth, concurrency, extension options, file index</td></tr>
+  <tr><td><a href="../research/05-t3code-bot-primitives.md"><code>05-t3code-bot-primitives.md</code></a></td><td>Scheduling, all MCP tools rated, secrets, notifications, approvals, rich output, memory, gap matrix</td></tr>
+  <tr><td><a href="../research/06-t3code-client-layer.md"><code>06-t3code-client-layer.md</code></a></td><td>contracts, client-runtime, apps/web, apps/mobile, serving, minimal client path, bot-web structure</td></tr>
+  <tr><td><a href="../research/07-grok-bot-why-people-love-it.md"><code>07-grok-bot-why-people-love-it.md</code></a></td><td>Delight drivers, churn reasons, personas, mobile reviews, principles, top moves to beat Grok Bot</td></tr>
+  <tr><td><a href="../research/08-openclaw.md"><code>08-openclaw.md</code></a></td><td>OpenClaw history, architecture, workspace files, heartbeat, channels, security incidents, Anthropic policy history</td></tr>
+  <tr><td><a href="../research/09-meta-muse.md"><code>09-meta-muse.md</code></a></td><td>Meta Muse: VM, Sentinel approvals, memory, Meta data, WhatsApp policy, messaging UX lessons</td></tr>
+  <tr><td><a href="../research/10-openai-dots.md"><code>10-openai-dots.md</code></a></td><td>OpenAI Dots: rules model, reviewer, plugins, plan-usage sign-in, what's reachable from Codex</td></tr>
+  <tr><td><a href="../research/11-alternatives-landscape.md"><code>11-alternatives-landscape.md</code></a></td><td>~45 products and ~30 open-source projects, white space, top 12 ideas to steal</td></tr>
+  <tr><td><a href="../research/12-grok-bot-mobile-app.md"><code>12-grok-bot-mobile-app.md</code></a></td><td>Grok Bot iOS/iPad screens and App Store review themes</td></tr>
+</table></div>
+<p class="note">Primary sources: <a href="https://x.ai/bot">x.ai/bot</a> · <a href="https://x.ai/news/introducing-grok-bot">x.ai/news/introducing-grok-bot</a> · <a href="https://docs.x.ai">docs.x.ai (Grok Bot)</a> · <a href="https://github.com/pingdotgg/t3code">github.com/pingdotgg/t3code</a> · <a href="https://executor.sh/">executor.sh</a>. Read-only clones are in <code>~/.t3/scratch/opne-bots-src/</code>.</p>
+
+</main>
+<script>
+  (function () {
+    var root = document.documentElement, btn = document.getElementById("theme-toggle");
+    var saved = null; try { saved = localStorage.getItem("ob-hld-theme"); } catch (e) {}
+    root.dataset.theme = saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    function label() { btn.textContent = root.dataset.theme === "dark" ? "Light mode" : "Dark mode"; }
+    label();
+    btn.addEventListener("click", function () {
+      root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark"; label();
+      try { localStorage.setItem("ob-hld-theme", root.dataset.theme); } catch (e) {}
+    });
+  })();
+</script>
+</body>
+</html>

@@ -1,0 +1,237 @@
+// `openbots service install | show | status | restart | uninstall`, and `start`/`stop`/`restart`
+// through the service manager when a service is installed (docs/design/install-v04.md §3.8 item 2,
+// §4.1). The pieces are service.mjs's (renderers, probes, the crontab); this file is the flow: the
+// handover from a detached supervisor to the service, the install record, the waits.
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+import { appPaths, readInstall, writeInstall } from "./install.mjs";
+import { PACKAGED } from "./kit.mjs";
+import { APP_DIR } from "./paths.mjs";
+import {
+  SERVICE_NAME,
+  crontabLockFile,
+  cronLinesOf,
+  defaultRun,
+  detectKind,
+  launchdLabel,
+  managerCommands,
+  markStopped,
+  readCrontab,
+  renderCronLines,
+  renderLaunchdPlist,
+  renderSystemdUnit,
+  runSteps,
+  serviceFile,
+  serviceNameRefusal,
+  serviceProblemText,
+  serviceStatus,
+  serviceWords,
+  stateId,
+  systemdProblems,
+  updateCrontab,
+} from "./service.mjs";
+import { servicePath } from "./serviceEnv.mjs";
+
+const MANAGED = new Set(["systemd-user", "launchd"]);
+
+/**
+ * `ops` (from the launcher's CLI): `running()`, `waitRunning(ms)`, `waitStopped(ms)`,
+ * `startDetached()`, `stopDetached()`; `ask(question, yes)` for a sudo step. `lockFile`: the
+ * crontab lock (per user by default).
+ */
+export function createServiceCli({ layout, values = {}, say, die, ops, run = defaultRun, home = os.homedir(), platform = process.platform, uid = process.getuid?.(), lockFile = crontabLockFile() }) {
+  const logPath = path.join(layout.logDir, "service.log");
+  const record = () => {
+    const service = readInstall(layout)?.service;
+    return service && typeof service === "object" ? service : null;
+  };
+  const nameOf = () => {
+    const name = values.name ?? record()?.name ?? SERVICE_NAME;
+    const refusal = serviceNameRefusal(name);
+    if (refusal !== null) die(refusal);
+    return name;
+  };
+
+  /** The launcher the service runs: the install's `current` one, or (a contributor's checkout) this one. */
+  function launcherPath() {
+    const installed = appPaths(layout).launcher;
+    if (fs.existsSync(installed)) return installed;
+    if (!PACKAGED) return path.join(APP_DIR, "bin", "openbots.mjs");
+    return die("this copy of OpenBots isn't installed (npx keeps it in a cache that can go): run `openbots setup` first, which installs it and offers the service");
+  }
+
+  /** What `install` would write for `kind`: `{ kind, name, file, text, lines, commands }`. */
+  function plan(kind, name = nameOf()) {
+    const launcher = launcherPath();
+    const program = [process.execPath, launcher, "run"];
+    const file = serviceFile(kind, name, home);
+    if (kind === "systemd-user") return { kind, name, file, text: renderSystemdUnit({ program, root: layout.root, logPath }), commands: managerCommands(kind, name, { uid, file }) };
+    if (kind === "launchd") {
+      const text = renderLaunchdPlist({ label: launchdLabel(name), program, root: layout.root, logPath, homeDir: home, environmentPath: servicePath() });
+      return { kind, name, file, text, commands: managerCommands(kind, name, { uid, file }) };
+    }
+    if (kind === "cron") return { kind, name, file: null, lines: renderCronLines({ name, node: process.execPath, launcher, root: layout.root, logPath }), commands: null };
+    return die(`no service kind ${JSON.stringify(kind)}`);
+  }
+
+  const chosenKind = () => {
+    if (values.cron) return "cron";
+    const kind = detectKind({ platform, run });
+    if (kind === null) die("this computer has neither a service manager OpenBots knows (systemd's user manager, launchd) nor cron: OpenBots runs until a reboot (`openbots start`)");
+    return kind;
+  };
+
+  /** Up to date: the file (or the crontab lines) as `plan` writes them. */
+  function current(planned) {
+    if (planned.kind === "cron") {
+      const crontab = readCrontab(run);
+      return crontab !== null && cronLinesOf(crontab, layout.root).join("\n") === planned.lines.join("\n");
+    }
+    try {
+      return fs.readFileSync(planned.file, "utf8") === planned.text;
+    } catch {
+      return false;
+    }
+  }
+
+  /** systemd: lingering on (T3's requireSystemdPrerequisites: loginctl without a password, else the sudo line, asked first). */
+  async function ensureLinger({ ask, interactive }) {
+    const problems = systemdProblems(run, uid);
+    if (!problems.includes("linger-disabled")) return { enabled: false, problems };
+    if (run("loginctl", ["enable-linger", "--no-ask-password", ...(uid === undefined ? [] : [String(uid)])]).status === 0) return { enabled: true, problems: [] };
+    const user = os.userInfo().username;
+    if (interactive && (await ask(`  Lingering needs an administrator once: sudo loginctl enable-linger ${user}. Run it? [Y/n] `, true))) {
+      if (run("sudo", ["loginctl", "enable-linger", user], { inherit: true }).status === 0) return { enabled: true, problems: [] };
+    }
+    say(`  ! ${serviceProblemText("linger-disabled")}`);
+    return { enabled: false, problems: ["linger-disabled"] };
+  }
+
+  /**
+   * Installs (or repairs) the service and starts OpenBots through it. A supervisor started detached
+   * (`openbots start`) is stopped first for systemd and launchd (they must own the process); cron
+   * watches it as it is. `{ changed, kind, name }`.
+   */
+  async function install({ ask = async () => true, interactive = false, quietIfCurrent = false } = {}) {
+    const kind = record()?.kind && !values.cron && MANAGED.has(record().kind) ? record().kind : chosenKind();
+    const name = nameOf();
+    const planned = plan(kind, name);
+    const before = record();
+    const upToDate = before?.kind === kind && before?.name === name && current(planned);
+    let linger = { enabled: before?.lingerEnabled === true, problems: [] };
+    if (kind === "systemd-user") {
+      const result = await ensureLinger({ ask, interactive });
+      linger = { enabled: linger.enabled || result.enabled, problems: result.problems };
+    }
+    if (upToDate && ops.running()) {
+      if (!quietIfCurrent) say(`service ${name} (${kind}) is installed and running`);
+      return { changed: false, kind, name };
+    }
+    // A service of another kind or name for this state dir goes first (one per install).
+    if (before && (before.kind !== kind || before.name !== name)) await uninstall({ quiet: true });
+    if (kind === "cron") {
+      // Locked, read strictly (an unreadable crontab is never replaced), backed up, merged line by line.
+      let result;
+      try {
+        result = await updateCrontab(layout.root, planned.lines, { run, lockFile });
+      } catch (error) {
+        return die(`${error.message}. Your crontab is as it was.`);
+      }
+      if (result.backup) say(`your crontab as it was is saved in ${result.backup}`);
+      writeInstall(layout, { service: { kind, name, file: null, installedAt: new Date().toISOString() } });
+      markStopped(layout.runDir, false);
+      if (!ops.running()) await ops.startDetached();
+    } else {
+      fs.mkdirSync(path.dirname(planned.file), { recursive: true });
+      const tmp = `${planned.file}.tmp-${process.pid}`;
+      fs.writeFileSync(tmp, planned.text, { mode: 0o644 });
+      fs.chmodSync(tmp, 0o644);
+      fs.renameSync(tmp, planned.file);
+      writeInstall(layout, { service: { kind, name, file: planned.file, lingerEnabled: linger.enabled, installedAt: new Date().toISOString() } });
+      markStopped(layout.runDir, false);
+      if (ops.running()) {
+        say("handing the running OpenBots over to the service (a few seconds' pause)");
+        await ops.stopDetached();
+      }
+      runSteps(planned.commands.activate, run);
+    }
+    const up = await ops.waitRunning(120_000);
+    if (!up) die(`the service ${name} was installed but OpenBots didn't come up within 2 minutes. See ${logPath} (\`openbots logs --service\`)`);
+    say(`service ${name} installed (${kind}): ${serviceWords(kind)}`);
+    return { changed: true, kind, name };
+  }
+
+  /** Removes the service for this state dir (or `--name`'s cron lines). OpenBots itself stops with a systemd or launchd service. */
+  async function uninstall({ quiet = false } = {}) {
+    const recorded = record();
+    const name = values.name ?? recorded?.name ?? SERVICE_NAME;
+    if (serviceNameRefusal(name) !== null) die(serviceNameRefusal(name));
+    const kind = recorded?.name === name ? recorded.kind : null;
+    let removed = false;
+    // This state dir's crontab lines go whatever the record says (its tag names the state dir).
+    const crontab = readCrontab(run);
+    if (crontab !== null && cronLinesOf(crontab, layout.root).length > 0) {
+      // Stopped by hand first, so the watchdog can't start it again between the stop and the removal.
+      markStopped(layout.runDir, true);
+      try {
+        const result = await updateCrontab(layout.root, [], { run, lockFile });
+        if (result.backup && !quiet) say(`your crontab as it was is saved in ${result.backup}`);
+      } catch (error) {
+        return die(`${error.message}. Remove the lines ending in "state=${stateId(layout.root)}" with \`crontab -e\`.`);
+      }
+      removed = true;
+    }
+    if (MANAGED.has(kind)) {
+      const commands = managerCommands(kind, name, { uid, file: recorded.file });
+      runSteps(commands.deactivate.map(([command, args]) => [command, args, { optional: true }]), run);
+      if (recorded.file && fs.existsSync(recorded.file)) fs.rmSync(recorded.file, { force: true });
+      runSteps(commands.finalize.map(([command, args]) => [command, args, { optional: true }]), run);
+      removed = true;
+    }
+    if (recorded?.name === name) writeInstall(layout, { service: null });
+    markStopped(layout.runDir, false);
+    if (!quiet) {
+      say(removed ? `service ${name} removed${kind === "cron" || kind === null ? "; OpenBots keeps running until `openbots stop` or a reboot" : ""}` : `no service ${name} to remove`);
+      // Lingering is per user: another service of yours may rely on it, so it stays as it is.
+      if (kind === "systemd-user") say('lingering stays on for your user (other services may use it); `loginctl disable-linger "$(id -un)"` turns it off');
+    }
+    return removed;
+  }
+
+  function status() {
+    return serviceStatus(record(), { run, runDir: layout.runDir, root: layout.root, supervisorUp: ops.running(), uid });
+  }
+
+  /** `start`/`stop`/`restart` through systemd or launchd (null when there is none: the caller acts itself). */
+  async function through(action) {
+    const recorded = record();
+    if (!recorded || !MANAGED.has(recorded.kind)) return null;
+    const commands = managerCommands(recorded.kind, recorded.name, { uid, file: recorded.file });
+    if (action !== "stop") markStopped(layout.runDir, false);
+    if (action === "start" && ops.running()) return true;
+    // A detached supervisor (a start from before the service) would hold the ports: it goes first.
+    if (action !== "stop" && ops.running() && !status().active) await ops.stopDetached();
+    runSteps(commands[action], run);
+    const settled = action === "stop" ? await ops.waitStopped(60_000) : await ops.waitRunning(120_000);
+    if (!settled) die(`\`${commands[action].map(([command, args]) => [command, ...args].join(" ")).join("; ")}\` ran, but OpenBots didn't ${action === "stop" ? "stop" : "come up"} in time. See ${logPath}`);
+    if (action === "stop" && ops.running()) await ops.stopDetached();
+    return true;
+  }
+
+  function show() {
+    const kind = record()?.kind ?? chosenKind();
+    const planned = plan(kind);
+    if (planned.kind === "cron") {
+      say(`cron: these lines in your crontab (\`crontab -l\`), tagged with this state dir (state=${stateId(layout.root)}); every other line stays as it is:`);
+      process.stdout.write(`${planned.lines.join("\n")}\n`);
+      return;
+    }
+    say(`${planned.kind}: ${planned.file}`);
+    process.stdout.write(planned.text);
+    say(`then: ${planned.commands.activate.map(([command, args]) => [command, ...args].join(" ")).join(" && ")}`);
+  }
+
+  return { record, plan, install, uninstall, status, through, show, launcherPath, logPath };
+}

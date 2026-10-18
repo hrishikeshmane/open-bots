@@ -1,0 +1,11 @@
+{
+  "title": "Reconnect: a connector call that fails because the app needs signing in again",
+  "description": "Lists Slack channels through the connectors MCP server; the call fails the way an expired sign-in does, and the Bot says so. The chat shows a Reconnect card under it when Executor's catalog says Slack needs signing in again.",
+  "chunkMs": 20,
+  "steps": [
+    { "think": "Checking #team-ops for the deploy question." },
+    { "mcp": "slack_conversations_history", "arguments": { "channel": "#team-ops", "limit": 5 }, "error": "OAuthReconnectRequired: Slack needs the user to sign in again", "ms": 300 },
+    { "say": "Slack says it needs signing in again, so I couldn't read #team-ops. Reconnect it and I'll try again." }
+  ],
+  "qa": [{ "name": "default", "expect": { "items": ["dynamic_tool", "assistant_message"], "tools": ["connectors.slack_conversations_history"], "text": ["signing in again"] } }]
+}

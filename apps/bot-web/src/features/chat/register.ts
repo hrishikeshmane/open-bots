@@ -1,0 +1,35 @@
+import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
+
+import { defineFeature } from "../../app/registry/types";
+import { chatFindAvailable, requestChatFind } from "./find/intent";
+
+/**
+ * The chat core (PLAN 0.5): a Bot's home chat at `/bots/:slug`, its side chats at
+ * `/bots/:slug/chats/:threadId` (docs/hld/side-chats.md). The thread route
+ * (`/threads/:env/:thread`, owned by the threads feature) renders the same ChatView.
+ * ⌘. (Stop) and Enter / Shift+Enter are handled inside the chat (reserved in AGENTS.md); ⌘F opens
+ * the chat's find bar while a chat is on screen (else the browser's own find runs).
+ * The chat (markdown pipeline, highlighter) loads as its own chunk. Dev builds also get
+ * `/dev/chat-cases`: real-provider-only shapes rendered through the real feed, for QA.
+ */
+export default defineFeature({
+  id: "chat",
+  commands: [
+    {
+      id: "chat.find",
+      title: "Find in chat",
+      group: "Actions",
+      keywords: ["search", "messages", "find in page"],
+      shortcut: "mod+f",
+      when: () => chatFindAvailable(),
+      run: () => requestChatFind(),
+    },
+  ],
+  routes: ({ shell }) => [
+    createRoute({ getParentRoute: () => shell, path: "/bots/$slug", component: lazyRouteComponent(() => import("./BotChatPage"), "BotChatPage") }),
+    createRoute({ getParentRoute: () => shell, path: "/bots/$slug/chats/$threadId", component: lazyRouteComponent(() => import("./BotChatPage"), "BotSideChatPage") }),
+    ...(import.meta.env.DEV
+      ? [createRoute({ getParentRoute: () => shell, path: "/dev/chat-cases", component: lazyRouteComponent(() => import("./dev/ChatCasesPage"), "ChatCasesPage") })]
+      : []),
+  ],
+});

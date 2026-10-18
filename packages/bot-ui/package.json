@@ -1,0 +1,77 @@
+{
+  "name": "@open-bots/bot-ui",
+  "private": true,
+  "type": "module",
+  "description": "Shared UI primitives (copied from T3 apps/web/src/components/ui, see SYNC.md) and the OpenBots theme tokens.",
+  "license": "MIT",
+  "exports": {
+    "./components/*": {
+      "types": "./src/components/*.tsx",
+      "default": "./src/components/*.tsx"
+    },
+    "./lib/*": {
+      "types": "./src/lib/*.ts",
+      "default": "./src/lib/*.ts"
+    },
+    "./hooks/*": {
+      "types": "./src/hooks/*.ts",
+      "default": "./src/hooks/*.ts"
+    },
+    "./markdown/incremental": {
+      "types": "./src/markdown/incremental.ts",
+      "default": "./src/markdown/incremental.ts"
+    },
+    "./markdown/highlight": {
+      "types": "./src/markdown/highlight.ts",
+      "default": "./src/markdown/highlight.ts"
+    },
+    "./markdown/hast": {
+      "types": "./src/markdown/hast.ts",
+      "default": "./src/markdown/hast.ts"
+    },
+    "./markdown/*": {
+      "types": "./src/markdown/*.tsx",
+      "default": "./src/markdown/*.tsx"
+    },
+    "./chat/*": {
+      "types": "./src/chat/*.tsx",
+      "default": "./src/chat/*.tsx"
+    },
+    "./styles/*": "./src/styles/*",
+    "./avatar/*": {
+      "types": "./src/avatar/*.tsx",
+      "default": "./src/avatar/*.tsx"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc-rs --noEmit",
+    "test": "vp test run --passWithNoTests"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.4.1",
+    "@open-bots/bot-kit": "workspace:*",
+    "@open-bots/t3-adapter": "workspace:*",
+    "@pierre/diffs": "catalog:",
+    "class-variance-authority": "^0.7.1",
+    "effect": "catalog:",
+    "hast-util-to-html": "^9.0.5",
+    "hast-util-to-jsx-runtime": "^2.3.6",
+    "lucide-react": "^0.564.0",
+    "react-markdown": "^10.1.0",
+    "tailwind-merge": "^3.4.0"
+  },
+  "peerDependencies": {
+    "react": "*",
+    "react-dom": "*"
+  },
+  "devDependencies": {
+    "@types/mdast": "^4.0.4",
+    "@types/node": "catalog:",
+    "@types/react": "~19.3.0",
+    "@types/react-dom": "~19.2.3",
+    "react": "19.2.6",
+    "react-dom": "19.2.6",
+    "unified": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

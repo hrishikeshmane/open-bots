@@ -1,0 +1,18 @@
+{
+  "title": "A card its run left open",
+  "description": "T3's Claude adapter leaves an approval a Stop cut off pending and live after the run ends (real-Claude QA RC-05). ACP can't do that through a Stop (T3 cancels the agent's requests), so this asks to edit MEMORY.md and ends the turn without waiting: the run completes with the request still pending. bot-web reads it closed: no card, no 'Needs you', a 'Not answered' line, never 'Memory updated'.",
+  "chunkMs": 25,
+  "steps": [
+    { "think": "Saving that to memory." },
+    { "say": "I'll save that to MEMORY.md." },
+    { "edit": "MEMORY.md", "title": "Edit MEMORY.md", "oldText": "# Memory\n", "newText": "# Memory\n\n- Prefers Lisbon.\n", "ask": { "leaveOpen": true } },
+    { "end": "end_turn" }
+  ],
+  "qa": [
+    {
+      "name": "default",
+      "respond": {},
+      "expect": { "run": "completed", "items": ["reasoning", "assistant_message", "file_change", "approval_request"], "text": ["I'll save that to MEMORY.md."] }
+    }
+  ]
+}

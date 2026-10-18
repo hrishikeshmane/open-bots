@@ -1,0 +1,169 @@
+// The managed-Executor sidecar (src/sidecar.mjs): runs a child with secrets read from files at
+// launch (never from its config), restarts it when it dies, and stops it with its group.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { test } from "node:test";
+
+import { APP_DIR } from "../src/paths.mjs";
+import { managedCommand, managedKeyStorage } from "../src/control/executorSidecar.mjs";
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const until = async (check, timeoutMs = 10_000) => {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const value = check();
+    if (value) return value;
+    await sleep(50);
+  }
+  return null;
+};
+const readState = (file) => {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+};
+
+test("the sidecar passes secrets from 0600 files, restarts a dead child and stops cleanly", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-sidecar-"));
+  try {
+    const secret = path.join(dir, "api.key");
+    fs.writeFileSync(secret, "s".repeat(40), { mode: 0o600 });
+    const out = path.join(dir, "child.log");
+    // The child records the secret's length (never the value) and stays up.
+    const script = `require("fs").appendFileSync(${JSON.stringify(out)}, String(process.env.EXECUTOR_API_KEY.length) + "\\n"); setInterval(() => {}, 1000);`;
+    const config = {
+      name: "executor",
+      command: process.execPath,
+      args: ["-e", script],
+      cwd: dir,
+      env: { DO_NOT_TRACK: "1" },
+      secretEnvFiles: { EXECUTOR_API_KEY: secret },
+      logFile: path.join(dir, "executor.log"),
+      pidFile: path.join(dir, "sidecar.pid"),
+      stateFile: path.join(dir, "state.json"),
+    };
+    const configFile = path.join(dir, "sidecar.json");
+    fs.writeFileSync(configFile, JSON.stringify(config), { mode: 0o600 });
+    assert.ok(!fs.readFileSync(configFile, "utf8").includes("s".repeat(40)), "no secret in the config");
+    const sidecar = spawn(process.execPath, [path.join(APP_DIR, "src", "sidecar.mjs"), configFile], { detached: true, stdio: "ignore" });
+    const first = await until(() => readState(config.stateFile)?.childPid);
+    assert.ok(first, "the child started");
+    // The child writes its file after it starts: wait for the content, not just the pid.
+    const written = () => {
+      try {
+        return fs.readFileSync(out, "utf8").trim();
+      } catch {
+        return null;
+      }
+    };
+    assert.equal(await until(written), "40");
+    process.kill(first, "SIGKILL");
+    const second = await until(() => {
+      const pid = readState(config.stateFile)?.childPid;
+      return pid && pid !== first ? pid : null;
+    });
+    assert.ok(second, "a dead child is restarted");
+    assert.equal(await until(() => readState(config.stateFile)?.restarts), 1);
+    process.kill(-sidecar.pid, "SIGTERM");
+    assert.ok(await until(() => !fs.existsSync(config.pidFile) && !fs.existsSync(config.stateFile)), "stop removes the run files");
+    assert.ok(await until(() => {
+      try {
+        process.kill(second, 0);
+        return false;
+      } catch {
+        return true;
+      }
+    }), "the child is stopped with it");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a secret file readable by others is refused (the child is not started)", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-sidecar-"));
+  try {
+    const secret = path.join(dir, "api.key");
+    fs.writeFileSync(secret, "s".repeat(40), { mode: 0o644 });
+    fs.chmodSync(secret, 0o644);
+    const config = { name: "executor", command: process.execPath, args: ["-e", "setInterval(() => {}, 1000)"], cwd: dir, env: {}, secretEnvFiles: { EXECUTOR_API_KEY: secret }, logFile: path.join(dir, "log"), pidFile: path.join(dir, "pid"), stateFile: path.join(dir, "state.json") };
+    fs.writeFileSync(path.join(dir, "sidecar.json"), JSON.stringify(config));
+    const sidecar = spawn(process.execPath, [path.join(APP_DIR, "src", "sidecar.mjs"), path.join(dir, "sidecar.json")], { detached: true, stdio: "ignore" });
+    const state = await until(() => readState(config.stateFile)?.lastError);
+    assert.match(state, /owner-only/);
+    assert.equal(readState(config.stateFile).childPid, null);
+    process.kill(-sidecar.pid, "SIGTERM");
+    await until(() => !fs.existsSync(config.pidFile));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the managed command: the pinned executor via npx, loopback port, telemetry off, keys from keys.json (never its env)", () => {
+  const paths = { root: "/state", executorDir: "/state/executor" };
+  const config = { url: "http://127.0.0.1:4399", dataDir: "/state/executor/data", keyFile: "/state/executor/secrets/api.key", executorVersion: "2.0.0-beta.18" };
+  const spec = managedCommand(paths, config);
+  assert.deepEqual(spec.args, ["-y", "executor@2.0.0-beta.18", "serve"]);
+  assert.equal(spec.env.EXECUTOR_PORT, "4399");
+  assert.equal(spec.env.DO_NOT_TRACK, "1");
+  assert.equal(spec.env.EXECUTOR_NO_UPDATE_CHECK, "1");
+  assert.equal(spec.env.EXECUTOR_DATA_DIR, "/state/executor/data");
+  assert.equal(spec.env.EXECUTOR_KEY_STORAGE, "file");
+  assert.equal(spec.secretEnvFiles, undefined, "no key reaches Executor's environment (/proc/<pid>/environ)");
+  assert.ok(!("EXECUTOR_API_KEY" in spec.env));
+  // A data dir an earlier build made with env keys keeps them (Executor never switches storage itself).
+  const legacy = managedCommand(paths, config, { storage: "env" });
+  assert.deepEqual(legacy.secretEnvFiles, { EXECUTOR_API_KEY: "/state/executor/secrets/api.key", EXECUTOR_ENCRYPTION_KEY: "/state/executor/secrets/encryption.key" });
+  assert.equal(legacy.env.EXECUTOR_KEY_STORAGE, undefined);
+});
+
+test("managed key storage: keys.json written once into a new data dir; file, external, keychain and wrong-key dirs (Executor's installation.json)", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-keys-"));
+  try {
+    const paths = { root, executorDir: path.join(root, "executor") };
+    const secrets = path.join(root, "executor", "secrets");
+    fs.mkdirSync(secrets, { recursive: true, mode: 0o700 });
+    const apiKey = "k".repeat(43);
+    const encryptionKey = "e".repeat(64).replace(/e/g, "a");
+    fs.writeFileSync(path.join(secrets, "api.key"), apiKey, { mode: 0o600 });
+    fs.writeFileSync(path.join(secrets, "encryption.key"), encryptionKey, { mode: 0o600 });
+    const config = (dataDir) => ({ url: "http://127.0.0.1:4399", dataDir, keyFile: path.join(secrets, "api.key"), executorVersion: "2.0.0-beta.18" });
+
+    const fresh = path.join(root, "data-new");
+    assert.deepEqual(managedKeyStorage(paths, config(fresh)), { storage: "file", problem: null });
+    const keys = JSON.parse(fs.readFileSync(path.join(fresh, "keys.json"), "utf8"));
+    assert.deepEqual(keys, { apiKey, encryptionKey });
+    assert.equal(fs.statSync(path.join(fresh, "keys.json")).mode & 0o777, 0o600);
+    assert.equal(fs.statSync(fresh).mode & 0o777, 0o700);
+    // Executor adopted it (installation.json `file`): the same answer, the file untouched.
+    fs.writeFileSync(path.join(fresh, "installation.json"), JSON.stringify({ version: 1, id: "1", state: "file" }));
+    assert.deepEqual(managedKeyStorage(paths, config(fresh)), { storage: "file", problem: null });
+
+    const external = path.join(root, "data-external");
+    fs.mkdirSync(external);
+    fs.writeFileSync(path.join(external, "installation.json"), JSON.stringify({ version: 1, id: "2", state: "external" }));
+    assert.equal(managedKeyStorage(paths, config(external)).storage, "env");
+    assert.equal(fs.existsSync(path.join(external, "keys.json")), false);
+
+    const keychain = path.join(root, "data-keychain");
+    fs.mkdirSync(keychain);
+    fs.writeFileSync(path.join(keychain, "installation.json"), JSON.stringify({ version: 1, id: "3", state: "ready" }));
+    assert.match(managedKeyStorage(paths, config(keychain)).problem, /OS keychain/);
+
+    const other = path.join(root, "data-other");
+    fs.mkdirSync(other);
+    fs.writeFileSync(path.join(other, "keys.json"), JSON.stringify({ apiKey: "z".repeat(43), encryptionKey }));
+    assert.match(managedKeyStorage(paths, config(other)).problem, /another API key/);
+
+    const orphan = path.join(root, "data-orphan");
+    fs.mkdirSync(orphan);
+    fs.writeFileSync(path.join(orphan, "executor.pglite"), "");
+    assert.match(managedKeyStorage(paths, config(orphan)).problem, /no installation record/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

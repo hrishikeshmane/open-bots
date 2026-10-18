@@ -1,0 +1,435 @@
+#!/usr/bin/env node
+// The README's and the user guides' screenshots, taken on PRIVATE throwaway stacks with no model
+// call and no credentials: this checkout's launcher, a scratch state dir, its own ports (never
+// 3773/3774, 4773/4779 or 5174), and the built web app (`node scripts/ws.mjs build @open-bots/bot-web`
+// first). The server's name is "my-laptop" (a `hostnamectl` stub first on PATH: the server reads
+// `hostnamectl --pretty` for its label), so no host or user name shows.
+//
+//   1. A dev stack with `--with-claude`: claude-bots runs the NATIVE Claude binary against a local
+//      Anthropic Messages stub this script serves (as rules-e2e.ts does), so the chat shows a real
+//      model name and real token counts, and nothing leaves the machine. Four Bots are made from the
+//      templates through the web app (intro skipped), placed, given memory, a routine run that fails
+//      ("[ROUTINE_FAILURE]") and a few messages: a reply with a table, a file change waiting for
+//      Allow, a command waiting in another Bot, an unread reply. Shots: the hero chat (1440 dark),
+//      the approval card, the details pane, the phone home and chat (390 dark).
+//   2. A normal-mode stack (no claude on PATH) for Get ready on a fresh install, before Set up, and
+//      the installed app's saved copy at 390 once OpenBots is stopped (its service worker on).
+//   Scratch ports and paths show as a default install shows them (127.0.0.1:4773/:4779,
+//   ~/.openbots), rewritten in the page's text before a shot; nothing else is changed.
+//
+//   node scripts/qa/readme-shots.ts --out /tmp/readme-shots [--t3-port 4861 --control-port 4862 --web-port 5261] [--keep]
+import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as http from "node:http";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
+import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
+import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+// @ts-ignore: plain JS helpers
+import { findNativeClaude } from "../lib/nativeClaude.mjs";
+// @ts-ignore: plain JS helpers
+import { launchChrome } from "./cdp.mjs";
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const { values } = parseArgs({
+  options: {
+    out: { type: "string", default: path.join(os.tmpdir(), "readme-shots") },
+    "t3-port": { type: "string", default: "4861" },
+    "control-port": { type: "string", default: "4862" },
+    "web-port": { type: "string", default: "5261" },
+    claude: { type: "string" },
+    keep: { type: "boolean", default: false },
+  },
+});
+const ports = { t3: values["t3-port"]!, control: values["control-port"]!, web: values["web-port"]! };
+const prodPorts = { t3: String(Number(ports.t3) + 10), control: String(Number(ports.control) + 10), web: String(Number(ports.web) + 10) };
+for (const port of [...Object.values(ports), ...Object.values(prodPorts)]) {
+  if (["3773", "3774", "4773", "4779", "5174"].includes(port)) throw new Error(`port ${port} is not this run's`);
+}
+const native = findNativeClaude(values.claude) as { path?: string; version?: string; error?: string };
+if (!native.path) throw new Error(`no native Claude here (${native.error})`);
+const out = path.resolve(values.out!);
+fs.mkdirSync(out, { recursive: true });
+const say = (text: string) => process.stdout.write(`${text}\n`);
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const until = async <A>(label: string, read: () => Promise<A>, ok: (value: A) => boolean, ms = 60_000): Promise<A> => {
+  const deadline = Date.now() + ms;
+  let last: A | undefined;
+  while (Date.now() < deadline) {
+    last = await read();
+    if (ok(last)) return last;
+    await sleep(400);
+  }
+  throw new Error(`timed out: ${label} (${JSON.stringify(last)?.slice(0, 400)})`);
+};
+
+// ---- the stub model ------------------------------------------------------------------------------
+type Reply = { readonly text?: string; readonly tool?: { readonly name: string; readonly input: Record<string, unknown> } };
+let folders: Record<string, string> = {};
+const REPLIES: ReadonlyArray<{ readonly when: RegExp; readonly reply: () => Reply }> = [
+  {
+    when: /Prepare my morning brief/,
+    reply: () => ({ text: "[ROUTINE_FAILURE] Google Calendar isn't connected\n\nI couldn't read today's calendar, so there's no brief yet. Give me Google Calendar in Apps and I'll run it again." }),
+  },
+  {
+    when: /What does my day look like/,
+    reply: () => ({
+      text: [
+        "Here's today:",
+        "",
+        "| Time | What | Walk in knowing |",
+        "| --- | --- | --- |",
+        "| 9:30 | Standup | Nothing new from you |",
+        "| 11:00 | Q4 planning with Dana | She wants the budget sheet first |",
+        "| 14:00 | Focus block | Nothing booked |",
+        "| 16:30 | 1:1 with Sam | He asked about the offsite dates |",
+        "",
+        "Two things need you: Dana's budget sheet before 11, and an answer to Sam on the offsite. Want me to save this as today's plan?",
+      ].join("\n"),
+    }),
+  },
+  {
+    when: /save it as today's plan/i,
+    reply: () => ({
+      text: "Saving it to notes/today.md.",
+      tool: { name: "Write", input: { file_path: path.join(folders["chief-of-staff"] ?? "", "notes", "today.md"), content: "# Today\n\n- 11:00 Q4 planning: bring the budget sheet\n- 16:30 Sam: offsite dates\n" } },
+    }),
+  },
+  {
+    when: /folder for October's receipts/,
+    reply: () => ({ text: "Making receipts/2026-10 for them.", tool: { name: "Bash", input: { command: "mkdir -p receipts/2026-10", description: "Make the October receipts folder" } } }),
+  },
+  {
+    when: /spend on travel in September/,
+    reply: () => ({ text: "September travel came to 3,420 EUR across 11 receipts: flights 2,180, hotels 960, trains and taxis 280. Two receipts are still missing a project code." }),
+  },
+  {
+    when: /Where should we hold the offsite/,
+    reply: () => ({ text: "Lisbon works best: three venues within walking distance of the old town, and flights from all three offices are under four hours. Porto is cheaper but has one direct flight a day from Berlin." }),
+  },
+];
+const textOf = (content: unknown): string =>
+  typeof content === "string" ? content : Array.isArray(content) ? content.map((block) => (block && typeof block === "object" && (block as { type?: unknown }).type === "text" ? String((block as { text?: unknown }).text ?? "") : "")).join("\n") : "";
+let requests = 0;
+const stub = http.createServer((req, res) => {
+  const chunks: Array<Buffer> = [];
+  req.on("data", (chunk) => chunks.push(chunk));
+  req.on("end", () => {
+    requests += 1;
+    if (!(req.url ?? "").startsWith("/v1/messages") || (req.url ?? "").includes("count_tokens")) {
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ input_tokens: 1200 }));
+      return;
+    }
+    let body: { messages?: Array<{ role: string; content: unknown }>; tools?: Array<unknown>; model?: string } = {};
+    try {
+      body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    } catch {
+      // not JSON
+    }
+    const messages = body.messages ?? [];
+    const last = messages.findLast((message) => message.role === "user" && textOf(message.content).trim() !== "");
+    const lastIsToolResult = Array.isArray(messages.at(-1)?.content) && (messages.at(-1)!.content as Array<{ type?: string }>).some((block) => block?.type === "tool_result");
+    const hasTools = Array.isArray(body.tools) && body.tools.length > 0;
+    const scripted = last ? REPLIES.find((entry) => entry.when.test(textOf(last.content))) : undefined;
+    const reply: Reply = !hasTools ? { text: "Today's plan" } : lastIsToolResult ? { text: "Done." } : scripted ? scripted.reply() : { text: "On it." };
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+    const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    const usage = { input_tokens: 1800, output_tokens: 240, cache_creation_input_tokens: 0, cache_read_input_tokens: 9000 };
+    send("message_start", { type: "message_start", message: { id: `msg_stub_${requests}`, type: "message", role: "assistant", model: body.model ?? "claude-stub", content: [], stop_reason: null, stop_sequence: null, usage } });
+    let index = 0;
+    if (reply.text) {
+      send("content_block_start", { type: "content_block_start", index, content_block: { type: "text", text: "" } });
+      send("content_block_delta", { type: "content_block_delta", index, delta: { type: "text_delta", text: reply.text } });
+      send("content_block_stop", { type: "content_block_stop", index });
+      index += 1;
+    }
+    if (reply.tool) {
+      send("content_block_start", { type: "content_block_start", index, content_block: { type: "tool_use", id: `toolu_stub_${requests}`, name: reply.tool.name, input: {} } });
+      send("content_block_delta", { type: "content_block_delta", index, delta: { type: "input_json_delta", partial_json: JSON.stringify(reply.tool.input) } });
+      send("content_block_stop", { type: "content_block_stop", index });
+    }
+    send("message_delta", { type: "message_delta", delta: { stop_reason: reply.tool ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 240 } });
+    send("message_stop", { type: "message_stop" });
+    res.end();
+  });
+});
+const stubUrl = await new Promise<string>((resolve) => stub.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(stub.address() as { port: number }).port}`)));
+const STUB_ENV: Record<string, string> = {
+  ANTHROPIC_BASE_URL: stubUrl,
+  ANTHROPIC_API_KEY: "sk-ant-readme-shots-not-a-key",
+  CLAUDE_CODE_USE_BEDROCK: "0",
+  CLAUDE_CODE_USE_VERTEX: "0",
+  CLAUDE_CODE_MAX_RETRIES: "0",
+  DISABLE_TELEMETRY: "1",
+  DISABLE_AUTOUPDATER: "1",
+  DISABLE_ERROR_REPORTING: "1",
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+};
+
+// ---- scratch state, the server's name ------------------------------------------------------------
+const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-readme-shots-")));
+fs.chmodSync(scratch, 0o700);
+const bin = path.join(scratch, "bin");
+fs.mkdirSync(bin);
+fs.writeFileSync(path.join(bin, "hostnamectl"), "#!/bin/sh\necho my-laptop\n", { mode: 0o755 });
+const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
+const systemPath = "/usr/local/bin:/usr/bin:/bin";
+const baseEnv = (): Record<string, string | undefined> => {
+  const env: Record<string, string | undefined> = { ...process.env };
+  for (const name of Object.keys(env)) if (name.startsWith("OPEN_BOTS_") || name === "CLAUDE_CONFIG_DIR" || name === "CODEX_HOME") delete env[name];
+  return env;
+};
+const devState = path.join(scratch, "dev");
+fs.mkdirSync(devState, { mode: 0o700 });
+if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(devState, "tools"), { recursive: true });
+const devEnv = { ...baseEnv(), ...STUB_ENV, PATH: `${bin}:${path.dirname(native.path)}:${systemPath}`, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: devState, OPEN_BOTS_T3_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web };
+const prodState = path.join(scratch, "prod");
+fs.mkdirSync(prodState, { mode: 0o700 });
+if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(prodState, "tools"), { recursive: true });
+const prodEnv = { ...baseEnv(), PATH: `${bin}:${systemPath}`, OPEN_BOTS_HOME: prodState };
+const launcher = (env: Record<string, string | undefined>, ...args: Array<string>) =>
+  execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
+const dev = (...args: Array<string>) => launcher(devEnv, "--dev", ...args);
+const prod = (...args: Array<string>) => launcher(prodEnv, ...args);
+const pairLink = (text: string) => /open: (\S+)/.exec(text)?.[1] ?? null;
+const t3Url = `http://127.0.0.1:${ports.t3}`;
+const t3 = (...scopes: Array<string>) => ({ url: t3Url, token: (JSON.parse(dev("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token });
+const operate = () => t3("orchestration:operate", "orchestration:read");
+
+let chrome: { newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => Promise<void> } | null = null;
+type Page = {
+  goto: (url: string) => Promise<unknown>;
+  waitFor: (selector: string, options?: { timeout?: number }) => Promise<unknown>;
+  evaluate: (expression: string) => Promise<unknown>;
+  click: (selector: string) => Promise<void>;
+  screenshot: (file: string) => Promise<string>;
+  close: () => Promise<void>;
+};
+let devUp = false;
+let prodUp = false;
+/** A shot's region (CSS px) cropped out of a full-page shot, with ImageMagick. */
+const crop = (file: string, into: string, box: { x: number; y: number; width: number; height: number }, scale = 1) =>
+  execFileSync("convert", [file, "-crop", `${Math.round(box.width * scale)}x${Math.round(box.height * scale)}+${Math.round(box.x * scale)}+${Math.round(box.y * scale)}`, "+repage", into]);
+/** Shows text the way a default install shows it (its ports, `~/.openbots`): text nodes only. */
+const asDefaultInstall = (page: Page, swaps: ReadonlyArray<readonly [string, string]>) =>
+  page.evaluate(`(() => {
+    const swaps = ${JSON.stringify(swaps)};
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const [from, to] of swaps) if (node.nodeValue.includes(from)) node.nodeValue = node.nodeValue.split(from).join(to);
+  })()`);
+const rectOf = async (page: Page, selector: string, pad = 0) =>
+  (await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; const r = el.getBoundingClientRect(); return { x: Math.max(0, r.x - ${pad}), y: Math.max(0, r.y - ${pad}), width: r.width + ${pad * 2}, height: r.height + ${pad * 2} }; })()`)) as { x: number; y: number; width: number; height: number } | null;
+
+try {
+  // ---- 1. the dev stack on the stub ------------------------------------------------------------------
+  say(`dev stack: server :${ports.t3}, launcher :${ports.control}, web :${ports.web}; stub ${stubUrl}; Claude ${native.version}; state ${scratch}`);
+  dev("start", "--with-claude", "--port", ports.t3, "--web-port", ports.web, "--control-port", ports.control);
+  devUp = true;
+  const control = makeControlClient({ url: `http://127.0.0.1:${ports.control}`, token: fs.readFileSync(path.join(devState, "control", "token"), "utf8").trim() });
+  const ensured = await control.ensureBotsProvider();
+  if (!ensured.ok) throw new Error(`ensure: ${ensured.error}`);
+  const settingsFile = path.join(ensured.value.configDir, "settings.json");
+  const settings = JSON.parse(fs.readFileSync(settingsFile, "utf8")) as Record<string, unknown> & { env?: Record<string, string> };
+  settings.env = { ...(settings.env ?? {}), ...STUB_ENV };
+  settings.skipWebFetchPreflight = true;
+  fs.writeFileSync(settingsFile, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
+  const info = await control.ensureBotsProvider();
+  if (!info.ok) throw new Error(`ensure: ${info.error}`);
+  const environment = [...info.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: `${path.dirname(native.path)}:${entry.value}` } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))];
+  await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.upsertProviderInstance("claude-bots", botsProviderInstanceConfig(info.value.configDir, environment, true)));
+  await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.refreshProvider("claude-bots"));
+  say(`bots models: ${JSON.stringify(info.value.models)}`);
+
+  chrome = (await launchChrome()) as typeof chrome;
+  const page = await chrome!.newPage({ width: 1440, height: 900, dark: true });
+  const web = `http://127.0.0.1:${ports.web}`;
+  await page.goto(pairLink(dev("pair", "--web-port", ports.web))!);
+  await page.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
+  await sleep(3000);
+
+  // Four Bots from the templates, the way a person makes them (intro skipped: no first message).
+  const TEMPLATES = ["chief-of-staff", "inbox-triage", "research-analyst", "expense-manager"];
+  for (const template of TEMPLATES) {
+    await page.goto(`${web}/bots/new`);
+    await page.waitFor(`[data-testid=template-${template}]`);
+    await page.click(`[data-testid=template-${template}]`);
+    await page.waitFor("[data-testid=create-bot]");
+    await sleep(800);
+    const skip = await page.evaluate(`document.querySelector('[data-testid=skip-intro]')?.getAttribute('aria-checked') ?? document.querySelector('[data-testid=skip-intro]')?.getAttribute('data-checked')`);
+    if (skip !== "true" && skip !== "") await page.click("[data-testid=skip-intro]");
+    await page.click("[data-testid=create-bot]");
+    await until(`${template} created`, () => page.evaluate("location.pathname") as Promise<string>, (where) => typeof where === "string" && where.startsWith(`/bots/${template}`), 60_000);
+    await sleep(1500);
+    say(`made ${template}`);
+  }
+
+  const listing = await control.listBots();
+  if (!listing.ok) throw new Error(`list: ${listing.error}`);
+  folders = Object.fromEntries(TEMPLATES.map((slug) => [slug, path.join(listing.value.root, slug)]));
+  type State = { homeThreadId: string; projectId: string; model: string | null; providerInstanceId: string | null; placement: Record<string, unknown> };
+  const states: Record<string, State> = {};
+  const PLACEMENT: Record<string, Record<string, unknown>> = {
+    "chief-of-staff": { section: "Daily", pinned: true, hidden: false, label: null },
+    "inbox-triage": { section: "Daily", pinned: true, hidden: false, label: "Priority" },
+    "research-analyst": { section: "Work", pinned: true, hidden: false, label: "Offsite" },
+    "expense-manager": { section: "Personal", pinned: false, hidden: false, label: null },
+  };
+  for (const slug of TEMPLATES) {
+    const read = await control.botState(slug);
+    if (!read.ok) throw new Error(`state ${slug}: ${read.error}`);
+    const state = read.value as State;
+    const put = await control.putBotState(slug, { ...state, placement: { ...state.placement, ...PLACEMENT[slug] }, updatedAt: new Date().toISOString() }, { ifMatch: read.etag ?? null });
+    if (!put.ok) throw new Error(`placement ${slug}: ${put.error}`);
+    states[slug] = state;
+    say(`${slug}: ${state.providerInstanceId}/${state.model}, home ${state.homeThreadId}`);
+  }
+  if (states["chief-of-staff"]!.providerInstanceId !== "claude-bots") throw new Error("the create form picked another provider than claude-bots");
+
+  // Memory: what the Bots learned so far.
+  const memory: Record<string, { readonly memory: string; readonly user: string }> = {
+    "chief-of-staff": {
+      memory: "# Memory\n\n## Open loops\n\n- 2026-10-16: Send Sam the offsite dates by Friday.\n- 2026-10-15: Dana wants the Q4 budget sheet before planning.\n\n## Preferences\n\n- 2026-10-14: Morning brief under 15 lines, decisions first.\n",
+      user: "- Name: Alex\n- Role and team: Head of Operations\n- Time zone and working hours: Europe/Lisbon, 9:00-18:00\n- People who always get a fast reply: Dana, Sam\n- Meetings that can always be declined: vendor demos\n",
+    },
+    "inbox-triage": { memory: "# Memory\n\n- 2026-10-15: Newsletters go to the digest, never the inbox.\n- 2026-10-14: Receipts are kept by month.\n", user: "- Name: Alex\n" },
+    "research-analyst": { memory: "# Memory\n\n- 2026-10-16: Offsite: 8 people, Nov 12-14, about 1,200 EUR each.\n", user: "- Name: Alex\n" },
+  };
+  for (const [slug, files] of Object.entries(memory)) {
+    for (const [file, contents] of [["MEMORY.md", files.memory], ["USER.md", files.user]] as const) {
+      const current = await control.memoryFile(slug, file);
+      const saved = await control.putMemoryFile(slug, file, contents, { ifMatch: current.ok ? (current.etag ?? null) : null });
+      if (!saved.ok) say(`memory ${slug}/${file}: ${saved.error}`);
+    }
+  }
+
+  const chatOf = (slug: string) => withT3Script(operate(), (client) => client.threadChat(states[slug]!.homeThreadId));
+  const quiet = (slug: string, ms = 90_000) => until(`${slug} quiet`, () => chatOf(slug), (chat) => !chat.activity.working, ms);
+  const cardIn = (slug: string, ms = 90_000) => until(`${slug} card`, () => chatOf(slug), (chat) => chat.pending.approvals.some((approval) => approval.live), ms);
+
+  // A routine that ran and failed (the morning brief, without Calendar).
+  const routines = await withT3Script(operate(), (client) => client.listRoutines);
+  const brief = routines.find((routine) => routine.title === "Morning brief");
+  if (brief) {
+    await withT3Script(operate(), (client) => client.setScheduledTaskEnabled(brief.id, true));
+    await withT3Script(operate(), (client) => client.runRoutineNow(brief.id));
+    await sleep(3000);
+    await quiet("chief-of-staff");
+  } else say("no Morning brief routine found");
+
+  // Conversations.
+  const send = (slug: string, text: string) => withT3Script(operate(), (client) => client.send(states[slug]!.homeThreadId, text));
+  await send("research-analyst", "Where should we hold the offsite? Lisbon or Porto, 8 people, mid November.");
+  await send("expense-manager", "How much did we spend on travel in September?");
+  await send("inbox-triage", "Make a folder for October's receipts.");
+  await cardIn("inbox-triage");
+  await quiet("research-analyst");
+  await quiet("expense-manager");
+  await send("chief-of-staff", "What does my day look like?");
+  await quiet("chief-of-staff");
+  await send("chief-of-staff", "Yes, save it as today's plan.");
+  await cardIn("chief-of-staff");
+  await sleep(2000);
+
+  // ---- shots: desktop ------------------------------------------------------------------------------
+  const devSwaps = [[devState, "~/.openbots"]] as const;
+  await page.goto(`${web}/bots/chief-of-staff`);
+  await page.waitFor("[data-testid=approval-card]", { timeout: 30_000 });
+  await sleep(4000);
+  await asDefaultInstall(page, devSwaps);
+  await sleep(300);
+  const hero = path.join(out, "web-chat-approval-1440-dark.png");
+  await page.screenshot(hero);
+  const card = await rectOf(page, "[data-testid=approval-card]", 12);
+  if (card) crop(hero, path.join(out, "approval-card-1440-dark.png"), card);
+  // The Bot panel is closed at rest (simplify-v04 change 1), so the hero has none: open it for its own crop.
+  await page.click("[aria-label='Toggle details']");
+  await page.waitFor("[data-testid=details-pane]", { timeout: 30_000 });
+  await sleep(2000);
+  await asDefaultInstall(page, devSwaps);
+  await sleep(300);
+  const withPanel = path.join(os.tmpdir(), `readme-shots-panel-${process.pid}.png`);
+  await page.screenshot(withPanel);
+  const details = await rectOf(page, "[data-testid=details-pane]");
+  if (details) crop(withPanel, path.join(out, "details-pane-1440-dark.png"), details);
+  fs.rmSync(withPanel, { force: true });
+  say(`texts: ${JSON.stringify(await page.evaluate("[document.querySelector('[data-testid=account-row]')?.innerText, document.querySelector('[data-testid=composer]')?.innerText, document.querySelector('[data-testid=details-usage]')?.innerText, document.querySelector('[data-testid=details-routines]')?.innerText]"))}`);
+
+  // ---- shots: phone ----------------------------------------------------------------------------------
+  const phone = await chrome!.newPage({ width: 390, height: 844, dark: true });
+  await phone.goto(`${web}/`);
+  await phone.waitFor("[data-testid=roster]", { timeout: 30_000 });
+  await sleep(3500);
+  await phone.screenshot(path.join(out, "phone-home-390-dark.png"));
+  await phone.goto(`${web}/bots/chief-of-staff`);
+  await phone.waitFor("[data-testid=approval-card]", { timeout: 30_000 });
+  await sleep(3500);
+  await asDefaultInstall(phone, devSwaps);
+  await sleep(300);
+  await phone.screenshot(path.join(out, "phone-chat-approval-390-dark.png"));
+  await phone.close();
+  await page.close();
+  dev("stop");
+  devUp = false;
+
+  // ---- 2. a fresh normal-mode install: Get ready, then its saved app with OpenBots stopped ---------
+  prod("start", "--port", prodPorts.t3, "--web-port", prodPorts.web, "--control-port", prodPorts.control);
+  prodUp = true;
+  const prodWeb = `http://127.0.0.1:${prodPorts.web}`;
+  const fresh = await chrome!.newPage({ width: 1440, height: 900, dark: true });
+  await fresh.goto(pairLink(prod("pair"))!);
+  await fresh.waitFor("[data-testid=readiness]", { timeout: 30_000 });
+  await sleep(4000);
+  await asDefaultInstall(fresh, [[`127.0.0.1:${prodPorts.t3}`, "127.0.0.1:4773"], [`127.0.0.1:${prodPorts.control}`, "127.0.0.1:4779"], [prodState, "~/.openbots"]]);
+  await sleep(500);
+  const ready = path.join(out, "get-ready-full-1440-dark.png");
+  await fresh.screenshot(ready);
+  const main = await rectOf(fresh, "[data-testid=main-pane]");
+  if (main) crop(ready, path.join(out, "get-ready-1440-dark.png"), { x: main.x, y: 0, width: main.width, height: 700 });
+  await fresh.close();
+  const saved = await chrome!.newPage({ width: 390, height: 844, dark: true });
+  await saved.goto(`${prodWeb}/`);
+  await saved.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
+  await saved.evaluate("navigator.serviceWorker.ready.then(() => true)");
+  await sleep(2000);
+  await saved.goto(`${prodWeb}/`);
+  await until("the app's offline copy controls the page", () => saved.evaluate("!!navigator.serviceWorker.controller") as Promise<boolean>, (on) => on === true, 30_000);
+  await sleep(3000);
+  prod("stop");
+  prodUp = false;
+  await saved.goto(`${prodWeb}/`);
+  await saved.waitFor("[data-testid=reach-banner], [data-testid=connection-notice][data-state=computer-unreachable]", { timeout: 60_000 });
+  await sleep(1500);
+  await saved.screenshot(path.join(out, "offline-390-dark.png"));
+  say(`offline: ${JSON.stringify(await saved.evaluate("(document.querySelector('[data-testid=reach-banner]') ?? document.querySelector('[data-testid=connection-notice]'))?.innerText"))}`);
+  await saved.close();
+  say(`shots in ${out}`);
+} finally {
+  try {
+    await chrome?.close();
+  } catch {
+    // already closed
+  }
+  if (devUp) {
+    try {
+      dev("stop");
+    } catch {
+      // already down
+    }
+  }
+  if (prodUp) {
+    try {
+      prod("stop");
+    } catch {
+      // already down
+    }
+  }
+  stub.close();
+  if (!values.keep) {
+    execFileSync("chmod", ["-R", "u+w", scratch]);
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}

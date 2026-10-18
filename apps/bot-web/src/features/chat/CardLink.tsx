@@ -1,0 +1,92 @@
+/**
+ * A push opened this chat at one card (`/bots/<slug>?card=<request id>`, docs/hld/phone-loop.md
+ * §8.1): once the chat is live, jump to the card and ring it if it is still open; if it isn't, say
+ * why above the composer instead (answered, the run stopped, the server restarted), so a stale
+ * notification never leads to something that looks answerable. The `card` parameter is dropped
+ * from the address once handled, so a reload doesn't jump again.
+ */
+import type { ThreadChatView } from "@open-bots/t3-adapter/types";
+import { CheckIcon, XIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { scrollToRequest } from "../../lib/cards";
+
+/** Why a linked card isn't open any more, in words, from the request's outcome (null: still open). */
+export function closedCardText(chat: Pick<ThreadChatView, "pending" | "requests">, requestId: string): string | null {
+  if (chat.pending.approvals.some((entry) => entry.requestId === requestId) || chat.pending.questions.some((entry) => entry.requestId === requestId)) return null;
+  const request = chat.requests.find((entry) => entry.id === requestId);
+  if (request?.status === "pending" && !request.interruption) return null;
+  switch (request?.interruption) {
+    case "stop":
+    case "run-ended":
+      return "This request closed when the Bot stopped.";
+    case "restart":
+    case "shutdown":
+      return "This request expired when OpenBots' server restarted.";
+    case "session":
+    case "session-closed":
+    case "session-failed":
+      return "This request closed when its session ended.";
+    case "deleted":
+      return "This request is gone.";
+    default:
+      return request?.decision ? "Answered already, here or on another device." : "This request isn't open any more.";
+  }
+}
+
+const cardParam = () => {
+  try {
+    return new URLSearchParams(window.location.search).get("card");
+  } catch {
+    return null;
+  }
+};
+
+function dropCardParam() {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has("card")) return;
+  url.searchParams.delete("card");
+  window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+}
+
+/** The notice to show for this chat's card link, or null. Handles the jump itself. */
+export function useCardLink(chat: ThreadChatView | null): { readonly text: string; readonly dismiss: () => void } | null {
+  const [card, setCard] = useState<string | null>(cardParam);
+  const [notice, setNotice] = useState<string | null>(null);
+  // A notification click while the app is open navigates in place: read the parameter again.
+  useEffect(() => {
+    const read = () => setCard(cardParam());
+    window.addEventListener("popstate", read);
+    window.addEventListener("openbots:navigated", read);
+    return () => {
+      window.removeEventListener("popstate", read);
+      window.removeEventListener("openbots:navigated", read);
+    };
+  }, []);
+  const live = chat !== null && chat.sync.status === "live";
+  useEffect(() => {
+    if (card === null || !live || chat === null) return;
+    const closed = closedCardText(chat, card);
+    setCard(null);
+    dropCardParam();
+    if (closed !== null) setNotice(closed);
+    else void scrollToRequest(card);
+  }, [card, live, chat]);
+  return notice === null ? null : { text: notice, dismiss: () => setNotice(null) };
+}
+
+export function CardLinkNotice(props: { readonly text: string; readonly onDismiss: () => void }) {
+  return (
+    <div
+      className="mx-auto flex w-full items-center gap-2.5 rounded-2xl border border-border-soft bg-surface px-3.5 py-2.5 text-[13px] shadow-float enter-rise max-md:text-[15px]"
+      data-testid="card-link-closed"
+      role="status"
+    >
+      <CheckIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 flex-1 text-strong">{props.text}</span>
+      <button aria-label="Dismiss" className="press -m-1.5 grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-strong max-md:size-11" onClick={props.onDismiss} type="button">
+        <XIcon className="size-4" />
+      </button>
+    </div>
+  );
+}

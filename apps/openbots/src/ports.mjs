@@ -1,0 +1,226 @@
+// The ports an install runs on. `start` records them in <state>/run/ports.json, and every later
+// command (status, pair, token, logs, a plain start) uses them unless a flag or an OPEN_BOTS_*
+// variable says otherwise, so `pair` and `status` never fall back to the default ports, which may
+// belong to another OpenBots on this machine (fresh-install QA FI-03).
+//
+// `start` also checks every port is free before it starts anything (busyPorts), and watches for one
+// taken while it starts (startupPortFailure): a port another program holds fails fast and says
+// which, instead of a server restarting on it for two minutes (fix/cli-polish).
+import * as fs from "node:fs";
+import * as net from "node:net";
+import * as path from "node:path";
+
+import { aliasedEnv } from "./env.mjs";
+import { loopbackListeners, processesHolding, processInfo } from "./listener.mjs";
+
+export const DEFAULT_PORTS = Object.freeze({ t3: 4773, web: 5174, control: 4779 });
+// `env`: the variable a person sets (OPEN_BOTS_SERVER_PORT's older name, OPEN_BOTS_T3_PORT, works too: env.mjs ENV_ALIASES).
+const NAMES = Object.freeze({
+  t3: { flag: "port", env: "OPEN_BOTS_SERVER_PORT", label: "server" },
+  web: { flag: "web-port", env: "OPEN_BOTS_WEB_PORT", label: "web app" },
+  control: { flag: "control-port", env: "OPEN_BOTS_CONTROL_PORT", label: "launcher API" },
+});
+
+const portOf = (value) => {
+  const port = typeof value === "number" ? value : typeof value === "string" && /^\d{1,5}$/.test(value.trim()) ? Number(value.trim()) : Number.NaN;
+  return Number.isInteger(port) && port > 0 && port < 65536 ? port : null;
+};
+
+export const portsFile = (layout) => path.join(layout.runDir, "ports.json");
+
+/** `{ t3, web, control }` as the last `start` recorded them, or null (never started, unreadable). */
+export function readRecordedPorts(layout) {
+  try {
+    const stat = fs.lstatSync(portsFile(layout));
+    if (!stat.isFile() || stat.size > 4096) return null;
+    const value = JSON.parse(fs.readFileSync(portsFile(layout), "utf8"));
+    const ports = { t3: portOf(value?.t3), web: portOf(value?.web), control: portOf(value?.control) };
+    return ports.t3 && ports.web && ports.control ? ports : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Records the ports `start` used (0600, atomic). */
+export function writeRecordedPorts(layout, { t3, web, control }) {
+  fs.mkdirSync(layout.runDir, { recursive: true, mode: 0o700 });
+  const tmp = `${portsFile(layout)}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, `${JSON.stringify({ t3, web, control, recordedAt: new Date().toISOString() }, null, 2)}\n`, { mode: 0o600 });
+  fs.renameSync(tmp, portsFile(layout));
+}
+
+/**
+ * The ports a command uses, each `{ port, source }`: a flag, else its OPEN_BOTS_* variable, else
+ * what `start` recorded, else the default. Throws on a value that is not a port.
+ */
+export function resolvePorts({ flags = {}, env = {}, recorded = null } = {}) {
+  const out = {};
+  for (const [key, { flag, env: variable }] of Object.entries(NAMES)) {
+    const fromFlag = flags[flag];
+    // Its older name too; both set to different values throw.
+    const fromEnv = aliasedEnv(env, variable, { same: (a, b) => a.trim() === b.trim() || (portOf(a) !== null && portOf(a) === portOf(b)) });
+    const pick =
+      fromFlag !== undefined
+        ? { raw: fromFlag, source: `--${flag}` }
+        : fromEnv !== null
+          ? { raw: fromEnv.value, source: fromEnv.name }
+          : recorded?.[key]
+            ? { raw: recorded[key], source: "recorded" }
+            : { raw: DEFAULT_PORTS[key], source: "default" };
+    const port = portOf(pick.raw);
+    if (port === null) throw new Error(`${pick.source} is not a port: ${JSON.stringify(String(pick.raw)).slice(0, 40)}`);
+    out[key] = { port, source: pick.source };
+  }
+  return out;
+}
+
+/** The explicit ports (a flag or a variable) that differ from the recorded ones: `[{ key, label, port, recorded, source }]`. */
+export function portConflicts(resolved, recorded, keys = Object.keys(NAMES)) {
+  if (!recorded) return [];
+  return keys
+    .filter((key) => resolved[key] && resolved[key].source !== "recorded" && resolved[key].source !== "default" && resolved[key].port !== recorded[key])
+    .map((key) => ({ key, label: NAMES[key].label, port: resolved[key].port, recorded: recorded[key], source: resolved[key].source }));
+}
+
+/** "T3 on 4874 (--port), but this install's is on 4873" lines for an error. */
+export function describeConflicts(conflicts) {
+  return conflicts.map((entry) => `${entry.label} :${entry.port} (${entry.source}), but this install's is :${entry.recorded}`).join("; ");
+}
+
+// ---- Free ports before a start, and one taken while it starts (fix/cli-polish) -----------------
+
+/** The flags and variables that pick the ports, for messages. */
+export const PORT_CHOICES = "--port, --web-port and --control-port (or OPEN_BOTS_SERVER_PORT, OPEN_BOTS_WEB_PORT and OPEN_BOTS_CONTROL_PORT)";
+
+/** Codes that say the port itself can't be had (another listener, or a privileged port). */
+const PORT_CODES = new Set(["EADDRINUSE", "EACCES"]);
+
+/**
+ * Why 127.0.0.1:`port` can't be listened on now ("EADDRINUSE", "EACCES"…), or null when it can.
+ * Binds the way the server, the web app and the launcher API do (127.0.0.1), then lets go: a
+ * program listening on 0.0.0.0 or [::] holds the port as well.
+ */
+export function portBindError(port, host = "127.0.0.1") {
+  return new Promise((resolve) => {
+    const probe = net.createServer();
+    probe.once("error", (error) => resolve(error?.code ?? "EUNKNOWN"));
+    probe.listen({ port, host, exclusive: true }, () => probe.close(() => resolve(null)));
+  });
+}
+
+const RUNTIMES = new Set(["node", "nodejs", "bun", "deno", "python", "ruby", "perl", "java"]);
+
+/** "pid 4242, python3 http.server": a process of this user, as a message names it. */
+function describeProcess(pid, { procRoot }) {
+  const info = processInfo(pid, { procRoot });
+  if (info === null || info.argv.length === 0) return `pid ${pid}`;
+  const [exe, ...rest] = info.argv;
+  if (rest.some((arg) => /[/\\]apps[/\\]openbots[/\\]src[/\\]supervisor\.mjs$/.test(arg))) return `pid ${pid}, another OpenBots install's launcher`;
+  // The server runs from a runtime copy (runtime.mjs installRuntime): never say its binary's name.
+  if (/[/\\]runtime[/\\]t3-[^/\\]+[/\\]t3(?:\.bin|\.exe)?$/.test(exe)) return `pid ${pid}, another OpenBots install's server`;
+  const name = path.basename(exe);
+  const script = RUNTIMES.has(name.replace(/[\d.]+$/, "")) ? rest.find((arg) => !arg.startsWith("-")) : undefined;
+  return `pid ${pid}, ${script === undefined ? name : `${name} ${path.basename(script)}`}`;
+}
+
+/**
+ * Who holds 127.0.0.1:`port`, for a message ("pid 4242, python3"), from Linux's /proc: this user's
+ * processes only. "a program of another user" when no listener is this user's; null when it can't
+ * tell (no /proc/net, or nothing listens any more).
+ */
+export function portHolder(port, { procRoot = "/proc", uid = process.getuid?.() ?? null } = {}) {
+  const listeners = loopbackListeners(port, { procRoot, v6Loopback: true });
+  if (listeners === null || listeners.length === 0) return null;
+  if (uid !== null && listeners.every((listener) => listener.uid !== uid)) return "a program of another user";
+  const pids = processesHolding(listeners.map((listener) => listener.inode), { procRoot });
+  return pids.length === 0 ? null : describeProcess(pids[0], { procRoot });
+}
+
+/** Keys among `keys` that share a port: `[{ keys: [a, b], labels, port }]` (the server and the web app on one port can't both listen). */
+export function sharedPorts(resolved, keys) {
+  const out = [];
+  for (let i = 0; i < keys.length; i += 1) {
+    for (let j = i + 1; j < keys.length; j += 1) {
+      if (resolved[keys[i]].port === resolved[keys[j]].port) out.push({ keys: [keys[i], keys[j]], labels: [NAMES[keys[i]].label, NAMES[keys[j]].label], port: resolved[keys[i]].port });
+    }
+  }
+  return out;
+}
+
+/**
+ * A bind error on [::1] that counts: a program there gets a browser's `localhost` (the launcher
+ * takes that origin). A host without IPv6 loopback has nothing to take it.
+ */
+const v6LoopbackError = (code) => (code === null || ["EADDRNOTAVAIL", "EAFNOSUPPORT", "EINVAL"].includes(code) ? null : code);
+
+/**
+ * The ports among `keys` that can't be listened on now, on 127.0.0.1 or [::1]: `[{ key, label, port, code, holder }]`.
+ * With `settleMs` a busy port is tried again until then (right after a stop, a socket may still be
+ * closing). `bindError` and `holder` are for tests.
+ */
+export async function busyPorts(resolved, keys, { settleMs = 0, bindError = portBindError, holder = portHolder } = {}) {
+  const deadline = Date.now() + settleMs;
+  for (;;) {
+    const busy = [];
+    for (const key of keys) {
+      const code = (await bindError(resolved[key].port, "127.0.0.1")) ?? v6LoopbackError(await bindError(resolved[key].port, "::1"));
+      if (code !== null) busy.push({ key, label: NAMES[key].label, port: resolved[key].port, code });
+    }
+    if (busy.length === 0 || Date.now() >= deadline) return busy.map((entry) => ({ ...entry, holder: holder(entry.port) }));
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
+const and = (items) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+
+/**
+ * The error for ports `start` can't have: "Port 4773 (the server; pid 4242, python3) is in use by
+ * another program. Pick free ports with --port, …". `during`: taken while it started, after which
+ * everything it started was stopped.
+ */
+export function busyPortsMessage(busy, { during = false } = {}) {
+  const what = (entry) => `${entry.port} (the ${entry.label}${entry.holder ? `; ${entry.holder}` : ""})`;
+  const inUse = busy.filter((entry) => entry.code === "EADDRINUSE");
+  const parts = [];
+  if (inUse.length === 1) parts.push(`Port ${what(inUse[0])} ${during ? "was taken by another program while OpenBots started" : "is in use by another program"}.`);
+  if (inUse.length > 1) parts.push(`Ports ${and(inUse.map(what))} ${during ? "were taken by other programs while OpenBots started" : "are in use by other programs"}.`);
+  for (const entry of busy.filter((each) => each.code !== "EADDRINUSE")) parts.push(`Port ${what(entry)} can't be opened here (${entry.code}).`);
+  if (during) parts.push("Everything this start began is stopped.");
+  parts.push(`Pick free ports with ${PORT_CHOICES}.`);
+  return parts.join(" ");
+}
+
+/** The error for two of the ports set to one: "The server and the web app are both on port 5000: each needs its own. Pick …". */
+export function sharedPortsMessage(shared) {
+  const lines = shared.map((entry) => `The ${entry.labels[0]} and the ${entry.labels[1]} are both on port ${entry.port}`);
+  return `${lines.join("; ")}: each needs its own. Pick free ports with ${PORT_CHOICES}.`;
+}
+
+/**
+ * What went wrong while `start` waited, from the server's log since this start (`serverLog`: a
+ * listen error names its address) and the supervisor's state.json (`state.listeners`: how binding
+ * the web app's and the launcher API's ports went), for `keys`: `{ ports: [{ key, label, port,
+ * code }], other: [{ key, label, message }] }` (a listener that failed for another reason).
+ */
+export function startupProblem({ serverLog = "", state = null, ports, keys }) {
+  const problem = { ports: [], other: [] };
+  if (keys.includes("t3")) {
+    for (const match of serverLog.matchAll(/\b(EADDRINUSE|EACCES)\b[^\n]*?:(\d{1,5})\b/g)) {
+      if (Number(match[2]) !== ports.t3.port) continue;
+      problem.ports.push({ key: "t3", label: NAMES.t3.label, port: ports.t3.port, code: match[1] });
+      break;
+    }
+  }
+  for (const key of ["web", "control"]) {
+    const result = state?.listeners?.[key];
+    if (!keys.includes(key) || !result || result.ok !== false) continue;
+    if (PORT_CODES.has(result.code)) problem.ports.push({ key, label: NAMES[key].label, port: ports[key].port, code: result.code });
+    else problem.other.push({ key, label: NAMES[key].label, message: String(result.message ?? result.code ?? "unknown error") });
+  }
+  return problem;
+}
+
+/** Whether the supervisor has tried every listener among `keys` (the web app's, the launcher API's) yet. */
+export function listenersSettled(state, keys) {
+  return keys.filter((key) => key === "web" || key === "control").every((key) => state?.listeners?.[key] !== undefined);
+}

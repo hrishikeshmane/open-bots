@@ -1,0 +1,323 @@
+#!/usr/bin/env node
+// Fresh-install QA's app items (FI-02, FI-12, FI-13) end to end on a PRIVATE throwaway T3 (this
+// checkout's launcher, a scratch state dir, T3 on --t3-port, its control API on --control-port, no
+// web; the shared :4773 is never touched) with the fake provider repointed at THIS checkout's
+// agent, in headless Chrome against this checkout's bot-web on --web-port (start it first, naming
+// this run's T3 so `pair` accepts it: `OPEN_BOTS_WEB_PORT=<port>
+// OPEN_BOTS_DEFAULT_SERVER_URL=http://127.0.0.1:<t3-port> npm run dev:web`). Vite's dev server, not
+// the production build like the other e2e runs: step 3 needs /dev/chat-cases, a route only dev
+// builds have. No model call, no Claude process:
+//
+//   1. a new Bot whose intro fails the way Claude on Bedrock fails for a model id this account
+//      rejects (the fake agent's intro replaced, through OPEN_BOTS_FAKE_SCRIPT_DIR, by Claude's
+//      own reply "API Error (claude-haiku-4-5): 400 The provided model identifier is invalid.."
+//      and a failed turn): the raw error is never the Bot's words; the card says the model isn't
+//      available, with the raw error under Details, no Try again on that model, and Pick another
+//      (the edit page); the banner says the intro couldn't start (never "cut off") and keeps Restart;
+//   2. the create form's model hints with claude-bots registered but off (T3 never starts its CLI):
+//      no model claims to be "on your plan" before it ran here, the older Haiku says so;
+//   3. /dev/chat-cases: the card's one-click switch to a model that ran here, and "You answered"
+//      in one piece at 390 beside a long preview (FI-13);
+//   4. re-check r2: the roster says "Model not available" (FI-12), the switch is a save (bot.json
+//      rewritten, its digest recorded in BotState: NEW-3), and in the real chat at 390 an answered
+//      question reads "You answered" on one line, its preview truncated (FI-13);
+//
+// with screenshots at 1440x900 and 390x844, then stops the private server and deletes its state.
+//
+//   node scripts/qa/fresh-install-app-e2e.ts --web-port 5195 [--t3-port 4811 --control-port 4812] --out /tmp/fi-app-shots
+import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
+import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
+import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
+import { BOTS_PROVIDER_INSTANCE_ID, botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
+import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const { values } = parseArgs({
+  options: {
+    "web-port": { type: "string", default: "5195" },
+    "t3-port": { type: "string", default: "4811" },
+    "control-port": { type: "string", default: "4812" },
+    out: { type: "string", default: path.join(os.tmpdir(), "fi-app-shots") },
+    keep: { type: "boolean", default: false },
+  },
+});
+for (const port of [values["web-port"], values["t3-port"], values["control-port"]]) {
+  if (["3773", "3774", "4773", "4779"].includes(port!)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's T3; 4773/4779 the shared server)`);
+}
+
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "fi-app-state-"));
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
+const say = (text: string) => process.stdout.write(`${text}\n`);
+const checks: Array<{ readonly name: string; readonly ok: boolean }> = [];
+const check = (name: string, ok: boolean, detail?: unknown) => {
+  checks.push({ name, ok });
+  say(`${ok ? "ok  " : "FAIL"} ${name}${ok || detail === undefined ? "" : ` ${JSON.stringify(detail)}`}`);
+};
+const FAKE = { instanceId: "fake", model: "default" };
+const RAW = "API Error (claude-haiku-4-5): 400 The provided model identifier is invalid..";
+// What a new Bot's intro asks, with answers long enough to overflow a phone's row.
+const QUESTION = {
+  steps: [
+    {
+      question: "Three quick questions will help me set up.",
+      fields: [
+        { id: "task", title: "First task", options: ["Check a fresh install end to end"] },
+        { id: "updates", title: "Updates", options: ["Short, when a check finishes"] },
+      ],
+    },
+    { say: "Recording your answers now." },
+  ],
+};
+
+let exitCode = 0;
+try {
+  say(`private T3 on :${values["t3-port"]} (state ${scratch})`);
+  openbots("start", "--no-web", "--port", values["t3-port"]!, "--control-port", values["control-port"]!);
+  const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
+  const t3 = (...scopes: Array<string>) => ({ url: t3Url, token: (JSON.parse(openbots("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token });
+  const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim() });
+
+  // ---- the fake agent, its intro replaced by what Claude on Bedrock answers -----------------------
+  const scripts = path.join(scratch, "fake-scripts");
+  fs.mkdirSync(scripts, { recursive: true });
+  fs.writeFileSync(
+    path.join(scripts, "intro.json"),
+    `${JSON.stringify({ title: "Intro on a model this account can't use", description: "Claude's reply for a Bedrock 400, then a failed turn.", steps: [{ say: RAW }, { fail: "Claude gave up after repeated API errors." }] }, null, 2)}\n`,
+  );
+  await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) =>
+    client.upsertLocalAcpInstance({ instanceId: "fake", displayName: "Fake agent", commandPath: process.execPath, commandArgs: [path.join(repo, "packages/fake-agent/src/main.ts")], environment: { OPEN_BOTS_FAKE_SCRIPT_DIR: scripts } }),
+  );
+  // claude-bots on a stub `claude` (prints a version, never runs Claude): T3 lists its models.
+  const ensured = await control.ensureBotsProvider();
+  if (!ensured.ok) throw new Error(`ensure: ${ensured.error}`);
+  const stub = path.join(scratch, "stub-bin", "claude");
+  fs.mkdirSync(path.dirname(stub), { recursive: true });
+  fs.writeFileSync(stub, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "2.1.296 (Claude Code)"; exit 0; fi\necho "stub claude: no model here" >&2\nexit 1\n', { mode: 0o755 });
+  const bots = botsProviderInstanceConfig(ensured.value.configDir, ensured.value.providerEnvironment);
+  await withT3Script(t3("providers:manage"), (client) => client.upsertProviderInstance(BOTS_PROVIDER_INSTANCE_ID, { ...bots, config: { ...(bots.config as Record<string, unknown>), binaryPath: stub } }));
+
+  // ---- a new Bot with its intro pending ----------------------------------------------------------
+  const slug = "fresh-haiku";
+  const listing = await control.listBots();
+  if (!listing.ok) throw new Error(`private control API: ${listing.error}`);
+  const workspaceRoot = path.join(listing.value.root, slug);
+  await control.createBotFolder(slug);
+  const spec = { specVersion: 1, id: slug, version: "1.0.0", name: "Fresh Haiku", description: "Install QA.", avatar: { shape: "triangle", color: "#4b9cf5" }, persona: { soul: "", rules: "Be brief." }, provenance: { createdWith: "open-bots qa fresh-install-app" } };
+  const projectId = await withT3Script(t3(), (client) => client.ensureProject({ workspaceRoot, title: spec.name }));
+  const botJson = `${JSON.stringify(spec, null, 2)}\n`;
+  await withT3Script(t3(), (client) => client.writeFile(workspaceRoot, "bot.json", botJson));
+  await withT3Script(t3(), (client) => client.writeFile(workspaceRoot, "MEMORY.md", "# Memory\n"));
+  const threadId = await withT3Script(t3(), (client) => client.launchThread({ projectId, title: spec.name, model: FAKE, runtimeMode: "approval-required" }));
+  await withT3Script(t3(), (client) => client.pinThread(threadId));
+  const environmentId = ((await (await fetch(`${t3Url}/.well-known/t3/environment`)).json()) as { environmentId: string }).environmentId;
+  const now = new Date().toISOString();
+  // As bot-web's create records it: the bot.json OpenBots wrote, by digest (the switch saves over it).
+  const state = { ...(botStateJson(adoptBotState({ slug, environmentId, projectId, workspaceRoot, homeThreadId: threadId, spec: spec as never, model: FAKE, now })) as Record<string, unknown>), generated: { "bot.json": integrityOf(botJson) }, intro: { status: "pending", at: now } };
+  const saved = await control.putBotState(slug, state as never, { create: true });
+  check("BotState saved with the intro pending", saved.ok, saved.ok ? undefined : saved.error);
+
+  // ---- the browser -------------------------------------------------------------------------------
+  const out = path.resolve(values.out!);
+  fs.mkdirSync(out, { recursive: true });
+  const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
+  if (!link) throw new Error("no pairing link");
+  const web = `http://127.0.0.1:${values["web-port"]}`;
+  const theme = (dark: boolean) => [{ dark }, { eval: `document.documentElement.classList.toggle('dark', ${dark}), 'noop'` }];
+  const shots = (name: string) => [{ screenshot: path.join(out, `${name}-light.png`) }, ...theme(true), { sleep: 400 }, { screenshot: path.join(out, `${name}-dark.png`) }, ...theme(false), { sleep: 300 }];
+  const toBottom = { eval: "document.querySelector('[data-testid=chat-feed]')?.scrollTo({ top: 1e9 }), 'noop'" };
+  const read = (label: string) => ({
+    eval: `JSON.stringify({
+      label: ${JSON.stringify(label)},
+      replies: [...document.querySelectorAll('[data-testid=assistant-message]')].map((row) => row.textContent.replace(/\\s+/g, ' ').trim()),
+      cards: [...document.querySelectorAll('[data-testid=error-card]')].map((card) => ({
+        cause: card.dataset.cause ?? null,
+        text: card.textContent.replace(/\\s+/g, ' ').trim(),
+        details: card.querySelector('[data-testid=error-details]')?.textContent ?? null,
+        retry: card.querySelector('[data-testid=model-retry]') !== null || [...card.querySelectorAll('button')].some((button) => button.textContent.includes('Try again')),
+        pick: card.querySelector('[data-testid=model-pick]')?.getAttribute('href') ?? null,
+        switchTo: card.querySelector('[data-testid=model-switch]')?.textContent.trim() ?? null,
+      })),
+      banner: (() => { const box = document.querySelector('[data-testid=intro-cut-off]'); return box ? { failure: box.dataset.failure, text: box.textContent.replace(/\\s+/g, ' ').trim(), restart: box.querySelector('[data-testid=intro-restart]') !== null } : null; })(),
+      hints: [...document.querySelectorAll('[role=option]')].map((option) => option.textContent.replace(/\\s+/g, ' ').trim()),
+      roster: document.querySelector('[data-testid=roster-row][data-slug=${slug}]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null,
+      answered: [...document.querySelectorAll('[data-testid=outcome-line]')].filter((line) => line.textContent.includes('You answered')).map((line) => {
+        const label = [...line.querySelectorAll('span')].find((span) => span.textContent === 'You answered');
+        const box = label?.getBoundingClientRect();
+        const detail = line.querySelector('[data-outcome-detail]');
+        return {
+          text: line.textContent.replace(/\\s+/g, ' ').trim(),
+          labelHeight: box ? Math.round(box.height) : null,
+          labelWidth: box ? Math.round(box.width) : null,
+          lineHeight: Math.round(line.getBoundingClientRect().height),
+          detailTruncated: detail ? detail.scrollWidth > detail.clientWidth : null,
+          fits: line.getBoundingClientRect().right <= document.documentElement.clientWidth + 0.5,
+        };
+      }),
+    })`,
+  });
+  const steps = [
+    { goto: link },
+    { waitFor: "[data-testid=app-shell]" },
+    { sleep: 1_500 },
+    // 1. the intro on a model this account can't use
+    { goto: `${web}/bots/${slug}` },
+    { waitFor: "[data-testid=error-card]" },
+    { sleep: 1_200 },
+    read("intro-failed-desktop"),
+    ...shots("01-intro-model-unavailable-1440"),
+    { click: "[data-testid=error-details-toggle]" },
+    { sleep: 300 },
+    read("intro-details-desktop"),
+    ...shots("02-intro-details-1440"),
+    { viewport: [390, 844] },
+    { sleep: 800 },
+    toBottom,
+    read("intro-failed-phone"),
+    ...shots("03-intro-model-unavailable-390"),
+    { viewport: [1440, 900] },
+    { sleep: 600 },
+    // …one click to the other model (the fake agent's second one): the Bot moves, Try again shows
+    { click: "[data-testid=model-switch]" },
+    { sleep: 2_500 },
+    read("switched-desktop"),
+    ...shots("03b-switched-1440"),
+    // 4. a question answered in the real chat, at 390 (FI-13, as the r2 re-check saw it)
+    { viewport: [390, 844] },
+    { sleep: 600 },
+    { type: ["[data-testid=composer-input]", `/script ${JSON.stringify(QUESTION)}`] },
+    { press: "Enter" },
+    { waitFor: "[data-testid=question-card]" },
+    { sleep: 600 },
+    { eval: "document.querySelectorAll('[data-testid=question-card] fieldset').forEach((set) => set.querySelector('[data-testid=question-option]')?.click()), 'noop'" },
+    { sleep: 300 },
+    { click: "[data-testid=question-submit]" },
+    { sleep: 2_500 },
+    toBottom,
+    { sleep: 400 },
+    read("answered-real-phone"),
+    ...shots("09-you-answered-chat-390"),
+    { viewport: [1440, 900] },
+    { sleep: 600 },
+    // 2. the create form's model hints (Bots (Claude) off: listed, never run)
+    { goto: `${web}/bots/new/blank` },
+    { waitFor: "[data-testid=bot-provider]" },
+    { sleep: 1_000 },
+    { click: "[data-testid=bot-provider]" },
+    { sleep: 400 },
+    { eval: "[...document.querySelectorAll('[role=option]')].find((option) => option.textContent.includes('Bots (Claude)'))?.click(), 'noop'" },
+    { sleep: 500 },
+    { click: "[data-testid=bot-model]" },
+    { sleep: 600 },
+    read("hints-desktop"),
+    ...shots("04-model-hints-1440"),
+    { press: "Escape" },
+    { viewport: [390, 844] },
+    { sleep: 600 },
+    { click: "[data-testid=bot-model]" },
+    { sleep: 600 },
+    ...shots("05-model-hints-390"),
+    { press: "Escape" },
+    { viewport: [1440, 900] },
+    // 3. the dev cases: the one-click switch, and "You answered" at 390
+    { goto: `${web}/dev/chat-cases` },
+    { waitFor: "[data-testid=case-model-unavailable]" },
+    { sleep: 1_000 },
+    { eval: "document.querySelector('[data-testid=case-model-unavailable]')?.scrollIntoView(), 'noop'" },
+    { sleep: 400 },
+    read("cases-desktop"),
+    ...shots("06-switch-card-1440"),
+    { viewport: [390, 844] },
+    { sleep: 800 },
+    { eval: "document.querySelector('[data-testid=case-model-unavailable]')?.scrollIntoView(), 'noop'" },
+    { sleep: 400 },
+    ...shots("07-switch-card-390"),
+    { eval: "document.querySelector('[data-testid=case-answered-long]')?.scrollIntoView(), 'noop'" },
+    { sleep: 400 },
+    read("answered-phone"),
+    ...shots("08-you-answered-390"),
+  ];
+  const stepsFile = path.join(scratch, "steps.json");
+  fs.writeFileSync(stepsFile, JSON.stringify(steps), { mode: 0o600 });
+  let report: { readonly evals?: ReadonlyArray<string>; readonly error?: string; readonly console?: ReadonlyArray<string>; readonly pageErrors?: ReadonlyArray<string> } = {};
+  try {
+    report = JSON.parse(execFileSync(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", stepsFile, "--timeout", "45000"], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }));
+  } catch (error) {
+    report = JSON.parse((error as { stdout?: string }).stdout ?? "{}");
+  }
+  fs.writeFileSync(path.join(out, "console.json"), JSON.stringify({ console: report.console ?? [], pageErrors: report.pageErrors ?? [] }, null, 2));
+  check("the browser run finished", !report.error, report.error);
+  check("no page errors", (report.pageErrors ?? []).length === 0, report.pageErrors);
+  type Seen = {
+    label: string;
+    replies: Array<string>;
+    cards: Array<{ cause: string | null; text: string; details: string | null; retry: boolean; pick: string | null; switchTo: string | null }>;
+    banner: { failure: string; text: string; restart: boolean } | null;
+    hints: Array<string>;
+    roster: string | null;
+    answered: Array<{ text: string; labelHeight: number | null; labelWidth: number | null; lineHeight?: number; detailTruncated?: boolean | null; fits?: boolean }>;
+  };
+  const seen = new Map((report.evals ?? []).filter((value) => value !== "noop").map((value) => JSON.parse(value) as Seen).map((entry) => [entry.label, entry]));
+  fs.writeFileSync(path.join(out, "seen.json"), JSON.stringify(Object.fromEntries(seen), null, 2));
+  const at = (label: string) => seen.get(label);
+
+  const failed = at("intro-failed-desktop");
+  check("the raw API error is never the Bot's reply", failed !== undefined && !failed.replies.some((reply) => reply.includes("API Error")), failed?.replies);
+  const card = failed?.cards[0];
+  check("one card: the model isn't available on your account", failed?.cards.length === 1 && card?.cause === "model-unavailable" && card.text.includes("This model isn't available on your account"), failed?.cards);
+  check("…it says the Bot couldn't reply on the model, in plain words", card?.text.includes("couldn't reply on") === true && card.text.includes("your provider doesn't offer it on this account"), card?.text);
+  check("…the raw error is folded (not shown until Details)", card?.details === null && card?.text.includes("model identifier is invalid") === false, card);
+  check("…no Try again on the same model, and Pick another opens the edit page", card?.retry === false && card?.pick === `/bots/${slug}/edit`, card);
+  check("Details shows the raw error as Claude gave it", at("intro-details-desktop")?.cards[0]?.details === RAW, at("intro-details-desktop")?.cards[0]?.details);
+  const banner = failed?.banner;
+  check("the intro banner says it couldn't start (not 'cut off'), points at the model, and keeps Restart intro", banner?.failure === "model" && banner.text.startsWith("The intro couldn't start: this model isn't available") && !banner.text.includes("cut off") && banner.restart, banner);
+  check("…the same at 390", at("intro-failed-phone")?.cards[0]?.cause === "model-unavailable" && at("intro-failed-phone")?.banner?.failure === "model", at("intro-failed-phone"));
+
+  const switched = at("switched-desktop");
+  // The intro's own card: no Try again (it would send the intro as a plain message); the banner restarts it.
+  check("after the switch: the card says where it runs now, no switch and no Try again on the intro's turn", switched?.cards[0]?.text.includes("It's on Fake, slow stream now.") === true && switched.cards[0]?.retry === false && switched.cards[0]?.switchTo === null, switched?.cards);
+  check("…and the banner says to restart the intro on it", switched?.banner?.failure === "model" && switched.banner.text.includes("now: restart the intro") === true, switched?.banner);
+  // Once more on a network error: after the browser run, fetch may reuse a closed keep-alive socket.
+  const moved = await control.botState(slug).then((first) => (first.ok ? first : control.botState(slug)));
+  const movedModel = moved.ok ? (moved.value as { model?: string | null }).model : null;
+  check("…the Bot itself moved (BotState's model), not only the thread", moved.ok && typeof movedModel === "string" && movedModel !== "default", moved.ok ? movedModel : moved.error);
+
+  check("the roster says 'Model not available', not T3's 'Claude gave up…' (FI-12)", failed?.roster?.includes("Model not available") === true && !failed.roster.includes("Claude gave up"), failed?.roster);
+  // NEW-3: the switch is the edit page's save: bot.json rewritten and its digest recorded.
+  const onDisk = fs.readFileSync(path.join(workspaceRoot, "bot.json"), "utf8");
+  const generated = moved.ok ? ((moved.value as { generated?: Record<string, string> }).generated ?? {}) : {};
+  check("the switch saved bot.json the normal way: BotState records the digest of the bot.json on disk (no drift, the export carries it)", generated["bot.json"] === integrityOf(onDisk), { recorded: generated["bot.json"], onDisk: integrityOf(onDisk) });
+  const real = at("answered-real-phone")?.answered.at(-1);
+  check("in the real chat at 390, 'You answered' is one line and its preview truncates (FI-13)", real !== undefined && real.labelHeight !== null && real.labelHeight <= 24 && real.lineHeight !== undefined && real.lineHeight <= 24 && real.detailTruncated === true && real.fits === true, real);
+
+  const hints = at("hints-desktop")?.hints ?? [];
+  say(`model options: ${JSON.stringify(hints)}`);
+  check("the create form lists Claude's models with hints", hints.some((hint) => hint.includes("Haiku")), hints);
+  check("…none claims to be on your plan before it ran here", hints.length > 0 && !hints.some((hint) => hint.includes("on your plan")), hints);
+  check("…the older Haiku says so, and nothing ran here yet", hints.some((hint) => hint.includes("Haiku 4.5") && hint.includes("light, older model")) && hints.some((hint) => hint.includes("Haiku 5.5") && hint.includes("lightest · not tried here yet")), hints);
+
+  check("the dev case offers one click to the model that ran here", at("cases-desktop")?.cards.some((entry) => entry.switchTo === "Switch to Claude Haiku 5.5") === true, at("cases-desktop")?.cards);
+  const answered = at("answered-phone")?.answered[0];
+  check("'You answered' stays on one line at 390 beside a long preview (FI-13)", answered !== undefined && answered.labelHeight !== null && answered.labelHeight <= 24 && (answered.labelWidth ?? 0) > 60, answered);
+  say(`screenshots in ${out}`);
+} catch (error) {
+  exitCode = 1;
+  check("the run", false, String((error as Error)?.stack ?? error));
+} finally {
+  try {
+    openbots("stop");
+  } catch {
+    // already stopped
+  }
+  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+}
+const failedCount = checks.filter((entry) => !entry.ok).length;
+say(JSON.stringify({ checks: checks.length, failed: failedCount }));
+process.exit(failedCount > 0 || exitCode !== 0 ? 1 : 0);

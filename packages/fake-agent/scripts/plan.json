@@ -1,0 +1,47 @@
+{
+  "title": "Plan updates: a todo list that progresses, then a proposed plan",
+  "description": "ACP plan_update items (T3 todo_list, hidden in the feed; its running step is the pending-row label) progressing over a few seconds, then a markdown plan (T3 proposed_plan).",
+  "steps": [
+    {
+      "plan": [
+        { "content": "Collect venue quotes", "status": "in_progress" },
+        { "content": "Check team calendars" },
+        { "content": "Draft the offsite agenda" }
+      ]
+    },
+    { "wait": 1500 },
+    {
+      "plan": [
+        { "content": "Collect venue quotes", "status": "completed" },
+        { "content": "Check team calendars", "status": "in_progress" },
+        { "content": "Draft the offsite agenda" }
+      ]
+    },
+    { "wait": 1500 },
+    {
+      "plan": [
+        { "content": "Collect venue quotes", "status": "completed" },
+        { "content": "Check team calendars", "status": "completed" },
+        { "content": "Draft the offsite agenda", "status": "in_progress" }
+      ]
+    },
+    { "wait": 1500 },
+    {
+      "plan": [
+        { "content": "Collect venue quotes", "status": "completed" },
+        { "content": "Check team calendars", "status": "completed" },
+        { "content": "Draft the offsite agenda", "status": "completed" }
+      ]
+    },
+    {
+      "proposePlan": "# Offsite plan\n\n1. Hold Lisbon for Nov 12–14\n2. Book flights for 14 people\n3. Send the agenda Friday\n"
+    },
+    { "say": "That's the plan. Say the word and I'll start on step 1." }
+  ],
+  "qa": [
+    {
+      "name": "default",
+      "expect": { "items": ["todo_list", "proposed_plan", "assistant_message"], "text": ["That's the plan."] }
+    }
+  ]
+}

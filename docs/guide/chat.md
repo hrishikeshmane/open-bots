@@ -1,0 +1,76 @@
+# Chats, approvals, files and search
+
+## Chat
+
+- Type and press **Enter**. **Shift+Enter** adds a new line. **↑** in an empty box brings back
+  your last message.
+- While a Bot is working, Enter **steers** it (your message joins the work in progress) where the
+  model allows, or **queues** it for after this reply. The send button says which, and
+  **Ctrl+Enter** (⌘Enter on a Mac) does the other.
+- **Stop** (the square button, or **Ctrl+.**) stops the reply. **Stop all running Bots** in the
+  command palette stops every Bot.
+- Point at one of your messages (or long-press it on a phone) to quote, copy, react or **Send
+  again**; on your last one, **Edit as a new message**. Nothing is taken back: both add a new
+  message.
+- The details pane (**Ctrl+\\**) shows the Bot's apps, chats, routines, memory, files and usage.
+- Each Bot keeps what it learns in plain files: `MEMORY.md` (its notes) and `USER.md` (about you).
+  **Memory** in the details pane shows them, with search and edit.
+
+## Approvals
+
+<img src="../showcase/approval-card-1440-dark.png" width="620" alt="Chief of Staff asks to change notes/today.md: Allow once, Allow edits this session, Deny and Always allow, with a note that Always allow saves a rule for exactly that file">
+
+When a Bot wants to change something, it shows a card with exactly what it will do:
+
+| Button | What it does |
+| --- | --- |
+| **Allow once** | Runs this one request. |
+| **Allow this session** | Lets the same kind of request through without a card until the Bot's session ends (after about 30 idle minutes, a restart, or a change to its persona or apps). On a file change it reads **Allow edits this session**. Never offered for app calls. |
+| **Always allow** | Saves one exact rule for this Bot: one simple file command in its folder (`mkdir`, `touch`, `cp`, `mv`, `rm` or `rmdir`), one file, one website, or one internal email address. Matching requests then run with "Allowed by rule" in the chat. Claude Bots only. |
+| **Allow next time** | Shown instead of Always allow on a card that closed (after a Stop or a restart): saves the same rule, runs nothing now. |
+| **Deny** | Says no. The Bot is told. |
+
+- **Drafts.** Emails and posts show as drafts with where they go: **Send**, **Edit** (tell the
+  Bot what to change) and **Discard** (under **⋯**). A new, outside or look-alike recipient needs
+  a tap first, and **View full request** shows everything the call would send.
+- **Without a card:** read-only work (listing files, reading its own folder, reading your granted
+  apps). Every command shows in the work log ("Worked for 12s ›").
+- **Saved rules:** see and revoke them in **Settings › Rules**, or in the Bot's own Rules section.
+- How rules are matched, and what never qualifies: [Safety](safety.md#the-rules-bots-run-under).
+
+## Side chats
+
+Besides its home chat, a Bot can have more chats: **New chat** (the **+** next to **Chats** in the
+details pane). A side chat has the same persona, memory, apps and rules, but doesn't see the home
+chat. Rename, archive or delete side chats there; the home chat can't be archived or deleted.
+Deleting a chat removes its messages; what the Bot saved to memory or files stays.
+
+A routine can run in a fresh chat each time, so it doesn't fill the home chat
+([Routines](routines.md)).
+
+## Files
+
+- **In:** attach files with **+** in the chat box (up to 25 MB each). They land in the Bot's
+  `inbox/` folder, and the message names them. Images also go to the model as images when it
+  takes them.
+- **Out:** a Bot saves files in its `out/` folder and links them in its reply. They show as file
+  cards with **Preview** and **Download**.
+- The Bot's **Files** page (and the Files section in the details pane) lists both, newest first,
+  with previews for images, PDF, text, Markdown and CSV. Everything else downloads.
+- A Bot may keep 200 MB and 300 files in `inbox/`.
+- Codex Bots write text files only ([Codex Bots](codex-bots.md)).
+
+## Search
+
+- **Ctrl+K** (⌘K on a Mac) opens the command palette: jump to a Bot, run a command, or search
+  messages across every Bot's chats. Put a query in quotes ("invoice") to list only messages.
+- **Ctrl+F** (⌘F on a Mac) finds text in the open chat, older messages included.
+- On a phone, use the search field on the home screen.
+- **?** lists every keyboard shortcut.
+
+## Share a Bot
+
+**Export this Bot…** in the command palette saves it as an `.openbots.json`
+file: its persona, starter routines and the apps it works best with, never its memory or secrets.
+**Import** on the New Bot page shows a preview with any warnings first; an imported Bot arrives with
+its routines paused and no apps granted.

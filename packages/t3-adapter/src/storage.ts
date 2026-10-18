@@ -1,0 +1,229 @@
+/**
+ * Persistence for the connection runtime, over the host's key/value storage
+ * (localStorage in bot-web, a Map in tests).
+ *
+ * Ported from T3's apps/mobile/src/connection/{storage,catalog-store}.ts (the
+ * bearer-only client). The connection catalog holds saved servers and their
+ * bearer credentials.
+ *
+ * The orchestration cache (shell/thread snapshots for instant cold start) is
+ * in-memory for now: everything still works, it just resynchronizes on reload.
+ * Porting T3 web's IndexedDB cache (apps/web/src/connection/storage.ts) is a
+ * drop-in follow-up behind the same EnvironmentCacheStore service.
+ */
+import { TokenStore } from "@t3tools/client-runtime/authorization";
+import {
+  ConnectionTransientError,
+  CredentialStore,
+  GitHubRoutingPermissions,
+  makeGitHubRoutingPermissions,
+  ProfileStore,
+} from "@t3tools/client-runtime/connection";
+import {
+  ConnectionCatalogDocument,
+  type ConnectionCatalogDocument as ConnectionCatalogDocumentType,
+  EMPTY_CONNECTION_CATALOG_DOCUMENT,
+  Persistence,
+  putRemoteDpopTokenInCatalog,
+  registerConnectionInCatalog,
+  removeCatalogValue,
+  removeConnectionFromCatalog,
+  replaceCatalogValue,
+  setConnectionEnabledInCatalog,
+  setRoutesInCatalog,
+} from "@t3tools/client-runtime/platform";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+
+import type { KeyValueStorage } from "./types.ts";
+
+export const CONNECTION_CATALOG_KEY = "openbots:connection-catalog:v1";
+
+const ConnectionCatalogDocumentJson = Schema.fromJsonString(ConnectionCatalogDocument);
+const decodeCatalog = Schema.decodeEffect(ConnectionCatalogDocumentJson);
+const encodeCatalog = Schema.encodeEffect(ConnectionCatalogDocumentJson);
+
+function catalogError(operation: string, cause: unknown) {
+  return new ConnectionTransientError({
+    reason: "remote-unavailable",
+    detail: `Could not ${operation} the local connection catalog: ${String(cause)}`,
+  });
+}
+
+/** Minimal synchronous key/value storage (window.localStorage, or a Map in tests); defined in types.ts. */
+export type { KeyValueStorage };
+
+export function memoryStorage(): KeyValueStorage {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => void map.set(key, value),
+    removeItem: (key) => void map.delete(key),
+  };
+}
+
+export const makeCatalogStore = Effect.fn("t3Adapter.storage.makeCatalogStore")(function* (
+  storage: KeyValueStorage,
+) {
+  const state = yield* Ref.make<Option.Option<ConnectionCatalogDocumentType>>(Option.none());
+  const lock = yield* Semaphore.make(1);
+  const load = Effect.gen(function* () {
+    const cached = yield* Ref.get(state);
+    if (Option.isSome(cached)) return cached.value;
+    const raw = yield* Effect.try({ try: () => storage.getItem(CONNECTION_CATALOG_KEY), catch: (cause) => catalogError("load", cause) });
+    const catalog =
+      raw === null || raw.trim() === ""
+        ? EMPTY_CONNECTION_CATALOG_DOCUMENT
+        : yield* decodeCatalog(raw).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Discarding a corrupt connection catalog", error).pipe(
+                Effect.as(EMPTY_CONNECTION_CATALOG_DOCUMENT),
+              ),
+            ),
+          );
+    yield* Ref.set(state, Option.some(catalog));
+    return catalog;
+  });
+  const read = lock.withPermits(1)(load);
+  const update = (transform: (catalog: ConnectionCatalogDocumentType) => ConnectionCatalogDocumentType) =>
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        const next = transform(yield* load);
+        const encoded = yield* encodeCatalog(next).pipe(Effect.mapError((cause) => catalogError("encode", cause)));
+        yield* Effect.try({ try: () => storage.setItem(CONNECTION_CATALOG_KEY, encoded), catch: (cause) => catalogError("save", cause) });
+        yield* Ref.set(state, Option.some(next));
+      }),
+    );
+  return { read, update };
+});
+
+function targetError(
+  operation:
+    | "list-targets"
+    | "list-disabled-targets"
+    | "register-connection"
+    | "set-connection-routes"
+    | "remove-connection"
+    | "set-connection-enabled",
+  error: ConnectionTransientError,
+) {
+  return new Persistence.ConnectionPersistenceError({ operation, message: error.message });
+}
+
+/** The in-memory orchestration cache (see the module comment). */
+const memoryEnvironmentCache = Persistence.EnvironmentCacheStore.of({
+  loadShell: () => Effect.succeedNone,
+  saveShell: () => Effect.void,
+  loadThread: () => Effect.succeedNone,
+  saveThread: () => Effect.void,
+  removeThread: () => Effect.void,
+  loadServerConfig: () => Effect.succeedNone,
+  saveServerConfig: () => Effect.void,
+  loadVcsRefs: () => Effect.succeedNone,
+  saveVcsRefs: () => Effect.void,
+  removeVcsRefs: () => Effect.void,
+  clearVcsRefs: () => Effect.void,
+  clear: () => Effect.void,
+});
+
+export const layerWithStorage = (storage: KeyValueStorage) =>
+  Layer.effectContext(
+    Effect.gen(function* () {
+      const catalog = yield* makeCatalogStore(storage);
+      const githubRoutingPermissions = yield* makeGitHubRoutingPermissions({
+        read: catalog.read.pipe(Effect.map((document) => document.githubRoutingPermissions ?? [])),
+        write: (githubRoutingPermissions) => catalog.update((document) => ({ ...document, githubRoutingPermissions })),
+      });
+      const targetStore = Persistence.ConnectionTargetStore.of({
+        list: catalog.read.pipe(
+          Effect.map((document) => document.targets),
+          Effect.mapError((error) => targetError("list-targets", error)),
+        ),
+        listDisabled: catalog.read.pipe(
+          Effect.map((document) => document.disabledEnvironmentIds),
+          Effect.mapError((error) => targetError("list-disabled-targets", error)),
+        ),
+      });
+      const registrationStore = Persistence.ConnectionRegistrationStore.of({
+        register: (registration, routes) =>
+          catalog
+            .update((document) => registerConnectionInCatalog(document, registration, routes))
+            .pipe(Effect.mapError((error) => targetError("register-connection", error))),
+        setRoutes: (environmentId, routes) =>
+          catalog
+            .update((document) => setRoutesInCatalog(document, environmentId, routes))
+            .pipe(Effect.mapError((error) => targetError("set-connection-routes", error))),
+        remove: (environmentId) =>
+          catalog
+            .update((document) => removeConnectionFromCatalog(document, environmentId))
+            .pipe(Effect.mapError((error) => targetError("remove-connection", error))),
+        setEnabled: (environmentId, enabled) =>
+          catalog
+            .update((document) => setConnectionEnabledInCatalog(document, environmentId, enabled))
+            .pipe(Effect.mapError((error) => targetError("set-connection-enabled", error))),
+      });
+      const profileStore = ProfileStore.make({
+        get: (connectionId) =>
+          catalog.read.pipe(
+            Effect.map((document) =>
+              Option.fromUndefinedOr(document.profiles.find((candidate) => candidate.connectionId === connectionId)),
+            ),
+          ),
+        put: (profile) =>
+          catalog.update((document) => ({
+            ...document,
+            profiles: replaceCatalogValue(document.profiles, (value) => value.connectionId, profile),
+          })),
+        remove: (connectionId) =>
+          catalog.update((document) => ({
+            ...document,
+            profiles: removeCatalogValue(document.profiles, (value) => value.connectionId, connectionId),
+          })),
+      });
+      const credentialStore = CredentialStore.make({
+        get: (connectionId) =>
+          catalog.read.pipe(
+            Effect.map((document) =>
+              Option.fromUndefinedOr(document.credentials.find((entry) => entry.connectionId === connectionId)?.credential),
+            ),
+          ),
+        put: (connectionId, credential) =>
+          catalog.update((document) => ({
+            ...document,
+            credentials: replaceCatalogValue(document.credentials, (value) => value.connectionId, { connectionId, credential }),
+          })),
+        remove: (connectionId) =>
+          catalog.update((document) => ({
+            ...document,
+            credentials: removeCatalogValue(document.credentials, (value) => value.connectionId, connectionId),
+          })),
+      });
+      const remoteTokenStore = TokenStore.make({
+        get: (environmentId) =>
+          catalog.read.pipe(
+            Effect.map((document) =>
+              Option.fromUndefinedOr(document.remoteDpopTokens.find((token) => token.environmentId === environmentId)),
+            ),
+          ),
+        put: (token) => catalog.update((document) => putRemoteDpopTokenInCatalog(document, token)),
+        remove: (environmentId) =>
+          catalog.update((document) => ({
+            ...document,
+            remoteDpopTokens: removeCatalogValue(document.remoteDpopTokens, (value) => value.environmentId, environmentId),
+          })),
+      });
+      return Context.make(Persistence.ConnectionTargetStore, targetStore).pipe(
+        Context.add(GitHubRoutingPermissions, githubRoutingPermissions),
+        Context.add(Persistence.ConnectionRegistrationStore, registrationStore),
+        Context.add(ProfileStore.ConnectionProfileStore, profileStore),
+        Context.add(CredentialStore.ConnectionCredentialStore, credentialStore),
+        Context.add(TokenStore.RemoteDpopAccessTokenStore, remoteTokenStore),
+        Context.add(Persistence.EnvironmentCacheStore, memoryEnvironmentCache),
+      );
+    }),
+  );

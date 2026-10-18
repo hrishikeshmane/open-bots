@@ -1,0 +1,285 @@
+/** Pieces the connectors pages and the details section share. */
+import type { ConnectorAppKind } from "@open-bots/bot-kit/chat";
+import { CLASS_LABEL, CLASS_ORDER, classLabel, connectorApp } from "@open-bots/bot-kit/connectors";
+import type { ConnectorsOverview, ExecutorStatus, ToolClassName } from "@open-bots/bot-kit/control";
+import { Button } from "@open-bots/bot-ui/components/button";
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@open-bots/bot-ui/components/empty";
+import { Spinner } from "@open-bots/bot-ui/components/spinner";
+import { AppTile } from "@open-bots/bot-ui/chat/AppTile";
+import { cn } from "@open-bots/bot-ui/lib/utils";
+import { Link } from "@tanstack/react-router";
+import { ShieldAlertIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
+
+import { CommandLine, launcherCli } from "../connection/ui";
+
+/** F4's phone sizes: small buttons grow to a 44px tap target on phones. */
+export { PHONE_TAP } from "../connection/ui";
+/** A switch's touch area grows to 44px on coarse pointers (F3's pattern), its look unchanged. */
+export const SWITCH_HIT = "relative max-md:pointer-coarse:after:absolute max-md:pointer-coarse:after:-inset-3.5";
+/** A text link in a small line: a 44px tall target on phones. */
+export const LINK_TAP = "max-md:inline-flex max-md:min-h-11 max-md:items-center";
+import { setUnsandboxedConnectors, type Loadable } from "../../lib/connectors";
+
+/** The app's brand tile, from its Executor slug. */
+export function AppMark(props: { readonly slug: string; readonly size?: 14 | 16 | 20; readonly className?: string }) {
+  return <AppTile app={connectorApp(props.slug)} className={props.className} size={props.size ?? 20} />;
+}
+
+/** Class chips in severity order; sending, deleting and money stand out. */
+/** Class chips in the "Can access" line's words; with the app's `kind`, its own ("Post" in Slack). */
+export function ClassChips(props: { readonly classes: ReadonlyArray<ToolClassName>; readonly className?: string; readonly kind?: ConnectorAppKind | undefined }) {
+  const classes = CLASS_ORDER.filter((cls) => props.classes.includes(cls));
+  return (
+    <span className={cn("inline-flex flex-wrap items-center gap-1", props.className)} data-testid="class-chips">
+      {classes.map((cls) => (
+        <span
+          className={cn(
+            "rounded-md px-1.5 py-px text-[11px] font-medium whitespace-nowrap",
+            cls === "read" ? "bg-control text-muted-foreground" : cls === "write" ? "bg-control text-foreground" : "bg-warning-surface text-warning-foreground",
+          )}
+          data-class={cls}
+          key={cls}
+        >
+          {props.kind === undefined ? CLASS_LABEL[cls] : classLabel(cls, props.kind)}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** One class as a chip (the audit's class column). */
+export function ClassChip(props: { readonly cls: ToolClassName | null }) {
+  if (props.cls === null) return null;
+  return <ClassChips classes={[props.cls]} />;
+}
+
+export function Notice(props: { readonly title: string; readonly children: ReactNode; readonly action?: ReactNode; readonly testId?: string }) {
+  return (
+    <Empty className="rounded-xl border border-border-soft bg-surface py-10 shadow-card" data-testid={props.testId}>
+      <EmptyHeader>
+        <EmptyTitle className="text-[15px] font-semibold text-strong">{props.title}</EmptyTitle>
+        <EmptyDescription className="text-[13px]">{props.children}</EmptyDescription>
+      </EmptyHeader>
+      {props.action ? <div className="mt-4 grid w-full max-w-md gap-2">{props.action}</div> : null}
+    </Empty>
+  );
+}
+
+/** A titled card of rows, like Settings. */
+export function Section(props: { readonly title: string; readonly description?: ReactNode; readonly actions?: ReactNode; readonly children: ReactNode; readonly testId?: string }) {
+  return (
+    <section className="grid gap-2" data-testid={props.testId}>
+      <div className="flex items-end gap-3 px-1 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[13px] font-semibold text-strong max-md:text-[15px]">{props.title}</h2>
+          {props.description ? <p className="text-[12px] text-muted-foreground max-md:text-[13.5px]">{props.description}</p> : null}
+        </div>
+        {props.actions}
+      </div>
+      <div className="grid grid-cols-[minmax(0,1fr)] divide-y divide-border-soft overflow-hidden rounded-xl border border-border-soft bg-surface shadow-card">{props.children}</div>
+    </section>
+  );
+}
+
+/**
+ * What a connectors page shows until Executor can be used: the pairing hint without a launcher
+ * token, the setup commands until Executor is configured. Children render when it is configured
+ * (down or not: pages show that themselves).
+ */
+export function ExecutorGate(props: { readonly executor: Loadable<ExecutorStatus>; readonly children: (status: ExecutorStatus) => ReactNode }) {
+  const { executor } = props;
+  const { cli } = launcherCli();
+  if (executor.status === "no-control") {
+    return (
+      <Notice testId="connectors-needs-control" title="Pair with the launcher">
+        Apps are connected through the OpenBots launcher on the server. Open a fresh pairing link from <code className="font-mono text-xs">{cli} pair</code> (it carries the launcher's token), then come back.
+      </Notice>
+    );
+  }
+  const status = "value" in executor ? executor.value : null;
+  if (status === null) {
+    if (executor.status === "error") {
+      return (
+        <Notice testId="connectors-error" title="The launcher didn't answer">
+          {executor.httpStatus === 404 ? "This launcher is older than connectors: restart it from a current checkout." : executor.error}
+        </Notice>
+      );
+    }
+    return (
+      <p className="inline-flex items-center gap-2 px-1 text-sm text-muted-foreground" data-testid="connectors-loading">
+        <Spinner className="size-4" /> Checking Executor
+      </p>
+    );
+  }
+  if (!status.configured) {
+    return (
+      <Notice
+        action={
+          <>
+            <CommandLine command={`${cli} executor setup`} />
+            <CommandLine command={`${cli} executor start`} />
+          </>
+        }
+        testId="connectors-setup"
+        title="Set up Executor to connect apps"
+      >
+        Executor keeps your app sign-ins (Gmail, Calendar, Slack…) on this server, and Bots reach them only through what you grant them. The launcher
+        runs it next to the server and keeps its keys out of Bots' reach. Run these on the server host, then reload.
+      </Notice>
+    );
+  }
+  return <>{props.children(status)}</>;
+}
+
+/** Executor in one line: where it runs and whether it answers. */
+export function executorLine(status: ExecutorStatus): string {
+  if (status.mode === "fake") return "Fake Executor (dev)";
+  const where = status.url?.replace(/^https?:\/\//, "") ?? "";
+  return `Executor${status.mode === "managed" ? "" : " (yours)"} · ${where}${status.reachable ? "" : " · not answering"}`;
+}
+
+/** The banner when Executor is set up but something needs fixing. */
+export function ExecutorProblems(props: { readonly status: ExecutorStatus }) {
+  const { status } = props;
+  const { cli } = launcherCli();
+  const problems: Array<{ readonly text: string; readonly commands: ReadonlyArray<string> }> = [];
+  if (!status.reachable) problems.push({ text: `Executor is not answering${status.error ? `: ${status.error}` : "."}`, commands: status.mode === "managed" ? [`${cli} executor start`] : [`${cli} executor status`] });
+  if (status.keyFile && !status.keyFile.ok) problems.push({ text: `Its key file ${status.keyFile.problem}.`, commands: [] });
+  if (status.protection && !status.protection.ok) problems.push({ text: "Bots could read Executor's key or vault: run Set up on the readiness page to rewrite the bots settings.", commands: [] });
+  for (const finding of status.findings.filter((item) => item.level === "warn")) problems.push({ text: finding.message, commands: [] });
+  for (const problem of status.problems) problems.push({ text: problem, commands: [] });
+  if (problems.length === 0) return null;
+  return (
+    <div className="grid gap-2 rounded-xl border border-warning/30 bg-warning-surface px-4 py-3 text-[13px] text-warning-foreground" data-testid="executor-problems" role="status">
+      {problems.map((problem) => (
+        <div className="grid gap-1.5" key={problem.text}>
+          <span>{problem.text}</span>
+          {problem.commands.map((command) => (
+            <CommandLine className="bg-surface" command={command} key={command} />
+          ))}
+        </div>
+      ))}
+      <Link className="text-xs underline underline-offset-2" to="/welcome">
+        Readiness checklist
+      </Link>
+    </div>
+  );
+}
+
+export function SmallButton(props: React.ComponentProps<typeof Button>) {
+  return <Button size="xs" {...props} className={cn("max-md:h-11 max-md:px-4 max-md:text-[15px]", props.className)} />;
+}
+
+type SandboxPolicy = NonNullable<ConnectorsOverview["policy"]>;
+
+/** The sandbox is on the host but set to optional: the remedy is requiring it again, not installing anything. */
+const optionalOnly = (policy: Pick<SandboxPolicy, "available" | "required">) => policy.available === true && policy.required === false;
+
+/** "until …": what brings acting apps back on this host. */
+function sandboxRemedy(policy: SandboxPolicy): string {
+  const escapes = policy.escapes ?? [];
+  if (escapes.length > 0) return `${escapes.join(", ")} ${escapes.length === 1 ? "is" : "are"} removed from the bots settings.json (they run commands outside the sandbox)`;
+  if (optionalOnly(policy)) return "the sandbox is set back to required (Settings › Bots runtime)";
+  const missing = policy.missing && policy.missing.length > 0 ? policy.missing.join(" and ") : "bubblewrap and socat";
+  return `${missing} ${policy.missing?.length === 1 ? "is" : "are"} on the server host`;
+}
+
+/**
+ * Bash runs without the sandbox on this server (or it is not required): say what that means for
+ * apps. Read-only (no opt-in), with "Allow anyway…"; or allowed anyway, with the same warning and a
+ * way back. A paused Bot gets nothing at all, reads included: its grant can act.
+ */
+export function SandboxNotice(props: { readonly policy: SandboxPolicy; readonly botName?: string; readonly paused?: boolean }) {
+  const { policy } = props;
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (policy.sandboxed) return null;
+  const stop = async () => {
+    setBusy(true);
+    await setUnsandboxedConnectors(false);
+    setBusy(false);
+  };
+  return (
+    <div className="grid gap-2 rounded-xl border border-warning/30 bg-warning-surface px-4 py-3 text-[13px] text-warning-foreground" data-state={policy.nonReadAllowed ? "allowed" : "read-only"} data-testid="sandbox-notice" role="status">
+      <div className="flex items-start gap-2.5">
+        <ShieldAlertIcon className="mt-0.5 size-4 shrink-0" />
+        <div className="grid min-w-0 gap-1">
+          <span className="font-semibold">
+            {policy.nonReadAllowed
+              ? "Apps may act without the sandbox"
+              : props.paused
+                ? "Apps are paused: the sandbox is off"
+                : `Apps are read-only here: ${(policy.escapes?.length ?? 0) > 0 ? "the sandbox has exceptions" : optionalOnly(policy) ? "the sandbox is not required" : "Bash runs without the sandbox"}`}
+          </span>
+          <span data-testid="sandbox-warning">{policy.warning}</span>
+          <span className="text-[12.5px] opacity-90" data-testid="sandbox-remedy">
+            {policy.nonReadAllowed
+              ? `You allowed apps that send, change or delete anyway. Turn this off once ${optionalOnly(policy) ? "the sandbox is required again (Settings › Bots runtime)" : "the sandbox works on the server host"}.`
+              : props.paused
+                ? "Its saved grant can send, change or delete, so all its apps are paused, reads included, until you make it read-only or allow it anyway."
+                : `${props.botName ?? "A Bot"} can read, but not send, change or delete, until ${sandboxRemedy(policy)}.`}
+          </span>
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2 ps-6.5">
+        {policy.nonReadAllowed ? (
+          <SmallButton data-testid="disallow-unsandboxed" disabled={busy} onClick={() => void stop()} variant="outline">
+            {busy ? <Spinner className="size-3.5" /> : null} Stop allowing
+          </SmallButton>
+        ) : (
+          <SmallButton data-testid="allow-unsandboxed" onClick={() => setOpen(true)} variant="outline">
+            Allow anyway…
+          </SmallButton>
+        )}
+      </div>
+      <AllowUnsandboxedDialog onOpenChange={setOpen} open={open} policy={policy} />
+    </div>
+  );
+}
+
+/** The opt-in's own confirm: the warning, what it means, and a deliberate "Allow anyway". */
+export function AllowUnsandboxedDialog(props: { readonly policy: Pick<SandboxPolicy, "warning" | "confirm" | "available" | "required" | "escapes">; readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    const result = await setUnsandboxedConnectors(true, props.policy.confirm);
+    setBusy(false);
+    if (!result.ok) return setError(result.error);
+    props.onOpenChange(false);
+  };
+  return (
+    <Dialog onOpenChange={props.onOpenChange} open={props.open}>
+      <DialogPopup data-testid="allow-unsandboxed-dialog">
+        <DialogHeader>
+          <DialogTitle className="text-lg">Let apps send, change or delete without the sandbox?</DialogTitle>
+          <DialogDescription>
+            {props.policy.warning} Shell commands that change anything still ask before they run (read-only ones such as ls or cat do not), but without the sandbox every command runs as you, unconfined: it can read the key
+            Executor uses for every connected app and use it directly, past any grant.{" "}
+            {(props.policy.escapes?.length ?? 0) > 0
+              ? `Removing ${props.policy.escapes?.join(", ")} from the bots settings.json avoids this.`
+              : optionalOnly(props.policy)
+                ? "Setting the sandbox back to required (Settings › Bots runtime) avoids this."
+                : "Installing bubblewrap and socat on the server host avoids this."}
+          </DialogDescription>
+        </DialogHeader>
+        {error ? (
+          <p className="px-6 text-[13px] text-destructive-foreground" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <DialogFooter>
+          <Button onClick={() => props.onOpenChange(false)} type="button" variant="ghost">
+            Cancel
+          </Button>
+          <Button data-testid="confirm-allow-unsandboxed" disabled={busy} onClick={() => void run()} variant="destructive">
+            {busy ? <Spinner className="size-4" /> : null} Allow anyway
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}

@@ -1,0 +1,49 @@
+{
+  "title": "Approval card: a non-outbound write and a shell command, each asking first",
+  "description": "A connectors write (notes_notes_create, not outbound, so a plain approval card rather than a draft) and a shell command, both behind permission requests with Allow once / Always allow / Deny.",
+  "steps": [
+    { "say": "I'll save the meeting notes, then tidy the workspace." },
+    {
+      "mcp": "notes_notes_create",
+      "arguments": { "title": "Vendor sync, Oct 14", "body": "Northwind renewal agreed at $18.4k; DPA pending legal." },
+      "output": { "id": "note-42", "title": "Vendor sync, Oct 14" },
+      "ask": true,
+      "onAccept": [{ "say": "Saved the notes ({{decision}})." }],
+      "onDecline": [{ "say": "Okay, I didn't save the notes." }]
+    },
+    {
+      "run": "rm -rf ./tmp/exports",
+      "output": "",
+      "ask": { "title": "Run `rm -rf ./tmp/exports`?" },
+      "onAccept": [{ "say": "Cleared the old exports." }],
+      "onDecline": [{ "say": "Left the exports folder alone." }]
+    }
+  ],
+  "qa": [
+    {
+      "name": "allow",
+      "respond": { "approvals": ["accept"] },
+      "expect": {
+        "items": ["dynamic_tool", "command_execution", "approval_request"],
+        "tools": ["connectors.notes_notes_create"],
+        "linked": ["connectors.notes_notes_create"],
+        "approvals": 2,
+        "text": ["Saved the notes (accept)", "Cleared the old exports."]
+      }
+    },
+    {
+      "name": "always",
+      "respond": { "approvals": ["acceptForSession"] },
+      "expect": { "approvals": 2, "text": ["Saved the notes (accept)", "Cleared the old exports."] }
+    },
+    {
+      "name": "deny",
+      "respond": { "approvals": ["decline"] },
+      "expect": {
+        "approvals": 2,
+        "text": ["didn't save the notes", "Left the exports folder alone."],
+        "notText": ["Cleared"]
+      }
+    }
+  ]
+}

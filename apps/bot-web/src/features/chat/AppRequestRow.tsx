@@ -1,0 +1,181 @@
+/**
+ * App cards in a Bot's chat (docs/hld/connect-from-chat.md): a Bot asking for an app (its
+ * `openbots-app` block), or a failed connector call whose app needs signing in again. The card
+ * opens the owner's own grant editor for that one app (AppGrantDialog: read only to start, the
+ * sandbox and an imported Bot's ceiling as on Bot settings → Apps), or Executor's sign-in. After a
+ * save the Bot's sessions restart (RC-02), so its next turn has the app; Continue says so to it.
+ * The block itself grants nothing.
+ */
+import { accessList, connectorApp, continueMessage, parseAppRequest, type AppRequestState } from "@open-bots/bot-kit/connectors";
+import type { BotFeedRow } from "@open-bots/bot-kit/chat";
+import type { ToolClassName } from "@open-bots/bot-kit/control";
+import { AppRequestCard, type AppRequestAction, type AppRequestCardProps } from "@open-bots/bot-ui/chat/AppRequestCard";
+import { useNavigate } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
+
+import { refreshCatalogFresh, refreshConnectors } from "../../lib/connectors";
+import { useConnectFlow } from "../connectors/useConnectFlow";
+import { AppGrantDialog } from "./AppGrantDialog";
+import type { AppChatContext } from "./appChat";
+
+type AppRow = Extract<BotFeedRow, { kind: "app-request" | "app-attention" }>;
+
+const CONTINUED = "openbots.appRequest.continued.v1:";
+const continuedHere = (key: string) => {
+  try {
+    return window.sessionStorage.getItem(`${CONTINUED}${key}`) === "1";
+  } catch {
+    return false;
+  }
+};
+const markContinued = (key: string) => {
+  try {
+    window.sessionStorage.setItem(`${CONTINUED}${key}`, "1");
+  } catch {
+    // private mode: the card just offers Continue again
+  }
+};
+
+export function AppRequestRow(props: { readonly row: AppRow; readonly context: AppChatContext | null }) {
+  const { row, context } = props;
+  const navigate = useNavigate();
+  const parsed = useMemo(() => (row.kind === "app-request" ? parseAppRequest(row.json) : null), [row]);
+  const request = row.kind === "app-request" ? (parsed?.ok ? parsed.request : null) : { app: row.app, why: "", access: ["read"] as ReadonlyArray<ToolClassName> };
+  const state: AppRequestState | null = request !== null && context !== null ? context.stateFor(request) : null;
+  const app = state !== null && "app" in state ? state.app : null;
+  const requirement = app?.requirements[0] ?? null;
+  const flow = useConnectFlow(app, requirement?.name ?? null);
+  const [dialog, setDialog] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<{ readonly waiting: number } | null>(null);
+  const [continued, setContinued] = useState(() => continuedHere(row.key));
+  // Continue is for what this card did (its Save or its sign-in), never an app the Bot already had.
+  const [signedInHere, setSignedInHere] = useState(false);
+  const acted = saved !== null || signedInHere;
+
+  // A failed call: ask Executor afresh (past the launcher's cache) whether its app needs a sign-in.
+  useEffect(() => {
+    if (row.kind === "app-attention") void refreshCatalogFresh();
+  }, [row.kind]);
+  // Signed in: the catalog moves the app to connected.
+  useEffect(() => {
+    if (flow.flow.status !== "done") return;
+    setSignedInHere(true);
+    void refreshConnectors("catalog");
+  }, [flow.flow.status]);
+
+  const look = connectorApp(request?.app ?? (row.kind === "app-attention" ? row.app : "app"));
+  const tile = { slug: look.slug, label: state?.label ?? look.label, icon: look.icon };
+  // A handoff's run (or one nobody can attribute) can't ask for an app: nothing to open or save.
+  if (row.kind === "app-request" && row.refused) {
+    return <AppRequestCard actions={[]} app={tile} asks={null} invalid={row.refused} line="" subtitle="" title="" tone="blocked" why={null} />;
+  }
+  if (row.kind === "app-request" && parsed !== null && !parsed.ok) {
+    return <AppRequestCard actions={[]} app={tile} asks={null} invalid={parsed.reason} line="" subtitle="" title="" tone="blocked" why={null} />;
+  }
+  if (request === null) return null;
+  const botName = context?.botName ?? "This Bot";
+  const why = row.kind === "app-request" && request.why ? { bot: botName, text: request.why } : null;
+  const asks = row.kind === "app-request" ? `It asks to: ${accessList(request.access)}. Nothing is given until you choose it and save.` : null;
+  const signInLabel = `Sign in with ${requirement?.providerName ?? tile.label}`;
+
+  const doContinue = async (classes: ReadonlyArray<ToolClassName>) => {
+    if (context === null) return;
+    setBusy(true);
+    setError(null);
+    const sent = await context.send(continueMessage(tile.label, classes));
+    setBusy(false);
+    if (!sent) return setError("The message didn't go: send it yourself from the chat.");
+    markContinued(row.key);
+    setContinued(true);
+  };
+
+  const signIn: AppRequestAction | null =
+    app !== null && requirement !== null
+      ? flow.flow.status === "starting" || flow.flow.status === "waiting"
+        ? { label: flow.flow.status === "starting" ? "Opening Executor…" : "Finish in the Executor tab", onClick: () => void flow.cancel(), tone: "secondary", busy: true, testId: "app-request-signing-in" }
+        : { label: state?.kind === "reconnect" ? "Reconnect" : signInLabel, onClick: () => void flow.start(), tone: "primary", testId: state?.kind === "reconnect" ? "app-request-reconnect" : "app-request-sign-in" }
+      : null;
+
+  let view: Omit<AppRequestCardProps, "app" | "why" | "asks" | "error">;
+  if (context === null) {
+    view = { title: `${botName} asks for ${tile.label}`, subtitle: "Apps are given in a Bot's own chat", line: "Open the Bot's home chat to give it an app.", tone: "blocked", actions: [] };
+  } else if (context.grantError !== null) {
+    // A grant this tab couldn't read is never "none": nothing is offered until it can (review F1).
+    view = { title: row.kind === "app-request" ? `${botName} asks for ${tile.label}` : `${tile.label} didn't answer`, subtitle: "Couldn't check your apps", line: `Couldn't read ${botName}'s apps just now (${context.grantError}). Reload to try again.`, tone: "blocked", actions: [] };
+  } else if (state === null || context.loading) {
+    view = { title: row.kind === "app-request" ? `${botName} asks for ${tile.label}` : `${tile.label} didn't answer`, subtitle: "Checking your apps…", line: "Checking what it can use…", tone: "ask", actions: [] };
+  } else {
+    const title = row.kind === "app-attention" ? (state.kind === "sign-in" ? `${tile.label} isn't signed in` : `${tile.label} needs signing in again`) : `${botName} asks for ${tile.label}`;
+    switch (state.kind) {
+      case "unsupported":
+      case "unavailable":
+      case "above-ceiling":
+        view = {
+          title: state.kind === "unavailable" && state.unknown === true ? `${botName} asks for an app that isn't set up` : title,
+          subtitle: "Nothing to give here",
+          line: state.line,
+          tone: "blocked",
+          actions: state.kind === "unavailable" && state.addInExecutor ? [{ label: "Open Connect apps", onClick: () => void navigate({ to: "/apps" }), tone: "secondary", testId: "app-request-open-apps" }] : [],
+        };
+        break;
+      case "no-executor":
+        view = { title, subtitle: "Apps aren't set up yet", line: state.line, tone: "blocked", actions: [{ label: "Open Connect apps", onClick: () => void navigate({ to: "/apps" }), tone: "secondary", testId: "app-request-open-apps" }] };
+        break;
+      case "grant":
+        view = {
+          title,
+          subtitle: "Only you can give a Bot an app",
+          line: state.line,
+          notes: state.notes,
+          tone: "ask",
+          actions: [
+            { label: `Give ${botName} ${tile.label}…`, onClick: () => setDialog(true), tone: "primary", testId: "app-request-give" },
+            { label: "Open its apps", onClick: () => void navigate({ to: `/bots/${context.slug}/apps` }), tone: "ghost", testId: "app-request-settings" },
+          ],
+        };
+        break;
+      case "sign-in":
+      case "reconnect":
+        view = {
+          title,
+          subtitle: state.kind === "reconnect" ? "Sign in again in Executor; OpenBots never sees your password" : "Sign in in Executor; OpenBots never sees your password",
+          line: flow.flow.status === "failed" ? flow.flow.error : state.line,
+          tone: "attention",
+          actions: signIn ? [signIn] : [],
+        };
+        break;
+      case "granted":
+        view = {
+          title: row.kind === "app-attention" ? `${tile.label} is signed in` : `${botName} has ${tile.label}`,
+          subtitle: continued ? "Told the Bot to go on" : !acted ? "Nothing to do here" : saved !== null && saved.waiting > 0 ? "It picks the app up once its chat is quiet" : "Its next turn starts with the app",
+          line: state.line,
+          tone: "done",
+          actions: continued || !acted ? [] : [{ label: "Continue", onClick: () => void doContinue(state.classes), tone: "primary", busy, testId: "app-request-continue" }],
+        };
+        break;
+    }
+  }
+
+  return (
+    <>
+      <AppRequestCard {...view} app={tile} asks={view.tone === "ask" ? asks : null} error={error} why={why} />
+      {context !== null && state?.kind === "grant" ? (
+        <AppGrantDialog
+          app={state.app}
+          botName={botName}
+          context={context}
+          onOpenChange={setDialog}
+          onSaved={(report) => {
+            setSaved(report);
+            setDialog(false);
+          }}
+          open={dialog}
+          signedIn={state.signedIn}
+          wants={request.access}
+        />
+      ) : null}
+    </>
+  );
+}

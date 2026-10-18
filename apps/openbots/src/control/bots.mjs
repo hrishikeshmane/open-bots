@@ -1,0 +1,738 @@
+// Bots on this install: their local state (BotState) and their folders.
+//
+//   <state>/bots-state/<botId>/state.json   BotState (placement, T3 refs, routine bindings,
+//                                           grants, memory audiences…); never exported, and
+//                                           out of the Bot agent's reach (read- and
+//                                           write-denied in the bots settings)
+//   <state>/bots-state/<botId>/folder.json  { ino, dev, nonce } of a Bot folder this API created
+//                                           and whose Bot is not saved yet (a create in progress)
+//   <state>/projects/<botId>/               the Bot folder (bot.json marks it); T3 project
+//   <state>/projects/<botId>/.openbots-creation
+//                                           that nonce, while the create is in progress: a folder
+//                                           is "created here" only when its inode AND this file
+//                                           match the record (rmdir + mkdir can reuse an inode)
+//
+// The botId is the Bot's local slug, i.e. its folder name. Inside the projects dir this module
+// only lists names, lstats, creates a Bot folder exclusively (POST …/folder) with its creation
+// marker, deletes one on request (DELETE …/folder), and writes the `connectors` server of a Bot
+// folder's `.mcp.json` for grants.mjs (the agent may not edit that file). It never reads or moves a
+// `.openbots/state.json` it finds there:
+// nothing in open-bots writes that file, so one in a Bot folder was written by something else
+// (the Bot's own agent could have) and is reported as a problem, never trusted.
+// Every other write to T3 projects goes through T3.
+import * as crypto from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+import { foldName } from "../paths.mjs";
+import { removeBotShellEnv } from "./botFolderSettings.mjs";
+import { BOT_SLUG, MAX_BOT_STATE_BYTES, validateBotState } from "./botState.mjs";
+import { ensureRoot, GuardError, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
+import { planBotTranscripts, removeBotTranscripts, storedThreadIds, summarizeTranscripts } from "./transcripts.mjs";
+
+export { MAX_BOT_STATE_BYTES };
+const STATE_FILE = "state.json";
+const CREATION_FILE = "folder.json";
+/** Every thread of the Bot's project as T3 listed it right before the Bot's delete (chatsApi capture). */
+const THREADS_FILE = "threads.json";
+/** A capture this old is not the delete's any more (a delete that stopped, tried again much later, captures again). */
+const THREADS_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+const THREAD_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const MAX_CAPTURED = 10_000;
+/** In a new Bot folder while its create is in progress (removed once its state is saved). */
+const CREATION_MARKER = ".openbots-creation";
+const NONCE = /^[0-9a-f]{64}$/;
+const BOT_MARKER = "bot.json";
+/** We write compact JSON of a validated (≤ 64 KiB) state; the margin covers the newline. */
+const MAX_STORED_BYTES = MAX_BOT_STATE_BYTES + 1024;
+const MAX_TAKEN = 5000;
+const MAX_BOTS = 2000;
+/** Folder walks (delete check, info) stop here: a Bot folder that big is not deleted blind. */
+const MAX_WALK_ENTRIES = 100_000;
+export const LEGACY_STATE_PROBLEM =
+  "a .openbots/state.json in the Bot folder is ignored: BotState lives in the launcher, and nothing in OpenBots writes that file";
+
+/** A handler result with response headers (the server sends `body` with them). */
+export class Reply {
+  constructor(body, headers) {
+    this.body = body;
+    this.headers = headers;
+  }
+}
+
+export function assertBotId(botId) {
+  if (typeof botId !== "string" || !BOT_SLUG.test(botId)) {
+    throw new GuardError(400, "invalid bot id (a slug: 1-48 lowercase letters, digits and '-', not starting with '-')");
+  }
+  return botId;
+}
+
+function lstatOrNull(p) {
+  try {
+    return fs.lstatSync(p);
+  } catch (error) {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
+    throw error;
+  }
+}
+
+const reason = (error) => (error instanceof GuardError ? error.message : (error?.code ?? String(error?.message ?? error)));
+
+/** The projects dir when it exists (null otherwise; created with `create`); never a symlink. */
+function projectsRoot(paths, { create = false } = {}) {
+  const root = path.resolve(paths.projectsDir);
+  let stat = lstatOrNull(root);
+  if (stat === null && create) {
+    fs.mkdirSync(root, { mode: 0o755 });
+    stat = fs.lstatSync(root);
+  }
+  if (stat === null) return null;
+  if (stat.isSymbolicLink() || !stat.isDirectory()) throw new GuardError(500, `projects dir ${root} is not a plain directory; refusing`);
+  return root;
+}
+
+/** The fallback temp dir under the projects dir (a dot name: never a Bot folder); null without one. */
+export const projectsTempDir = (paths) => (typeof paths.projectsDir === "string" ? path.join(path.resolve(paths.projectsDir), ".openbots-tmp") : null);
+
+/**
+ * Where the launcher makes the temp file of a write into a Bot folder (fsguard writeManaged
+ * `tempDirs`), never the folder itself: the Bot's agent works there and could change or hold
+ * open a temp file before the rename. `<control>/tmp` (read- and write-denied to every Bot as
+ * part of the control dir), or, when the projects dir is on another filesystem (a rename can't
+ * cross one), `<projects>/.openbots-tmp` (outside every Bot's folder, and denied to Bots by name
+ * in the bots settings and codex-bots' config).
+ */
+export function botFolderTempDirs(paths) {
+  return [path.join(paths.controlDir, "tmp"), projectsTempDir(paths)].filter((dir) => dir !== null);
+}
+
+/**
+ * Every folder that is or may become a Bot folder: the plain directories (never symlinks) with a
+ * slug name directly under the projects dir, with or without a bot.json yet (a create writes the
+ * folder first). For the bots settings' literal sandbox write denies (botsSettings.mjs). Never throws.
+ */
+export function botFolderPaths(paths, { max = MAX_BOTS } = {}) {
+  let root;
+  try {
+    root = projectsRoot(paths);
+  } catch {
+    return [];
+  }
+  if (root === null) return [];
+  let names = [];
+  try {
+    names = fs.readdirSync(root).filter((name) => BOT_SLUG.test(name)).sort();
+  } catch {
+    return [];
+  }
+  const folders = [];
+  for (const name of names) {
+    if (folders.length >= max) break;
+    const stat = lstatOrNull(path.join(root, name));
+    if (stat?.isDirectory() && !stat.isSymbolicLink()) folders.push(path.join(root, name));
+  }
+  return folders;
+}
+
+/** Every spelling of the projects dir (as configured and resolved), for matching T3's paths. */
+function rootSpellings(paths) {
+  const root = path.resolve(paths.projectsDir);
+  const spellings = [root];
+  try {
+    const real = fs.realpathSync(root);
+    if (real !== root) spellings.push(real);
+  } catch {
+    // missing: just the configured one
+  }
+  return spellings;
+}
+
+// ---- stored state -------------------------------------------------------------------------
+
+/** The revision of stored bytes: what GET sends as ETag and PUT compares If-Match against. */
+const revisionOf = (raw) => `sha256-${crypto.createHash("sha256").update(raw).digest("base64")}`;
+const etag = (revision) => `"${revision}"`;
+const unquote = (value) => String(value).trim().replace(/^W\//, "").replace(/^"(.*)"$/, "$1");
+
+function parseState(raw, botId) {
+  let value;
+  try {
+    value = JSON.parse(raw.toString("utf8"));
+  } catch {
+    throw new GuardError(400, "not valid JSON");
+  }
+  validateBotState(value);
+  if (value.slug !== botId) throw new GuardError(400, `slug: must equal the bot id "${botId}"`);
+  return value;
+}
+
+/**
+ * The stored state: null when there is none, else `{ state, problem, revision }`. With
+ * `strict`, a refused read throws as is and a broken file throws 500; without it, both become
+ * `problem` (a listing never fails for one bad entry).
+ */
+function readStored(paths, botId, { strict }) {
+  let raw;
+  try {
+    raw = readManaged(paths.botsStateDir, [botId, STATE_FILE], { maxBytes: MAX_STORED_BYTES });
+  } catch (error) {
+    if (strict) throw error;
+    return { state: null, problem: `stored state: ${reason(error)}`, revision: null };
+  }
+  if (raw === null) return null;
+  try {
+    return { state: parseState(raw, botId), problem: null, revision: revisionOf(raw) };
+  } catch (error) {
+    if (!(error instanceof GuardError)) throw error;
+    const problem = `stored state is invalid: ${error.message}`;
+    if (strict) throw new GuardError(500, problem);
+    return { state: null, problem, revision: revisionOf(raw) };
+  }
+}
+
+/** A `.openbots/state.json` (any type) in the Bot folder: reported, never read. */
+function legacyProblem(root, botId) {
+  if (root === null) return null;
+  const folder = lstatOrNull(path.join(root, botId));
+  if (folder === null || folder.isSymbolicLink() || !folder.isDirectory()) return null;
+  const dir = lstatOrNull(path.join(root, botId, ".openbots"));
+  if (dir === null || dir.isSymbolicLink() || !dir.isDirectory()) return null;
+  return lstatOrNull(path.join(root, botId, ".openbots", STATE_FILE)) === null ? null : LEGACY_STATE_PROBLEM;
+}
+
+function loadState(paths, root, botId, { strict }) {
+  return readStored(paths, botId, { strict }) ?? { state: null, problem: legacyProblem(root, botId), revision: null };
+}
+
+/** Names of entries in a managed dir that are Bot ids (any type: a planted symlink still takes the name). */
+function idsIn(dir) {
+  if (lstatOrNull(dir) === null) return [];
+  ensureRoot(dir);
+  return fs.readdirSync(dir).filter((name) => BOT_SLUG.test(name));
+}
+
+const isBotFolder = (root, botId) => {
+  const folder = lstatOrNull(path.join(root, botId));
+  if (folder === null || folder.isSymbolicLink() || !folder.isDirectory()) return false;
+  return lstatOrNull(path.join(root, botId, BOT_MARKER))?.isFile() === true;
+};
+
+/** `<state>/control/destination-salt`: this install's salt for known-destination ids. */
+export const DESTINATION_SALT_FILE = "destination-salt";
+const SALT = /^[0-9a-f]{64}$/;
+
+/**
+ * This install's salt for the ids BotState keeps of where Bots sent before (bot-kit chat
+ * `knownDestinationId` hashes salt + destination), made once: 32 random bytes as hex, 0600.
+ * Salted per install, the ids can't be matched against a list of addresses hashed elsewhere.
+ * Created exclusively, so two first requests at once agree on one salt. Null without a control dir.
+ */
+export function destinationSalt(paths) {
+  if (!paths.controlDir) return null;
+  const read = () => {
+    const text = readManaged(paths.controlDir, [DESTINATION_SALT_FILE], { maxBytes: 256 })?.toString("utf8").trim() ?? null;
+    return text !== null && SALT.test(text) ? text : null;
+  };
+  const existing = read();
+  if (existing !== null) return existing;
+  fs.mkdirSync(paths.controlDir, { recursive: true, mode: 0o700 });
+  try {
+    // O_EXCL refuses any existing name, a symlink included, so nothing is written through one.
+    fs.writeFileSync(path.join(paths.controlDir, DESTINATION_SALT_FILE), `${crypto.randomBytes(32).toString("hex")}\n`, { flag: "wx", mode: 0o600 });
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+  const made = read();
+  if (made === null) throw new GuardError(500, `${DESTINATION_SALT_FILE} is not a salt; remove it to make a new one (known destinations are then forgotten)`);
+  return made;
+}
+
+// ---- handlers -----------------------------------------------------------------------------
+
+/**
+ * GET /v1/bots: `{ root, roots, taken, bots: [{ botId, folder, state, problem, revision }], destinationSalt }`.
+ * `taken` is every name a new Bot must not use: folders in the projects dir, stored states and
+ * connector state (a new Bot must never inherit an old allowlist).
+ */
+export function listBots(paths) {
+  const rootPath = path.resolve(paths.projectsDir);
+  const root = projectsRoot(paths);
+  const entries = root === null ? [] : fs.readdirSync(root);
+  const stored = new Set(idsIn(paths.botsStateDir));
+  const connectors = paths.connectorsDir ? idsIn(paths.connectorsDir) : [];
+  const taken = [...new Set([...entries, ...stored, ...connectors])].sort().slice(0, MAX_TAKEN);
+  const candidates = [...new Set([...entries.filter((name) => BOT_SLUG.test(name)), ...stored])].sort();
+  const bots = [];
+  for (const botId of candidates) {
+    if (bots.length >= MAX_BOTS) break;
+    let folder = false;
+    let result;
+    try {
+      folder = root !== null && isBotFolder(root, botId);
+      result = loadState(paths, root, botId, { strict: false });
+    } catch (error) {
+      result = { state: null, problem: reason(error), revision: null };
+    }
+    if (!folder && result.state === null && (result.problem === null || !stored.has(botId))) continue;
+    bots.push({ botId, folder, state: result.state, problem: result.problem, revision: result.revision });
+  }
+  const salt = destinationSalt(paths);
+  return { root: rootPath, roots: rootSpellings(paths), taken, bots, ...(salt === null ? {} : { destinationSalt: salt }) };
+}
+
+/** GET /v1/bots/:botId/state: the stored BotState with its revision as ETag; 404 when there is none. */
+export function getBotState(paths, botId) {
+  assertBotId(botId);
+  // The projects dir is only looked at to explain a 404, so a refused one (a symlink) stays a 404.
+  const root = () => {
+    try {
+      return projectsRoot(paths);
+    } catch {
+      return null;
+    }
+  };
+  const { state, problem, revision } = readStored(paths, botId, { strict: true }) ?? { state: null, problem: legacyProblem(root(), botId), revision: null };
+  if (state === null) throw new GuardError(404, problem ? `not found (${problem})` : "not found");
+  return new Reply(state, { etag: etag(revision) });
+}
+
+/**
+ * PUT /v1/bots/:botId/state: validated, then written 0600 by atomic rename. A write over a stored
+ * state must name the revision it was read at, `If-Match: "<rev>"` (428 without one; 412 when it
+ * changed since, and for `*`). A write where there is none must not claim one (412 for any
+ * If-Match). `If-None-Match: *` refuses one over any stored state (a create). Saving the state
+ * also ends a folder creation.
+ */
+export function putBotState(paths, botId, value, { ifMatch, ifNoneMatch } = {}) {
+  assertBotId(botId);
+  // The stored bytes' revision (an invalid state has one too, so it can be replaced); a read the
+  // guard refuses (a planted symlink) fails the write as it is.
+  const existing = readManaged(paths.botsStateDir, [botId, STATE_FILE], { maxBytes: MAX_STORED_BYTES });
+  const stored = storedPlacementOf(existing);
+  validateBotState(value, { write: { storedSection: stored.section, storedProvider: stored.provider, dev: paths.dev === true } });
+  if (value.slug !== botId) throw new GuardError(400, `slug: must equal the bot id "${botId}"`);
+  if (existing !== null) {
+    if (ifNoneMatch !== undefined && unquote(ifNoneMatch) === "*") throw new GuardError(412, "a state for this Bot already exists");
+    if (ifMatch === undefined) throw new GuardError(428, "If-Match is required to change a stored state: send the revision (ETag) it was read at");
+    if (unquote(ifMatch) !== revisionOf(existing)) throw new GuardError(412, "the Bot's state changed since it was read; reload and try again");
+  } else if (ifMatch !== undefined) {
+    throw new GuardError(412, "there is no stored state for this Bot to match");
+  }
+  const raw = `${JSON.stringify(value)}\n`;
+  writeManaged(paths.botsStateDir, [botId, STATE_FILE], raw);
+  if (removeManaged(paths.botsStateDir, [botId, CREATION_FILE])) endCreation(paths, botId);
+  return new Reply(value, { etag: etag(revisionOf(Buffer.from(raw))) });
+}
+
+/** The section and provider instance in stored state bytes (null each: none, or unreadable). */
+function storedPlacementOf(raw) {
+  if (raw === null) return { section: null, provider: null };
+  try {
+    const stored = JSON.parse(raw.toString("utf8"));
+    const section = stored?.placement?.section;
+    const provider = stored?.providerInstanceId;
+    return { section: typeof section === "string" ? section : null, provider: typeof provider === "string" ? provider : null };
+  } catch {
+    return { section: null, provider: null };
+  }
+}
+
+/** Removes the creation marker from a Bot folder whose create finished (best effort). */
+function endCreation(paths, botId) {
+  try {
+    const root = projectsRoot(paths);
+    if (root !== null) removeManaged(root, [botId, CREATION_MARKER], { allowDot: true });
+  } catch {
+    // A marker left behind proves nothing without its creation record.
+  }
+}
+
+/** DELETE /v1/bots/:botId/state: the stored state (and a creation record). */
+export function removeBotState(paths, botId) {
+  assertBotId(botId);
+  return { deleted: removeManaged(paths.botsStateDir, [botId], { recursive: true }) };
+}
+
+function readCreation(paths, botId) {
+  try {
+    const raw = readManaged(paths.botsStateDir, [botId, CREATION_FILE], { maxBytes: 4096 });
+    const value = raw === null ? null : JSON.parse(raw.toString("utf8"));
+    return value && typeof value.ino === "number" && typeof value.dev === "number" && typeof value.nonce === "string" && NONCE.test(value.nonce) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether `<root>/<botId>` (its lstat: `folder`) is the folder this API created for a create
+ * still in progress: the inode recorded AND the recorded nonce in its marker file. The inode
+ * alone is not enough: a folder removed and made again may get the old inode.
+ */
+function createdHere(paths, root, botId, folder) {
+  const creation = readCreation(paths, botId);
+  if (creation === null || creation.ino !== folder.ino || creation.dev !== folder.dev) return false;
+  let marker;
+  try {
+    marker = readManaged(root, [botId, CREATION_MARKER], { maxBytes: 256, allowDot: true });
+  } catch {
+    return false;
+  }
+  const expected = Buffer.from(creation.nonce);
+  return marker !== null && marker.length === expected.length && crypto.timingSafeEqual(marker, expected);
+}
+
+/**
+ * POST /v1/bots/:botId/folder: creates `<projects>/<botId>` exclusively (409 when anything by
+ * that name exists, or the Bot has a stored state or connector state) and records it, so a
+ * failed create can remove the folder it made, and only that folder.
+ */
+export function createBotFolder(paths, botId) {
+  assertBotId(botId);
+  if (readStored(paths, botId, { strict: false }) !== null) throw new GuardError(409, `a Bot named "${botId}" already exists`);
+  // A new Bot must never inherit an old one's connector allowlist.
+  if (paths.connectorsDir && lstatOrNull(path.join(paths.connectorsDir, botId)) !== null) {
+    throw new GuardError(409, `connector settings named "${botId}" still exist (from a deleted Bot); pick another name`);
+  }
+  const root = projectsRoot(paths, { create: true });
+  const folder = path.join(root, botId);
+  try {
+    fs.mkdirSync(folder, { mode: 0o755 });
+  } catch (error) {
+    if (error.code === "EEXIST") throw new GuardError(409, `something named "${botId}" already exists in the Bots folder`);
+    throw error;
+  }
+  const made = fs.lstatSync(folder);
+  const nonce = crypto.randomBytes(32).toString("hex");
+  try {
+    writeManaged(root, [botId, CREATION_MARKER], nonce, { allowDot: true });
+    writeManaged(paths.botsStateDir, [botId, CREATION_FILE], `${JSON.stringify({ ino: made.ino, dev: made.dev, nonce, createdAt: new Date().toISOString() })}\n`);
+  } catch (error) {
+    // Without the record nobody could clean it up through this API: undo the mkdir.
+    fs.rmSync(path.join(folder, CREATION_MARKER), { force: true });
+    fs.rmdirSync(folder);
+    throw error;
+  }
+  // Nothing lived at this path a moment ago (mkdir was exclusive): Claude transcripts filed under
+  // it are an earlier, deleted Bot's (deleted before the launcher removed them), never the new one's.
+  // So are Codex session logs that ran there (FI-05), but those never reach a new Bot's session:
+  // what of them stays doesn't stop the create.
+  const codexLeftovers = removeBotTranscripts(paths, botId, { claude: false });
+  const leftovers = removeBotTranscripts(paths, botId, { codex: false });
+  if (leftovers.kept.length > 0) {
+    // What stays would be the new Bot's too: Claude lists that dir's sessions and loads its
+    // memory/ in every session of the folder. Undo the folder (it is still empty) and say why.
+    fs.rmSync(path.join(folder, CREATION_MARKER), { force: true });
+    fs.rmdirSync(folder);
+    removeManaged(paths.botsStateDir, [botId, CREATION_FILE]);
+    try {
+      // The record's dir held nothing else (no state: checked above), so the name isn't taken by it.
+      fs.rmdirSync(path.join(paths.botsStateDir, botId));
+    } catch {
+      // not empty, or gone: leave it
+    }
+    throw new GuardError(
+      409,
+      `Claude keeps transcripts under the name “${botId}” that the launcher can't remove, and a new Bot there would see them: ${leftovers.kept[0]}${leftovers.kept.length > 1 ? ` (and ${leftovers.kept.length - 1} more)` : ""}. Pick another name, or remove them by hand.`,
+      "transcripts_kept",
+    );
+  }
+  const removedAny = leftovers.removed > 0 || codexLeftovers.codexSessions > 0;
+  return { created: true, path: folder, ...(removedAny ? { leftovers: { ...leftovers, codexSessions: codexLeftovers.codexSessions, bytes: leftovers.bytes + codexLeftovers.bytes } } : {}) };
+}
+
+const MAX_UNREADABLE = 20;
+const denied = (error) => error?.code === "EACCES" || error?.code === "EPERM";
+
+/**
+ * Every `.git` entry (file or dir) under a folder, without following symlinks, and what it can't
+ * read (a subfolder without read or search permission): a delete refuses what it can't check.
+ */
+function walk(folder) {
+  const checkouts = [];
+  const unreadable = [];
+  let entries = 0;
+  let bytes = 0;
+  const stack = [""];
+  const done = (truncated) => ({ checkouts: checkouts.sort(), unreadable: unreadable.sort(), entries, bytes, truncated });
+  while (stack.length > 0) {
+    const relative = stack.pop();
+    let listing;
+    try {
+      listing = fs.readdirSync(path.join(folder, relative), { withFileTypes: true });
+    } catch (error) {
+      if (!denied(error)) throw error;
+      if (unreadable.length < MAX_UNREADABLE) unreadable.push(relative || ".");
+      continue;
+    }
+    for (const entry of listing) {
+      entries += 1;
+      if (entries > MAX_WALK_ENTRIES) return done(true);
+      const child = relative === "" ? entry.name : `${relative}/${entry.name}`;
+      // `.GIT` is a checkout too where the filesystem ignores case (git opens `.git`).
+      if (foldName(entry.name) === ".git") checkouts.push(child);
+      if (entry.isDirectory()) stack.push(child);
+      else if (entry.isFile()) {
+        try {
+          bytes += fs.lstatSync(path.join(folder, child)).size;
+        } catch (error) {
+          if (!denied(error)) throw error;
+          if (unreadable.length < MAX_UNREADABLE) unreadable.push(child);
+        }
+      }
+    }
+  }
+  return done(false);
+}
+
+/**
+ * The Bot's conversation outside its folder (transcripts.mjs): Claude's transcripts and Codex's
+ * session logs of the folder's sessions, and T3's logs of the threads its stored state names. Read before the state
+ * goes (bot-web deletes it last), so the delete knows its threads.
+ */
+const transcriptOptions = (paths, botId) => {
+  const state = readStored(paths, botId, { strict: false })?.state ?? null;
+  const stored = storedThreadIds(state);
+  const captured = capturedThreadIds(paths, botId, state);
+  // With T3's own list of the project, a stored id counts only when T3 listed it too (the stored
+  // ones are the computer's to write, and still never another Bot's).
+  const threadIds = captured === null ? stored : [...new Set([...stored.filter((id) => captured.includes(id)), ...captured])];
+  return { threadIds, projectId: typeof state?.projectId === "string" ? state.projectId : null };
+};
+
+/**
+ * Keeps every thread of the Bot's project as T3 just listed it (POST …/chats/capture, right before
+ * bot-web deletes the project), so the folder delete sweeps the logs of its side chats and of its
+ * routines' fresh-chat runs too: names from T3, never from a request or the Bot.
+ */
+export function captureBotThreads(paths, botId, { projectId, threadIds, now = Date.now() }) {
+  assertBotId(botId);
+  const ids = [...new Set(threadIds.filter((id) => typeof id === "string" && THREAD_ID.test(id)))].slice(0, MAX_CAPTURED);
+  writeManaged(paths.botsStateDir, [botId, THREADS_FILE], `${JSON.stringify({ projectId, threadIds: ids, capturedAt: new Date(now).toISOString() })}\n`);
+  return ids;
+}
+
+/** The captured threads, when they are of the stored state's project and fresh; null when there is no such capture. */
+function capturedThreadIds(paths, botId, state, now = Date.now()) {
+  if (state === null || typeof state.projectId !== "string") return null;
+  try {
+    const raw = readManaged(paths.botsStateDir, [botId, THREADS_FILE], { maxBytes: 2 * 1024 * 1024 });
+    const value = raw === null ? null : JSON.parse(raw.toString("utf8"));
+    const age = now - Date.parse(value?.capturedAt ?? "");
+    if (value?.projectId !== state.projectId || !Number.isFinite(age) || age < 0 || age > THREADS_MAX_AGE_MS || !Array.isArray(value.threadIds)) return null;
+    return value.threadIds.filter((id) => typeof id === "string" && THREAD_ID.test(id));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The T3 thread ids a Bot's delete sweeps: the stored state's home and earlier home threads, and
+ * every thread of its project T3 listed right before the delete (side chats, fresh-chat routine
+ * runs). The state's own `chatThreadIds` are never trusted for this: only T3's list counts.
+ */
+export const botThreadIds = (paths, botId) => transcriptOptions(paths, assertBotId(botId));
+
+/**
+ * A deleted Bot's conversation once more, a little later (DELETE …/folder schedules it): T3 closes
+ * the threads' provider sessions after the delete and logs that to their files again, and a
+ * session cut off mid-turn can still append to Claude's transcript or Codex's session log. T3's
+ * logs of `threadIds` (the Bot's own, captured at the delete) always; Claude's and Codex's side
+ * only while no folder lives at `<projects>/<botId>` again (a new Bot on the name owns that path
+ * then). `knownSessions`: the sessions the delete's first sweep found the Bot's (by the folder
+ * they recorded), so a transcript a closing session writes again without one still goes (QA-2
+ * B2). Never throws.
+ */
+export function sweepDeletedBot(paths, botId, { threadIds, projectId, knownSessions = null }) {
+  let folderBack = true;
+  try {
+    const root = projectsRoot(paths);
+    folderBack = root !== null && lstatOrNull(path.join(root, assertBotId(botId))) !== null;
+  } catch {
+    folderBack = true;
+  }
+  return removeBotTranscripts(paths, botId, { threadIds, projectId, knownSessions, claude: !folderBack, codex: !folderBack });
+}
+
+/** What `transcripts` would remove (counts and bytes), or null when it can't be listed. */
+function transcriptsInfo(paths, botId) {
+  try {
+    return summarizeTranscripts(planBotTranscripts(paths, botId, transcriptOptions(paths, botId)));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * GET /v1/bots/:botId/folder: what deleting it would remove, and whether it may be. `transcripts`:
+ * `{ sessions, files, providerLogs, codexSessions, bytes, kept }` outside the folder (transcripts.mjs), null when unknown.
+ */
+export function folderInfo(paths, botId) {
+  assertBotId(botId);
+  const root = projectsRoot(paths);
+  const folder = root === null ? null : lstatOrNull(path.join(root, botId));
+  if (folder === null) {
+    return { exists: false, bot: false, createdHere: false, entries: 0, bytes: 0, checkouts: [], unreadable: [], truncated: false, transcripts: transcriptsInfo(paths, botId) };
+  }
+  if (folder.isSymbolicLink() || !folder.isDirectory()) throw new GuardError(409, "not a Bot folder (not a plain directory)");
+  return {
+    exists: true,
+    bot: isBotFolder(root, botId),
+    createdHere: createdHere(paths, root, botId, folder),
+    ...walk(path.join(root, botId)),
+    transcripts: transcriptsInfo(paths, botId),
+  };
+}
+
+/** The stored BotState (validated), or null when there is none; a broken one throws. */
+export function storedBotState(paths, botId) {
+  assertBotId(botId);
+  return readStored(paths, botId, { strict: true })?.state ?? null;
+}
+
+/**
+ * Which Bot a slug names NOW: a slug is reused when a deleted Bot is made again (same template,
+ * same name), so what the launcher keeps per Bot (connector audit archives, the automatic-work
+ * limits) carries this identity too: the stored state's T3 project and creation time, hashed (12
+ * hex). Null without a stored state.
+ */
+export function botIdentityOf(state) {
+  if (!state || typeof state !== "object") return null;
+  return crypto.createHash("sha256").update(`${state.projectId ?? ""}\n${state.createdAt ?? ""}`).digest("hex").slice(0, 12);
+}
+
+export const botIdentity = (paths, botId) => botIdentityOf(storedBotState(paths, botId));
+
+// ---- an imported Bot's connector cap -------------------------------------------------------
+
+/**
+ * An imported Bot (BotState trust `imported`, not promoted) gets at most what its spec asked for:
+ * the apps in its `bot.json` `requiredConnectors`, each with those classes (and read). Read from
+ * the Bot folder through the launcher (Bots may not edit bot.json), never from a request. A
+ * missing or unreadable bot.json allows nothing. Null: no cap (an authored or promoted Bot).
+ * Checked on every save and refresh (grants.mjs), and for what is installed on every ensure.
+ */
+export function importCeiling(paths, botId, state = storedBotState(paths, botId)) {
+  if (state?.trust?.origin !== "imported" || state.trust.promotedAt !== undefined) return null;
+  let spec = null;
+  try {
+    const { root } = botFolder(paths, botId);
+    const raw = readManaged(root, [botId, "bot.json"], { maxBytes: 1024 * 1024 });
+    spec = raw === null ? null : JSON.parse(raw.toString("utf8"));
+  } catch {
+    spec = null;
+  }
+  const byApp = new Map();
+  for (const req of Array.isArray(spec?.requiredConnectors) ? spec.requiredConnectors : []) {
+    if (req === null || typeof req !== "object" || typeof req.app !== "string" || !Array.isArray(req.classes)) continue;
+    byApp.set(req.app, new Set(["read", ...req.classes.filter((cls) => typeof cls === "string")]));
+  }
+  return byApp;
+}
+
+/** Why `apps` ([{ slug, classes }]) go beyond the cap, or null when they don't (or there is none). */
+export function ceilingViolation(ceiling, apps) {
+  if (ceiling === null) return null;
+  for (const app of apps) {
+    const allowed = ceiling.get(app.slug);
+    if (allowed === undefined) return `This imported Bot's spec did not ask for ${app.slug}: an imported Bot gets at most the apps its spec requests`;
+    const extra = app.classes.filter((cls) => !allowed.has(cls));
+    if (extra.length > 0) return `This imported Bot's spec asked for ${[...allowed].join(", ")} in ${app.slug}, not ${extra.join(", ")}`;
+  }
+  return null;
+}
+
+// ---- the Bot folder's .mcp.json (connectors) ----------------------------------------------
+
+const MCP_JSON = ".mcp.json";
+const MAX_MCP_JSON_BYTES = 1024 * 1024;
+/** Server keys the launcher owns in a Bot's `.mcp.json`: the connectors adapter (v1: interactive only). */
+export const MANAGED_MCP_KEYS = ["connectors", "connectors-unattended"];
+
+/** `<projects>/<botId>` when it is a Bot folder (plain directory, regular bot.json); throws otherwise. */
+export function botFolder(paths, botId) {
+  assertBotId(botId);
+  const root = projectsRoot(paths);
+  if (root === null || !isBotFolder(root, botId)) throw new GuardError(404, `no Bot folder "${botId}" (a plain directory with a bot.json)`);
+  return { root, folder: path.join(root, botId) };
+}
+
+/** The Bot folder's `.mcp.json`: `{ doc, raw }` (doc null when missing or not JSON). Never through a symlink. */
+export function readBotMcpJson(paths, botId) {
+  const { root } = botFolder(paths, botId);
+  const raw = readManaged(root, [botId, MCP_JSON], { maxBytes: MAX_MCP_JSON_BYTES, allowDot: true });
+  if (raw === null) return { doc: null, raw: null };
+  try {
+    const doc = JSON.parse(raw.toString("utf8"));
+    return { doc: doc !== null && typeof doc === "object" && !Array.isArray(doc) ? doc : null, raw };
+  } catch {
+    return { doc: null, raw };
+  }
+}
+
+/**
+ * Writes the Bot folder's `.mcp.json` with `entry` as its `connectors` server (null removes it),
+ * keeping every other server the file has. The Bot's agent may not edit this file (bots
+ * settings), so the launcher writes it, by atomic rename, never through a symlink; a file left
+ * with no servers is removed. Returns `{ path, removed, kept }` (kept: the other server keys).
+ */
+export function writeBotMcpConnectors(paths, botId, entry) {
+  const { root, folder } = botFolder(paths, botId);
+  const { doc, raw } = readBotMcpJson(paths, botId);
+  if (raw !== null && doc === null) throw new GuardError(409, `the Bot's ${MCP_JSON} is not a JSON object; fix or remove it by hand first`);
+  const servers = doc !== null && typeof doc.mcpServers === "object" && doc.mcpServers !== null && !Array.isArray(doc.mcpServers) ? { ...doc.mcpServers } : {};
+  for (const key of MANAGED_MCP_KEYS) delete servers[key];
+  const kept = Object.keys(servers);
+  const target = path.join(folder, MCP_JSON);
+  if (entry === null) {
+    if (raw === null) return { path: target, removed: false, kept };
+    if (kept.length === 0 && Object.keys(doc ?? {}).every((key) => key === "mcpServers")) {
+      removeManaged(root, [botId, MCP_JSON], { allowDot: true });
+      return { path: target, removed: true, kept };
+    }
+  }
+  const next = { ...(doc ?? {}), mcpServers: entry === null ? servers : { connectors: entry, ...servers } };
+  // The temp file outside the folder, and read back after the rename (fsguard `tempDirs`, `verify`).
+  writeManaged(root, [botId, MCP_JSON], `${JSON.stringify(next, null, 2)}\n`, { allowDot: true, tempDirs: botFolderTempDirs(paths), verify: true });
+  return { path: target, removed: entry === null, kept };
+}
+
+/**
+ * DELETE /v1/bots/:botId/folder: removes <projects>/<botId> recursively, only when it is a plain
+ * directory (no symlink) that holds a regular bot.json, or that this API created for a Bot that
+ * was never saved; and never when it contains a `.git` anywhere (a checkout someone put there).
+ * Then, with no folder left at that path, the conversation filed under it outside the folder
+ * (transcripts.mjs): Claude's transcripts of its sessions, Codex's logs of the sessions that ran in
+ * it, and T3's logs of the threads its stored state names. `transcripts`: `{ sessions, removed,
+ * providerLogs, codexSessions, bytes, kept }`; what it could not
+ * remove is in `kept` and never fails the delete (a retry removes the rest).
+ */
+export function removeBotFolder(paths, botId, { knownSessions = null } = {}) {
+  assertBotId(botId);
+  // `knownSessions` (a Set) collects the sessions found the Bot's, for the delete's later sweeps.
+  const options = { ...transcriptOptions(paths, botId), knownSessions };
+  const root = projectsRoot(paths);
+  if (root === null) return { deleted: false, transcripts: removeLeftovers(paths, botId, options) };
+  const folder = lstatOrNull(path.join(root, botId));
+  if (folder === null) return { deleted: false, transcripts: removeLeftovers(paths, botId, options) };
+  if (folder.isSymbolicLink()) throw new GuardError(403, "refusing to delete a symlinked Bot folder");
+  if (!folder.isDirectory()) throw new GuardError(409, "not a Bot folder (not a directory)");
+  const ours = createdHere(paths, root, botId, folder);
+  if (!ours && lstatOrNull(path.join(root, botId, BOT_MARKER))?.isFile() !== true) throw new GuardError(409, "not a Bot folder (no bot.json)");
+  const { checkouts, unreadable, truncated } = walk(path.join(root, botId));
+  if (checkouts.length > 0) throw new GuardError(409, `refusing to delete a folder with a git checkout in it: ${checkouts.slice(0, 5).join(", ")}`);
+  if (unreadable.length > 0) throw new GuardError(409, `refusing to delete a folder it can't fully read (no permission): ${unreadable.slice(0, 5).join(", ")}`);
+  if (truncated) throw new GuardError(409, `refusing to delete a folder with more than ${MAX_WALK_ENTRIES} entries`);
+  // removeManaged re-checks with realpath that the folder is exactly <projects>/<botId> before rm -r.
+  const deleted = removeManaged(root, [botId], { recursive: true });
+  removeManaged(paths.botsStateDir, [botId, CREATION_FILE]);
+  return { deleted, transcripts: removeLeftovers(paths, botId, options) };
+}
+
+/**
+ * With no folder at <projects>/<botId> any more: its conversation outside the folder and its temp
+ * files (transcripts.mjs), and its shell's env file (botFolderSettings.mjs).
+ */
+function removeLeftovers(paths, botId, options) {
+  removeBotShellEnv(paths, botId);
+  return removeBotTranscripts(paths, botId, options);
+}

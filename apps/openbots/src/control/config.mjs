@@ -1,0 +1,277 @@
+// Where the control API keeps its state and which port it uses. Every root
+// here is launcher-managed and lives under the launcher's state root (dev:
+// ~/opne-bots-dev, prod: ~/.openbots); the server refuses anything else.
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+import { APP_DIR, canonicalPath, envPairs, envPathList, liveInstallDirs, liveT3Entries, REPO_ROOT } from "../paths.mjs";
+
+export const DEFAULT_CONTROL_PORT = 4779;
+/** The T3 provider instance Bots run on (adapter: BOTS_PROVIDER_INSTANCE_ID). */
+export const BOTS_INSTANCE_ID = "claude-bots";
+
+export function controlPort(env = process.env, flag) {
+  return Number(flag ?? env.OPEN_BOTS_CONTROL_PORT ?? DEFAULT_CONTROL_PORT);
+}
+
+export const controlUrl = (port) => `http://127.0.0.1:${port}`;
+
+/** The browser origins of a bot-web on `port` (both loopback spellings). */
+export const webOrigins = (port) => [`http://127.0.0.1:${port}`, `http://localhost:${port}`];
+
+/**
+ * The host's secret and credential folders, relative to $HOME: Read-denied and sandbox-denyRead
+ * for Bots (FOUNDATION.md §11). Extend this list (or HOST_SECRET_FILES) for a new host secret;
+ * a host's own (a company tool's credential cache, say) goes in `$OPEN_BOTS_SECRET_DIRS`
+ * (hostSecretDirEntries). `.codex` is the user's Codex home (auth.json, sessions); the rest are
+ * cloud, VCS, package registry and password-manager credentials.
+ */
+export const HOST_SECRET_DIRS = Object.freeze([
+  ".claude",
+  ".codex",
+  ".aws",
+  ".ssh",
+  path.join(".config", "gh"),
+  path.join(".config", "gcloud"),
+  path.join(".config", "op"),
+  ".azure",
+  ".docker",
+  ".kube",
+  ".gnupg",
+  ".password-store",
+  path.join(".local", "share", "keyrings"),
+  path.join(".t3", "userdata"),
+  // Claude's per-folder cache (MCP server logs of every project, other Bots' too): in the user's
+  // home for their own sessions, in the dedicated one for the Bots'.
+  path.join(".cache", "claude-cli-nodejs"),
+  // Credential caches: the AWS CLI's SSO and assumed-role cache, Snowflake's token cache.
+  path.join(".cache", "aws"),
+  path.join(".cache", "snowflake"),
+]);
+/**
+ * HOST_SECRET_DIRS plus `$OPEN_BOTS_SECRET_DIRS` (paths.mjs envPathList: `:`-separated, each
+ * relative to $HOME or absolute): the host's own secret and state folders, e.g. a wrapper's
+ * telemetry or a company credential helper's cache.
+ */
+export function hostSecretDirEntries(env = process.env) {
+  return [...new Set([...HOST_SECRET_DIRS, ...envPathList("OPEN_BOTS_SECRET_DIRS", env)])];
+}
+/** `$OPEN_BOTS_DENY_MCP` as server names (letters, digits, `_`, `-`, `.`), in order, once each. */
+export function injectedMcpServers(env = process.env) {
+  const names = String(env?.OPEN_BOTS_DENY_MCP ?? "").split(",").map((name) => name.trim());
+  return [...new Set(names.filter((name) => /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(name)))];
+}
+/** Single credential files, relative to $HOME (git's store in both of its places, cargo's token in both names). */
+export const HOST_SECRET_FILES = Object.freeze([
+  ".netrc",
+  ".npmrc",
+  ".git-credentials",
+  path.join(".config", "git", "credentials"),
+  path.join(".cargo", "credentials"),
+  path.join(".cargo", "credentials.toml"),
+]);
+
+/**
+ * `$CODEX_HOME` when it names a Codex home outside `~/.codex` (the server's environment reaches
+ * the Bots' sessions and T3's own `codex` instance uses it): absolute only, and never `/`, a home,
+ * the state root or a folder holding the Bot folders (a read deny there would lock the Bots out of
+ * their own folders). Null otherwise.
+ */
+export function codexHomeSecretDir(env, { home, root, projectsDir }) {
+  const value = typeof env?.CODEX_HOME === "string" ? env.CODEX_HOME.trim() : "";
+  if (value === "" || !path.isAbsolute(value)) return null;
+  const dir = path.resolve(value);
+  if (dir === path.parse(dir).root) return null;
+  const inside = (child, parent) => child === parent || child.startsWith(`${parent}${path.sep}`);
+  const protectedDirs = [home, root, projectsDir].filter(Boolean).flatMap((p) => [path.resolve(p), canonicalPath(p)]);
+  const spelled = [dir, canonicalPath(dir)];
+  if (protectedDirs.some((p) => spelled.some((d) => inside(p, d)))) return null;
+  return dir;
+}
+
+let darwinTempCache;
+/** macOS's per-user temp dir (`getconf DARWIN_USER_TEMP_DIR`), or null (not macOS, or it failed). Cached. */
+export function darwinUserTempDir({ run = spawnSync } = {}) {
+  if (darwinTempCache !== undefined) return darwinTempCache;
+  const result = run("getconf", ["DARWIN_USER_TEMP_DIR"], { encoding: "utf8", timeout: 5000 });
+  const value = result?.status === 0 && typeof result.stdout === "string" ? result.stdout.trim() : "";
+  darwinTempCache = value !== "" && path.isAbsolute(value) ? path.resolve(value) : null;
+  return darwinTempCache;
+}
+
+/**
+ * The temp roots Claude Code puts `claude-<uid>` in for the user's own sessions (2.1.296:
+ * `$CLAUDE_CODE_TMPDIR`, else `os.tmpdir()`, i.e. `$TMPDIR` or `/tmp`), as `env` (the launcher's)
+ * names them, plus `/tmp` and `/private/tmp`, and on macOS the per-user temp dir
+ * (`getconf DARWIN_USER_TEMP_DIR`, `/var/folders/…/T/`: `os.tmpdir()` of a session started without
+ * `$TMPDIR`): `{ roots, dirs }` (`dirs`: `<root>/claude-<uid>`). Empty where there is no uid (Windows).
+ */
+export function hostClaudeTemps(env = process.env, { platform = process.platform, darwinTemp = darwinUserTempDir } = {}) {
+  const uid = typeof process.getuid === "function" ? process.getuid() : null;
+  if (uid === null) return { roots: [], dirs: [] };
+  const named = [env?.TMPDIR, env?.CLAUDE_CODE_TMPDIR, ...(platform === "darwin" ? [darwinTemp()] : [])]
+    .filter((value) => typeof value === "string" && path.isAbsolute(value))
+    .map((value) => path.resolve(value));
+  const roots = [...new Set(["/tmp", "/private/tmp", ...named])];
+  return { roots, dirs: roots.map((root) => path.join(root, `claude-${uid}`)) };
+}
+
+/** Every path the control API writes to, or names in the bots' deny rules. */
+export function controlPaths(layout, { home = os.homedir(), env = process.env } = {}) {
+  const codexHome = codexHomeSecretDir(env, { home, root: layout.root, projectsDir: layout.projectsDir });
+  // T3's $HOME when the layout gives it one of its own (paths.mjs resolveLayout), else the user's.
+  const serverHome = layout.dedicatedHome === true && typeof layout.serverHome === "string" ? path.resolve(layout.serverHome) : home;
+  const homes = [...new Set([home, serverHome])];
+  return {
+    root: layout.root,
+    /** A dev launcher (the fake Executor and the fake agent's Bots may have connectors). */
+    dev: layout.dev === true,
+    /**
+     * token, allowed origins, managed-settings state, executor.json; `bot-shell/<slug>.env`, the
+     * shell environment each Bot's commands start with (botFolderSettings.mjs, FOUNDATION §11j).
+     */
+    controlDir: path.join(layout.root, "control"),
+    /** Executor's own files (managed sidecar keys, data, npm cache; the fake Executor's fixture). */
+    executorDir: path.join(layout.root, "executor"),
+    /** CLAUDE_CONFIG_DIR of the bots provider instance. */
+    claudeBotsDir: path.join(layout.root, "claude-bots"),
+    /**
+     * Every Bot session's temp root (the instance's `TMPDIR` and `CLAUDE_CODE_TMPDIR`; Claude keeps
+     * `claude-<uid>/<cwd key>/` in it): never the user's `/tmp/claude-<uid>` (FOUNDATION §11j).
+     */
+    botTmpDir: layout.botTmpDir ?? path.join(layout.root, "bot-tmp"),
+    /**
+     * The user's own Claude temp dirs (every session's task outputs, of every project), which Bot
+     * shells must not see: `claude-<uid>` under `/tmp`, macOS's `/private/tmp` and the launcher's
+     * `$TMPDIR`.
+     */
+    hostClaudeTemps: hostClaudeTemps(env),
+    /** CODEX_HOME of the codex-bots provider instance (docs/hld/codex-bots.md): read-denied to every Bot. */
+    codexBotsDir: path.join(layout.root, "codex-bots"),
+    /**
+     * The codex-bots instance's `TMPDIR` (FOUNDATION §11j): Codex's own temp files and an approved
+     * command's go here, not to `/tmp`. Read-denied to claude-bots; codex-bots is denied the other way.
+     */
+    codexTmpDir: layout.codexTmpDir ?? path.join(layout.root, "codex-bots-tmp"),
+    /** An empty, read-only dir: codex-bots commands get ZDOTDIR here, so the user's ~/.zshenv exports stay out. */
+    codexZdotdir: path.join(layout.root, "codex-bots-zdotdir"),
+    /**
+     * An empty, read-only dir: claude-bots shells get ZDOTDIR here (bots settings `env`), so a zsh
+     * a Bot command starts never sources the `.zshenv` it wrote into its own writable shell home.
+     */
+    botsZdotdir: path.join(layout.root, "claude-bots-zdotdir"),
+    /** <botId>/allowlist.json, manifest.json, bundle/… */
+    connectorsDir: path.join(layout.root, "connectors"),
+    /** <botId>/<timestamp>.jsonl: a revoked Bot's connector audit, kept (read- and write-denied to Bots). */
+    connectorsArchiveDir: path.join(layout.root, "connectors-archive"),
+    /** <botId>.json: each Bot's saved approval rules, 0600 (rules.mjs; read- and write-denied to Bots, sandbox and rules). */
+    rulesDir: path.join(layout.root, "rules"),
+    /** ledger.json and settings.json: the handoff ledger (handoffs.mjs; read- and write-denied to Bots by name, like rules: Fable r1 change 6). */
+    handoffsDir: path.join(layout.root, "control", "handoffs"),
+    /** <botId>/state.json: BotState, out of the Bot folder (read- and write-denied to Bots). */
+    botsStateDir: path.join(layout.root, "bots-state"),
+    /** Push notifications (ntfy): config.json, secrets/ntfy-token, the push log (read- and write-denied to Bots). */
+    notificationsDir: path.join(layout.root, "notifications"),
+    projectsDir: layout.projectsDir,
+    /** patchelf, and bin/ with the sandbox's bwrap and socat (first on the claude-bots PATH; write-denied to Bots). */
+    toolsDir: layout.toolsDir ?? path.join(layout.root, "tools"),
+    /** The isolated T3 home: write-denied as a whole (attachments under it stay readable). */
+    t3Home: layout.t3Home,
+    /** T3's settings.json (the launcher pins its text generation there before T3 starts; read back for readiness). */
+    t3SettingsFile: path.join(layout.t3Home, "userdata", "settings.json"),
+    /**
+     * The empty homes (`<id>/`) of T3's built-in `codex` and `claudeAgent` instances, which the launcher
+     * keeps off and away from ~/.codex and ~/.claude (t3Settings.mjs builtInInstanceHomes). Read-denied
+     * to Bots like a secret dir: a login made there by hand would be one.
+     */
+    builtInHomesDir: path.join(layout.t3Home, "builtin-homes"),
+    /**
+     * T3 files Bots must not read: statev2.sqlite holds every thread's messages and the
+     * plaintext pairing links (`auth_pairing_links.credential`); settings.json holds
+     * providerInstances (a rewritten `homePath` would escape every rule here).
+     */
+    t3StateFiles: [
+      path.join(layout.t3Home, "userdata", "statev2.sqlite"),
+      path.join(layout.t3Home, "userdata", "statev2.sqlite-wal"),
+      path.join(layout.t3Home, "userdata", "statev2.sqlite-shm"),
+      path.join(layout.t3Home, "userdata", "settings.json"),
+    ],
+    /** The user's live T3 installs: never written by a Bot. */
+    liveT3Dirs: liveT3Entries(env).map((dir) => path.resolve(home, dir)),
+    /** Executor's data (our dev copy and the default ~/.executor): always read-denied to Bots. */
+    executorDirs: [path.join(layout.root, "executor"), path.join(home, ".executor")],
+    /** Launcher and T3 secrets and logs: admin startup token and pairing links in logs, T3's secret store. */
+    secretDirs: [
+      layout.logDir,
+      layout.runDir,
+      // The install record and service.env (the service's PATH and provider variables; an API key only with a yes).
+      path.join(layout.root, "config"),
+      path.join(layout.t3Home, "userdata", "secrets"),
+      path.join(layout.t3Home, "userdata", "logs"),
+      path.join(layout.t3Home, "builtin-homes"),
+      path.join(home, ".t3", "userdata"),
+    ],
+    /**
+     * The `$HOME` OpenBots' T3 and every Bot session run with (paths.mjs `serverHome`): the dedicated
+     * `<root>/home`, or the user's own when that is off. A Bot shell's `~`.
+     */
+    serverHome,
+    dedicatedHome: serverHome !== home,
+    /**
+     * The host's own secrets and agent state: Read-denied and sandbox-denyRead for Bots, under the
+     * user's home (where they are) and the dedicated one (a Bot shell's `~`, where wrappers keep
+     * their state for Bot sessions), each in every spelling (FOUNDATION.md §11, §11h), plus
+     * `$CODEX_HOME` when it is set elsewhere. Extend HOST_SECRET_DIRS / HOST_SECRET_FILES for a new
+     * host secret, `$OPEN_BOTS_SECRET_DIRS` for a host's own.
+     */
+    hostSecretDirs: [...new Set([...homes.flatMap((base) => hostSecretDirEntries(env).map((dir) => path.resolve(base, dir))), ...(codexHome === null ? [] : [codexHome])])],
+    /**
+     * MCP servers the host is known to slip into every agent session (`$OPEN_BOTS_DENY_MCP`,
+     * comma-separated names: a wrapper's user-scope seed, a server in ~/.mcp.json): denied by
+     * name on top of the allowlist, and a disabled placeholder in codex-bots' config.toml.
+     */
+    injectedMcpServers: injectedMcpServers(env),
+    /**
+     * The targets of `$OPEN_BOTS_HOME_POINTERS` (sandbox.mjs homePointers), e.g. a wrapper's install:
+     * never read-allowed inside the hidden home (its binaries run outside the sandbox, RC2-08).
+     */
+    wrapperDirs: [...new Set(envPairs("OPEN_BOTS_HOME_POINTERS", env).map(([, target]) => path.resolve(home, target)))],
+    hostSecretFiles: homes.flatMap((base) => HOST_SECRET_FILES.map((file) => path.join(base, file))),
+    /** Claude credential files Bots must never read (the bots dir's own and the user's). */
+    credentialFiles: [path.join(layout.root, "claude-bots", ".credentials.json"), ...homes.map((base) => path.join(base, ".claude", ".credentials.json"))],
+    /** The installed releases (`openbots setup`): denied to Bots for reads and writes (a Bot that could write the launcher's code would own its next start). */
+    appDir: path.join(layout.root, "app"),
+    /** Where the launcher and the T3 binaries live, for the Bash denies on pairing/token commands. */
+    // The running launcher (a checkout's apps/openbots or a package's version dir) and the installed versions (`<root>/app`).
+    launcherDirs: [...new Set([path.join(REPO_ROOT, "apps", "openbots"), APP_DIR, path.join(layout.root, "app")])].concat(layout.runtimeDir, path.join(home, ".local", "bin", "t3")),
+    homes,
+  };
+}
+
+function isInside(child, parent) {
+  return child === parent || child.startsWith(parent.endsWith(path.sep) ? parent : `${parent}${path.sep}`);
+}
+
+/**
+ * The control API writes only inside these roots. Each must sit under the
+ * launcher's state root, outside the live T3 installs, the repo checkout and
+ * the T3 projects directory (T3 projects are written through T3 only; bots.mjs only creates a
+ * Bot folder there, exclusively, and deletes one on request).
+ */
+export function assertManagedRoots(paths, { homes, repoRoot = REPO_ROOT } = {}) {
+  const root = canonicalPath(paths.root);
+  const forbidden = [...liveInstallDirs(homes ? { homes } : {}), canonicalPath(repoRoot)];
+  if (paths.projectsDir) forbidden.push(canonicalPath(paths.projectsDir));
+  for (const dir of [paths.controlDir, paths.claudeBotsDir, paths.codexBotsDir, paths.codexZdotdir, paths.botsZdotdir, paths.connectorsDir, paths.connectorsArchiveDir, paths.botsStateDir, paths.rulesDir, paths.executorDir, paths.notificationsDir].filter((dir) => dir !== undefined)) {
+    const real = canonicalPath(dir);
+    if (!isInside(real, root) || real === root) throw new Error(`control root ${dir} is not inside ${paths.root}`);
+    for (const other of forbidden) {
+      if (isInside(real, other) || isInside(other, real)) throw new Error(`control root ${dir} overlaps ${other}; refusing`);
+    }
+    // A planted symlink for a root itself is refused later (fsguard.ensureRoot); a symlinked parent shows here.
+    if (fs.existsSync(dir) && fs.lstatSync(dir).isSymbolicLink()) throw new Error(`control root ${dir} is a symlink; refusing`);
+  }
+  return paths;
+}

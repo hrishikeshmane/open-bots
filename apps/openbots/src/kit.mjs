@@ -1,0 +1,73 @@
+// The TypeScript the launcher shares with bot-web (bot-kit, the adapter, connectors-mcp), one name
+// each. In a checkout every one loads from its source under Node's type stripping, as before; in
+// the release package (scripts/pack.mjs) from dist/kit/<name>.mjs, each bundled on its own with
+// everything it imports. One list, so the package bundles exactly what the launcher loads
+// (test/kit.test.mjs checks no loader names a source path of its own).
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { pathToFileURL } from "node:url";
+
+import { APP_DIR, REPO_ROOT } from "./paths.mjs";
+
+/** Kit name -> its source, relative to the checkout. */
+export const KIT_ENTRIES = Object.freeze({
+  "bot-kit/limits": "packages/bot-kit/src/limits/index.ts",
+  "bot-kit/routines/outcome": "packages/bot-kit/src/routines/outcome.ts",
+  "bot-kit/routines/clock": "packages/bot-kit/src/routines/clock.ts",
+  "bot-kit/routines/waits": "packages/bot-kit/src/routines/waits.ts",
+  "bot-kit/bots/refresh": "packages/bot-kit/src/bots/refresh.ts",
+  "bot-kit/handoffs": "packages/bot-kit/src/handoffs/index.ts",
+  "bot-kit/bots/directory": "packages/bot-kit/src/bots/directory.ts",
+  "bot-kit/notify": "packages/bot-kit/src/notify/index.ts",
+  "bot-kit/chat/waiting": "packages/bot-kit/src/chat/waiting.ts",
+  "bot-kit/chat/connectors": "packages/bot-kit/src/chat/connectors.ts",
+  "bot-kit/chat/drafts": "packages/bot-kit/src/chat/drafts.ts",
+  "bot-kit/chat/destination": "packages/bot-kit/src/chat/destination.ts",
+  "bot-kit/connectors/access": "packages/bot-kit/src/connectors/access.ts",
+  "t3-adapter/script": "packages/t3-adapter/src/script.ts",
+  "t3-adapter/policy": "packages/t3-adapter/src/policy.ts",
+  "t3-adapter/delivery": "packages/t3-adapter/src/delivery.ts",
+  "t3-adapter/botsInstance": "packages/t3-adapter/src/botsInstance.ts",
+  // T3's QR encoder through the adapter (remote/qr.mjs: `openbots url`'s terminal QR code).
+  "t3-adapter/shared/qrCode": "packages/t3-adapter/src/shared/qrCode.ts",
+  // Run as its own process (Executor's connectors adapter), never imported by the launcher.
+  "connectors-mcp/cli": "packages/connectors-mcp/src/cli.ts",
+});
+
+/** Data files the launcher reads from the same sources (copied as they are into dist/kit/<name>). */
+export const KIT_ASSETS = Object.freeze({
+  "bot-kit/domain/limits.json": "packages/bot-kit/src/domain/limits.json",
+});
+
+/** Where the release package keeps the bundles, and their manifest (names, sha256, sources). */
+export const KIT_DIR = path.join(APP_DIR, "dist", "kit");
+export const KIT_MANIFEST = "manifest.json";
+
+/**
+ * Whether this launcher is the release package (its bundled kits are there) rather than a
+ * checkout. Decided once, by the manifest scripts/pack.mjs writes last.
+ */
+export const PACKAGED = fs.existsSync(path.join(KIT_DIR, KIT_MANIFEST));
+
+/** The bundle's file for `name` (inside `kitDir`). */
+export const bundledKitFile = (name, kitDir = KIT_DIR) => path.join(kitDir, ...`${name}.mjs`.split("/"));
+
+/** The file the launcher loads (or runs) for kit `name`: its bundle in the package, its source in a checkout. */
+export function kitFile(name, { packaged = PACKAGED, kitDir = KIT_DIR, repoRoot = REPO_ROOT } = {}) {
+  const source = KIT_ENTRIES[name];
+  if (source === undefined) throw new Error(`internal: no kit named ${JSON.stringify(name)} (kit.mjs KIT_ENTRIES)`);
+  return packaged ? bundledKitFile(name, kitDir) : path.join(repoRoot, ...source.split("/"));
+}
+
+/** The file of data asset `name` (KIT_ASSETS): its copy in the package, its source in a checkout. */
+export function kitAssetFile(name, { packaged = PACKAGED, kitDir = KIT_DIR, repoRoot = REPO_ROOT } = {}) {
+  const source = KIT_ASSETS[name];
+  if (source === undefined) throw new Error(`internal: no kit asset named ${JSON.stringify(name)} (kit.mjs KIT_ASSETS)`);
+  return packaged ? path.join(kitDir, ...name.split("/")) : path.join(repoRoot, ...source.split("/"));
+}
+
+/** `import()` of kit `name`, cached by the module system. */
+export const importKit = (name) => import(pathToFileURL(kitFile(name)).href);
+
+/** The web app the launcher serves by default: the package's `web/`, or the checkout's built bot-web. */
+export const DEFAULT_WEB_ROOT = PACKAGED ? path.join(APP_DIR, "web") : path.join(REPO_ROOT, "apps", "bot-web", "dist");

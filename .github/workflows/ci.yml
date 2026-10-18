@@ -1,0 +1,30 @@
+name: ci
+
+on:
+  push:
+    branches: [main, "build/**"]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: corepack enable
+      - name: Setup (submodule, overlay install, launcher)
+        run: npm run setup
+      - name: Lockstep, bot-ui copies, typecheck, tests, build
+        run: npm run check -- --build
+      - name: Fake-agent smoke turn against the pinned npm t3
+        run: |
+          npm run t3 -- start --no-web
+          npm run smoke:fake
+          npm run smoke:fake -- --prompt "/approve ship it"
+          npm run t3 -- stop

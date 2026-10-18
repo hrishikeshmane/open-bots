@@ -1,0 +1,12 @@
+{
+  "title": "App request: a reply that asks for an app the Bot can't use (an openbots-app block)",
+  "description": "Answers \"check my Gmail\" the way a Bot without Gmail is told to (bot-kit persona, connect from the chat): one line saying so and a fenced openbots-app block, which the chat shows as a card that opens the owner's grant editor for Gmail. Nothing is granted until the owner saves.",
+  "chunkMs": 20,
+  "steps": [
+    { "think": "I have no Gmail tools. I'll ask the owner for Gmail, read only." },
+    {
+      "say": "I can't reach Gmail yet: give me read access and I'll summarize your unread mail.\n\n```openbots-app\n{\"app\": \"gmail\", \"why\": \"To read your unread mail and summarize it. I won't send anything.\", \"access\": [\"read\"]}\n```"
+    }
+  ],
+  "qa": [{ "name": "default", "expect": { "items": ["assistant_message"], "text": ["openbots-app", "gmail"] } }]
+}

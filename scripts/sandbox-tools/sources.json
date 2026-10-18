@@ -1,0 +1,45 @@
+{
+  "purpose": "The inputs of OpenBots' prebuilt sandbox tools (bwrap and socat for Claude Code's Bash sandbox on Linux hosts without them). scripts/sandbox-tools/build.mjs reads this. The sources and the image are pinned by hash; the packages by name only (Alpine replaces a release's packages when it patches them), and the build records the versions it got. The trust root is the launcher's pin of the OUTPUT bytes (apps/openbots/src/prebuiltTools.mjs): when a rebuild's bytes change, rebuild with --twice, compare, and update that pin (docs/guide/sandbox-without-root.md, 'When the bytes change').",
+  "arch": "x64",
+  "sourceDateEpoch": 1791936000,
+  "sources": [
+    {
+      "name": "bubblewrap",
+      "version": "0.13.1",
+      "url": "https://github.com/containers/bubblewrap/releases/download/v0.13.1/bubblewrap-0.13.1.tar.xz",
+      "file": "bubblewrap-0.13.1.tar.xz",
+      "size": 129472,
+      "sha256": "0e85c8702248b8dd64144f594147553650cdd0e4c951690345faace79c217c4d",
+      "crossChecks": [
+        "the v0.13.1 GitHub release notes and the release asset's digest (sha256)",
+        "Debian bubblewrap_0.13.1-1.dsc, Checksums-Sha256 of bubblewrap_0.13.1.orig.tar.xz (sha256)",
+        "Fedora rpms/bubblewrap rawhide `sources` (sha512 8c8b7e2ec0362e60e88674a1ffb001a9cc7e4107d754ba0db262fe4f14453df2c9a2f0f18a9267f56f0c89d97cdf7f2e244315e86d03b1404477f21e8184dd1c)"
+      ],
+      "why": "0.12.0 fixed CVE-2026-87766 (GHSA-pxhw-h44j-8pfx, high: files bwrap creates during setup could follow a symlink out of the sandbox, and a Bot can plant symlinks in its own folder), so the 0.11.0 the no-root guide used to build is too old; 0.13.0 fixed the musl build (#782)"
+    },
+    {
+      "name": "socat",
+      "version": "1.8.1.3",
+      "url": "http://www.dest-unreach.org/socat/download/socat-1.8.1.3.tar.gz",
+      "download": "https://src.fedoraproject.org/repo/pkgs/socat/socat-1.8.1.3.tar.gz/sha512/cd5f88a347fc7ea9431e235d7151d2007cd37143132eea625f7520b68e703e4c95f99fe6959869b3f0300633f039f666850cf3b0e26d43affd540967a119a3f3/socat-1.8.1.3.tar.gz",
+      "file": "socat-1.8.1.3.tar.gz",
+      "size": 767082,
+      "sha256": "06602ffd591e98c75b3dc1d66f0f19136cc666b0b2d95caad987d6ab2cb28097",
+      "crossChecks": [
+        "Alpine aports main/socat APKBUILD sha512sums (sha512 cd5f88a347fc7ea9431e235d7151d2007cd37143132eea625f7520b68e703e4c95f99fe6959869b3f0300633f039f666850cf3b0e26d43affd540967a119a3f3)",
+        "Fedora rpms/socat rawhide `sources` (the same sha512)"
+      ],
+      "why": "upstream signs nothing and serves plain http (its https has a self-signed certificate), so the pin is the guard; two distributions record the same bytes, and the build downloads Fedora's content-addressed copy over https"
+    }
+  ],
+  "builder": {
+    "image": "public.ecr.aws/docker/library/alpine:3.24.2@sha256:d56c381f961d307a21b3ca004cf1e3910f106644aefb1f43e654c8a56c4fd395",
+    "imageNote": "the linux/amd64 manifest of Alpine 3.24.2 (Docker's official image, mirrored on public.ecr.aws), pinned by digest",
+    "packages": ["gcc", "musl-dev", "fortify-headers", "binutils", "make", "meson", "samurai", "pkgconf", "libcap-dev", "libcap-static", "linux-headers"],
+    "packagesNote": "names only: the versions Alpine 3.24 serves on the day are recorded in sandbox-tools-build.json (packagesInstalled). On 2026-10-17: gcc 15.2.0-r5, musl 1.2.6-r2, binutils 2.45.1-r1, meson 1.11.1-r0, libcap 2.78-r0, linux-headers 7.0.0-r1.",
+    "cflags": "-O2 -fstack-protector-strong -D_FORTIFY_SOURCE=2 -fPIE -ffile-prefix-map=/build/=",
+    "ldflags": "-static-pie -Wl,-z,relro -Wl,-z,now",
+    "bubblewrap": "meson setup --buildtype=plain -Dprefer_static=true -Dselinux=disabled -Dman=disabled -Dtests=false -Dbash_completion=disabled -Dzsh_completion=disabled",
+    "socat": "./configure --disable-openssl --disable-readline --disable-libwrap"
+  }
+}

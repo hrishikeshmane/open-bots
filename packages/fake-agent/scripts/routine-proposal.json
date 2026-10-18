@@ -1,0 +1,12 @@
+{
+  "title": "Routine proposal: a reply with routine cards (openbots-routine blocks)",
+  "description": "Answers a reminder request the way a Bot is told to (bot-kit persona RC2-07): a short reply with two fenced openbots-routine blocks, a weekday morning brief and an hourly inbox check, which the chat shows as proposal cards. A third block carries a field no proposal may have, so its card says why it can't be used. Nothing is created until the owner taps Create routine.",
+  "chunkMs": 20,
+  "steps": [
+    { "think": "The owner wants a morning brief and an inbox check. I can't schedule anything myself, so I'll propose routines." },
+    {
+      "say": "I can't set timers myself, but here are two routines you can create with one tap:\n\n```openbots-routine\n{\"title\": \"Morning brief\", \"prompt\": \"Summarize my calendar for today and my unread email. Draft replies; send nothing.\", \"schedule\": {\"type\": \"daily\", \"time\": \"07:30\", \"days\": [\"mon\", \"tue\", \"wed\", \"thu\", \"fri\"]}}\n```\n\n```openbots-routine\n{\"title\": \"Inbox check\", \"prompt\": \"Check the inbox and tell me only about anything urgent.\", \"schedule\": {\"type\": \"every\", \"minutes\": 60}}\n```\n\n```openbots-routine\n{\"title\": \"Night shift\", \"prompt\": \"Run all night.\", \"schedule\": {\"type\": \"every\", \"minutes\": 60}, \"runtimeMode\": \"full-access\"}\n```\n\nThe last one asks for a mode I can't set, so it can't be created."
+    }
+  ],
+  "qa": [{ "name": "default", "expect": { "items": ["assistant_message"], "text": ["openbots-routine", "Morning brief", "Inbox check"] } }]
+}

@@ -1,0 +1,13 @@
+{
+  "title": "Markdown: a long multi-paragraph reply with a list, a table and code",
+  "description": "Streams paragraph by paragraph (T3's paragraph mode), for checking the markdown renderer, incremental code fences and scroll anchoring.",
+  "chunkMs": 25,
+  "steps": [
+    {
+      "say": "## Offsite options\n\nI compared three venues against the budget and the team's calendars.\n\n- **Lisbon**: fits 40, $18.4k, free Nov 12–14\n- **Porto**: fits 35, $15.2k, free Nov 19–21\n- **Remote**: no venue cost, two half-days\n\n| Venue | Capacity | Price | Dates |\n| --- | --- | --- | --- |\n| Lisbon | 40 | $18.4k | Nov 12–14 |\n| Porto | 35 | $15.2k | Nov 19–21 |\n\nThe budget check I ran:\n\n```ts\nconst budget = 20_000;\nconst quotes = { lisbon: 18_400, porto: 15_200 };\nconst fits = Object.entries(quotes).filter(([, price]) => price <= budget);\n```\n\nBoth fit. I'd pick **Lisbon** for the dates; Porto is the backup."
+    }
+  ],
+  "qa": [
+    { "name": "default", "expect": { "items": ["assistant_message"], "text": ["## Offsite options", "```ts", "Porto is the backup"] } }
+  ]
+}

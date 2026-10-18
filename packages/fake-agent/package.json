@@ -1,0 +1,35 @@
+{
+  "name": "@open-bots/fake-agent",
+  "private": true,
+  "type": "module",
+  "description": "A scripted ACP agent the isolated dev T3 server uses as a provider, so tests and QA never spend a real Claude/Codex subscription.",
+  "license": "MIT",
+  "bin": {
+    "open-bots-fake-agent": "./src/main.ts"
+  },
+  "exports": {
+    "./scenarios": {
+      "types": "./src/scenarios.ts",
+      "default": "./src/scenarios.ts"
+    },
+    "./fixtures": {
+      "types": "./src/fixtures.ts",
+      "default": "./src/fixtures.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc-rs --noEmit",
+    "test": "vp test run --passWithNoTests",
+    "smoke": "node src/smoke.ts"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@open-bots/t3-adapter": "workspace:*",
+    "effect": "catalog:",
+    "effect-acp": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

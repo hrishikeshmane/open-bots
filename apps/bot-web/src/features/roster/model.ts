@@ -1,0 +1,98 @@
+/** Pure glue between the Bot directory's records and bot-kit's roster (no client, no React). */
+import { HANDOFFS_PAUSED_FOR_ALL } from "@open-bots/bot-kit/handoffs";
+import type { RosterBotInput, RosterHandoffs, RosterRow, RosterStatus } from "@open-bots/bot-kit/roster";
+import type { ProjectSummary, ThreadPreview, ThreadSummary } from "@open-bots/t3-adapter";
+
+/** The parts of a Bot directory record (`~/lib/bots` `BotRecord`) the roster reads. */
+export interface RosterRecord {
+  readonly slug: string;
+  readonly project: ProjectSummary | null;
+  readonly homeThread: ThreadSummary | null;
+  readonly spec: { readonly name: string; readonly avatar: { readonly shape: string | null; readonly color: string | null; readonly glyph?: string | undefined } } | null;
+  readonly state: {
+    readonly placement: { readonly section: string | null; readonly pinned: boolean; readonly hidden: boolean; readonly label?: string | null | undefined };
+  } | null;
+}
+
+/**
+ * A record as the roster's plain input. `preview` is its home thread's newest message from
+ * `t3.thread.previewsAtom` (T3's shell carries none): undefined while unknown, null for none.
+ * `handoffs`: its lines from the launcher's ledger (bot-kit handoffs `rosterHandoffs`), if any.
+ */
+export function toRosterInput(record: RosterRecord, preview?: ThreadPreview | null, handoffs: RosterHandoffs | null = null): RosterBotInput {
+  const placement = record.state?.placement;
+  const thread = record.homeThread;
+  return {
+    slug: record.slug,
+    name: record.spec?.name ?? record.slug,
+    label: placement?.label ?? null,
+    avatar: record.spec ? { shape: record.spec.avatar.shape, color: record.spec.avatar.color, glyph: record.spec.avatar.glyph ?? null } : null,
+    placement: { section: placement?.section ?? null, pinned: placement?.pinned ?? false, hidden: placement?.hidden ?? false },
+    thread:
+      thread === null
+        ? null
+        : {
+            ...thread,
+            lastMessage: preview === undefined ? undefined : preview && { messageId: preview.messageId, role: preview.role, text: preview.text, fromUser: preview.fromUser },
+            // What its pending request is about (bot-kit uses it only while the shell names that request).
+            pendingDetail: preview?.pending ?? null,
+          },
+    handoffs,
+  };
+}
+
+/** The palette's and tooltips' words for a state. */
+export const STATUS_TEXT: Readonly<Record<RosterStatus, string>> = {
+  "needs-you": "Needs you",
+  error: "Failed",
+  unread: "Unread",
+  working: "Working",
+  idle: "",
+};
+
+/** "/bots/<slug>" (the chat core's route). */
+export const botPath = (slug: string) => `/bots/${encodeURIComponent(slug)}`;
+
+/**
+ * What a roster Stop (or Stop all) says when it is done. A Stop pauses every handoff (Fable
+ * as-built r1 F2), which surprised in QA v0.2, so the toast says so in those words, and on a
+ * computer offers Turn back on (`turnBackOn`); a phone can't turn them on (Settings is the
+ * computer's), so it says where. A short title and the pause as its description: at 390 one long
+ * line wrapped to four (review of v0.3 polish).
+ */
+export function stopNotice(input: {
+  readonly stopped: ReadonlyArray<string>;
+  readonly failed: ReadonlyArray<string>;
+  readonly error: string | null;
+  readonly pauseProblem: string | null;
+  readonly phone: boolean;
+}): { readonly title: string; readonly description: string | null; readonly tone: "info" | "error"; readonly turnBackOn: boolean } {
+  const paused = input.pauseProblem === null ? `${HANDOFFS_PAUSED_FOR_ALL}${input.phone ? " from your computer" : ""}.` : null;
+  if (input.failed.length > 0) return { title: `Couldn't stop ${input.failed.join(", ")}: ${input.error ?? "unknown"}`, description: paused, tone: "error", turnBackOn: false };
+  const stopped = input.stopped.length === 1 ? `Stopped ${input.stopped[0]!}` : `Stopped ${input.stopped.length} Bots`;
+  if (input.pauseProblem !== null) return { title: `${stopped}, but OpenBots couldn't pause handoffs (${input.pauseProblem}).`, description: null, tone: "error", turnBackOn: false };
+  return { title: stopped, description: paused, tone: "info", turnBackOn: !input.phone };
+}
+
+/** Rows Stop all would interrupt, and rows Mark all read would clear. */
+export const stoppableRows = (rows: ReadonlyArray<RosterRow>) => rows.filter((row) => row.stoppable && row.threadId !== null);
+export const unreadRows = (rows: ReadonlyArray<RosterRow>) => rows.filter((row) => row.unread && row.status !== "needs-you" && row.threadId !== null);
+
+/**
+ * Keys inside a desktop roster row, which is one tab stop (QA-032): ←/→ move between the row's
+ * link (0) and its buttons (Pin, More), Esc goes back to the link, Shift+F10 or the context-menu
+ * key opens the row's actions. `at` is the focused control. Null: not the row's key (⌥↑/⌥↓ and
+ * the others stay global).
+ */
+export function rowKey(
+  event: { readonly key: string; readonly shiftKey: boolean; readonly altKey: boolean; readonly ctrlKey: boolean; readonly metaKey: boolean },
+  at: number,
+  count: number,
+): { readonly focus: number } | { readonly menu: true } | null {
+  if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) return { menu: true };
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
+  if (event.key === "ArrowRight") return at < count - 1 ? { focus: at + 1 } : null;
+  if (event.key === "ArrowLeft") return at > 0 ? { focus: at - 1 } : null;
+  if (event.key === "Escape") return at > 0 ? { focus: 0 } : null;
+  return null;
+}

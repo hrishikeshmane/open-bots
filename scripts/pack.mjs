@@ -1,0 +1,134 @@
+#!/usr/bin/env node
+// `npm run pack [-- --out DIR] [--build] [--publishable]`: the installable npm package of OpenBots,
+// as an `npm pack` tarball (never published from here: claiming the name is the owner's call).
+//
+// The launcher imports TypeScript from the checkout at runtime (bot-kit, the adapter, the
+// connectors adapter: apps/openbots/src/kit.mjs). The package carries instead:
+//   bin/, src/          the launcher as it is (plain .mjs; its sha256 pins for the old-glibc
+//                       runtime and the sandbox tools stay in src/, unchanged)
+//   dist/kit/           each kit bundled on its own (scripts/lib/bundleKit.mjs), with manifest.json
+//                       (names, sources, sha256); its presence is what makes the launcher packaged
+//   web/                the built web app (apps/bot-web/dist) without source maps
+//   SHA256SUMS          every file above, which `openbots setup` checks when it installs a version
+//   package.json        `openbots`, the pinned server package `t3` as its only dependency
+// Left out: the fake agent and the other dev-only paths (they live in the checkout only).
+//
+// `--build` builds the web app first; `--publishable` drops `"private": true` (kept by default so
+// the tarball can't be published by mistake). Prints the tarball's path, size and sha256.
+import { spawnSync } from "node:child_process";
+import * as crypto from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { parseArgs } from "node:util";
+
+import { capture, fail, log, readJson, repoRoot, run, runOrFail } from "./lib/common.mjs";
+
+const { values } = parseArgs({
+  options: {
+    out: { type: "string" },
+    build: { type: "boolean", default: false },
+    publishable: { type: "boolean", default: false },
+    // QA: the same build under another version (package-e2e's update stage needs a second release).
+    version: { type: "string" },
+  },
+});
+if (values.version !== undefined && !/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(values.version)) fail(`--version takes a version like 0.4.1 or 0.4.1-qa.1, not ${JSON.stringify(values.version)}`);
+
+const launcherDir = path.join(repoRoot, "apps", "openbots");
+const webDist = path.join(repoRoot, "apps", "bot-web", "dist");
+const outDir = path.resolve(values.out ?? path.join(repoRoot, ".cache", "pack"));
+const stage = path.join(outDir, "stage");
+const launcher = readJson(path.join(launcherDir, "package.json"));
+const pin = launcher.dependencies?.t3;
+if (typeof pin !== "string" || !/^\d+\.\d+\.\d+/.test(pin)) fail("apps/openbots/package.json pins no exact server package (t3)");
+
+if (values.build) await runOrFail(process.execPath, [path.join(repoRoot, "scripts", "ws.mjs"), "build", "@open-bots/bot-web"], { gentle: true });
+if (!fs.existsSync(path.join(webDist, "index.html"))) fail(`no built web app at ${webDist}; run \`npm run build\` first (or pass --build)`);
+
+const sha256 = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+/** Every regular file under `dir`, relative, sorted (no symlinks in a package). */
+function filesUnder(dir, base = dir) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isSymbolicLink()) fail(`refusing a symbolic link in the package: ${full}`);
+    if (entry.isDirectory()) out.push(...filesUnder(full, base));
+    else if (entry.isFile()) out.push(path.relative(base, full).split(path.sep).join("/"));
+  }
+  return out.sort();
+}
+
+fs.rmSync(stage, { recursive: true, force: true });
+fs.mkdirSync(stage, { recursive: true });
+
+// 1. The launcher, as it runs from the checkout (tests stay behind).
+for (const dir of ["bin", "src"]) fs.cpSync(path.join(launcherDir, dir), path.join(stage, dir), { recursive: true });
+
+// 2. The kits (in a child: the bundler's native binding may need the old-glibc shim, which run() adds).
+const kitDir = path.join(stage, "dist", "kit");
+const bundled = await run(process.execPath, [path.join(repoRoot, "scripts", "lib", "bundleKit.mjs"), kitDir], { gentle: true });
+if (bundled !== 0) fail("bundling the kits failed (see above)");
+const { KIT_ASSETS, KIT_ENTRIES, KIT_MANIFEST, bundledKitFile } = await import(new URL("../apps/openbots/src/kit.mjs", import.meta.url).href);
+for (const [name, source] of Object.entries(KIT_ASSETS)) {
+  const target = path.join(kitDir, ...name.split("/"));
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.copyFileSync(path.join(repoRoot, ...source.split("/")), target);
+}
+
+// 3. The web app, without source maps.
+fs.cpSync(webDist, path.join(stage, "web"), { recursive: true, filter: (source) => !source.endsWith(".map") });
+
+// 4. package.json, README, the kit manifest (last of the payload: it marks the launcher packaged).
+const commit = capture("git", ["rev-parse", "HEAD"], { allowFailure: true }) || null;
+const dirty = capture("git", ["status", "--porcelain", "--", "apps", "packages"], { allowFailure: true }) !== "";
+const manifest = {
+  name: "openbots",
+  version: values.version ?? launcher.version,
+  ...(values.publishable ? {} : { private: true }),
+  type: "module",
+  description: "OpenBots: AI teammates on your own computer, on the Claude Code and Codex subscriptions you already have. Run `npx openbots`.",
+  license: launcher.license ?? "MIT",
+  bin: { openbots: "./bin/openbots.mjs" },
+  engines: launcher.engines,
+  dependencies: { t3: pin },
+  files: ["bin", "src", "dist", "web", "SHA256SUMS"],
+  openBots: { packaged: { commit, dirty, server: pin, kits: Object.keys(KIT_ENTRIES).length } },
+};
+fs.writeFileSync(path.join(stage, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+fs.writeFileSync(
+  path.join(stage, "README.md"),
+  [
+    "# OpenBots",
+    "",
+    "AI teammates that live on your own computer, use the Claude Code and Codex subscriptions you already have, and ask before they act.",
+    "",
+    "```sh",
+    "npx openbots        # installs OpenBots for you, then sets it up: the sandbox, the Bots' sign-in, always on",
+    "openbots status     # is it running, and how to reach it",
+    "```",
+    "",
+    "Linux x64 (Node 22.18 or newer). The full guide is in the project's repository (docs/guide/install.md).",
+    "",
+  ].join("\n"),
+);
+const kits = {};
+for (const [name, source] of Object.entries(KIT_ENTRIES)) {
+  const file = bundledKitFile(name, kitDir);
+  if (!fs.existsSync(file)) fail(`kit ${name} was not bundled`);
+  kits[name] = { source, file: path.relative(kitDir, file).split(path.sep).join("/"), sha256: sha256(file) };
+}
+const assets = Object.fromEntries(Object.entries(KIT_ASSETS).map(([name, source]) => [name, { source, sha256: sha256(path.join(kitDir, ...name.split("/"))) }]));
+fs.writeFileSync(path.join(kitDir, KIT_MANIFEST), `${JSON.stringify({ version: 1, commit, kits, assets }, null, 2)}\n`);
+
+// 5. SHA256SUMS over the whole payload.
+const sums = filesUnder(stage).map((file) => `${sha256(path.join(stage, file))}  ${file}`);
+fs.writeFileSync(path.join(stage, "SHA256SUMS"), `${sums.join("\n")}\n`);
+
+// 6. npm pack.
+const packed = spawnSync("npm", ["pack", "--json", "--pack-destination", outDir, "--loglevel=warn"], { cwd: stage, encoding: "utf8" });
+if (packed.status !== 0) fail(`npm pack failed:\n${packed.stderr || packed.stdout}`);
+const [info] = JSON.parse(packed.stdout.slice(packed.stdout.indexOf("[")));
+const tarball = path.join(outDir, info.filename);
+log(`packed ${tarball}: ${(fs.statSync(tarball).size / 1048576).toFixed(1)} MB, ${info.entryCount} files, sha256 ${sha256(tarball)}`);
+log(`server pinned at t3@${pin}${dirty ? "; built from a checkout with uncommitted changes" : ""}${values.publishable ? "" : "; private (pass --publishable to drop that)"}`);
+log(`try it: npx --yes ${tarball} --version   (setup: npx --yes ${tarball} setup)`);

@@ -1,0 +1,116 @@
+#!/usr/bin/env node
+// Moves the T3 pin forward and re-runs every check.
+//
+//   npm run t3:bump                      newest v*-nightly.* tag
+//   npm run t3:bump -- v0.0.46-nightly.20261013.3080
+//   npm run t3:bump -- --dry-run         print the target and stop
+//   npm run t3:bump -- --main            T3 main HEAD, compile-only (nightly CI canary;
+//                                        no npm release exists, so the launcher is untouched)
+//
+// Updates together: vendor/t3code (submodule checkout), t3-pin.json and the
+// exact `t3` dependency of apps/openbots. Then: overlay
+// install, lockstep, typecheck, test, build, and the bot-ui copy report.
+// It never commits; it prints the commit command when everything passes.
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+import { capture, fail, log, readJson, repoRoot, requireSubmodule, run, t3Root } from "./lib/common.mjs";
+import { install, restoreVendorLockfile } from "./overlay.mjs";
+
+const args = process.argv.slice(2);
+const mainMode = args.includes("--main");
+const explicitTag = args.find((arg) => !arg.startsWith("--")) ?? null;
+requireSubmodule();
+
+function nightlyKey(tag) {
+  const match = /^v(\d+)\.(\d+)\.(\d+)-nightly\.(\d{8})\.(\d+)$/.exec(tag);
+  return match ? match.slice(1).map(Number) : null;
+}
+
+function newestNightlyTag() {
+  const out = capture("git", ["ls-remote", "--tags", "--refs", "origin", "v*-nightly.*"], { cwd: t3Root });
+  const tags = out
+    .split("\n")
+    .map((line) => line.split("\trefs/tags/")[1])
+    .filter((tag) => tag && nightlyKey(tag));
+  tags.sort((a, b) => {
+    const [ka, kb] = [nightlyKey(a), nightlyKey(b)];
+    for (let i = 0; i < ka.length; i += 1) if (ka[i] !== kb[i]) return ka[i] - kb[i];
+    return 0;
+  });
+  if (tags.length === 0) fail("no nightly tags found on origin");
+  return tags.at(-1);
+}
+
+async function step(label, command, commandArgs, options = {}) {
+  log(`${label} …`);
+  const code = await run(command, commandArgs, { gentle: true, ...options });
+  if (code !== 0) {
+    fail(
+      `${label} failed (exit ${code}). Nothing was committed. To return to the previous pin: ` +
+        "`git restore t3-pin.json apps/openbots/package.json && npm run setup` " +
+        "(setup checks vendor/t3code out at the commit HEAD records).",
+    );
+  }
+}
+
+restoreVendorLockfile();
+let tag = null;
+let commit;
+if (mainMode) {
+  log("fetching T3 main (shallow) …");
+  capture("git", ["fetch", "--depth", "1", "origin", "main"], { cwd: t3Root });
+  commit = capture("git", ["rev-parse", "FETCH_HEAD"], { cwd: t3Root });
+} else {
+  tag = explicitTag ?? newestNightlyTag();
+  log(`target tag ${tag}`);
+  if (args.includes("--dry-run")) process.exit(0);
+  capture("git", ["fetch", "--depth", "1", "origin", "tag", tag], { cwd: t3Root });
+  commit = capture("git", ["rev-parse", `${tag}^{commit}`], { cwd: t3Root });
+}
+capture("git", ["checkout", "--detach", commit], { cwd: t3Root });
+log(`vendor/t3code now at ${commit.slice(0, 10)}${tag ? ` (${tag})` : " (main)"}`);
+
+if (!mainMode) {
+  const version = tag.replace(/^v/, "");
+  const published = capture("npm", ["view", `t3@${version}`, "version"], { allowFailure: true });
+  if (published !== version) fail(`t3@${version} is not on npm (yet); pick another tag`);
+  fs.writeFileSync(
+    path.join(repoRoot, "t3-pin.json"),
+    `${JSON.stringify({ tag, commit, pinnedAt: new Date().toISOString().slice(0, 10) }, null, 2)}\n`,
+  );
+  const launcherDir = path.join(repoRoot, "apps", "openbots");
+  const manifestPath = path.join(launcherDir, "package.json");
+  const manifest = readJson(manifestPath);
+  manifest.dependencies.t3 = version;
+  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  await step("updating the launcher's t3 dependency", "npm", ["install", "--no-audit", "--no-fund", "--loglevel=warn"], {
+    cwd: launcherDir,
+  });
+}
+
+await install();
+if (!mainMode) await step("lockstep", process.execPath, [path.join(repoRoot, "scripts", "check-lockstep.mjs")]);
+await step("typecheck", process.execPath, [path.join(repoRoot, "scripts", "ws.mjs"), "typecheck"]);
+await step("test", process.execPath, [path.join(repoRoot, "scripts", "ws.mjs"), "test"]);
+await step("build", process.execPath, [path.join(repoRoot, "scripts", "ws.mjs"), "build"]);
+// Codex Bots against the new T3's parameters and the installed Codex (no model: loopback stubs in a
+// netns). Exit 2 = no native Codex here: skipped, said so. A pass re-stamps the binary (codexVerify.mjs).
+{
+  log("Codex Bots offline suite …");
+  const code = await run(process.execPath, [path.join(repoRoot, "scripts", "verify-codex-bots-offline.mjs")], { gentle: true });
+  if (code === 2) log("Codex Bots offline suite skipped: no native Codex on this host");
+  else if (code !== 0) fail("verify:codex-bots-offline failed: Codex Bots must not ship on this bump until it passes (nothing was committed)");
+}
+log("bot-ui copies vs upstream (review these):");
+await run(process.execPath, [path.join(repoRoot, "scripts", "sync-ui.mjs"), "check"]);
+
+if (mainMode) {
+  log("T3 main compiles with our code. This is a canary only; `npm run setup` restores the pin.");
+} else {
+  log(`all checks passed for ${tag}. Next:`);
+  log("  npm run sync-ui -- update        # refresh bot-ui copies if any changed, then re-run checks");
+  log("  npm run t3 -- restart            # run the new server; smoke: npm run smoke:fake");
+  log(`  git add vendor/t3code t3-pin.json apps/openbots/package.json packages/bot-ui`);
+  log(`  git commit -m "chore(t3): bump to ${tag}"`);
+}

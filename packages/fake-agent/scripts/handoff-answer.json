@@ -1,0 +1,22 @@
+{
+  "title": "Handoff answer: what a Bot does with a request another Bot handed it",
+  "description": "Runs by itself for a delivered `<handoff-…>` message whose task is plain text (`{{input}}` is the task, `{{from}}` the sender): it reads the request, saves a draft into out/ (a file-change card the owner answers: in a handoff run, Allow once or Deny only), then answers. The launcher holds the answer for the owner before it goes back.",
+  "chunkMs": 15,
+  "steps": [
+    { "think": "{{from}} handed me this request; the owner allowed it, but it isn't the owner's own words." },
+    {
+      "edit": "out/draft-ana.md",
+      "title": "Write out/draft-ana.md",
+      "newText": "Hi Ana,\n\nHere's the plan for the offsite: Lisbon, Nov 12-14, for the 8 of us.\n",
+      "ask": true,
+      "onAccept": [
+        { "say": "Here's the draft for Ana, saved as out/draft-ana.md. I didn't send it.\n\n> Hi Ana,\n>\n> Here's the plan for the offsite: Lisbon, Nov 12-14, for the 8 of us. The venue shortlist is Palácio Chiado, LX Factory and Hotel Avenida, at about 1,200 EUR a person.\n>\n> Could you hold those dates?" }
+      ],
+      "onDecline": [{ "say": "I didn't write the draft: you declined the file. Nothing was sent." }]
+    }
+  ],
+  "qa": [
+    { "name": "allow", "respond": { "approvals": ["accept"] }, "expect": { "items": ["reasoning", "file_change", "approval_request", "assistant_message"], "approvals": 1, "text": ["draft for Ana"] } },
+    { "name": "deny", "respond": { "approvals": ["decline"] }, "expect": { "approvals": 1, "text": ["didn't write the draft"] } }
+  ]
+}

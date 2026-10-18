@@ -1,0 +1,442 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { after, describe, it } from "node:test";
+
+import {
+  agentBrowserStatus,
+  BOTS_TEXT_GENERATION,
+  botsTextGenerationModel,
+  builtInInstanceHomes,
+  builtInInstancesStatus,
+  CODEX_ENVIRONMENT_NAMES,
+  launcherT3Settings,
+  readT3Settings,
+  textGenerationFallback,
+  textGenerationStatus,
+  withManagedEnvironment,
+} from "../src/t3Settings.mjs";
+import { botsModelsInfo } from "../src/control/botsSettings.mjs";
+
+const fakeAgent = { commandPath: "/usr/bin/node", commandArgs: ["/repo/packages/fake-agent/src/main.ts"] };
+const botsInstance = { driver: "claudeAgent", displayName: "Bots (Claude)", enabled: true, environment: [{ name: "PATH", value: "/s/tools/bin:/usr/bin" }], config: { homePath: "/s/claude-bots" } };
+
+const homes = builtInInstanceHomes("/s/t3/builtin-homes");
+const offBuiltIns = { codex: { driver: "codex", enabled: false, config: { homePath: "/s/t3/builtin-homes/codex" } }, claudeAgent: { driver: "claudeAgent", enabled: false, config: { homePath: "/s/t3/builtin-homes/claudeAgent" } } };
+
+describe("the T3 settings the launcher writes", () => {
+  it("pins T3's text generation to claude-bots on a cheap model, in prod, and keeps everything else but the built-in instances", () => {
+    const user = {
+      textGenerationModelSelection: { instanceId: "codex", model: "gpt-6-luna", options: [{ id: "reasoningEffort", value: "low" }] },
+      providerInstances: { codex: { driver: "codex", enabled: true }, "claude-bots": botsInstance, "claude-work": { driver: "claudeAgent", enabled: true, config: { homePath: "~/.claude-work" } } },
+      defaultModelSelection: { instanceId: "codex", model: "gpt-6" },
+      sourceControlWriterModelSelection: null,
+      projectSettingsOverrides: { p1: { defaultRuntimeMode: "approval-required" } },
+    };
+    const next = launcherT3Settings(user, { builtInHomes: homes });
+    assert.deepEqual(next.textGenerationModelSelection, { instanceId: "claude-bots", model: "claude-haiku-5-5" });
+    assert.deepEqual(BOTS_TEXT_GENERATION, { instanceId: "claude-bots", model: "claude-haiku-5-5" });
+    // Prod: T3's built-in codex and claudeAgent off on their own empty homes; claude-bots and a user's own instance untouched.
+    assert.deepEqual(next.providerInstances, { ...offBuiltIns, "claude-bots": botsInstance, "claude-work": user.providerInstances["claude-work"] });
+    assert.deepEqual(next.defaultModelSelection, user.defaultModelSelection);
+    assert.deepEqual(next.projectSettingsOverrides, user.projectSettingsOverrides);
+    assert.equal(next.sourceControlWriterModelSelection, null);
+    // Pure: the input is unchanged.
+    assert.equal(user.textGenerationModelSelection.instanceId, "codex");
+    assert.equal(user.providerInstances.codex.enabled, true);
+    // A missing or odd file starts from nothing but the launcher's keys.
+    for (const empty of [undefined, null, [], "x"]) {
+      assert.deepEqual(launcherT3Settings(empty, { builtInHomes: homes }), { providerInstances: offBuiltIns, textGenerationModelSelection: { ...BOTS_TEXT_GENERATION }, enableAgentBrowserAccess: false });
+    }
+  });
+
+  it("writes the built-ins off in dev, dev --with-claude and prod, whatever they were, dropping their config", () => {
+    const user = {
+      providerInstances: {
+        codex: { driver: "codex", enabled: true, displayName: "Mine", config: { homePath: "", shadowHomePath: "~/.codex-t3/personal", setupMode: "managed", binaryPath: "/opt/codex" } },
+        claudeAgent: { driver: "claudeAgent", config: { enabled: true, homePath: "~/.claude", launchArgs: "--chrome" } },
+      },
+    };
+    for (const dev of [null, { withClaude: false, fakeAgent }, { withClaude: true, fakeAgent }]) {
+      const next = launcherT3Settings(user, { dev, builtInHomes: homes });
+      assert.deepEqual(next.providerInstances.codex, offBuiltIns.codex, JSON.stringify(dev));
+      assert.deepEqual(next.providerInstances.claudeAgent, offBuiltIns.claudeAgent, JSON.stringify(dev));
+      assert.deepEqual(builtInInstancesStatus(next, { homes }).warning, null, JSON.stringify(dev));
+    }
+    // No homes given: still off, with no config at all (so no shadow home, no managed setup).
+    const bare = launcherT3Settings(user);
+    assert.deepEqual(bare.providerInstances.codex, { driver: "codex", enabled: false });
+    assert.deepEqual(bare.providerInstances.claudeAgent, { driver: "claudeAgent", enabled: false });
+  });
+
+  it("turns off a project override that turns a built-in back on, and leaves every other override alone", () => {
+    const overrides = {
+      p1: { defaultRuntimeMode: "approval-required", providerInstances: { claudeAgent: { enabled: true }, "claude-bots": { enabled: true } } },
+      p2: { providerInstances: { codex: { enabled: true }, claudeAgent: { enabled: false } } },
+      p3: { providerInstances: { "claude-work": { enabled: true } } },
+      p4: null,
+    };
+    const next = launcherT3Settings({ projectSettingsOverrides: overrides }, { builtInHomes: homes });
+    assert.deepEqual(next.projectSettingsOverrides, {
+      p1: { defaultRuntimeMode: "approval-required", providerInstances: { claudeAgent: { enabled: false }, "claude-bots": { enabled: true } } },
+      p2: { providerInstances: { codex: { enabled: false }, claudeAgent: { enabled: false } } },
+      p3: overrides.p3,
+      p4: null,
+    });
+    assert.equal(overrides.p1.providerInstances.claudeAgent.enabled, true);
+    // Nothing to change: the same object back.
+    const quiet = { p1: { providerInstances: { codex: { enabled: false } } } };
+    assert.equal(launcherT3Settings({ projectSettingsOverrides: quiet }).projectSettingsOverrides, quiet);
+  });
+
+  it("dev: the fake agent is the default; claude-bots is off without --with-claude", () => {
+    const next = launcherT3Settings({ providerInstances: { "claude-bots": botsInstance, "fake-wt-1a2b": { driver: "acpRegistry", enabled: true } } }, { dev: { withClaude: false, fakeAgent }, builtInHomes: homes });
+    assert.deepEqual(next.defaultModelSelection, { instanceId: "fake", model: "default" });
+    assert.equal(next.providerInstances.fake.enabled, true);
+    assert.equal(next.providerInstances.fake.driver, "acpRegistry");
+    assert.deepEqual(next.providerInstances.fake.config, { source: "local", commandPath: "/usr/bin/node", commandArgs: ["/repo/packages/fake-agent/src/main.ts"] });
+    assert.deepEqual(next.providerInstances.codex, offBuiltIns.codex);
+    assert.deepEqual(next.providerInstances.claudeAgent, offBuiltIns.claudeAgent);
+    // The bots instance keeps its config and environment, only switched off (RC-08: fake QA must not make real calls).
+    assert.deepEqual(next.providerInstances["claude-bots"], { ...botsInstance, enabled: false });
+    // A worktree's own fake agent stays.
+    assert.deepEqual(next.providerInstances["fake-wt-1a2b"], { driver: "acpRegistry", enabled: true });
+    // Titles go to the fake instance, which writes none: T3 does not check that claude-bots is on (RC2-04).
+    assert.deepEqual(next.textGenerationModelSelection, { instanceId: "fake", model: "default" });
+    const status = textGenerationStatus(next);
+    assert.equal(status.instanceId, "fake");
+    assert.equal(status.warning, null, "no warning: no model runs, nothing leaves the bots instance");
+    assert.equal(textGenerationFallback(next), null, "and nothing to fall back to: the built-ins are off");
+    // A project moving it to an unhardened instance still warns.
+    assert.match(textGenerationStatus({ ...next, projectSettingsOverrides: { p1: { textGenerationModelSelection: { instanceId: "codex", model: "m" } } } }).warning, /1 project move/);
+    // With --with-claude (and in prod) it is the bots instance again.
+    assert.deepEqual(launcherT3Settings(next, { dev: { withClaude: true, fakeAgent }, builtInHomes: homes }).textGenerationModelSelection, BOTS_TEXT_GENERATION);
+    assert.deepEqual(launcherT3Settings(next, { builtInHomes: homes }).textGenerationModelSelection, BOTS_TEXT_GENERATION);
+  });
+
+  it("dev: an existing codex-bots is on only with --with-codex (the user's codex stays off); none is invented", () => {
+    const codexBots = { driver: "codex", displayName: "Bots (Codex)", enabled: true, config: { homePath: "/s/codex-bots", launchArgs: "--strict-config" } };
+    const off = launcherT3Settings({ providerInstances: { "codex-bots": codexBots } }, { dev: { withClaude: false, fakeAgent } });
+    assert.deepEqual(off.providerInstances["codex-bots"], { ...codexBots, enabled: false });
+    const on = launcherT3Settings({ providerInstances: { "codex-bots": { ...codexBots, enabled: false } } }, { dev: { withClaude: false, withCodex: true, fakeAgent } });
+    assert.deepEqual(on.providerInstances["codex-bots"], codexBots);
+    assert.equal(on.providerInstances.codex.enabled, false);
+    assert.equal(Object.hasOwn(launcherT3Settings({}, { dev: { withCodex: true, fakeAgent } }).providerInstances, "codex-bots"), false);
+    // Prod never toggles it.
+    assert.deepEqual(launcherT3Settings({ providerInstances: { "codex-bots": codexBots } }).providerInstances["codex-bots"], codexBots);
+  });
+
+  it("refreshes codex-bots' managed environment at start (PATH, the home pointers, the host's extra environment) and keeps its own variables", async () => {
+    const { CODEX_MANAGED_ENV_NAMES } = await import("../src/control/codexBotsConfig.mjs");
+    assert.deepEqual([...CODEX_ENVIRONMENT_NAMES], [...CODEX_MANAGED_ENV_NAMES]);
+    const env = { OPEN_BOTS_HOME_POINTERS: "WRAPPER_HOME=.wrapper", OPEN_BOTS_PROVIDER_ENV: "WRAPPER_SKIP_SETUP=1" };
+    const codexBots = { driver: "codex", enabled: true, environment: [{ name: "PATH", value: "/old" }, { name: "MY_VAR", value: "1" }, { name: "WRAPPER_HOME", value: "/stale" }], config: { homePath: "/s/codex-bots" } };
+    const fresh = [{ name: "PATH", value: "/new" }, { name: "WRAPPER_SKIP_SETUP", value: "1" }, { name: "WRAPPER_HOME", value: "/home/u/.wrapper" }, { name: "NOT_MANAGED", value: "x" }];
+    const next = launcherT3Settings({ providerInstances: { "codex-bots": codexBots } }, { codexEnvironment: fresh, env });
+    assert.deepEqual(next.providerInstances["codex-bots"].environment, [
+      { name: "MY_VAR", value: "1" },
+      { name: "PATH", value: "/new" },
+      { name: "WRAPPER_SKIP_SETUP", value: "1" },
+      { name: "WRAPPER_HOME", value: "/home/u/.wrapper" },
+    ]);
+    // Without the host's variables set, their names are the user's own again.
+    assert.deepEqual(launcherT3Settings({ providerInstances: { "codex-bots": codexBots } }, { codexEnvironment: fresh, env: {} }).providerInstances["codex-bots"].environment, [
+      { name: "MY_VAR", value: "1" },
+      { name: "WRAPPER_HOME", value: "/stale" },
+      { name: "PATH", value: "/new" },
+    ]);
+    // No codex-bots, nothing invented.
+    assert.equal(Object.hasOwn(launcherT3Settings({}, { codexEnvironment: fresh, env }).providerInstances, "codex-bots"), false);
+  });
+
+  it("text generation on codex-bots is a hardened selection, not a finding", () => {
+    const status = textGenerationStatus({ textGenerationModelSelection: { instanceId: "codex-bots", model: "openai.gpt-5.6-luna" }, providerInstances: { "codex-bots": { driver: "codex", enabled: true } } });
+    assert.equal(status.botsInstance, true);
+    assert.equal(status.warning, null);
+  });
+
+  it("dev --with-claude: only an existing claude-bots goes on (never T3's built-in claudeAgent); no claude-bots is invented", () => {
+    const on = launcherT3Settings({ providerInstances: { "claude-bots": { ...botsInstance, enabled: false } } }, { dev: { withClaude: true, fakeAgent }, builtInHomes: homes });
+    assert.deepEqual(on.providerInstances.claudeAgent, offBuiltIns.claudeAgent);
+    assert.deepEqual(on.providerInstances.codex, offBuiltIns.codex);
+    assert.equal(on.providerInstances["claude-bots"].enabled, true);
+    assert.deepEqual(on.providerInstances["claude-bots"].config, botsInstance.config);
+    const fresh = launcherT3Settings({}, { dev: { withClaude: true, fakeAgent } });
+    assert.equal(Object.hasOwn(fresh.providerInstances, "claude-bots"), false);
+    assert.equal(fresh.providerInstances.claudeAgent.enabled, false);
+    const freshOff = launcherT3Settings({}, { dev: { withClaude: false, fakeAgent } });
+    assert.equal(Object.hasOwn(freshOff.providerInstances, "claude-bots"), false);
+  });
+});
+
+describe("the bots instance's managed environment, refreshed at every start (FOUNDATION §11h)", () => {
+  const managed = [
+    { name: "PATH", value: "/s/tools/bin:/usr/bin:/u/.wrapper/bin" },
+    { name: "AWS_CONFIG_FILE", value: "/u/.aws/config" },
+    { name: "TMPDIR", value: "/s/bot-tmp" },
+  ];
+
+  it("replaces every managed name and keeps the user's own variables and secrets", () => {
+    const current = [
+      { name: "PATH", value: "/old" },
+      { name: "AWS_SHARED_CREDENTIALS_FILE", value: "/gone/credentials" },
+      { name: "MY_FLAG", value: "x" },
+      { name: "MY_TOKEN", value: "", sensitive: true },
+    ];
+    assert.deepEqual(withManagedEnvironment(current, managed), [{ name: "MY_FLAG", value: "x" }, { name: "MY_TOKEN", value: "", sensitive: true }, ...managed]);
+    assert.deepEqual(withManagedEnvironment(undefined, managed), managed);
+    // A name the launcher does not manage is never added from the managed list.
+    assert.deepEqual(withManagedEnvironment([], [{ name: "HOME", value: "/u" }]), []);
+  });
+
+  it("applies to an existing claude-bots only, in dev and prod, and leaves every other instance alone", () => {
+    for (const dev of [null, { withClaude: true, fakeAgent }]) {
+      const next = launcherT3Settings({ providerInstances: { "claude-bots": botsInstance, "claude-work": { driver: "claudeAgent", environment: [{ name: "PATH", value: "/mine" }] } } }, { dev, botsEnvironment: managed });
+      assert.deepEqual(next.providerInstances["claude-bots"].environment, managed, JSON.stringify(dev));
+      assert.deepEqual(next.providerInstances["claude-bots"].config, botsInstance.config);
+      assert.deepEqual(next.providerInstances["claude-work"].environment, [{ name: "PATH", value: "/mine" }]);
+    }
+    assert.equal(Object.hasOwn(launcherT3Settings({}, { botsEnvironment: managed }).providerInstances, "claude-bots"), false);
+    // Without one (older callers), the instance's environment is as it was.
+    assert.deepEqual(launcherT3Settings({ providerInstances: { "claude-bots": botsInstance } }).providerInstances["claude-bots"], botsInstance);
+  });
+});
+
+describe("T3's built-in instances (readiness)", () => {
+  it("are quiet as the launcher writes them", () => {
+    const status = builtInInstancesStatus(launcherT3Settings({}, { builtInHomes: homes }), { homes });
+    assert.deepEqual(status, {
+      instances: [
+        { instanceId: "codex", enabled: false, configured: true, isolated: true },
+        { instanceId: "claudeAgent", enabled: false, configured: true, isolated: true },
+      ],
+      projectOverrides: [],
+      warning: null,
+    });
+    assert.deepEqual(builtInInstancesStatus(null), { instances: [], projectOverrides: [], warning: null });
+  });
+
+  it("count an instance T3 runs by default (no entry) as on, on the user's own home", () => {
+    const status = builtInInstancesStatus({}, { homes });
+    assert.deepEqual(status.instances.map((entry) => [entry.instanceId, entry.enabled, entry.configured, entry.isolated]), [
+      ["codex", true, false, false],
+      ["claudeAgent", true, false, false],
+    ]);
+    assert.match(status.warning, /The server's built-in Codex and Claude instances are on: the server checks them with your own ~\/\.codex and ~\/\.claude/);
+    assert.match(status.warning, /Restart the launcher/);
+  });
+
+  it("warn when T3's UI turned one back on, saying whose home it runs on", () => {
+    const launched = launcherT3Settings({}, { builtInHomes: homes });
+    // Re-enabled in T3's UI: the launcher's empty home stays.
+    const reEnabled = { ...launched, providerInstances: { ...launched.providerInstances, claudeAgent: { ...launched.providerInstances.claudeAgent, enabled: true } } };
+    const isolated = builtInInstancesStatus(reEnabled, { homes });
+    assert.deepEqual(isolated.instances[1], { instanceId: "claudeAgent", enabled: true, configured: true, isolated: true });
+    assert.match(isolated.warning, /Claude instance is on \(in the empty home the launcher gave it, not your own\)/);
+    // …or with its home cleared too, or pointed at ~/.claude.
+    for (const config of [{}, { homePath: "" }, { homePath: "~/.claude" }, { homePath: "/s/elsewhere" }]) {
+      const exposed = builtInInstancesStatus({ providerInstances: { ...launched.providerInstances, claudeAgent: { driver: "claudeAgent", enabled: true, config } } }, { homes });
+      assert.equal(exposed.instances[1].isolated, false, JSON.stringify(config));
+      assert.match(exposed.warning, /built-in Claude instance is on: the server checks it with your own ~\/\.claude/);
+    }
+    // An explicit false on the envelope or in the config wins, as in T3.
+    for (const entry of [{ driver: "codex", enabled: false, config: { enabled: true, homePath: homes.codex } }, { driver: "codex", enabled: true, config: { enabled: false, homePath: homes.codex } }, { driver: "codex", config: { enabled: false, homePath: homes.codex } }]) {
+      assert.equal(builtInInstancesStatus({ providerInstances: { ...launched.providerInstances, codex: entry } }, { homes }).instances[0].enabled, false, JSON.stringify(entry));
+    }
+    assert.equal(builtInInstancesStatus({ providerInstances: { ...launched.providerInstances, codex: { driver: "codex", config: { homePath: homes.codex } } } }, { homes }).instances[0].enabled, true);
+  });
+
+  it("warn on project overrides that turn one on, and on an off one still on the user's home", () => {
+    const launched = launcherT3Settings({}, { builtInHomes: homes });
+    const overridden = builtInInstancesStatus({ ...launched, projectSettingsOverrides: { p2: { providerInstances: { codex: { enabled: true }, claudeAgent: { enabled: true } } }, p1: { providerInstances: { claudeAgent: { enabled: true }, "claude-bots": { enabled: true } } }, p3: null } }, { homes });
+    assert.deepEqual(overridden.projectOverrides, [
+      { projectId: "p1", instanceId: "claudeAgent" },
+      { projectId: "p2", instanceId: "claudeAgent" },
+      { projectId: "p2", instanceId: "codex" },
+    ]);
+    assert.match(overridden.warning, /3 project overrides turn the server's built-in Claude and Codex back on/);
+    // Off, but an older launcher (or a hand edit) left no home: T3's usage reader reads ~/.claude/projects.
+    const old = builtInInstancesStatus({ providerInstances: { codex: { driver: "codex", enabled: false }, claudeAgent: { driver: "claudeAgent", enabled: false } } }, { homes });
+    assert.deepEqual(old.instances.map((entry) => entry.isolated), [false, false]);
+    assert.match(old.warning, /The server's built-in Codex and Claude are off but still point at your own ~\/\.codex and ~\/\.claude/);
+    // Without the expected homes, any home of its own counts.
+    assert.equal(builtInInstancesStatus({ providerInstances: { codex: { driver: "codex", enabled: false, config: { homePath: "/x" } }, claudeAgent: { driver: "claudeAgent", enabled: false, config: { homePath: "/y" } } } }).warning, null);
+  });
+});
+describe("the title model: the host's own Haiku, else the newest cheapest that resolves on this host", () => {
+  const restricted = (available, hostHaiku = null) => ({ restricted: true, available, source: "modelOverrides", hostHaiku });
+
+  it("is Haiku 5.5 when every model resolves, and the newest Haiku when listed: never Haiku 4.5 before it (FI-02)", () => {
+    for (const models of [null, undefined, { restricted: false, available: [] }, restricted(["claude-opus-5-5", "claude-haiku-4-5", "claude-sonnet-5-5", "claude-haiku-5-5"])]) {
+      assert.equal(botsTextGenerationModel(models), "claude-haiku-5-5", JSON.stringify(models));
+    }
+    // A host's list (a wrapper's overrides): 4.5 is listed first, 5.5 is picked.
+    assert.equal(botsTextGenerationModel(restricted(["claude-haiku-4-5", "claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5"])), "claude-haiku-5-5");
+    // Haiku 4.5 only when it is the only Haiku.
+    assert.equal(botsTextGenerationModel(restricted(["claude-haiku-4-5", "claude-sonnet-5-5"])), "claude-haiku-4-5");
+  });
+
+  it("prefers the host's default Haiku (ANTHROPIC_DEFAULT_HAIKU_MODEL) when it resolves", () => {
+    assert.equal(botsTextGenerationModel(restricted(["claude-haiku-4-5", "claude-haiku-5-5", "claude-haiku-6"], "claude-haiku-5-5")), "claude-haiku-5-5");
+    // Not listed: ignored (an unlisted model would run Opus).
+    assert.equal(botsTextGenerationModel(restricted(["claude-haiku-4-5", "claude-sonnet-5-5"], "claude-haiku-5-5")), "claude-haiku-4-5");
+    assert.equal(botsTextGenerationModel({ restricted: false, available: [], hostHaiku: "claude-haiku-6" }), "claude-haiku-6");
+  });
+
+  it("picks another Haiku, then a Sonnet, then anything, the plain id before its 1M variant", () => {
+    assert.equal(botsTextGenerationModel(restricted(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])), "claude-haiku-5-5");
+    // Newest first within a family: Sonnet 5.5 before 4.6 (and before its own 1M variant).
+    assert.equal(botsTextGenerationModel(restricted(["claude-opus-5-5[1m]", "claude-sonnet-5-5[1m]", "claude-sonnet-5-5", "claude-sonnet-4-6"])), "claude-sonnet-5-5");
+    assert.equal(botsTextGenerationModel(restricted(["claude-opus-5-5[1m]", "claude-opus-5-5"])), "claude-opus-5-5");
+    assert.equal(botsTextGenerationModel(restricted(["claude-fable-5[1m]"])), "claude-fable-5[1m]");
+  });
+
+  it("is what the launcher writes, and what readiness expects", () => {
+    const models = restricted(["claude-sonnet-5-5", "claude-opus-5-5"]);
+    const written = launcherT3Settings({ providerInstances: { "claude-bots": botsInstance } }, { models });
+    assert.deepEqual(written.textGenerationModelSelection, { instanceId: "claude-bots", model: "claude-sonnet-5-5" });
+    assert.deepEqual(textGenerationStatus(written, { models }), { instanceId: "claude-bots", model: "claude-sonnet-5-5", botsInstance: true, pinned: true, projectOverrides: [], warning: null, reason: null });
+    // Haiku 5.5 pinned on a host where it does not resolve: Claude would run Opus for every title.
+    const stale = launcherT3Settings({ providerInstances: { "claude-bots": botsInstance } });
+    const status = textGenerationStatus(stale, { models });
+    assert.equal(status.pinned, false);
+    assert.equal(status.reason, "unresolved");
+    assert.match(status.warning, /claude-haiku-5-5, which does not resolve on this host.*Opus.*it picks claude-sonnet-5-5/);
+    // A pin from an older launcher (Haiku 4.5) on a host whose own Haiku is 5.5: not what it picks now.
+    const older = { ...stale, textGenerationModelSelection: { instanceId: "claude-bots", model: "claude-haiku-4-5" } };
+    assert.equal(textGenerationStatus(older, { models: restricted(["claude-haiku-4-5", "claude-haiku-5-5"], "claude-haiku-5-5") }).pinned, false);
+    // Unrestricted hosts never warn about the model.
+    assert.equal(textGenerationStatus(stale, { models: { restricted: false, available: [] } }).warning, null);
+  });
+});
+
+describe("the host's own default Haiku (botsModelsInfo hostHaiku)", () => {
+  const overrides = { "claude-haiku-4-5": "global.anthropic.claude-haiku-4-5-20251001-v1:0", "claude-haiku-5-5": "global.anthropic.claude-haiku-5-5", "claude-sonnet-5-5": "global.anthropic.claude-sonnet-5-5" };
+
+  it("names ANTHROPIC_DEFAULT_HAIKU_MODEL as a listed slug, a Bedrock id mapped back, the bots settings' env first", () => {
+    assert.deepEqual(botsModelsInfo({ modelOverrides: overrides }, { env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: "claude-haiku-5-5" } }), {
+      restricted: true,
+      available: ["claude-haiku-4-5", "claude-haiku-5-5", "claude-sonnet-5-5"],
+      source: "modelOverrides",
+      hostHaiku: "claude-haiku-5-5",
+    });
+    assert.equal(botsModelsInfo({ modelOverrides: overrides }, { env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: "global.anthropic.claude-haiku-5-5" } }).hostHaiku, "claude-haiku-5-5");
+    assert.equal(botsModelsInfo({ modelOverrides: overrides, env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: "claude-haiku-4-5" } }, { env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: "claude-haiku-5-5" } }).hostHaiku, "claude-haiku-4-5");
+    // Unlisted, unset or odd: none (an unlisted model would run Opus).
+    assert.equal(botsModelsInfo({ modelOverrides: overrides }, { env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: "claude-haiku-9" } }).hostHaiku, null);
+    assert.equal(botsModelsInfo({ modelOverrides: overrides }, { env: {} }).hostHaiku, null);
+    assert.equal(botsModelsInfo({ modelOverrides: overrides }, { env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: "claude haiku; rm -rf" } }).hostHaiku, null);
+    // Unrestricted: a Haiku id as given.
+    assert.deepEqual(botsModelsInfo(null, { env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: "claude-haiku-5-5" } }), { restricted: false, available: [], source: null, hostHaiku: "claude-haiku-5-5" });
+    // And the title model follows it.
+    assert.equal(botsTextGenerationModel(botsModelsInfo({ modelOverrides: overrides }, { env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: "claude-haiku-4-5" } })), "claude-haiku-4-5");
+    assert.equal(botsTextGenerationModel(botsModelsInfo({ modelOverrides: overrides }, { env: {} })), "claude-haiku-5-5");
+  });
+});
+
+describe("T3's agent browser access (the Bots' computer, FOUNDATION §11e)", () => {
+  it("is off in every T3 settings file the launcher writes, prod and dev, whatever it was", () => {
+    for (const dev of [null, { withClaude: false, fakeAgent }, { withClaude: true, fakeAgent }]) {
+      assert.equal(launcherT3Settings({ enableAgentBrowserAccess: true }, { dev }).enableAgentBrowserAccess, false, JSON.stringify(dev));
+    }
+    // The user's other browser settings stay.
+    const next = launcherT3Settings({ browserDefaultProfileId: "work", browserProfiles: [{ id: "work", name: "Work", kind: "persistent" }] });
+    assert.equal(next.browserDefaultProfileId, "work");
+    assert.equal(next.browserProfiles.length, 1);
+  });
+
+  it("reports T3's setting and the projects that turn it back on", () => {
+    assert.deepEqual(agentBrowserStatus(null), { t3Enabled: null, projectOverrides: [], warning: null });
+    assert.deepEqual(agentBrowserStatus(launcherT3Settings({})), { t3Enabled: false, projectOverrides: [], warning: null });
+    // T3's default is on.
+    assert.match(agentBrowserStatus({}).warning, /lets agents drive its preview browser/);
+    const overridden = agentBrowserStatus({
+      enableAgentBrowserAccess: false,
+      projectSettingsOverrides: { p2: { enableAgentBrowserAccess: true }, p3: { enableAgentBrowserAccess: false }, p4: null },
+      projectAgentBrowserAccessOverrides: { p1: true, p5: false },
+    });
+    assert.deepEqual(overridden.projectOverrides, ["p1", "p2"]);
+    assert.match(overridden.warning, /2 projects turn the server's agent browser access back on/);
+  });
+});
+
+describe("where T3's text generation runs (readiness)", () => {
+  const pinned = launcherT3Settings({ providerInstances: { "claude-bots": botsInstance } });
+
+  it("is quiet on the pin with a set-up bots instance", () => {
+    assert.deepEqual(textGenerationStatus(pinned), { instanceId: "claude-bots", model: "claude-haiku-5-5", botsInstance: true, pinned: true, projectOverrides: [], warning: null, reason: null });
+  });
+
+  it("warns on T3's default (codex), another instance, a missing or disabled bots instance, and project overrides", () => {
+    const unset = textGenerationStatus({});
+    assert.equal(unset.instanceId, "codex");
+    assert.equal(unset.botsInstance, false);
+    assert.match(unset.warning, /"codex", an instance OpenBots does not harden/);
+    assert.match(textGenerationStatus({ textGenerationModelSelection: { instanceId: "claudeAgent", model: "claude-haiku-4-5" } }).warning, /"claudeAgent"/);
+    // With the built-ins off (as the launcher writes them) T3 has nowhere else to go: a missing bots
+    // instance fails titles; a disabled one still runs them (TextGeneration.ts never checks `enabled`).
+    assert.match(textGenerationStatus(launcherT3Settings({})).warning, /not set up yet, and the server has no other instance to fall back to: chat titles and git texts fail/);
+    // Readiness titles each case by its reason (FI-09: "may run outside" only when titles may).
+    assert.equal(textGenerationStatus(launcherT3Settings({})).reason, "missing");
+    assert.equal(unset.reason, "unhardened");
+    assert.equal(textGenerationStatus({ textGenerationModelSelection: BOTS_TEXT_GENERATION }).reason, "falls-back");
+    assert.equal(textGenerationStatus(launcherT3Settings({ providerInstances: { "claude-bots": { ...botsInstance, enabled: false } } })).reason, "disabled");
+    assert.match(textGenerationStatus(launcherT3Settings({ providerInstances: { "claude-bots": { ...botsInstance, enabled: false } } })).warning, /is disabled, and the server has no other instance to fall back to, so it still runs a requested title there/);
+    // A file the launcher has not rewritten yet: T3 falls back to its built-in codex, on ~/.codex.
+    assert.match(textGenerationStatus({ textGenerationModelSelection: BOTS_TEXT_GENERATION }).warning, /not set up yet, so the server writes chat titles on "codex" instead, the server's built-in instance on your own ~\/\.codex until it is/);
+    const reEnabled = launcherT3Settings({ providerInstances: { "claude-bots": { ...botsInstance, enabled: false } } });
+    reEnabled.providerInstances.claudeAgent.enabled = true;
+    assert.match(textGenerationStatus(reEnabled).warning, /is disabled, so the server writes chat titles on "claudeAgent" instead, the server's built-in instance on your own ~\/\.claude/);
+    const overridden = textGenerationStatus({ ...pinned, projectSettingsOverrides: { p1: { textGenerationModelSelection: { instanceId: "codex", model: "m" } }, p2: { textGenerationModelSelection: { instanceId: "claude-bots", model: "m" } }, p3: null } });
+    assert.deepEqual(overridden.projectOverrides, [{ projectId: "p1", instanceId: "codex" }]);
+    assert.match(overridden.warning, /1 project move the server's text generation .*\(codex\)/);
+    // Another model on the bots instance is not the pin, but it is safe.
+    const otherModel = textGenerationStatus({ ...pinned, textGenerationModelSelection: { instanceId: "claude-bots", model: "claude-sonnet-5-5" } });
+    assert.equal(otherModel.pinned, false);
+    assert.equal(otherModel.warning, null);
+  });
+
+  it("says nothing without a settings file", () => {
+    assert.deepEqual(textGenerationStatus(null), { instanceId: null, model: null, botsInstance: null, pinned: false, projectOverrides: [], warning: null, reason: null });
+  });
+
+  it("falls back as T3 does: codex, claudeAgent, then T3's other built-in drivers, the first that runs", () => {
+    // No entry: T3 runs its codex and claudeAgent defaults, and no other driver's.
+    assert.equal(textGenerationFallback({}), "codex");
+    assert.equal(textGenerationFallback(null), "codex");
+    assert.equal(textGenerationFallback({ providerInstances: { codex: { driver: "codex", enabled: false } } }), "claudeAgent");
+    assert.equal(textGenerationFallback(launcherT3Settings({})), null);
+    // T3's other built-ins are off by default and count only when turned on.
+    assert.equal(textGenerationFallback(launcherT3Settings({ providerInstances: { cursor: { driver: "cursor" } } })), null);
+    assert.equal(textGenerationFallback(launcherT3Settings({ providerInstances: { cursor: { driver: "cursor", enabled: true } } })), "cursor");
+    // In a project (every Bot thread), a configured instance of those drivers counts too, after the defaults:
+    // a user's own claudeAgent instance is where a title would go; machine-wide it would not.
+    const withOwn = launcherT3Settings({ providerInstances: { "claude-bots": { ...botsInstance, enabled: false }, "claude-work": { driver: "claudeAgent", enabled: true }, "fake-x": { driver: "acpRegistry", enabled: true } } });
+    assert.equal(textGenerationFallback(withOwn), "claude-work");
+    assert.equal(textGenerationFallback(withOwn, { includeConfigured: false }), null);
+    assert.match(textGenerationStatus(withOwn).warning, /is disabled, so the server writes chat titles on "claude-work" instead, an instance OpenBots does not harden/);
+    // The fake agent (acpRegistry) never takes text generation.
+    assert.equal(textGenerationFallback(launcherT3Settings({ providerInstances: { "claude-bots": { ...botsInstance, enabled: false } } }, { dev: { withClaude: false, fakeAgent } })), null);
+  });
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-t3settings-"));
+  after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  it("reads T3's settings.json back only as a regular, parseable file (no link, no FIFO)", () => {
+    const file = path.join(dir, "settings.json");
+    assert.equal(readT3Settings(file), null);
+    fs.writeFileSync(file, JSON.stringify(pinned));
+    assert.deepEqual(readT3Settings(file), pinned);
+    fs.writeFileSync(path.join(dir, "bad.json"), "{");
+    assert.equal(readT3Settings(path.join(dir, "bad.json")), null);
+    fs.writeFileSync(path.join(dir, "array.json"), "[]");
+    assert.equal(readT3Settings(path.join(dir, "array.json")), null);
+    fs.symlinkSync(file, path.join(dir, "link.json"));
+    assert.equal(readT3Settings(path.join(dir, "link.json")), null);
+    const fifo = path.join(dir, "fifo.json");
+    execFileSync("mkfifo", [fifo]);
+    assert.equal(readT3Settings(fifo), null);
+  });
+});

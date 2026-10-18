@@ -1,0 +1,818 @@
+/**
+ * The chat for one thread: header, feed, queue tray and composer, over the adapter's chat read
+ * model. Rendered by `/bots/:slug` (a Bot's home thread), `/bots/:slug/chats/:thread` (one of its
+ * side chats, docs/hld/side-chats.md) and `/threads/:env/:thread`.
+ */
+import { useAtomValue } from "@effect/atom-react";
+import { introCutOff } from "@open-bots/bot-kit/bots";
+import { chatSafetyLine, draftDeliveries, knownDestinationCheck, quotedMessageKey, shortBotName, splitQuote, type BotFeedRow } from "@open-bots/bot-kit/chat";
+import { splitFileTrailers } from "@open-bots/bot-kit/files";
+import { grantAccount } from "@open-bots/bot-kit/connectors";
+import { RECOMMENDED_BOT_MODEL, modelUnavailableHere, restrictBotsModels, switchTargetModel } from "@open-bots/bot-kit/prefs";
+import { handoffTapsOwedIn } from "@open-bots/bot-kit/handoffs";
+import { codexBotBlocker } from "@open-bots/bot-kit/readiness";
+import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
+import { Button } from "@open-bots/bot-ui/components/button";
+import { Spinner } from "@open-bots/bot-ui/components/spinner";
+import { setToastLane, showToast, subscribeToastShown, toastShown } from "@open-bots/bot-ui/components/toast";
+import { cn } from "@open-bots/bot-ui/lib/utils";
+import { BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, RUNTIME_MODES, type EnvironmentId, type ProjectId, type ThreadId } from "@open-bots/t3-adapter";
+import { Link } from "@tanstack/react-router";
+import { ArchiveRestoreIcon, ChevronLeftIcon, ChevronRightIcon, PencilIcon, ShieldAlertIcon, ShieldCheckIcon, XIcon } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+
+import { PageHeader } from "../../app/shell/PageHeader";
+import { useShell } from "../../app/shell/ShellContext";
+import { t3 } from "../../connection/client";
+import { useConnectionStatus, useServerInfo } from "../../connection/hooks";
+import { launcherControlClient, useLauncherControl } from "../../connection/control";
+import { archiveBotChat, botModelProblem, botProviderProblem, modelOf, rememberSentDestinations, switchBotModel, titleChatFromFirstMessage, useBotChats, useBotDirectory, useBotRecord } from "../../lib/bots";
+import { uploadToInbox } from "../../lib/files";
+import { usePrefs } from "../../lib/prefs";
+import { revealDetailsSection, useBotAccess, useBotConnectorCatalog, useBotConnectors, useConnectorCatalog } from "../../lib/connectors";
+import { useLimitFeedEvents } from "../../lib/limits";
+import { chatStatus, type ChatStatus } from "./chatStatus";
+import { Composer, type ComposerHandle, type ModelChoice } from "./Composer";
+import { draftKey } from "./composerDraft";
+import { CardLinkNotice, useCardLink } from "./CardLink";
+import { Feed, type DraftDestinationContext, type FeedActions, type FeedHandle } from "./Feed";
+import { useHandoffBots, useHandoffContext } from "./handoffChat";
+import { useBotHandoffs } from "../../lib/handoffs";
+import { useBotRules } from "../../lib/savedRules";
+import { renderedText, type MessageActions } from "./MessageRows";
+import { scrollToMessage } from "../../lib/cards";
+import type { ProposalContext } from "./ProposalRow";
+import { useAppChat } from "./appChat";
+import { FindBar } from "./find/FindBar";
+import { useChatFind } from "./find/useChatFind";
+import { IntroRestart, type IntroFailure } from "./IntroRestart";
+import { ModelBlockedCard, type ModelSwitchAction } from "./ModelSwitch";
+import { ProviderNotAllowed } from "./ProviderNotAllowed";
+import { QueueTray } from "./QueueTray";
+import { SafetyLineControl } from "./SafetyLine";
+import type { ChatIdentity } from "./useBot";
+import { useProvenModels } from "../account/usePlan";
+import { launcherInfo, useLauncher } from "../connection/launcher";
+import { useRunContext } from "../onboarding/useReadiness";
+import { useChat } from "./useChat";
+import { usePhoneHeaderFit } from "./usePhoneHeaderFit";
+
+function useDelayed(flag: boolean, ms: number): boolean {
+  const [value, setValue] = useState(false);
+  useEffect(() => {
+    if (!flag) {
+      setValue(false);
+      return;
+    }
+    const id = window.setTimeout(() => setValue(true), ms);
+    return () => window.clearTimeout(id);
+  }, [flag, ms]);
+  return value;
+}
+
+
+/**
+ * A Bot's draft cards are judged against its grant's accounts (Executor's catalog labels) and
+ * where it sent before (BotState `knownDestinations`); a Send that went through is remembered.
+ * Null outside a Bot's home chat.
+ */
+const NO_IDS: ReadonlyArray<string> = [];
+/** What every send path of a chat whose model can't run here gets (QA-2 B3): nothing sent. */
+const refuseSend = async (): Promise<boolean> => false;
+/** A queued message's Resume or Steer now while the chat's model can't run here (QA-2 B3 review): it stays queued. */
+const refuseQueued = () => showToast("Not sent: switch to a model that works here first. It stays queued.", "error");
+function useDraftDestinations(slug: string | null, accepted: RefObject<Map<string, ReadonlyArray<string>>>): DraftDestinationContext | null {
+  const connectors = useBotConnectors(slug);
+  const catalog = useConnectorCatalog();
+  const directory = useBotDirectory();
+  const state = slug === null ? null : (directory.records.find((record) => record.slug === slug)?.state ?? null);
+  const allowlist = "value" in connectors ? (connectors.value?.allowlist ?? null) : null;
+  const apps = "value" in catalog ? (catalog.value?.apps ?? null) : null;
+  // No stored state: nothing says where it sent before (every destination counts as new).
+  const ids = state === null ? null : (state.knownDestinations ?? NO_IDS);
+  const salt = directory.destinationSalt;
+  return useMemo(() => {
+    if (slug === null) return null;
+    return {
+      accountFor: (appSlug: string) => grantAccount(allowlist, apps, appSlug),
+      known: knownDestinationCheck(ids, salt),
+      onAccepted: (requestId: string, keys: ReadonlyArray<string>) => void accepted.current.set(requestId, keys),
+    };
+  }, [slug, allowlist, apps, ids, salt, accepted]);
+}
+
+/**
+ * Remembers where this browser's accepted drafts went once their calls went through, never a
+ * failed one (a 404'd channel isn't "sent before"). A reload in between forgets the pending
+ * ones: the next draft there just asks again.
+ */
+function useRememberDelivered(slug: string | null, rows: ReadonlyArray<BotFeedRow>, accepted: RefObject<Map<string, ReadonlyArray<string>>>): void {
+  const salt = useBotDirectory().destinationSalt;
+  useEffect(() => {
+    if (slug === null || accepted.current.size === 0) return;
+    for (const [requestId, succeeded] of draftDeliveries(rows)) {
+      const keys = accepted.current.get(requestId);
+      if (keys === undefined || succeeded === null) continue;
+      accepted.current.delete(requestId);
+      if (succeeded) void rememberSentDestinations(slug, keys, salt);
+    }
+  }, [slug, rows, accepted, salt]);
+}
+
+
+/**
+ * What the Bot is doing, as a word in a fixed slot (T3's P3): "Working" or "Needs you", nothing at
+ * rest (simplify-v04 change 2: no "Idle", and no Computer link while Bots have no computer). The
+ * phone header leaves it out: the pending row and the cards say it there.
+ */
+function StatusWord(props: { readonly status: ChatStatus | null }) {
+  if (props.status === null) return null;
+  return (
+    <span
+      className={cn("inline-flex h-7 items-center px-2.5 text-[12.5px] font-medium", props.status.tone === "needs" ? "text-warning-foreground" : "text-success-foreground")}
+      data-testid="chat-status"
+      data-tone={props.status.tone}
+      title="What the Bot is doing"
+    >
+      {props.status.word}
+    </span>
+  );
+}
+
+export function ChatView(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly bot: ChatIdentity;
+  /** Bot home threads always run Supervised and keep their provider instance. */
+  readonly isBot: boolean;
+  /** The Bot's slug (its home chat): connector cards then follow its rules manifest (`~/lib/connectors`). */
+  readonly botSlug?: string | null;
+  /**
+   * One of the Bot's side chats (not its home chat): its name, whether it is archived, and whether
+   * a routine made it (a run in a fresh chat: it keeps the routine's name).
+   */
+  readonly sideChat?: { readonly title: string; readonly archived: boolean; readonly routine?: boolean } | null;
+}) {
+  const { environmentId, threadId, bot } = props;
+  const shell = useShell();
+  const phone = shell.mode === "phone";
+  const connectorCatalog = useBotConnectorCatalog(props.botSlug ?? null);
+  // "Can access", on a Bot's home chat (a raw thread has no grant of its own).
+  const access = useBotAccess(props.isBot ? (props.botSlug ?? null) : null);
+  const setDetailsOpen = shell.setDetailsOpen;
+  // The safety line's tap: what acts without asking (Rules) while there is some, else what it can reach.
+  const openSafety = useCallback((target: "rules" | "apps") => revealDetailsSection(setDetailsOpen, target === "rules" ? "details.rules" : "connectors.apps"), [setDetailsOpen]);
+  // Saved rules answer cards for it: the safety line counts them (design review of M1).
+  const botRules = useBotRules(props.isBot ? (props.botSlug ?? null) : null);
+  const activeRules = botRules.view?.status === "ok" ? botRules.view.rules.filter((rule) => rule.suspended === null).length : 0;
+  const draftSlug = props.isBot ? (props.botSlug ?? null) : null;
+  const acceptedDrafts = useRef(new Map<string, ReadonlyArray<string>>());
+  const drafts = useDraftDestinations(draftSlug, acceptedDrafts);
+  // The launcher's automatic-work pauses and the 80% plan warning, as chips (`~/lib/limits`).
+  const extraEvents = useLimitFeedEvents(environmentId, props.botSlug ?? null);
+  // What stops Bot sessions now (the sandbox missing…): a failed run says so (QA-045).
+  // …and when the server last started: requests it closed just before were cut off by it (B13).
+  const { runBlocker, codexRunBlocker: codexBlocker, codexInfo, serverStartedAt } = useRunContext();
+  // A Codex Bot: its own folder's plants first (bot-kit codexBotBlocker), then codex-bots as a whole.
+  const slugOfBot = props.botSlug ?? null;
+  const codexFolder = slugOfBot === null ? null : (codexInfo?.codexConfigInFolder.find((entry) => entry.folder.split("/").at(-1) === slugOfBot)?.folder ?? null);
+  const codexRunBlocker = (props.isBot ? codexBotBlocker(codexInfo, codexFolder) : null) ?? codexBlocker;
+  // The home chat shows a chip for each routine run in a fresh chat (docs/hld/side-chats.md).
+  const sideChat = props.sideChat ?? null;
+  const botChats = useBotChats(props.isBot && sideChat === null ? slugOfBot : null);
+  const chatLinks = botChats.home !== null && botChats.home.threadId === threadId ? botChats.links : undefined;
+  // Handoffs (docs/hld/handoffs-rooms.md): the launcher's ledger for this Bot, the only source of who spoke.
+  const handoffLedger = useBotHandoffs(props.isBot ? slugOfBot : null);
+  const handoffBots = useHandoffBots();
+  const handoffNameOf = useCallback((botId: string) => handoffBots.identityOf(botId).name, [handoffBots]);
+  const handoffOption = useMemo(() => (props.isBot && slugOfBot !== null ? { ledger: handoffLedger, nameOf: handoffNameOf } : null), [props.isBot, slugOfBot, handoffLedger, handoffNameOf]);
+  const controller = useChat(environmentId, threadId, { connectorCatalog, isBot: props.isBot, runBlocker, codexRunBlocker, botSlug: slugOfBot, serverStartedAt, extraEvents, ...(chatLinks ? { chatLinks } : {}), handoffs: handoffOption });
+  const { chat, rows, running } = controller;
+  useRememberDelivered(draftSlug, rows, acceptedDrafts);
+  // A push that opened this chat at a card: jump to it, or say why it isn't open any more.
+  const cardLink = useCardLink(chat);
+  // ⌘F, and a message search result opened here (find/intent.ts).
+  const feedHandle = useRef<FeedHandle | null>(null);
+  const find = useChatFind({ threadId, rows, history: chat?.history ?? null, feed: feedHandle });
+  const connection = useConnectionStatus();
+  const info = useServerInfo(environmentId);
+  const summary = useAtomValue(t3.thread.summaryAtom(environmentId, threadId));
+  const composer = useRef<ComposerHandle>(null);
+  const [editing, setEditing] = useState<{ readonly requestId: string; readonly toolName: string | null; readonly label: string } | null>(null);
+  const composerBox = useRef<HTMLDivElement>(null);
+  const [composerHeight, setComposerHeight] = useState(120);
+
+  // Bot threads ask before acting, whatever moved them (plan-gate decision 3).
+  const runtimeMode = chat?.runtimeMode ?? summary?.runtimeMode ?? RUNTIME_MODES.supervised;
+  const chatRuntimeMode = chat?.runtimeMode ?? null;
+  const enforceSupervised = controller.setRuntimeMode;
+  useEffect(() => {
+    if (props.isBot && chatRuntimeMode !== null && chatRuntimeMode !== RUNTIME_MODES.supervised) void enforceSupervised(RUNTIME_MODES.supervised);
+  }, [props.isBot, chatRuntimeMode, enforceSupervised]);
+
+  useEffect(() => {
+    const element = composerBox.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const height = Math.round(entry.contentRect.height);
+      setComposerHeight(height);
+      // The toast lane (bot-ui toast.tsx): toasts sit above the floating composer (queue tray
+      // included), its height plus the bottom padding below (pb-5; phones 10px), plus their own
+      // 16px (QA-010); and they rise only 8px in and out, since from below the edge their path
+      // would run through it (motion review 1). Written on the toast viewport, not <html>.
+      setToastLane({ inset: height + (phone ? 10 : 20), travel: "var(--motion-rise-lg)" });
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      setToastLane(null);
+    };
+  }, [phone]);
+
+  // Entrances (queue tray, chips, the Stop glyph) wait until the chat has rendered loaded:
+  // whatever is there when it opens just appears (`in-data-[chat-ready]:`).
+  const loaded = chat !== null;
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (loaded) setReady(true);
+  }, [loaded]);
+
+  // ⌘. stops the run from anywhere in the chat (AGENTS.md reserves it for chat).
+  const stop = controller.stop;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "." && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && running) {
+        event.preventDefault();
+        void stop();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [running, stop]);
+
+  // A handoff or an answer waiting on the owner's tap needs you too; its card is in the home chat.
+  const handoffTaps = props.isBot && slugOfBot !== null && sideChat === null ? handoffTapsOwedIn(handoffLedger.records, slugOfBot) : 0;
+  const pendingCards = (chat?.pending.approvals.length ?? 0) + (chat?.pending.questions.length ?? 0) + rows.filter((row) => row.kind === "secret").length + handoffTaps;
+  const offline = connection.status === "offline" || connection.status === "error";
+  const syncing = useDelayed(!offline && (chat === null || chat.sync.status === "cached" || chat.sync.status === "synchronizing") && connection.status !== "none", 400);
+  // A fast load never flashes the spinner.
+  const showLoading = useDelayed(chat === null, 300);
+  const status = chatStatus({ offline, pendingCards, running });
+
+  // A quiet live region: one announcement per state change, never the timer.
+  const announcement = pendingCards > 0 ? `${bot.name} needs you` : running ? `${bot.name} is working` : rows.some((row) => row.kind === "assistant") ? `${bot.name} is idle` : "";
+
+  // Model chip: the thread's provider instance and its models (on the bots instance, only those that
+  // resolve on this host: any other would silently run Claude's default, RC-03).
+  const hostModels = launcherInfo(useLauncher())?.models ?? null;
+  const listed = info?.providers.find((candidate) => candidate.instanceId === chat?.model.instanceId) ?? null;
+  const provider = useMemo(() => (listed === null ? null : (restrictBotsModels([listed], BOTS_PROVIDER_INSTANCE_ID, hostModels)[0] ?? null)), [listed, hostModels]);
+  const modelSlug = chat?.model.model ?? summary?.model.model ?? "";
+  const modelName = provider?.models.find((model) => model.slug === modelSlug)?.name ?? modelSlug;
+  // QA-2 B3: where the host's models are restricted, a model outside them never fails (Claude
+  // quietly runs its own default instead): such a chat sends nothing until it moves to one that runs.
+  const modelBlocked = chat !== null && modelUnavailableHere({ instanceId: chat.model.instanceId, model: modelSlug }, BOTS_PROVIDER_INSTANCE_ID, hostModels);
+  const blockedName = listed?.models.find((entry) => entry.slug === modelSlug)?.name ?? modelSlug;
+  const model = useMemo(
+    () => ({
+      label: modelName === "default" ? (provider?.displayName ?? "Default") : modelName || "Model",
+      provider: provider?.displayName ?? chat?.model.instanceId ?? null,
+      current: `${chat?.model.instanceId ?? ""}/${modelSlug}`,
+      choices: (provider?.models ?? []).map((entry): ModelChoice => ({ instanceId: provider!.instanceId, slug: entry.slug, name: entry.name })),
+    }),
+    [provider, modelName, modelSlug, chat?.model.instanceId],
+  );
+
+  // Stable for the whole view (the controller object is new every render; refs keep the latest).
+  // Written after commit, not during render: the React Compiler then memoizes this component's
+  // elements, so a streamed frame re-creates only what changed.
+  const sendRef = useRef(controller.send);
+  const userTextsRef = useRef(controller.userTexts);
+  const latestUserTexts = controller.userTexts;
+  const latestSend = modelBlocked ? refuseSend : controller.send;
+  useLayoutEffect(() => {
+    sendRef.current = latestSend;
+    userTextsRef.current = latestUserTexts;
+  }, [latestSend, latestUserTexts]);
+  const actions: FeedActions = useMemo(
+    () => ({
+      onEditDraft: (row: Extract<BotFeedRow, { kind: "draft" }>) => {
+        const to = row.draft.to ? ` to ${row.draft.to.replace(/\s*<[^>]+>/g, "")}` : "";
+        setEditing({ requestId: row.approval.requestId, toolName: row.toolName, label: `Changes to the ${row.draft.kind === "message" ? "post" : row.draft.kind === "email" ? "email" : "draft"}${to}` });
+        composer.current?.focus();
+      },
+      onRetryRun: () => {
+        const last = userTextsRef.current.at(-1);
+        if (last) void sendRef.current(last);
+      },
+    }),
+    [],
+  );
+
+  // A new side chat takes its title from its first message once it went (docs/hld/side-chats.md):
+  // what it is called now, and whether anything came before (unknown until the chat loaded: yes).
+  const firstTitle = useRef<{ readonly title: string; readonly routine: boolean; readonly hadMessages: boolean } | null>(null);
+  const titleTried = useRef(false);
+  const sideTitle = sideChat?.title ?? null;
+  const sideRoutine = sideChat?.routine === true;
+  const hadMessages = chat === null || chat.history.hasMore || (summary?.latestUserMessageAt ?? null) !== null || chat.items.some((item) => item.kind === "user");
+  useLayoutEffect(() => {
+    firstTitle.current = sideTitle === null ? null : { title: sideTitle, routine: sideRoutine, hadMessages };
+  }, [sideTitle, sideRoutine, hadMessages]);
+
+  // The composer is memoized: its callbacks and `above` keep their identity across streamed frames.
+  const { editDraft, send, setModel, setRuntimeMode, cancelQueued, resumeQueue, steerQueued, routineTitles, editGrant, revokeEditGrant, rulesSuspendedByDeny, revokeRule, resumeRule } = controller;
+  const onSend = useCallback(
+    async (text: string, options: { readonly alternate: boolean; readonly images: ReadonlyArray<{ name: string; mimeType: string; sizeBytes: number; dataUrl: string }> }) => {
+      if (modelBlocked) return false;
+      if (editing) {
+        // "Edit" = say what to change: the draft is declined and the Bot gets your note.
+        const sent = await editDraft(editing.requestId, editing.toolName, text, options);
+        if (sent) setEditing(null);
+        return sent;
+      }
+      const side = firstTitle.current;
+      // Once per view: a second message sent before the server shows the first is never the first.
+      const first = side !== null && !side.hadMessages && !titleTried.current;
+      if (first) titleTried.current = true;
+      const sent = await send(text, options);
+      if (first && sent && slugOfBot !== null) void titleChatFromFirstMessage(slugOfBot, { threadId, ...side, text });
+      if (first && !sent) titleTried.current = false;
+      return sent;
+    },
+    [editDraft, send, editing, modelBlocked, slugOfBot, threadId],
+  );
+  const onStop = useCallback(() => void stop(), [stop]);
+  // A Bot's chat takes any file into its inbox/ (docs/hld/files.md), with this browser paired to the launcher.
+  const pairedControl = useLauncherControl(environmentId);
+  const uploadFile = useMemo(() => (draftSlug !== null && pairedControl !== null ? (file: File) => uploadToInbox(draftSlug, file) : undefined), [draftSlug, pairedControl]);
+  const onRuntimeMode = useCallback((mode: string) => void setRuntimeMode(mode), [setRuntimeMode]);
+  const onModel = useCallback((choice: ModelChoice) => void setModel({ instanceId: choice.instanceId, model: choice.slug }), [setModel]);
+
+  const queue = chat?.queue;
+  // A Bot on an instance Bots may not use (v1: claude-bots, the fake agent in dev): no sends. The
+  // thread's model is what runs; its BotState's says where it was put (either one counts).
+  const { record: botRecord } = useBotRecord(props.isBot ? (props.botSlug ?? "") : "");
+  const threadInstance = chat?.model.instanceId ?? summary?.model.instanceId ?? null;
+  const stateInstance = botRecord ? (modelOf(botRecord)?.instanceId ?? null) : null;
+  const botInstance = botProviderProblem(threadInstance) !== null ? threadInstance : botProviderProblem(stateInstance) !== null ? stateInstance : threadInstance;
+  const providerProblem = props.isBot ? botProviderProblem(botInstance) : null;
+  const providers = info?.providers;
+
+  // Message actions (research 18 item 10): a quote waits above the composer until it is sent.
+  const [quote, setQuote] = useState<{ readonly text: string; readonly author: string | null } | null>(null);
+  const clearQuote = useCallback(() => setQuote(null), []);
+  const rowsRef = useRef(rows);
+  const quoteRef = useRef(quote);
+  const runningRef = useRef(running);
+  useLayoutEffect(() => {
+    rowsRef.current = rows;
+    quoteRef.current = quote;
+    runningRef.current = running;
+  }, [rows, quote, running]);
+  // One Send again at a time: a second click while the first is on its way does nothing.
+  const sendingAgain = useRef(false);
+  const canSendNow = !offline && chat !== null && providerProblem === null && !modelBlocked;
+  const botName = bot.name;
+  const messageActions = useMemo<MessageActions>(
+    () => ({
+      environmentId,
+      threadId,
+      botName,
+      phone,
+      canSend: canSendNow,
+      onQuote: (next) => {
+        setQuote(next);
+        composer.current?.focus();
+      },
+      onSendAgain: (text) => {
+        if (sendingAgain.current) return;
+        sendingAgain.current = true;
+        // While the Bot works it waits its turn (a queue, never a steer into the reply).
+        const busy = runningRef.current;
+        void sendRef
+          .current(text, busy ? { dispatch: "queue" } : {})
+          .then((sent) => {
+            if (sent && busy) showToast("Queued for after this reply");
+          })
+          .finally(() => {
+            sendingAgain.current = false;
+          });
+      },
+      onEdit: (message) => {
+        // Never over what you're writing: send or clear it first.
+        if ((composer.current?.getText() ?? "").trim() !== "" || quoteRef.current !== null) {
+          showToast("Send or clear what you're writing first");
+          composer.current?.focus();
+          return;
+        }
+        setQuote(message.quote ? { text: message.quote, author: null } : null);
+        composer.current?.setText(message.text);
+        composer.current?.focus();
+      },
+      onOpenQuote: (text, fromRowKey) => {
+        const current = rowsRef.current;
+        const at = current.findIndex((row) => row.key === fromRowKey);
+        const before = at === -1 ? current : current.slice(0, at);
+        // Replies as they read on screen (a quote is of the rendered text); your messages without their own quote.
+        const messages = before.flatMap((row) =>
+          row.kind === "user"
+            ? [{ key: row.key, text: splitQuote(splitFileTrailers(row.text).text).text }]
+            : row.kind === "assistant"
+              ? [{ key: row.key, text: renderedText(row.key, row.text) }]
+              : [],
+        );
+        const key = quotedMessageKey(text, messages);
+        return key !== null && scrollToMessage(key);
+      },
+    }),
+    [environmentId, threadId, botName, phone, canSendNow],
+  );
+  const botSlug = props.botSlug;
+  // A creation intro a restart or Stop cut off, with nothing after it (RC-17): offer to start it again.
+  const introBusy = running || pendingCards > 0 || (queue?.messages.length ?? 0) > 0;
+  const introRecord = props.isBot && botRecord?.state?.intro?.status === "sent" && botRecord.homeThread?.id === threadId ? botRecord : null;
+  const introRuns = chat?.runs;
+  const introCut = useMemo(
+    () => (introRecord === null || introRuns === undefined ? null : introCutOff({ threadId, runs: introRuns, busy: introBusy, storedAttempt: introRecord.state?.intro?.attempt })),
+    [introRecord, introRuns, introBusy, threadId],
+  );
+  const introAttempt = introCut?.attempt ?? null;
+  const driver = provider?.driver ?? null;
+
+  // A run that failed because its model isn't offered on this account (FI-02): the error card's
+  // one-click switch (prefs `switchTargetModel`: a model that ran here first). Which models ran
+  // here comes from T3's usage summary, a transcript scan: read only while such a card shows.
+  const unavailableRow = useMemo(() => rows.findLast((row): row is Extract<BotFeedRow, { kind: "error" }> => row.kind === "error" && row.cause === "model-unavailable") ?? null, [rows]);
+  const unavailableModel = unavailableRow?.model ?? (modelBlocked ? modelSlug : null);
+  // The Bot's model as BotState stores it (a move writes it last, after the routines).
+  const storedModel = props.isBot && botRecord?.state ? (botRecord.state.model ?? null) : null;
+  const proven = useProvenModels(unavailableModel !== null ? environmentId : null);
+  const prefs = usePrefs();
+  const preferredModel = prefs.defaultModel !== null && prefs.defaultModel.instanceId === provider?.instanceId ? prefs.defaultModel.model : null;
+  const hostHaiku = hostModels?.hostHaiku ?? null;
+  const switchModel = useCallback(
+    async (slug: string): Promise<string | null> => {
+      const instanceId = provider?.instanceId ?? chat?.model.instanceId ?? null;
+      if (instanceId === null) return "This chat's provider isn't known yet.";
+      const model = { instanceId, model: slug };
+      // A Bot is saved as the edit page saves it, with only the model changed: bot.json (an export
+      // carries what runs, r2 NEW-3), BotState, the project, the home thread and every routine.
+      if (botRecord !== null) {
+        const control = launcherControlClient();
+        if (control === null) return "Pair with this server's launcher to switch it (open a fresh pairing link).";
+        const switched = await switchBotModel({ environmentId, control, record: botRecord, model, driver: provider?.driver ?? null });
+        return switched.ok ? null : switched.error;
+      }
+      return setModel(model);
+    },
+    [provider?.instanceId, provider?.driver, chat?.model.instanceId, botRecord, environmentId, setModel],
+  );
+  const modelSwitch = useMemo((): ModelSwitchAction | null => {
+    if (unavailableModel === null || provider === null) return null;
+    const models = provider.models.map((entry) => ({ slug: entry.slug, name: entry.name }));
+    return {
+      current: modelSlug,
+      nameOf: (slug: string) => provider.models.find((entry) => entry.slug === slug)?.name ?? slug,
+      target: switchTargetModel({ failed: unavailableModel, models, proven, preferred: [preferredModel, hostHaiku, RECOMMENDED_BOT_MODEL] }),
+      onSwitch: switchModel,
+      botSlug: props.isBot ? (props.botSlug ?? null) : null,
+      botName: props.isBot ? bot.name : null,
+      botModel: storedModel,
+    };
+  }, [unavailableModel, provider, modelSlug, proven, preferredModel, hostHaiku, switchModel, props.isBot, props.botSlug, storedModel, bot.name]);
+  // Routine proposal cards create in the Bot's home chat, on its model (docs/hld/routine-proposals.md),
+  // from a side chat too (a routine is the Bot's: it runs in the home chat or a fresh one).
+  const proposalProjectId = props.isBot && botRecord?.project ? botRecord.project.id : null;
+  const proposalHome = props.isBot && botRecord?.homeThread && (botRecord.homeThread.id === threadId || sideChat !== null) ? botRecord.homeThread.id : null;
+  const proposalModel = botRecord ? modelOf(botRecord) : null;
+  // A routine on a model this host lacks would quietly run on Claude's default (QA-2 B3 review): none is made.
+  const proposalModelProblem = botModelProblem(proposalModel, hostModels);
+  const proposals = useMemo((): ProposalContext | null => {
+    if (!props.isBot || !props.botSlug || proposalProjectId === null) return null;
+    const target = proposalHome !== null && proposalModel !== null ? { environmentId, projectId: proposalProjectId as ProjectId, homeThreadId: proposalHome, model: proposalModel } : null;
+    return { slug: props.botSlug, botName: bot.name, projectId: proposalProjectId, target, modelProblem: proposalModelProblem };
+    // proposalModel is compared by value below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.isBot, props.botSlug, proposalProjectId, proposalHome, proposalModel?.instanceId, proposalModel?.model, environmentId, bot.name, proposalModelProblem]);
+  const linkSlug = props.isBot ? (props.botSlug ?? null) : null;
+  // App cards (connect from the chat): in any chat of the Bot; Continue speaks as the owner, in this chat.
+  const sendFromCard = useCallback((text: string) => sendRef.current(text), []);
+  const apps = useAppChat({ slug: props.isBot ? (props.botSlug ?? null) : null, botName: bot.name, environmentId, record: props.isBot ? botRecord : null, send: sendFromCard });
+  // A handoff (or an answer) reserved this chat while OpenBots restarts its session: whose (the queue tray says so).
+  const handoffHolding = useMemo(() => {
+    const reserved = chat?.runs.find((run) => run.status === "preparing") ?? null;
+    if (reserved === null) return null;
+    const record = handoffLedger.records.find((candidate) => candidate.delivery?.messageId === reserved.userMessageId || candidate.answer?.delivery?.messageId === reserved.userMessageId) ?? null;
+    if (record === null) return null;
+    // A handoff into this chat is the sender's; an answer coming back is the receiver's (design review r1).
+    const handoff = record.delivery?.messageId === reserved.userMessageId;
+    return { name: handoffBots.identityOf(handoff ? record.source.botId : record.target.botId).name, role: handoff ? ("handoff" as const) : ("answer" as const) };
+  }, [chat?.runs, handoffLedger.records, handoffBots]);
+  const handoffs = useHandoffContext({ slug: props.isBot ? slugOfBot : null, threadId, homeThreadId: props.isBot ? (botRecord?.homeThread?.id ?? null) : null, handoffs: handoffLedger, chat });
+  const feedActions = useMemo(
+    (): FeedActions => ({ ...actions, ...(modelSwitch === null ? {} : { modelSwitch }), proposals, apps, botSlug: linkSlug, handoffs }),
+    [actions, modelSwitch, proposals, apps, linkSlug, handoffs],
+  );
+  // An archived side chat can't take messages (the server refuses them): Unarchive first.
+  const archived = sideChat?.archived === true;
+  const [unarchiving, setUnarchiving] = useState<string | null>(null);
+  const unarchive = useCallback(async () => {
+    if (!botSlug) return;
+    setUnarchiving("…");
+    const done = await archiveBotChat(botSlug, threadId, false);
+    setUnarchiving(done.ok ? null : done.error);
+  }, [botSlug, threadId]);
+  // The intro's own failure, as its error card reads (the banner then says what to do first).
+  const introFailure = useMemo((): IntroFailure => {
+    if (introCut === null || !introCut.failed) return null;
+    const card = rows.find((row): row is Extract<BotFeedRow, { kind: "error" }> => row.kind === "error" && row.runId !== null && row.runId === introCut.runId);
+    if (card?.cause === "model-unavailable") return { kind: "model", stillOn: card.model !== null && (card.model === modelSlug || card.model === storedModel), model: modelName };
+    return { kind: "error", stillOn: false, model: modelName };
+  }, [introCut, rows, modelSlug, modelName, storedModel]);
+  const above = useMemo(
+    () => (
+      <>
+        {providerProblem !== null && botInstance !== null && botSlug ? (
+          <ProviderNotAllowed environmentId={environmentId} instanceId={botInstance} providers={providers ?? []} slug={botSlug} />
+        ) : null}
+        {modelBlocked && providerProblem === null && !archived ? <ModelBlockedCard action={modelSwitch} botName={bot.name} modelName={blockedName} /> : null}
+        {props.isBot && providerProblem === null && botInstance === CODEX_BOTS_INSTANCE_ID && codexRunBlocker !== null ? (
+          <div
+            className="mx-auto flex w-full items-start gap-3 rounded-2xl border border-warning/32 bg-warning-surface px-3.5 py-3 text-[13px] text-warning-foreground shadow-float max-md:text-[15px]"
+            data-check={codexRunBlocker.checkId}
+            data-testid="codex-blocked"
+            role="status"
+          >
+            <ShieldAlertIcon className="mt-0.5 size-4 shrink-0 text-warning max-md:hidden" />
+            <div className="min-w-0 flex-1">
+              <p className="font-medium">{codexRunBlocker.title}</p>
+              <p className="text-warning-foreground/80">{codexRunBlocker.message}</p>
+            </div>
+          </div>
+        ) : null}
+        {archived ? (
+          <div className="mx-auto flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-control px-3.5 py-2.5 text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="side-chat-archived" role="status">
+            <span className="min-w-0 flex-1">{unarchiving !== null && unarchiving !== "…" ? unarchiving : "This chat is archived. Unarchive it to continue."}</span>
+            <Button className="max-md:h-11" disabled={unarchiving === "…"} onClick={() => void unarchive()} size="sm" variant="outline">
+              <ArchiveRestoreIcon /> Unarchive
+            </Button>
+          </div>
+        ) : null}
+        {cardLink !== null ? <CardLinkNotice onDismiss={cardLink.dismiss} text={cardLink.text} /> : null}
+        {introAttempt !== null && introRecord !== null && providerProblem === null && !modelBlocked && !(botInstance === CODEX_BOTS_INSTANCE_ID && codexRunBlocker !== null) ? (
+          <IntroRestart attempt={introAttempt} driver={driver} environmentId={environmentId} failure={introFailure} record={introRecord} />
+        ) : null}
+        {queue && (queue.held || queue.messages.length > 0) ? (
+          <QueueTray onCancel={cancelQueued} onResume={modelBlocked ? refuseQueued : resumeQueue} onSteer={modelBlocked ? refuseQueued : steerQueued} queue={queue} routineTitles={routineTitles} waitingFor={handoffHolding} />
+        ) : null}
+        {editGrant !== null ? (
+          // "Allow edits this session" holds for this Claude session (RC3-08): said, and revocable at once.
+          <div className="flex items-center gap-2 self-start rounded-full bg-control py-1 ps-2.5 pe-1 text-[12.5px] text-muted-foreground max-md:text-sm in-data-[chat-ready]:enter-rise" data-testid="edit-grant-chip">
+            <ShieldCheckIcon aria-hidden="true" className="size-3.5" />
+            Edits allowed this session
+            <span aria-hidden="true">·</span>
+            <button className="rounded-full px-2 py-0.5 font-medium text-strong hover:bg-row-hover max-md:py-2" data-testid="edit-grant-revoke" onClick={revokeEditGrant} type="button">
+              Revoke
+            </button>
+          </div>
+        ) : null}
+        {rulesSuspendedByDeny.map((entry) => (
+          // A saved rule answered a card before the user's Deny reached it (saved rules, Fable round 1
+          // change 5): the rule is suspended until the user chooses.
+          <div className="flex flex-wrap items-center gap-2 self-start rounded-2xl bg-control py-1 ps-2.5 pe-1 text-[12.5px] text-muted-foreground max-md:text-sm" data-testid="rule-deny-race-chip" key={entry.ruleId}>
+            <ShieldCheckIcon aria-hidden="true" className="size-3.5" />
+            Allowed by rule before your Deny{entry.summary ? ` (${entry.summary})` : ""}. The rule is paused.
+            <button className="rounded-full px-2 py-0.5 font-medium text-strong hover:bg-row-hover max-md:py-2" data-testid="rule-deny-race-revoke" onClick={() => void revokeRule(entry.ruleId)} type="button">
+              Revoke
+            </button>
+            <button className="rounded-full px-2 py-0.5 hover:bg-row-hover max-md:py-2" data-testid="rule-deny-race-resume" onClick={() => void resumeRule(entry.ruleId)} type="button">
+              Keep it
+            </button>
+          </div>
+        ))}
+        {editing ? (
+          <div className="flex items-center gap-2 self-start rounded-full bg-control py-1 ps-2.5 pe-1 text-[12.5px] text-muted-foreground max-md:text-sm in-data-[chat-ready]:enter-rise" data-testid="editing-chip">
+            <PencilIcon aria-hidden="true" className="size-3.5" />
+            {editing.label}
+            <button aria-label="Cancel editing" className="grid size-6 place-items-center rounded-full hover:bg-row-hover max-md:size-11" onClick={() => setEditing(null)} type="button">
+              <XIcon className="size-3.5" />
+            </button>
+          </div>
+        ) : null}
+      </>
+    ),
+    [providerProblem, botInstance, botSlug, environmentId, providers, queue, cancelQueued, resumeQueue, steerQueued, routineTitles, editing, props.isBot, codexRunBlocker, introAttempt, introRecord, driver, introFailure, archived, unarchiving, unarchive, modelBlocked, modelSwitch, bot.name, blockedName],
+  );
+
+  // "Asks first · <apps>" in every chat header (simplify-v04 change 3): a Bot's with what it can
+  // reach, a raw chat's with its mode. The name keeps the pill to itself; the line sits under it.
+  // It counts what answers without asking: the Bot's saved rules and this session's edits grant.
+  const editsThisSession = editGrant !== null;
+  const safety = useMemo(
+    () => chatSafetyLine({ runtimeMode, bot: props.isBot, access: props.isBot ? access : null, rules: activeRules, editsThisSession }),
+    [props.isBot, runtimeMode, access, activeRules, editsThisSession],
+  );
+  const safetyLine = <SafetyLineControl accessState={access?.state} className={phone ? "pointer-events-auto" : "-ms-1.75"} line={safety} onOpen={props.isBot ? openSafety : undefined} />;
+  const headerFit = usePhoneHeaderFit(phone, { name: bot.name, title: sideChat?.title ?? null, access: null });
+  const header = phone ? (
+    // Solid canvas down to the safety row's bottom, then an 18px fade (a fixed length, so a taller
+    // safe-area inset never moves the fade onto "Asks first": design review of M1).
+    <header
+      className="pointer-events-none absolute inset-x-0 top-0 z-10 bg-[linear-gradient(to_bottom,var(--canvas)_calc(100%_-_18px),transparent)] px-4 pt-[calc(env(safe-area-inset-top)+10px)] pb-[18px]"
+      data-testid="chat-phone-header"
+    >
+      <div className="flex items-center gap-2.5">
+        <Button
+          aria-label={sideChat !== null && botSlug ? "Back to the home chat" : "Back"}
+          className="pointer-events-auto size-11! rounded-full bg-surface text-strong shadow-float [--control-icon-color:currentColor] [&_svg]:size-5"
+          data-testid="chat-back"
+          render={sideChat !== null && botSlug ? <Link params={{ slug: botSlug }} to="/bots/$slug" /> : <Link to="/" />}
+          size="icon-xl"
+          variant="ghost"
+        >
+          <ChevronLeftIcon />
+        </Button>
+        {/* The pill is the profile (opens the Bot sheet). The Bot's name has priority: a side chat's
+            title goes second, on its own line, cut or dropped when there is no room (usePhoneHeaderFit).
+            What it can reach moved to the safety line under the pill, which always shows. */}
+        <span className="flex min-w-0 flex-1" data-testid="chat-header-room" ref={headerFit.refs.room}>
+          <span className="pointer-events-auto inline-flex h-11 max-w-full min-w-0 items-stretch rounded-full bg-surface shadow-float" ref={headerFit.refs.pill}>
+            <button
+              aria-label={sideChat !== null ? `${bot.name} profile, ${sideChat.title}` : `${bot.name} profile`}
+              className="press inline-flex min-w-0 items-center gap-2 rounded-full ps-2 pe-3.5 text-[15px] font-semibold text-strong"
+              data-testid="bot-pill"
+              onClick={shell.toggleDetails}
+              type="button"
+            >
+              <BotAvatar color={bot.color} shape={bot.shape} size={26} />
+              {sideChat !== null ? (
+                <span className="grid min-w-0 text-start leading-tight" ref={headerFit.refs.column}>
+                  <span className="truncate text-[13px]" data-testid="chat-header-name" dir="auto" ref={headerFit.refs.name}>
+                    {bot.name}
+                  </span>
+                  <span
+                    className={cn("truncate text-[12px] font-normal text-muted-foreground", !headerFit.fit.title && "sr-only")}
+                    data-shown={headerFit.fit.title || undefined}
+                    data-testid="side-chat-title"
+                    dir="auto"
+                    ref={headerFit.refs.title}
+                  >
+                    {sideChat.title}
+                  </span>
+                </span>
+              ) : (
+                <span className="truncate" data-testid="chat-header-name" dir="auto" ref={headerFit.refs.name}>
+                  {bot.name}
+                </span>
+              )}
+            </button>
+          </span>
+        </span>
+      </div>
+      {/* Under the pill, aligned with it (the back button's 44px and the gap). Its 44px tap target is
+          ComposerControl's own coarse-pointer extension. */}
+      <div className="mt-0.5 flex min-w-0 ps-[54px]" data-testid="chat-safety-row">
+        {safetyLine}
+      </div>
+    </header>
+  ) : (
+    <PageHeader actions={<StatusWord status={status} />} leading={<BotAvatar color={bot.color} shape={bot.shape} size={24} />} subtitle={safetyLine}
+      title={
+        sideChat !== null && botSlug ? (
+          // A side chat: the Bot's name leads back to its home chat, then this chat's name.
+          <span className="flex min-w-0 items-center gap-1 text-sm font-semibold">
+            <Link
+              className="max-w-[45%] shrink-0 truncate text-muted-foreground transition-colors hover:text-foreground"
+              data-testid="side-chat-home"
+              dir="auto"
+              params={{ slug: botSlug }}
+              title={`${bot.name}: home chat`}
+              to="/bots/$slug"
+            >
+              {bot.name}
+            </Link>
+            <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
+            <button className="min-w-0 truncate text-start text-strong hover:underline hover:decoration-border hover:underline-offset-4" data-testid="side-chat-title" dir="auto" onClick={shell.toggleDetails} title={sideChat.title} type="button">
+              {sideChat.title}
+            </button>
+          </span>
+        ) : (
+        // Block and capped so a long name ends in "…" (inline, the button never shrank and was cut mid-letter, B8).
+        <button
+          className="block max-w-full truncate text-start text-sm font-semibold text-strong hover:underline hover:decoration-border hover:underline-offset-4"
+          dir="auto"
+          onClick={shell.toggleDetails}
+          title={bot.name}
+          type="button"
+        >
+          {bot.name}
+        </button>
+        )
+      }
+    />
+  );
+
+  const botStyle = bot.color ? ({ "--bot": bot.color } as React.CSSProperties) : undefined;
+  // The composer floats over the feed (mockup .composer-wrap): leave its height plus breathing room.
+  // While a toast shows above the composer, the feed's last row sits above it too (design r2: the
+  // pause toast covered the queued card's Stop).
+  const toastOpen = useSyncExternalStore(subscribeToastShown, toastShown, () => false);
+  const bottomInset = composerHeight + (phone ? 40 : 68) + (toastOpen ? (phone ? 60 : 52) : 0);
+
+  return (
+    <div
+      className="relative flex min-h-0 flex-1 flex-col"
+      data-bot-scope=""
+      data-bubbles={prefs.chat.tintedBubbles ? "tinted" : "plain"}
+      data-chat-ready={ready || undefined}
+      data-testid="chat-view"
+      style={botStyle}
+    >
+      {header}
+      <FindBar find={find} phone={phone} />
+      {syncing || offline ? (
+        <div className="pointer-events-none absolute inset-x-0 top-14 z-10 flex justify-center max-md:top-[calc(env(safe-area-inset-top)+100px)]" data-testid="reconnect-banner">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1 text-xs text-muted-foreground shadow-float enter-fade">
+            {offline ? null : <Spinner className="size-3" />}
+            {offline ? "Offline · showing what was saved" : connection.status === "connecting" ? "Reconnecting…" : "Syncing…"}
+          </span>
+        </div>
+      ) : null}
+      <span aria-live="polite" className="sr-only" role="status">
+        {announcement}
+      </span>
+      {chat === null ? (
+        <div className="grid flex-1 place-items-center text-sm text-muted-foreground" data-testid="chat-loading">
+          {showLoading ? (
+            <span className="inline-flex items-center gap-2 enter-fade">
+              <Spinner className="size-4" /> Loading the conversation
+            </span>
+          ) : null}
+        </div>
+      ) : (
+        <Feed
+          handle={feedHandle}
+          actions={feedActions}
+          environmentId={environmentId}
+          bot={bot}
+          bottomInset={bottomInset}
+          controller={controller}
+          drafts={drafts}
+          filesSlug={draftSlug}
+          messageActions={messageActions}
+          empty={
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 px-2 pb-10 text-center" data-testid="chat-empty">
+              <BotAvatar color={bot.color} shape={bot.shape} size={52} />
+              {/* A long name or an unbreakable URL wraps instead of clipping at both edges (QA-038). */}
+              <div className="w-full max-w-sm min-w-0">
+                <p className="text-base font-semibold [overflow-wrap:anywhere] text-strong">{bot.name}</p>
+                {bot.description ? <p className="mt-1 text-[13px] leading-relaxed [overflow-wrap:anywhere] text-muted-foreground">{bot.description}</p> : null}
+              </div>
+              {sideChat !== null && !archived ? (
+                <p className="max-w-sm text-[13px] text-muted-foreground" data-testid="side-chat-hint">
+                  A separate chat. Same persona, memory, apps and rules; it doesn't see the home chat.
+                </p>
+              ) : null}
+              {archived ? null : <p className="text-xs text-faint">Ask for anything. It asks before anything leaves.</p>}
+            </div>
+          }
+        />
+      )}
+      <div
+        className={cn(
+          "pointer-events-none absolute inset-x-0 bottom-0 z-10",
+          phone ? "bg-gradient-to-b from-transparent to-canvas to-30% px-3 pt-4 pb-[calc(env(safe-area-inset-bottom)+10px)]" : "bg-gradient-to-b from-transparent to-canvas to-40% px-6 pt-7 pb-5",
+        )}
+      >
+        <div className="pointer-events-auto mx-auto max-w-(--chat-max-width)" ref={composerBox}>
+          <Composer
+            above={above}
+            botName={bot.name}
+            canAttachImages={provider?.imageAttachments === true}
+            onUploadFile={uploadFile}
+            onQuoteRemove={clearQuote}
+            quote={quote}
+            canSteer={controller.canSteer}
+            disabled={offline || chat === null || providerProblem !== null || archived || modelBlocked}
+            disabledReason={providerProblem !== null ? "Move it to Bots (Claude) to chat" : archived ? "Archived" : offline ? "Offline" : modelBlocked ? "Switch to a model that works here" : "Loading…"}
+            draftKey={draftKey(props.environmentId, props.threadId)}
+            model={model}
+            onModel={props.isBot ? undefined : onModel}
+            onRuntimeMode={onRuntimeMode}
+            onSend={onSend}
+            onStop={onStop}
+            phone={phone}
+            placeholder={editing ? `Tell ${shortBotName(bot.name, phone ? 10 : 40)} what to change…` : undefined}
+            ref={composer}
+            running={running}
+            runtimeLocked={props.isBot}
+            runtimeMode={runtimeMode}
+            userTexts={controller.userTexts}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}

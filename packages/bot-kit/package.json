@@ -1,0 +1,25 @@
+{
+  "name": "@open-bots/bot-kit",
+  "private": true,
+  "type": "module",
+  "description": "Framework-agnostic OpenBots domain logic (no React, no DOM). Shared by bot-web and the future RN app.",
+  "license": "MIT",
+  "exports": {
+    "./*": {
+      "types": "./src/*/index.ts",
+      "default": "./src/*/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc-rs --noEmit",
+    "test": "vp test run --passWithNoTests"
+  },
+  "dependencies": {
+    "@open-bots/t3-adapter": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

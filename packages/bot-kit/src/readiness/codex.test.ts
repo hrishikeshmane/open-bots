@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { normalizeCodexBotsInfo } from "../control/codexBots.ts";
+import { CODEX_VERIFY_COMMAND, codexBotBlocker, codexReadinessChecks, codexReadinessWarnings, codexRunBlocker, codexWarningsOf, type CodexReadinessInput } from "./codex.ts";
+
+const status = (over: Partial<CodexReadinessInput["status"]> = {}): CodexReadinessInput["status"] => ({
+  instanceId: "codex-bots",
+  configured: true,
+  enabled: true,
+  authenticated: true,
+  authStatus: "authenticated",
+  authType: null,
+  authLabel: "Amazon Bedrock",
+  status: "ready",
+  message: null,
+  homePath: "/s/codex-bots",
+  ...over,
+});
+const info = (over: Record<string, unknown> = {}) =>
+  normalizeCodexBotsInfo({ codexHome: "/s/codex-bots", configPresent: true, loginCommand: "CODEX_HOME=/s/codex-bots codex login", sandbox: { available: true, problem: null }, verified: { state: "verified", reason: null, stamp: { codexVersion: "0.162.1" } }, ...over });
+const input = (over: Partial<CodexReadinessInput> = {}): CodexReadinessInput => ({ connected: true, status: status(), probe: { state: "ok", info: info() }, ...over });
+const byId = (checks: ReturnType<typeof codexReadinessChecks>) => Object.fromEntries(checks.map((c) => [c.id, c]));
+
+describe("codexReadinessChecks", () => {
+  it("is all ok for a set-up, logged-in instance with a working sandbox, and never blocks the report", () => {
+    const checks = codexReadinessChecks(input());
+    expect(checks.map((c) => [c.id, c.status])).toEqual([
+      ["codex-bots-instance", "ok"],
+      ["codex-bots-login", "ok"],
+      ["codex-sandbox", "ok"],
+      ["codex-approvals", "ok"],
+    ]);
+    expect(checks.every((c) => c.blocking === false)).toBe(true);
+    expect(byId(checks)["codex-bots-login"]!.summary).toMatch(/Bedrock/);
+    expect(codexRunBlocker(checks)).toBeNull();
+  });
+  it("asks for Set up before the config exists, then before T3 has the instance", () => {
+    expect(byId(codexReadinessChecks(input({ probe: { state: "ok", info: info({ configPresent: false }) } })))["codex-bots-instance"]).toMatchObject({ status: "todo", action: "ensure-codex-bots" });
+    expect(byId(codexReadinessChecks(input({ status: status({ configured: false }) })))["codex-bots-instance"]).toMatchObject({ status: "todo", action: "ensure-codex-bots" });
+  });
+  it("flags a CODEX_HOME other than the launcher's (that would be ~/.codex)", () => {
+    const check = byId(codexReadinessChecks(input({ status: status({ homePath: "/home/u/.codex" }) })))["codex-bots-instance"]!;
+    expect(check.status).toBe("error");
+    expect(check.summary).toMatch(/\/home\/u\/\.codex/);
+  });
+  it("blocks Codex Bots while T3's entry differs from the managed one (other launch args, a shadow home…)", () => {
+    const checks = codexReadinessChecks(input({ instanceProblem: "its launch args are not the managed ones" }));
+    expect(byId(checks)["codex-bots-instance"]).toMatchObject({ status: "error", action: "ensure-codex-bots" });
+    expect(byId(checks)["codex-bots-instance"]!.summary).toMatch(/launch args/);
+    expect(codexRunBlocker(checks)).toMatchObject({ checkId: "codex-bots-instance" });
+    expect(byId(codexReadinessChecks(input({ instanceProblem: null })))["codex-bots-instance"]!.status).toBe("ok");
+  });
+  it("gives the login command (never ~/.codex) and a re-check when not logged in", () => {
+    const check = byId(codexReadinessChecks(input({ status: status({ authenticated: false, authStatus: "unauthenticated" }) })))["codex-bots-login"]!;
+    expect(check).toMatchObject({ status: "error", action: "refresh-codex-bots", commands: ["CODEX_HOME=/s/codex-bots codex login"] });
+  });
+  it("blocks Codex Bots on a sandbox that does not run, with no opt-out", () => {
+    const checks = codexReadinessChecks(input({ probe: { state: "ok", info: info({ sandbox: { available: false, problem: "bwrap: no user namespaces" } }) } }));
+    expect(byId(checks)["codex-sandbox"]).toMatchObject({ status: "error" });
+    expect(codexRunBlocker(checks)).toMatchObject({ checkId: "codex-sandbox" });
+  });
+  it("says Allow once only, and how to fix it, while the offline checks haven't passed on the installed Codex (FI-04)", () => {
+    const unverified = byId(codexReadinessChecks(input({ probe: { state: "ok", info: info({ verified: {} }) } })))["codex-approvals"]!;
+    expect(unverified).toMatchObject({ status: "warning", blocking: false, commands: [CODEX_VERIFY_COMMAND] });
+    expect(unverified.summary).toMatch(/^Allow once only: .*haven't passed/);
+    expect(unverified.hint).toMatch(/no model calls/);
+    const changed = byId(codexReadinessChecks(input({ probe: { state: "ok", info: info({ verified: { state: "changed", reason: "changed" } }) } })))["codex-approvals"]!;
+    expect(changed.summary).toMatch(/Codex changed/);
+    // Never a run blocker: Allow once still works.
+    expect(codexRunBlocker(codexReadinessChecks(input({ probe: { state: "ok", info: info({ verified: {} }) } })))).toBeNull();
+    expect(byId(codexReadinessChecks(input({ probe: { state: "ok", info: info({ configPresent: false }) } })))["codex-approvals"]!.status).toBe("off");
+  });
+  it("dev without --with-codex: codex-bots is off on purpose, with no Set up that would turn it on", () => {
+    const off = codexReadinessChecks(input({ status: status({ enabled: false }), probe: { state: "ok", info: info({ devWithCodex: false }) } }));
+    expect(byId(off)["codex-bots-instance"]).toMatchObject({ status: "off", action: null });
+    expect(byId(off)["codex-bots-instance"]!.hint).toMatch(/--with-codex/);
+    expect(byId(off)["codex-bots-login"]).toMatchObject({ status: "off", action: null });
+    expect(codexRunBlocker(off)).toBeNull();
+    // With --with-codex (or prod, or a launcher that does not say) a disabled instance is still an error Set up fixes.
+    for (const devWithCodex of [true, null]) {
+      expect(byId(codexReadinessChecks(input({ status: status({ enabled: false }), probe: { state: "ok", info: info({ devWithCodex }) } })))["codex-bots-instance"]).toMatchObject({ status: "error", action: "ensure-codex-bots" });
+    }
+    expect(info().devWithCodex).toBeNull();
+  });
+  it("is off without a connection or a launcher", () => {
+    expect(codexReadinessChecks(input({ connected: false })).every((c) => c.status === "off")).toBe(true);
+    expect(codexReadinessChecks(input({ probe: { state: "missing" } })).every((c) => c.status === "off")).toBe(true);
+  });
+});
+
+describe("codexReadinessWarnings and codexBotBlocker", () => {
+  it("names the Bot folders that hold Codex config, and blocks just those Bots", () => {
+    const report = info({ codexConfigInFolder: [{ folder: "/s/projects/alpha", names: [".codex"] }], problems: ["Codex would load .codex in /s/projects/alpha … (codex_config_in_folder)", "other note"] });
+    const warnings = codexReadinessWarnings(input({ probe: { state: "ok", info: report } }));
+    expect(warnings.map((w) => [w.id, w.severity])).toEqual([
+      ["codex-config-in-folder", "error"],
+      ["codex-bots-problems", "info"],
+    ]);
+    expect(warnings[1]!.items).toEqual(["other note"]);
+    expect(codexBotBlocker(report, "/s/projects/alpha")).toMatchObject({ checkId: "codex-config-in-folder" });
+    expect(codexBotBlocker(report, "/s/projects/beta")).toBeNull();
+  });
+  it("warns while the installed Codex is not the one the offline checks passed on (Allow once only)", () => {
+    const changed = info({ verified: { state: "changed", reason: "Codex changed since npm run verify:codex-bots-offline last passed (on 0.162.1)", stamp: { codexVersion: "0.162.1" } } });
+    const warnings = codexReadinessWarnings(input({ probe: { state: "ok", info: changed } }));
+    expect(warnings.map((w) => [w.id, w.severity])).toEqual([["codex-verify", "warning"]]);
+    expect(warnings[0]!.detail).toMatch(/Allow once only/);
+    expect(codexReadinessWarnings(input({ probe: { state: "ok", info: info({ verified: {} }) } })).map((w) => w.id)).toEqual(["codex-verify"]);
+    // Verified, nothing else: no warning (the raw server UI has no entry point in OpenBots, so no notice about it).
+    expect(codexReadinessWarnings(input())).toEqual([]);
+    expect(codexReadinessWarnings(input({ probe: { state: "ok", info: info({ configPresent: false }) } }))).toEqual([]);
+  });
+  it("warns when approvals could only be denied because the call could not be read", () => {
+    const report = info({ approvalChecks: { read: 0, unread: 1, lastReadAt: null, lastUnread: { at: "2026-10-15T20:00:00Z", kind: "command", reason: "no such call" } } });
+    expect(codexReadinessWarnings(input({ probe: { state: "ok", info: report } })).map((w) => w.id)).toEqual(["codex-approval-lookup"]);
+    expect(byId(codexReadinessChecks(input({ probe: { state: "ok", info: report } })))["codex-approvals"]).toMatchObject({ status: "warning" });
+  });
+  it("picks out only Codex warnings", () => {
+    const warnings = codexReadinessWarnings(input({ probe: { state: "ok", info: info({ verified: {} }) } }));
+    const mixed = [{ id: "mcp-unexpected", severity: "error" as const, title: "", detail: "", items: [], permanent: false }, ...warnings];
+    expect(codexWarningsOf(mixed).map((w) => w.id)).toEqual(["codex-verify"]);
+  });
+});

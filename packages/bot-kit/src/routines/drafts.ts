@@ -1,0 +1,198 @@
+/**
+ * The routine form: a draft the UI edits, its checks, and the RoutineInput it becomes. A Bot's
+ * routine runs in the Bot's home thread, or in a fresh chat of the Bot each time (`freshChat`:
+ * T3's thread-less task, docs/hld/side-chats.md), Supervised (the adapter sets the runtime mode),
+ * on the Bot's current model. T3's own floor for intervals is one minute; the form asks for at
+ * least 15 (F2's spec lint warns below that: every run is a full turn), but lets an existing
+ * routine keep the shorter interval it already has.
+ */
+import type { EnvironmentId, ModelRef, ProjectId, RoutineInput, RoutineView, ThreadId } from "@open-bots/t3-adapter/types";
+
+import { T3_MIN_INTERVAL_MS } from "../domain/routines.ts";
+import { onceEveryMs, onceInstant, type RoutineWhen } from "./clock.ts";
+import { cleanRoutineTitle } from "./titles.ts";
+
+export type RoutineCadence = "daily" | "interval" | "once";
+
+export interface RoutineDraft {
+  readonly title: string;
+  readonly prompt: string;
+  readonly enabled: boolean;
+  readonly cadence: RoutineCadence;
+  /** 24-hour "HH:MM" on the server's clock. */
+  readonly time: string;
+  /** T3 weekdays (0 = Sunday … 6 = Saturday); empty = every day. */
+  readonly weekdays: ReadonlyArray<number>;
+  /** Interval length, in `everyUnit`s. */
+  readonly every: number;
+  readonly everyUnit: "minutes" | "hours";
+  /** Once: the wall time it runs at, `YYYY-MM-DDTHH:MM` in the routine's zone ("" until picked). */
+  readonly at: string;
+  /** Each run in a new chat of the Bot (a short context), not its home chat. Absent: the home chat. */
+  readonly freshChat?: boolean;
+}
+
+export const NEW_ROUTINE_DRAFT: RoutineDraft = Object.freeze({
+  title: "",
+  prompt: "",
+  enabled: true,
+  cadence: "daily",
+  time: "09:00",
+  weekdays: Object.freeze([1, 2, 3, 4, 5]) as ReadonlyArray<number>,
+  every: 1,
+  everyUnit: "hours",
+  at: "",
+});
+
+export const MAX_ROUTINE_TITLE = 120;
+/** The form's interval floor (F2's spec lint warns below it). */
+export const MIN_FORM_INTERVAL_MS = 15 * 60_000;
+export const MAX_ROUTINE_PROMPT = 8_000;
+
+const pad = (value: number) => String(value).padStart(2, "0");
+
+/** The form for an existing routine, or null when its trigger can't be edited here (webhook, unknown). */
+export function draftFromRoutine(routine: Pick<RoutineView, "title" | "prompt" | "enabled" | "schedule"> & { readonly threadId?: string | null }): RoutineDraft | null {
+  const base = { title: cleanRoutineTitle(routine.title), prompt: routine.prompt, enabled: routine.enabled, ...(routine.threadId === null ? { freshChat: true } : {}) };
+  if (routine.schedule.type === "daily") {
+    const match = /^(\d{1,2}):(\d{2})$/.exec(routine.schedule.timeOfDay.trim());
+    const time = match ? `${pad(Number(match[1]))}:${match[2]}` : routine.schedule.timeOfDay;
+    const days = routine.schedule.weekdays ?? [];
+    return { ...NEW_ROUTINE_DRAFT, ...base, cadence: "daily", time, weekdays: days.length === 7 ? [] : [...new Set(days)].toSorted((a, b) => a - b) };
+  }
+  if (routine.schedule.type === "interval") {
+    const minutes = Math.max(1, Math.round(routine.schedule.everyMs / 60_000));
+    const hours = minutes % 60 === 0;
+    return { ...NEW_ROUTINE_DRAFT, ...base, cadence: "interval", every: hours ? minutes / 60 : minutes, everyUnit: hours ? "hours" : "minutes" };
+  }
+  return null;
+}
+
+/** The form for a routine on its own clock (the launcher's record, or a proposal). */
+export function draftFromWhen(base: { readonly title: string; readonly prompt: string; readonly enabled: boolean }, when: RoutineWhen): RoutineDraft {
+  const draft = { ...NEW_ROUTINE_DRAFT, title: cleanRoutineTitle(base.title), prompt: base.prompt, enabled: base.enabled };
+  switch (when.kind) {
+    case "daily":
+      return { ...draft, cadence: "daily", time: when.time, weekdays: when.weekdays ?? [] };
+    case "every": {
+      const hours = when.minutes % 60 === 0;
+      return { ...draft, cadence: "interval", every: hours ? when.minutes / 60 : when.minutes, everyUnit: hours ? "hours" : "minutes" };
+    }
+    case "once":
+      return { ...draft, cadence: "once", at: when.at };
+  }
+}
+
+export type DraftField = "title" | "prompt" | "time" | "weekdays" | "every" | "at";
+
+export type DraftCheck =
+  | {
+      readonly ok: true;
+      /** T3's schedule on a server in the routine's own zone (clock.ts `t3ScheduleFor` converts for another). */
+      readonly schedule: RoutineInput["schedule"];
+      /** The schedule on the routine's clock, zone-free (what the launcher's routine clock keeps). */
+      readonly when: RoutineWhen;
+    }
+  | { readonly ok: false; readonly errors: Readonly<Partial<Record<DraftField, string>>> };
+
+/** A once routine runs within a year. */
+const ONCE_MAX_MS = 366 * 86_400_000;
+
+/**
+ * The schedule T3 will accept, or what to fix (one message per field). `keepEveryMs`: the
+ * routine's current interval, which may stay even under the form's floor. A once draft needs the
+ * routine's zone and now (`timeZone`, `nowMs`).
+ */
+export function checkDraft(draft: RoutineDraft, options: { readonly keepEveryMs?: number; readonly timeZone?: string; readonly nowMs?: number } = {}): DraftCheck {
+  const errors: Partial<Record<DraftField, string>> = {};
+  const title = cleanRoutineTitle(draft.title);
+  if (title === "") errors.title = "Give it a name.";
+  else if (title.length > MAX_ROUTINE_TITLE) errors.title = `Keep the name under ${MAX_ROUTINE_TITLE} characters.`;
+  if (draft.prompt.trim() === "") errors.prompt = "Say what it should do each time.";
+  else if (draft.prompt.length > MAX_ROUTINE_PROMPT) errors.prompt = `Keep the prompt under ${MAX_ROUTINE_PROMPT.toLocaleString("en-US")} characters.`;
+  let schedule: RoutineInput["schedule"] | null = null;
+  let when: RoutineWhen | null = null;
+  if (draft.cadence === "once") {
+    const zone = options.timeZone ?? "UTC";
+    // A once draft is checked against the caller's now (bot-kit takes time as input): without it nothing passes.
+    const nowMs = options.nowMs ?? Number.NaN;
+    const atMs = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(draft.at) ? onceInstant(draft.at, zone) : null;
+    const everyMs = atMs === null ? null : onceEveryMs(atMs, nowMs);
+    if (atMs === null) errors.at = "Pick a day and a time.";
+    else if (everyMs === null) errors.at = "Pick a time at least a minute from now.";
+    else if (atMs - nowMs > ONCE_MAX_MS) errors.at = "Pick a time within a year.";
+    else {
+      schedule = { type: "interval", everyMs };
+      when = { kind: "once", at: draft.at };
+    }
+  } else if (draft.cadence === "daily") {
+    const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(draft.time.trim());
+    if (!match) errors.time = "Use a 24-hour time like 07:30.";
+    const days = [...new Set(draft.weekdays)].filter((day) => Number.isInteger(day) && day >= 0 && day <= 6).toSorted((a, b) => a - b);
+    if (draft.weekdays.length > 0 && days.length === 0) errors.weekdays = "Pick at least one day.";
+    if (match) {
+      const timeOfDay = `${pad(Number(match[1]))}:${match[2]}`;
+      // Every day is T3's omitted weekdays.
+      schedule = days.length === 0 || days.length === 7 ? { type: "daily", timeOfDay } : { type: "daily", timeOfDay, weekdays: days };
+      when = { kind: "daily", time: timeOfDay, weekdays: days.length === 0 || days.length === 7 ? null : days };
+    }
+  } else {
+    const minutes = draft.everyUnit === "hours" ? draft.every * 60 : draft.every;
+    if (!Number.isFinite(minutes) || !Number.isInteger(draft.every)) errors.every = "Use a whole number.";
+    // 0 and negative counts are whole numbers too: they are under the floor, like 1–14 minutes.
+    else if (draft.every <= 0) errors.every = "Use at least 15 minutes: every run is a full turn.";
+    else if (minutes * 60_000 < T3_MIN_INTERVAL_MS) errors.every = "Routines run at most once a minute.";
+    else if (minutes * 60_000 < MIN_FORM_INTERVAL_MS && minutes * 60_000 !== options.keepEveryMs) errors.every = "Use at least 15 minutes: every run is a full turn.";
+    else if (minutes > 31 * 24 * 60) errors.every = "Use at most 31 days.";
+    else {
+      schedule = { type: "interval", everyMs: minutes * 60_000 };
+      when = { kind: "every", minutes };
+    }
+  }
+  if (Object.keys(errors).length > 0 || schedule === null || when === null) return { ok: false, errors };
+  return { ok: true, schedule, when };
+}
+
+/** How often an interval runs, as a hint under the field ("24 runs a day"), or null. */
+export function intervalHint(draft: RoutineDraft): string | null {
+  if (draft.cadence !== "interval") return null;
+  const minutes = draft.everyUnit === "hours" ? draft.every * 60 : draft.every;
+  if (!Number.isFinite(minutes) || minutes <= 0 || minutes >= 24 * 60) return null;
+  const perDay = Math.floor((24 * 60) / minutes);
+  return `${perDay} runs a day, each one a turn on the Bot's model`;
+}
+
+/** Where a Bot's routine lives and what it runs on. */
+export interface RoutineTarget {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+  readonly homeThreadId: ThreadId;
+  readonly model: ModelRef;
+}
+
+/** The adapter input for a checked draft (create without `id`, update with it). */
+export function routineInput(draft: RoutineDraft, schedule: RoutineInput["schedule"], target: RoutineTarget, id?: string): RoutineInput {
+  return {
+    environmentId: target.environmentId,
+    ...(id === undefined ? {} : { id }),
+    title: cleanRoutineTitle(draft.title),
+    prompt: draft.prompt.trim(),
+    enabled: draft.enabled,
+    schedule,
+    projectId: target.projectId,
+    // A fresh chat each time: T3 launches a new thread in the Bot's project (its folder) per run.
+    threadId: draft.freshChat === true ? null : target.homeThreadId,
+    model: target.model,
+  };
+}
+
+/**
+ * The Bot's routines: every routine of its project (one bound elsewhere is still the Bot's, and
+ * says so), soonest next run first, paused ones last.
+ */
+export function botRoutines<R extends Pick<RoutineView, "projectId" | "enabled" | "nextRunAt" | "title">>(routines: ReadonlyArray<R>, projectId: string): ReadonlyArray<R> {
+  const at = (routine: R) => (routine.nextRunAt ? Date.parse(routine.nextRunAt) : Number.POSITIVE_INFINITY);
+  return routines
+    .filter((routine) => routine.projectId === projectId)
+    .toSorted((a, b) => Number(b.enabled) - Number(a.enabled) || at(a) - at(b) || a.title.localeCompare(b.title));
+}

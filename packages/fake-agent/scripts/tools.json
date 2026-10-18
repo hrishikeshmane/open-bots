@@ -1,0 +1,54 @@
+{
+  "title": "Work log: every tool kind T3 surfaces",
+  "description": "One step per turn-item type that lands in the \"Worked for Xs\" log: command, file change, file read, file search, web search, web fetch, a generic tool, a connectors read, a failed command and a context compaction.",
+  "steps": [
+    { "think": "Gathering what I need for the offsite brief." },
+    { "run": "ls -la offsite/", "output": "brief.md\nvenues.csv\n", "ms": 500 },
+    { "read": "offsite/venues.csv", "output": "venue,capacity,price\nLisbon,40,18400\nPorto,35,15200\n" },
+    { "search": "TODO", "output": "offsite/brief.md:12: TODO confirm catering" },
+    {
+      "web": "Lisbon offsite venues November",
+      "sources": ["https://example.com/lisbon-venues", "https://example.com/porto-venues"],
+      "ms": 700
+    },
+    { "fetch": "https://example.com/lisbon-venues", "text": "Top 10 Lisbon venues for team offsites…" },
+    {
+      "tool": "Summarize venues",
+      "input": { "rows": 2, "criteria": ["capacity", "price"] },
+      "output": { "best": "Lisbon", "runnerUp": "Porto" }
+    },
+    {
+      "mcp": "calendar_freebusy_query",
+      "arguments": { "timeMin": "2026-11-12T00:00:00Z", "timeMax": "2026-11-15T00:00:00Z", "items": [{ "id": "team@example.com" }] },
+      "output": { "calendars": { "team@example.com": { "busy": [] } } }
+    },
+    {
+      "edit": "offsite/brief.md",
+      "oldText": "# Offsite brief\n\nTODO confirm catering\n",
+      "newText": "# Offsite brief\n\nVenue: Lisbon (Nov 12–14)\nCatering: confirmed\n"
+    },
+    { "edit": "offsite/agenda.md", "newText": "# Agenda\n\n- Day 1: strategy\n- Day 2: planning\n" },
+    { "run": "npm test", "output": "1 failing: venues.csv has 2 rows, expected 3", "exitCode": 1, "status": "failed" },
+    { "compact": "Kept: venue shortlist, dates, open catering question." },
+    { "say": "The brief is updated: **Lisbon**, Nov 12–14. One check failed (venues.csv has two rows); I left it for you." }
+  ],
+  "qa": [
+    {
+      "name": "default",
+      "expect": {
+        "items": [
+          "reasoning",
+          "command_execution",
+          "dynamic_tool",
+          "file_search",
+          "web_search",
+          "file_change",
+          "compaction",
+          "assistant_message"
+        ],
+        "tools": ["Read", "Summarize venues", "connectors.calendar_freebusy_query"],
+        "text": ["The brief is updated"]
+      }
+    }
+  ]
+}

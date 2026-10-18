@@ -1,0 +1,157 @@
+/**
+ * The marker at the end of a routine row (mockup: "✓ Today", "New") and the run lines of the
+ * routine form. Days are the user's (the browser's time zone); T3's `lastRunStatus: "succeeded"`
+ * means the prompt was delivered to the thread, not that the turn finished, so the honest parts
+ * come from elsewhere: a stalled run shows as "Needs you" (the chat's pending requests), the
+ * latest run's outcome from its reply (runs.ts: `[ROUTINE_FAILURE]`, a plan-limit notice, a T3
+ * failure), a skipped slot as "Missed 7:30 AM" and a stuck one as "Overdue" (timing.ts), and a
+ * routine the launcher's automatic-work limit paused as "Limit".
+ */
+import type { RoutineView } from "@open-bots/t3-adapter/types";
+
+import { dayKey, epochOf, formatClock } from "../chat/format.ts";
+import type { RunOutcome } from "./outcome.ts";
+import type { MissedRun, OverdueRun } from "./timing.ts";
+
+export type RoutineMarkerKind = "needs-you" | "paused" | "limit-paused" | "running" | "failed" | "limit" | "missed" | "overdue" | "today" | "new" | "last" | "done";
+
+export interface RoutineMarker {
+  readonly kind: RoutineMarkerKind;
+  /** "Today", "New", "Paused", "Needs you", "Mon", "Oct 12". */
+  readonly label: string;
+  readonly tone: "ok" | "warn" | "fail" | "muted";
+  /** Longer text for a tooltip or the form: "Ran today at 7:30 AM". */
+  readonly title: string;
+}
+
+export interface MarkerOptions {
+  readonly nowMs: number;
+  readonly timeZone?: string;
+  readonly locale?: string;
+  /** When a run of this routine started waiting on the user (ISO), from `routineWaits`. */
+  readonly waitingSince?: string | null;
+  /** The routine's latest run in the chat window and how it ended (`routineRunOutcomes`). */
+  readonly outcome?: (Pick<RunOutcome, "kind" | "reason" | "resets" | "resetAt"> & { readonly at: string | null; readonly queuedRuns?: number }) | null;
+  /** A slot T3 skipped (`missedRun`). */
+  readonly missed?: MissedRun | null;
+  /** A next run long past, or a run past its window (`overdueRun`). */
+  readonly overdue?: OverdueRun | null;
+  /** Paused by the launcher's automatic-work limit (and still paused): resumes at midnight. */
+  readonly pausedByLimit?: { readonly resumesAt: string | null } | null;
+  /**
+   * A once routine's state on the launcher's clock (`RoutineClockEntry.state`): after it ran the
+   * launcher pauses it, and then it is done, not "Paused" (QA pass 2 design note).
+   */
+  readonly once?: "pending" | "done" | "missed" | null;
+}
+
+const DAY_MS = 86_400_000;
+
+/** " · 2 more fires are queued behind it": T3 queues a routine's prompt behind active work. */
+const queuedNote = (outcome: { readonly queuedRuns?: number } | null | undefined): string => {
+  const count = outcome?.queuedRuns ?? 0;
+  return count === 0 ? "" : count === 1 ? " · another fire is queued behind it" : ` · ${count} more fires are queued behind it`;
+};
+
+/** "today", "yesterday", "tomorrow", "Fri" (within 6 days either way), else "Oct 12". */
+export function relativeDay(epoch: number, options: Pick<MarkerOptions, "nowMs" | "timeZone" | "locale">): string {
+  const zone = options.timeZone ? { timeZone: options.timeZone } : {};
+  const day = dayKey(epoch, options.timeZone);
+  if (day === dayKey(options.nowMs, options.timeZone)) return "today";
+  if (day === dayKey(options.nowMs - DAY_MS, options.timeZone)) return "yesterday";
+  if (day === dayKey(options.nowMs + DAY_MS, options.timeZone)) return "tomorrow";
+  if (Math.abs(epoch - options.nowMs) < 6 * DAY_MS) return new Intl.DateTimeFormat(options.locale, { weekday: "short", ...zone }).format(epoch);
+  const sameYear = day.slice(0, 4) === dayKey(options.nowMs, options.timeZone).slice(0, 4);
+  return new Intl.DateTimeFormat(options.locale, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }), ...zone }).format(epoch);
+}
+
+/** "today at 7:30 AM", "yesterday at 9:00 PM", "Fri at 5:00 PM", "Oct 12 at 7:30 AM". */
+export function relativeAt(iso: string, options: Pick<MarkerOptions, "nowMs" | "timeZone" | "locale">): string {
+  const epoch = epochOf(iso);
+  if (epoch === null) return iso;
+  const clock = formatClock(iso, options.locale, options.timeZone);
+  const day = relativeDay(epoch, options);
+  return clock ? `${day} at ${clock}` : day;
+}
+
+/** For "since …": "7:42 AM" today, else "Mon at 7:42 AM". */
+export function sinceAt(iso: string, options: Pick<MarkerOptions, "nowMs" | "timeZone" | "locale">): string {
+  const epoch = epochOf(iso);
+  if (epoch !== null && relativeDay(epoch, options) === "today") return formatClock(iso, options.locale, options.timeZone) ?? iso;
+  return relativeAt(iso, options);
+}
+
+export function routineMarker(routine: Pick<RoutineView, "enabled" | "lastRunAt" | "lastRunStatus" | "lastRunError" | "runCount" | "nextRunAt">, options: MarkerOptions): RoutineMarker {
+  if (options.waitingSince) {
+    return { kind: "needs-you", label: "Needs you", tone: "warn", title: `Its run is waiting on you since ${sinceAt(options.waitingSince, options)}` };
+  }
+  if (!routine.enabled) {
+    if (options.once === "done") return { kind: "done", label: "Done", tone: "muted", title: routine.lastRunAt ? `Ran once, ${relativeAt(routine.lastRunAt, options)}` : "Ran once" };
+    if (options.once === "missed") return { kind: "missed", label: "Missed", tone: "warn", title: "Its time passed while it couldn't run" };
+    if (options.pausedByLimit) {
+      const resumes = options.pausedByLimit.resumesAt ? ` · resumes ${relativeAt(options.pausedByLimit.resumesAt, options)}` : "";
+      return { kind: "limit-paused", label: "Limit", tone: "warn", title: `Paused by today's automatic-run limit${resumes}` };
+    }
+    return { kind: "paused", label: "Paused", tone: "muted", title: routine.lastRunAt ? `Paused · last ran ${relativeAt(routine.lastRunAt, options)}` : "Paused · never ran" };
+  }
+  const overdue = options.overdue ?? null;
+  if (routine.lastRunStatus === "running" && overdue === null) return { kind: "running", label: "Running", tone: "ok", title: "Sending its prompt to the chat" };
+  if (routine.lastRunStatus === "failed") {
+    return { kind: "failed", label: "Failed", tone: "fail", title: routine.lastRunError ? `Failed last time: ${routine.lastRunError}` : "Failed last time" };
+  }
+  const outcome = options.outcome ?? null;
+  const missed = options.missed ?? null;
+  // A skipped slot newer than the latest run in the chat is the news.
+  if (missed !== null && (outcome === null || (epochOf(missed.dueAt) ?? 0) > (epochOf(outcome.at) ?? 0))) {
+    const more = missed.count > 1 ? ` It missed ${missed.count} runs since it last ran.` : "";
+    return {
+      kind: "missed",
+      label: `Missed ${sinceAt(missed.dueAt, options)}`,
+      tone: "warn",
+      title: `Its run ${relativeAt(missed.dueAt, options)} didn't happen: the server skips a fixed-time run more than 10 minutes late (it was off or asleep).${more}`,
+    };
+  }
+  if (overdue !== null) {
+    return overdue.kind === "late"
+      ? { kind: "overdue", label: "Overdue", tone: "warn", title: `Due ${relativeAt(overdue.dueAt, options)} and it hasn't run: the server's scheduler may be stuck` }
+      : { kind: "overdue", label: "Overdue", tone: "warn", title: `Its run has been working since ${sinceAt(overdue.since, options)}, past its window${queuedNote(outcome)}` };
+  }
+  if (outcome !== null) {
+    if (outcome.kind === "failed" || outcome.kind === "error") {
+      return { kind: "failed", label: "Failed", tone: "fail", title: outcome.reason ? `Failed last time: ${outcome.reason}` : "Failed last time" };
+    }
+    if (outcome.kind === "limit") {
+      const when = outcome.resetAt ? relativeAt(outcome.resetAt, options) : outcome.resets;
+      return { kind: "limit", label: "Plan limit", tone: "warn", title: `Its last run hit the plan limit${when ? ` · resets ${when}` : ""}` };
+    }
+    if (outcome.kind === "active") {
+      return { kind: "running", label: "Running", tone: "ok", title: `${outcome.at ? `Working on its run from ${sinceAt(outcome.at, options)}` : "Working on its latest run"}${queuedNote(outcome)}` };
+    }
+  }
+  const quiet = outcome?.kind === "quiet" ? ": nothing new" : "";
+  const last = epochOf(routine.lastRunAt);
+  if (last !== null && dayKey(last, options.timeZone) === dayKey(options.nowMs, options.timeZone)) {
+    return { kind: "today", label: "Today", tone: "ok", title: `Ran ${relativeAt(routine.lastRunAt!, options)}${quiet}` };
+  }
+  if (routine.runCount === 0 || last === null) {
+    return { kind: "new", label: "New", tone: "muted", title: routine.nextRunAt ? `Hasn't run yet · first run ${relativeAt(routine.nextRunAt, options)}` : "Hasn't run yet" };
+  }
+  const day = relativeDay(last, options);
+  return { kind: "last", label: day === "yesterday" ? "Yesterday" : day, tone: "muted", title: `Last ran ${relativeAt(routine.lastRunAt!, options)}${quiet}` };
+}
+
+/** "Next run Fri at 5:00 PM", or why there is none. */
+export function nextRunLine(routine: Pick<RoutineView, "enabled" | "nextRunAt" | "schedule">, options: Pick<MarkerOptions, "nowMs" | "timeZone" | "locale">): string {
+  if (!routine.enabled) return "Paused: no next run";
+  if (routine.schedule.type === "webhook") return "Runs when its webhook is called";
+  if (!routine.nextRunAt) return "No next run scheduled";
+  return `Next run ${relativeAt(routine.nextRunAt, options)}`;
+}
+
+/** "Ran 4 times · last today at 7:30 AM", "Never ran". */
+export function lastRunLine(routine: Pick<RoutineView, "runCount" | "lastRunAt" | "lastRunStatus">, options: Pick<MarkerOptions, "nowMs" | "timeZone" | "locale">): string {
+  if (routine.runCount === 0 || !routine.lastRunAt) return "Never ran";
+  const times = routine.runCount === 1 ? "Ran once" : `Ran ${routine.runCount} times`;
+  const failed = routine.lastRunStatus === "failed" ? " (failed)" : "";
+  return `${times} · last ${relativeAt(routine.lastRunAt, options)}${failed}`;
+}

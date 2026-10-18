@@ -1,0 +1,32 @@
+import { createRoute } from "@tanstack/react-router";
+
+import { defineFeature } from "../../app/registry/types";
+import { ConnectPage } from "./ConnectPage";
+import { DeviceRenewal } from "./DeviceRenewal";
+import { PairPhoneRoute } from "./PairPhoneRoute";
+import { PairRoute } from "./PairRoute";
+import { PhoneConnectionHome } from "./PhoneConnectionHome";
+
+export default defineFeature({
+  id: "connection",
+  routes: ({ root, shell }) => [
+    createRoute({ getParentRoute: () => shell, path: "/connect", component: ConnectPage }),
+    createRoute({ getParentRoute: () => root, path: "/pair", component: PairRoute }),
+    // A phone over remote access: the code from Add a phone (docs/hld/phone-loop.md §7.7).
+    createRoute({ getParentRoute: () => root, path: "/pair/phone", component: PairPhoneRoute }),
+  ],
+  // A phone renews its server session before it ends (lib/devices.ts).
+  overlays: [{ id: "connection.device-renewal", component: DeviceRenewal }],
+  // Phones only: the home's first-run / connection state, before the roster (same order, id first).
+  // The server's address and version are Settings' (Servers, About), not a right column on every page.
+  sidebar: [{ id: "connection.phone-home", order: 100, slot: "main", component: PhoneConnectionHome }],
+  commands: [
+    {
+      id: "connection.connect",
+      title: "Connect to a server…",
+      group: "Connection",
+      keywords: ["pair", "server", "token"],
+      run: ({ navigate }) => navigate("/connect"),
+    },
+  ],
+});

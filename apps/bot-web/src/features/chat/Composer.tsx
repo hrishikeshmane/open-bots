@@ -1,0 +1,612 @@
+/**
+ * The composer (mockup `.composer` / `.composer-m`): a rounded box on desktop and tablet with
+ * attach, model chip (and a raw chat's approval mode) and send; a single 56px pill on phones.
+ * While a run is active the send steers (or queues) and Stop sits beside it.
+ *
+ * Keys (bot-kit composerKeyAction): ↵ send · ⇧↵ newline · ⌘↵ the other dispatch · ⌘. stop ·
+ * Esc blur · ↑ in an empty composer recalls your last message.
+ *
+ * Attach (button, paste, drop): images go to the model as images when its provider takes them;
+ * in a Bot's chat any other file (25 MB) is uploaded into the Bot's inbox/ when you send, and the
+ * message names each one on its own line (bot-kit files `withFileTrailers`).
+ */
+import { composerKeyAction, composerPlaceholder, dispatchLabel, lastSentText, resolveDispatch, splitQuote, withQuote } from "@open-bots/bot-kit/chat";
+import { formatFileSize, MAX_FILES_PER_MESSAGE, MAX_UPLOAD_BYTES, withFileTrailers, type FileEntry } from "@open-bots/bot-kit/files";
+import { ComposerControl, ComposerControlChevron, ComposerControlIcon } from "@open-bots/bot-ui/chat/ComposerControl";
+import { QuoteCard } from "@open-bots/bot-ui/chat/MessageActions";
+import { Spinner } from "@open-bots/bot-ui/components/spinner";
+import { Kbd } from "@open-bots/bot-ui/components/kbd";
+import { Menu, MenuGroup, MenuGroupLabel, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@open-bots/bot-ui/components/menu";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@open-bots/bot-ui/components/tooltip";
+import { cn, isMacPlatform } from "@open-bots/bot-ui/lib/utils";
+import { ArrowUpIcon, FileIcon, PlusIcon, ShieldAlertIcon, ShieldCheckIcon, SparklesIcon, SquareIcon, XIcon } from "lucide-react";
+import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+
+import type { UploadOutcome } from "../../lib/files";
+import { readDraft, takeComposerFocus, writeDraft } from "./composerDraft";
+
+export interface ComposerHandle {
+  readonly focus: () => void;
+  readonly setText: (text: string) => void;
+  /** What the field holds now (Edit doesn't write over it). */
+  readonly getText: () => string;
+}
+
+export interface ModelChoice {
+  readonly instanceId: string;
+  readonly slug: string;
+  readonly name: string;
+}
+
+export const RUNTIME_MODE_LABELS: Readonly<Record<string, string>> = {
+  "approval-required": "Asks first",
+  "auto-accept-edits": "Auto-accept edits",
+  auto: "Auto",
+  "full-access": "Full access",
+};
+
+interface Image {
+  readonly name: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+  readonly dataUrl: string;
+}
+
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+/** A file for the Bot's inbox/, uploaded when the message is sent (`entry` once it is: a retry skips it). */
+interface PendingFile {
+  readonly id: number;
+  readonly file: File;
+  readonly entry: FileEntry | null;
+}
+let nextFileId = 1;
+const readDataUrl = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+
+function IconButton(props: { readonly label: string; readonly className?: string | undefined; readonly children?: ReactNode } & React.ComponentProps<"button">) {
+  const { label, className, children, ...rest } = props;
+  return (
+    <button
+      {...rest}
+      aria-label={label}
+      className={cn(
+        "grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground disabled:opacity-50 disabled:hover:bg-transparent [&_svg]:size-4",
+        className,
+      )}
+      title={label}
+      type="button"
+    >
+      {children}
+    </button>
+  );
+}
+
+// Memoized: the chat re-renders on every streamed frame, the composer only when its props change.
+export const Composer = memo(forwardRef<
+  ComposerHandle,
+  {
+    readonly botName: string;
+    readonly phone: boolean;
+    readonly running: boolean;
+    readonly canSteer: boolean;
+    /** The provider takes images (else images go to the inbox, or no attach button: a turn with one would fail). */
+    readonly canAttachImages: boolean;
+    /** A Bot's chat: uploads a file into its inbox/ (any file, 25 MB). Without it, images only. */
+    readonly onUploadFile?: ((file: File) => Promise<UploadOutcome>) | undefined;
+    /** A quote-reply: sent above the text as Markdown quote lines (bot-kit withQuote), then cleared. */
+    readonly quote?: { readonly text: string; readonly author: string | null } | null | undefined;
+    readonly onQuoteRemove?: (() => void) | undefined;
+    readonly disabled?: boolean | undefined;
+    readonly disabledReason?: string | null | undefined;
+    readonly userTexts: ReadonlyArray<string>;
+    readonly onSend: (text: string, options: { readonly alternate: boolean; readonly images: ReadonlyArray<Image> }) => Promise<boolean>;
+    readonly onStop: () => void;
+    readonly model: { readonly label: string; readonly provider: string | null; readonly choices: ReadonlyArray<ModelChoice>; readonly current: string };
+    readonly onModel?: ((choice: ModelChoice) => void) | undefined;
+    readonly runtimeMode: string;
+    /** Bots always ask first: no approval-mode menu (the chat header says it). */
+    readonly runtimeLocked: boolean;
+    readonly onRuntimeMode?: ((mode: string) => void) | undefined;
+    /** Replaces the placeholder and the dispatch hint (e.g. while editing a draft). */
+    readonly placeholder?: string | undefined;
+    /** Shown above the input (editing a draft, queued messages). */
+    readonly above?: ReactNode | undefined;
+    /** Where unsent text is kept (`composerDraft.draftKey`): survives switching Bots and reloads. */
+    readonly draftKey?: string | undefined;
+  }
+>(function Composer(props, ref) {
+  const [text, setText] = useState(() => (props.draftKey ? readDraft(props.draftKey) : ""));
+  // Keep unsent text a moment after typing stops, and when the composer goes away (switching Bots).
+  const latest = useRef({ key: props.draftKey, text });
+  latest.current = { key: props.draftKey, text };
+  useEffect(() => {
+    if (!props.draftKey) return;
+    const key = props.draftKey;
+    const id = window.setTimeout(() => writeDraft(key, text), 300);
+    return () => window.clearTimeout(id);
+  }, [props.draftKey, text]);
+  useEffect(
+    () => () => {
+      if (latest.current.key) writeDraft(latest.current.key, latest.current.text);
+    },
+    [],
+  );
+  const [images, setImages] = useState<ReadonlyArray<Image>>([]);
+  const [docs, setDocs] = useState<ReadonlyArray<PendingFile>>([]);
+  const [uploading, setUploading] = useState<{ readonly done: number; readonly total: number } | null>(null);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const canAttach = props.canAttachImages || props.onUploadFile !== undefined;
+  const [sending, setSending] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const files = useRef<HTMLInputElement>(null);
+  const mod = isMacPlatform(typeof navigator === "undefined" ? "" : navigator.platform) ? "⌘" : "Ctrl+";
+
+  useImperativeHandle(ref, () => ({ focus: () => field.current?.focus(), setText: (value) => setText(value), getText: () => field.current?.value ?? "" }), []);
+
+  // A model chip that can't switch says why (its title and label; QA pass 2 design notes): a Bot's
+  // model is its own (Edit moves every chat of it), or there is no other model to pick.
+  const modelLocked = !props.onModel ? `${props.botName}'s model is changed in Edit, for all its chats.` : props.model.choices.length <= 1 ? "The only model here." : null;
+
+  // A chat just made here (a new side chat) asked for its composer: focus it once it takes text.
+  useEffect(() => {
+    if (props.draftKey && !props.disabled && takeComposerFocus(props.draftKey)) field.current?.focus({ preventScroll: true });
+  }, [props.draftKey, props.disabled]);
+
+  // Auto-grow up to 40% of the viewport (the pill turns into a rounded box when it wraps).
+  const [multiline, setMultiline] = useState(false);
+  useLayoutEffect(() => {
+    const element = field.current;
+    if (!element) return;
+    element.style.height = "auto";
+    const max = Math.round(window.innerHeight * 0.4);
+    element.style.height = `${Math.min(element.scrollHeight, max)}px`;
+    element.style.overflowY = element.scrollHeight > max ? "auto" : "hidden";
+    setMultiline(element.scrollHeight > 30);
+  }, [text, props.phone]);
+
+  const dispatch = resolveDispatch({ running: props.running, alternate: false, canSteer: props.canSteer });
+  const alternate = resolveDispatch({ running: props.running, alternate: true, canSteer: props.canSteer });
+  const canSend = !props.disabled && !sending && (text.trim().length > 0 || images.length > 0 || docs.length > 0);
+
+  const send = useCallback(
+    async (useAlternate: boolean) => {
+      if (!canSend) return;
+      const attached = images;
+      setSending(true);
+      setImageError(null);
+      // Files first, into the Bot's inbox/: a failed one keeps everything here (the ones already
+      // up are not sent again).
+      const quoted = props.quote ?? null;
+      let value = withQuote(text, quoted?.text ?? null);
+      if (docs.length > 0 && props.onUploadFile) {
+        const done: PendingFile[] = [];
+        setUploading({ done: 0, total: docs.length });
+        for (const doc of docs) {
+          if (doc.entry !== null) {
+            done.push(doc);
+            continue;
+          }
+          const outcome = await props.onUploadFile(doc.file);
+          if (!outcome.ok) {
+            setDocs([...done, ...docs.slice(done.length)]);
+            setImageError(outcome.error);
+            setUploading(null);
+            setSending(false);
+            return;
+          }
+          done.push({ ...doc, entry: outcome.entry });
+          setDocs([...done, ...docs.slice(done.length)]);
+          setUploading({ done: done.length, total: docs.length });
+        }
+        setUploading(null);
+        value = withFileTrailers(value, done.flatMap((doc) => (doc.entry ? [doc.entry] : [])));
+      }
+      setText("");
+      setImages([]);
+      setDocs([]);
+      // Sent: the draft goes now, not after the debounce (a reload right away must not bring it back).
+      if (props.draftKey) writeDraft(props.draftKey, "");
+      const ok = await props.onSend(value, { alternate: useAlternate, images: attached });
+      setSending(false);
+      // Sent, or a new message that failed (its Retry row holds the quote): the quote leaves the composer.
+      if (quoted && (ok || !props.running)) props.onQuoteRemove?.();
+      if (!ok && !props.running) return;
+      if (!ok) {
+        // A steer or queue that failed: give the text back (with its file lines: the files are in
+        // the inbox), without the quote, which stays above the field.
+        setText(quoted ? value.slice(withQuote("", quoted.text).length).replace(/^\n+/u, "") : value);
+        setImages(attached);
+      }
+    },
+    [canSend, text, images, docs, props],
+  );
+
+  const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    const element = event.currentTarget;
+    const action = composerKeyAction(
+      { key: event.key, shiftKey: event.shiftKey, altKey: event.altKey, mod: event.metaKey || event.ctrlKey, isComposing: event.nativeEvent.isComposing },
+      { empty: element.value.length === 0, running: props.running, caretAtStart: element.selectionStart === 0 && element.selectionEnd === 0 },
+    );
+    switch (action) {
+      case "send":
+      case "send-alternate":
+        event.preventDefault();
+        void send(action === "send-alternate");
+        return;
+      case "stop":
+        // The chat's window listener would stop it again; one interrupt per key press.
+        event.preventDefault();
+        event.stopPropagation();
+        props.onStop();
+        return;
+      case "blur":
+        element.blur();
+        return;
+      case "recall": {
+        // What you typed, without a quote-reply's quote lines.
+        const sent = lastSentText(props.userTexts);
+        const last = sent === null ? null : splitQuote(sent).text || sent;
+        if (last) {
+          event.preventDefault();
+          setText(last);
+          requestAnimationFrame(() => element.setSelectionRange(last.length, last.length));
+        }
+        return;
+      }
+      default:
+        return;
+    }
+  };
+
+  const attach = async (list: FileList | null) => {
+    setImageError(null);
+    const picked = [...(list ?? [])];
+    const next: Image[] = [];
+    const nextDocs: PendingFile[] = [];
+    for (const file of picked) {
+      // An image the model takes goes as an image; in a Bot's chat a larger one (or any image a
+      // model without images can't take) goes to the inbox like any file.
+      const asImage = props.canAttachImages && file.type.startsWith("image/") && (file.size <= MAX_IMAGE_BYTES || !props.onUploadFile);
+      if (asImage) {
+        if (file.size > MAX_IMAGE_BYTES) {
+          setImageError(`${file.name} is over 10 MB.`);
+          continue;
+        }
+        next.push({ name: file.name, mimeType: file.type, sizeBytes: file.size, dataUrl: await readDataUrl(file) });
+        continue;
+      }
+      if (!props.onUploadFile) {
+        setImageError("Only images can be attached here.");
+        continue;
+      }
+      if (file.size > MAX_UPLOAD_BYTES) {
+        setImageError(`${file.name} is over 25 MB.`);
+        continue;
+      }
+      if (file.size === 0) {
+        setImageError(`${file.name} is empty.`);
+        continue;
+      }
+      nextDocs.push({ id: nextFileId++, file, entry: null });
+    }
+    setImages((current) => [...current, ...next].slice(0, 10));
+    setDocs((current) => {
+      const all = [...current, ...nextDocs];
+      if (all.length > MAX_FILES_PER_MESSAGE) setImageError(`At most ${MAX_FILES_PER_MESSAGE} files a message.`);
+      return all.slice(0, MAX_FILES_PER_MESSAGE);
+    });
+    if (files.current) files.current.value = "";
+  };
+
+  // Phones: a short name keeps the hint on one line in the pill (QA-040). One trailing ellipsis:
+  // a shortened name already ends in one ("Steer Chief of St…", never "St……").
+  const placeholder = props.disabled
+    ? (props.disabledReason ?? "Offline")
+    : (props.placeholder ?? composerPlaceholder(props.botName, dispatch, props.phone ? 12 : 48).replace(/…{2,}$/u, "…"));
+  const showStop = props.running;
+  const sendTitle = props.running
+    ? `${dispatchLabel(dispatch)} (↵) · ${dispatchLabel(alternate)} (${mod}↵)`
+    : "Send (↵)";
+
+  const fileInput = (
+    <input
+      accept={props.onUploadFile ? undefined : "image/*"}
+      className="hidden"
+      data-testid="composer-file-input"
+      multiple
+      onChange={(event) => void attach(event.currentTarget.files)}
+      ref={files}
+      tabIndex={-1}
+      type="file"
+    />
+  );
+  const quoteCard = props.quote ? (
+    <div className={props.phone ? "px-1" : "pb-2"}>
+      <QuoteCard author={props.quote.author ? `Quoting ${props.quote.author}` : "Quoting"} onRemove={props.onQuoteRemove} text={props.quote.text} variant="composer" />
+    </div>
+  ) : null;
+  const thumbnails =
+    images.length > 0 || docs.length > 0 || imageError ? (
+      <div className={cn("flex flex-wrap items-center gap-2", props.phone ? "px-1 pb-2" : "pb-2")} data-testid="composer-attachments">
+        {images.map((image, index) => (
+          <span className="group/thumb relative" key={`${image.name}-${index}`}>
+            <img alt={image.name} className="size-12 rounded-lg border border-border-soft object-cover" src={image.dataUrl} />
+            <button
+              aria-label={`Remove ${image.name}`}
+              className="absolute -end-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-strong text-canvas shadow-float"
+              onClick={() => setImages((current) => current.filter((_, i) => i !== index))}
+              type="button"
+            >
+              <XIcon className="size-3" />
+            </button>
+          </span>
+        ))}
+        {docs.map((doc) => (
+          <span
+            className="inline-flex h-12 max-w-56 items-center gap-2 rounded-lg border border-border-soft bg-surface ps-2.5 pe-1 text-[12.5px]"
+            data-testid="composer-file"
+            key={doc.id}
+            title={doc.file.name}
+          >
+            {uploading !== null && doc.entry === null ? <Spinner className="size-3.5 shrink-0" /> : <FileIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />}
+            <span className="grid min-w-0">
+              <span className="truncate text-foreground" dir="auto">
+                {doc.entry?.name ?? doc.file.name}
+              </span>
+              <span className="text-[11px] text-faint">{formatFileSize(doc.file.size)}</span>
+            </span>
+            <button
+              aria-label={`Remove ${doc.file.name}`}
+              className="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-foreground disabled:opacity-40 max-md:size-11"
+              disabled={uploading !== null}
+              onClick={() => setDocs((current) => current.filter((item) => item.id !== doc.id))}
+              type="button"
+            >
+              <XIcon className="size-3" />
+            </button>
+          </span>
+        ))}
+        {uploading !== null ? (
+          <span className="text-xs text-muted-foreground" data-testid="composer-uploading">
+            Uploading {Math.min(uploading.done + 1, uploading.total)} of {uploading.total}…
+          </span>
+        ) : null}
+        {imageError ? (
+          <span className="text-xs text-destructive-foreground" data-testid="composer-attach-error">
+            {imageError}
+          </span>
+        ) : null}
+      </div>
+    ) : null;
+
+  const textarea = (
+    <textarea
+      aria-label={`Message ${props.botName}`}
+      className={cn(
+        // One line of placeholder, cut with an ellipsis (a long Bot name wrapped and was clipped,
+        // QA-040). Chrome takes text-overflow from the textarea; typed text still wraps.
+        "block w-full resize-none bg-transparent text-ellipsis text-foreground outline-none placeholder:overflow-hidden placeholder:whitespace-nowrap placeholder:text-faint placeholder:[text-overflow:inherit] disabled:cursor-not-allowed",
+        // 16px on touch screens too (a landscape phone or an iPad gets this branch): iOS zooms into smaller fields.
+        props.phone ? "min-h-6 py-[15px] text-base leading-6" : "min-h-6 text-[14.5px] leading-6 pointer-coarse:text-base",
+      )}
+      data-testid="composer-input"
+      // Typed text runs in its own direction (Arabic right-to-left, B7).
+      dir="auto"
+      disabled={props.disabled}
+      enterKeyHint={props.phone ? "send" : undefined}
+      onChange={(event) => setText(event.currentTarget.value)}
+      onKeyDown={onKeyDown}
+      onPaste={(event) => {
+        if (canAttach && event.clipboardData.files.length > 0) {
+          event.preventDefault();
+          void attach(event.clipboardData.files);
+        }
+      }}
+      placeholder={placeholder}
+      ref={field}
+      rows={1}
+      value={text}
+    />
+  );
+
+  const stopButton = (size: "sm" | "lg") => (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            aria-label="Stop"
+            className={cn(
+              "press grid shrink-0 place-items-center rounded-full",
+              size === "lg" ? "size-11" : "size-8",
+              text.trim() ? "bg-control text-strong hover:bg-row-hover" : "bg-primary text-primary-foreground",
+            )}
+            data-testid="composer-stop"
+            onClick={props.onStop}
+            type="button"
+          />
+        }
+      >
+        {/* When a run starts the square sharpens in (the blur bridges arrow → square); Send comes
+            back instantly. Not on first render: the chat view sets data-chat-ready once loaded. */}
+        <SquareIcon
+          className="size-3 transition-[opacity,scale,filter] duration-(--duration-reveal) ease-out in-data-[chat-ready]:starting:opacity-0 in-data-[chat-ready]:motion-safe:starting:scale-90 in-data-[chat-ready]:motion-safe:starting:blur-[2px]"
+          fill="currentColor"
+        />
+      </TooltipTrigger>
+      <TooltipPopup>
+        Stop <Kbd>{mod}.</Kbd>
+      </TooltipPopup>
+    </Tooltip>
+  );
+
+  const sendButton = (size: "sm" | "lg") => (
+    <button
+      aria-label={dispatchLabel(dispatch)}
+      className={cn(
+        "press grid shrink-0 place-items-center rounded-full disabled:opacity-40",
+        size === "lg" ? "size-11 bg-send-soft text-send-soft-fg [&_svg]:size-4.5" : "size-8 bg-primary text-primary-foreground [&_svg]:size-4",
+      )}
+      data-dispatch={dispatch}
+      data-testid="composer-send"
+      disabled={!canSend}
+      onClick={() => void send(false)}
+      title={sendTitle}
+      type="button"
+    >
+      <ArrowUpIcon strokeWidth={2.25} />
+    </button>
+  );
+
+  const modeLabel = RUNTIME_MODE_LABELS[props.runtimeMode] ?? props.runtimeMode;
+  const attachLabel = props.onUploadFile ? "Attach files" : "Attach images";
+  // Files dropped on the composer attach like picked ones.
+  const dropProps = canAttach
+    ? {
+        onDragOver: (event: React.DragEvent) => {
+          if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+        },
+        onDrop: (event: React.DragEvent) => {
+          if (event.dataTransfer.files.length === 0) return;
+          event.preventDefault();
+          void attach(event.dataTransfer.files);
+        },
+      }
+    : {};
+  const ModeIcon = props.runtimeMode === "approval-required" ? ShieldCheckIcon : ShieldAlertIcon;
+
+  if (props.phone) {
+    return (
+      <div className="flex flex-col gap-2">
+        {props.above}
+        {quoteCard}
+        {thumbnails}
+        <div
+          className={cn(
+            "flex items-end gap-1 border border-composer-border-phone bg-surface ps-3.5 pe-[7px] shadow-composer",
+            multiline ? "rounded-[28px] py-[5px]" : "h-14 items-center rounded-full",
+          )}
+          data-testid="composer"
+          {...dropProps}
+        >
+          {canAttach ? (
+            <button aria-label={attachLabel} className="-ms-2 grid size-11 shrink-0 place-items-center text-strong [&_svg]:size-5" data-testid="composer-attach" onClick={() => files.current?.click()} type="button">
+              <PlusIcon />
+            </button>
+          ) : (
+            <span aria-hidden="true" className="w-1" />
+          )}
+          <div className="min-w-0 flex-1">{textarea}</div>
+          {showStop ? stopButton("lg") : null}
+          {!showStop || text.trim() || images.length > 0 || docs.length > 0 ? sendButton("lg") : null}
+          {fileInput}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      {props.above}
+      <div
+        className="rounded-3xl border border-composer-border bg-surface pt-3.5 pe-3 pb-2.5 ps-[18px] shadow-composer focus-within:border-[color-mix(in_srgb,var(--bot)_55%,var(--border))]"
+        data-testid="composer"
+        {...dropProps}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) field.current?.focus();
+        }}
+      >
+        {quoteCard}
+        {thumbnails}
+        {textarea}
+        <div className="-ms-2 mt-2 flex items-center gap-1">
+          {canAttach ? (
+            <IconButton data-testid="composer-attach" label={attachLabel} onClick={() => files.current?.click()}>
+              <PlusIcon />
+            </IconButton>
+          ) : null}
+          <Menu>
+            <MenuTrigger
+              disabled={modelLocked !== null}
+              // T3's ghost composer control, not a filled chip (simplify-v04 change 3).
+              render={
+                <ComposerControl
+                  aria-label={modelLocked !== null ? `Model: ${props.model.label}. ${modelLocked}` : `Model: ${props.model.label}`}
+                  // Full muted text: the strip's /70 default is 3.1:1 in light (design review of M1).
+                  className="text-muted-foreground hover:text-foreground"
+                  data-testid="model-chip"
+                  size="xs"
+                  title={modelLocked ?? props.model.provider ?? undefined}
+                >
+                  <ComposerControlIcon icon={SparklesIcon} size="xs" />
+                  {props.model.label}
+                  {props.onModel && props.model.choices.length > 1 ? <ComposerControlChevron size="xs" /> : null}
+                </ComposerControl>
+              }
+            />
+            <MenuPopup align="start" side="top">
+              <MenuGroup>
+                <MenuGroupLabel>{props.model.provider ?? "Model"}</MenuGroupLabel>
+                <MenuRadioGroup
+                  onValueChange={(value) => {
+                    const choice = props.model.choices.find((candidate) => `${candidate.instanceId}/${candidate.slug}` === value);
+                    if (choice) props.onModel?.(choice);
+                  }}
+                  value={props.model.current}
+                >
+                  {props.model.choices.map((choice) => (
+                    <MenuRadioItem key={`${choice.instanceId}/${choice.slug}`} value={`${choice.instanceId}/${choice.slug}`}>
+                      {choice.name}
+                    </MenuRadioItem>
+                  ))}
+                </MenuRadioGroup>
+              </MenuGroup>
+            </MenuPopup>
+          </Menu>
+          {/* A Bot always asks first: its chat header says so, and a menu that can't change it is gone
+              (simplify-v04 change 2). A raw chat's mode is a real choice, so it keeps the menu. */}
+          {props.runtimeLocked ? null : (
+            <Menu>
+              <MenuTrigger
+                render={
+                  <ComposerControl aria-label={`Approvals: ${modeLabel}`} className="text-muted-foreground hover:text-foreground" data-testid="mode-chip" size="xs">
+                    <ComposerControlIcon icon={ModeIcon} size="xs" />
+                    {modeLabel}
+                    <ComposerControlChevron size="xs" />
+                  </ComposerControl>
+                }
+              />
+              <MenuPopup align="start" side="top">
+                <MenuGroup>
+                  <MenuGroupLabel>When the agent wants to act</MenuGroupLabel>
+                  <MenuRadioGroup onValueChange={(value) => props.onRuntimeMode?.(String(value))} value={props.runtimeMode}>
+                    {Object.entries(RUNTIME_MODE_LABELS).map(([mode, label]) => (
+                      <MenuRadioItem key={mode} value={mode}>
+                        {label}
+                      </MenuRadioItem>
+                    ))}
+                  </MenuRadioGroup>
+                </MenuGroup>
+              </MenuPopup>
+            </Menu>
+          )}
+          <span className="ms-auto flex items-center gap-1">
+            {props.running && text.trim() && !props.placeholder ? (
+              <span className="me-1 hidden text-[11.5px] text-faint lg:inline">
+                ↵ {dispatchLabel(dispatch).toLowerCase()} · {mod}↵ {dispatchLabel(alternate).toLowerCase()}
+              </span>
+            ) : null}
+            {showStop ? stopButton("sm") : null}
+            {!showStop || text.trim() || images.length > 0 || docs.length > 0 ? sendButton("sm") : null}
+          </span>
+        </div>
+        {fileInput}
+      </div>
+    </div>
+  );
+}));

@@ -1,0 +1,511 @@
+/**
+ * Local preferences of this browser (or app install): what new Bots start
+ * with, first-run state, roster layout. One versioned JSON document
+ * under `openbots.prefs.v1` in the host's key/value storage (localStorage in
+ * bot-web, via the adapter's `KeyValueStorage`). Theme stays with bot-ui
+ * (`openbots:theme`).
+ *
+ * Reading never fails: a missing, corrupt or partly invalid document falls
+ * back field by field to the defaults. Writing merges a patch and stores the
+ * whole document.
+ *
+ *   const prefs = readPrefs(storage);                  // Prefs
+ *   writePrefs(storage, { defaultModel: { instanceId: "claude-bots", model: "claude-sonnet-5-5" } });
+ *   const store = makePrefsStore(storage);             // get / set / subscribe (useSyncExternalStore)
+ *
+ * bot-web: `usePrefs()`, `readPrefs()`, `writePrefs()` in `~/lib/prefs`.
+ *
+ * Older documents may carry `notifications` and `bots`: the in-browser notification switches,
+ * which never showed anything and were removed for the phone loop's Web Push ("This device",
+ * docs/hld/phone-loop.md §5.5; research 18 bug 1). They stay in storage, untouched and unread.
+ */
+import type { KeyValueStorage, ModelRef, ProviderView } from "@open-bots/t3-adapter/types";
+
+export const PREFS_KEY = "openbots.prefs.v1";
+export const PREFS_VERSION = 1 as const;
+
+/** The roster's local layout (this browser): what the sidebar shows and in which order. */
+export interface RosterPrefs {
+  /** Power users: list the server's raw T3 projects and threads under the Bots. */
+  readonly showRawT3Projects: boolean;
+  /** Section names in the user's order; sections not listed follow alphabetically. */
+  readonly sectionOrder: ReadonlyArray<string>;
+  /** Pinned Bots' slugs in pin order (phone home avatars, ⌘1…9); BotState says which are pinned. */
+  readonly pinOrder: ReadonlyArray<string>;
+}
+
+/** How the chat looks in this browser. */
+export interface ChatPrefs {
+  /** Your messages take the Bot's color (off: a neutral bubble). */
+  readonly tintedBubbles: boolean;
+}
+
+export interface Prefs {
+  readonly version: typeof PREFS_VERSION;
+  /** Provider instance and model for new Bots; null means the bots instance's own default. */
+  readonly defaultModel: ModelRef | null;
+  /**
+   * New Bots start with the intro turn (bot-kit `bots/intro.ts`): the create form's "Skip intro"
+   * starts from this. Added within v1: older documents read true.
+   */
+  readonly newBotIntro: boolean;
+  /** The first-run readiness checklist: when it was finished or skipped (ISO), null until then. */
+  readonly welcome: { readonly seenAt: string | null };
+  /** Added in v1 without a version bump: older documents read the defaults. */
+  readonly roster: RosterPrefs;
+  /** Added in v1 without a version bump: older documents read the defaults. */
+  readonly chat: ChatPrefs;
+}
+
+export interface PrefsPatch {
+  readonly defaultModel?: ModelRef | null;
+  readonly newBotIntro?: boolean;
+  readonly welcome?: Partial<Prefs["welcome"]>;
+  readonly roster?: Partial<RosterPrefs>;
+  readonly chat?: Partial<ChatPrefs>;
+}
+
+export const DEFAULT_PREFS: Prefs = Object.freeze({
+  version: PREFS_VERSION,
+  defaultModel: null,
+  newBotIntro: true,
+  welcome: Object.freeze({ seenAt: null }),
+  roster: Object.freeze({ showRawT3Projects: false, sectionOrder: Object.freeze([]), pinOrder: Object.freeze([]) }),
+  chat: Object.freeze({ tintedBubbles: true }),
+});
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const nonEmpty = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
+
+function decodeModel(value: unknown): ModelRef | null {
+  if (!isRecord(value) || !nonEmpty(value.instanceId) || !nonEmpty(value.model)) return null;
+  return { instanceId: value.instanceId.trim(), model: value.model.trim() };
+}
+
+/** At most this many names in a roster order list; enough for any roster, small in storage. */
+const MAX_ORDER = 500;
+
+/** A list of distinct non-blank strings (trimmed), or [] for anything else. */
+function decodeNames(value: unknown): ReadonlyArray<string> {
+  if (!Array.isArray(value)) return [];
+  const names: Array<string> = [];
+  for (const item of value) {
+    if (!nonEmpty(item)) continue;
+    const name = item.trim().slice(0, 200);
+    if (!names.includes(name)) names.push(name);
+    if (names.length >= MAX_ORDER) break;
+  }
+  return names;
+}
+
+function decodeRoster(value: unknown): RosterPrefs {
+  const raw = isRecord(value) ? value : {};
+  return {
+    showRawT3Projects: typeof raw.showRawT3Projects === "boolean" ? raw.showRawT3Projects : DEFAULT_PREFS.roster.showRawT3Projects,
+    sectionOrder: decodeNames(raw.sectionOrder),
+    pinOrder: decodeNames(raw.pinOrder),
+  };
+}
+
+/**
+ * Any stored value → valid Prefs. Unknown keys are dropped; a document from a newer
+ * version is read for the fields this version knows (and rewritten as v1 on the next write).
+ */
+export function decodePrefs(value: unknown): Prefs {
+  if (!isRecord(value)) return DEFAULT_PREFS;
+  const welcome = isRecord(value.welcome) ? value.welcome : {};
+  return {
+    version: PREFS_VERSION,
+    defaultModel: decodeModel(value.defaultModel),
+    newBotIntro: typeof value.newBotIntro === "boolean" ? value.newBotIntro : DEFAULT_PREFS.newBotIntro,
+    welcome: { seenAt: nonEmpty(welcome.seenAt) ? welcome.seenAt : null },
+    roster: decodeRoster(value.roster),
+    chat: { tintedBubbles: isRecord(value.chat) && typeof value.chat.tintedBubbles === "boolean" ? value.chat.tintedBubbles : DEFAULT_PREFS.chat.tintedBubbles },
+  };
+}
+
+/** Parses the stored JSON; corrupt or missing → defaults. */
+export function parsePrefs(raw: string | null): Prefs {
+  if (raw === null || raw.trim() === "") return DEFAULT_PREFS;
+  try {
+    return decodePrefs(JSON.parse(raw));
+  } catch {
+    return DEFAULT_PREFS;
+  }
+}
+
+export function mergePrefs(current: Prefs, patch: PrefsPatch): Prefs {
+  return decodePrefs({
+    ...current,
+    ...(patch.defaultModel === undefined ? {} : { defaultModel: patch.defaultModel }),
+    ...(patch.newBotIntro === undefined ? {} : { newBotIntro: patch.newBotIntro }),
+    welcome: { ...current.welcome, ...patch.welcome },
+    roster: { ...current.roster, ...patch.roster },
+    chat: { ...current.chat, ...patch.chat },
+  });
+}
+
+function safeGet(storage: KeyValueStorage): string | null {
+  try {
+    return storage.getItem(PREFS_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function readPrefs(storage: KeyValueStorage): Prefs {
+  return parsePrefs(safeGet(storage));
+}
+
+function storedObject(raw: string | null): Record<string, unknown> {
+  if (raw === null) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return isRecord(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Merges `patch` into the stored prefs and saves them. Returns the merged prefs (storage errors are
+ * swallowed). Keys this version does not know, at the top level and inside `welcome` and
+ * `roster`, are kept, and so is a newer `version`: an older bot-web never erases a newer one's prefs.
+ */
+export function writePrefs(storage: KeyValueStorage, patch: PrefsPatch): Prefs {
+  const raw = safeGet(storage);
+  const stored = storedObject(raw);
+  const next = mergePrefs(parsePrefs(raw), patch);
+  const document = {
+    ...stored,
+    ...next,
+    version: typeof stored.version === "number" && stored.version > PREFS_VERSION ? stored.version : PREFS_VERSION,
+    welcome: { ...(isRecord(stored.welcome) ? stored.welcome : {}), ...next.welcome },
+    roster: { ...(isRecord(stored.roster) ? stored.roster : {}), ...next.roster },
+  };
+  try {
+    storage.setItem(PREFS_KEY, JSON.stringify(document));
+  } catch {
+    // Storage full or blocked: the change still applies to this read.
+  }
+  return next;
+}
+
+export interface PrefsStore {
+  /** The current prefs; the same object until the stored JSON changes (safe for useSyncExternalStore). */
+  readonly get: () => Prefs;
+  readonly set: (patch: PrefsPatch) => Prefs;
+  readonly subscribe: (listener: () => void) => () => void;
+  /** Re-reads storage and notifies when it changed elsewhere (another tab's `storage` event). */
+  readonly refresh: () => void;
+}
+
+/** A subscribable prefs store over one storage (one per app). */
+export function makePrefsStore(storage: KeyValueStorage): PrefsStore {
+  const listeners = new Set<() => void>();
+  let cached: { readonly raw: string | null; readonly prefs: Prefs } = { raw: safeGet(storage), prefs: readPrefs(storage) };
+  const get = () => {
+    const raw = safeGet(storage);
+    if (raw !== cached.raw) cached = { raw, prefs: parsePrefs(raw) };
+    return cached.prefs;
+  };
+  const notify = () => {
+    for (const listener of listeners) listener();
+  };
+  return {
+    get,
+    set: (patch) => {
+      const next = writePrefs(storage, patch);
+      notify();
+      return next;
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    refresh: () => {
+      const before = cached.prefs;
+      if (get() !== before) notify();
+    },
+  };
+}
+
+/**
+ * What a new Bot runs on when nobody picked a default (QA-044): Claude Sonnet 5.5 on the bots
+ * instance, balanced for a teammate that runs routines all day. T3's own instance default is
+ * the costliest model (Fable), so it is only the fallback when the instance doesn't list Sonnet.
+ */
+export const RECOMMENDED_BOT_MODEL = "claude-sonnet-5-5";
+
+export interface ResolvedBotModel {
+  /** The model to create the Bot with, or null when no usable instance offers one. */
+  readonly model: ModelRef | null;
+  /**
+   * "prefs": the saved default; "recommended": RECOMMENDED_BOT_MODEL on the bots instance;
+   * "instance-default": the bots instance's own default (it doesn't list the recommended one).
+   */
+  readonly source: "prefs" | "recommended" | "instance-default" | "none";
+  /** The saved default exists but cannot be used here (instance missing/disabled, model gone, not the bots instance). */
+  readonly stale: boolean;
+}
+
+/** The model a Bot starts on with no saved default: the recommended one when listed, else the instance's default. */
+function recommendedSlugOf(provider: ProviderView): { readonly slug: string; readonly recommended: boolean } | null {
+  if (provider.models.some((model) => model.slug === RECOMMENDED_BOT_MODEL)) return { slug: RECOMMENDED_BOT_MODEL, recommended: true };
+  const fallback = provider.models.find((model) => model.isDefault) ?? provider.models[0];
+  return fallback ? { slug: fallback.slug, recommended: false } : null;
+}
+
+/**
+ * The model a new Bot starts with: the saved default when the server still offers it (and, unless
+ * `allowAnyProvider`, it is on the bots instance), else RECOMMENDED_BOT_MODEL on the bots
+ * instance, else (not listed there) the bots instance's default model.
+ */
+export function resolveDefaultBotModel(
+  prefs: Prefs,
+  providers: ReadonlyArray<ProviderView>,
+  options: { readonly botsInstanceId: string; readonly allowAnyProvider?: boolean; readonly extraInstanceIds?: ReadonlyArray<string> },
+): ResolvedBotModel {
+  const usable = (ref: ModelRef) => {
+    // Another Bots instance (codex-bots) may hold the saved default too; never a non-Bots one.
+    if (!options.allowAnyProvider && ref.instanceId !== options.botsInstanceId && !(options.extraInstanceIds ?? []).includes(ref.instanceId)) return false;
+    const provider = providers.find((candidate) => candidate.instanceId === ref.instanceId);
+    return provider !== undefined && provider.enabled && provider.models.some((model) => model.slug === ref.model);
+  };
+  const saved = prefs.defaultModel;
+  if (saved !== null && usable(saved)) return { model: saved, source: "prefs", stale: false };
+  const bots = providers.find((candidate) => candidate.instanceId === options.botsInstanceId && candidate.enabled);
+  const fallback = bots ? recommendedSlugOf(bots) : null;
+  return {
+    model: bots && fallback ? { instanceId: bots.instanceId, model: fallback.slug } : null,
+    source: bots && fallback ? (fallback.recommended ? "recommended" : "instance-default") : "none",
+    stale: saved !== null,
+  };
+}
+
+type ModelEntry = { readonly slug: string; readonly name?: string };
+
+/** "haiku-5-5", "haiku-4-5-20251001", "Haiku 4.5": one- or two-digit parts (never a date). */
+const HAIKU_VERSION = /haiku[-_ ](\d{1,2})(?!\d)(?:[-_.](\d{1,2})(?!\d))?/i;
+
+/**
+ * A Haiku's version from its slug or name (`claude-haiku-5-5`, `claude-haiku-4-5-20251001`,
+ * "Claude Haiku 4.5") as [major, minor], or null for anything that isn't a Haiku.
+ */
+export function haikuVersion(model: ModelEntry): readonly [number, number] | null {
+  const match = HAIKU_VERSION.exec(model.slug) ?? HAIKU_VERSION.exec(model.name ?? "");
+  return match ? [Number(match[1]), Number(match[2] ?? 0)] : null;
+}
+
+/** The newest Haiku in a list (its slug; the plain id before a 1M-context variant), or null. */
+export function newestHaiku(models: ReadonlyArray<ModelEntry>): string | null {
+  let best: { readonly slug: string; readonly version: readonly [number, number]; readonly long: boolean } | null = null;
+  for (const model of models) {
+    const version = haikuVersion(model);
+    if (version === null) continue;
+    const long = /\[1m\]$/i.test(model.slug);
+    const newer = best === null || version[0] > best.version[0] || (version[0] === best.version[0] && (version[1] > best.version[1] || (version[1] === best.version[1] && best.long && !long)));
+    if (newer) best = { slug: model.slug, version, long };
+  }
+  return best?.slug ?? null;
+}
+
+/**
+ * The model pickers' one-line hints (QA-044), for a whole list: the newest Haiku is the lightest,
+ * an older Haiku says so, Sonnet is balanced, Opus and Fable use the most; null for anything else
+ * (the fake agent). A host's model list is no proof a model runs (fresh-install QA FI-02: the
+ * host's Bedrock routing mapped Haiku 4.5 to a profile its account rejected), so the plan wording ("on your
+ * plan") is only for a model that has completed a turn on this host (`proven`: usage `provenModels`);
+ * every other one says "not tried here yet", gently: the proof can be gone without the model
+ * having failed (a deleted Bot's transcripts T3 never scanned, real-Claude QA RC3-07). `proven`
+ * null: not known (yet), so neither is said.
+ */
+/**
+ * Whether a model has completed a turn here (`proven`: usage `provenModels`, the model ids Claude
+ * records): the slug itself, or, for a 1M-context variant (`…[1m]`), its base model, which is
+ * what a transcript names for it.
+ */
+export function ranHere(proven: ReadonlySet<string>, slug: string): boolean {
+  return proven.has(slug) || (/\[1m\]$/i.test(slug) && proven.has(slug.replace(/\[1m\]$/i, "")));
+}
+
+export function modelCostHints(models: ReadonlyArray<ModelEntry>, options: { readonly proven: ReadonlySet<string> | null }): ReadonlyMap<string, string | null> {
+  const newest = newestHaiku(models);
+  const hints = new Map<string, string | null>();
+  for (const model of models) {
+    const text = `${model.slug} ${model.name ?? ""}`;
+    const proven = options.proven === null ? null : ranHere(options.proven, model.slug);
+    let base: string | null = null;
+    if (/haiku/i.test(text)) base = model.slug === newest ? (proven === true ? "lightest on your plan" : "lightest") : "light, older model";
+    else if (/sonnet/i.test(text)) base = "balanced";
+    else if (/opus|fable/i.test(text)) base = proven === true ? "uses the most of your plan" : "uses the most";
+    hints.set(model.slug, base === null ? null : proven === false ? `${base} · not tried here yet` : base);
+  }
+  return hints;
+}
+
+/**
+ * What a "Switch model" offers after a run failed because its model isn't available (bot-kit
+ * chat `modelUnavailable`): another model of the same instance, in this order: one that has
+ * completed a turn on this host (`proven`; the first of `preferred` among them, else the newest
+ * Haiku, else the first listed), then the first of `preferred` (the Settings default, the
+ * host's own default Haiku, the recommended model) that is listed, then the newest Haiku, then
+ * the first listed. `proven` says whether it has run here. Null when the list has no other model.
+ */
+export function switchTargetModel(input: {
+  readonly failed: string;
+  readonly models: ReadonlyArray<{ readonly slug: string; readonly name: string }>;
+  readonly proven: ReadonlySet<string> | null;
+  readonly preferred: ReadonlyArray<string | null | undefined>;
+}): { readonly slug: string; readonly name: string; readonly proven: boolean } | null {
+  const candidates = input.models.filter((model) => model.slug !== input.failed && model.slug !== "default");
+  if (candidates.length === 0) return null;
+  const pick = (pool: ReadonlyArray<{ readonly slug: string; readonly name: string }>) => {
+    for (const slug of input.preferred) {
+      const hit = slug ? pool.find((model) => model.slug === slug) : undefined;
+      if (hit) return hit;
+    }
+    const haiku = newestHaiku(pool);
+    return pool.find((model) => model.slug === haiku) ?? pool[0] ?? null;
+  };
+  const proven = input.proven === null ? [] : candidates.filter((model) => ranHere(input.proven!, model.slug));
+  const chosen = proven.length > 0 ? pick(proven) : pick(candidates);
+  return chosen === null ? null : { slug: chosen.slug, name: chosen.name, proven: input.proven !== null && ranHere(input.proven, chosen.slug) };
+}
+
+/** When the bots instance doesn't list the recommended model: the sentence that says so, else null. */
+export function recommendedMissingNote(providers: ReadonlyArray<ProviderView>, botsInstanceId: string): string | null {
+  const bots = providers.find((candidate) => candidate.instanceId === botsInstanceId && candidate.enabled);
+  if (bots === undefined || bots.models.length === 0 || bots.models.some((model) => model.slug === RECOMMENDED_BOT_MODEL)) return null;
+  const fallback = recommendedSlugOf(bots);
+  const name = fallback ? (bots.models.find((model) => model.slug === fallback.slug)?.name ?? fallback.slug) : "its default";
+  return `${bots.displayName ?? botsInstanceId} doesn't offer Claude Sonnet 5.5, so new Bots start on its default, ${name}.`;
+}
+
+/** Logged in and not erroring: a Bot can run on this instance now (the fallback agent needs no login). */
+export function canRunBots(provider: ProviderView, fallbackInstanceId?: string): boolean {
+  if (provider.instanceId === fallbackInstanceId) return provider.enabled;
+  return provider.enabled && provider.authStatus === "authenticated" && provider.status !== "error" && provider.status !== "disabled";
+}
+
+/**
+ * `providers` with the bots instance's models cut to the ones that resolve on this host (the
+ * launcher's `models`, real-Claude QA RC-03: Claude silently runs its own default, Opus, for any
+ * other). Unrestricted (`models` null or not `restricted`): unchanged. Other instances: unchanged.
+ */
+export function restrictBotsModels(
+  providers: ReadonlyArray<ProviderView>,
+  botsInstanceId: string,
+  models: { readonly restricted: boolean; readonly available: ReadonlyArray<string> } | null | undefined,
+): ReadonlyArray<ProviderView> {
+  if (!models?.restricted) return providers;
+  const available = new Set(models.available);
+  return providers.map((provider) =>
+    provider.instanceId === botsInstanceId ? { ...provider, models: provider.models.filter((model) => available.has(model.slug)) } : provider,
+  );
+}
+
+/**
+ * Whether a model on the bots instance can't run on this host: the host's models are restricted
+ * (the launcher's `models`, from the bots settings' `modelOverrides`, as on Bedrock) and it isn't
+ * one of them, so Claude would quietly run its own default (Opus) instead (RC-03, QA-2 B3). False
+ * for another instance, an unrestricted host or an unknown list (nothing says it can't run).
+ */
+export function modelUnavailableHere(
+  model: ModelRef | null,
+  botsInstanceId: string,
+  models: { readonly restricted: boolean; readonly available: ReadonlyArray<string> } | null | undefined,
+): boolean {
+  return model !== null && model.instanceId === botsInstanceId && models?.restricted === true && !models.available.includes(model.model);
+}
+
+/** A Bot on the bots instance whose model does not resolve here: the sentence to show, else null. */
+export function unavailableModelNote(
+  model: ModelRef | null,
+  botsInstanceId: string,
+  models: { readonly restricted: boolean; readonly available: ReadonlyArray<string> } | null | undefined,
+): string | null {
+  if (model === null || !modelUnavailableHere(model, botsInstanceId, models)) return null;
+  return `${model.model} doesn't run on this server: Claude would quietly use its own default model (Opus, the priciest) instead. Pick another model.`;
+}
+
+export interface NewBotModel {
+  /** The model a new Bot starts with, or null when nothing here can run one. */
+  readonly model: ModelRef | null;
+  /** The default Settings shows (saved, or the bots instance's), when a new Bot can't start on it. */
+  readonly passedOver: { readonly model: ModelRef; readonly why: string } | null;
+  /** One sentence for the create form: what it picked and why, or null when it is the default. */
+  readonly note: string | null;
+}
+
+const defaultSlugOf = (provider: ProviderView): string => (provider.models.find((model) => model.isDefault) ?? provider.models[0])?.slug ?? "default";
+
+/** "Claude Haiku 5.5 · Bots (Claude)", as Settings and the form's selects name a model. */
+export function modelLabel(ref: ModelRef, providers: ReadonlyArray<ProviderView>): string {
+  const provider = providers.find((candidate) => candidate.instanceId === ref.instanceId);
+  const model = provider?.models.find((candidate) => candidate.slug === ref.model);
+  return `${model?.name ?? ref.model} · ${provider?.displayName ?? ref.instanceId}`;
+}
+
+/**
+ * The model the create and import forms start a new Bot on: the saved default (Settings) when its
+ * instance can run Bots now, else the bots instance's default when T3 verified its login, else
+ * (dev, `allowAnyProvider`) the fallback agent, then any ready instance. When that is not what
+ * Settings shows, `note` says which model it picked and why ("Bots (Claude) isn't logged in
+ * yet…"), so the fallback is never silent. `providers`: the instances offered to Bots here.
+ */
+export function pickNewBotModel(
+  prefs: Prefs,
+  providers: ReadonlyArray<ProviderView>,
+  options: {
+    readonly botsInstanceId: string;
+    /** Other Bots instances (codex-bots) the saved default may name; they run Bots once logged in. */
+    readonly extraInstanceIds?: ReadonlyArray<string>;
+    readonly allowAnyProvider?: boolean;
+    /** T3's verdict on the bots instance (`providerStatusAtom`: enabled and authenticated). */
+    readonly botsVerified: boolean;
+    /** The dev agent that needs no login (the fake). */
+    readonly fallbackInstanceId?: string;
+  },
+): NewBotModel {
+  const ready = (instanceId: string) => {
+    const provider = providers.find((candidate) => candidate.instanceId === instanceId);
+    if (provider === undefined || !canRunBots(provider, options.fallbackInstanceId)) return false;
+    return instanceId !== options.botsInstanceId || options.botsVerified;
+  };
+  const wanted = resolveDefaultBotModel(prefs, providers, { botsInstanceId: options.botsInstanceId, allowAnyProvider: options.allowAnyProvider ?? false, extraInstanceIds: options.extraInstanceIds ?? [] });
+  if (wanted.model !== null && ready(wanted.model.instanceId)) {
+    return { model: wanted.model, passedOver: null, note: wanted.source === "instance-default" ? recommendedMissingNote(providers, options.botsInstanceId) : null };
+  }
+  const pickOf = (provider: ProviderView | undefined): ModelRef | null =>
+    provider ? { instanceId: provider.instanceId, model: provider.instanceId === options.botsInstanceId ? (recommendedSlugOf(provider)?.slug ?? "default") : defaultSlugOf(provider) } : null;
+  const bots = providers.find((candidate) => candidate.instanceId === options.botsInstanceId);
+  const any = options.allowAnyProvider === true;
+  const model =
+    (bots && ready(bots.instanceId) ? pickOf(bots) : null) ??
+    (any ? pickOf(providers.find((candidate) => candidate.instanceId === options.fallbackInstanceId && ready(candidate.instanceId))) : null) ??
+    (any ? pickOf(providers.find((candidate) => ready(candidate.instanceId))) : null);
+  // A saved default on an instance that can't run Bots now (disabled, say) is passed over out loud too.
+  const passed = wanted.model ?? (wanted.stale ? prefs.defaultModel : null);
+  if (passed === null) return { model, passedOver: null, note: null };
+  const source = wanted.model === null ? "prefs" : wanted.source;
+  const provider = providers.find((candidate) => candidate.instanceId === passed.instanceId);
+  const why =
+    provider === undefined
+      ? "isn't on this server"
+      : !provider.enabled
+        ? "is disabled on this server"
+        : provider.authStatus !== "authenticated"
+          ? "isn't logged in yet"
+          : provider.status === "error"
+            ? "reports an error"
+            : "hasn't confirmed its login yet";
+  const name = provider?.displayName ?? passed.instanceId;
+  const yours = source === "prefs" ? "your default from Settings" : "the default";
+  const note =
+    model === null
+      ? `${name} ${why}, so ${yours} (${modelLabel(passed, providers)}) can't run Bots yet.`
+      : `Starts on ${modelLabel(model, providers)}: ${name} ${why}, so ${yours} (${modelLabel(passed, providers)}) can't run Bots yet.`;
+  return { model, passedOver: { model: passed, why }, note };
+}

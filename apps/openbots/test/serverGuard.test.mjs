@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import * as fs from "node:fs";
+import * as net from "node:net";
+import * as os from "node:os";
+import * as path from "node:path";
+import { describe, it } from "node:test";
+
+import { t3Connector } from "../src/limits/t3.mjs";
+import { createServerGuard, guardedSession, ServerNotOurs } from "../src/serverGuard.mjs";
+
+const linux = fs.existsSync("/proc/net/tcp");
+
+/** A squatter: a listener in a process of its own (another pid than the "server" the guard trusts). */
+async function squatter() {
+  const child = spawn(process.execPath, ["-e", "const s = require('net').createServer((c) => c.destroy()); s.listen(0, '127.0.0.1', () => process.stdout.write(String(s.address().port) + '\\n'));"], { stdio: ["ignore", "pipe", "ignore"] });
+  const port = await new Promise((resolve) => child.stdout.once("data", (chunk) => resolve(Number(String(chunk).trim()))));
+  return { port, pid: child.pid, stop: () => child.kill("SIGKILL") };
+}
+
+async function listenHere() {
+  const server = net.createServer((socket) => socket.destroy());
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { port: server.address().port, close: () => new Promise((resolve) => server.close(resolve)) };
+}
+
+/** A cached session that records what it did (limits/t3.mjs cachedSession's shape). */
+function recordingSession() {
+  const calls = [];
+  let held = false;
+  return {
+    calls,
+    token() {
+      calls.push("token");
+      held = true;
+      return "the-launcher-bearer";
+    },
+    invalidate() {
+      calls.push("invalidate");
+      held = false;
+    },
+    close() {
+      calls.push("close");
+    },
+    issued: () => held,
+  };
+}
+
+describe("the server guard: no credential to a port this install's server doesn't hold (review of fix/cli-polish)", () => {
+  it("passes for the server's own listener, refuses a squatter in another process (exposed) and an empty port (not exposed)", { skip: !linux }, async () => {
+    const own = await listenHere();
+    const other = await squatter();
+    try {
+      assert.deepEqual(createServerGuard({ port: own.port, pids: () => [process.pid] }).check(), { ok: true, exposed: false, reason: null });
+      const squatted = createServerGuard({ port: other.port, pids: () => [process.pid] }).check();
+      assert.equal(squatted.ok, false);
+      assert.equal(squatted.exposed, true);
+      assert.match(squatted.reason, new RegExp(`pid ${other.pid}`));
+      // The server between restarts: nobody holds it, nothing was sent anywhere.
+      const port = own.port;
+      await own.close();
+      assert.deepEqual({ ...createServerGuard({ port, pids: () => [] }).check(), reason: null }, { ok: false, exposed: false, reason: null });
+    } finally {
+      other.stop();
+    }
+  });
+
+  it("fails closed on Linux when /proc can't tell; passes elsewhere (macOS: nothing to read)", () => {
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-guard-"));
+    try {
+      const linuxVerdict = createServerGuard({ port: 4773, pids: () => [1], platform: "linux", procRoot: empty }).check();
+      assert.equal(linuxVerdict.ok, false);
+      assert.equal(linuxVerdict.exposed, true);
+      assert.match(linuxVerdict.reason, /can't tell who holds 127\.0\.0\.1:4773/);
+      assert.equal(createServerGuard({ port: 4773, pids: () => [1], platform: "darwin", procRoot: empty }).check().ok, true);
+    } finally {
+      fs.rmSync(empty, { recursive: true, force: true });
+    }
+  });
+
+  it("the launcher's session: no token while the port is someone else's, the issued one revoked; a new one once the server is back", () => {
+    let verdict = { ok: false, exposed: false, reason: "nothing listens on 127.0.0.1:4773" };
+    const inner = recordingSession();
+    const session = guardedSession(inner, { check: () => verdict });
+    // Booting: refused, nothing minted, nothing revoked.
+    assert.throws(() => session.token(), ServerNotOurs);
+    assert.deepEqual(inner.calls, []);
+    verdict = { ok: true, exposed: false, reason: null };
+    assert.equal(session.token(), "the-launcher-bearer");
+    // Another program took the port: refused, and the session it may have seen is withdrawn.
+    verdict = { ok: false, exposed: true, reason: "a process of another user (uid 4242) listens on 127.0.0.1:4773" };
+    assert.throws(() => session.token(), (error) => error instanceof ServerNotOurs && /nothing sent/.test(error.message) && error.verdict === verdict);
+    assert.deepEqual(inner.calls, ["token", "invalidate"]);
+    // Still there: refused again, nothing more to revoke.
+    assert.throws(() => session.token(), ServerNotOurs);
+    assert.deepEqual(inner.calls, ["token", "invalidate"]);
+    verdict = { ok: true, exposed: false, reason: null };
+    session.token();
+    assert.deepEqual(inner.calls, ["token", "invalidate", "token"]);
+  });
+
+  it("the limits, session-restart, rules and chat-delete connections send nothing to a squatter, and don't take the refusal for a 401", { skip: !linux }, async () => {
+    const other = await squatter();
+    try {
+      const inner = recordingSession();
+      inner.token(); // issued earlier, while the server was ours
+      const session = guardedSession(inner, createServerGuard({ port: other.port, pids: () => [process.pid] }));
+      const connect = t3Connector({ url: `http://127.0.0.1:${other.port}`, session });
+      let ran = false;
+      await assert.rejects(
+        connect(async () => {
+          ran = true;
+        }),
+        ServerNotOurs,
+      );
+      assert.equal(ran, false, "no RPC session was opened");
+      // Revoked once by the guard (exposed), not again by the connector's 401 path.
+      assert.deepEqual(inner.calls, ["token", "invalidate"]);
+    } finally {
+      other.stop();
+    }
+  });
+});

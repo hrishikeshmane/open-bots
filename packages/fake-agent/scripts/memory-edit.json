@@ -1,0 +1,29 @@
+{
+  "title": "A memory edit that asks first",
+  "description": "A Supervised Bot saving a note to MEMORY.md: a file-change card (the path only: T3 sends no content), then Allow, Deny, or Stop while the card waits. bot-web leaves 'Allowed once', 'Denied' or 'Stopped before you answered' where the card was.",
+  "chunkMs": 25,
+  "steps": [
+    { "think": "Saving where you'd like the offsite, so I remember next time." },
+    {
+      "edit": "MEMORY.md",
+      "title": "Edit MEMORY.md",
+      "oldText": "# Memory\n",
+      "newText": "# Memory\n\n- Offsite: Lisbon, Nov 12–14.\n",
+      "ask": true,
+      "onAccept": [{ "say": "Saved to MEMORY.md: the offsite is Lisbon, Nov 12–14." }],
+      "onDecline": [{ "say": "Okay, I won't save that." }]
+    }
+  ],
+  "qa": [
+    {
+      "name": "allow",
+      "respond": { "approvals": ["accept"] },
+      "expect": { "items": ["reasoning", "file_change", "approval_request", "assistant_message"], "approvals": 1, "text": ["Saved to MEMORY.md"] }
+    },
+    {
+      "name": "deny",
+      "respond": { "approvals": ["decline"] },
+      "expect": { "approvals": 1, "text": ["I won't save that"], "notText": ["Saved to MEMORY.md"] }
+    }
+  ]
+}

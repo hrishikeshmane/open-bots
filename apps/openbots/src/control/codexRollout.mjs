@@ -1,0 +1,389 @@
+// The codex-bots escalation gate's facts (docs/hld/codex-bots.md §6.2, Fable round 1 items 2-4).
+//
+// A Codex approval request does not say whether accepting it runs the command in the sandbox or
+// outside it (`sandbox_permissions: "require_escalated"`): both look the same. The model's own
+// call does, and Codex writes it to the session's rollout (CODEX_HOME/sessions/YYYY/MM/DD/
+// rollout-*.jsonl) before it asks. This module finds that call by its id and says what it is.
+// It reads only the END of recent rollout files (the newest whole lines): a long session's file
+// grows past any head limit, and the call being approved was written last.
+//
+// What bot-web's cards and the adapter's gate do with a verdict: only `sandboxed` (a command) and
+// `allowed` (a file change) may be accepted; everything else is Deny only, fail closed.
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+import { canonicalPath, foldName } from "../paths.mjs";
+import { PERSONA_FILES, PROTECTED_DIRS } from "./botsSettings.mjs";
+import { CODEX_FOLDER_PLANTS } from "./codexBotsConfig.mjs";
+
+export const ROLLOUT_LIMITS = Object.freeze({
+  /** Files looked at per lookup, newest first, modified within `recentMs`. */
+  maxFiles: 16,
+  recentMs: 6 * 60 * 60 * 1000,
+  /** The tail read first; doubled while the matching line starts before it. */
+  tailBytes: 4 * 1024 * 1024,
+  /** The most read back from one file (to reach an earlier call, or the start of a huge line). */
+  maxLineBytes: 64 * 1024 * 1024,
+  /** Bytes read per lookup across all files, newest first (the control API is synchronous). */
+  maxScanBytes: 96 * 1024 * 1024,
+  /** The head read for the session's cwd (session_meta carries the base instructions). */
+  headBytes: 4 * 1024 * 1024,
+  /** Directories walked under sessions/ (years, months, days). */
+  maxDirs: 4000,
+});
+
+/** A call id as Codex writes it (OpenAI `call_…`, or a stub's): never anything JSON would escape. */
+export const CALL_ID = /^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,199}$/;
+const ROLLOUT = /^rollout-.*\.jsonl$/;
+/** Codex's shell tools (0.162: unified exec; the others are older or provider variants). */
+const SHELL_TOOLS = new Set(["exec_command", "shell", "shell_command", "local_shell", "container.exec"]);
+/** The sandbox override values that keep a command in the sandbox. */
+const DEFAULT_SANDBOX = new Set([undefined, null, "use_default", "default"]);
+
+function lstatOrNull(p) {
+  try {
+    return fs.lstatSync(p);
+  } catch {
+    return null;
+  }
+}
+
+/** Recent rollout files under CODEX_HOME/sessions, newest first (no symlink is ever followed). */
+export function recentRollouts(codexHome, { now = Date.now(), limits = ROLLOUT_LIMITS } = {}) {
+  const root = path.join(codexHome, "sessions");
+  const found = [];
+  const stack = [root];
+  let dirs = 0;
+  while (stack.length > 0 && dirs < limits.maxDirs) {
+    const dir = stack.pop();
+    dirs += 1;
+    let names;
+    try {
+      names = fs.readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      const file = path.join(dir, name);
+      const stat = lstatOrNull(file);
+      if (stat === null || stat.isSymbolicLink()) continue;
+      if (stat.isDirectory()) stack.push(file);
+      else if (stat.isFile() && ROLLOUT.test(name) && now - stat.mtimeMs <= limits.recentMs) found.push({ file, mtimeMs: stat.mtimeMs, size: stat.size });
+    }
+  }
+  return found.sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, limits.maxFiles);
+}
+
+function readRange(fd, start, length) {
+  const buffer = Buffer.alloc(length);
+  let offset = 0;
+  while (offset < length) {
+    const read = fs.readSync(fd, buffer, offset, length - offset, start + offset);
+    if (read === 0) break;
+    offset += read;
+  }
+  return buffer.subarray(0, offset);
+}
+
+function openRollout(file) {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  const stat = fs.fstatSync(fd);
+  if (!stat.isFile()) {
+    fs.closeSync(fd);
+    return null;
+  }
+  return { fd, size: stat.size };
+}
+
+/**
+ * The newest line of `file` that holds `needle` and passes `accept(parsed)`: read from the end,
+ * the window doubled while the id is not found (or the line's start lies before the window) and
+ * the file has more, up to `maxLineBytes` and the caller's `budget`. `{ entry, line, read }`;
+ * `read` is what it cost.
+ */
+export function findLineFromEnd(file, needle, accept, { limits = ROLLOUT_LIMITS, budget = limits.maxScanBytes } = {}) {
+  const opened = openRollout(file);
+  if (opened === null) return { entry: null, read: 0 };
+  const { fd, size } = opened;
+  let read = 0;
+  try {
+    let window = Math.min(size, limits.tailBytes, budget);
+    for (;;) {
+      const start = size - window;
+      const text = readRange(fd, start, window).toString("utf8");
+      read += window;
+      let at = text.lastIndexOf(needle);
+      while (at !== -1) {
+        const lineStart = text.lastIndexOf("\n", at) + 1;
+        // The line may begin before the window: only a wider read can tell.
+        if (lineStart === 0 && start > 0) break;
+        const lineEnd = text.indexOf("\n", at);
+        try {
+          const entry = JSON.parse(text.slice(lineStart, lineEnd === -1 ? text.length : lineEnd));
+          if (accept(entry)) return { entry, read };
+        } catch {
+          // A partial last line (being written) or a foreign one: keep looking further back.
+        }
+        at = lineStart >= 2 ? text.lastIndexOf(needle, lineStart - 2) : -1;
+      }
+      const next = Math.min(size, window * 2, limits.maxLineBytes);
+      if (start === 0 || next === window || read + next > budget) return { entry: null, read };
+      window = next;
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** The session's cwd (session_meta, the file's first line), or null. */
+export function rolloutCwd(file, { limits = ROLLOUT_LIMITS } = {}) {
+  const opened = openRollout(file);
+  if (opened === null) return null;
+  try {
+    const text = readRange(opened.fd, 0, Math.min(opened.size, limits.headBytes)).toString("utf8");
+    const end = text.indexOf("\n");
+    if (end === -1) return null;
+    const meta = JSON.parse(text.slice(0, end));
+    return meta?.type === "session_meta" && typeof meta.payload?.cwd === "string" ? meta.payload.cwd : null;
+  } catch {
+    return null;
+  } finally {
+    fs.closeSync(opened.fd);
+  }
+}
+
+const isCall = (callId) => (entry) =>
+  entry?.type === "response_item" && ["function_call", "custom_tool_call", "local_shell_call"].includes(entry.payload?.type) && entry.payload?.call_id === callId;
+
+/** The model's call `callId` in the recent rollouts: `{ file, payload, cwd }` or null. */
+export function findRolloutCall(codexHome, callId, options = {}) {
+  if (typeof callId !== "string" || !CALL_ID.test(callId)) return null;
+  const needle = `"call_id":"${callId}"`;
+  const limits = options.limits ?? ROLLOUT_LIMITS;
+  let budget = limits.maxScanBytes;
+  for (const { file } of recentRollouts(codexHome, options)) {
+    if (budget <= 0) break;
+    const found = findLineFromEnd(file, needle, isCall(callId), { limits, budget });
+    budget -= found.read;
+    if (found.entry !== null) return { file, payload: found.entry.payload, cwd: rolloutCwd(file, options) };
+  }
+  return null;
+}
+
+function parseArguments(payload) {
+  if (typeof payload?.arguments !== "string") return null;
+  try {
+    const value = JSON.parse(payload.arguments);
+    return value !== null && typeof value === "object" && !Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What a command approval would run: `sandboxed` (in the Bot's sandbox), `escalated` (the model
+ * asked to leave it, or for extra permissions), `stdin` (input to a running process: Codex asks
+ * only for one started outside the sandbox), or `unknown`. Pure.
+ */
+export function classifyCommandCall(found) {
+  if (found === null) return { verdict: "unknown", reason: "no such call in the session's recent log" };
+  const { payload } = found;
+  const tool = typeof payload?.name === "string" ? payload.name : payload?.type ?? null;
+  if (tool === "write_stdin") return { verdict: "stdin", reason: "input to a command that is already running", tool };
+  if (payload?.type !== "function_call" || !SHELL_TOOLS.has(tool)) return { verdict: "unknown", reason: `not a shell call (${tool ?? "?"})`, tool };
+  const args = parseArguments(payload);
+  if (args === null) return { verdict: "unknown", reason: "the call's arguments could not be read", tool };
+  if (!DEFAULT_SANDBOX.has(args.sandbox_permissions)) return { verdict: "escalated", reason: `it asks to run outside the sandbox (${String(args.sandbox_permissions)})`, tool };
+  if (args.additional_permissions !== undefined && args.additional_permissions !== null) return { verdict: "escalated", reason: "it asks for extra permissions", tool };
+  if (args.with_additional_permissions !== undefined && args.with_additional_permissions !== null) return { verdict: "escalated", reason: "it asks for extra permissions", tool };
+  return { verdict: "sandboxed", reason: "it runs in the sandbox", tool };
+}
+
+/** What each target line of an apply_patch text does, and its path, in order. */
+export function patchOperations(text) {
+  const out = [];
+  for (const line of String(text).split("\n")) {
+    const match = /^\*\*\* (Add File|Update File|Delete File|Move to): (.+?)\s*$/.exec(line);
+    if (match) out.push({ op: match[1], target: match[2] });
+  }
+  return out;
+}
+
+/** The file paths an apply_patch text touches (Add, Update, Delete and Move to lines). */
+export const patchTargets = (text) => patchOperations(text).map((entry) => entry.target);
+
+/** The patch text of a call: an `apply_patch` heredoc in a shell call, or the apply_patch tool's input. */
+export function patchTextOf(payload) {
+  if (payload?.type === "custom_tool_call" && typeof payload.input === "string") return payload.input;
+  const args = parseArguments(payload);
+  if (args === null) return null;
+  if (typeof args.input === "string" && /\*\*\* Begin Patch/.test(args.input)) return args.input;
+  const cmd = typeof args.cmd === "string" ? args.cmd : Array.isArray(args.command) ? args.command.join(" ") : null;
+  return cmd !== null && /\*\*\* Begin Patch/.test(cmd) ? cmd : null;
+}
+
+/**
+ * Names at a Bot folder's root (or any depth, for the dirs) a Bot's patch may never touch, folded
+ * (`foldName`): on a case-insensitive filesystem `agents.md` or `.CODEX/` is the protected one.
+ */
+const PROTECTED_ROOT_FILES = new Set([...PERSONA_FILES, ...CODEX_FOLDER_PLANTS].map(foldName));
+const PROTECTED_DIR_NAMES = new Set([...PROTECTED_DIRS, ".codex", ".agents", ".git"].map(foldName));
+
+/**
+ * Why a Bot's patch may not write `file` (absolute), or null: outside its folder, a symlinked
+ * component, a persona or harness file at its root, or a protected dir at any depth.
+ */
+export function protectedPatchPath(file, botFolder) {
+  const folder = path.resolve(botFolder);
+  const target = path.resolve(file);
+  if (target !== folder && !target.startsWith(`${folder}${path.sep}`)) return `${target} is outside the Bot's folder`;
+  const parts = path.relative(folder, target).split(path.sep).filter(Boolean);
+  if (parts.length === 0) return "the Bot's folder itself";
+  if (parts.some((part) => part === "..")) return `${target} leaves the Bot's folder`;
+  // As the first part of a longer path too: `.mcp.json/x.md` would make the persona name a folder.
+  if (PROTECTED_ROOT_FILES.has(foldName(parts[0]))) return `${parts[0]} is one of the Bot's own files (persona or harness), which it cannot change`;
+  const dir = parts.find((part) => PROTECTED_DIR_NAMES.has(foldName(part)));
+  if (dir !== undefined) return `${dir}/ is harness configuration the Bot cannot change`;
+  // A symlink anywhere on the way (an existing component), so the real target may be elsewhere.
+  let current = folder;
+  for (const part of parts) {
+    current = path.join(current, part);
+    const stat = lstatOrNull(current);
+    if (stat === null) break;
+    if (stat.isSymbolicLink()) return `${path.relative(folder, current)} is a symlink`;
+  }
+  return null;
+}
+
+/** An allowed file change's files the patch makes (Add File, Move to): internal, never in the API's answer. */
+const CREATED = Symbol("created");
+
+const isInside = (child, parent) => child === parent || child.startsWith(parent.endsWith(path.sep) ? parent : `${parent}${path.sep}`);
+
+/**
+ * The Bot folder as `cwd` spells it: the ancestor of `cwd` (itself included) whose canonical path
+ * is `folder`, or null. A session records its cwd as T3 passed it (`/home/u/…` where `/home/u`
+ * links to `/local/home/u`), while the launcher knows each folder by its canonical path.
+ */
+function folderSpelling(cwd, folder) {
+  let dir = path.resolve(cwd);
+  for (;;) {
+    if (canonicalPath(dir) === folder) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+/**
+ * A file-change approval: the patch's paths, from the model's call in the rollout, judged against
+ * the Bot folder. `allowed` only when every path was found and none is protected; `protected` or
+ * `unknown` otherwise (Fable round 1 item 4: refuse AND say why).
+ *
+ * Every comparison is made in one spelling, the canonical one (RC3-02: the session's cwd is the
+ * typed `/home/…` path, the Bot folders are resolved): the session's cwd and the Bot folders go
+ * through canonicalPath; each target is resolved as Codex resolves it (against the recorded cwd and
+ * the call's workdir), then re-rooted on the canonical folder when it lies under the folder's
+ * typed spelling, else resolved itself. protectedPatchPath then walks the re-rooted path from the
+ * canonical folder with lstat, so a symlink on the way is still refused, not followed.
+ */
+export function classifyFileChange(found, { botFolders = [] } = {}) {
+  if (found === null) return { verdict: "unknown", reason: "no such call in the session's recent log", paths: [] };
+  const text = patchTextOf(found.payload);
+  if (text === null) return { verdict: "unknown", reason: "the call carries no patch OpenBots can read", paths: [] };
+  const args = parseArguments(found.payload) ?? {};
+  const cwd = found.cwd;
+  if (typeof cwd !== "string" || !path.isAbsolute(cwd)) return { verdict: "unknown", reason: "the session's folder is not known", paths: [] };
+  const base = typeof args.workdir === "string" ? path.resolve(cwd, args.workdir) : cwd;
+  const operations = patchOperations(text);
+  const targets = operations.map((entry) => entry.target);
+  const typed = targets.map((target) => path.resolve(base, target));
+  if (typed.length === 0) return { verdict: "unknown", reason: "the patch names no file", paths: typed };
+  // `..` is resolved here by the text, but by the OS after any link before it (`notes/link/../x`
+  // lands next to the link's target): the lexical path would not be where the file goes.
+  const dotted = [...targets, ...(typeof args.workdir === "string" ? [args.workdir] : [])].find((entry) => entry.split(/[\\/]+/).includes(".."));
+  if (dotted !== undefined) return { verdict: "protected", reason: `${dotted} uses "..", which a link on the way could send anywhere`, paths: typed };
+  const session = canonicalPath(cwd);
+  const folder = botFolders.map((dir) => canonicalPath(dir)).find((dir) => isInside(session, dir)) ?? null;
+  if (folder === null) return { verdict: "unknown", reason: "the session does not run in a Bot folder", paths: typed };
+  const spelled = folderSpelling(cwd, folder);
+  const paths = typed.map((file) => (spelled !== null && isInside(file, spelled) ? path.join(folder, path.relative(spelled, file)) : canonicalPath(file)));
+  const reasons = paths.map((file) => protectedPatchPath(file, folder)).filter((reason) => reason !== null);
+  if (reasons.length > 0) return { verdict: "protected", reason: reasons[0], paths };
+  // Files the patch makes (Add File, Move to): only their folders may need making on an accept.
+  const created = paths.filter((_, index) => operations[index]?.op === "Add File" || operations[index]?.op === "Move to");
+  // Kept off the answer (not enumerable): the API and the card see verdict, reason and paths.
+  return Object.defineProperty({ verdict: "allowed", reason: "every file is inside the Bot's folder and none is protected", paths }, CREATED, { value: created });
+}
+
+/** The most folders one accepted patch may have created for it. */
+const MAX_PREPARED_DIRS = 32;
+
+/**
+ * Creates the missing parent folders of an allowed file change's targets (QA RC4-01). Under T3's
+ * read-only turn Codex applies an approved patch with only its target files writable (codex
+ * 0.162 exec-server `fs_sandbox.rs`; apply-patch `invocation.rs` "Failed to create parent
+ * directories"), so `Add File: notes/x.md` fails while `notes/` is missing. Called only for an
+ * accept, after `classifyFileChange` allowed every target (inside the Bot folder, no protected
+ * name at any depth, no link on the way). Each folder is made one level at a time below the
+ * canonical Bot folder, checked with lstat before and after: a plain directory or nothing. Returns
+ * `{ created }`, or `{ problem }` when one can't be made.
+ */
+export function preparePatchParents(targets, folder) {
+  const created = [];
+  for (const target of targets) {
+    const parts = path.relative(folder, path.dirname(target)).split(path.sep).filter(Boolean);
+    if (path.relative(folder, target).startsWith("..") || parts.some((part) => part === ".." || PROTECTED_DIR_NAMES.has(foldName(part)))) return { created, problem: `${target} is not a folder OpenBots makes` };
+    let current = folder;
+    for (const part of parts) {
+      current = path.join(current, part);
+      const before = lstatOrNull(current);
+      if (before !== null) {
+        if (before.isSymbolicLink() || !before.isDirectory()) return { created, problem: `${path.relative(folder, current)} is not a plain folder` };
+        continue;
+      }
+      if (created.length >= MAX_PREPARED_DIRS) return { created, problem: `more than ${MAX_PREPARED_DIRS} new folders` };
+      try {
+        fs.mkdirSync(current, { mode: 0o755 });
+      } catch (error) {
+        if (error?.code !== "EEXIST") return { created, problem: `couldn't make ${path.relative(folder, current)} (${error?.code ?? error?.message ?? error})` };
+      }
+      const after = lstatOrNull(current);
+      if (after === null || after.isSymbolicLink() || !after.isDirectory()) return { created, problem: `${path.relative(folder, current)} is not a plain folder` };
+      created.push(current);
+    }
+  }
+  return { created };
+}
+
+/**
+ * The control API's `POST /v1/codex-bots/approval-check { callId, kind, folder, prepare? }`. `folder` is the
+ * asking thread's Bot folder (its project's workspace root): the call must come from a session
+ * running there (the rollout's cwd), so a call id from another Bot's session, or any session that
+ * is not a Bot's, answers `unknown` (security review: bind the lookup to the asking session).
+ */
+export function codexApprovalCheck(paths, { callId, kind, folder, prepare = false }, { botFolders = [], now, limits } = {}) {
+  if (typeof callId !== "string" || !CALL_ID.test(callId)) return { verdict: "unknown", reason: "not a call id OpenBots can look up" };
+  if (kind !== "file-change" && kind !== "command") return { verdict: "unknown", reason: `Codex Bots never approve a ${String(kind)} request` };
+  // One spelling throughout (RC3-02): the asking folder, the Bot folders and the session's cwd, canonical.
+  const asking = typeof folder === "string" && path.isAbsolute(folder) ? canonicalPath(folder) : null;
+  if (asking === null) return { verdict: "unknown", reason: "the request names no Bot folder" };
+  if (!botFolders.map((dir) => canonicalPath(dir)).includes(asking)) return { verdict: "unknown", reason: "the asking chat's folder is not a Bot folder" };
+  const found = findRolloutCall(paths.codexBotsDir, callId, { now, limits });
+  if (found !== null) {
+    const cwd = typeof found.cwd === "string" && path.isAbsolute(found.cwd) ? canonicalPath(found.cwd) : null;
+    if (cwd === null) return { verdict: "unknown", reason: "the session's folder is not known", ...(kind === "file-change" ? { paths: [] } : {}) };
+    if (cwd !== asking) return { verdict: "unknown", reason: "the call comes from another session, not the asking Bot's", ...(kind === "file-change" ? { paths: [] } : {}) };
+  }
+  if (kind === "file-change") {
+    const verdict = classifyFileChange(found, { botFolders: [asking] });
+    // `prepare` (the adapter's gate, on an accept): make the folders the patch needs (RC4-01).
+    if (!prepare || verdict.verdict !== "allowed") return verdict;
+    // Not for a Delete File or an Update File target: their folders exist, or the patch fails anyway.
+    const prepared = preparePatchParents(verdict[CREATED] ?? [], asking);
+    if (prepared.problem !== undefined) return { verdict: "unknown", reason: `OpenBots couldn't prepare the change's folders: ${prepared.problem}`, paths: verdict.paths };
+    return { ...verdict, prepared: prepared.created };
+  }
+  return classifyCommandCall(found);
+}
+

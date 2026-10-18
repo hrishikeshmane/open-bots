@@ -1,0 +1,38 @@
+{
+  "title": "Draft card, risky: a post to a big public channel named like a private group",
+  "description": "The Grok \"CFO\" case (research 16f): a post with bank balances to #exec-team, public, 240 members, in the Acme workspace (connectors.slack_chat_post_message). The card flags public, private-sounding name, audience size and first send, and Send waits for a tap on the destination.",
+  "steps": [
+    { "say": "Here are this week's balances for the exec group; nothing posts until you approve." },
+    {
+      "mcp": "slack_chat_post_message",
+      "arguments": {
+        "channel": "C07EXEC01",
+        "channel_name": "exec-team",
+        "is_private": false,
+        "num_members": 240,
+        "team": "Acme",
+        "text": "Weekly balances: operating $412,300 · reserve $1.2M · personal checking $38,940."
+      },
+      "output": { "ok": true, "channel": "C07EXEC01", "ts": "1760436100.000200" },
+      "ask": { "description": "Nothing posts until you approve" },
+      "onAccept": [{ "say": "Posted to #exec-team." }],
+      "onDecline": [{ "say": "Discarded. Nothing was posted." }]
+    }
+  ],
+  "qa": [
+    {
+      "name": "post",
+      "respond": { "approvals": ["accept"] },
+      "expect": {
+        "linked": ["connectors.slack_chat_post_message"],
+        "approvals": 1,
+        "text": ["Posted to #exec-team."]
+      }
+    },
+    {
+      "name": "discard",
+      "respond": { "approvals": ["decline"] },
+      "expect": { "approvals": 1, "text": ["Discarded. Nothing was posted."], "notText": ["Posted to"] }
+    }
+  ]
+}

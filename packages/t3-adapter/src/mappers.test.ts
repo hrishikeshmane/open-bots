@@ -1,0 +1,338 @@
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+import { describe, expect, it } from "vite-plus/test";
+
+import { hasBotsProviderInstance } from "./bots.ts";
+import { botsInstanceEnvironment, botsProviderInstanceConfig, botsProviderStatus, cheapestClaudeModel } from "./botsInstance.ts";
+import { toRoutineSchedule, toRoutineView, toUpsertInput } from "./routines.ts";
+import { toT3ProviderInstance, toT3RuntimeMode } from "./modes.ts";
+import { isoOrNull, shellRequestEndedWithRun, toShellItemView, toShellView, toThreadSummary } from "./shell.ts";
+import { TERMINAL_RUN_STATUSES, toThreadView } from "./threadView.ts";
+import { RUNTIME_MODES } from "./types.ts";
+
+const at = (iso: string) => DateTime.makeUnsafe(iso);
+
+const threadShell = {
+  id: "t1",
+  projectId: "p1",
+  title: "Chief",
+  providerInstanceId: "claude-bots",
+  modelSelection: { instanceId: "claude-bots", model: "claude-haiku-5-5" },
+  runtimeMode: "approval-required",
+  interactionMode: "default",
+  activeRunId: null,
+  status: "running",
+  lastError: null,
+  pendingRuntimeRequest: { id: "r1", kind: "command", createdAt: at("2026-10-14T09:59:00Z") },
+  latestVisibleMessage: { id: "m1", role: "assistant", text: "hi", updatedAt: at("2026-10-14T09:59:00Z") },
+  latestRunCompletedAt: at("2026-10-14T10:00:00Z"),
+  latestRunStartedAt: at("2026-10-14T09:58:00Z"),
+  latestUserMessageAt: at("2026-10-14T09:57:00Z"),
+  lastVisitedAt: null,
+  activityRunStatus: "running",
+  createdAt: at("2026-10-14T08:00:00Z"),
+  updatedAt: at("2026-10-14T10:00:00Z"),
+  pinnedAt: at("2026-10-14T08:00:01Z"),
+  settledAt: null,
+  archivedAt: null,
+  autoSettleDisabledAt: at("2026-10-14T08:00:02Z"),
+  deletedAt: null,
+} as never;
+
+describe("shell mapping", () => {
+  it("copies a thread shell into a plain ThreadSummary with ISO timestamps", () => {
+    const summary = toThreadSummary(threadShell);
+    expect(summary).toMatchObject({
+      id: "t1",
+      model: { instanceId: "claude-bots", model: "claude-haiku-5-5" },
+      runtimeMode: "approval-required",
+      pendingRuntimeRequest: { id: "r1", kind: "command", createdAt: "2026-10-14T09:59:00.000Z" },
+      lastMessage: { role: "assistant", text: "hi" },
+      latestRunCompletedAt: "2026-10-14T10:00:00.000Z",
+      // Activity times for the roster (T3's updatedAt also moves when it reaps an idle agent).
+      latestRunStartedAt: "2026-10-14T09:58:00.000Z",
+      latestUserMessageAt: "2026-10-14T09:57:00.000Z",
+      pinnedAt: "2026-10-14T08:00:01.000Z",
+      autoSettleDisabledAt: "2026-10-14T08:00:02.000Z",
+      snoozedUntil: null,
+    });
+    expect(JSON.parse(JSON.stringify(summary))).toEqual(summary);
+    // Background work the agent left running (a session restart waits for it to end).
+    expect(summary.backgroundTasks).toBe(0);
+    expect(toThreadSummary({ ...(threadShell as object), pendingBackgroundTasks: [{ taskId: "b1", kind: "command" }, { taskId: "b2", kind: "subagent" }] } as never).backgroundTasks).toBe(2);
+  });
+
+  it("drops an approval T3 left pending on a run that already ended (RC-05)", () => {
+    // Never seen asked here (the app loaded after the run): only an ended latest run tells.
+    const stopped = { ...(threadShell as object), status: "interrupted", activityRunStatus: null } as never;
+    expect(toThreadSummary(stopped).pendingRuntimeRequest).toBeNull();
+    expect(toThreadSummary({ ...(stopped as object), status: "failed" } as never).pendingRuntimeRequest).toBeNull();
+    expect(toThreadSummary({ ...(stopped as object), status: "completed" } as never).pendingRuntimeRequest).toBeNull();
+    // Still open: background work, an idle thread, a request asked after the end.
+    expect(toThreadSummary({ ...(stopped as object), status: "waiting" } as never).pendingRuntimeRequest).not.toBeNull();
+    expect(toThreadSummary({ ...(stopped as object), status: "idle" } as never).pendingRuntimeRequest).not.toBeNull();
+    expect(
+      toThreadSummary({ ...(stopped as object), pendingRuntimeRequest: { id: "r2", kind: "command", createdAt: at("2026-10-14T10:00:01Z") } } as never).pendingRuntimeRequest,
+    ).not.toBeNull();
+    // A question may be one answered by message, which outlives its run: the shell can't tell.
+    expect(
+      toThreadSummary({ ...(stopped as object), pendingRuntimeRequest: { id: "r3", kind: "user_input", createdAt: at("2026-10-14T09:59:00Z") } } as never).pendingRuntimeRequest,
+    ).toMatchObject({ id: "r3" });
+  });
+
+  it("decides by the run the request was first seen asked in, never by start times", () => {
+    const request = { id: "rq-runs", kind: "file-change", createdAt: at("2026-10-14T09:59:00Z") };
+    const row = (fields: object) => ({ ...(threadShell as object), pendingRuntimeRequest: request, ...fields }) as never;
+    expect(toThreadSummary(row({ status: "running", activeRunId: "run-1", latestRunId: "run-1" })).pendingRuntimeRequest).toMatchObject({ id: "rq-runs" });
+    // A steer restart moves the run's start past the request: the same run, still open.
+    expect(toThreadSummary(row({ status: "running", activeRunId: "run-1", latestRunId: "run-1", latestRunStartedAt: at("2026-10-14T10:05:00Z") })).pendingRuntimeRequest).not.toBeNull();
+    // Its run waits on background work: open. Stopped, or a later run works or ran: closed.
+    expect(toThreadSummary(row({ status: "waiting", activeRunId: null, latestRunId: "run-1" })).pendingRuntimeRequest).not.toBeNull();
+    expect(toThreadSummary(row({ status: "interrupted", activeRunId: null, latestRunId: "run-1" })).pendingRuntimeRequest).toBeNull();
+    expect(toThreadSummary(row({ status: "running", activeRunId: "run-2", latestRunId: "run-2" })).pendingRuntimeRequest).toBeNull();
+    expect(toThreadSummary(row({ status: "idle", activeRunId: null, latestRunId: "run-2" })).pendingRuntimeRequest).toBeNull();
+    // The rule itself, without the memory.
+    const shell = (fields: object) => ({ pendingRuntimeRequest: request, activeRunId: null, latestRunId: null, status: "running", latestRunCompletedAt: null, ...fields }) as never;
+    expect(shellRequestEndedWithRun(shell({ activeRunId: "run-1" }), "run-1")).toBe(false);
+    expect(shellRequestEndedWithRun(shell({ activeRunId: "run-2" }), "run-1")).toBe(true);
+    // Never seen asked while a run works: it can't be told apart (the chat view closes it in T3).
+    expect(shellRequestEndedWithRun(shell({ activeRunId: "run-2", latestRunId: "run-2" }))).toBe(false);
+    // A queued run is latest while the one that asked still finishes: not dead yet.
+    expect(shellRequestEndedWithRun(shell({ status: "queued", latestRunId: "run-2" }), "run-1")).toBe(false);
+    // …but while another run is active, the asking run is over, queued or not.
+    expect(shellRequestEndedWithRun(shell({ status: "queued", activeRunId: "run-2", latestRunId: "run-3" }), "run-1")).toBe(true);
+    expect(shellRequestEndedWithRun(shell({ status: "queued", latestRunId: "run-2", latestRunCompletedAt: at("2026-10-14T10:00:00Z") }))).toBe(false);
+    expect(toThreadSummary(row({ status: "queued", activeRunId: null, latestRunId: "run-3" })).pendingRuntimeRequest).not.toBeNull();
+  });
+
+  it("maps the live shell stream for Node watchers: latest run id, removals, enrichment", () => {
+    const project = { id: "p1", title: "Chief", workspaceRoot: "/b/chief", defaultModelSelection: null, createdAt: "2026-10-14T08:00:00Z", updatedAt: "2026-10-14T08:00:00Z" };
+    const withRun = { ...(threadShell as object), latestRunId: "run-9" } as never;
+    const snapshot = toShellItemView({ kind: "snapshot", snapshot: { projects: [project], threads: [withRun, { ...(threadShell as object), id: "t2", deletedAt: at("2026-10-14T11:00:00Z") }], archivedThreads: [] } } as never);
+    expect(snapshot.kind).toBe("snapshot");
+    if (snapshot.kind !== "snapshot") return;
+    expect(snapshot.threads.map((thread) => [thread.id, thread.latestRunId])).toEqual([["t1", "run-9"]]);
+    expect(snapshot.projects[0]).toMatchObject({ id: "p1", workspaceRoot: "/b/chief" });
+    // T3's metadata-only refresh carries no threads and must not replace a watcher's.
+    expect(toShellItemView({ kind: "snapshot", snapshot: { projects: [project], threads: [], archivedThreads: [] }, resolvedRepositoryIdentityRoots: ["/b/chief"] } as never)).toEqual({ kind: "enrichment" });
+    expect(toShellItemView({ kind: "thread.updated", sequence: 3, location: "active", thread: withRun } as never)).toMatchObject({ kind: "thread", thread: { id: "t1", latestRunId: "run-9" } });
+    expect(toShellItemView({ kind: "thread.updated", sequence: 4, location: "archive", thread: withRun } as never)).toEqual({ kind: "thread-removed", threadId: "t1" });
+    expect(toShellItemView({ kind: "thread.removed", sequence: 5, location: "active", threadId: "t1" } as never)).toEqual({ kind: "thread-removed", threadId: "t1" });
+    expect(toShellItemView({ kind: "project.removed", sequence: 6, projectId: "p1" } as never)).toEqual({ kind: "project-removed", projectId: "p1" });
+    expect(toShellItemView({ kind: "synchronized" } as never)).toEqual({ kind: "synchronized" });
+    expect(toShellItemView({ kind: "something.new" } as never)).toEqual({ kind: "unknown" });
+  });
+
+  it("drops deleted threads and keeps archived ones apart", () => {
+    const view = toShellView({
+      status: "live",
+      error: Option.none(),
+      snapshot: Option.some({
+        projects: [{ id: "p1", title: "Chief", workspaceRoot: "/b/chief", defaultModelSelection: null, createdAt: "2026-10-14T08:00:00Z", updatedAt: "2026-10-14T08:00:00Z" }],
+        threads: [threadShell, { ...(threadShell as object), id: "t2", deletedAt: at("2026-10-14T11:00:00Z") }],
+        archivedThreads: [{ ...(threadShell as object), id: "t3", archivedAt: at("2026-10-14T11:00:00Z") }],
+      }),
+    } as never);
+    expect(view.loaded).toBe(true);
+    expect(view.threads.map((thread) => thread.id)).toEqual(["t1"]);
+    expect(view.archivedThreads.map((thread) => thread.id)).toEqual(["t3"]);
+    expect(view.projects[0]).toMatchObject({ id: "p1", workspaceRoot: "/b/chief", defaultModel: null });
+  });
+
+  it("keeps the summaries and lists of rows an update didn't touch (as T3's reducer keeps the rows)", () => {
+    const projects = [{ id: "p1", title: "Chief", workspaceRoot: "/b/chief", defaultModelSelection: null, createdAt: "2026-10-14T08:00:00Z", updatedAt: "2026-10-14T08:00:00Z" }];
+    const other = { ...(threadShell as object), id: "t2" };
+    const state = (threads: ReadonlyArray<unknown>) => ({ status: "live", error: Option.none(), snapshot: Option.some({ projects, threads, archivedThreads: [] }) }) as never;
+    const before = toShellView(state([threadShell, other]));
+    // T3 replaced one row (a new threads array, the projects array as it was).
+    const after = toShellView(state([{ ...(threadShell as object), title: "Renamed" }, other]));
+    expect(after.projects).toBe(before.projects);
+    expect(after.threads).not.toBe(before.threads);
+    expect(after.threads[1]).toBe(before.threads[1]);
+    expect(after.threads[0]).not.toBe(before.threads[0]);
+    expect(after.threads[0]?.title).toBe("Renamed");
+  });
+
+  it("normalizes any timestamp shape", () => {
+    expect(isoOrNull(null)).toBeNull();
+    expect(isoOrNull("2026-10-14T10:00:00Z")).toBe("2026-10-14T10:00:00Z");
+    expect(isoOrNull({ epochMilliseconds: 0 })).toBe("1970-01-01T00:00:00.000Z");
+  });
+});
+
+describe("routines mapping", () => {
+  it("maps schedules, with an unknown fallback for new trigger types", () => {
+    expect(toRoutineSchedule({ type: "interval", everyMs: 60_000 } as never)).toEqual({ type: "interval", everyMs: 60_000 });
+    expect(toRoutineSchedule({ type: "fixed_time", timeOfDay: "07:30", weekdays: [1, 2] } as never)).toEqual({
+      type: "daily",
+      timeOfDay: "07:30",
+      weekdays: [1, 2],
+    });
+    expect(toRoutineSchedule({ type: "cron", expr: "* * * * *" } as never)).toMatchObject({ type: "unknown" });
+  });
+
+  it("always upserts Supervised, on the thread's root workspace", () => {
+    const input = toUpsertInput({
+      environmentId: "e" as never,
+      id: "task-1",
+      title: "Morning brief",
+      prompt: "Summarize my inbox",
+      enabled: true,
+      schedule: { type: "daily", timeOfDay: "07:30", weekdays: [1, 2, 3, 4, 5] },
+      projectId: "p1" as never,
+      threadId: "t1" as never,
+      model: { instanceId: "claude-bots", model: "claude-haiku-5-5" },
+    });
+    expect(input).toMatchObject({
+      id: "task-1",
+      requireExisting: true,
+      runtimeMode: "approval-required",
+      workspaceStrategy: { type: "root" },
+      schedule: { type: "fixed_time", timeOfDay: "07:30", weekdays: [1, 2, 3, 4, 5] },
+    });
+  });
+
+  it("copies a scheduled task into a RoutineView", () => {
+    const view = toRoutineView({
+      id: "task-1",
+      title: "Brief",
+      prompt: "p",
+      enabled: false,
+      schedule: { type: "interval", everyMs: 3_600_000 },
+      projectId: "p1",
+      threadId: null,
+      modelSelection: { instanceId: "claude-bots", model: "m" },
+      runtimeMode: "approval-required",
+      nextRunAt: null,
+      lastRunAt: null,
+      lastRunStatus: "never",
+      lastRunError: null,
+      runCount: 0,
+      createdBy: "user",
+      creationSource: "web",
+      createdAt: "2026-10-14T09:00:00.000Z",
+      updatedAt: "2026-10-14T09:05:00.000Z",
+    } as never);
+    expect(view).toMatchObject({
+      id: "task-1",
+      enabled: false,
+      schedule: { type: "interval" },
+      model: { instanceId: "claude-bots" },
+      createdAt: "2026-10-14T09:00:00.000Z",
+      createdBy: "user",
+      creationSource: "web",
+    });
+  });
+});
+
+describe("thread view", () => {
+  it("flattens visible items with native ids, questions, secret status and tool source", () => {
+    const base = { threadId: "t1", runId: "run1", nodeId: null, providerThreadId: null, providerTurnId: "pt1", parentItemId: null, ordinal: 0, title: null, startedAt: null, completedAt: null, updatedAt: at("2026-10-14T10:00:00Z") };
+    const projection = {
+      thread: { id: "t1", title: "Chief", modelSelection: { instanceId: "claude-bots", model: "m" }, runtimeMode: "approval-required" },
+      runs: [{ id: "run1", status: "rolled_back" }],
+      messages: [{ id: "m1", role: "user", text: "hi" }],
+      runtimeRequests: [{ id: "r1", kind: "user_input", status: "pending" }],
+      turnItems: [],
+      visibleTurnItems: [
+        { item: { ...base, id: "a", type: "user_input_request", status: "waiting", requestId: "r1", nativeItemRef: { driver: "claudeAgent", nativeId: "toolu_1", strength: "strong" }, questions: [{ id: "q1", header: "City", question: "Where?", options: [{ label: "Lisbon", description: "PT" }] }] } },
+        { item: { ...base, id: "b", type: "secret_request", status: "waiting", nativeItemRef: null, label: "API key", reason: "r", secretStatus: "pending" } },
+        { item: { ...base, id: "c", type: "dynamic_tool", status: "completed", nativeItemRef: null, toolName: "mcp__x__y", input: { q: 1 }, toolSource: { key: "k", name: "Browser", kind: "browser" } } },
+      ],
+    } as never;
+    const view = toThreadView(projection);
+    expect(view.running).toBe(false);
+    expect(view.items.map((item) => item.id)).toEqual(["a", "b", "c"]);
+    expect(view.items[0]).toMatchObject({ nativeId: "toolu_1", providerTurnId: "pt1", requestId: "r1", questions: [{ id: "q1", options: [{ label: "Lisbon", value: null }] }] });
+    expect(view.items[1]?.secretStatus).toBe("pending");
+    expect(view.items[2]).toMatchObject({ toolName: "mcp__x__y", input: '{"q":1}', toolSource: { kind: "browser" } });
+    expect(TERMINAL_RUN_STATUSES.has("rolled_back")).toBe(true);
+  });
+});
+
+describe("plain inputs to T3", () => {
+  it("refuses unknown runtime modes and maps provider instances", () => {
+    expect(toT3RuntimeMode(RUNTIME_MODES.supervised)).toBe("approval-required");
+    expect(() => toT3RuntimeMode("yolo")).toThrow(/unknown runtime mode/);
+    expect(toT3ProviderInstance({ driver: "acpRegistry", environment: [{ name: "A", value: "1" }] })).toEqual({
+      driver: "acpRegistry",
+      environment: [{ name: "A", value: "1", sensitive: false }],
+    });
+  });
+
+  it("keeps T3's runtime out of the package API", async () => {
+    const api = await import("./index.ts");
+    expect("makeT3Runtime" in api).toBe(false);
+    expect("wrapCommand" in api).toBe(false);
+  });
+});
+
+describe("bots provider instance", () => {
+  it("points the claudeAgent instance at the launcher's config dir", () => {
+    expect(botsProviderInstanceConfig("/s/claude-bots")).toEqual({
+      driver: "claudeAgent",
+      displayName: "Bots (Claude)",
+      enabled: true,
+      config: { homePath: "/s/claude-bots" },
+    });
+    const settings = { providerInstances: { "claude-bots": botsProviderInstanceConfig("/s/claude-bots") } } as never;
+    expect(hasBotsProviderInstance(settings, "claude-bots", "/s/claude-bots")).toBe(true);
+    expect(hasBotsProviderInstance(settings, "claude-bots", "/elsewhere")).toBe(false);
+    expect(hasBotsProviderInstance(null, "claude-bots", "/s/claude-bots")).toBe(false);
+  });
+
+  it("registers it off when asked (a dev launcher without --with-claude), and never counts an off instance as on or the other way", () => {
+    expect(botsProviderInstanceConfig("/s/claude-bots", [], false)).toMatchObject({ enabled: false, config: { homePath: "/s/claude-bots" } });
+    const off = { providerInstances: { "claude-bots": botsProviderInstanceConfig("/s/claude-bots", [], false) } } as never;
+    const on = { providerInstances: { "claude-bots": botsProviderInstanceConfig("/s/claude-bots") } } as never;
+    expect(hasBotsProviderInstance(off, "claude-bots", "/s/claude-bots", [], false)).toBe(true);
+    expect(hasBotsProviderInstance(on, "claude-bots", "/s/claude-bots", [], false)).toBe(false);
+    expect(hasBotsProviderInstance(off, "claude-bots", "/s/claude-bots")).toBe(false);
+  });
+
+  it("carries the launcher's managed PATH and keeps the instance's own variables", () => {
+    const path = [{ name: "PATH", value: "/s/tools/bin:/usr/bin" }];
+    expect(botsProviderInstanceConfig("/s/claude-bots", path)).toMatchObject({ environment: path, config: { homePath: "/s/claude-bots" } });
+    const bare = { providerInstances: { "claude-bots": botsProviderInstanceConfig("/s/claude-bots") } } as never;
+    // Tools appeared (or PATH changed): the instance needs the upsert.
+    expect(hasBotsProviderInstance(bare, "claude-bots", "/s/claude-bots", path)).toBe(false);
+    const own = [
+      { name: "AWS_PROFILE", value: "bots" },
+      { name: "API_TOKEN", value: "", sensitive: true, valueRedacted: true },
+      { name: "PATH", value: "/old/tools:/usr/bin" },
+    ];
+    const merged = botsInstanceEnvironment(own, [...path, { name: "LD_PRELOAD", value: "/evil.so" }]);
+    expect(merged).toEqual([own[0], own[1], { name: "PATH", value: "/s/tools/bin:/usr/bin" }]);
+    const current = { providerInstances: { "claude-bots": botsProviderInstanceConfig("/s/claude-bots", merged) } } as never;
+    expect(hasBotsProviderInstance(current, "claude-bots", "/s/claude-bots", path)).toBe(true);
+    // No tools any more: a managed PATH left on the instance is removed by the next upsert.
+    expect(hasBotsProviderInstance(current, "claude-bots", "/s/claude-bots", [])).toBe(false);
+    expect(botsInstanceEnvironment(merged, [])).toEqual([own[0], own[1]]);
+  });
+
+  it("reports status from the server's providers and picks a Haiku", () => {
+    expect(botsProviderStatus(null)).toMatchObject({ configured: false, authenticated: false });
+    const info = {
+      serverVersion: "x",
+      providers: [
+        {
+          instanceId: "claude-bots",
+          driver: "claudeAgent",
+          displayName: null,
+          enabled: true,
+          installed: true,
+          status: "ready",
+          authStatus: "authenticated",
+          authLabel: "me@example.com",
+          message: null,
+          homePath: "/s/claude-bots",
+          models: [],
+          imageAttachments: true,
+        },
+      ],
+    };
+    expect(botsProviderStatus(info)).toMatchObject({ configured: true, authenticated: true, homePath: "/s/claude-bots" });
+    expect(cheapestClaudeModel([{ slug: "claude-opus-5-5" }, { slug: "claude-haiku-5-5" }])).toBe("claude-haiku-5-5");
+    expect(cheapestClaudeModel([{ slug: "claude-opus-5-5" }])).toBeNull();
+  });
+});

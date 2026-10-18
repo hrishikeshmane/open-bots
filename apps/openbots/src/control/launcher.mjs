@@ -1,0 +1,92 @@
+// What bin/openbots.mjs needs from the control API, in two calls, so the
+// launcher's own wiring stays a few lines.
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+import { APP_DIR } from "../paths.mjs";
+import { assertManagedRoots, controlPaths, controlUrl, webOrigins } from "./config.mjs";
+import { writeEndpoints } from "./endpoints.mjs";
+import { devPresenceIdle } from "../notify/presence.mjs";
+import { devReminderDelays, webPushTestService } from "../notify/webpush.mjs";
+import { addAllowedOrigins, ensureControlToken, readControlToken, readOriginEntries, removeAllowedOrigins } from "./token.mjs";
+
+const launcherVersion = () => JSON.parse(fs.readFileSync(path.join(APP_DIR, "package.json"), "utf8")).version;
+
+/**
+ * `start`: checks the managed roots, mints the token on first use, allows the
+ * launcher's own bot-web origin, records where T3 and the control API listen
+ * (endpoints.mjs), and returns the supervisor's `control` config. `withClaude`: a dev launcher
+ * started with `--with-claude` (claude-bots on); `paths.devWithClaude` says so to bot-web (null in
+ * prod), so its Set up never turns the instance on behind the launcher's back (RC2-03); `withCodex`
+ * and `paths.devWithCodex` the same for codex-bots (`--with-codex`).
+ */
+export function prepareControl(layout, { port, webPort, t3Version, t3Url, withClaude = false, withCodex = false }) {
+  const paths = {
+    ...assertManagedRoots(controlPaths(layout)),
+    devWithClaude: layout.dev === true ? withClaude === true : null,
+    devWithCodex: layout.dev === true ? withCodex === true : null,
+    // QA's simulated push service (dev launchers only; OPEN_BOTS_WEBPUSH_TEST_SERVICE): null in prod.
+    webPushTestService: webPushTestService({ dev: layout.dev === true }),
+    // QA's short reminder delays (dev launchers only; OPEN_BOTS_DEV_REMINDER_DELAYS_MS): null in prod.
+    devReminderDelaysMs: devReminderDelays({ dev: layout.dev === true }),
+    // QA's short presence idle limit (dev launchers only; OPEN_BOTS_DEV_PRESENCE_IDLE_MS): null in prod.
+    devPresenceIdleMs: devPresenceIdle({ dev: layout.dev === true }),
+  };
+  ensureControlToken(paths.controlDir);
+  addAllowedOrigins(paths.controlDir, webOrigins(webPort));
+  if (t3Url !== undefined) writeEndpoints(paths, { t3: t3Url, control: controlUrl(port) });
+  return { port, paths, t3Version, dev: layout.dev, launcherVersion: launcherVersion() };
+}
+
+/**
+ * `pair`: the control API's URL (query) and token (fragment, never sent to a
+ * server) for the pairing link, and CORS for that link's bot-web origin.
+ * Empty strings when the launcher has not started yet (no token).
+ * `addOrigins: false` (`pair --no-origins`) leaves the shared origins.json alone: for a link to a
+ * control-API sidecar that allows its own bot-web in memory (scripts/qa/control-sidecar.mjs).
+ */
+export function pairingControlParams(layout, { port, webPort, addOrigins = true }) {
+  const paths = controlPaths(layout);
+  const token = fs.existsSync(paths.controlDir) ? readControlToken(paths.controlDir) : null;
+  if (!token) return { query: "", fragment: "" };
+  if (addOrigins) addAllowedOrigins(paths.controlDir, webOrigins(webPort));
+  return { query: `&control=${encodeURIComponent(controlUrl(port))}`, fragment: `&controlToken=${token}` };
+}
+
+/** The web port the launcher last started with (it allows that bot-web on every start), or null. */
+export function launcherWebPort(layout) {
+  try {
+    const port = JSON.parse(fs.readFileSync(path.join(layout.runDir, "supervisor.json"), "utf8")).webPort;
+    return Number.isInteger(port) ? port : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `pair --forget-origin <port|origin>`: removes bot-web origins from the shared origins.json (a
+ * port means both its 127.0.0.1 and localhost origins; or an exact entry of the file, loopback
+ * or not). Nothing else changes; no pairing code is minted. Throws on a value that is none of
+ * these, and, unless `force`, before removing the launcher's own bot-web (`ownWebPort`).
+ */
+export function forgetPairingOrigins(layout, values, { ownWebPort = null, force = false } = {}) {
+  const paths = controlPaths(layout);
+  const exists = fs.existsSync(paths.controlDir);
+  const entries = exists ? readOriginEntries(paths.controlDir) : [];
+  const origins = values.flatMap((value) => {
+    const text = String(value).trim();
+    if (/^\d{1,5}$/.test(text) && Number(text) > 0 && Number(text) < 65536) return webOrigins(Number(text));
+    const origin = text.replace(/\/+$/, "");
+    if (/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d{1,5}$/.test(origin)) return [origin];
+    if (entries.includes(text)) return [text];
+    throw new Error(`not a port, a loopback origin or an entry of origins.json: ${JSON.stringify(text.slice(0, 80))}`);
+  });
+  if (!exists) return { removed: [], remaining: [] };
+  const own = ownWebPort === null ? [] : webOrigins(ownWebPort);
+  return removeAllowedOrigins(paths.controlDir, origins, (removed) => {
+    const mine = removed.filter((origin) => own.includes(origin));
+    if (mine.length > 0 && !force) {
+      throw new Error(`${mine.join(", ")} is the launcher's own bot-web (start allows it again); pass --force to remove it anyway`);
+    }
+  });
+}

@@ -1,0 +1,635 @@
+/**
+ * `/bots/:slug/memory`: every memory file of the Bot (MEMORY.md, USER.md, DREAMS.md, memory/**),
+ * search across them (`projects.searchContents`, memory files only), view with "learned today"
+ * markers, and edit MEMORY.md, USER.md ("About you") and memory/ notes with a conflict-safe save
+ * (the Bot may write while you edit). Persona and harness files never show here.
+ */
+import { restartNote } from "@open-bots/bot-kit/bots";
+import { addedLines, isLearnedToday, memoryFileLabel, memoryImports, memorySearchGroups, neutralizeImport, type ImportVerdict, type MemoryAccess } from "@open-bots/bot-kit/memory";
+import { Button } from "@open-bots/bot-ui/components/button";
+import { Input } from "@open-bots/bot-ui/components/input";
+import { Spinner } from "@open-bots/bot-ui/components/spinner";
+import { Textarea } from "@open-bots/bot-ui/components/textarea";
+import { useCopyToClipboard } from "@open-bots/bot-ui/hooks/useCopyToClipboard";
+import { cn } from "@open-bots/bot-ui/lib/utils";
+import { Link, useParams } from "@tanstack/react-router";
+import { ChevronLeftIcon, FileTextIcon, SearchIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+
+import { PageBody, PageHeader } from "../../app/shell/PageHeader";
+import { useShell } from "../../app/shell/ShellContext";
+import { t3 } from "../../connection/client";
+import { runCommand } from "../../lib/commands";
+import { PHONE_INPUT, PHONE_TAP } from "../connection/ui";
+import { refreshMemory, saveMemoryFile, useMemory, type MemoryFile, type MemorySnapshot, type MemoryTarget } from "./memoryStore";
+import { useMemoryTarget, useMemoryWrites } from "./MemorySection";
+import { useDetailsBot, type DetailsBot } from "./useDetailsBot";
+import { browserZone, useMinuteNow } from "./ui";
+
+/** "Saved", what the save kept as text, and when the Bot sees it (a USER.md/MEMORY.md save restarts its sessions). */
+function savedText(escapedImports: number, sessions: Parameters<typeof restartNote>[0]): string {
+  const escaped = escapedImports > 0 ? ` · ${escapedImports === 1 ? "an @ mention" : `${escapedImports} @ mentions`} kept as text (\\@), so Claude won't import a file` : "";
+  const note = restartNote(sessions);
+  return `Saved${escaped}${note ? ` · ${note}` : ""}`;
+}
+
+/** Why a listed file can't be edited here (the panel writes MEMORY.md, USER.md and memory/ Markdown notes only). */
+function viewOnlyReason(path: string, access: MemoryAccess): string {
+  if (access !== "view") return "";
+  if (path === "DREAMS.md") return "View only: the Bot's own reflections";
+  return "View only: this page edits Markdown (.md) notes";
+}
+
+function Header(props: { readonly bot: DetailsBot | null; readonly slug: string }) {
+  const shell = useShell();
+  if (shell.mode === "phone") {
+    // The shell's header goes back home; this page belongs to the Bot's chat.
+    return (
+      <header className="flex h-[calc(4rem+env(safe-area-inset-top))] shrink-0 items-center gap-2.5 px-4 pt-[env(safe-area-inset-top)]">
+        <Button aria-label="Back to the chat" className="size-11! rounded-full bg-surface shadow-float" render={<Link params={{ slug: props.slug }} to="/bots/$slug" />} size="icon-xl" variant="ghost">
+          <ChevronLeftIcon />
+        </Button>
+        <div className="min-w-0">
+          <h1 className="truncate text-[17px] font-semibold text-strong">Memory</h1>
+          {props.bot ? <p className="truncate text-[13px] text-muted-foreground">{props.bot.name}</p> : null}
+        </div>
+      </header>
+    );
+  }
+  return (
+    <PageHeader
+      leading={
+        <Button aria-label="Back to the chat" render={<Link params={{ slug: props.slug }} to="/bots/$slug" />} size="icon-sm" variant="ghost">
+          <ChevronLeftIcon />
+        </Button>
+      }
+      subtitle={props.bot ? <span className="font-mono text-[11.5px]">{props.bot.workspaceRoot}</span> : undefined}
+      title={props.bot ? `${props.bot.name} · Memory` : "Memory"}
+    />
+  );
+}
+
+type SearchState = { readonly status: "idle" } | { readonly status: "searching"; readonly query: string } | { readonly status: "done"; readonly query: string; readonly groups: ReturnType<typeof memorySearchGroups<SearchMatch>>; readonly truncated: boolean } | { readonly status: "error"; readonly query: string; readonly error: string };
+type SearchMatch = { readonly path: string; readonly line: number; readonly text: string; readonly ranges: ReadonlyArray<{ readonly start: number; readonly end: number }> };
+
+function useMemorySearch(target: MemoryTarget, query: string): SearchState {
+  const [state, setState] = useState<SearchState>({ status: "idle" });
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      setState({ status: "idle" });
+      return;
+    }
+    setState({ status: "searching", query: trimmed });
+    let cancelled = false;
+    const id = window.setTimeout(() => {
+      void runCommand(t3.files.search, { environmentId: target.environmentId, workspaceRoot: target.workspaceRoot, query: trimmed, limit: 200 }).then((result) => {
+        if (cancelled) return;
+        setState(result.ok ? { status: "done", query: trimmed, groups: memorySearchGroups(result.value.matches), truncated: result.value.truncated } : { status: "error", query: trimmed, error: result.error });
+      });
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(id);
+    };
+  }, [query, target.environmentId, target.workspaceRoot]);
+  return state;
+}
+
+function Highlighted(props: { readonly text: string; readonly ranges: SearchMatch["ranges"] }) {
+  const parts: Array<ReactNode> = [];
+  let at = 0;
+  for (const [index, range] of props.ranges.entries()) {
+    if (range.start > at) parts.push(props.text.slice(at, range.start));
+    parts.push(
+      <mark className="rounded-xs bg-bot-tint px-0.5 text-strong" key={index}>
+        {props.text.slice(range.start, range.end)}
+      </mark>,
+    );
+    at = range.end;
+  }
+  parts.push(props.text.slice(at));
+  return <>{parts}</>;
+}
+
+function FileList(props: { readonly memory: MemorySnapshot; readonly selected: string | null; readonly onSelect: (path: string) => void; readonly learned: ReadonlyMap<string, number> }) {
+  return (
+    <nav aria-label="Memory files" className="grid gap-0.5" data-testid="memory-files">
+      {props.memory.files.map((file) => {
+        const count = props.learned.get(file.path) ?? 0;
+        return (
+          <button
+            aria-current={props.selected === file.path ? "page" : undefined}
+            className={cn("grid w-full grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-2 py-1.5 text-start hover:bg-row-hover max-md:min-h-11", props.selected === file.path && "bg-row-active shadow-row")}
+            data-path={file.path}
+            data-testid="memory-file"
+            key={file.path}
+            onClick={() => props.onSelect(file.path)}
+            type="button"
+          >
+            <FileTextIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+            <span className="min-w-0">
+              <span className="block truncate text-[13px] font-medium text-strong max-md:text-[15px]">{memoryFileLabel(file.path)}</span>
+              <span className="block truncate font-mono text-[11px] text-faint max-md:text-[12px]">{file.path}</span>
+            </span>
+            {count > 0 ? (
+              <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground" title={`${count} learned today`}>
+                <span aria-hidden="true" className="size-[5px] rounded-full bg-warning" />
+                {count}
+              </span>
+            ) : file.access === "view" ? (
+              <span className="text-[11px] text-faint">view</span>
+            ) : (
+              <span />
+            )}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+type Merged = { readonly kind: "merged"; readonly merged: string; readonly theirs: string; readonly added: ReadonlyArray<string> };
+
+type Conflict =
+  | Merged
+  /** The merge is in the editor; the pre-merge draft (and what it was based on) is kept for Undo, which offers the merge again. */
+  | { readonly kind: "merge-loaded"; readonly added: ReadonlyArray<string>; readonly premerge: { readonly draft: string; readonly loaded: string }; readonly offer: Merged }
+  | { readonly kind: "conflict"; readonly theirs: string; readonly conflicts: number }
+  | { readonly kind: "gone" };
+
+const linesWord = (count: number) => (count === 1 ? "1 line" : `${count} lines`);
+
+const IMPORT_VERDICT: Readonly<Record<ImportVerdict, string>> = {
+  memory: "a memory file",
+  unlisted: "a file this panel doesn't show",
+  outside: "outside the Bot folder",
+  "dot-path": "a hidden file or folder",
+  persona: "a persona or harness file",
+  "not-a-path": "not a file path",
+};
+
+/**
+ * The file's `@` imports: Claude loads each one into every session (CLAUDE.md imports MEMORY.md and
+ * follows imports inside it). Unsafe ones are escaped on any save; Neutralize escapes one now.
+ */
+function ImportList(props: { readonly contents: string; readonly canNeutralize: boolean; readonly note: string | null; readonly busy: boolean; readonly onNeutralize: (site: number) => void }) {
+  const imports = memoryImports(props.contents);
+  if (imports.length === 0) return null;
+  const unsafe = imports.filter((found) => !found.safe).length;
+  return (
+    <div className="grid gap-1 rounded-xl border border-border-soft px-3 py-2" data-testid="memory-imports">
+      <div className="text-[11.5px] text-muted-foreground max-md:text-[12.5px]">
+        <span className="font-medium text-strong">@ imports</span> · Claude loads each of these with this file
+        {unsafe > 0 ? (
+          <span className="text-warning-foreground">
+            {" "}
+            · {unsafe === 1 ? "1 is" : `${unsafe} are`} not safe{props.canNeutralize ? " and will be neutralized on your next save" : ""}
+          </span>
+        ) : null}
+      </div>
+      {imports.map((found) => (
+        <div className="flex min-h-7 items-center gap-2 text-[12.5px] max-md:min-h-11" data-safe={found.safe} data-testid="memory-import" key={found.site}>
+          <code className="min-w-0 truncate font-mono text-[12px] text-foreground">{found.token}</code>
+          <span className={cn("shrink-0", found.safe ? "text-muted-foreground" : "text-warning-foreground")}>{IMPORT_VERDICT[found.verdict]}</span>
+          {props.canNeutralize ? (
+            <Button className={cn("ms-auto", PHONE_TAP)} data-testid="memory-neutralize" disabled={props.busy} onClick={() => props.onNeutralize(found.site)} size="xs" variant="ghost">
+              Neutralize
+            </Button>
+          ) : null}
+        </div>
+      ))}
+      {props.note ? <p className="text-[11.5px] text-muted-foreground">{props.note}</p> : null}
+    </div>
+  );
+}
+
+function FileView(props: { readonly target: MemoryTarget; readonly botName: string; readonly file: MemoryFile; readonly ledger: MemorySnapshot["ledger"]; readonly focusLine: number | null; readonly writes: ReadonlyMap<string, string>; readonly onDirty: (dirty: boolean) => void }) {
+  const { file } = props;
+  const nowMs = useMinuteNow();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(file.contents);
+  const [loaded, setLoaded] = useState(file.contents);
+  const [busy, setBusy] = useState(false);
+  const [conflict, setConflict] = useState<Conflict | null>(null);
+  const [message, setMessage] = useState<{ readonly tone: "ok" | "error"; readonly text: string } | null>(null);
+  // "Copy mine" confirms: "Copied" for 1.5 s (T3's clipboard hook).
+  const [copiedOnce, setCopiedOnce] = useState(false);
+  const { copyToClipboard, isCopied } = useCopyToClipboard({ timeout: 1_500, target: "your edits", onCopy: () => setCopiedOnce(true) });
+  // Cancel with unsaved edits asks first, in place (QA-019).
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const lineRefs = useRef(new Map<number, HTMLElement>());
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+
+  // The editor opens at the top of the file, caret first (not scrolled to the end).
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editing || !editor) return;
+    editor.focus({ preventScroll: true });
+    editor.setSelectionRange(0, 0);
+    editor.scrollTop = 0;
+  }, [editing]);
+  const dirty = editing && draft !== loaded;
+  useEffect(() => {
+    if (!dirty) setConfirmDiscard(false);
+  }, [dirty]);
+  const stopEditing = () => {
+    setConfirmDiscard(false);
+    setEditing(false);
+    setDraft(file.contents);
+    setLoaded(file.contents);
+    setConflict(null);
+  };
+
+  useEffect(() => props.onDirty(dirty), [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Follow the file while not editing (the Bot may write to it).
+  useEffect(() => {
+    if (!editing) {
+      setDraft(file.contents);
+      setLoaded(file.contents);
+    }
+  }, [file.contents, editing]);
+
+  useEffect(() => {
+    if (props.focusLine === null) return;
+    lineRefs.current.get(props.focusLine)?.scrollIntoView({ block: "center" });
+  }, [props.focusLine, file.path]);
+
+  useEffect(() => {
+    if (message?.tone !== "ok") return;
+    const id = window.setTimeout(() => setMessage(null), 3_000);
+    return () => window.clearTimeout(id);
+  }, [message]);
+
+  const learnedLines = useMemo(() => {
+    const lines = new Set<number>();
+    for (const entry of file.entries) if (isLearnedToday(props.ledger, entry, { nowMs, timeZone: browserZone() })) lines.add(entry.line);
+    return lines;
+  }, [file.entries, props.ledger, nowMs]);
+
+  const save = async (force = false, contents = draft, base = loaded) => {
+    setBusy(true);
+    setMessage(null);
+    const outcome = await saveMemoryFile(props.target, file.path, base, contents, { force, writes: props.writes });
+    setBusy(false);
+    switch (outcome.kind) {
+      case "saved":
+        setConflict(null);
+        setEditing(false);
+        setLoaded(outcome.contents);
+        setMessage({ tone: "ok", text: savedText(outcome.escapedImports, outcome.sessions) });
+        return;
+      case "merged":
+        setConflict({ kind: "merged", merged: outcome.contents, theirs: outcome.theirs, added: addedLines(base, outcome.theirs) });
+        return;
+      case "conflict":
+        setConflict({ kind: "conflict", theirs: outcome.theirs, conflicts: outcome.conflicts });
+        return;
+      case "gone":
+        setConflict({ kind: "gone" });
+        return;
+      case "error":
+        setMessage({ tone: "error", text: outcome.error });
+    }
+  };
+
+  /** Escapes one import and saves (not editing): a Bot write meanwhile merges in, since the change is one character. */
+  const neutralize = async (site: number) => {
+    setBusy(true);
+    setMessage(null);
+    const options = { writes: props.writes };
+    let outcome = await saveMemoryFile(props.target, file.path, file.contents, neutralizeImport(file.contents, site), options);
+    if (outcome.kind === "merged") outcome = await saveMemoryFile(props.target, file.path, outcome.theirs, outcome.contents, options);
+    setBusy(false);
+    if (outcome.kind === "saved") {
+      setLoaded(outcome.contents);
+      const note = restartNote(outcome.sessions);
+      setMessage({ tone: "ok", text: `${outcome.escapedImports > 0 ? `Neutralized, with ${outcome.escapedImports} more unsafe @ ${outcome.escapedImports === 1 ? "import" : "imports"}` : "Neutralized"}${note ? ` · ${note}` : ""}` });
+    } else {
+      setMessage({ tone: "error", text: outcome.kind === "error" ? outcome.error : outcome.kind === "gone" ? `${file.path} is gone.` : `${file.path} changed meanwhile; try again.` });
+    }
+  };
+
+  const lines = file.contents.split("\n");
+  const editable = file.access === "edit" && !file.truncated;
+
+  return (
+    <div className="flex min-h-0 min-w-0 flex-col gap-3" data-path={file.path} data-testid="memory-view">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="truncate font-mono text-[12.5px] text-strong" data-testid="memory-path">
+            {file.path}
+          </div>
+          <div className="text-[11.5px] text-muted-foreground max-md:text-[12.5px]">
+            {file.truncated ? "Too large to show in full or edit here" : viewOnlyReason(file.path, file.access) || `${file.entries.length} ${file.entries.length === 1 ? "entry" : "entries"}${learnedLines.size > 0 ? ` · ${learnedLines.size} learned today` : ""}`}
+          </div>
+        </div>
+        {message ? (
+          <span
+            className={cn("text-xs enter-fade", message.tone === "ok" ? "text-success-foreground" : "text-error-foreground")}
+            data-testid="memory-message"
+            // A new message fades in again.
+            key={message.text}
+            role={message.tone === "error" ? "alert" : "status"}
+          >
+            {message.text}
+          </span>
+        ) : null}
+        {editable && !editing ? (
+          <Button className={PHONE_TAP} data-testid="memory-edit" onClick={() => setEditing(true)} size="sm" variant="outline">
+            Edit
+          </Button>
+        ) : null}
+        {editing && confirmDiscard ? (
+          <div className="flex flex-wrap items-center gap-2" data-testid="memory-discard-confirm" role="group" aria-label="Discard your changes?">
+            <span className="text-[13px] text-strong">Discard your changes?</span>
+            <Button autoFocus className={PHONE_TAP} data-testid="memory-keep-editing" onClick={() => setConfirmDiscard(false)} size="sm" variant="outline">
+              Keep editing
+            </Button>
+            <Button className={PHONE_TAP} data-testid="memory-discard" onClick={stopEditing} size="sm" variant="destructive">
+              Discard
+            </Button>
+          </div>
+        ) : editing ? (
+          <>
+            <Button
+              className={PHONE_TAP}
+              data-testid="memory-cancel"
+              disabled={busy}
+              onClick={() => (dirty ? setConfirmDiscard(true) : stopEditing())}
+              size="sm"
+              variant="ghost"
+            >
+              Cancel
+            </Button>
+            <Button className={PHONE_TAP} data-testid="memory-save" disabled={busy || !dirty} onClick={() => void save()} size="sm">
+              {busy ? "Saving…" : "Save"}
+            </Button>
+          </>
+        ) : null}
+      </div>
+      {conflict ? (
+        <div className="grid gap-2 rounded-xl bg-warning-surface px-3.5 py-3 text-[13px] enter-drop" data-testid="memory-conflict" data-kind={conflict.kind} role="alert">
+          <p className="text-strong">
+            {conflict.kind === "merged"
+              ? `${file.path} changed while you were editing: the Bot added ${linesWord(conflict.added.length)}. Your edits merge cleanly with it.`
+              : conflict.kind === "merge-loaded"
+                ? `The editor now has your edits plus the Bot's ${linesWord(conflict.added.length)}. Save to keep both, or undo.`
+                : conflict.kind === "conflict"
+                  ? `${file.path} changed while you were editing, and both of you changed the same lines.`
+                  : `${file.path} was removed while you were editing.`}
+          </p>
+          {(conflict.kind === "merged" || conflict.kind === "merge-loaded") && conflict.added.length > 0 ? (
+            <ul className="grid gap-0.5 rounded-lg bg-surface/70 px-2.5 py-1.5 font-mono text-[12px] text-foreground" data-testid="memory-added">
+              {conflict.added.slice(0, 6).map((line, index) => (
+                <li className="truncate" key={`${index}:${line}`}>
+                  + {line}
+                </li>
+              ))}
+              {conflict.added.length > 6 ? <li className="text-muted-foreground">+ {conflict.added.length - 6} more</li> : null}
+            </ul>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            {conflict.kind === "merged" ? (
+              <Button
+                className={PHONE_TAP}
+                data-testid="memory-use-merge"
+                onClick={() => {
+                  setConflict({ kind: "merge-loaded", added: conflict.added, premerge: { draft, loaded }, offer: conflict });
+                  setDraft(conflict.merged);
+                  setLoaded(conflict.theirs);
+                }}
+                size="xs"
+              >
+                Load the merge
+              </Button>
+            ) : null}
+            {conflict.kind === "merge-loaded" ? (
+              <Button
+                className={PHONE_TAP}
+                data-testid="memory-undo-merge"
+                onClick={() => {
+                  setDraft(conflict.premerge.draft);
+                  setLoaded(conflict.premerge.loaded);
+                  setConflict(conflict.offer);
+                }}
+                size="xs"
+                variant="outline"
+              >
+                Undo
+              </Button>
+            ) : null}
+            {conflict.kind === "conflict" || conflict.kind === "gone" ? (
+              <Button className={PHONE_TAP} data-testid="memory-keep-mine" disabled={busy} onClick={() => void save(true)} size="xs" variant="outline">
+                {conflict.kind === "gone" ? "Save it again" : "Keep mine"}
+              </Button>
+            ) : null}
+            {conflict.kind === "conflict" ? (
+              <Button
+                className={PHONE_TAP}
+                data-testid="memory-take-theirs"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(draft).catch(() => undefined);
+                  setDraft(conflict.theirs);
+                  setLoaded(conflict.theirs);
+                  setConflict(null);
+                  setMessage({ tone: "ok", text: "Loaded the Bot's version; yours is on the clipboard" });
+                }}
+                size="xs"
+                variant="outline"
+              >
+                Use the Bot's version
+              </Button>
+            ) : null}
+            {conflict.kind !== "merge-loaded" ? (
+              <Button className={PHONE_TAP} data-testid="memory-copy-mine" onClick={() => copyToClipboard(draft)} size="xs" variant="ghost">
+                {/* "Copied" for 1.5 s, both labels fading in once the first copy happened. */}
+                <span className={copiedOnce ? "enter-fade" : undefined} key={isCopied ? "copied" : "copy"}>
+                  {isCopied ? "Copied" : "Copy mine"}
+                </span>
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+      {editing ? null : (
+        <ImportList
+          busy={busy}
+          canNeutralize={editable}
+          contents={file.contents}
+          note={editable ? null : `${viewOnlyReason(file.path, file.access) || "View only"}, so its imports can't be neutralized from here. To drop an unsafe one, ask ${props.botName} to remove it.`}
+          onNeutralize={(site) => void neutralize(site)}
+        />
+      )}
+      {editing ? (
+        <Textarea
+          aria-label={`Edit ${file.path}`}
+          // The control caps its textarea at 16rem; the editor is a page, so it grows to 70dvh, then scrolls.
+          // No font size: the control's own (16px on phones) keeps iOS from zooming in; a smaller one
+          // here won on phones (B2). Phones get a 40dvh floor, so the keyboard doesn't hide the caret.
+          className="font-mono leading-relaxed [&_textarea]:max-h-[70dvh] [&_textarea]:min-h-[50dvh] max-md:[&_textarea]:min-h-[40dvh]"
+          data-testid="memory-editor"
+          ref={editorRef}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "s" && (event.metaKey || event.ctrlKey)) {
+              event.preventDefault();
+              if (dirty && !busy) void save();
+            }
+          }}
+          value={draft}
+        />
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-border-soft bg-surface py-2" data-testid="memory-content">
+          {file.contents.trim() === "" ? (
+            <p className="px-4 py-2 text-[13px] text-faint">Empty.</p>
+          ) : (
+            <ol className="font-mono text-[12.5px] leading-relaxed max-md:text-[13.5px]">
+              {lines.map((line, index) => {
+                const number = index + 1;
+                const learned = learnedLines.has(number);
+                return (
+                  <li
+                    className={cn("grid grid-cols-[2.75rem_minmax(0,1fr)] pe-4", props.focusLine === number && "bg-bot-tint", learned && "bg-warning-surface")}
+                    data-learned={learned || undefined}
+                    key={number}
+                    ref={(element) => {
+                      if (element) lineRefs.current.set(number, element);
+                      else lineRefs.current.delete(number);
+                    }}
+                  >
+                    <span aria-hidden="true" className="relative select-none pe-3 text-end text-faint">
+                      {learned ? <span className="absolute start-2 top-[0.6em] size-[5px] rounded-full bg-warning" title="Learned today" /> : null}
+                      {number}
+                    </span>
+                    <span className="whitespace-pre-wrap break-words text-foreground">{line || " "}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MemoryBody(props: { readonly bot: DetailsBot }) {
+  const { bot } = props;
+  const shell = useShell();
+  const nowMs = useMinuteNow();
+  const target = useMemoryTarget(bot);
+  const writes = useMemoryWrites(bot);
+  const memory = useMemory(target, writes);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [focusLine, setFocusLine] = useState<number | null>(null);
+  const [query, setQuery] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const search = useMemorySearch(target, query);
+  const file = memory.files.find((candidate) => candidate.path === selected) ?? memory.files[0] ?? null;
+  const learned = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const entry of memory.files.flatMap((candidate) => candidate.entries)) {
+      if (isLearnedToday(memory.ledger, entry, { nowMs, timeZone: browserZone() })) counts.set(entry.path, (counts.get(entry.path) ?? 0) + 1);
+    }
+    return counts;
+  }, [memory.files, memory.ledger, nowMs]);
+
+  const select = (path: string, line: number | null = null) => {
+    if (dirty && path !== file?.path && !window.confirm("Discard your unsaved edits?")) return;
+    setSelected(path);
+    setFocusLine(line);
+  };
+
+  const sidebar = (
+    <div className="grid content-start gap-3">
+      <div className={cn("relative", PHONE_INPUT)}>
+        <SearchIcon aria-hidden="true" className="pointer-events-none absolute start-2.5 top-1/2 z-10 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Input aria-label="Search memory" className="[&_[data-slot=input]]:ps-8" data-testid="memory-search" enterKeyHint="search" onChange={(event) => setQuery(event.target.value)} placeholder="Search memory" type="search" value={query} />
+      </div>
+      {search.status === "idle" ? (
+        <FileList learned={learned} memory={memory} onSelect={(path) => select(path)} selected={file?.path ?? null} />
+      ) : search.status === "searching" ? (
+        <p className="inline-flex items-center gap-2 px-1 text-xs text-muted-foreground">
+          <Spinner className="size-3.5" /> Searching
+        </p>
+      ) : search.status === "error" ? (
+        <p className="px-1 text-xs text-error-foreground">{search.error}</p>
+      ) : search.groups.length === 0 ? (
+        <p className="px-1 text-xs text-muted-foreground" data-testid="memory-search-empty">
+          No memory mentions “{search.query}”.
+        </p>
+      ) : (
+        <div className="grid gap-3" data-testid="memory-results">
+          {search.groups.map((group) => (
+            <div className="grid gap-0.5" key={group.path}>
+              <div className="px-1 font-mono text-[11px] text-faint">{group.path}</div>
+              {group.matches.map((match) => (
+                <button
+                  className="grid grid-cols-[2rem_minmax(0,1fr)] gap-1 rounded-md px-1 py-1 text-start text-[12.5px] hover:bg-row-hover max-md:min-h-11 max-md:text-[14px]"
+                  data-testid="memory-result"
+                  key={`${match.path}:${match.line}`}
+                  onClick={() => select(group.path, match.line)}
+                  type="button"
+                >
+                  <span className="text-end font-mono text-[11px] text-faint">{match.line}</span>
+                  <span className="truncate text-foreground">
+                    <Highlighted ranges={match.ranges} text={match.text} />
+                  </span>
+                </button>
+              ))}
+            </div>
+          ))}
+          {search.truncated ? <p className="px-1 text-[11px] text-faint">More matches than shown; narrow the search.</p> : null}
+        </div>
+      )}
+    </div>
+  );
+
+  if (memory.status === "loading" && memory.files.length === 0) {
+    return (
+      <p className="inline-flex items-center gap-2 text-sm text-muted-foreground" data-testid="memory-loading">
+        <Spinner className="size-4" /> Reading memory
+      </p>
+    );
+  }
+  if (memory.files.length === 0) {
+    return (
+      <div className="grid justify-items-start gap-2" data-testid="memory-none">
+        <p className="text-sm text-muted-foreground">{memory.error ? `Couldn't read memory: ${memory.error}` : `${bot.name} has no memory files yet. It keeps durable facts in MEMORY.md.`}</p>
+        <Button className={PHONE_TAP} onClick={() => void refreshMemory(target, writes)} size="sm" variant="outline">
+          Read again
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div className={cn("grid gap-6", shell.mode === "phone" ? "grid-cols-1" : "grid-cols-[minmax(0,13rem)_minmax(0,1fr)]")} data-testid="memory-page">
+      {sidebar}
+      {file ? <FileView botName={bot.name} file={file} focusLine={focusLine} key={file.path} ledger={memory.ledger} onDirty={setDirty} target={target} writes={writes} /> : null}
+    </div>
+  );
+}
+
+export function MemoryPage() {
+  const { slug } = useParams({ strict: false }) as { slug: string };
+  const state = useDetailsBot(slug);
+  const bot = state.status === "ready" ? state.bot : null;
+  return (
+    <>
+      <Header bot={bot} slug={slug} />
+      <PageBody className="max-w-5xl">
+        {bot ? (
+          <MemoryBody bot={bot} />
+        ) : state.status === "loading" ? (
+          <p className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+            <Spinner className="size-4" /> Loading
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground">{state.status === "no-server" ? "Connect a server to see this Bot's memory." : state.status === "unpaired" ? "Pair with this server's launcher to open this Bot's memory." : `There is no Bot called “${slug}” on this server.`}</p>
+        )}
+      </PageBody>
+    </>
+  );
+}

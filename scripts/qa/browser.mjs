@@ -1,0 +1,372 @@
+#!/usr/bin/env node
+// Headless browser checks without any npm dependency: drives a local
+// Chrome/Chromium (Playwright's chrome-headless-shell in ~/.cache/ms-playwright,
+// or $OPEN_BOTS_CHROME) over the DevTools protocol with Node's built-in WebSocket.
+// For agents that cannot use T3's preview tools. A fresh, throwaway profile is
+// used every run, so it never touches anyone's browser profile.
+//
+//   node scripts/qa/browser.mjs --url http://127.0.0.1:5174/ \
+//     [--width 1440 --height 900] [--dark] [--wait-for "[data-testid=home]"] \
+//     [--eval "document.title"] [--screenshot /tmp/home.png] [--steps steps.json]
+//
+// --steps runs a JSON array of actions in order:
+//   {"goto": url} | {"waitFor": selector} | {"click": selector} | {"type": [selector, text]}
+//   {"press": key} | {"eval": expression} | {"screenshot": path} | {"sleep": ms}
+//   {"viewport": [width, height]} | {"dark": true|false} (prefers-color-scheme, for theme "system")
+//   {"timezone": "America/Los_Angeles"} (the page's time zone, e.g. a server clock that differs; then reload)
+//   {"wsStats": "reset" | "read"} (WebSocket bytes/frames received and T3 subscribeThread
+//   requests opened, interrupted and open now; "read" adds them to the report's evals)
+//   Motion and performance (docs/design/motion):
+//   {"reducedMotion": true|false} (prefers-reduced-motion; also --reduced-motion)
+//   --fine-pointer: report a mouse ((hover: hover) and (pointer: fine)); headless Chrome otherwise
+//   reports none, so hover-gated styles and motion never apply
+//   {"cpuThrottle": 4} (Emulation.setCPUThrottlingRate; 1 is off)
+//   {"playbackRate": 0.1} (every CSS transition, animation and Element.animate() at that speed)
+//   {"touch": true|false} (touch emulation) | {"tap": selector} (a touch tap at its centre; the
+//   finger stays down 60 ms, or "holdMs": 700 for a long press) | {"pen": selector} (a stylus press
+//   there, pointerType "pen", with the same "holdMs")
+//   {"trace": "start"} or {"trace": {"start": [categories]}} | {"trace": {"stop": "/tmp/t.json"}}
+//   (a DevTools trace, written there; "stop" adds {trace, events, longTasksMs} to the evals:
+//   main-thread tasks over 50 ms; add "disabled-by-default-v8.cpu_profiler" for JS samples)
+//   {"initScript": source} (runs before any page script on every later navigation, e.g. a React
+//   DevTools hook that records commits: install it, then goto)
+// Prints a JSON report (eval results, console errors, failed requests).
+//
+// Chrome runs without a session bus (DBUS_SESSION_BUS_ADDRESS=disabled:, --password-store=basic):
+// otherwise libdbus may launch a dbus-daemon that outlives the browser and holds an inotify
+// instance. On exit, any dbus-daemon this launch still left behind is stopped (dbus-reaper.mjs).
+// `node scripts/qa/browser-dbus-check.mjs` checks both.
+import { randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { parseArgs } from "node:util";
+
+import { chromeEnv, reapLaunchDaemons } from "./dbus-reaper.mjs";
+
+const { values } = parseArgs({
+  options: {
+    url: { type: "string" },
+    width: { type: "string", default: "1440" },
+    height: { type: "string", default: "900" },
+    dark: { type: "boolean", default: false },
+    "reduced-motion": { type: "boolean", default: false },
+    "fine-pointer": { type: "boolean", default: false },
+    "wait-for": { type: "string" },
+    eval: { type: "string", multiple: true },
+    screenshot: { type: "string" },
+    steps: { type: "string" },
+    timeout: { type: "string", default: "20000" },
+  },
+});
+
+function findChrome() {
+  if (process.env.OPEN_BOTS_CHROME) return process.env.OPEN_BOTS_CHROME;
+  const root = path.join(os.homedir(), ".cache", "ms-playwright");
+  if (fs.existsSync(root)) {
+    for (const dir of fs.readdirSync(root).sort().reverse()) {
+      for (const candidate of [
+        path.join(root, dir, "chrome-headless-shell-linux64", "chrome-headless-shell"),
+        path.join(root, dir, "chrome-linux64", "chrome"),
+        path.join(root, dir, "chrome-linux", "chrome"),
+      ]) {
+        if (fs.existsSync(candidate)) return candidate;
+      }
+    }
+  }
+  throw new Error("no Chrome found; set OPEN_BOTS_CHROME=/path/to/chrome");
+}
+
+const timeoutMs = Number(values.timeout);
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), "open-bots-qa-"));
+const launchMarker = randomUUID();
+const launchedAt = Date.now();
+const chrome = spawn(
+  findChrome(),
+  [
+    "--headless",
+    "--remote-debugging-port=0",
+    `--user-data-dir=${profile}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-gpu",
+    "--hide-scrollbars",
+    ...(values["fine-pointer"] ? ["--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"] : []),
+    // No keyring (Secret Service over the session bus) for cookie encryption.
+    "--password-store=basic",
+    "about:blank",
+  ],
+  // Its own process group, so cleanup can stop every Chrome process at once.
+  { stdio: ["ignore", "ignore", "pipe"], env: chromeEnv(launchMarker), detached: true },
+);
+
+const report = { console: [], pageErrors: [], failedRequests: [], evals: [], screenshots: [] };
+let socket;
+let nextId = 0;
+const pending = new Map();
+const waiters = [];
+
+let cleanedUp = false;
+/** Once, on every way out (an early failure, a signal, the normal end): Chrome, its profile, any leaked bus. */
+function cleanup() {
+  if (cleanedUp) return;
+  cleanedUp = true;
+  try {
+    socket?.close();
+  } catch {}
+  // The whole group: helper processes left running would keep writing into the profile.
+  try {
+    process.kill(-chrome.pid, "SIGKILL");
+  } catch {
+    chrome.kill("SIGKILL");
+  }
+  reapLaunchDaemons(launchMarker, launchedAt);
+  try {
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  } catch {
+    // a stray file; the OS tmp cleaner takes it
+  }
+}
+process.on("exit", cleanup);
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(128 + os.constants.signals[signal]));
+
+const devtoolsUrl = await new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error("Chrome did not start")), 15000);
+  let buffer = "";
+  chrome.stderr.on("data", (chunk) => {
+    buffer += chunk;
+    const match = /DevTools listening on (ws:\/\/\S+)/.exec(buffer);
+    if (match) {
+      clearTimeout(timer);
+      resolve(match[1]);
+    }
+  });
+  chrome.on("exit", () => reject(new Error(`Chrome exited early: ${buffer.slice(-500)}`)));
+});
+
+socket = new WebSocket(devtoolsUrl);
+await new Promise((resolve, reject) => {
+  socket.addEventListener("open", resolve, { once: true });
+  socket.addEventListener("error", reject, { once: true });
+});
+socket.addEventListener("message", (event) => {
+  const message = JSON.parse(String(event.data));
+  if (message.id !== undefined && pending.has(message.id)) {
+    const { resolve, reject } = pending.get(message.id);
+    pending.delete(message.id);
+    if (message.error) reject(new Error(message.error.message));
+    else resolve(message.result);
+    return;
+  }
+  if (message.method === "Runtime.consoleAPICalled" && ["error", "warning"].includes(message.params.type)) {
+    report.console.push(`${message.params.type}: ${message.params.args.map((arg) => arg.value ?? arg.description ?? "").join(" ")}`.slice(0, 500));
+  }
+  if (message.method === "Runtime.exceptionThrown") {
+    report.pageErrors.push(message.params.exceptionDetails.exception?.description?.slice(0, 500) ?? "exception");
+  }
+  if (message.method === "Network.loadingFailed" && !message.params.canceled) {
+    report.failedRequests.push(message.params.errorText);
+  }
+  if (message.method === "Network.webSocketFrameReceived") {
+    ws.framesReceived += 1;
+    ws.bytesReceived += message.params.response.payloadData.length;
+  }
+  if (message.method === "Network.webSocketFrameSent") countSentFrame(message.params.response.payloadData);
+  if (message.method === "Tracing.dataCollected") trace.events.push(...message.params.value);
+  for (const waiter of [...waiters]) waiter(message);
+});
+
+// {"trace": …}: events collected from the browser session until Tracing.end completes.
+const trace = { events: [] };
+const TRACE_CATEGORIES = ["devtools.timeline", "disabled-by-default-devtools.timeline", "disabled-by-default-devtools.timeline.frame", "blink.animations", "toplevel"];
+
+// WebSocket accounting for {"wsStats": "reset" | "read"} (T3 speaks JSON Effect RPC): bytes and
+// frames received, and orchestration.subscribeThread requests opened and interrupted.
+const ws = { framesReceived: 0, bytesReceived: 0, subscribeThreadOpened: 0, subscribeThreadClosed: 0, open: new Map() };
+function countSentFrame(payload) {
+  let messages;
+  try {
+    const parsed = JSON.parse(payload);
+    messages = Array.isArray(parsed) ? parsed : [parsed];
+  } catch {
+    return;
+  }
+  for (const rpc of messages) {
+    if (rpc?._tag === "Request" && rpc.tag === "orchestration.subscribeThread") {
+      ws.open.set(String(rpc.id), rpc.payload?.threadId ?? null);
+      ws.subscribeThreadOpened += 1;
+    } else if (rpc?._tag === "Interrupt" && ws.open.delete(String(rpc.requestId))) {
+      ws.subscribeThreadClosed += 1;
+    }
+  }
+}
+
+function send(method, params = {}, sessionId) {
+  const id = ++nextId;
+  socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+  return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+}
+
+const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+const page = (method, params) => send(method, params, sessionId);
+await page("Page.enable");
+await page("Runtime.enable");
+await page("Network.enable");
+await page("Emulation.setDeviceMetricsOverride", {
+  width: Number(values.width),
+  height: Number(values.height),
+  deviceScaleFactor: 1,
+  mobile: Number(values.width) < 768,
+});
+const media = { dark: values.dark, reduced: values["reduced-motion"] };
+const applyMedia = () =>
+  page("Emulation.setEmulatedMedia", {
+    features: [
+      { name: "prefers-color-scheme", value: media.dark ? "dark" : "light" },
+      { name: "prefers-reduced-motion", value: media.reduced ? "reduce" : "no-preference" },
+    ],
+  });
+await applyMedia();
+let touchOn = false;
+let animationDomain = false;
+
+async function evaluate(expression) {
+  const result = await page("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+  if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? "evaluation failed");
+  return result.result.value;
+}
+
+async function waitFor(selector) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await evaluate(`!!document.querySelector(${JSON.stringify(selector)})`)) return;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  throw new Error(`timed out waiting for ${selector}`);
+}
+
+async function goto(url) {
+  const loaded = new Promise((resolve) => {
+    const waiter = (message) => {
+      if (message.method === "Page.loadEventFired" && message.sessionId === sessionId) {
+        waiters.splice(waiters.indexOf(waiter), 1);
+        resolve();
+      }
+    };
+    waiters.push(waiter);
+  });
+  await page("Page.navigate", { url });
+  await Promise.race([loaded, new Promise((resolve) => setTimeout(resolve, timeoutMs))]);
+}
+
+async function screenshot(file) {
+  const { data } = await page("Page.captureScreenshot", { format: "png" });
+  fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+  fs.writeFileSync(file, Buffer.from(data, "base64"));
+  report.screenshots.push(path.resolve(file));
+}
+
+async function step(action) {
+  if (action.goto) await goto(action.goto);
+  else if (action.waitFor) await waitFor(action.waitFor);
+  else if (action.click) {
+    await waitFor(action.click);
+    await evaluate(`document.querySelector(${JSON.stringify(action.click)}).click()`);
+  } else if (action.type) {
+    const [selector, text] = action.type;
+    await waitFor(selector);
+    await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+    await page("Input.insertText", { text });
+  } else if (action.press) {
+    const modifiers = (action.modifiers ?? []).reduce((bits, name) => bits | ({ Alt: 1, Control: 2, Meta: 4, Shift: 8 }[name] ?? 0), 0);
+    for (const type of ["keyDown", "keyUp"]) {
+      await page("Input.dispatchKeyEvent", { type, key: action.press, modifiers, ...(action.press.length === 1 ? { text: type === "keyDown" ? action.press : undefined } : {}) });
+    }
+  } else if (action.eval) report.evals.push(await evaluate(action.eval));
+  else if (action.screenshot) await screenshot(action.screenshot);
+  else if (action.sleep) await new Promise((resolve) => setTimeout(resolve, action.sleep));
+  else if (action.viewport) {
+    const [width, height] = action.viewport;
+    await page("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 768 });
+  } else if (action.timezone) {
+    await page("Emulation.setTimezoneOverride", { timezoneId: action.timezone });
+  } else if (action.dark !== undefined) {
+    media.dark = action.dark;
+    await applyMedia();
+  } else if (action.reducedMotion !== undefined) {
+    media.reduced = action.reducedMotion;
+    await applyMedia();
+  } else if (action.cpuThrottle !== undefined) {
+    await page("Emulation.setCPUThrottlingRate", { rate: Number(action.cpuThrottle) });
+  } else if (action.initScript !== undefined) {
+    await page("Page.addScriptToEvaluateOnNewDocument", { source: String(action.initScript) });
+  } else if (action.playbackRate !== undefined) {
+    if (!animationDomain) await page("Animation.enable");
+    animationDomain = true;
+    await page("Animation.setPlaybackRate", { playbackRate: Number(action.playbackRate) });
+  } else if (action.touch !== undefined) {
+    touchOn = action.touch;
+    await page("Emulation.setTouchEmulationEnabled", { enabled: touchOn, maxTouchPoints: touchOn ? 5 : 1 });
+  } else if (action.tap) {
+    await waitFor(action.tap);
+    if (!touchOn) await step({ touch: true });
+    const { x, y } = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(action.tap)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await page("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 1, radiusX: 4, radiusY: 4, force: 1 }] });
+    await new Promise((resolve) => setTimeout(resolve, action.holdMs ?? 60));
+    await page("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } else if (action.pen) {
+    // A stylus press at the centre (pointer events with pointerType "pen"), held 60 ms or `holdMs`.
+    await waitFor(action.pen);
+    const { x, y } = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(action.pen)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await page("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, pointerType: "pen" });
+    await page("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1, pointerType: "pen", force: 0.5 });
+    await new Promise((resolve) => setTimeout(resolve, action.holdMs ?? 60));
+    await page("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1, pointerType: "pen" });
+  } else if (action.trace === "start" || action.trace?.start) {
+    trace.events = [];
+    const categories = Array.isArray(action.trace?.start) ? action.trace.start : TRACE_CATEGORIES;
+    await send("Tracing.start", { traceConfig: { includedCategories: categories, recordMode: "recordContinuously" }, transferMode: "ReportEvents" });
+  } else if (action.trace?.stop) {
+    const complete = new Promise((resolve) => {
+      const waiter = (message) => {
+        if (message.method !== "Tracing.tracingComplete") return;
+        waiters.splice(waiters.indexOf(waiter), 1);
+        resolve();
+      };
+      waiters.push(waiter);
+    });
+    await send("Tracing.end");
+    await Promise.race([complete, new Promise((resolve) => setTimeout(resolve, timeoutMs))]);
+    const file = path.resolve(action.trace.stop);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ traceEvents: trace.events }));
+    const threads = new Map(trace.events.filter((e) => e.ph === "M" && e.name === "thread_name").map((e) => [`${e.pid}:${e.tid}`, e.args?.name]));
+    const longTasksMs = trace.events
+      .filter((e) => e.name === "RunTask" && e.ph === "X" && e.dur > 50_000 && threads.get(`${e.pid}:${e.tid}`) === "CrRendererMain")
+      .map((e) => Math.round(e.dur / 1000));
+    report.evals.push(JSON.stringify({ trace: file, events: trace.events.length, longTasksMs }));
+  } else if (action.wsStats === "reset") {
+    Object.assign(ws, { framesReceived: 0, bytesReceived: 0, subscribeThreadOpened: 0, subscribeThreadClosed: 0 });
+  } else if (action.wsStats === "read") {
+    const { open, ...counts } = ws;
+    report.evals.push(JSON.stringify({ wsStats: { ...counts, subscribeThreadOpenNow: open.size } }));
+  }
+}
+
+let exitCode = 0;
+try {
+  if (values.url) await goto(values.url);
+  if (values["wait-for"]) await waitFor(values["wait-for"]);
+  for (const expression of values.eval ?? []) report.evals.push(await evaluate(expression));
+  if (values.steps) for (const action of JSON.parse(fs.readFileSync(values.steps, "utf8"))) await step(action);
+  if (values.screenshot) await screenshot(values.screenshot);
+} catch (error) {
+  report.error = error.message;
+  exitCode = 1;
+} finally {
+  process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+  cleanup();
+}
+process.exit(exitCode);

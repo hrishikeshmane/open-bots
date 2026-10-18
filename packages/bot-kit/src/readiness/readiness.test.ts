@@ -1,0 +1,908 @@
+import type { BotsProviderStatus, ProviderView, ServerConnectionView } from "@open-bots/t3-adapter/types";
+import { describe, expect, it } from "vite-plus/test";
+
+import { normalizeBotsProviderInfo, type BotsProviderInfo, type ExecutorStatus, type NotificationsInfo } from "../control/index.ts";
+import { DEFAULT_PUSH_CONFIG } from "../notify/config.ts";
+import {
+  botRunBlocker,
+  connectionHealth,
+  explainRunFailure,
+  matchesBlocker,
+  trackBlockerSince,
+  controlFailure,
+  executorCheck,
+  pushCheck,
+  humanizeConnectionError,
+  humanizePairingError,
+  mcpWarnings,
+  parseMcpServerNames,
+  planWarning,
+  readinessReport,
+  reviewOptIns,
+  safetyCheckNeedingLook,
+  sandboxState,
+  settingsWarnings,
+  type ControlProbe,
+  type ReadinessCheck,
+  type ReadinessInput,
+} from "./index.ts";
+
+const connection = (overrides: Partial<ServerConnectionView>): ServerConnectionView => ({
+  phase: "connected",
+  ready: true,
+  error: null,
+  errorReason: null,
+  retryAt: null,
+  ...overrides,
+});
+
+describe("connectionHealth", () => {
+  it("names a down server instead of 'connecting' forever", () => {
+    const down = connectionHealth({
+      hasServer: true,
+      connection: connection({ phase: "retrying", ready: false, error: "connect ECONNREFUSED 127.0.0.1:4773", errorReason: "network", retryAt: 42 }),
+    });
+    expect(down).toEqual({
+      state: "server-down",
+      label: "Server unreachable",
+      detail: "The server did not answer: it is down, or not reachable from this browser.",
+      rawDetail: "connect ECONNREFUSED 127.0.0.1:4773",
+      retryAt: 42,
+    });
+    expect(connectionHealth({ hasServer: true, connection: connection({ phase: "idle", ready: false, error: "timeout" }) }).state).toBe("server-down");
+  });
+
+  it("tells unauthorized apart from other refusals", () => {
+    const revoked = connection({ phase: "blocked", ready: false, error: "Session revoked", errorReason: "authentication" });
+    expect(connectionHealth({ hasServer: true, connection: revoked }).state).toBe("unauthorized");
+    expect(connectionHealth({ hasServer: true, connection: { ...revoked, errorReason: "permission" } }).state).toBe("unauthorized");
+    expect(connectionHealth({ hasServer: true, connection: { ...revoked, errorReason: "unsupported" } })).toMatchObject({ state: "blocked", rawDetail: "Session revoked", detail: "The server no longer accepts this browser's session (revoked or expired). Pair again with a new link." });
+  });
+
+  it("covers none, connecting, syncing, connected and offline", () => {
+    expect(connectionHealth({ hasServer: false, connection: null }).state).toBe("none");
+    expect(connectionHealth({ hasServer: true, connection: null }).state).toBe("connecting");
+    expect(connectionHealth({ hasServer: true, connection: connection({ ready: false }) }).state).toBe("syncing");
+    expect(connectionHealth({ hasServer: true, connection: connection({}) }).state).toBe("connected");
+    expect(connectionHealth({ hasServer: true, connection: connection({ phase: "offline", ready: false }), online: false }).state).toBe("offline");
+    expect(connectionHealth({ hasServer: true, connection: connection({ phase: "offline", ready: false }), online: true }).state).toBe("server-down");
+    expect(connectionHealth({ hasServer: true, connection: connection({ phase: "unknown", ready: false }) }).state).toBe("connecting");
+  });
+});
+
+describe("humanizeConnectionError", () => {
+  it("never shows a raw transport error", () => {
+    const raw =
+      "Failed to fetch remote environment endpoint http://127.0.0.1:4873/.well-known/t3/environment (HttpClientError: Transport error (GET http://127.0.0.1:4873/.well-known/t3/environment))";
+    expect(humanizeConnectionError(raw)).toBe("The server did not answer: it is down, or not reachable from this browser.");
+    expect(humanizeConnectionError("Request timed out after 15s")).toBe("The server did not answer in time.");
+    expect(humanizeConnectionError("invalid_credential")).toBe("The server no longer accepts this browser's session (revoked or expired). Pair again with a new link.");
+    // T3's own wording for a revoked session (the saved-servers list, QA-029).
+    expect(humanizeConnectionError("The environment credential is invalid.")).toBe("The server no longer accepts this browser's session (revoked or expired). Pair again with a new link.");
+    expect(humanizeConnectionError("The environment credential does not grant the required access.")).toContain("Pair again");
+    expect(humanizeConnectionError("Unsupported protocol 3 (SchemaError: bad (x))")).toBe("Unsupported protocol 3");
+    expect(humanizeConnectionError("  ")).toBeNull();
+  });
+});
+
+describe("humanizePairingError", () => {
+  it("says a wrong or expired code is one, and how to get a new one (QA-029)", () => {
+    const pairCommand = "npm run t3 -- pair --web-port 5177";
+    expect(humanizePairingError("The environment credential is invalid.", { pairCommand })).toBe(
+      "That pairing code is wrong, expired (they last 15 minutes) or already used. Print a new one on the server with npm run t3 -- pair --web-port 5177.",
+    );
+    expect(humanizePairingError("invalid_grant", { pairCommand, kind: "link" })).toMatch(/^That pairing link is wrong/);
+    expect(humanizePairingError("Failed to fetch (HttpClientError: Transport error (POST http://x/oauth/token))", { pairCommand })).toBe(
+      "The server did not answer: it is down, or not reachable from this browser.",
+    );
+    // Our own refusals are already sentences.
+    expect(humanizePairingError("Port 3773 belongs to your own T3; pair with the OpenBots server instead.", { pairCommand })).toBe(
+      "Port 3773 belongs to your own T3; pair with the OpenBots server instead.",
+    );
+    expect(humanizePairingError("", { pairCommand })).toBe("Pairing failed.");
+  });
+});
+
+describe("controlFailure", () => {
+  it("maps status codes to states", () => {
+    expect(controlFailure("u", { ok: false, status: 0, error: "x" }).state).toBe("unreachable");
+    expect(controlFailure("u", { ok: false, status: 401, error: "x" }).state).toBe("unauthorized");
+    expect(controlFailure("u", { ok: false, status: 500, error: "boom" })).toEqual({ state: "error", url: "u", status: 500, error: "boom" });
+  });
+});
+
+// What the shared dev server reported on 2026-10-14 (AL2 host: no bwrap/socat, inherited Bedrock).
+const devInfo = (overrides: Record<string, unknown> = {}): BotsProviderInfo =>
+  normalizeBotsProviderInfo({
+    instanceId: "claude-bots",
+    configDir: "/home/u/opne-bots-dev/claude-bots",
+    settingsPresent: true,
+    loginCommand: "CLAUDE_CONFIG_DIR=/home/u/opne-bots-dev/claude-bots claude",
+    options: { version: 1, sandbox: "required", userMcpServers: [] },
+    sandbox: { available: false, missing: ["bwrap", "socat"], required: true },
+    mcpServers: {
+      allowed: ["t3-code", "connectors"],
+      denied: ["agent-mcp", "home-mcp"],
+      removedLastEnsure: [],
+      configuredElsewhere: [{ file: "/home/u/.mcp.json", scope: "ancestor", servers: ["home-mcp"] }],
+      widening: [],
+      unexpected: [],
+      unsafeNames: [],
+    },
+    unvalidatedSettingsKeys: [],
+    problems: [],
+    droppedSettings: [],
+    ...overrides,
+  });
+
+const bots = (overrides: Partial<BotsProviderStatus> = {}): BotsProviderStatus => ({
+  instanceId: "claude-bots",
+  configured: true,
+  enabled: true,
+  authenticated: true,
+  authStatus: "authenticated",
+  authType: "bedrock",
+  authLabel: "Amazon Bedrock",
+  status: "ready",
+  message: null,
+  homePath: null,
+  ...overrides,
+});
+
+const provider = (instanceId: string, driver: string, overrides: Partial<ProviderView> = {}): ProviderView => ({
+  instanceId,
+  driver,
+  displayName: null,
+  enabled: true,
+  installed: true,
+  status: "ready",
+  authStatus: "authenticated",
+  authLabel: "me@example.com",
+  authType: "max",
+  message: null,
+  homePath: null,
+  imageAttachments: false,
+  models: [],
+  ...overrides,
+});
+
+const okControl = (info: BotsProviderInfo | null = devInfo()): ControlProbe => ({ state: "ok", url: "http://127.0.0.1:4779", launcher: "0.0.1", t3Version: "0.0.46", info });
+
+const input = (overrides: Partial<ReadinessInput> = {}): ReadinessInput => ({
+  connection: { state: "connected", label: "Connected", detail: null, rawDetail: null, retryAt: null },
+  serverLabel: "127.0.0.1:4773",
+  serverVersion: "0.0.46-nightly.20261012.3021",
+  versionSkew: null,
+  // OpenBots' T3 as the launcher starts it: T3's built-in codex and claudeAgent off, Bots on claude-bots.
+  providers: [provider("claudeAgent", "claudeAgent", { enabled: false }), provider("codex", "codex", { enabled: false, authStatus: "unknown", authLabel: null, authType: null }), provider("claude-bots", "claudeAgent")],
+  bots: bots(),
+  control: okControl(devInfo({ sandbox: { available: true, missing: [], required: true, reported: true } })),
+  botCount: 2,
+  cli: "npm run t3 --",
+  pairCommand: "npm run t3 -- pair --web-port 5177",
+  ...overrides,
+});
+
+const byId = (report: ReturnType<typeof readinessReport>, id: string) => report.checks.find((item) => item.id === id);
+
+describe("readinessReport", () => {
+  it("is ready on a healthy setup and keeps the bots instance out of the provider list", () => {
+    const report = readinessReport(input());
+    expect(report.ready).toBe(true);
+    expect(report.checks.map((item) => item.id)).toEqual([
+      "server",
+      "version",
+      "provider:claudeAgent",
+      "provider:codex",
+      "control",
+      "bots-instance",
+      "bots-login",
+      "sandbox",
+      "mcp",
+      "executor",
+      "first-bot",
+      "push",
+    ]);
+    expect(byId(report, "provider:claudeAgent")).toMatchObject({ status: "off", summary: "Off, so nothing here runs on your own ~/.claude.", action: null, commands: [] });
+    expect(byId(report, "provider:codex")).toMatchObject({ status: "off", summary: "Off, so nothing here runs on your own ~/.codex." });
+    expect(byId(report, "bots-login")).toMatchObject({ status: "ok", summary: "Inherited Amazon Bedrock" });
+    expect(byId(report, "first-bot")).toMatchObject({ status: "ok", summary: "2 Bots on this server." });
+    expect(report.attention).toBe(0);
+  });
+
+  it("flags T3's built-in Claude or Codex when it runs in OpenBots' T3, and keeps the login checks for a user's own instance", () => {
+    const report = readinessReport(
+      input({
+        providers: [
+          provider("claudeAgent", "claudeAgent", { homePath: "/home/u/.claude" }),
+          provider("codex", "codex", { authStatus: "unauthenticated", authLabel: null, authType: null }),
+          provider("claude-work", "claudeAgent", { displayName: "Work Claude" }),
+          provider("codex-work", "codex", { authStatus: "unauthenticated", authLabel: null, authType: null }),
+          provider("claude-bots", "claudeAgent"),
+        ],
+      }),
+    );
+    expect(byId(report, "provider:claudeAgent")).toMatchObject({ status: "error", blocking: false, commands: ["npm run t3 -- restart"] });
+    expect(byId(report, "provider:claudeAgent")?.summary).toBe("On in OpenBots' server: it runs its checks with /home/u/.claude, and the CLI may write there.");
+    expect(byId(report, "provider:codex")?.summary).toContain("your own ~/.codex");
+    expect(byId(report, "provider:claude-work")).toMatchObject({ status: "ok", title: "Work Claude", summary: "me@example.com" });
+    expect(byId(report, "provider:codex-work")).toMatchObject({ status: "warning", commands: ["codex login"] });
+    // Not blocking: Bots never use them.
+    expect(report.ready).toBe(true);
+  });
+
+  it("never lists the Bots' own instances (claude-bots, codex-bots) as the user's providers (FI-10)", () => {
+    const report = readinessReport(
+      input({
+        providers: [
+          provider("claudeAgent", "claudeAgent", { enabled: false }),
+          provider("codex", "codex", { enabled: false }),
+          provider("claude-bots", "claudeAgent"),
+          provider("codex-bots", "codex", { displayName: "Bots (Codex)", authType: "amazonBedrock" }),
+        ],
+      }),
+    );
+    const providers = report.checks.filter((item) => item.group === "providers");
+    expect(providers.map((item) => item.id)).toEqual(["provider:claudeAgent", "provider:codex"]);
+    expect(providers.some((item) => item.title === "Bots (Codex)")).toBe(false);
+  });
+
+  it("blocks on the required sandbox when bwrap and socat are missing, and warns once opted out", () => {
+    const blocked = readinessReport(input({ control: okControl(devInfo()) }));
+    expect(blocked.ready).toBe(false);
+    expect(blocked.blocked.map((item) => item.id)).toEqual(["sandbox"]);
+    expect(byId(blocked, "sandbox")).toMatchObject({ status: "error", blocking: true, action: "sandbox" });
+    expect(byId(blocked, "sandbox")?.summary).toContain("bwrap, socat");
+    const optedOut = readinessReport(input({ control: okControl(devInfo({ options: { version: 1, sandbox: "optional", userMcpServers: [] }, sandbox: { available: false, missing: ["bwrap", "socat"], required: false } })) }));
+    expect(byId(optedOut, "sandbox")).toMatchObject({ status: "warning", blocking: false });
+    expect(optedOut.ready).toBe(true);
+    expect(sandboxState(devInfo())).toBe("blocked");
+    expect(sandboxState(null)).toBe("unknown");
+  });
+
+  it("says a bwrap older than 0.12.0 has a known flaw: blocking for the launcher's recorded one, a warning for the system's", () => {
+    const flaw = "Your sandbox tool has a known flaw; run `openbots tools install` (bwrap 0.11.0 is older than 0.12.0, which fixed CVE-2026-87766)";
+    const refused = readinessReport(input({ control: okControl(devInfo({ sandbox: { available: false, missing: [flaw], required: true, reported: true } })) }));
+    expect(byId(refused, "sandbox")).toMatchObject({ status: "error", blocking: true });
+    expect(byId(refused, "sandbox")?.summary).toBe("Bot sessions refuse to start: your sandbox tool has a known flaw (bubblewrap older than 0.12.0, CVE-2026-87766).");
+    expect(byId(refused, "sandbox")?.hint).toContain("Run `openbots tools install` on the server host");
+    const warning = "/usr/bin/bwrap is bubblewrap 0.9.0, older than 0.12.0, which fixed CVE-2026-87766 (your distribution may have patched it): `openbots tools install` puts OpenBots' build first";
+    const warned = readinessReport(input({ control: okControl(devInfo({ sandbox: { available: true, missing: [], required: true, reported: true, warnings: [warning] } })) }));
+    expect(byId(warned, "sandbox")).toMatchObject({ status: "warning", blocking: false, hint: warning });
+    expect(warned.blocked.map((item) => item.id)).not.toContain("sandbox");
+  });
+
+  it("offers set-up when the bots instance or its settings are missing", () => {
+    const noSettings = readinessReport(input({ control: okControl(devInfo({ settingsPresent: false })), bots: bots({ configured: false, authenticated: false, authStatus: null }) }));
+    expect(byId(noSettings, "bots-instance")).toMatchObject({ status: "todo", action: "ensure-bots", blocking: true });
+    expect(byId(noSettings, "bots-login")?.status).toBe("off");
+    expect(noSettings.ready).toBe(false);
+    const notRegistered = readinessReport(input({ bots: bots({ configured: false, authenticated: false }) }));
+    expect(byId(notRegistered, "bots-instance")).toMatchObject({ status: "todo", action: "ensure-bots" });
+    const withoutControl = readinessReport(input({ control: { state: "missing" }, bots: bots({ configured: false, authenticated: false }) }));
+    expect(byId(withoutControl, "bots-instance")?.action).toBeNull();
+    expect(byId(withoutControl, "control")).toMatchObject({ status: "warning", action: "pair-control", commands: ["npm run t3 -- pair --web-port 5177"] });
+    expect(byId(withoutControl, "sandbox")).toMatchObject({ status: "unknown", blocking: true });
+    // Without the launcher the sandbox cannot be verified: not ready, but not "failing" either.
+    const unknownSandbox = readinessReport(input({ control: { state: "missing" } }));
+    expect(unknownSandbox.ready).toBe(false);
+    expect(unknownSandbox.blocked).toEqual([]);
+    expect(unknownSandbox.unverified.map((item) => item.id)).toEqual(["sandbox"]);
+  });
+
+  it("gives the login command for an unauthenticated bots instance and a re-check for an unverified one", () => {
+    const loggedOut = readinessReport(input({ bots: bots({ authenticated: false, authStatus: "unauthenticated", authType: null }) }));
+    expect(byId(loggedOut, "bots-login")).toMatchObject({
+      status: "error",
+      blocking: true,
+      commands: ["CLAUDE_CONFIG_DIR=/home/u/opne-bots-dev/claude-bots claude", "/login"],
+    });
+    const unverified = readinessReport(
+      input({ bots: bots({ authenticated: false, authStatus: "unknown", authType: null, message: "Could not verify Claude authentication status from initialization result." }) }),
+    );
+    expect(byId(unverified, "bots-login")).toMatchObject({ status: "unknown", blocking: true, action: "refresh-bots" });
+    expect(byId(unverified, "bots-login")?.hint).toContain("Bedrock");
+    expect(unverified.ready).toBe(false);
+    expect(unverified.unverified.map((item) => item.id)).toEqual(["bots-login"]);
+    expect(unverified.blocked).toEqual([]);
+  });
+
+  it("is never ready with the real dev host's state, even with the sandbox opted out (review round 1)", () => {
+    // 4773 on 2026-10-14: login unknown (probe failed), no bwrap/socat, requirement switched off.
+    const report = readinessReport(
+      input({
+        bots: bots({ authenticated: false, authStatus: "unknown", authType: null, status: "warning", message: "Could not verify Claude authentication status from initialization result." }),
+        control: okControl(devInfo({ options: { version: 1, sandbox: "optional", userMcpServers: [] }, sandbox: { available: false, missing: ["bwrap", "socat"], required: false } })),
+      }),
+    );
+    expect(byId(report, "sandbox")?.status).toBe("warning");
+    expect(report.ready).toBe(false);
+    expect(report.unverified.map((item) => item.id)).toEqual(["bots-login"]);
+  });
+
+  it("blocks on a disabled bots instance", () => {
+    const report = readinessReport(input({ bots: bots({ enabled: false }) }));
+    expect(byId(report, "bots-instance")).toMatchObject({ status: "error", blocking: true, action: "ensure-bots" });
+    expect(report.ready).toBe(false);
+    expect(report.blocked.map((item) => item.id)).toEqual(["bots-instance"]);
+  });
+
+  it("dev without --with-claude: the bots instance is off on purpose, with no Set up that would turn it on (RC2-03)", () => {
+    const off = readinessReport(input({ bots: bots({ enabled: false, authenticated: false, authStatus: "unknown" }), control: okControl(devInfo({ devWithClaude: false })), cli: "npm run t3 --" }));
+    expect(byId(off, "bots-instance")).toMatchObject({ status: "off", blocking: false, action: null, commands: ["npm run t3 -- restart --with-claude"] });
+    expect(byId(off, "bots-instance")?.summary).toMatch(/fake agent.*titles go nowhere/);
+    expect(byId(off, "bots-login")).toMatchObject({ status: "off", action: null });
+    expect(off.blocked.map((item) => item.id)).not.toContain("bots-instance");
+    // With --with-claude (or a prod launcher, or one that does not say) a disabled instance is still an error Set up fixes.
+    for (const devWithClaude of [true, null]) {
+      const on = readinessReport(input({ bots: bots({ enabled: false }), control: okControl(devInfo({ devWithClaude })) }));
+      expect(byId(on, "bots-instance")).toMatchObject({ status: "error", action: "ensure-bots" });
+    }
+    expect(devInfo().devWithClaude).toBeNull();
+    expect(devInfo({ devWithClaude: "no" }).devWithClaude).toBeNull();
+  });
+
+  it("treats missing launcher data as unknown, not as a verdict", () => {
+    // An older launcher: no sandbox block at all.
+    const old = normalizeBotsProviderInfo({ configDir: "/s/claude-bots", settingsPresent: true, mcpServers: { allowed: ["t3-code", "connectors"] } });
+    expect(old.sandbox.reported).toBe(false);
+    expect(sandboxState(old)).toBe("unknown");
+    const report = readinessReport(input({ control: okControl(old) }));
+    expect(byId(report, "sandbox")).toMatchObject({ status: "unknown", blocking: true });
+    expect(report.unverified.map((item) => item.id)).toEqual(["sandbox"]);
+    // Health answered but GET /v1/bots-provider failed: the launcher check is not ok.
+    const noInfo = readinessReport(input({ control: { state: "ok", url: "http://127.0.0.1:4779", launcher: "0.0.1", t3Version: null, info: null, infoError: "GET /v1/bots-provider failed (500)" } }));
+    expect(byId(noInfo, "control")).toMatchObject({ status: "error" });
+    expect(byId(noInfo, "control")?.summary).toContain("failed (500)");
+    expect(noInfo.ready).toBe(false);
+  });
+
+  it("reports server-down, unauthorized and no server with fix-its", () => {
+    const down = readinessReport(input({ connection: { state: "server-down", label: "Server unreachable", detail: "ECONNREFUSED", rawDetail: "ECONNREFUSED", retryAt: null } }));
+    expect(byId(down, "server")).toMatchObject({ status: "error", commands: ["npm run t3 -- status", "npm run t3 -- start"] });
+    expect(byId(down, "bots-instance")?.status).toBe("off");
+    expect(down.ready).toBe(false);
+    const unauthorized = readinessReport(input({ connection: { state: "unauthorized", label: "Not authorized", detail: null, rawDetail: null, retryAt: null } }));
+    expect(byId(unauthorized, "server")).toMatchObject({ status: "error", action: "connect" });
+    const none = readinessReport(input({ connection: { state: "none", label: "Not connected", detail: null, rawDetail: null, retryAt: null }, providers: null, serverVersion: null }));
+    expect(byId(none, "server")).toMatchObject({ status: "todo", action: "connect" });
+    expect(byId(none, "providers")?.status).toBe("off");
+    expect(byId(none, "version")?.status).toBe("off");
+  });
+
+  it("warns on version skew without blocking", () => {
+    const report = readinessReport(
+      input({ versionSkew: { kind: "server-older", serverVersion: "0.0.45", expectedVersion: "0.0.46", message: "This server runs an older T3 (0.0.45)." } }),
+    );
+    expect(byId(report, "version")).toMatchObject({ status: "warning", summary: "This server runs an older T3 (0.0.45)." });
+    expect(report.ready).toBe(true);
+  });
+
+  it("explains disabled and missing providers without counting them", () => {
+    const report = readinessReport(input({ providers: [provider("claude-work", "claudeAgent", { enabled: false }), provider("claude-bots", "claudeAgent")] }));
+    expect(byId(report, "provider:claude-work")).toMatchObject({ status: "off", action: null, hint: "Bots don't use it." });
+    expect(byId(report, "provider:codex")).toMatchObject({ status: "off", summary: "Not configured on this server." });
+    // The two providers, Executor and push (no launcher answer for them in this input: off).
+    expect(report.total).toBe(report.checks.length - 4);
+  });
+
+  it("asks for a first Bot when there is none", () => {
+    expect(byId(readinessReport(input({ botCount: 0 })), "first-bot")).toMatchObject({ status: "todo", action: "create-bot", blocking: false });
+  });
+
+  it("flags a Bot whose model can't run on this host (restricted models, as on Bedrock: Claude would run Opus instead, QA-2 B3)", () => {
+    const restricted = okControl(devInfo({ sandbox: { available: true, missing: [], required: true, reported: true }, models: { restricted: true, available: ["claude-haiku-5-5", "claude-sonnet-5-5"], source: "modelOverrides" } }));
+    const botModels = [
+      { name: "Chief of Staff", model: { instanceId: "claude-bots", model: "claude-sonnet-5-5" } },
+      { name: "Bad Model", model: { instanceId: "claude-bots", model: "us.anthropic.claude-nope-9-v1:0" } },
+    ];
+    const one = readinessReport(input({ control: restricted, botModels }));
+    expect(byId(one, "first-bot")).toMatchObject({ status: "warning", title: "Your Bots", summary: "Bad Model's model isn't available on this computer.", blocking: false });
+    expect(byId(one, "first-bot")?.hint).toContain("routines would quietly use Claude's default (Opus");
+    expect(one.attention).toBe(1);
+    expect(one.ready).toBe(true);
+    const two = readinessReport(input({ control: restricted, botModels: [...botModels, { name: "Inbox", model: { instanceId: "claude-bots", model: "claude-opus-4-1" } }] }));
+    expect(byId(two, "first-bot")).toMatchObject({ status: "warning", summary: "2 Bots' models aren't available on this computer." });
+    expect(byId(two, "first-bot")?.hint).toContain("(Bad Model, Inbox)");
+    // Unrestricted (the Anthropic API: a bad model fails at once), another instance, no list: nothing to flag.
+    expect(byId(readinessReport(input({ botModels })), "first-bot")).toMatchObject({ status: "ok" });
+    expect(byId(readinessReport(input({ control: restricted, botModels: [{ name: "Fake", model: { instanceId: "fake", model: "default" } }] })), "first-bot")).toMatchObject({ status: "ok" });
+    expect(byId(readinessReport(input({ control: restricted })), "first-bot")).toMatchObject({ status: "ok" });
+  });
+
+  it("flags a routine whose own model can't run here, apart from its Bot's (review: routines were only flagged through the Bot)", () => {
+    const restricted = okControl(devInfo({ sandbox: { available: true, missing: [], required: true, reported: true }, models: { restricted: true, available: ["claude-haiku-5-5", "claude-sonnet-5-5"], source: "modelOverrides" } }));
+    const good = { instanceId: "claude-bots", model: "claude-sonnet-5-5" };
+    const bad = { instanceId: "claude-bots", model: "claude-opus-4-1" };
+    const one = readinessReport(input({ control: restricted, botModels: [{ name: "Chief of Staff", model: good }, { name: "Chief of Staff", model: bad, routine: "Morning brief" }] }));
+    expect(byId(one, "first-bot")).toMatchObject({ status: "warning", summary: "A routine's model isn't available on this computer: “Morning brief” (Chief of Staff)." });
+    expect(byId(one, "first-bot")?.hint).toContain("save it again, which puts it on the Bot's model");
+    // A routine of a Bot that is stuck itself is that Bot's (switching it moves the routine): not listed twice.
+    const both = readinessReport(input({ control: restricted, botModels: [{ name: "Bad Model", model: bad }, { name: "Bad Model", model: bad, routine: "Digest" }] }));
+    expect(byId(both, "first-bot")).toMatchObject({ summary: "Bad Model's model isn't available on this computer." });
+    const mixed = readinessReport(input({ control: restricted, botModels: [{ name: "Bad Model", model: bad }, { name: "Chief of Staff", model: bad, routine: "Morning brief" }] }));
+    expect(byId(mixed, "first-bot")).toMatchObject({ status: "warning", summary: "2 Bots and routines are on models this computer doesn't have." });
+    expect(byId(readinessReport(input({ control: restricted, botModels: [{ name: "Chief of Staff", model: good, routine: "Morning brief" }] })), "first-bot")).toMatchObject({ status: "ok" });
+  });
+
+  it("turns the control API's failures into checks", () => {
+    const unreachable = readinessReport(input({ control: { state: "unreachable", url: "http://127.0.0.1:4779", status: 0, error: "fetch failed" } }));
+    expect(byId(unreachable, "control")).toMatchObject({ status: "error" });
+    expect(byId(unreachable, "control")?.commands).toContain("npm run t3 -- pair --web-port 5177");
+    const rotated = readinessReport(input({ control: { state: "unauthorized", url: "http://127.0.0.1:4779", status: 401, error: "missing or wrong bearer token" } }));
+    expect(byId(rotated, "control")).toMatchObject({ status: "error", action: "pair-control" });
+  });
+});
+
+describe("cause first, no endless spinners (review round 2)", () => {
+  it("blames a broken launcher, not the checks it cannot answer", () => {
+    for (const control of [
+      { state: "unauthorized", url: "http://127.0.0.1:4779", status: 401, error: "missing or wrong bearer token" },
+      { state: "unreachable", url: "http://127.0.0.1:4779", status: 0, error: "fetch failed" },
+      { state: "error", url: "http://127.0.0.1:4779", status: 500, error: "boom" },
+      { state: "ok", url: "http://127.0.0.1:4779", launcher: "0.0.1", t3Version: null, info: null, infoError: "failed (500)" },
+    ] as const) {
+      const report = readinessReport(input({ control, bots: bots({ authenticated: false, authStatus: "unknown", authType: null }) }));
+      expect(byId(report, "control"), control.state).toMatchObject({ status: "error", blocking: true });
+      expect(report.blocked.map((item) => item.id), control.state).toEqual(["control"]);
+      expect(report.ready).toBe(false);
+    }
+    // No token at all is a warning: T3-only setups can still run Bots.
+    expect(byId(readinessReport(input({ control: { state: "missing" } })), "control")).toMatchObject({ status: "warning", blocking: false });
+  });
+
+  it("shows pending only while connecting or syncing", () => {
+    const states = ["none", "server-down", "unauthorized", "blocked", "offline", "connecting", "syncing"] as const;
+    for (const state of states) {
+      const report = readinessReport(input({ connection: { state, label: state, detail: null, rawDetail: null, retryAt: null }, control: { state: "missing" } }));
+      const spinning = report.checks.filter((item) => item.status === "pending").map((item) => item.id);
+      if (state === "connecting" || state === "syncing") expect(spinning, state).toContain("bots-instance");
+      else expect(spinning, state).toEqual([]);
+    }
+    const noInstance = readinessReport(input({ bots: bots({ configured: false, authenticated: false, authStatus: null }) }));
+    expect(byId(noInstance, "bots-login")?.status).toBe("off");
+    const launcherDown = readinessReport(input({ control: { state: "unreachable", url: "u", status: 0, error: "x" } }));
+    expect(byId(launcherDown, "mcp")?.status).toBe("unknown");
+    expect(launcherDown.checks.some((item) => item.status === "pending")).toBe(false);
+  });
+});
+
+describe("MCP and settings warnings", () => {
+  it("flags servers that reached a session, grouped by name, as an error check", () => {
+    const info = devInfo({
+      sandbox: { available: true, missing: [], required: true },
+      mcpServers: {
+        ...devInfo().mcpServers,
+        unexpected: [
+          { name: "home-mcp", session: "p1/s1.jsonl", signals: ["instructions", "tools"], at: "" },
+          { name: "agent-mcp", session: "p1/s1.jsonl", signals: ["pending"], at: "2026-10-14T09:46:27.996Z" },
+          { name: "home-mcp", session: "p2/s2.jsonl", signals: ["tools"], at: "" },
+        ],
+      },
+    });
+    const warnings = mcpWarnings(info);
+    // Both names are denied by now (devInfo): history, so warnings, not errors.
+    expect(warnings.filter((warning) => warning.id.startsWith("mcp-unexpected")).map((warning) => [warning.severity, warning.title, warning.items])).toEqual([
+      ["warning", "home-mcp reached a Bot session", ["p1/s1.jsonl", "p2/s2.jsonl"]],
+      ["warning", "agent-mcp reached a Bot session", ["2026-10-14 09:46 UTC · p1/s1.jsonl"]],
+    ]);
+    expect(warnings[0]?.detail).toContain("until it restarts");
+    const report = readinessReport(input({ control: okControl(info) }));
+    expect(byId(report, "mcp")).toMatchObject({ status: "warning", action: "mcp" });
+    expect(byId(report, "mcp")?.summary).toContain("2 servers");
+    // A name that got through and is not denied yet is an error.
+    const fresh = { ...info, mcpServers: { ...info.mcpServers, denied: ["agent-mcp"] } };
+    expect(mcpWarnings(fresh)[0]).toMatchObject({ severity: "error", title: "home-mcp reached a Bot session" });
+    expect(byId(readinessReport(input({ control: okControl(fresh) })), "mcp")).toMatchObject({ status: "error", blocking: true });
+    expect(readinessReport(input({ control: okControl(fresh) })).ready).toBe(false);
+    expect(byId(report, "mcp")?.blocking).toBe(false);
+    expect(byId(readinessReport(input({ control: okControl(fresh) })), "mcp")?.hint).toContain("home-mcp is not denied yet");
+  });
+
+  it("explains shadowed allowed names, widening files, unsafe names and host config", () => {
+    const warnings = mcpWarnings(
+      devInfo({
+        mcpServers: {
+          ...devInfo().mcpServers,
+          configuredElsewhere: [{ file: "/home/u/.mcp.json", scope: "ancestor", servers: ["home-mcp", "connectors"], allowedNames: ["connectors"] }],
+          widening: [
+            { file: "/home/u/.mcp.json", keys: ["shadowsAllowed"], names: ["connectors"] },
+            { file: "/p/bot/.claude/settings.json", keys: ["enableAllProjectMcpServers", "allowedMcpServers (command/url)"] },
+          ],
+          unsafeNames: ["evil__name"],
+          removedLastEnsure: ["agent-mcp"],
+        },
+      }),
+    );
+    expect(warnings.map((warning) => [warning.id, warning.severity])).toEqual([
+      ["mcp-shadow:/home/u/.mcp.json", "warning"],
+      ["mcp-widening:/p/bot/.claude/settings.json", "warning"],
+      ["mcp-unsafe-names", "warning"],
+      ["mcp-elsewhere", "info"],
+      ["mcp-removed", "info"],
+    ]);
+    expect(warnings.find((warning) => warning.id === "mcp-elsewhere")?.items).toEqual(["home-mcp in /home/u/.mcp.json"]);
+    expect(warnings[1]?.detail).toContain("enableAllProjectMcpServers, allowedMcpServers (command/url)");
+  });
+
+  it("keeps permanent drops visible once, with the problems the last ensure reported", () => {
+    const info = devInfo({
+      droppedSettings: [{ key: "statusLine", expected: "an object with a string command", at: "2026-10-14T10:00:00.000Z" }],
+      problems: [
+        "settings.json statusLine dropped permanently: it was not an object with a string command, and Claude ignores the whole file over one invalid value; nothing re-adds it, restore a valid value by hand if it is needed",
+        "launcher state reset (unreadable)",
+      ],
+      unvalidatedSettingsKeys: ["modelOverrides"],
+    });
+    const warnings = settingsWarnings(info);
+    expect(warnings.map((warning) => [warning.severity, warning.title, warning.permanent])).toEqual([
+      ["error", "settings.json statusLine dropped permanently", true],
+      ["warning", "The last ensure reported a problem", false],
+      ["info", "Settings keys the launcher cannot check", false],
+    ]);
+    expect(warnings[0]?.detail).toContain("restore a valid value by hand");
+    expect(warnings[1]?.detail).toBe("launcher state reset (unreadable)");
+    const report = readinessReport(input({ control: okControl({ ...info, sandbox: { available: true, missing: [], required: true, reported: true } }) }));
+    expect(report.warnings[0]?.severity).toBe("error");
+    expect(byId(report, "mcp")?.status).toBe("ok");
+    expect(byId(report, "bots-instance")).toMatchObject({ status: "warning" });
+    expect(byId(report, "bots-instance")?.summary).toContain("settings.json: 1 key dropped permanently");
+    expect(report.ready).toBe(true);
+    const onlyUnvalidated = readinessReport(input({ control: okControl({ ...devInfo({ unvalidatedSettingsKeys: ["x"] }), sandbox: { available: true, missing: [], required: true, reported: true } }) }));
+    expect(byId(onlyUnvalidated, "bots-instance")?.status).toBe("ok");
+  });
+});
+
+describe("text generation warning", () => {
+  it("warns when T3 writes titles outside the bots instance, and is quiet on the pin", () => {
+    const off = devInfo({ textGeneration: { instanceId: "codex", model: null, botsInstance: false, pinned: false, projectOverrides: [{ projectId: "p", instanceId: "claudeAgent" }], warning: "T3 writes thread titles on codex" } });
+    const warning = settingsWarnings(off).find((entry) => entry.id === "text-generation");
+    expect(warning).toMatchObject({ severity: "warning", detail: "T3 writes thread titles on codex", items: ["codex", "claudeAgent"] });
+    const pinned = devInfo({ textGeneration: { instanceId: "claude-bots", model: "claude-haiku-4-5", botsInstance: true, pinned: true, projectOverrides: [], warning: null } });
+    expect(settingsWarnings(pinned).some((entry) => entry.id === "text-generation")).toBe(false);
+    expect(settingsWarnings(devInfo()).some((entry) => entry.id === "text-generation")).toBe(false);
+  });
+
+  it("titles it by what it is about: a missing instance fails titles, it doesn't move them (FI-09)", () => {
+    const titled = (reason: string | null) =>
+      settingsWarnings(devInfo({ textGeneration: { instanceId: "claude-bots", model: "claude-haiku-5-5", botsInstance: true, pinned: true, projectOverrides: [], warning: "w", reason: reason as never } })).find((entry) => entry.id === "text-generation")?.title;
+    expect(titled("missing")).toBe("Chat titles fail until the Bots instance is set up");
+    expect(titled("disabled")).toBe("Chat titles still run on the Bots instance, which is off");
+    expect(titled("unresolved")).toBe("Chat titles run on a model this host doesn't have");
+    for (const reason of ["falls-back", "unhardened", "project-overrides", null]) expect(titled(reason), String(reason)).toBe("Chat titles may run outside the Bots instance");
+  });
+});
+
+describe("temp isolation warning", () => {
+  it("says plainly, once, when some Bots' temp dirs stay open to other Bots (over the per-Bot cap)", () => {
+    const problem = "Some Bots' temp dirs aren't isolated: with more than 500 Bots' temp dirs (and leftovers) a Bot is denied only 500, so up to 101 of them stay readable.";
+    const over = devInfo({ tempIsolation: { cap: 500, notDenied: 101 }, problems: [problem, "something else"] });
+    const warnings = settingsWarnings(over);
+    expect(warnings.find((entry) => entry.id === "temp-isolation")).toMatchObject({ severity: "error", title: "Some Bots' temp dirs aren't isolated" });
+    expect(warnings.find((entry) => entry.id === "temp-isolation")?.detail).toMatch(/up to 101 of them stay readable and writable to other Bots' shells/);
+    expect(warnings.filter((entry) => entry.detail === problem)).toEqual([]);
+    expect(warnings.some((entry) => entry.detail === "something else")).toBe(true);
+    expect(settingsWarnings(devInfo()).some((entry) => entry.id === "temp-isolation")).toBe(false);
+    expect(devInfo().tempIsolation).toEqual({ cap: 0, notDenied: 0 });
+  });
+});
+
+describe("saved rules that answer nothing", () => {
+  it("names each Bot whose rules store is broken or audit altered, and why (step 3 review)", () => {
+    const info = devInfo({ savedRules: { broken: [{ botId: "scout", reason: "the rules audit is altered (line 3 breaks the chain)" }] } });
+    const warning = settingsWarnings(info).find((entry) => entry.id === "saved-rules:scout");
+    expect(warning).toMatchObject({ severity: "warning", title: "scout's saved rules answer nothing" });
+    expect(warning?.detail).toMatch(/line 3 breaks the chain/);
+    expect(settingsWarnings(devInfo()).some((entry) => entry.id.startsWith("saved-rules:"))).toBe(false);
+  });
+});
+
+describe("T3's built-in instances warning", () => {
+  const instances = (claude: { enabled: boolean; isolated: boolean }, codex = { enabled: false, isolated: true }) => [
+    { instanceId: "codex", configured: true, ...codex },
+    { instanceId: "claudeAgent", configured: true, ...claude },
+  ];
+
+  it("is an error when one runs on the user's own home or a project turns one on, a warning when it runs isolated, info when an off one is not", () => {
+    const exposed = devInfo({ builtInInstances: { instances: instances({ enabled: true, isolated: false }), projectOverrides: [], warning: "T3's built-in Claude instance is on" } });
+    expect(settingsWarnings(exposed).find((entry) => entry.id === "builtin-instances")).toMatchObject({ severity: "error", title: "The server's built-in Claude or Codex is on", detail: "T3's built-in Claude instance is on", items: ["claudeAgent"] });
+    const project = devInfo({ builtInInstances: { instances: instances({ enabled: false, isolated: true }), projectOverrides: [{ projectId: "p1", instanceId: "codex" }], warning: "1 project override turns T3's built-in Codex back on." } });
+    expect(settingsWarnings(project).find((entry) => entry.id === "builtin-instances")).toMatchObject({ severity: "error", items: ["codex in project p1"] });
+    const isolated = devInfo({ builtInInstances: { instances: instances({ enabled: true, isolated: true }), projectOverrides: [], warning: "on (in the empty home the launcher gave it)" } });
+    expect(settingsWarnings(isolated).find((entry) => entry.id === "builtin-instances")?.severity).toBe("warning");
+    const old = devInfo({ builtInInstances: { instances: instances({ enabled: false, isolated: false }), projectOverrides: [], warning: "off but still points at your own ~/.claude" } });
+    expect(settingsWarnings(old).find((entry) => entry.id === "builtin-instances")).toMatchObject({ severity: "info", title: "The server's built-in Claude or Codex still points at your home", items: ["claudeAgent"] });
+  });
+
+  it("is quiet as the launcher writes them, and for an older launcher that does not report them", () => {
+    const quiet = devInfo({ builtInInstances: { instances: instances({ enabled: false, isolated: true }), projectOverrides: [], warning: null } });
+    expect(settingsWarnings(quiet).some((entry) => entry.id === "builtin-instances")).toBe(false);
+    const older = normalizeBotsProviderInfo({ configDir: "/s/claude-bots", settingsPresent: true });
+    expect(older.builtInInstances).toEqual({ instances: [], projectOverrides: [], warning: null });
+    expect(settingsWarnings(older).some((entry) => entry.id === "builtin-instances")).toBe(false);
+  });
+
+  it("normalizes the launcher's answer", () => {
+    const info = normalizeBotsProviderInfo({
+      configDir: "/s/claude-bots",
+      builtInInstances: {
+        instances: [{ instanceId: "claudeAgent", enabled: true, configured: false, isolated: "yes" }, { enabled: true }, "x"],
+        projectOverrides: [{ projectId: "p", instanceId: "codex" }, { projectId: 1 }],
+        warning: "",
+      },
+    });
+    expect(info.builtInInstances).toEqual({ instances: [{ instanceId: "claudeAgent", enabled: true, configured: false, isolated: false }], projectOverrides: [{ projectId: "p", instanceId: "codex" }], warning: null });
+  });
+});
+
+describe("the server's HOME", () => {
+  it("is an info line only when T3 runs with the user's own HOME, and unknown for an older launcher", () => {
+    const own = devInfo({ serverHome: { path: "/Users/u", dedicated: false } });
+    expect(settingsWarnings(own).find((entry) => entry.id === "server-home")).toMatchObject({ severity: "info", items: ["/Users/u"] });
+    const dedicated = devInfo({ serverHome: { path: "/u/.openbots/home", dedicated: true } });
+    expect(settingsWarnings(dedicated).some((entry) => entry.id === "server-home")).toBe(false);
+    const older = normalizeBotsProviderInfo({ configDir: "/s/claude-bots" });
+    expect(older.serverHome).toEqual({ path: null, dedicated: null });
+    expect(settingsWarnings(older).some((entry) => entry.id === "server-home")).toBe(false);
+    expect(normalizeBotsProviderInfo({ configDir: "/s", serverHome: { path: "/s/home", dedicated: true } }).serverHome).toEqual({ path: "/s/home", dedicated: true });
+  });
+});
+
+describe("agent browser warning", () => {
+  it("is an info line when T3 still lets agents use its browser, and quiet when it does not", () => {
+    const on = devInfo({ agentBrowser: { allowed: false, t3Enabled: true, projectOverrides: [], warning: "T3 lets agents drive its preview browser" } });
+    expect(settingsWarnings(on).find((entry) => entry.id === "agent-browser")).toMatchObject({ severity: "info", detail: "T3 lets agents drive its preview browser" });
+    const off = devInfo({ agentBrowser: { allowed: false, t3Enabled: false, projectOverrides: [], warning: null } });
+    expect(settingsWarnings(off).some((entry) => entry.id === "agent-browser")).toBe(false);
+  });
+});
+
+describe("reviewOptIns", () => {
+  it("flags names the policy denies, saw leak, or a host file configures", () => {
+    const info = devInfo({
+      options: { version: 1, sandbox: "required", userMcpServers: ["weather"] },
+      mcpServers: {
+        ...devInfo().mcpServers,
+        unexpected: [{ name: "home-mcp", session: "p/s.jsonl", signals: ["tools"], at: "t" }],
+      },
+    });
+    const review = reviewOptIns(info, ["home-mcp", "my-server"]);
+    expect(review.removed).toEqual(["weather"]);
+    expect(review.added).toEqual([
+      {
+        name: "home-mcp",
+        flags: ["reached a Bot session before the policy caught it", "denied today", "configured in /home/u/.mcp.json (every Bot folder inherits it)"],
+      },
+      { name: "my-server", flags: [] },
+    ]);
+    expect(reviewOptIns(info, ["weather"])).toEqual({ added: [], removed: [] });
+  });
+});
+
+describe("parseMcpServerNames", () => {
+  it("splits, dedupes and validates names the launcher accepts", () => {
+    expect(parseMcpServerNames("weather, agent-mcp\nweather  bad.name t3-code ünicode")).toEqual({
+      names: ["weather", "agent-mcp"],
+      invalid: ["bad.name", "ünicode"],
+      implicit: ["t3-code"],
+    });
+    expect(parseMcpServerNames("   ")).toEqual({ names: [], invalid: [], implicit: [] });
+  });
+});
+
+describe("executorCheck (connectors)", () => {
+  const status = (overrides: Partial<ExecutorStatus> = {}): ExecutorStatus => ({
+    configured: true,
+    mode: "managed",
+    url: "http://127.0.0.1:4312",
+    version: "2.0.0-beta.18",
+    reachable: true,
+    error: null,
+    keyFile: { path: "/home/u/.openbots/executor/secrets/api.key", ok: true, problem: null },
+    dataDir: "/home/u/.openbots/executor/data",
+    protection: { ok: true, uncovered: [], settings: "present" },
+    sidecar: { running: true, pid: 42, restarts: 0, log: "/home/u/.openbots/executor/logs/executor.log" },
+    findings: [],
+    problems: [],
+    ...overrides,
+  });
+  const run = (executor: Parameters<typeof executorCheck>[0]["executor"]) => executorCheck({ executor, cli: "openbots" });
+
+  it("is never blocking, off until set up (with the setup commands), ok when sound", () => {
+    expect(run(undefined)).toMatchObject({ status: "off", blocking: false });
+    const off = run({ state: "ok", status: status({ configured: false, mode: null, url: null }) });
+    expect(off).toMatchObject({ status: "off", blocking: false, commands: ["openbots executor setup", "openbots executor start"] });
+    expect(run({ state: "ok", status: status() })).toMatchObject({ status: "ok", summary: "managed · 127.0.0.1:4312 · executor 2.0.0-beta.18", action: "connect-apps" });
+    expect(run({ state: "ok", status: status({ mode: "fake", url: null, keyFile: null, protection: null, sidecar: null }) })).toMatchObject({ status: "ok", summary: "fake (dev)" });
+    // A whole report stays ready with Executor down: Bots run without apps.
+    const report = readinessReport(input({ executor: { state: "ok", status: status({ reachable: false, error: "ECONNREFUSED" }) } }));
+    expect(report.ready).toBe(true);
+    expect(byId(report, "executor")).toMatchObject({ status: "error", commands: ["npm run t3 -- executor start", "npm run t3 -- executor status"] });
+  });
+
+  it("errors when Bots could read its secrets or the key file is unsafe, warns on host findings", () => {
+    expect(run({ state: "ok", status: status({ protection: { ok: false, uncovered: ["Read: /srv/keys/api.key"], settings: "present" } }) })).toMatchObject({ status: "error", action: "ensure-bots" });
+    expect(run({ state: "ok", status: status({ keyFile: { path: "/k", ok: false, problem: "readable by group or others (mode 644); chmod 600 it" } }) })).toMatchObject({ status: "error", commands: ["chmod 600 /k"] });
+    const codex = run({ state: "ok", status: status({ findings: [{ id: "codex_instances", level: "warn", message: "Codex is enabled next to the Executor vault." }] }) });
+    expect(codex.status).toBe("warning");
+    expect(codex.hint).toMatch(/Codex Bots can read Executor's vault/);
+    expect(run({ state: "error", status: 404, error: "not found" })).toMatchObject({ status: "off", summary: "This launcher is older than connectors." });
+  });
+
+  it("without the sandbox apps are read-only, with the remedy that fits: install the tools, or require the sandbox again (review F5 round 2)", () => {
+    const ok = { state: "ok" as const, status: status() };
+    const missing = normalizeBotsProviderInfo({ options: { sandbox: "optional" }, sandbox: { available: false, missing: ["bwrap", "socat"], required: false } });
+    const installed = normalizeBotsProviderInfo({ options: { sandbox: "optional" }, sandbox: { available: true, missing: [], required: false } });
+    const off = executorCheck({ executor: ok, cli: "openbots" }, missing);
+    expect(off).toMatchObject({ status: "warning", summary: "managed · 127.0.0.1:4312 · executor 2.0.0-beta.18 · apps are read-only: Bash runs without the sandbox" });
+    expect(off.hint).toMatch(/Install bwrap and socat on the server host/);
+    const optional = executorCheck({ executor: ok, cli: "openbots" }, installed);
+    expect(optional.summary).toMatch(/apps are read-only: the sandbox is not required$/);
+    expect(optional.hint).toMatch(/Set the sandbox back to required \(Settings › Bots runtime\)/);
+    expect(optional.hint).not.toMatch(/Install/);
+    // Settings that run commands outside the sandbox: the remedy is removing them.
+    const escaping = normalizeBotsProviderInfo({ options: { sandbox: "required" }, sandbox: { available: true, missing: [], required: true }, connectors: { sandboxed: false, nonReadAllowed: false, escapes: ["sandbox.excludedCommands"] } });
+    const escaped = executorCheck({ executor: ok, cli: "openbots" }, escaping);
+    expect(escaped.summary).toMatch(/apps are read-only: the sandbox has exceptions$/);
+    expect(escaped.hint).toMatch(/Remove sandbox\.excludedCommands from the bots settings\.json/);
+  });
+
+  it("shows Executor's own problems, e.g. a data dir with its keys in the environment (review F5 round 2)", () => {
+    const legacy = executorCheck({ executor: { state: "ok", status: status({ problems: ["This Executor data dir takes its keys from the environment"] }) }, cli: "openbots" });
+    expect(legacy).toMatchObject({ status: "warning", summary: "managed · 127.0.0.1:4312 · executor 2.0.0-beta.18 · This Executor data dir takes its keys from the environment" });
+  });
+});
+
+describe("the 80% plan-window warning", () => {
+  const window = { id: "seven_day", kind: "weekly", label: "Weekly", usedPercent: 83, resetsAt: "2026-10-16T16:00:00.000Z", windowDurationMins: 10_080 };
+  it("is a readiness warning at 80%, nothing below or without windows", () => {
+    const warn = readinessReport(input({ plan: { state: "warn", window, label: "Claude Max", text: "83% of this week's plan used", detail: "Resets Fri 9:00 AM." } }));
+    expect(warn.warnings.find((warning) => warning.id === "plan-window")).toEqual({
+      id: "plan-window",
+      severity: "warning",
+      title: "Claude Max: 83% of this week's plan used",
+      detail: "Resets Fri 9:00 AM.",
+      items: [],
+      permanent: false,
+    });
+    expect(warn.ready).toBe(true);
+    expect(planWarning({ state: "ok", window: { ...window, usedPercent: 40 }, label: "Claude Max", text: "40% of this week's plan used", detail: null })).toBeNull();
+    expect(planWarning({ state: "not-reported", window: null, label: "Claude", text: "Plan usage: not reported", detail: "Amazon Bedrock does not report plan windows." })).toBeNull();
+  });
+});
+
+describe("run failures a readiness blocker explains (QA-045)", () => {
+  const SANDBOX = "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Bots runtime.";
+
+  const AUTH = "Claude could not authenticate. For subscription login, run `claude auth login` on this environment's machine, then start a new thread.";
+  const SINCE = "2026-10-14T18:50:00.000Z";
+  const auth = (at: string, fields: Record<string, unknown> = {}) => ({ instanceId: "claude-bots", failureClass: "provider_error", message: AUTH, at, ...fields });
+
+  it("names the missing sandbox, the reason a Bot session refused to start", () => {
+    const report = readinessReport(input({ control: okControl(devInfo()) }));
+    expect(botRunBlocker(report, { sandbox: SINCE })).toEqual({ checkId: "sandbox", title: "Bash sandbox unavailable", message: SANDBOX, action: "sandbox", since: SINCE });
+    // T3 reported the refused start as a login failure: on the bots instance it reads as the blocker.
+    expect(explainRunFailure(auth("2026-10-14T18:55:00.000Z"), botRunBlocker(report, { sandbox: SINCE }), "claude-bots")?.message).toBe(SANDBOX);
+  });
+
+  it("explains only a failure from while the blocker stood, with its signature; history keeps its text (R3-013)", () => {
+    const blocker = botRunBlocker(readinessReport(input({ control: okControl(devInfo()) })), { sandbox: SINCE });
+    // Last week's failure, before the blocker: its own text.
+    expect(explainRunFailure(auth("2026-10-07T10:00:00.000Z"), blocker, "claude-bots")).toBeNull();
+    // During the blocker, but not what it causes (a provider error, a timeout): its own text.
+    expect(explainRunFailure(auth("2026-10-14T19:00:00.000Z", { message: "Provider returned 500: overloaded" }), blocker, "claude-bots")).toBeNull();
+    // The sandbox's own words count too; a minute's slack before readiness noticed.
+    expect(explainRunFailure(auth("2026-10-14T19:00:00.000Z", { message: "bwrap: setting up uid map: Permission denied" }), blocker, "claude-bots")).not.toBeNull();
+    expect(explainRunFailure(auth("2026-10-14T18:49:30.000Z"), blocker, "claude-bots")).not.toBeNull();
+    // No start known for the blocker, or no time for the failure: nothing is rewritten.
+    expect(explainRunFailure(auth("2026-10-14T19:00:00.000Z"), { ...blocker!, since: null }, "claude-bots")).toBeNull();
+    expect(explainRunFailure({ ...auth(""), at: null }, blocker, "claude-bots")).toBeNull();
+    expect(matchesBlocker("bots-login", "Not logged in · Please run /login")).toBe(true);
+    expect(matchesBlocker("bots-login", "Provider returned 500")).toBe(false);
+    expect(matchesBlocker("server", AUTH)).toBe(false);
+  });
+
+  it("remembers when readiness first reported a blocker, keeps it while only unverified, drops it once resolved", () => {
+    const report = (blocked: ReadonlyArray<string>, unverified: ReadonlyArray<string> = []) => ({ blocked: blocked.map((id) => ({ id })), unverified: unverified.map((id) => ({ id })) });
+    const first = trackBlockerSince({}, report(["sandbox"]), SINCE);
+    expect(first).toEqual({ sandbox: SINCE });
+    expect(trackBlockerSince(first, report(["sandbox"]), "2026-10-14T20:00:00.000Z")).toBe(first);
+    // The launcher unreachable for a moment: the sandbox can't be verified, the start stays.
+    expect(trackBlockerSince(first, report([], ["sandbox"]), "2026-10-14T20:00:00.000Z")).toBe(first);
+    expect(trackBlockerSince(first, report([]), "2026-10-14T20:00:00.000Z")).toEqual({});
+    expect(trackBlockerSince(first, report(["sandbox", "bots-login"]), "2026-10-14T20:00:00.000Z")).toEqual({ sandbox: SINCE, "bots-login": "2026-10-14T20:00:00.000Z" });
+  });
+
+  it("is nothing when Bots can run, and never explains another instance, a usage limit or a bad request", () => {
+    const ready = readinessReport(input());
+    expect(ready.blocked).toEqual([]);
+    expect(botRunBlocker(ready)).toBeNull();
+    expect(botRunBlocker(null)).toBeNull();
+    const blocker = botRunBlocker(readinessReport(input({ control: okControl(devInfo()) })), { sandbox: SINCE });
+    const during = "2026-10-14T19:00:00.000Z";
+    expect(explainRunFailure(auth(during, { instanceId: "fake" }), blocker, "claude-bots")).toBeNull();
+    expect(explainRunFailure(auth(during, { failureClass: "usage_limit" }), blocker, "claude-bots")).toBeNull();
+    expect(explainRunFailure(auth(during, { failureClass: "validation_error" }), blocker, "claude-bots")).toBeNull();
+    expect(explainRunFailure(auth(during), null, "claude-bots")).toBeNull();
+  });
+
+  it("puts any other blocker of Bot sessions in the same words, the sandbox first", () => {
+    const check = (id: string, title: string, summary: string) => ({ id, group: "bots" as const, title, status: "error" as const, summary, hint: null, commands: [], action: null, blocking: true });
+    const login = botRunBlocker({ blocked: [check("bots-login", "Bots login", "Not logged in.")] });
+    expect(login).toMatchObject({ checkId: "bots-login", message: "Bots login: Not logged in. See Settings › Bots runtime." });
+    const both = botRunBlocker({ blocked: [check("bots-login", "Bots login", "Not logged in."), check("sandbox", "Bash sandbox", "Bot sessions refuse to start")] });
+    expect(both?.checkId).toBe("sandbox");
+    // The server and launcher checks stop everything, not a run: not a run's cause.
+    expect(botRunBlocker({ blocked: [check("server", "T3 server", "Offline")] })).toBeNull();
+  });
+});
+
+describe("pushCheck (ntfy)", () => {
+  const info = (fields: Partial<NotificationsInfo> = {}): NotificationsInfo => ({
+    config: { ...DEFAULT_PUSH_CONFIG, enabled: true, topic: "openbots-abc" },
+    tokenSet: false,
+    configured: true,
+    worker: { state: "running", detail: null, since: null },
+    lastSent: null,
+    counts: { sentLastDay: 0, suppressedLastDay: 0 },
+    protection: { ok: true, uncovered: [], settings: "present" },
+    server: { host: "ntfy.sh", private: false },
+    defaultClickOrigin: "http://127.0.0.1:5174",
+    problems: [],
+    ...fields,
+  });
+  const run = (push: Parameters<typeof pushCheck>[0]["push"]) => pushCheck({ push, cli: "openbots" });
+
+  it("a browser subscribed to Web Push counts as set up, ntfy or not; a device whose last push failed warns", () => {
+    const device = { id: "wps_1", label: "Chrome on Android", endpointHost: "fcm.googleapis.com", createdAt: "x", lastOkAt: null, lastError: null };
+    const webOnly = run({ state: "ok", info: info({ configured: false, webPush: { vapidPublicKey: "k", subscriptions: [device] } }) });
+    expect(webOnly).toMatchObject({ status: "ok", summary: "1 device" });
+    expect(run({ state: "ok", info: info({ webPush: { vapidPublicKey: "k", subscriptions: [device, { ...device, id: "wps_2" }] } }) }).summary).toBe("ntfy · ntfy.sh · 2 devices");
+    const failed = run({ state: "ok", info: info({ configured: false, webPush: { vapidPublicKey: "k", subscriptions: [{ ...device, lastError: "the push service refused this launcher's key" }] } }) });
+    expect(failed).toMatchObject({ status: "warning" });
+    expect(failed.summary).toContain("Chrome on Android");
+  });
+
+  it("is off (not counted) until set up, and says how it works honestly", () => {
+    expect(run(undefined)).toMatchObject({ status: "off", group: "next" });
+    const off = run({ state: "ok", info: info({ configured: false }) });
+    expect(off).toMatchObject({ status: "off", action: "notifications" });
+    expect(off.hint).toContain("Anyone with the topic name can read it");
+    expect(run({ state: "error", status: 404, error: "not found" })).toMatchObject({ status: "off", commands: ["openbots restart"] });
+  });
+
+  it("is ok while the worker runs, and never shows the topic", () => {
+    const ok = run({ state: "ok", info: info() });
+    expect(ok).toMatchObject({ status: "ok", summary: "ntfy · ntfy.sh" });
+    expect(JSON.stringify(ok)).not.toContain("openbots-abc");
+    expect(run({ state: "ok", info: info({ config: { ...DEFAULT_PUSH_CONFIG, enabled: true, topic: "t", privacy: "title-only" } }) }).summary).toBe("ntfy · ntfy.sh · titles only");
+  });
+
+  it("warns about a failed push, a reconnect or a damaged file; errors when Bots could read it or it can't run", () => {
+    expect(run({ state: "ok", info: info({ lastSent: { at: "2026-10-14T12:00:00Z", ok: false, error: "ntfy answered 401", test: false } }) })).toMatchObject({
+      status: "warning",
+      summary: "ntfy · ntfy.sh · the last push failed: ntfy answered 401",
+    });
+    expect(run({ state: "ok", info: info({ worker: { state: "reconnecting", detail: null, since: null } }) }).status).toBe("warning");
+    expect(run({ state: "ok", info: info({ problems: ["the token file is readable by others"] }) }).status).toBe("warning");
+    expect(run({ state: "ok", info: info({ protection: { ok: false, uncovered: ["Read: /s/notifications"], settings: "present" } }) })).toMatchObject({ status: "error", action: "ensure-bots" });
+    expect(run({ state: "ok", info: info({ worker: { state: "unavailable", detail: "no T3 session", since: null } }) }).status).toBe("error");
+  });
+
+  it("joins the report without counting while off", () => {
+    const report = readinessReport(input({ push: { state: "ok", info: info({ configured: false }) } }));
+    expect(report.checks.at(-1)?.id).toBe("push");
+    expect(report.checks.filter((item) => item.status !== "off").some((item) => item.id === "push")).toBe(false);
+  });
+});
+
+describe("safetyCheckNeedingLook (design review of M1: the account menu keeps Readiness while a safety check warns)", () => {
+  const item = (id: string, status: ReadinessCheck["status"]): ReadinessCheck => ({ id, group: "bots", title: id, status, summary: "" }) as ReadinessCheck;
+  it("finds a sandbox or apps check that warns or fails, even when Bots can run", () => {
+    expect(safetyCheckNeedingLook({ checks: [item("server", "ok"), item("sandbox", "warning"), item("executor", "ok")] })?.id).toBe("sandbox");
+    expect(safetyCheckNeedingLook({ checks: [item("sandbox", "ok"), item("executor", "error")] })?.id).toBe("executor");
+  });
+  it("is null while both are fine, or off, and ignores other checks that warn", () => {
+    expect(safetyCheckNeedingLook({ checks: [item("sandbox", "ok"), item("executor", "off"), item("push", "warning"), item("mcp", "warning")] })).toBeNull();
+  });
+});

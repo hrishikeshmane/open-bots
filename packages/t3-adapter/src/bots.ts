@@ -1,0 +1,621 @@
+/**
+ * Bots on T3: a Bot is a project (its folder: AGENTS.md persona, notes,
+ * bot.json) plus a pinned home thread with auto-settle off, running
+ * Supervised on the dedicated "bots" provider instance.
+ *
+ * The bots instance is a `claudeAgent` instance whose CLAUDE_CONFIG_DIR is
+ * the launcher-managed `<home>/claude-bots/` (never the user's ~/.claude).
+ * The launcher control API writes that directory's settings.json (deny and
+ * ask rules); `ensureProviderInstance` registers the instance with T3 over
+ * `server.updateSettings`. The Claude login there is a one-time user action.
+ */
+import { CODEX_BOTS_INSTANCE_ID, codexBotsInstanceEnvironment, codexBotsInstanceProblem, codexBotsProviderInstanceConfig, type CodexInstanceSettings } from "./codexBots.ts";
+import {
+  archiveThread,
+  createProject,
+  createThread,
+  deleteProject,
+  unarchiveThread,
+  pinThread,
+  setThreadAutoSettle,
+  setThreadRuntimeMode,
+  updateProject,
+  updateThreadMetadata,
+} from "@t3tools/client-runtime/operations";
+import { request } from "@t3tools/client-runtime/rpc";
+import {
+  createAtomCommandScheduler,
+  createEnvironmentCommand,
+  runAtomCommand,
+  squashAtomCommandFailure,
+  type AtomCommand,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  CommandId,
+  ORCHESTRATION_V2_WS_METHODS,
+  ProjectId,
+  ProviderInstanceId,
+  ProviderSessionId,
+  ScheduledTaskId,
+  ThreadId,
+  WS_METHODS,
+  type EnvironmentId,
+  type ServerSettings,
+} from "@t3tools/contracts";
+import * as Data from "effect/Data";
+import * as Effect from "effect/Effect";
+import { Atom, type AtomRegistry } from "effect/reactivity";
+
+import {
+  BOT_RUNTIME_MODE,
+  BOTS_PROVIDER_INSTANCE_ID,
+  botProviderRefusal,
+  botsEnvironmentMatches,
+  botsInstanceEnvironment,
+  botsProviderInstanceConfig,
+  botsProviderStatus,
+} from "./botsInstance.ts";
+import { failure, newId, wrapCommand, type T3Command } from "./commands.ts";
+import { toT3ProviderInstance, toT3RuntimeMode } from "./modes.ts";
+import { createBotFlow, removeBotFlow, updateBotFlow, type BotFlowSteps } from "./botsFlow.ts";
+import { toUpsertInput, withModel } from "./routineMapping.ts";
+import { scheduledTaskIdOfMessageId } from "./scheduledRuns.ts";
+import { isoOrNull } from "./time.ts";
+import { SESSION_RESTART_REASON, sessionRestartPlan } from "./sessionRestart.ts";
+import type { T3Runtime } from "./runtime.ts";
+import type { Servers } from "./servers.ts";
+import type { BotWorkspace, CommandResult, CreateBotWorkspaceInput, InstanceEnvironmentEntry, ModelRef, SessionRestartResult, ThreadSummary, UpdateBotInput } from "./types.ts";
+
+export {
+  BOT_RUNTIME_MODE,
+  BOTS_PROVIDER_INSTANCE_ID,
+  botProviderRefusal,
+  botsProviderInstanceConfig,
+  botsProviderStatus,
+  FAKE_PROVIDER_INSTANCE_ID,
+  PROVIDER_NOT_ALLOWED,
+} from "./botsInstance.ts";
+
+export const isSupervised = (thread: Pick<ThreadSummary, "runtimeMode">): boolean => thread.runtimeMode === BOT_RUNTIME_MODE;
+
+/** The instance's environment entries in the server's settings (redacted secrets keep their flag). */
+function instanceEnvironment(settings: ServerSettings | null, instanceId: string): ReadonlyArray<InstanceEnvironmentEntry> {
+  const existing = settings?.providerInstances[ProviderInstanceId.make(instanceId)];
+  return (existing?.environment ?? []).map((entry) => ({
+    name: entry.name,
+    value: entry.value,
+    sensitive: entry.sensitive,
+    ...(entry.valueRedacted === true ? { valueRedacted: true } : {}),
+  }));
+}
+
+/**
+ * True when the server's settings already hold this exact instance: its config dir, the
+ * launcher's managed environment (`environment`: the Bots' built PATH) and on or off as asked
+ * (`enabled`; off: a dev launcher without `--with-claude`).
+ */
+export function hasBotsProviderInstance(
+  settings: ServerSettings | null,
+  instanceId: string,
+  configDir: string,
+  environment: ReadonlyArray<InstanceEnvironmentEntry> = [],
+  enabled = true,
+): boolean {
+  const existing = settings?.providerInstances[ProviderInstanceId.make(instanceId)];
+  if (!existing) return false;
+  const homePath = (existing.config as { homePath?: unknown } | undefined)?.homePath;
+  return (
+    existing.driver === "claudeAgent" &&
+    (existing.enabled !== false) === enabled &&
+    homePath === configDir &&
+    botsEnvironmentMatches(instanceEnvironment(settings, instanceId), environment)
+  );
+}
+
+export class BotWorkspaceError extends Data.TaggedError("BotWorkspaceError")<{ readonly message: string }> {}
+
+export interface BotsOptions {
+  /** The provider instance Bots must run on (default claude-bots). */
+  readonly instanceId?: string;
+  /**
+   * Dev and tests only: also allow the fake agent for Bot workspaces (never another instance:
+   * `botProviderRefusal`). A function is asked on every call, for flags that arrive after
+   * start-up (bot-web's /openbots.json).
+   */
+  readonly allowAnyProvider?: boolean | (() => boolean);
+}
+
+export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions = {}) {
+  const { atomRuntime, server, threads } = rt.core;
+  const scheduler = createAtomCommandScheduler();
+  const botsInstanceId = options.instanceId ?? BOTS_PROVIDER_INSTANCE_ID;
+  const anyProvider = () => (typeof options.allowAnyProvider === "function" ? options.allowAnyProvider() : options.allowAnyProvider === true);
+  // A custom bots instance (tests) stands in for claude-bots; the rule is the same.
+  const refusal = (instanceId: string) => botProviderRefusal(instanceId === botsInstanceId ? BOTS_PROVIDER_INSTANCE_ID : instanceId, { dev: anyProvider() });
+
+  const createWorkspace = createEnvironmentCommand(atomRuntime, {
+    label: "t3-adapter:bots:create-workspace",
+    scheduler,
+    concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    execute: (input: CreateBotWorkspaceInput) =>
+      Effect.gen(function* () {
+        const refused = refusal(input.model.instanceId);
+        if (refused !== null) return yield* new BotWorkspaceError({ message: refused });
+        const projectId = ProjectId.make(newId());
+        const homeThreadId = ThreadId.make(newId());
+        const modelSelection = { instanceId: ProviderInstanceId.make(input.model.instanceId), model: input.model.model };
+        const runtimeMode = toT3RuntimeMode(BOT_RUNTIME_MODE);
+        yield* createProject({
+          commandId: CommandId.make(newId()),
+          projectId,
+          title: input.title,
+          workspaceRoot: input.workspaceRoot,
+          // The launcher created the folder exclusively (POST /v1/bots/:slug/folder), so a failed
+          // create can remove exactly the folder it made; T3 must not make one on its own.
+          createWorkspaceRootIfMissing: false,
+          defaultModelSelection: modelSelection,
+        });
+        const rest = Effect.gen(function* () {
+          for (const [relativePath, contents] of Object.entries(input.files)) {
+            yield* request(WS_METHODS.projectsWriteFile, { cwd: input.workspaceRoot, relativePath, contents });
+          }
+          // No titleSeed: it would spend a provider call on generating a title (research 14).
+          yield* createThread({
+            commandId: CommandId.make(newId()),
+            threadId: homeThreadId,
+            projectId,
+            title: input.title,
+            modelSelection,
+            runtimeMode,
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+          });
+          // The home thread stays at the top and never settles away on its own.
+          yield* pinThread({ commandId: CommandId.make(newId()), threadId: homeThreadId });
+          yield* setThreadAutoSettle({ commandId: CommandId.make(newId()), threadId: homeThreadId, enabled: false });
+        });
+        // A half-made Bot is worse than none: remove the project (and its thread) on any failure.
+        yield* rest.pipe(
+          Effect.tapError(() => deleteProject({ commandId: CommandId.make(newId()), projectId, force: true }).pipe(Effect.ignore)),
+        );
+        return { projectId, homeThreadId };
+      }),
+  });
+
+  type EnsureInput = { readonly configDir: string; readonly instanceId?: string; readonly environment?: ReadonlyArray<InstanceEnvironmentEntry>; readonly enabled?: boolean };
+  const ensureInstance = createEnvironmentCommand(atomRuntime, {
+    label: "t3-adapter:bots:ensure-provider-instance",
+    scheduler,
+    concurrency: {
+      mode: "serial",
+      key: ({ environmentId }: { readonly environmentId: EnvironmentId; readonly input: EnsureInput }) => environmentId,
+    },
+    execute: (input: EnsureInput, registry, environmentId) => {
+      const instanceId = input.instanceId ?? botsInstanceId;
+      const settings = registry.get(server.settingsValueAtom(environmentId));
+      const managed = input.environment ?? [];
+      const enabled = input.enabled !== false;
+      if (hasBotsProviderInstance(settings, instanceId, input.configDir, managed, enabled)) {
+        return Effect.succeed({ changed: false });
+      }
+      const environment = botsInstanceEnvironment(instanceEnvironment(settings, instanceId), managed);
+      return request(WS_METHODS.serverUpdateSettings, {
+        patch: {},
+        providerInstanceMutation: {
+          operation: "upsert",
+          instanceId: ProviderInstanceId.make(instanceId),
+          instance: toT3ProviderInstance(botsProviderInstanceConfig(input.configDir, environment, enabled)),
+        },
+      }).pipe(Effect.as({ changed: true }));
+    },
+  });
+
+  /**
+   * codex-bots (codexBots.ts): registers or repairs the hardened Codex instance. The launcher's
+   * `POST /v1/codex-bots/ensure` must have written CODEX_HOME's config.toml first (the caller's
+   * order: a virgin home could get a wrapper's auto_review and MCP server seeds).
+   * Anything but the exact entry (an empty or shadow home, a binaryPath, other launch args) is
+   * replaced whole; the instance's own variables stay.
+   */
+  type EnsureCodexInput = { readonly codexHome: string; readonly environment: ReadonlyArray<InstanceEnvironmentEntry>; readonly enabled?: boolean };
+  const ensureCodexInstance = createEnvironmentCommand(atomRuntime, {
+    label: "t3-adapter:bots:ensure-codex-instance",
+    scheduler,
+    concurrency: {
+      mode: "serial",
+      key: ({ environmentId }: { readonly environmentId: EnvironmentId; readonly input: EnsureCodexInput }) => environmentId,
+    },
+    execute: (input: EnsureCodexInput, registry, environmentId) => {
+      const settings = registry.get(server.settingsValueAtom(environmentId));
+      const existing = settings?.providerInstances[ProviderInstanceId.make(CODEX_BOTS_INSTANCE_ID)];
+      const current = instanceEnvironment(settings, CODEX_BOTS_INSTANCE_ID);
+      const enabled = input.enabled !== false;
+      const problem = codexBotsInstanceProblem(existing ? { ...existing, environment: current } : null, input.codexHome, input.environment, { enabled });
+      if (problem === null) return Effect.succeed({ changed: false, problem: null as string | null });
+      return request(WS_METHODS.serverUpdateSettings, {
+        patch: {},
+        providerInstanceMutation: {
+          operation: "upsert",
+          instanceId: ProviderInstanceId.make(CODEX_BOTS_INSTANCE_ID),
+          instance: toT3ProviderInstance(codexBotsProviderInstanceConfig(input.codexHome, codexBotsInstanceEnvironment(current, input.environment), enabled)),
+        },
+      }).pipe(Effect.as({ changed: true, problem: problem as string | null }));
+    },
+  });
+
+  /**
+   * Restarts one thread's provider session if the thread is quiet (sessionRestart.ts): reads its
+   * projection, then detaches every live session, so the next turn starts a new one that loads the
+   * Bot folder's instruction and memory files again. A busy thread is left alone ("busy"): the
+   * caller tries again once it is quiet. Serial per thread.
+   */
+  const restartIdleSession = createEnvironmentCommand(atomRuntime, {
+    label: "t3-adapter:bots:restart-idle-session",
+    scheduler,
+    concurrency: { mode: "serial", key: ({ input }: { readonly environmentId: EnvironmentId; readonly input: { readonly threadId: string } }) => input.threadId },
+    execute: (input: { readonly threadId: string }) =>
+      Effect.gen(function* () {
+        const threadId = ThreadId.make(input.threadId);
+        const projection = yield* request(ORCHESTRATION_V2_WS_METHODS.getThreadProjection, { threadId });
+        const plan = sessionRestartPlan(projection);
+        if (plan.kind === "none") return { outcome: "none", busy: null } satisfies SessionRestartResult;
+        if (plan.kind === "busy") return { outcome: "busy", busy: plan.reason } satisfies SessionRestartResult;
+        for (const sessionId of plan.sessionIds) {
+          yield* request(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
+            type: "provider-session.detach",
+            commandId: CommandId.make(newId()),
+            threadId,
+            providerSessionId: ProviderSessionId.make(sessionId),
+            reason: SESSION_RESTART_REASON,
+          });
+        }
+        return { outcome: "restarted", busy: null } satisfies SessionRestartResult;
+      }),
+  });
+
+  /**
+   * Side chats (docs/hld/side-chats.md): another thread in the Bot's project, made like the home
+   * thread (Supervised, the Bot's model, the root workspace: the Bot folder), never pinned and
+   * left to settle on its own. No titleSeed (it would spend a provider call on a title). The caller
+   * may pick the thread id, so it can record it before the thread exists (BotState `chatThreadIds`).
+   */
+  const createChat = createEnvironmentCommand(atomRuntime, {
+    label: "t3-adapter:bots:create-chat",
+    scheduler,
+    concurrency: { mode: "serial", key: ({ input }: { readonly environmentId: EnvironmentId; readonly input: { readonly projectId: string } }) => input.projectId },
+    execute: (input: { readonly projectId: string; readonly title: string; readonly model: ModelRef; readonly threadId?: string }) =>
+      Effect.gen(function* () {
+        const refused = refusal(input.model.instanceId);
+        if (refused !== null) return yield* new BotWorkspaceError({ message: refused });
+        const threadId = ThreadId.make(input.threadId ?? newId());
+        yield* createThread({
+          commandId: CommandId.make(newId()),
+          threadId,
+          projectId: ProjectId.make(input.projectId),
+          title: input.title,
+          modelSelection: { instanceId: ProviderInstanceId.make(input.model.instanceId), model: input.model.model },
+          runtimeMode: toT3RuntimeMode(BOT_RUNTIME_MODE),
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        });
+        return { threadId: threadId as string };
+      }),
+  });
+  /**
+   * Which routine started a thread (its first run's message: T3 tags a routine's prompt with the
+   * task and names the message after it), for the Chats list (docs/hld/side-chats.md). `known`:
+   * false while the thread has no run yet.
+   */
+  const threadRoutine = createEnvironmentCommand(atomRuntime, {
+    label: "t3-adapter:bots:thread-routine",
+    execute: (input: { readonly threadId: string }) =>
+      request(ORCHESTRATION_V2_WS_METHODS.getThreadProjection, { threadId: ThreadId.make(input.threadId) }).pipe(
+        Effect.map((projection): { readonly known: boolean; readonly routineId: string | null } => {
+          const runs = [...projection.runs].toSorted((a, b) => (isoOrNull(a.requestedAt) ?? "").localeCompare(isoOrNull(b.requestedAt) ?? ""));
+          const first = runs[0];
+          if (first === undefined) return { known: false, routineId: null };
+          const tagged = projection.messages.find((message) => message.id === first.userMessageId)?.scheduledTaskId ?? null;
+          return { known: true, routineId: tagged ?? scheduledTaskIdOfMessageId(first.userMessageId) };
+        }),
+      ),
+  });
+  /** A project's archived threads (T3 lists them apart from the shell), for a model move that takes every chat along. */
+  const archivedThreads = createEnvironmentCommand(atomRuntime, {
+    label: "t3-adapter:bots:archived-threads",
+    execute: (input: { readonly projectId: string }) =>
+      request(ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot, {}).pipe(
+        Effect.map((snapshot) => snapshot.threads.filter((thread) => thread.projectId === input.projectId && !thread.deletedAt).map((thread) => thread.id as string)),
+      ),
+  });
+  const renameChat = createEnvironmentCommand(atomRuntime, {
+    label: "t3-adapter:bots:rename-chat",
+    execute: (input: { readonly threadId: string; readonly title: string }) =>
+      updateThreadMetadata({ commandId: CommandId.make(newId()), threadId: ThreadId.make(input.threadId), title: input.title }).pipe(Effect.asVoid),
+  });
+  const archiveChat = createEnvironmentCommand(atomRuntime, {
+    label: "t3-adapter:bots:archive-chat",
+    execute: (input: { readonly threadId: string; readonly archived: boolean }) =>
+      (input.archived ? archiveThread : unarchiveThread)({ commandId: CommandId.make(newId()), threadId: ThreadId.make(input.threadId) }).pipe(Effect.asVoid),
+  });
+
+  const supervise = createEnvironmentCommand(atomRuntime, {
+    label: "t3-adapter:bots:supervise",
+    execute: (input: { readonly threadId: ThreadId }) =>
+      setThreadRuntimeMode({ commandId: CommandId.make(newId()), threadId: input.threadId, runtimeMode: toT3RuntimeMode(BOT_RUNTIME_MODE) }),
+  });
+
+  const update = createEnvironmentCommand(atomRuntime, {
+    label: "t3-adapter:bots:update",
+    scheduler,
+    concurrency: { mode: "serial", key: ({ input }: { readonly environmentId: EnvironmentId; readonly input: UpdateBotInput }) => input.projectId },
+    execute: (input: UpdateBotInput) =>
+      Effect.gen(function* () {
+        const refused = input.model ? refusal(input.model.instanceId) : null;
+        if (refused !== null) return yield* new BotWorkspaceError({ message: refused });
+        // The owner writes the persona here (the agent can't: those files are write-denied to it).
+        for (const [relativePath, contents] of Object.entries(input.files ?? {})) {
+          yield* request(WS_METHODS.projectsWriteFile, { cwd: input.workspaceRoot, relativePath, contents });
+        }
+        const modelSelection = input.model ? { instanceId: ProviderInstanceId.make(input.model.instanceId), model: input.model.model } : undefined;
+        if (input.title !== undefined || modelSelection !== undefined) {
+          yield* updateProject({
+            commandId: CommandId.make(newId()),
+            projectId: ProjectId.make(input.projectId),
+            ...(input.title === undefined ? {} : { title: input.title }),
+            ...(modelSelection === undefined ? {} : { defaultModelSelection: modelSelection }),
+          });
+        }
+        // Side chats follow the Bot's model (a chat on the old provider would run outside what its
+        // grants and rules expect). One deleted meanwhile (its id still recorded) never stops the move.
+        if (modelSelection !== undefined) {
+          for (const threadId of input.chatThreadIds ?? []) {
+            yield* updateThreadMetadata({ commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), modelSelection }).pipe(Effect.ignore);
+          }
+        }
+        if (input.homeThreadId !== null && (input.title !== undefined || modelSelection !== undefined)) {
+          // Model changes go through the thread's metadata (research 14), never a new thread.
+          yield* updateThreadMetadata({
+            commandId: CommandId.make(newId()),
+            threadId: ThreadId.make(input.homeThreadId),
+            ...(input.title === undefined ? {} : { title: input.title }),
+            ...(modelSelection === undefined ? {} : { modelSelection }),
+          });
+        }
+      }),
+  });
+
+  /** One stored task by id (scheduled-task writes are guarded, so reading happens apart). */
+  const storedTask = createEnvironmentCommand(atomRuntime, {
+    label: "t3-adapter:bots:stored-task",
+    execute: (input: { readonly id: string }) =>
+      request(WS_METHODS.scheduledTasksList, {}).pipe(
+        Effect.flatMap(({ tasks }) => {
+          const task = tasks.find((candidate) => candidate.id === input.id);
+          return task ? Effect.succeed(task) : Effect.fail(new BotWorkspaceError({ message: `The routine ${input.id} no longer exists.` }));
+        }),
+      ),
+  });
+
+  // Removing a Bot is three guarded steps, composed in `removeBot` below.
+  const projectRoutineIds = createEnvironmentCommand(atomRuntime, {
+    label: "t3-adapter:bots:project-routines",
+    execute: (input: { readonly projectId: string }) =>
+      request(WS_METHODS.scheduledTasksList, {}).pipe(
+        Effect.map(({ tasks }) => tasks.filter((task) => task.projectId === input.projectId).map((task) => task.id as string)),
+      ),
+  });
+  const deleteBotProject = createEnvironmentCommand(atomRuntime, {
+    label: "t3-adapter:bots:delete-project",
+    scheduler,
+    concurrency: {
+      mode: "serial",
+      key: ({ environmentId }: { readonly environmentId: EnvironmentId; readonly input: { readonly projectId: string } }) => environmentId,
+    },
+    // force: the home thread (and any other thread of the Bot) goes with it.
+    execute: (input: { readonly projectId: string }) =>
+      deleteProject({ commandId: CommandId.make(newId()), projectId: ProjectId.make(input.projectId), force: true }).pipe(Effect.asVoid),
+  });
+
+  /** One atom command as a step: its value, or a failed CommandResult to return as is. */
+  async function step<W, A>(registry: AtomRegistry.AtomRegistry, command: AtomCommand<W, A, unknown>, input: W): Promise<CommandResult<A>> {
+    const result = await runAtomCommand(registry, command, input);
+    return result._tag === "Success" ? { ok: true, value: result.value } : failure(squashAtomCommandFailure(result));
+  }
+
+  /** The flow's steps over this client's guarded atom commands, for one registry and environment. */
+  const stepsFor = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId): BotFlowSteps => ({
+    createWorkspace: (input) => step(registry, createWorkspace, { environmentId, input }),
+    upsertRoutine: async (input) => {
+      const saved = await step(registry, server.upsertScheduledTask, { environmentId, input: toUpsertInput(input) });
+      return saved.ok ? { ok: true, value: { id: saved.value.task.id } } : saved;
+    },
+    deleteRoutine: (id) => step(registry, server.deleteScheduledTask, { environmentId, input: { id: ScheduledTaskId.make(id) } }),
+    deleteProject: (projectId) => step(registry, deleteBotProject, { environmentId, input: { projectId } }),
+    listRoutineIds: (projectId) => step(registry, projectRoutineIds, { environmentId, input: { projectId } }),
+    updateWorkspace: (input) => step(registry, update, { environmentId, input }),
+    setRoutineModel: async (id, model) => {
+      const task = await step(registry, storedTask, { environmentId, input: { id } });
+      return task.ok ? step(registry, server.upsertScheduledTask, { environmentId, input: withModel(task.value, model) }) : task;
+    },
+  });
+
+  /** A disallowed instance is refused first, before any environment or T3 request (and again inside). */
+  const refuseModel = (model: { readonly instanceId: string } | undefined) => {
+    const refused = model === undefined ? null : refusal(model.instanceId);
+    return refused === null ? null : failure(new BotWorkspaceError({ message: refused }));
+  };
+
+  const updateBot: T3Command<UpdateBotInput & { readonly environmentId: EnvironmentId }, { readonly routinesUpdated: number }> = {
+    label: "t3-adapter:bots:update",
+    run: async (registry, input) => refuseModel(input.model) ?? updateBotFlow(stepsFor(registry, input.environmentId), input),
+  };
+
+  const createBot: T3Command<CreateBotWorkspaceInput, BotWorkspace> = {
+    label: "t3-adapter:bots:create",
+    run: async (registry, input) => refuseModel(input.model) ?? createBotFlow(stepsFor(registry, input.environmentId), input),
+  };
+
+  const removeBot: T3Command<{ readonly environmentId: EnvironmentId; readonly projectId: string }, { readonly routinesDeleted: number }> = {
+    label: "t3-adapter:bots:remove",
+    run: (registry, input) => removeBotFlow(stepsFor(registry, input.environmentId), input.projectId),
+  };
+
+  const statusFamily = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => botsProviderStatus(get(servers.infoAtom(environmentId)), botsInstanceId)),
+  );
+  const noStatus = Atom.make(botsProviderStatus(null, botsInstanceId));
+  const codexStatusFamily = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => botsProviderStatus(get(servers.infoAtom(environmentId)), CODEX_BOTS_INSTANCE_ID)),
+  );
+  const noCodexStatus = Atom.make(botsProviderStatus(null, CODEX_BOTS_INSTANCE_ID));
+  // codex-bots as T3's settings hold it (null: no entry; undefined: settings not loaded yet), for
+  // codexBotsInstanceProblem against the launcher's CODEX_HOME and managed environment.
+  const codexSettingsFamily = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get): CodexInstanceSettings | null | undefined => {
+      const settings = get(server.settingsValueAtom(environmentId));
+      if (settings === null || settings === undefined) return undefined;
+      const existing = settings.providerInstances[ProviderInstanceId.make(CODEX_BOTS_INSTANCE_ID)];
+      return existing ? { ...existing, environment: instanceEnvironment(settings, CODEX_BOTS_INSTANCE_ID) } : null;
+    }),
+  );
+  const noCodexSettings = Atom.make((): CodexInstanceSettings | null | undefined => undefined);
+
+  return {
+    /**
+     * Creates the Bot's project (folder created if missing), writes its files, creates the home
+     * thread (Supervised, no titleSeed), pins it, turns auto-settle off and adds its starter
+     * routines paused in that thread. Any failure removes what was made.
+     */
+    createWorkspace: createBot,
+    /**
+     * Saves an edit: writes files (bot.json, generated persona) through `projects.writeFile` (the
+     * owner is writing, not the agent), renames the project and home thread, and moves both,
+     * and every routine of the Bot, to a new model.
+     */
+    update: updateBot,
+    /** Deletes a Bot from T3: its routines, then its project with every thread (force). The folder stays (control API). */
+    remove: removeBot,
+    /**
+     * Registers (or repairs) the bots provider instance; `configDir` and `environment` (its
+     * `providerEnvironment`: the Bots' built PATH) come from the control API. The
+     * instance's other variables stay. `enabled: false` registers it off (a dev launcher without
+     * `--with-claude`, control API `devWithClaude: false`): never turns real Claude on.
+     */
+    ensureProviderInstance: wrapCommand(
+      ensureInstance,
+      (input: {
+        readonly environmentId: EnvironmentId;
+        readonly configDir: string;
+        readonly instanceId?: string;
+        readonly environment?: ReadonlyArray<InstanceEnvironmentEntry>;
+        readonly enabled?: boolean;
+      }) => ({
+        environmentId: input.environmentId,
+        input: {
+          configDir: input.configDir,
+          ...(input.instanceId === undefined ? {} : { instanceId: input.instanceId }),
+          ...(input.environment === undefined ? {} : { environment: input.environment }),
+          ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
+        },
+      }),
+      (result) => result,
+    ),
+    /**
+     * Registers (or repairs) the codex-bots instance; `codexHome` and `environment` come from the
+     * launcher's `POST /v1/codex-bots/ensure` (run that first). `problem`: what was wrong, if anything.
+     * `enabled: false` registers it off (a dev launcher without `--with-codex`, `devWithCodex: false`).
+     */
+    ensureCodexProviderInstance: wrapCommand(
+      ensureCodexInstance,
+      (input: { readonly environmentId: EnvironmentId; readonly codexHome: string; readonly environment: ReadonlyArray<InstanceEnvironmentEntry>; readonly enabled?: boolean }) => ({
+        environmentId: input.environmentId,
+        input: { codexHome: input.codexHome, environment: input.environment, ...(input.enabled === undefined ? {} : { enabled: input.enabled }) },
+      }),
+      (result) => result,
+    ),
+    /** codex-bots as T3 reports it (configured, enabled, login), like `providerStatusAtom`. */
+    codexProviderStatusAtom: (environmentId: EnvironmentId | null) => (environmentId === null ? noCodexStatus : codexStatusFamily(environmentId)),
+    /** codex-bots' entry in T3's settings (null: none; undefined: not loaded), for `codexBotsInstanceProblem`. */
+    codexInstanceSettingsAtom: (environmentId: EnvironmentId | null) => (environmentId === null ? noCodexSettings : codexSettingsFamily(environmentId)),
+    /**
+     * Restarts a Bot thread's provider session when it is quiet, so its next turn reads the Bot
+     * folder's CLAUDE.md, AGENTS.md, SOUL.md, IDENTITY.md, USER.md and MEMORY.md again (they load
+     * when a session starts). `outcome` "busy" (`busy`: a run, a queued run, background work):
+     * nothing changed, try again later; "none": no live session, the next turn starts one anyway.
+     */
+    restartIdleSession: wrapCommand(
+      restartIdleSession,
+      (input: { readonly environmentId: EnvironmentId; readonly threadId: string }) => ({
+        environmentId: input.environmentId,
+        input: { threadId: input.threadId },
+      }),
+      (result): SessionRestartResult => result,
+    ),
+    /** A side chat with the Bot (docs/hld/side-chats.md): `{ threadId }`. */
+    createChat: wrapCommand(
+      createChat,
+      (input: { readonly environmentId: EnvironmentId; readonly projectId: string; readonly title: string; readonly model: ModelRef; readonly threadId?: string }) => ({
+        environmentId: input.environmentId,
+        input: { projectId: input.projectId, title: input.title, model: input.model, ...(input.threadId === undefined ? {} : { threadId: input.threadId }) },
+      }),
+      (result) => result,
+    ),
+    /** Which routine started a thread (its first run), or null; `known: false` before any run. */
+    threadRoutine: wrapCommand(
+      threadRoutine,
+      (input: { readonly environmentId: EnvironmentId; readonly threadId: string }) => ({ environmentId: input.environmentId, input: { threadId: input.threadId } }),
+      (result) => result,
+    ),
+    /** The ids of a project's archived threads. */
+    archivedThreadIds: wrapCommand(
+      archivedThreads,
+      (input: { readonly environmentId: EnvironmentId; readonly projectId: string }) => ({ environmentId: input.environmentId, input: { projectId: input.projectId } }),
+      (result): ReadonlyArray<string> => result,
+    ),
+    /** Renames a side chat. */
+    renameChat: wrapCommand(
+      renameChat,
+      (input: { readonly environmentId: EnvironmentId; readonly threadId: string; readonly title: string }) => ({ environmentId: input.environmentId, input: { threadId: input.threadId, title: input.title } }),
+      () => undefined,
+    ),
+    /** Archives (or unarchives) a side chat. */
+    archiveChat: wrapCommand(
+      archiveChat,
+      (input: { readonly environmentId: EnvironmentId; readonly threadId: string; readonly archived: boolean }) => ({ environmentId: input.environmentId, input: { threadId: input.threadId, archived: input.archived } }),
+      () => undefined,
+    ),
+    /** Puts a Bot thread back to Supervised (approval-required). */
+    supervise: wrapCommand(
+      supervise,
+      (input: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId }) => ({
+        environmentId: input.environmentId,
+        input: { threadId: input.threadId },
+      }),
+      () => undefined,
+    ),
+    /** Pin / unpin and auto-settle for an existing home thread. */
+    pinHomeThread: wrapCommand(
+      threads.pin,
+      (input: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId }) => ({
+        environmentId: input.environmentId,
+        input: { threadId: input.threadId, commandId: CommandId.make(newId()) },
+      }),
+      () => undefined,
+    ),
+    setAutoSettle: wrapCommand(
+      threads.setAutoSettle,
+      (input: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId; readonly enabled: boolean }) => ({
+        environmentId: input.environmentId,
+        input: { threadId: input.threadId, enabled: input.enabled, commandId: CommandId.make(newId()) },
+      }),
+      () => undefined,
+    ),
+    /** Whether the server has the bots instance and a login for it. */
+    providerStatusAtom: (environmentId: EnvironmentId | null) =>
+      environmentId === null ? noStatus : statusFamily(environmentId),
+  };
+}
+
+export type Bots = ReturnType<typeof makeBots>;

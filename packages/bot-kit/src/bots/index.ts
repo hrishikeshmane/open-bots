@@ -1,0 +1,31 @@
+/**
+ * @open-bots/bot-kit/bots: the Bot lifecycle (F2), pure and surface-agnostic.
+ *
+ *   templates            BOT_TEMPLATES, findTemplate, BLANK_PERSONA
+ *   avatar               BOT_COLORS, SHAPE_NAMES, suggestAvatar
+ *   persona              renderPersonaFiles, renderMemoryFiles, renderBotFolder, OPEN_BOTS_RULES
+ *   plan                 BotDraft, validateDraft, planNewBot, planDuplicate, planEdit, newBotState, withPlacement, withIntro
+ *   intro                the creation intro turn: introMessage, isIntroMessage/introBody (the chat's chip), introIds
+ *   routines             planRoutines, toT3Schedule, exportRoutines, describeSchedule
+ *   bundle               buildExport, parseImport, planImport, shareFileKind (.openbots.json; .openbot.json still imports)
+ *   lint / hidden        lintSpec, revealSegments, revealText, mixedScriptWords
+ *   sessions             SESSION_START_FILES, changedSessionFiles, loadsAtSessionStart, pending restarts (a persona or
+ *                        memory edit restarts the Bot's session so the next turn reads it)
+ *   refresh              planAgentsRefresh (the launcher's ensure brings an untouched AGENTS.md up to date)
+ *   directory            joinBotRecords (linear, cached), reuseRecords, toRosterEntry, homeThreadOf, specDrift, specGate (the one gate for a new bot.json baseline)
+ */
+export * from "./apps.ts";
+export * from "./avatar.ts";
+export * from "./bundle.ts";
+export * from "./chats.ts";
+export * from "./directory.ts";
+export * from "./hidden.ts";
+export * from "./intro.ts";
+export * from "./lint.ts";
+export * from "./persona.ts";
+export * from "./plan.ts";
+export * from "./punycode.ts";
+export * from "./refresh.ts";
+export * from "./routines.ts";
+export * from "./sessions.ts";
+export * from "./templates.ts";

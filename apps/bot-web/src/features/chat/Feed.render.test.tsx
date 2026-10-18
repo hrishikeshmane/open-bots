@@ -1,0 +1,144 @@
+// @vitest-environment jsdom
+/**
+ * Streaming must re-render only the row that changed (review round 1, item 11: stable actions and
+ * handlers; the deriver keeps unchanged rows identical).
+ */
+import type { BotFeedRow } from "@open-bots/bot-kit/chat";
+import { act, createElement, type ComponentProps } from "react";
+import { createRoot } from "react-dom/client";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+const counts = { botRows: 0 };
+
+vi.mock("@open-bots/bot-ui/chat/FeedRows", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@open-bots/bot-ui/chat/FeedRows")>();
+  return {
+    ...actual,
+    BotRow: (props: ComponentProps<typeof actual.BotRow>) => {
+      counts.botRows += 1;
+      return createElement(actual.BotRow, props);
+    },
+  };
+});
+
+const { Feed, ownSendKeys } = await import("./Feed");
+
+class Observer {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= Observer as never;
+globalThis.IntersectionObserver ??= Observer as never;
+Element.prototype.scrollTo ??= function scrollTo() {};
+globalThis.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as never;
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const assistant = (id: string, text: string, streaming = false): BotFeedRow => ({
+  kind: "assistant",
+  key: `assistant:${id}`,
+  itemId: id,
+  runId: "r1",
+  text,
+  streaming,
+  attachments: [],
+  header: null,
+  continues: true,
+});
+
+describe("Feed rendering", () => {
+  const noop = async () => null;
+  const controller = {
+    chat: { history: { hasMore: false, loading: false, error: null }, sync: { status: "live", error: null } },
+    respond: noop,
+    answer: noop,
+    dismiss: noop,
+    answerSecret: noop,
+    toggleRun: () => {},
+    retryLocal: () => {},
+    sentAt: null,
+    sentHere: new Set<string>(),
+    fullFetch: new Map(),
+    retryFullInput: () => {},
+    stop: noop,
+    loadEarlier: async () => "noop",
+  };
+  const bot = { name: "Chief of Staff", shape: "squircle", color: null };
+  const actions = { onEditDraft: () => {}, onRetryRun: () => {} };
+  const mount = () => {
+    const element = document.createElement("div");
+    document.body.append(element);
+    const root = createRoot(element);
+    const render = (rows: ReadonlyArray<BotFeedRow>) =>
+      act(async () => root.render(createElement(Feed, { actions, bot, bottomInset: 100, controller: { ...controller, rows } as never, empty: null, environmentId: "env" as never })));
+    return { render, unmount: () => act(async () => root.unmount()) };
+  };
+
+  it("re-renders only the streaming row on an update", async () => {
+    const first = [assistant("a", "One."), assistant("b", "Two."), assistant("c", "Three.", true)];
+    const feed = mount();
+    counts.botRows = 0;
+    await feed.render(first);
+    expect(counts.botRows).toBe(3);
+
+    counts.botRows = 0;
+    // The next frame: rows a and b are the same objects, c grew.
+    await feed.render([first[0]!, first[1]!, assistant("c", "Three. And four.", true)]);
+    expect(counts.botRows).toBe(1);
+
+    counts.botRows = 0;
+    // A parent re-render with the same row objects renders no rows.
+    const same = [first[0]!, first[1]!, first[2]!];
+    await feed.render(same);
+    counts.botRows = 0;
+    await feed.render([...same]);
+    expect(counts.botRows).toBe(0);
+    await feed.unmount();
+  });
+
+  it("animates a live arrival without re-rendering another row, never on first render or a streamed frame", async () => {
+    // jsdom has no WAAPI or CSS.escape: record the entrances rowMotion.ts starts.
+    const animated: Array<string | null> = [];
+    HTMLElement.prototype.animate = function animate(this: HTMLElement) {
+      animated.push(this.getAttribute("data-row-key"));
+      return {} as Animation;
+    };
+    globalThis.CSS ??= { escape: (value: string) => value, supports: () => false } as never;
+    try {
+      const first = [assistant("a", "One."), assistant("b", "Two.")];
+      const feed = mount();
+      await feed.render(first);
+      expect(animated).toEqual([]);
+
+      counts.botRows = 0;
+      await feed.render([...first, assistant("c", "Three.")]);
+      expect(animated).toEqual(["assistant:c"]);
+      expect(counts.botRows).toBe(1);
+
+      // It grows: same key, so no second entrance, and still one row renders.
+      animated.length = 0;
+      counts.botRows = 0;
+      await feed.render([...first, assistant("c", "Three. And four.")]);
+      expect(animated).toEqual([]);
+      expect(counts.botRows).toBe(1);
+      await feed.unmount();
+    } finally {
+      delete (HTMLElement.prototype as { animate?: unknown }).animate;
+    }
+  });
+});
+
+describe("the owner's own sends (QA pass 2, B7: the chat follows them down)", () => {
+  const user = (key: string, extra: Partial<Extract<BotFeedRow, { kind: "user" }>> = {}): BotFeedRow => ({ kind: "user", key, messageId: key, text: "hi", attachments: [], at: "2026-10-16T20:59:50.000Z", steered: false, attribution: null, local: null, error: null, ...extra });
+  it("is a message still sending from here, or a steer this tab sent; never one typed elsewhere, a failed send or another agent's", () => {
+    const rows = [
+      user("user:sending", { local: "sending" }),
+      user("user:steer-here", { steered: true }),
+      user("user:steer-elsewhere", { steered: true }),
+      user("user:echoed"),
+      user("user:failed", { local: "failed" }),
+      user("user:agent", { local: "sending", attribution: "Sent by another agent" }),
+    ];
+    expect([...ownSendKeys(rows, new Set(["user:steer-here", "user:echoed"]))].sort()).toEqual(["user:sending", "user:steer-here"]);
+  });
+});

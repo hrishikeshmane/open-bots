@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { samePreview, toThreadPreview } from "./threadView.ts";
+
+const message = (overrides: Record<string, unknown>) => ({
+  id: "m",
+  role: "assistant",
+  text: "Hello",
+  createdBy: "agent",
+  streaming: false,
+  updatedAt: "2026-10-14T07:42:00.000Z",
+  ...overrides,
+});
+
+describe("toThreadPreview", () => {
+  it("takes the newest non-empty user or assistant message", () => {
+    const preview = toThreadPreview({
+      messages: [message({ text: "Older" }), message({ id: "m2", role: "assistant", text: "Archived 14 newsletters" }), message({ role: "system", text: "compacted" }), message({ text: "   " })],
+    } as never);
+    expect(preview).toEqual({ messageId: "m2", role: "assistant", text: "Archived 14 newsletters", at: "2026-10-14T07:42:00.000Z", fromUser: false, streaming: false });
+  });
+
+  it("tells two messages apart by id even when they read the same", () => {
+    const a = toThreadPreview({ messages: [message({ id: "m1" })] } as never);
+    const b = toThreadPreview({ messages: [message({ id: "m2" })] } as never);
+    expect(samePreview(a, b)).toBe(false);
+  });
+
+  it("tells the person's messages from routine and agent ones that use the user role", () => {
+    expect(toThreadPreview({ messages: [message({ role: "user", createdBy: "user", text: "Send it." })] } as never)?.fromUser).toBe(true);
+    expect(toThreadPreview({ messages: [message({ role: "user", createdBy: "system", text: "Morning scan" })] } as never)?.fromUser).toBe(false);
+  });
+
+  it("skips queued messages: they are not sent yet (QA-025)", () => {
+    // /script slow, two messages queued, then Stop: "Paused after Stop · 2 queued".
+    const projection = {
+      messages: [
+        message({ id: "m1", role: "user", createdBy: "user", text: "/script slow" }),
+        message({ id: "m2", role: "assistant", text: "Comparing the venues now; this takes a while." }),
+        message({ id: "m3", role: "user", createdBy: "user", text: "queued A: summarize" }),
+        message({ id: "m4", role: "user", createdBy: "user", text: "queued B: second" }),
+      ],
+      runs: [
+        { id: "r1", status: "interrupted", userMessageId: "m1" },
+        { id: "r2", status: "queued", userMessageId: "m3", queueHeld: true },
+        { id: "r3", status: "queued", userMessageId: "m4", queueHeld: true },
+      ],
+    };
+    expect(toThreadPreview(projection as never)).toMatchObject({ role: "assistant", text: "Comparing the venues now; this takes a while." });
+    // Once a queued run starts, its message is sent.
+    const started = { ...projection, runs: projection.runs.map((run) => (run.id === "r2" ? { ...run, status: "running" } : run)) };
+    expect(toThreadPreview(started as never)).toMatchObject({ role: "user", text: "queued A: summarize", fromUser: true });
+  });
+
+  it("is null without messages and cuts long texts", () => {
+    expect(toThreadPreview({ messages: [] } as never)).toBeNull();
+    expect(toThreadPreview({ messages: [message({ text: "x".repeat(5_000) })] } as never)?.text).toHaveLength(2_000);
+  });
+
+  it("compares previews by what they read", () => {
+    const a = toThreadPreview({ messages: [message({})] } as never);
+    const b = toThreadPreview({ messages: [message({})] } as never);
+    expect(a).not.toBe(b);
+    expect(samePreview(a, b)).toBe(true);
+    expect(samePreview(a, null)).toBe(false);
+    expect(samePreview(null, null)).toBe(true);
+  });
+});

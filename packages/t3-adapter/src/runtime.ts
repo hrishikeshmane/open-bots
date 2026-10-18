@@ -1,0 +1,234 @@
+/**
+ * The Effect runtime behind every server-backed atom: all of T3
+ * client-runtime's layer wiring and platform services, over a tiny host.
+ *
+ * Mirrors T3's apps/web/src/connection/runtime.ts minus the web-only pieces
+ * (same-origin primary environment, desktop bridge, T3 Connect relay, pull
+ * request diffs, background-activity reporting), with the bearer-only
+ * platform of T3's apps/mobile/src/connection/platform.ts. bot-web is served
+ * from its own origin, so there is no primary environment, no desktop bridge,
+ * no relay and no SSH: those capabilities are stubbed as unsupported.
+ *
+ * T3 churn in `connection`, `platform`, `relay`, `rpc` and `state/session`
+ * lands here and nowhere else.
+ */
+import { Connection, ConnectionBlockedError, Connectivity, Wakeups } from "@t3tools/client-runtime/connection";
+import { ClientCapabilities, Persistence, PlatformConnectionSource } from "@t3tools/client-runtime/platform";
+import { ManagedRelay } from "@t3tools/client-runtime/relay";
+import { layerRemoteHttpClient } from "@t3tools/client-runtime/rpc";
+import { createEnvironmentCatalogAtoms } from "@t3tools/client-runtime/state/connections";
+import { createOrchestrationEnvironmentAtoms } from "@t3tools/client-runtime/state/orchestration";
+import { createServerEnvironmentAtoms } from "@t3tools/client-runtime/state/server";
+import { createEnvironmentSessionAtoms } from "@t3tools/client-runtime/state/session";
+import { createEnvironmentShellAtoms, ShellSnapshotLoader } from "@t3tools/client-runtime/state/shell";
+import {
+  BoundedThreadSnapshotLoader,
+  createEnvironmentThreadStateAtoms,
+  createThreadEnvironmentAtoms,
+  ThreadHistoryController,
+} from "@t3tools/client-runtime/state/threads";
+import type { EnvironmentId } from "@t3tools/contracts";
+import { RelayWebClientId } from "@t3tools/contracts/relay";
+import * as Context from "effect/Context";
+import * as Crypto from "effect/Crypto";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import { Atom } from "effect/reactivity";
+import * as Socket from "effect/socket/Socket";
+import * as Stream from "effect/Stream";
+
+import { layerWithStorage, type KeyValueStorage } from "./storage.ts";
+
+export { memoryStorage, type KeyValueStorage } from "./storage.ts";
+
+/** What the adapter needs from the app it runs in. bot-web: localStorage + window/document events. */
+export interface T3Host {
+  /** Durable storage for saved servers and their bearer credentials. */
+  readonly storage: KeyValueStorage;
+  /** Shown to the server in its connected-clients list. */
+  readonly client: {
+    readonly label: string;
+    readonly appVersion: string;
+    readonly deviceType: "desktop" | "mobile" | "tablet";
+  };
+  /** Network status, so the supervisor stops retrying while offline. */
+  readonly network?: {
+    readonly status: () => "unknown" | "online" | "offline";
+    readonly subscribe: (listener: (status: "online" | "offline") => void) => () => void;
+  };
+  /** Fires when the app becomes active again (tab visible), so connections retry at once. */
+  readonly onActive?: (listener: () => void) => () => void;
+  readonly fetch?: typeof globalThis.fetch;
+}
+
+const unsupported = (detail: string) => new ConnectionBlockedError({ reason: "unsupported", detail });
+
+function hostLayer(host: T3Host) {
+  const doFetch = host.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init));
+  const layerHttpClient = layerRemoteHttpClient((input, init) => doFetch(input, init));
+
+  /**
+   * T3 Connect (the pingdotgg relay) is not used: the relay client points at
+   * an invalid URL and is never called, because the cloud session is always
+   * signed out (below). The DPoP signer refuses to sign.
+   */
+  const layerNoRelay = ManagedRelay.layer({ relayUrl: "http://relay.invalid", clientId: RelayWebClientId }).pipe(
+    Layer.provideMerge(
+      Layer.succeed(
+        ManagedRelay.ManagedRelayDpopSigner,
+        ManagedRelay.ManagedRelayDpopSigner.of({
+          thumbprint: Effect.fail(
+            new ManagedRelay.ManagedRelayDpopKeyLoadError({ keyStore: "indexed-db", cause: "Remote connect is disabled in OpenBots" }),
+          ),
+          createProof: (input) =>
+            Effect.fail(
+              new ManagedRelay.ManagedRelayDpopProofCreationError({
+                method: input.method,
+                url: input.url,
+                cause: "Remote connect is disabled in OpenBots",
+              }),
+            ),
+        }),
+      ),
+    ),
+    Layer.provide(layerHttpClient),
+  );
+
+  const layerConnectivity = Connectivity.layer({
+    status: Effect.sync(() => host.network?.status() ?? "unknown"),
+    changes: Stream.callback((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() => host.network?.subscribe((status) => Queue.offerUnsafe(queue, status)) ?? (() => {})),
+        (unsubscribe) => Effect.sync(unsubscribe),
+      ).pipe(Effect.asVoid),
+    ),
+  });
+
+  const layerWakeups = Wakeups.layer({
+    changes: Stream.callback<"application-active">((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() => host.onActive?.(() => Queue.offerUnsafe(queue, "application-active")) ?? (() => {})),
+        (unsubscribe) => Effect.sync(unsubscribe),
+      ).pipe(Effect.asVoid),
+    ),
+  });
+
+  const layerCapabilities = Layer.effectContext(
+    Effect.sync(() =>
+      Context.make(
+        ClientCapabilities.CloudSession,
+        ClientCapabilities.CloudSession.of({
+          identity: Effect.succeedNone,
+          clerkToken: Effect.fail(unsupported("Remote connect is not used by OpenBots.")),
+        }),
+      ).pipe(
+        Context.add(
+          ClientCapabilities.PrimaryEnvironmentAuth,
+          ClientCapabilities.PrimaryEnvironmentAuth.of({ bearerToken: Effect.succeedNone }),
+        ),
+        Context.add(
+          ClientCapabilities.RelayDeviceIdentity,
+          ClientCapabilities.RelayDeviceIdentity.of({ deviceId: Effect.succeedNone }),
+        ),
+        Context.add(
+          ClientCapabilities.ClientPresentation,
+          ClientCapabilities.ClientPresentation.of({
+            metadata: {
+              label: host.client.label,
+              deviceType: host.client.deviceType,
+              surface: "web",
+              webDeployment: "hosted",
+              appVersion: host.client.appVersion,
+            },
+          }),
+        ),
+        Context.add(
+          ClientCapabilities.SshEnvironmentGateway,
+          ClientCapabilities.SshEnvironmentGateway.of({
+            provision: () => Effect.fail(unsupported("SSH environments are not available in OpenBots.")),
+            prepare: () => Effect.fail(unsupported("SSH environments are not available in OpenBots.")),
+            disconnect: () => Effect.void,
+          }),
+        ),
+      ),
+    ),
+  );
+
+  /** No platform-managed environments: every server is added by pairing. */
+  const layerPlatformConnectionSource = Layer.succeed(
+    PlatformConnectionSource.PlatformConnectionSource,
+    PlatformConnectionSource.PlatformConnectionSource.of({ registrations: Stream.empty }),
+  );
+
+  const layerEnvironmentOwnedDataCleanup = Layer.succeed(
+    Persistence.EnvironmentOwnedDataCleanup,
+    Persistence.EnvironmentOwnedDataCleanup.of({ clear: () => Effect.void }),
+  );
+
+  /** Command ids and other randomness come from WebCrypto. */
+  const layerCrypto = Layer.succeed(
+    Crypto.Crypto,
+    Crypto.make({
+      randomBytes: (size) => globalThis.crypto.getRandomValues(new Uint8Array(size)),
+      digest: (algorithm, data) =>
+        Effect.promise(() => globalThis.crypto.subtle.digest(algorithm, new Uint8Array(data))).pipe(
+          Effect.map((buffer) => new Uint8Array(buffer)),
+        ),
+    }),
+  );
+
+  const layerPlatform = Layer.mergeAll(
+    layerWithStorage(host.storage),
+    layerConnectivity,
+    layerWakeups,
+    layerCapabilities,
+    layerPlatformConnectionSource,
+    layerEnvironmentOwnedDataCleanup,
+  );
+
+  const layerTransport = Layer.mergeAll(layerHttpClient, Socket.layerWebSocketConstructorGlobal, layerNoRelay);
+
+  const layerSnapshotLoaders = Layer.mergeAll(
+    ShellSnapshotLoader.layer,
+    BoundedThreadSnapshotLoader.layer,
+    ThreadHistoryController.layer,
+  );
+
+  return layerSnapshotLoaders.pipe(
+    Layer.provideMerge(Connection.layerWithOptions({ usageLimitSources: true })),
+    Layer.provideMerge(Layer.mergeAll(layerTransport, layerPlatform, layerCrypto)),
+  );
+}
+
+/**
+ * Builds the runtime and the shared client-runtime atom families every area
+ * derives from. Create ONE per app (bot-web: `~/connection/client.ts`), so all
+ * features observe the same subscriptions.
+ *
+ * Adapter-internal (not exported from the package): `core` holds raw
+ * client-runtime atoms, which area modules map to plain types.
+ */
+export function makeT3Runtime(host: T3Host) {
+  const atomRuntime = Atom.runtime(hostLayer(host));
+  const catalog = createEnvironmentCatalogAtoms(atomRuntime);
+  const shell = createEnvironmentShellAtoms(atomRuntime);
+  const session = createEnvironmentSessionAtoms(atomRuntime);
+  const server = createServerEnvironmentAtoms(atomRuntime, {
+    initialConfigValueAtom: session.initialConfigValueAtom,
+    usageLimitSources: true,
+  });
+  const snapshotAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => Option.getOrNull(get(shell.stateValueAtom(environmentId)).snapshot)),
+  );
+  /** Thread commands (create, pin, settle, runtime mode, turns, approvals, …). */
+  const threads = createThreadEnvironmentAtoms(atomRuntime, snapshotAtom);
+  /** One thread's live projection (snapshot, then events), for thread.ts. */
+  const threadState = createEnvironmentThreadStateAtoms(atomRuntime);
+  /** Orchestration queries (cross-chat message search), for search.ts. */
+  const orchestration = createOrchestrationEnvironmentAtoms(atomRuntime);
+  return { core: { atomRuntime, catalog, shell, session, server, threads, threadState, orchestration } } as const;
+}
+
+export type T3Runtime = ReturnType<typeof makeT3Runtime>;

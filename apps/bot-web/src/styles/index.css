@@ -1,0 +1,28 @@
+@import "tailwindcss" source(none);
+@import "@open-bots/bot-ui/styles/theme.css";
+
+/* Automatic source detection is off (the overlay makes the project root ambiguous);
+   scan bot-web here and bot-ui in its theme.css. */
+@source "../";
+
+/* The chat's find (features/chat/find): every match, and the one you are on. CSS Custom Highlights
+   paint over the text without touching the DOM, so a streamed reply never loses them. */
+::highlight(chat-find) {
+  background-color: color-mix(in srgb, var(--warning) 26%, transparent);
+}
+::highlight(chat-find-active) {
+  background-color: color-mix(in srgb, var(--warning) 62%, transparent);
+  color: var(--color-strong, inherit);
+}
+
+/* A message whose long press opens its actions (features/chat/MessageRows `data-hold`): on a touch
+   screen its text isn't selectable, or iOS would select it under the sheet (the -webkit- names
+   too: React doesn't add prefixes, and iOS ignores the plain ones). The sheet's Select text lifts
+   it for that message. */
+@media (pointer: coarse) {
+  [data-hold] {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+}

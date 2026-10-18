@@ -1,0 +1,354 @@
+/**
+ * Routines (mockup: "Routines +", rows "Morning scan · Weekdays · 7:30 AM · ✓ Today"): the Bot's
+ * T3 scheduled tasks, live. The heading shows the clock they run on; a digest line says when
+ * routine runs are waiting on you, with a jump to the card. Rows open the routine dialog.
+ *
+ * Honest markers (bot-kit routines `outcome`/`runs`/`timing`): each row's latest run in the chat
+ * says how it really ended (quiet, `[ROUTINE_FAILURE]`, a plan limit, a T3 failure), a fixed-time
+ * slot T3 skipped is "Missed 7:30 AM" with Run now, a stuck one "Overdue". The launcher's
+ * automatic-work limit (`~/lib/limits`) adds the "Paused automatic work" card, "Limit" rows and
+ * the day's count; its time zone makes the missed slots exact.
+ */
+import { useAtomValue } from "@effect/atom-react";
+import { usageLine, usageLineShown } from "@open-bots/bot-kit/limits";
+import {
+  botRoutines,
+  reportedMissedRun,
+  overdueRun,
+  routineClock,
+  routineDigest,
+  routineMarker,
+  routineRunOutcomes,
+  routineWorkingRuns,
+  routineTitle,
+  routineWaits,
+  routineZoneLabel,
+  scheduleText,
+  whenOfSchedule,
+  whenText,
+  type MarkerOptions,
+  type RoutineDraft,
+  type RoutineMarker,
+} from "@open-bots/bot-kit/routines";
+import { Button } from "@open-bots/bot-ui/components/button";
+import { cn } from "@open-bots/bot-ui/lib/utils";
+import { modelUnavailableHere } from "@open-bots/bot-kit/prefs";
+import { BOTS_PROVIDER_INSTANCE_ID, type RoutineView } from "@open-bots/t3-adapter";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { CheckIcon, MessagesSquareIcon, PlusIcon, Repeat2Icon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import type { DetailsSectionProps } from "../../app/registry/types";
+import { useShell } from "../../app/shell/ShellContext";
+import { t3 } from "../../connection/client";
+import { refreshBotLimits, useBotLimits } from "../../lib/limits";
+import { installZone, useRoutineClock } from "../../lib/routineClock";
+import { clearRoutineIntent, scrollToRequest, useRoutineIntent } from "./intents";
+import { RoutineDialog } from "./RoutineDialog";
+import { LimitCard, MissedLine } from "./RoutineNotices";
+import type { DetailsBot } from "./useDetailsBot";
+import { useSelectedBot } from "./useSelectedBot";
+import { BlockHeading, browserZone, RowButton, RowList, useMinuteNow } from "./ui";
+import { useIsPhoneCredential } from "../../connection/control";
+import { useHostModels } from "../connection/launcher";
+
+const MARKER_TONE: Readonly<Record<RoutineMarker["tone"], string>> = {
+  ok: "text-muted-foreground",
+  muted: "text-muted-foreground",
+  warn: "text-warning-foreground",
+  fail: "text-error-foreground",
+};
+
+const DOT_KINDS: ReadonlySet<RoutineMarker["kind"]> = new Set(["needs-you", "missed", "overdue", "limit", "limit-paused"]);
+
+function Marker(props: { readonly marker: RoutineMarker }) {
+  const { marker } = props;
+  return (
+    // Keyed by kind (the row passes `key={marker.kind}`), so a new state ("Needs you", "Failed", "✓ Today") fades in
+    // once; its ticking label never replays it.
+    <span className={cn("inline-flex items-center gap-1 whitespace-nowrap text-[11.5px] max-md:text-[13px] in-data-[routines-ready]:enter-fade", MARKER_TONE[marker.tone])} data-testid="routine-marker" title={marker.title}>
+      {marker.kind === "today" ? <CheckIcon aria-hidden="true" className="size-3 text-success" /> : null}
+      {DOT_KINDS.has(marker.kind) ? <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" /> : null}
+      {marker.kind === "failed" ? <span aria-hidden="true" className="size-1.5 rounded-full bg-destructive" /> : null}
+      {marker.label}
+    </span>
+  );
+}
+
+/** Jumps to a request's card in the Bot's chat: close the sheet on small screens, open the chat, scroll. */
+export function useJumpToCard(bot: DetailsBot): (requestId: string) => Promise<boolean> {
+  const navigate = useNavigate();
+  const shell = useShell();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  return useCallback(
+    async (requestId: string) => {
+      if (shell.mode !== "desktop") shell.setDetailsOpen(false);
+      if (pathname !== `/bots/${bot.slug}`) await navigate({ to: "/bots/$slug", params: { slug: bot.slug } });
+      return scrollToRequest(requestId);
+    },
+    [shell, pathname, navigate, bot.slug],
+  );
+}
+
+function Routines(props: { readonly bot: DetailsBot }) {
+  const { bot } = props;
+  const nowMs = useMinuteNow();
+  const zone = browserZone();
+  const list = useAtomValue(t3.routines.listAtom(bot.environmentId));
+  // A routine on a model this host lacks would quietly run on Claude's default (QA-2 B3 review): its row says so.
+  const hostModels = useHostModels();
+  const homeId = bot.homeThread?.id ?? null;
+  const chat = useAtomValue(t3.thread.chatOutlineAtom(bot.environmentId, homeId));
+  const routines = useMemo(() => botRoutines(list.routines, bot.projectId), [list.routines, bot.projectId]);
+  // Every routine on the server shares its clock, so any of them can show the zone.
+  const clock = useMemo(() => routineClock(list.routines, { timeZone: zone, nowMs }), [list.routines, zone, nowMs]);
+  const waits = useMemo(() => routineWaits(chat), [chat]);
+  const titles = useMemo(() => new Map(routines.map((routine) => [routine.id, routineTitle(routine.title)])), [routines]);
+  const digest = routineDigest(waits, titles, { nowMs, timeZone: zone });
+  const limitsState = useBotLimits(bot.slug);
+  // A run that settles may have moved today's count (and a re-pause the card): read it again now.
+  const latestRunKey = chat?.runs.at(-1) ? `${chat.runs.at(-1)!.id}:${chat.runs.at(-1)!.status}` : null;
+  useEffect(() => {
+    if (latestRunKey !== null) void refreshBotLimits(bot.slug);
+  }, [latestRunKey, bot.slug]);
+  const limits = limitsState.status === "ready" ? limitsState.value : null;
+  const outcomes = useMemo(() => routineRunOutcomes(chat), [chat]);
+  const working = useMemo(() => routineWorkingRuns(chat), [chat]);
+  // Everything a row's marker knows beyond T3's row: the chat's latest run, a skipped slot (on
+  // the launcher's exact zone when it reports one), a stuck one, and the limit's pause.
+  const markerOptions = useMemo(() => {
+    const pausedIds = new Set(limits?.pause?.routines.map((routine) => routine.id) ?? []);
+    return new Map(
+      routines.map((routine): [string, MarkerOptions] => {
+        const outcome = outcomes.get(routine.id) ?? null;
+        return [
+          routine.id,
+          {
+            nowMs,
+            timeZone: zone,
+            waitingSince: waits.get(routine.id)?.since ?? null,
+            outcome,
+            // Only on the launcher's word (its zone and since when it saw the routine armed).
+            missed: reportedMissedRun(routine, { nowMs, launcher: limits }),
+            // The run that is working, never a later fire queued behind it (R3-014).
+            overdue: overdueRun(routine, { nowMs, latestRun: working.get(routine.id) ?? null }),
+            pausedByLimit: pausedIds.has(routine.id) && !routine.enabled ? { resumesAt: limits?.resetsAt ?? null } : null,
+          },
+        ];
+      }),
+    );
+  }, [routines, outcomes, working, waits, limits, nowMs, zone]);
+  // A phone can look at routines and run or pause them, never add one (the launcher's clock is the computer's).
+  const phone = useIsPhoneCredential();
+  const [open, setOpen] = useState<{ readonly routineId: string | "new"; readonly prefill?: { readonly draft: RoutineDraft; readonly source: string | null; readonly zone: string | null } } | null>(null);
+  // The launcher's routine clock: each routine's own zone, once reminders, the server's zone.
+  const clockState = useRoutineClock();
+  const clockInfo = "value" in clockState ? clockState.value : null;
+  // A row's marker, with a once routine's state on that clock (done after it ran, never "Paused").
+  const markerFor = (routine: (typeof routines)[number]) => {
+    const record = clockInfo?.routines[routine.id] ?? null;
+    return routineMarker(routine, { ...(markerOptions.get(routine.id) ?? { nowMs, timeZone: zone }), once: record?.when.kind === "once" ? record.state : null });
+  };
+  const [note, setNote] = useState<string | null>(null);
+  const jump = useJumpToCard(bot);
+  const intent = useRoutineIntent(bot.slug);
+
+  // Entrances (a marker that changes, the digest, the limit card, a missed slot, the note) wait
+  // until the loaded list has rendered: what is there when the pane opens just appears.
+  const loaded = list.status !== "loading";
+  // A marker also reads the chat's runs and the launcher's limits: wait for those too, so a
+  // marker that resolves late on load just appears (motion review 2).
+  const settled = loaded && limitsState.status !== "loading" && (homeId === null || chat?.sync.status === "live");
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (settled) setReady(true);
+  }, [settled]);
+  // A routine that appears while the list is open (made here, from the palette, by the Bot)
+  // glows once in the Bot's tint (fresh-highlight: opacity only, so also under reduced motion).
+  const seenIds = useRef<ReadonlySet<string> | null>(null);
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    if (!loaded) return;
+    const ids = routines.map((routine) => routine.id);
+    const seen = seenIds.current;
+    seenIds.current = new Set(ids);
+    if (seen === null) return;
+    const added = ids.filter((id) => !seen.has(id));
+    if (added.length > 0 && added.length <= 3) setFresh(new Set(added));
+  }, [routines, loaded]);
+
+  useEffect(() => {
+    if (!intent) return;
+    setOpen({ routineId: intent.routineId, ...(intent.draft ? { prefill: { draft: intent.draft, source: intent.source ?? null, zone: intent.zone ?? null } } : {}) });
+    clearRoutineIntent();
+  }, [intent]);
+
+  useEffect(() => {
+    if (note === null) return;
+    const id = window.setTimeout(() => setNote(null), 4_000);
+    return () => window.clearTimeout(id);
+  }, [note]);
+
+  const editing: RoutineView | null = open && open.routineId !== "new" ? (routines.find((routine) => routine.id === open.routineId) ?? null) : null;
+  const jumpTo = (requestId: string) =>
+    void jump(requestId).then((found) => {
+      if (!found) setNote("The card is further up the chat: scroll up to it.");
+    });
+
+  return (
+    <div data-routines-ready={ready || undefined} data-testid="details-routines">
+      <BlockHeading id="details-routines-heading" title="Routines">
+        {/* With the launcher's clock: the install's zone, only when it isn't this browser's. Else only a zone a saved routine showed. */}
+        {clockInfo !== null ? (
+          installZone(clockInfo) !== zone ? (
+            <span className="text-[11.5px] text-faint max-md:text-[12.5px]" data-testid="routines-zone" title="Routines run on this install's time zone unless one says otherwise.">
+              {installZone(clockInfo)}
+            </span>
+          ) : null
+        ) : clock.basis !== "assumed" ? (
+          <span className="text-[11.5px] text-faint max-md:text-[12.5px]" data-clock={clock.basis} data-testid="routines-zone" title={clock.note}>
+            {clock.label}
+          </span>
+        ) : null}
+        {phone ? null : (
+          <Button aria-label="New routine" className="-me-1.5 text-muted-foreground max-md:size-11" data-testid="routine-new" onClick={() => setOpen({ routineId: "new" })} size="icon-xs" variant="ghost">
+            <PlusIcon />
+          </Button>
+        )}
+      </BlockHeading>
+      {digest ? (
+        <button
+          className="mb-1.5 flex w-full items-start gap-2 rounded-lg bg-warning-surface px-2.5 py-1.5 text-start text-xs text-strong hover:bg-warning-surface/80 max-md:min-h-11 max-md:items-center max-md:text-[13.5px] in-data-[routines-ready]:enter-drop"
+          data-testid="routines-digest"
+          onClick={() => jumpTo(digest.firstRequestId)}
+          type="button"
+        >
+          <span aria-hidden="true" className="mt-1.5 size-1.5 shrink-0 rounded-full bg-warning max-md:mt-0" />
+          <span className="min-w-0 flex-1">
+            {digest.text}
+            {digest.expired > 0 ? <span className="block text-muted-foreground">{digest.expired === 1 ? "One request expired with its session" : `${digest.expired} requests expired with their sessions`}</span> : null}
+          </span>
+          <span className="shrink-0 font-medium text-warning-foreground">Open</span>
+        </button>
+      ) : null}
+      {limits ? <LimitCard limits={limits} nowMs={nowMs} slug={bot.slug} /> : null}
+      {routines.map((routine) => {
+        const missed = markerOptions.get(routine.id)?.missed ?? null;
+        const marker = markerFor(routine);
+        return missed && marker.kind === "missed" ? <MissedLine environmentId={bot.environmentId} key={`missed:${routine.id}`} slug={bot.slug} missed={missed} nowMs={nowMs} onDone={setNote} routine={routine} timeZone={zone} /> : null;
+      })}
+      {list.status === "error" ? (
+        <p className="text-xs text-error-foreground">Couldn't load routines: {list.error}</p>
+      ) : routines.length === 0 ? (
+        list.status === "loading" ? (
+          <p className="text-[13px] text-faint">Loading…</p>
+        ) : phone ? (
+          <p className="text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="routines-empty">
+            No routines yet. Add one on your computer.
+          </p>
+        ) : (
+          <button className="text-start text-[13px] text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-[15px]" data-testid="routines-empty" onClick={() => setOpen({ routineId: "new" })} type="button">
+            No routines yet. <span className="text-strong underline decoration-border underline-offset-2">New routine</span>
+          </button>
+        )
+      ) : (
+        <RowList>
+          {routines.map((routine) => {
+            const marker = markerFor(routine);
+            const schedule = scheduleText(routine.schedule);
+            // On its own clock when the launcher keeps one (an older routine read from the server's zone): never the server's "UTC".
+            const record = clockInfo?.routines[routine.id] ?? null;
+            const when = record?.when ?? (clockInfo === null ? null : whenOfSchedule(routine.schedule, { serverZone: clockInfo.serverTimeZone, zone, nowMs }));
+            const own = when === null ? null : whenText(when, record?.timeZone ?? zone, { viewerZone: zone, state: record?.state ?? null });
+            const line = own === null ? schedule.line : `${own.line}${own.zone ? ` (${own.zone})` : ""}`;
+            const sentence = own === null ? schedule.sentence : `${own.sentence}${own.zone ? ` (${own.zone})` : ""}`;
+            const zoneSuffix = own === null && routine.schedule.type === "daily" && clock.basis === "server" ? ` ${routineZoneLabel(routine, clock, { timeZone: zone })}` : "";
+            // A fresh chat each time: its own icon, so the row's line keeps the time (the words fit on phones only).
+            const ownChat = routine.threadId === null;
+            const elsewhere = ownChat ? "" : routine.threadId !== homeId ? " · another chat" : "";
+            const modelMissing = modelUnavailableHere(routine.model, BOTS_PROVIDER_INSTANCE_ID, hostModels);
+            return (
+              <RowButton
+                className={fresh.has(routine.id) ? "fresh-highlight" : undefined}
+                data-marker={marker.kind}
+                data-model-unavailable={modelMissing ? "" : undefined}
+                data-routine-id={routine.id}
+                data-testid="routine-row"
+                end={<Marker key={marker.kind} marker={marker} />}
+                heading={routineTitle(routine.title)}
+                icon={ownChat ? <MessagesSquareIcon /> : <Repeat2Icon />}
+                key={routine.id}
+                onClick={() => setOpen({ routineId: routine.id })}
+                subtitle={
+                  <>
+                    {`${line}${zoneSuffix}${elsewhere}`}
+                    {ownChat ? (
+                      <span className="md:sr-only" data-testid="routine-own-chat">
+                        {" "}
+                        · own chat
+                      </span>
+                    ) : null}
+                    {modelMissing ? (
+                      // Paused (the launcher pauses one at its next look, and never resumes it): the reason.
+                      <span className="text-warning-foreground" data-testid="routine-model-unavailable">
+                        {routine.enabled ? " · model unavailable" : ` · Paused: ${routine.model.model} isn't available on this computer`}
+                      </span>
+                    ) : null}
+                  </>
+                }
+                title={`${routineTitle(routine.title)}: ${sentence}${zoneSuffix}.${ownChat ? " Runs in a fresh chat each time." : ""} ${marker.title}${modelMissing ? ` ${routine.enabled ? `Its model, ${routine.model.model}, isn't available on this computer: Claude would quietly use its own default, so OpenBots pauses it.` : `Paused: ${routine.model.model} isn't available on this computer.`} Open it and save it again to put it on the Bot's model, then resume it.` : ""}`}
+              />
+            );
+          })}
+        </RowList>
+      )}
+      {/* The day's count from 75% of the cap, or while the counting is off (simplify-v04 change 2). */}
+      {limits && routines.length > 0 && usageLineShown(limits, { problem: Boolean(limits.problem), running: limits.worker.state === "running" }) ? (
+        <p
+          className={cn("mt-1.5 px-1 text-[11.5px] max-md:text-[12.5px]", limits.problem ? "text-warning-foreground" : "text-faint")}
+          data-problem={limits.problem ? "true" : undefined}
+          data-testid="limits-usage"
+          data-worker={limits.worker.state}
+          title={
+            limits.problem
+              ? `The launcher stopped counting and pausing: ${limits.problem}`
+              : limits.worker.state === "running"
+                ? "Counted by the launcher: routine fires (not your Run now), per day on its clock. At the cap it pauses this Bot's routines until midnight; your own messages always go through."
+                : `The launcher isn't counting right now, so nothing is paused for this cap.${limits.worker.error ? ` ${limits.worker.error}` : ""}`
+          }
+        >
+          {limits.problem ? "The launcher's limits file is damaged: nothing is counted or paused" : usageLine(limits)}
+          {limits.problem || limits.worker.state === "running" ? null : " · not enforced right now"}
+        </p>
+      ) : null}
+      {note ? (
+        <p aria-live="polite" className="mt-1.5 px-1 text-xs text-muted-foreground max-md:text-[13px] in-data-[routines-ready]:enter-fade" data-testid="routines-note" key={note}>
+          {note}
+        </p>
+      ) : null}
+      <RoutineDialog
+        bot={bot}
+        clock={clock}
+        clockInfo={clockInfo}
+        prefill={open?.prefill ?? null}
+        nowMs={nowMs}
+        onDone={setNote}
+        onJump={jumpTo}
+        onOpenChange={(next) => {
+          if (!next) setOpen(null);
+        }}
+        markerOptions={editing ? markerOptions.get(editing.id) : undefined}
+        open={open !== null && (open.routineId === "new" || editing !== null)}
+        routine={editing}
+        wait={editing ? waits.get(editing.id) : undefined}
+      />
+    </div>
+  );
+}
+
+export function RoutinesSection(props: DetailsSectionProps) {
+  const state = useSelectedBot(props.selection);
+  if (state.status !== "ready") return null;
+  // Per Bot: another Bot's routines are never "new" ones.
+  return <Routines bot={state.bot} key={state.bot.slug} />;
+}

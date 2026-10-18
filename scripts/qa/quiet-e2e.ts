@@ -1,0 +1,737 @@
+#!/usr/bin/env node
+// v0.4 M1 "quiet at rest" (docs/design/simplify-v04.md changes 1–4, docs/build/v04-plan.md M1) end to
+// end on a PRIVATE throwaway server (this checkout's launcher, a scratch state dir, its own ports; the
+// shared :4773/:4779/:5174 and the user's 3773/3774 are never touched) with the fake agent (no model
+// call), in headless Chrome against the web app the launcher serves from this checkout's PRODUCTION
+// build (`node scripts/ws.mjs build @open-bots/bot-web` first) on --web-port.
+//
+// Three Bots: Chief of Staff hands a task to Inbox Triage (a handoff card), Research Scout waits on
+// an approval, Inbox Triage has replied. It checks:
+//   1. the Bot panel is closed by default and exists only on Bot routes (Home, New Bot and Settings
+//      have neither the column nor its toggle); the toggle and ⌘\ open it, a stored "open" survives a
+//      reload; on a tablet it is T3's right sheet, on a phone the bottom sheet;
+//   2. nothing unbuilt is on screen: no Computer link, no mic, no "Idle", no approval-mode menu in a
+//      Bot's composer, no server card, no "N projects", no server version in the account panel, no
+//      theme button in the footer (the theme once, in the account menu), readiness at most once;
+//   3. "Asks first · <apps>" in every chat header (home chats, a side chat; 1440 and 390);
+//   4. status as words: no colour dot but unread in the roster, "Approval"/"Handoff" words; section
+//      headings only once sections exist; one-row footer with a Settings gear; Hidden Bots and Connect
+//      apps only when they have something; the Home is an empty state; the phone home has no second
+//      search;
+// and the binding safety invariants (simplify §6, plan §5), each an explicit check:
+//   S1 a pending decision stays visible until it's answered (card, roster word, header word, title);
+//   S2 Deny is never hidden in "⋯" (approval Deny, handoff Don't send: visible buttons, no menu);
+//   S3 Always-allow names its exact scope ("Always allow Chief of Staff → Inbox Triage");
+//   S4 "Asks first" shows in every chat header;
+//   S5 a red sandbox never hides only in Advanced (Home's banner names it, outside Settings);
+//   S6 rule-driven actions and provenance never fold ("Sent by your rule", the peer label).
+// Element counts (each visible control once, plus text, icons and dots outside controls; message text
+// excluded) for Home, chats and the phone, at 1440 and 390. Shots at 1440 and 390, dark and light.
+//
+//   node scripts/qa/quiet-e2e.ts [--web-port 5331 --t3-port 4931 --control-port 4932] --out /tmp/v04-m1-shots [--before]
+//
+// --before: only the shots and counts of the resting screens, into <out>/before and
+// <out>/counts-before.json (run it on the build before the change); without it, the shots go to
+// <out>/after, the checks run, and the counts are compared with counts-before.json when it exists.
+import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
+import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
+import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
+import type { HandoffRecord } from "../../packages/bot-kit/src/handoffs/record.ts";
+import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const { values } = parseArgs({
+  options: {
+    "web-port": { type: "string", default: "5331" },
+    "t3-port": { type: "string", default: "4931" },
+    "control-port": { type: "string", default: "4932" },
+    out: { type: "string", default: path.join(os.tmpdir(), "v04-m1-shots") },
+    before: { type: "boolean", default: false },
+    keep: { type: "boolean", default: false },
+  },
+});
+for (const port of [values["web-port"], values["t3-port"], values["control-port"]]) {
+  if (["3773", "3774", "4773", "4779", "5174"].includes(port!)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's own; 4773/4779/5174 the shared stack)`);
+}
+if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
+
+const BEFORE = values.before === true;
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "quiet-e2e-state-"));
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
+const say = (text: string) => process.stdout.write(`${text}\n`);
+const checks: Array<{ readonly name: string; readonly ok: boolean }> = [];
+const check = (name: string, ok: boolean, detail?: unknown) => {
+  checks.push({ name, ok });
+  say(`${ok ? "ok  " : "FAIL"} ${name}${ok || detail === undefined ? "" : ` ${JSON.stringify(detail)}`}`);
+};
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const FAKE = { instanceId: "fake", model: "default" };
+const CHIEF = "chief";
+const INBOX = "inbox";
+const SCOUT = "scout";
+const out = path.resolve(values.out!);
+const shotsDir = path.join(out, BEFORE ? "before" : "after");
+fs.mkdirSync(shotsDir, { recursive: true });
+
+// ---- page functions (plain JS: serialized with toString and run in the page) ------------------
+
+/**
+ * The screen's elements, counted as simplify-v04 §0 counts them by hand: every visible control once
+ * (what is inside it is not counted again), and outside controls every visible text, icon and dot.
+ * Message text (bubbles, replies, peer text) is content, not chrome. Only what is in the viewport.
+ */
+function countAtoms() {
+  const root = document.querySelector("[data-testid=app-shell]") ?? document.body;
+  const CONTROL = "a[href],button,input,textarea,select,summary,[role=button],[role=switch],[role=checkbox],[role=tab],[role=menuitem],[role=radio]";
+  const shown = (element) => {
+    if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    const box = element.getBoundingClientRect();
+    if (box.width <= 1 || box.height <= 1) return false;
+    return box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth;
+  };
+  const ownText = (element) => [...element.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim() !== "");
+  const items = [];
+  const walk = (element, inControl) => {
+    if (element.matches("[data-find-text], [data-testid=peer-text], [data-testid=handoff-task]")) return;
+    if (getComputedStyle(element).display === "none") return;
+    const control = element.matches(CONTROL) && shown(element);
+    if (control) items.push({ kind: "control", text: (element.getAttribute("aria-label") || element.textContent || element.getAttribute("placeholder") || "").replace(/\s+/g, " ").trim().slice(0, 48) });
+    else if (!inControl) {
+      if (element.namespaceURI === "http://www.w3.org/2000/svg") {
+        if (element.tagName.toLowerCase() === "svg" && shown(element)) items.push({ kind: "icon", text: /lucide-([a-z0-9-]+)/.exec(element.getAttribute("class") ?? "")?.[1] ?? "svg" });
+        return;
+      }
+      if (ownText(element)) {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const box = range.getBoundingClientRect();
+        if (element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && box.width > 1 && box.height > 1 && box.top < innerHeight && box.bottom > 0) items.push({ kind: "text", text: element.textContent.replace(/\s+/g, " ").trim().slice(0, 48) });
+      } else if (element.children.length === 0 && shown(element)) {
+        const box = element.getBoundingClientRect();
+        const background = getComputedStyle(element).backgroundColor;
+        if (box.width <= 16 && box.height <= 16 && background !== "rgba(0, 0, 0, 0)" && background !== "transparent") items.push({ kind: "dot", text: element.getAttribute("data-status-dot") ?? element.getAttribute("data-badge") ?? "" });
+      }
+    }
+    for (const child of element.children) walk(child, inControl || control);
+  };
+  walk(root, false);
+  return { total: items.length, items };
+}
+
+/** What the checks read on any screen. */
+function pageState() {
+  const q = (selector) => document.querySelector(selector);
+  const all = (selector) => [...document.querySelectorAll(selector)];
+  const vis = (element) => !!element && element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && element.getBoundingClientRect().width > 1 && element.getBoundingClientRect().height > 1;
+  const inView = (element) => {
+    if (!vis(element)) return false;
+    const box = element.getBoundingClientRect();
+    return box.top >= 0 && box.bottom <= innerHeight + 1 && box.left >= 0 && box.right <= innerWidth + 1;
+  };
+  const text = (element) => (element?.innerText ?? element?.textContent ?? "").replace(/\s+/g, " ").trim();
+  const inMenu = (element) => !!element.closest("[role=menu], [data-slot=menu-popup], [role=listbox]");
+  const main = q("[data-testid=main-pane]");
+  const button = (selector) => all(selector).map((element) => ({ text: text(element), visible: vis(element), inView: inView(element), inMenu: inMenu(element), disabled: element.disabled === true }));
+  return {
+    path: location.pathname,
+    title: document.title,
+    pane: vis(q("[data-testid=details-pane]")),
+    drawer: vis(q("[data-testid=details-drawer]")),
+    toggles: all('[aria-label="Toggle details"]').filter(vis).map((element) => element.getAttribute("aria-pressed")),
+    serverDetails: !!q("[data-testid=server-details]"),
+    homeCounts: !!q("[data-testid=home-counts]"),
+    homePlan: vis(q("[data-testid=home-plan]")),
+    kbdHint: /for commands/.test(text(main)),
+    projectsText: /\d+ projects ·/.test(document.body.innerText),
+    homeEmpty: vis(q("[data-testid=home-empty]")) ? text(q("[data-testid=home-empty]")) : null,
+    readiness: all("[data-testid=home-readiness], [data-testid=roster-readiness]").filter(vis).map(text),
+    themeToggle: all("[data-testid=theme-toggle]").filter(vis).length,
+    appearance: all("[data-testid=appearance-control]").filter(vis).length,
+    accountReadiness: vis(q("[data-testid=account-readiness]")),
+    accountHost: vis(q("[data-testid=account-panel]")) ? text(q("[data-testid=account-panel] [data-slot=account-identity]")) : null,
+    footer: all("[data-testid=sidebar] > div:last-child > *").filter(vis).map((element) => element.getAttribute("data-testid")),
+    accountRow: vis(q("[data-testid=account-row]")),
+    accountRowText: text(q("[data-testid=account-row]")),
+    healthDot: vis(q("[data-testid=account-row] [data-testid=health-dot] > *")),
+    settingsGear: vis(q("[data-testid=account-settings-gear]")),
+    hiddenFooter: vis(q("[data-testid=hidden-bots-footer]")),
+    connectApps: vis(q("[data-testid=sidebar] [data-testid=connect-apps]")),
+    headings: all("[data-testid=roster] h2").filter(vis).map(text),
+    dots: all("[data-status-dot]").filter(vis).map((element) => element.getAttribute("data-status-dot")),
+    rows: Object.fromEntries(
+      all("[data-testid=roster-row]")
+        .filter(vis)
+        .map((row) => [row.getAttribute("data-slug"), { status: row.getAttribute("data-status"), word: text(row.querySelector("[data-testid=roster-status-word]")) || null, line: text(row.querySelector("[data-testid=roster-status-line]")) }]),
+    ),
+    phoneSearchIcon: vis(q('[data-testid=home-bar] [aria-label="Search and commands"]')),
+    phoneSearchEntry: vis(q("[data-testid=phone-search-entry]")),
+    safety: all("[data-testid=chat-access]").filter(vis).map((element) => ({ text: text(element), inView: inView(element), title: element.getAttribute("title"), label: element.getAttribute("aria-label"), opens: element.getAttribute("data-opens") })),
+    // The phone header: the safety row must sit in the solid part, above the 18px fade.
+    phoneHeader: (() => {
+      const header = q("[data-testid=chat-phone-header]");
+      const row = q("[data-testid=chat-safety-row]");
+      if (!header || !row) return null;
+      return { solidBottom: header.getBoundingClientRect().bottom - 18, rowBottom: row.getBoundingClientRect().bottom, background: getComputedStyle(header).backgroundImage };
+    })(),
+    // A desktop roster row: the word on the name's line, the status line below it.
+    rowLines: Object.fromEntries(
+      all("[data-testid=roster-row]")
+        .filter(vis)
+        .map((row) => {
+          const word = row.querySelector("[data-testid=roster-status-word]");
+          const name = row.querySelector("[dir=auto]");
+          const line = row.querySelector("[data-testid=roster-status-line]");
+          const box = (element) => element?.getBoundingClientRect() ?? null;
+          return [row.getAttribute("data-slug"), { wordOnNameLine: word && name ? Math.abs(box(word).top + box(word).height / 2 - (box(name).top + box(name).height / 2)) < 4 : null, wordAboveLine: word && line ? box(word).bottom <= box(line).top + 1 : null }];
+        }),
+    ),
+    focused: document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.getAttribute("data-section") ?? null,
+    focusedPressed: document.activeElement?.getAttribute("aria-pressed") ?? null,
+    rulesSection: (() => {
+      const section = q('[data-section="details.rules"]');
+      return section ? { inView: inView(section) || (section.getBoundingClientRect().top >= 0 && section.getBoundingClientRect().top < innerHeight), focused: document.activeElement === section } : null;
+    })(),
+    doneHeight: q("[data-testid=details-drawer]") ? Math.round(q("[data-testid=sheet-done]")?.getBoundingClientRect().height ?? 0) : null,
+    chatStatus: all("[data-testid=chat-status]").filter(vis).map(text),
+    idleWord: /\bIdle\b/.test(text(main)),
+    computerLinks: all('a[href*="/computer"]').filter(vis).length,
+    computerRow: !!q("[data-testid=details-computer]"),
+    mic: all('[aria-label="Voice coming soon"]').length,
+    modeChip: vis(q("[data-testid=mode-chip]")),
+    modelChip: vis(q("[data-testid=model-chip]")),
+    approval: all("[data-testid=approval-card]").map((card) => ({
+      visible: vis(card),
+      inView: inView(card),
+      deny: button.call(null, `[data-request-id="${card.getAttribute("data-request-id")}"] [data-decision=decline]`),
+      allow: button.call(null, `[data-request-id="${card.getAttribute("data-request-id")}"] [data-decision=accept]`),
+      always: all(`[data-request-id="${card.getAttribute("data-request-id")}"] [data-testid=approval-always-allow]`).map((element) => ({ text: text(element), title: element.getAttribute("title") })),
+      menus: card.querySelectorAll("[aria-haspopup=menu]").length,
+    })),
+    handoff: all("[data-testid=handoff-card]").map((card) => ({
+      state: card.getAttribute("data-state"),
+      visible: vis(card),
+      title: text(card.querySelector("[data-testid=handoff-title]")),
+      note: text(card.querySelector("[data-testid=handoff-note]")) || null,
+      actions: [...card.querySelectorAll("[data-testid^=handoff-][data-action]")].map((element) => ({ action: element.getAttribute("data-action"), text: text(element), visible: vis(element), inMenu: inMenu(element) })),
+      menus: card.querySelectorAll("[aria-haspopup=menu]").length,
+    })),
+    notes: all("[data-testid=handoff-note]").map((element) => {
+      element.scrollIntoView({ block: "center" });
+      return { text: text(element), visible: vis(element), folded: !!element.closest("[hidden], [aria-hidden=true], details:not([open]), [data-state=closed], [data-folded]") };
+    }),
+    peers: all("[data-testid=peer-message]").map((element) => {
+      element.scrollIntoView({ block: "center" });
+      const label = element.querySelector("[data-testid=peer-label]");
+      return { role: element.getAttribute("data-role"), label: text(label), labelVisible: vis(label), consent: text(element.querySelector("[data-testid=peer-consent]")) || null, folded: !!element.closest("[hidden], [aria-hidden=true], details:not([open]), [data-state=closed], [data-folded]") };
+    }),
+  };
+}
+
+// ---- the run --------------------------------------------------------------------------------
+
+let exitCode = 0;
+try {
+  openbots("start", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!);
+  const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
+  let cached: { readonly token: string; readonly at: number } | null = null;
+  const t3 = (...scopes: Array<string>) => {
+    if (scopes.length > 0) return { url: t3Url, token: (JSON.parse(openbots("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token };
+    if (cached === null || Date.now() - cached.at > 10 * 60_000) cached = { token: (JSON.parse(openbots("token", "--json")) as { token: string }).token, at: Date.now() };
+    return { url: t3Url, token: cached.token };
+  };
+  const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim() });
+  await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) =>
+    client.upsertLocalAcpInstance({ instanceId: "fake", displayName: "Fake agent", commandPath: process.execPath, commandArgs: [path.join(repo, "packages/fake-agent/src/main.ts")] }),
+  );
+  const environmentId = ((await (await fetch(`${t3Url}/.well-known/t3/environment`)).json()) as { environmentId: string }).environmentId;
+  const listing = await control.listBots();
+  if (!listing.ok) throw new Error(`private control API: ${listing.error}`);
+
+  const homes: Record<string, string> = {};
+  for (const [slug, name, color, description] of [
+    [CHIEF, "Chief of Staff", "#7c6cf2", "Keeps the week in order."],
+    [INBOX, "Inbox Triage", "#0f9d8a", "Sorts mail so you don't have to."],
+    [SCOUT, "Research Scout", "#e8590c", "Finds what you need to know."],
+  ] as const) {
+    const workspaceRoot = path.join(listing.value.root, slug);
+    await control.createBotFolder(slug);
+    const spec = { specVersion: 1, id: slug, version: "1.0.0", name, description, avatar: { shape: "squircle", color }, persona: { soul: "", rules: "Be brief." }, provenance: { createdWith: "open-bots qa quiet" } };
+    const botJson = `${JSON.stringify(spec, null, 2)}\n`;
+    const projectId = await withT3Script(t3(), (client) => client.ensureProject({ workspaceRoot, title: name }));
+    await withT3Script(t3(), (client) => client.writeFile(workspaceRoot, "bot.json", botJson));
+    const threadId = await withT3Script(t3(), (client) => client.launchThread({ projectId, title: name, model: FAKE, runtimeMode: "approval-required" }));
+    await withT3Script(t3(), (client) => client.pinThread(threadId));
+    const state = { ...(botStateJson(adoptBotState({ slug, environmentId, projectId, workspaceRoot, homeThreadId: threadId, spec: spec as never, model: FAKE, now: new Date().toISOString() })) as Record<string, unknown>), generated: { "bot.json": integrityOf(botJson) } };
+    const saved = await control.putBotState(slug, state as never, { create: true });
+    if (!saved.ok) throw new Error(`BotState ${slug}: ${saved.error}`);
+    homes[slug] = threadId;
+  }
+  await control.ensureBotsProvider();
+  const handoffSettings = path.join(scratch, "control", "handoffs", "settings.json");
+  for (let tries = 0; tries < 60 && !fs.existsSync(handoffSettings); tries += 1) await sleep(500);
+  check("three Bots on the private server, and its handoff worker runs", fs.existsSync(handoffSettings));
+
+  const idle = async (slug: string, ms = 60_000) => {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const view = await withT3Script(t3(), (client) => client.thread(homes[slug]!));
+      if (!view.running) return view;
+      if (Date.now() > deadline) throw new Error(`${slug} not idle after ${ms} ms`);
+      await sleep(300);
+    }
+  };
+  const ownerSend = async (slug: string, text: string) => {
+    await idle(slug);
+    await withT3Script(t3(), (client) => client.send(homes[slug]!, text));
+    await sleep(400);
+    await idle(slug);
+  };
+  const records = async (slug: string): Promise<ReadonlyArray<HandoffRecord>> => {
+    const list = await control.handoffs.list(slug);
+    return list.ok ? list.value.records : [];
+  };
+  const waitRecord = async (slug: string, find: (record: HandoffRecord) => boolean, ms = 60_000) => {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const found = (await records(slug)).find(find);
+      if (found) return found;
+      if (Date.now() > deadline) return null;
+      await sleep(400);
+    }
+  };
+  const pendingCard = async (slug: string, ms = 30_000) => {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const chat = await withT3Script(t3(), (client) => client.threadChat(homes[slug]!));
+      const card = chat.pending.approvals.find((approval) => approval.live);
+      if (card) return card;
+      if (Date.now() > deadline) return null;
+      await sleep(300);
+    }
+  };
+
+  await ownerSend(INBOX, "Sorted 14 newsletters into Later.");
+  await ownerSend(CHIEF, "/script handoff inbox");
+  const r1 = await waitRecord(CHIEF, (record) => record.source.botId === CHIEF && record.state === "awaiting-owner");
+  check("Chief's handoff to Inbox Triage waits for the owner", r1 !== null, r1);
+  await withT3Script(t3(), (client) => client.send(homes[SCOUT]!, "/approve publish the notes"));
+  const scoutCard = await pendingCard(SCOUT);
+  check("Research Scout waits on an approval", scoutCard !== null);
+  const provider = await control.botsProvider();
+  const sandboxRed = provider.ok ? provider.value.sandbox.available !== true : null;
+  say(`sandbox here: ${sandboxRed === null ? "unknown" : sandboxRed ? "red (not available)" : "green"}`);
+
+  const web = `http://127.0.0.1:${values["web-port"]}`;
+  type Step = Record<string, unknown>;
+  type Report = { readonly evals?: ReadonlyArray<unknown>; readonly error?: string; readonly pageErrors?: ReadonlyArray<string> };
+  const json = (label: string, body: string): Step => ({ eval: `JSON.stringify({ label: ${JSON.stringify(label)}, value: (() => { ${body} })() })` });
+  const state = (label: string) => json(label, `return (${pageState.toString()})();`);
+  const count = (label: string) => json(label, `return (${countAtoms.toString()})();`);
+  const waitUntil = (expression: string, ms = 20_000): Step => ({
+    eval: `new Promise((resolve) => { const started = Date.now(); const tick = () => { let ok = false; try { ok = Boolean(${expression}); } catch {} if (ok || Date.now() - started > ${ms}) resolve('noop'); else setTimeout(tick, 200); }; tick(); })`,
+  });
+  const key = (code: string, keyName: string): Step => ({ eval: `window.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(keyName)}, code: ${JSON.stringify(code)}, ctrlKey: true, bubbles: true })), 'noop'` });
+  const dark: ReadonlyArray<Step> = [{ dark: true }, { eval: "document.documentElement.classList.toggle('dark', true), 'noop'" }];
+  const light: ReadonlyArray<Step> = [{ dark: false }, { eval: "document.documentElement.classList.toggle('dark', false), 'noop'" }];
+  const shots = (name: string): ReadonlyArray<Step> => [...dark, { sleep: 450 }, { screenshot: path.join(shotsDir, `${name}-dark.png`) }, ...light, { sleep: 450 }, { screenshot: path.join(shotsDir, `${name}-light.png`) }, ...dark];
+  const rowsReady = `document.querySelectorAll('[data-testid=roster-row]').length >= 3 && [...document.querySelectorAll('[data-testid=roster-status-line]')].every((line) => line.textContent.trim() !== '') && [...document.querySelectorAll('[data-testid=roster-row]')].some((row) => row.getAttribute('data-status') === 'needs-you')`;
+  const settle = (selector: string, ms = 1_500): ReadonlyArray<Step> => [{ waitFor: selector }, ...dark, { sleep: ms }];
+  const screen = (label: string, url: string, selector: string, extra: ReadonlyArray<Step> = []): ReadonlyArray<Step> => [{ goto: url }, ...settle(selector), ...extra, count(`count:${label}`), state(label), ...shots(label)];
+
+  const browse = (label: string, steps: ReadonlyArray<Step>): Map<string, unknown> => {
+    const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
+    if (!link) throw new Error("no pairing link");
+    const file = path.join(scratch, `steps-${label}.json`);
+    fs.writeFileSync(file, JSON.stringify([{ goto: link }, { waitFor: "[data-testid=app-shell]" }, { sleep: 1500 }, { viewport: [1440, 900] }, ...steps]), { mode: 0o600 });
+    let report: Report;
+    try {
+      report = JSON.parse(execFileSync(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", file, "--timeout", "60000", "--fine-pointer"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })) as Report;
+    } catch (error) {
+      const stdout = (error as { stdout?: string }).stdout;
+      report = stdout ? (JSON.parse(stdout) as Report) : { error: String(error) };
+    }
+    check(`${label}: the browser run finished with no page errors`, !report.error && (report.pageErrors ?? []).length === 0, report.error ?? report.pageErrors);
+    const seen = new Map<string, unknown>();
+    for (const value of report.evals ?? []) {
+      if (typeof value !== "string" || !value.startsWith('{"label"')) continue;
+      const parsed = JSON.parse(value) as { label: string; value: unknown };
+      seen.set(parsed.label, parsed.value);
+    }
+    fs.writeFileSync(path.join(shotsDir, `seen-${label}.json`), JSON.stringify(Object.fromEntries(seen), null, 2));
+    return seen;
+  };
+
+  // ---- the resting screens: shots and counts (before and after) --------------------------------
+  const rest = browse("rest", [
+    { goto: `${web}/` },
+    { waitFor: "[data-testid=roster-row]" },
+    waitUntil(rowsReady, 30_000),
+    ...dark,
+    { sleep: 1_500 },
+    count("count:home-1440"),
+    state("home-1440"),
+    ...shots("01-home-1440"),
+    ...screen("chat-idle-1440", `${web}/bots/${INBOX}`, "[data-testid=composer-input]"),
+    ...screen("chat-approval-1440", `${web}/bots/${SCOUT}`, "[data-testid=approval-card]"),
+    ...screen("chat-handoff-1440", `${web}/bots/${CHIEF}`, "[data-testid=handoff-card]"),
+    { viewport: [390, 844] },
+    { goto: `${web}/` },
+    { waitFor: "[data-testid=roster-row]" },
+    waitUntil(rowsReady, 30_000),
+    ...dark,
+    { sleep: 1_200 },
+    count("count:home-390"),
+    state("home-390"),
+    ...shots("05-home-390"),
+    ...screen("chat-approval-390", `${web}/bots/${SCOUT}`, "[data-testid=approval-card]"),
+    ...screen("chat-idle-390", `${web}/bots/${INBOX}`, "[data-testid=composer-input]"),
+    ...screen("chat-handoff-390", `${web}/bots/${CHIEF}`, "[data-testid=handoff-card]"),
+  ]);
+  type Count = { readonly total: number; readonly items: ReadonlyArray<{ kind: string; text: string }> };
+  const counts = Object.fromEntries([...rest.entries()].filter(([label]) => label.startsWith("count:")).map(([label, value]) => [label.slice(6), value as Count]));
+  fs.writeFileSync(path.join(out, BEFORE ? "counts-before.json" : "counts-after.json"), JSON.stringify(counts, null, 2));
+  for (const [label, value] of Object.entries(counts)) say(`count ${label}: ${value.total}`);
+  if (BEFORE) {
+    say(`before: shots in ${shotsDir}, counts in ${path.join(out, "counts-before.json")}`);
+    throw Object.assign(new Error("before"), { before: true });
+  }
+
+  // ---- 1-4 at rest, from the resting run ------------------------------------------------------
+  type State = ReturnType<typeof pageState>;
+  const at = (label: string) => (rest.get(label) ?? null) as State | null;
+  const home = at("home-1440");
+  check("1: Home has no Bot panel and no panel toggle", home !== null && !home.pane && home.toggles.length === 0, home && { pane: home.pane, toggles: home.toggles });
+  check("2: Home shows no server card, no project/chat counts, no plan line and no ⌘K hint", home !== null && !home.serverDetails && !home.homeCounts && !home.projectsText && !home.homePlan && !home.kbdHint, home && { server: home.serverDetails, counts: home.homeCounts, plan: home.homePlan, kbd: home.kbdHint });
+  check("4: Home is a quiet empty state with one action (T3's Empty)", (home?.homeEmpty ?? "").startsWith("Pick a Bot to chat with") && /New Bot/.test(home?.homeEmpty ?? ""), home?.homeEmpty);
+  check("2: the theme button is gone from the footer", home?.themeToggle === 0, home?.themeToggle);
+  check("4: the footer is one account row with a Settings gear (Hidden Bots and Connect apps have nothing to show)", home !== null && home.accountRow && home.settingsGear && !home.hiddenFooter && !home.connectApps, home && { footer: home.footer, gear: home.settingsGear, hidden: home.hiddenFooter, apps: home.connectApps });
+  check("4: the account row is one line while all is well (no 'No plan meter', no green dot)", home !== null && !/No plan meter/.test(home.accountRowText) && !home.healthDot, home && { text: home.accountRowText, dot: home.healthDot });
+  check("4: no section heading until you make sections", home?.headings.length === 0, home?.headings);
+  check("4: no colour dot in the roster but unread", (home?.dots ?? ["?"]).every((dot) => dot === "unread"), home?.dots);
+  check("4: status as words: Research Scout 'Approval', Chief of Staff 'Handoff'", home?.rows[SCOUT]?.word === "Approval" && home.rows[CHIEF]?.word === "Handoff" && home.rows[INBOX]?.word === null, home?.rows);
+  check(
+    "4: the word sits on the name's line, so the status line under it keeps the row's width",
+    [SCOUT, CHIEF].every((slug) => home?.rowLines[slug]?.wordOnNameLine === true && home.rowLines[slug]?.wordAboveLine === true),
+    home?.rowLines,
+  );
+  check(
+    `S5: the sandbox is ${sandboxRed ? "red, and Home's one banner names it, outside Settings" : "green here; the one banner shows only while something blocks"}`,
+    sandboxRed === null ? false : sandboxRed ? home!.readiness.length === 1 && /sandbox/i.test(home!.readiness[0] ?? "") : home!.readiness.length <= 1,
+    home?.readiness,
+  );
+  const idleChat = at("chat-idle-1440");
+  check("1: a Bot's chat opens with the Bot panel closed, its toggle in the header", idleChat !== null && !idleChat.pane && JSON.stringify(idleChat.toggles) === '["false"]', idleChat && { pane: idleChat.pane, toggles: idleChat.toggles });
+  check("3/S4: the chat header says 'Asks first · No apps'", idleChat?.safety.length === 1 && idleChat.safety[0]!.text === "Asks first · No apps" && idleChat.safety[0]!.inView, idleChat?.safety);
+  check("2: at rest no status word, no 'Idle', no Computer link", idleChat !== null && idleChat.chatStatus.length === 0 && !idleChat.idleWord && idleChat.computerLinks === 0, idleChat && { status: idleChat.chatStatus, idle: idleChat.idleWord, computer: idleChat.computerLinks });
+  check("2: the composer has no mic and no approval-mode menu; the model is a ghost control", idleChat !== null && idleChat.mic === 0 && !idleChat.modeChip && idleChat.modelChip, idleChat && { mic: idleChat.mic, mode: idleChat.modeChip, model: idleChat.modelChip });
+  const approval = at("chat-approval-1440");
+  check("S1: the pending approval shows in view, with the header's 'Needs you' and the roster's 'Approval'", approval?.approval.length === 1 && approval.approval[0]!.inView && JSON.stringify(approval.chatStatus) === '["Needs you"]' && approval.rows[SCOUT]?.word === "Approval", approval && { cards: approval.approval, status: approval.chatStatus, row: approval.rows[SCOUT] });
+  check("S1: …and the tab title counts it", /^\(\d+\) /.test(approval?.title ?? ""), approval?.title);
+  const denyOf = (value: State | null) => value?.approval[0]?.deny[0];
+  check("S2: Deny is a visible button on the card, never in a menu (1440)", denyOf(approval)?.visible === true && denyOf(approval)?.inMenu === false && !denyOf(approval)?.disabled && approval!.approval[0]!.allow[0]?.visible === true, approval?.approval[0]);
+  check("S3: no Always allow here without its exact scope", (approval?.approval[0]?.always ?? []).every((entry) => /^Saves a rule for exactly: ./.test(entry.title ?? "")), approval?.approval[0]?.always);
+  check("3/S4: …its header says 'Asks first · No apps' too", approval?.safety[0]?.text === "Asks first · No apps", approval?.safety);
+  const handoff = at("chat-handoff-1440");
+  const card = handoff?.handoff.find((entry) => entry.state !== "done") ?? null;
+  const action = (name: string) => card?.actions.find((entry) => entry.action === name) ?? null;
+  check("S3: Always allow names its exact scope: 'Always allow Chief of Staff → Inbox Triage'", action("always")?.text === "Always allow Chief of Staff → Inbox Triage" && action("always")!.visible, card?.actions);
+  check("S2: Don't send is a visible button beside Send once, never in a menu", action("decline")?.visible === true && action("decline")?.inMenu === false && action("send")?.visible === true && card?.menus === 0, card?.actions);
+  check("3/S4: Chief's header says 'Asks first · No apps'", handoff?.safety[0]?.text === "Asks first · No apps", handoff?.safety);
+  check("S1: a handoff waiting on you makes Chief's header say 'Needs you'", JSON.stringify(handoff?.chatStatus) === '["Needs you"]', handoff?.chatStatus);
+  const phoneHome = at("home-390");
+  check("4: the phone home has one search (the field), not an icon too", phoneHome !== null && !phoneHome.phoneSearchIcon && phoneHome.phoneSearchEntry, phoneHome && { icon: phoneHome.phoneSearchIcon, field: phoneHome.phoneSearchEntry });
+  check("4: the phone home keeps its words: 'Approval' and 'Handoff'", phoneHome?.rows[SCOUT]?.word === "Approval" || Object.values(phoneHome?.rows ?? {}).some((row) => row.word === "Approval"), phoneHome?.rows);
+  for (const label of ["chat-idle-390", "chat-approval-390", "chat-handoff-390"]) {
+    const value = at(label);
+    check(`3/S4: ${label}: the phone header says 'Asks first · No apps', in view`, value?.safety.length === 1 && value.safety[0]!.text === "Asks first · No apps" && value.safety[0]!.inView, value?.safety);
+    check(`2: ${label}: no mic, no Computer button`, value !== null && value.mic === 0 && value.computerLinks === 0, value && { mic: value.mic, computer: value.computerLinks });
+  }
+  const phoneApproval = at("chat-approval-390");
+  check("S2: Deny is a visible button on the phone too", denyOf(phoneApproval)?.visible === true && denyOf(phoneApproval)?.inMenu === false, phoneApproval?.approval[0]);
+
+  // ---- the panel: closed by default, Bot routes only, the toggle and ⌘\ ----------------------
+  const backslash = key("Backslash", "\\");
+  const panel = browse("panel", [
+    { goto: `${web}/bots/${INBOX}` },
+    ...settle("[data-testid=composer-input]"),
+    state("panel-closed"),
+    // From the keyboard: Enter on the focused toggle opens it, and the focus moves to the panel's toggle; again closes it.
+    // A keyboard activation is a click with detail 0 on the focused button, which element.click()
+    // makes (browser.mjs's press sends Enter without a key code, so it activates nothing).
+    { eval: "document.querySelector('[aria-label=\"Toggle details\"]')?.focus(), 'noop'" },
+    { eval: "document.activeElement?.click(), 'noop'" },
+    { waitFor: "[data-testid=details-pane]" },
+    { sleep: 500 },
+    state("panel-enter-open"),
+    { eval: "document.activeElement?.click(), 'noop'" },
+    { sleep: 600 },
+    state("panel-enter-closed"),
+    { click: '[aria-label="Toggle details"]' },
+    { waitFor: "[data-testid=details-pane]" },
+    { sleep: 900 },
+    state("panel-open"),
+    count("count:panel-open-1440"),
+    ...shots("08-panel-open-1440"),
+    backslash,
+    { sleep: 600 },
+    state("panel-key-closed"),
+    backslash,
+    { waitFor: "[data-testid=details-pane]" },
+    { sleep: 400 },
+    { goto: `${web}/bots/${INBOX}` },
+    ...settle("[data-testid=composer-input]", 1_200),
+    state("panel-reloaded"),
+    { goto: `${web}/` },
+    ...settle("[data-testid=roster-row]", 1_000),
+    state("panel-home"),
+    backslash,
+    { sleep: 500 },
+    state("panel-home-key"),
+    { goto: `${web}/bots/new` },
+    ...settle("[data-testid=main-pane]", 1_000),
+    state("panel-new-bot"),
+    { goto: `${web}/settings` },
+    ...settle("[data-testid=settings]", 1_000),
+    state("panel-settings"),
+    // A side chat: "+" in the panel's Chats, then its header.
+    { goto: `${web}/bots/${INBOX}` },
+    ...settle("[data-testid=details-pane]", 1_200),
+    { click: "[data-testid=chat-new]" },
+    waitUntil("location.pathname.includes('/chats/')", 20_000),
+    ...settle("[data-testid=composer-input]", 1_500),
+    { eval: "sessionStorage.setItem('e2e:side', location.pathname), 'noop'" },
+    state("side-chat-1440"),
+    ...shots("09-side-chat-1440"),
+    backslash,
+    { sleep: 600 },
+    state("panel-closed-again"),
+    // A tablet: T3's right sheet, opened by ⌘\, closed by Done.
+    { viewport: [1024, 768] },
+    // A touch tablet: Done is a 44px target under a finger.
+    { touch: true },
+    { goto: `${web}/bots/${INBOX}` },
+    ...settle("[data-testid=composer-input]", 1_200),
+    state("tablet-closed"),
+    backslash,
+    { waitFor: "[data-testid=details-drawer]" },
+    { sleep: 700 },
+    state("tablet-open"),
+    ...shots("10-panel-tablet-1024"),
+    { click: "[data-testid=sheet-done]" },
+    { sleep: 900 },
+    state("tablet-done"),
+    { touch: false },
+    // A phone: the bottom sheet from the name; the side chat's header.
+    { viewport: [390, 844] },
+    { goto: `${web}/bots/${INBOX}` },
+    ...settle("[data-testid=composer-input]", 1_200),
+    { click: "[data-testid=bot-pill]" },
+    { waitFor: "[data-testid=details-drawer]" },
+    { sleep: 900 },
+    state("phone-sheet"),
+    ...shots("11-bot-sheet-390"),
+    { click: "[data-testid=sheet-done]" },
+    { sleep: 700 },
+    { eval: "location.assign(sessionStorage.getItem('e2e:side') ?? '/'), 'noop'" },
+    ...settle("[data-testid=composer-input]", 1_500),
+    state("side-chat-390"),
+    ...shots("12-side-chat-390"),
+    // The account sheet: the theme once; readiness only while something needs you.
+    { goto: `${web}/` },
+    ...settle("[data-testid=account-sheet-button]", 1_000),
+    { click: "[data-testid=account-sheet-button]" },
+    { waitFor: "[data-testid=account-panel]" },
+    { sleep: 800 },
+    state("account-sheet-390"),
+    ...shots("13-account-sheet-390"),
+    { viewport: [1440, 900] },
+    { goto: `${web}/` },
+    ...settle("[data-testid=account-button]", 1_000),
+    { click: "[data-testid=account-button]" },
+    { waitFor: "[data-testid=account-panel]" },
+    { sleep: 700 },
+    state("account-popover-1440"),
+    ...shots("14-account-popover-1440"),
+  ]);
+  const p = (label: string) => (panel.get(label) ?? null) as State | null;
+  check("1: the toggle opens the Bot panel; the toggle moves into the panel's header (one toggle, pressed)", p("panel-closed")?.pane === false && p("panel-open")?.pane === true && JSON.stringify(p("panel-open")?.toggles) === '["true"]', { closed: p("panel-closed")?.toggles, open: p("panel-open")?.toggles });
+  check(
+    "1: from the keyboard, Enter on the toggle opens the panel and the focus moves to the panel's toggle; Enter again closes it, focus back on the header's",
+    p("panel-enter-open")?.pane === true && p("panel-enter-open")?.focused === "Toggle details" && p("panel-enter-open")?.focusedPressed === "true" && p("panel-enter-closed")?.pane === false && p("panel-enter-closed")?.focused === "Toggle details" && p("panel-enter-closed")?.focusedPressed === "false",
+    { open: p("panel-enter-open") && { pane: p("panel-enter-open")!.pane, focused: p("panel-enter-open")!.focused, pressed: p("panel-enter-open")!.focusedPressed }, closed: p("panel-enter-closed") && { pane: p("panel-enter-closed")!.pane, focused: p("panel-enter-closed")!.focused, pressed: p("panel-enter-closed")!.focusedPressed } },
+  );
+  check("1: ⌘\\ closes it, and a stored 'open' survives a reload", p("panel-key-closed")?.pane === false && p("panel-reloaded")?.pane === true, { key: p("panel-key-closed")?.pane, reloaded: p("panel-reloaded")?.pane });
+  check("1: Home, New Bot and Settings have no panel and no toggle, even with it stored open (and ⌘\\ does nothing there)", ["panel-home", "panel-home-key", "panel-new-bot", "panel-settings"].every((label) => p(label)?.pane === false && p(label)?.toggles.length === 0), ["panel-home", "panel-home-key", "panel-new-bot", "panel-settings"].map((label) => [label, p(label)?.pane, p(label)?.toggles]));
+  check("2: the Bot panel has no Computer row", p("panel-open")?.computerRow === false, p("panel-open")?.computerRow);
+  check("3/S4: a side chat's header says 'Asks first · No apps' (1440)", p("side-chat-1440")?.path.includes("/chats/") === true && p("side-chat-1440")?.safety[0]?.text === "Asks first · No apps", { path: p("side-chat-1440")?.path, safety: p("side-chat-1440")?.safety });
+  check("3/S4: …and on a phone", p("side-chat-390")?.path.includes("/chats/") === true && p("side-chat-390")?.safety[0]?.text === "Asks first · No apps" && p("side-chat-390")!.safety[0]!.inView, { path: p("side-chat-390")?.path, safety: p("side-chat-390")?.safety });
+  check("1: a tablet opens the panel as T3's right sheet with ⌘\\, Done closes it; closed by default", p("tablet-closed")?.drawer === false && p("tablet-open")?.drawer === true && p("tablet-done")?.drawer === false, { closed: p("tablet-closed")?.drawer, open: p("tablet-open")?.drawer, done: p("tablet-done")?.drawer });
+  check("1: a touch tablet's Done is a 44px target", (p("tablet-open")?.doneHeight ?? 0) >= 44, p("tablet-open")?.doneHeight);
+  check("1: a phone opens the Bot sheet from the name", p("phone-sheet")?.drawer === true, p("phone-sheet")?.drawer);
+  const sheet = p("account-sheet-390");
+  const popover = p("account-popover-1440");
+  check("2: the account panel names the server without its version (no plumbing)", popover?.accountHost !== null && popover?.accountHost !== undefined && !/server \d|nightly/.test(popover.accountHost), popover?.accountHost);
+  check("2: the theme appears once in the account menu, nowhere at rest (1440 and 390)", popover?.appearance === 1 && popover.themeToggle === 0 && sheet?.appearance === 1, { popover: popover?.appearance, sheet: sheet?.appearance, toggle: popover?.themeToggle });
+  check(
+    "2/S5: readiness: the account menu lists it only while something needs you",
+    sandboxRed === null ? false : popover?.accountReadiness === (home!.readiness.length > 0) && sheet?.accountReadiness === (home!.readiness.length > 0),
+    { popover: popover?.accountReadiness, sheet: sheet?.accountReadiness, banner: home?.readiness },
+  );
+
+  // ---- S1/S2 across navigation, then the answers; S3 by tapping Always allow --------------------
+  const decide = browse("decide", [
+    { goto: `${web}/bots/${SCOUT}` },
+    ...settle("[data-testid=approval-card]"),
+    { goto: `${web}/bots/${INBOX}` },
+    ...settle("[data-testid=composer-input]", 800),
+    state("away"),
+    { goto: `${web}/bots/${SCOUT}` },
+    ...settle("[data-testid=approval-card]"),
+    // Scrolled to the top, the card is out of view: what still says it waits.
+    { eval: "document.querySelector('[data-testid=chat-feed]')?.scrollTo({ top: 0 }), 'noop'" },
+    { sleep: 600 },
+    state("scrolled"),
+    { eval: "document.querySelector('[data-testid=chat-feed]')?.scrollTo({ top: 1e9 }), 'noop'" },
+    { sleep: 600 },
+    { click: "[data-testid=approval-card] [data-decision=decline]" },
+    waitUntil("![...document.querySelectorAll('[data-testid=approval-card] [data-decision=decline]')].some((button) => !button.disabled)", 20_000),
+    { sleep: 1_500 },
+    state("denied"),
+    { goto: `${web}/bots/${CHIEF}` },
+    ...settle("[data-testid=handoff-card]"),
+    { click: "[data-testid=handoff-card] [data-action=always]" },
+    waitUntil("document.querySelector('[data-testid=handoff-card]')?.getAttribute('data-state') !== 'waiting'", 20_000),
+    { sleep: 1_200 },
+    state("always-tapped"),
+  ]);
+  const d = (label: string) => (decide.get(label) ?? null) as State | null;
+  check("S1: away and back, Research Scout's row still says 'Approval'", d("away")?.rows[SCOUT]?.word === "Approval", d("away")?.rows[SCOUT]);
+  check("S1: scrolled away from the card, the header still says 'Needs you' and the roster 'Approval'; the card is still there", JSON.stringify(d("scrolled")?.chatStatus) === '["Needs you"]' && d("scrolled")?.rows[SCOUT]?.word === "Approval" && (d("scrolled")?.approval.length ?? 0) === 1, d("scrolled") && { status: d("scrolled")!.chatStatus, row: d("scrolled")!.rows[SCOUT], cards: d("scrolled")!.approval.length });
+  // The tab's count is every Bot's: Chief's handoff still waits, so it goes from 2 to 1.
+  const waitingCount = (value: State | null) => Number(/^\((\d+)\) /.exec(value?.title ?? "")?.[1] ?? 0);
+  check(
+    "S1: once answered (Deny), the header's word and the roster's go, and the tab counts one fewer",
+    d("denied") !== null && d("denied")!.chatStatus.length === 0 && d("denied")!.rows[SCOUT]?.status !== "needs-you" && waitingCount(d("denied")) === waitingCount(d("scrolled")) - 1,
+    d("denied") && { status: d("denied")!.chatStatus, row: d("denied")!.rows[SCOUT], before: d("scrolled")?.title, after: d("denied")!.title },
+  );
+  const tapped = d("always-tapped")?.handoff[0] ?? null;
+  check("S3: Always allow sent the handoff (the card moved on)", tapped !== null && tapped.state !== "waiting", tapped);
+
+  // ---- S6: the pair's rule sends the next one; rule-driven and provenance lines never fold -----
+  // Inbox Triage's handoff run asks first; a run nobody attended offers Allow once and Deny only.
+  const delivered = r1 === null ? null : await waitRecord(CHIEF, (record) => record.id === r1.id && ["working", "answer-awaiting-owner"].includes(record.state), 60_000);
+  check("the handoff was delivered into Inbox Triage's chat", delivered !== null, (await records(CHIEF)).map((record) => record.state));
+  const receiverCard = await pendingCard(INBOX, 60_000);
+  const receiver = browse("receiver", [
+    { goto: `${web}/bots/${INBOX}` },
+    ...settle("[data-testid=approval-card]"),
+    state("receiver-card"),
+    { click: "[data-testid=approval-card] [data-decision=accept]" },
+    waitUntil("![...document.querySelectorAll('[data-testid=approval-card] [data-decision=accept]')].some((button) => !button.disabled)", 20_000),
+    { sleep: 800 },
+  ]);
+  const handoffCard = ((receiver.get("receiver-card") ?? null) as State | null)?.approval[0] ?? null;
+  check(
+    "S2/S3: the handoff run's card offers Allow once and Deny, both visible, and no Always allow",
+    receiverCard !== null && handoffCard !== null && handoffCard.deny[0]?.visible === true && handoffCard.deny[0]?.inMenu === false && handoffCard.allow[0]?.visible === true && handoffCard.always.length === 0,
+    handoffCard,
+  );
+  const answered = r1 === null ? null : await waitRecord(CHIEF, (record) => record.id === r1.id && record.state === "answer-awaiting-owner", 90_000);
+  check("Inbox Triage answered; the answer waits for the owner", answered !== null, (await records(CHIEF)).map((record) => record.state));
+  if (answered !== null) await control.handoffs.sendAnswer(answered.id);
+  const backHome = answered === null ? null : await waitRecord(CHIEF, (record) => record.id === answered.id && ["answer-delivered", "done", "kept"].includes(record.state), 90_000);
+  check("…and once sent back it closes", backHome !== null, (await records(CHIEF)).map((record) => record.state));
+  await sleep(1_500);
+  await ownerSend(CHIEF, "/script handoff inbox");
+  const r2 = await waitRecord(CHIEF, (record) => record.id !== r1?.id && record.consent?.by === "rule" && record.state !== "awaiting-owner", 60_000);
+  check("the second handoff went by the pair's rule, nobody tapping", r2 !== null, (await records(CHIEF)).map((record) => [record.state, record.consent?.by]));
+  if (r2 !== null) await waitRecord(CHIEF, (record) => record.id === r2.id && ["working", "answer-awaiting-owner", "done"].includes(record.state), 60_000);
+  const rules = browse("rules", [
+    { goto: `${web}/bots/${CHIEF}` },
+    ...settle("[data-testid=handoff-card]"),
+    waitUntil("[...document.querySelectorAll('[data-testid=handoff-note]')].some((note) => note.textContent.startsWith('Sent by your rule'))", 20_000),
+    state("rule-chief"),
+    ...shots("15-rule-handoff-1440"),
+    // The line counts the pair's rule, and a tap opens what acts without asking: Rules.
+    waitUntil("document.querySelector('[data-testid=chat-access]')?.textContent.includes('rule')", 15_000),
+    state("rule-chief-line"),
+    { click: "[data-testid=chat-access]" },
+    { waitFor: '[data-section="details.rules"]' },
+    { sleep: 1_500 },
+    state("rule-chief-opened"),
+    ...shots("16-rules-from-line-1440"),
+    { eval: "localStorage.setItem('openbots:details-open', 'false'), 'noop'" },
+    { goto: `${web}/bots/${INBOX}` },
+    ...settle("[data-testid=peer-message]"),
+    state("rule-inbox"),
+    ...shots("17-peer-1440"),
+    // A phone, scrolled: the feed runs under the header, "Asks first" stays on solid ground.
+    { viewport: [390, 844] },
+    { goto: `${web}/bots/${CHIEF}` },
+    ...settle("[data-testid=handoff-card]"),
+    { eval: "(() => { const feed = document.querySelector('[data-testid=chat-feed]'); feed.scrollTo({ top: Math.max(0, feed.scrollHeight - feed.clientHeight - 260) }); return 'noop'; })()" },
+    { sleep: 700 },
+    json("scrolled-390-feed", "const feed = document.querySelector('[data-testid=chat-feed]'); return { scrollTop: feed?.scrollTop ?? 0, scrollable: feed ? feed.scrollHeight > feed.clientHeight : false };"),
+    state("scrolled-390"),
+    ...shots("18-chat-scrolled-390"),
+  ]);
+  const ruleChief = (rules.get("rule-chief") ?? null) as State | null;
+  const ruleNote = ruleChief?.notes.find((note) => note.text.startsWith("Sent by your rule")) ?? null;
+  check("S6: 'Sent by your rule (Chief of Staff → Inbox Triage)' shows on the card, never folded", ruleNote !== null && ruleNote.text.startsWith("Sent by your rule (Chief of Staff → Inbox Triage)") && ruleNote.visible && !ruleNote.folded, ruleChief?.notes);
+  const ruleInbox = (rules.get("rule-inbox") ?? null) as State | null;
+  check("S6: provenance: Inbox Triage's chat labels each handed-over message, visible, never folded", (ruleInbox?.peers.length ?? 0) >= 2 && ruleInbox!.peers.every((peer) => peer.labelVisible && peer.label !== "" && !peer.folded), ruleInbox?.peers);
+  const chiefLine = (rules.get("rule-chief-line") ?? null) as State | null;
+  check(
+    "S3/S4: 'Asks first' never overclaims: Chief's line counts its saved rule ('Asks first · 1 rule · No apps') and its tap opens Rules",
+    chiefLine?.safety[0]?.text === "Asks first · 1 rule · No apps" && chiefLine.safety[0]?.opens === "rules" && /except what 1 saved rule allows/.test(chiefLine.safety[0]?.title ?? ""),
+    chiefLine?.safety,
+  );
+  check("…and its accessible name says 'No apps' once", (chiefLine?.safety[0]?.label?.match(/No apps/g) ?? []).length === 1, chiefLine?.safety[0]?.label);
+  const opened = (rules.get("rule-chief-opened") ?? null) as State | null;
+  check("…the tap opened the panel at Rules, in view and focused", opened?.pane === true && opened.rulesSection?.focused === true && opened.rulesSection.inView, opened && { pane: opened.pane, rules: opened.rulesSection });
+  const scrolledFeed = rules.get("scrolled-390-feed") as { scrollTop: number; scrollable: boolean } | undefined;
+  const scrolled = (rules.get("scrolled-390") ?? null) as State | null;
+  check(
+    "MUST 1: on a phone, scrolled, the safety row sits in the header's solid part (an 18px fade below it, whatever the inset)",
+    scrolled?.phoneHeader !== null && scrolled?.phoneHeader !== undefined && scrolled.phoneHeader.rowBottom <= scrolled.phoneHeader.solidBottom + 0.5 && /calc\(100% - 18px\)/.test(scrolled.phoneHeader.background) && scrolled.safety[0]?.inView === true && (scrolledFeed?.scrollable !== true || (scrolledFeed.scrollTop ?? 0) > 0),
+    { header: scrolled?.phoneHeader, feed: scrolledFeed, safety: scrolled?.safety },
+  );
+  check("S6: …the one the rule sent says so: 'Allowed by your rule (Chief of Staff → Inbox Triage)'", ruleInbox?.peers.some((peer) => (peer.consent ?? "").startsWith("Allowed by your rule (Chief of Staff → Inbox Triage)")) === true, ruleInbox?.peers.map((peer) => peer.consent));
+
+  // ---- counts, before and after -----------------------------------------------------------------
+  const beforeFile = path.join(out, "counts-before.json");
+  if (fs.existsSync(beforeFile)) {
+    const before = JSON.parse(fs.readFileSync(beforeFile, "utf8")) as Record<string, Count>;
+    const table = ["| Screen | Before | After |", "| --- | ---: | ---: |", ...Object.keys(counts).map((label) => `| ${label} | ${before[label]?.total ?? "?"} | ${counts[label]!.total} |`)].join("\n");
+    fs.writeFileSync(path.join(out, "counts.md"), `${table}\n`);
+    say(table);
+    const homeBefore = before["home-1440"]?.total ?? null;
+    check(`the desktop Home at rest goes from ${homeBefore ?? "?"} elements to ${counts["home-1440"]!.total} (target about 12)`, counts["home-1440"]!.total <= 14 && (homeBefore === null || counts["home-1440"]!.total * 2 <= homeBefore), { before: homeBefore, after: counts["home-1440"]!.total });
+  } else {
+    check(`the desktop Home at rest has ${counts["home-1440"]!.total} elements (target about 12)`, counts["home-1440"]!.total <= 14, counts["home-1440"]);
+  }
+  say(`screenshots in ${shotsDir}`);
+} catch (error) {
+  if ((error as { before?: boolean }).before !== true) {
+    exitCode = 1;
+    check("the run", false, String((error as Error)?.stack ?? error));
+  }
+} finally {
+  try {
+    openbots("stop");
+  } catch {
+    // already stopped
+  }
+  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+}
+const failed = checks.filter((entry) => !entry.ok).length;
+say(JSON.stringify({ checks: checks.length, failed }));
+process.exit(BEFORE ? 0 : failed > 0 || exitCode !== 0 ? 1 : 0);

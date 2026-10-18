@@ -1,0 +1,120 @@
+// Control API routes for saved approval rules (served by server.mjs; docs/hld/saved-rules.md,
+// Fable round 1). Rules are created only from a card the launcher reads from T3 itself: the
+// browser names the card, never the rule.
+//
+//   GET    /v1/bots/:bot/rules                      { status, problem, rules } (the Rules page)
+//   POST   /v1/bots/:bot/rules/check {threadId, requestId}   { offered, kind, summary, exact, next, saved, tool, note, reason }: may this card be "Always allow"? (`tool`: for a web card, the tool Claude's own record names, WebFetch or WebSearch, which T3 shows alike; else null) (`exact`: the bytes it would match; `next`: it can't be answered any more (its session ended, or T3 closed it with nobody's answer: a Stop, a restart), the offer is "Allow next time"; `saved`: an Allow next time whose rule is already saved and active; `note`: why this tool and place never get a rule, for the card to say)
+//   POST   /v1/bots/:bot/rules {threadId, requestId, exact, nextTime?}  "Always allow": the rule from the card, and Allow once for the card (`exact`: the bytes the card showed; 409 unless they are the rule's now); `nextTime: true` for a card whose session ended: the rule only
+//   DELETE /v1/bots/:bot/rules/:rule                 revoke (audited)
+//   POST   /v1/bots/:bot/rules/:rule/suspend {requestId?, reason}   e.g. the user's Deny lost the race to the rule
+//   POST   /v1/bots/:bot/rules/:rule/resume
+//   GET    /v1/bots/:bot/rules/uses?thread=<id>      [{ ruleId, requestId, summary, at }]: the feed's "Allowed by rule"
+//   POST   /v1/rules/claims {threadId, requestId, owner}     { claimed, holder }: a card on screen ("user") or a tab's edit grant ("grant"),
+//                                                    on the computer or a phone (its device token: `approve` scope; its claims are its own)
+//   DELETE /v1/rules/claims {threadId, requestId, owner}
+//
+// 404: not a thread of this Bot; 409: the card does not qualify, a broken store or altered audit;
+// 503: the launcher is not connected to T3 yet.
+import * as Bots from "./bots.mjs";
+import { GuardError } from "./fsguard.mjs";
+import { readRules, resumeRule, revokeRule, ruleUses, suspendRule, usableRules } from "./rules.mjs";
+
+/** A T3 thread or request id (runtime request ids carry %-escaped native refs and run past 300 characters). */
+const SAFE_ID = /^[A-Za-z0-9:_.%-]{1,1024}$/;
+const RULE_ID = /^r_[0-9a-f]{16}$/;
+
+const ids = (body) => {
+  const threadId = body?.threadId;
+  const requestId = body?.requestId;
+  if (typeof threadId !== "string" || !SAFE_ID.test(threadId) || typeof requestId !== "string" || !SAFE_ID.test(requestId)) throw new GuardError(400, "threadId and requestId: the card's ids");
+  return { threadId, requestId };
+};
+
+/** The routes, given the answerer (null: rules are inspected but nothing reads T3), the claims and the body reader. */
+export function rulesRoutes({ paths, answerer, claims, readJson }) {
+  const identityOf = (botId) => {
+    Bots.assertBotId(botId);
+    const identity = Bots.botIdentity(paths, botId);
+    if (identity === null) throw new GuardError(404, `no stored state for Bot "${botId}"`);
+    return identity;
+  };
+  const ruleId = (value) => {
+    if (typeof value !== "string" || !RULE_ID.test(value)) throw new GuardError(400, "not a rule id");
+    return value;
+  };
+  const fromAnswerer = async (call) => {
+    if (answerer === null) throw new GuardError(503, "saved rules are off in this launcher");
+    const result = await call();
+    if (!result.ok) throw new GuardError(result.status ?? 409, result.reason);
+    return result;
+  };
+  return [
+    ["GET", ["v1", "bots", ":bot", "rules"], (_request, params) => {
+      const identity = identityOf(params.bot);
+      const usable = usableRules(paths, params.bot, { identity });
+      const store = readRules(paths, params.bot, { identity });
+      return { status: usable.ok ? "ok" : "broken", problem: usable.ok ? null : usable.reason, rules: store.status === "ok" ? store.rules : [] };
+    }],
+    ["POST", ["v1", "bots", ":bot", "rules", "check"], async (request, params) => {
+      const identity = identityOf(params.bot);
+      const { threadId, requestId } = ids(await readJson(request));
+      const none = (reason, next = false, note = null, kind = null, tool = null) => ({ offered: false, kind, summary: null, exact: null, next, saved: false, tool, note, reason });
+      if (answerer === null) return none("saved rules are off in this launcher");
+      const seen = await answerer.inspect(params.bot, threadId, requestId);
+      if (!seen.ok) return none(seen.reason);
+      // `next`: the card's session ended, so the offer is "Allow next time" (the rule, nothing answered).
+      const next = seen.closed === true;
+      // A refusal no later card of this tool and place can change (a channel, a DM, an outside address…): the card says why.
+      // A web card says which tool Claude recorded (a WebSearch reads like a WebFetch in T3): the card's title.
+      const tool = typeof seen.card.tool === "string" ? seen.card.tool : null;
+      if (!seen.qualified.ok) return none(seen.qualified.reason, next, seen.qualified.standing === true ? seen.qualified.reason : null, seen.card.ok ? seen.card.kind : null, tool);
+      // An ended card stays on screen: once its rule is saved (active, in a store whose audit
+      // verifies: one that answers), the card says so instead of offering it again.
+      const usable = next ? usableRules(paths, params.bot, { identity }) : null;
+      const saved = usable?.ok === true && usable.rules.some((rule) => rule.kind === seen.qualified.kind && rule.suspended === undefined && JSON.stringify(rule.match) === JSON.stringify(seen.qualified.match));
+      return { offered: true, kind: seen.qualified.kind, summary: seen.qualified.summary, exact: seen.qualified.exact, next, saved, tool, note: null, reason: null };
+    }],
+    ["POST", ["v1", "bots", ":bot", "rules"], async (request, params) => {
+      identityOf(params.bot);
+      const body = await readJson(request);
+      const { threadId, requestId } = ids(body);
+      if (typeof body?.exact !== "string" || body.exact.length > 4096) throw new GuardError(400, "exact: the bytes the card showed");
+      if (body?.nextTime !== undefined && typeof body.nextTime !== "boolean") throw new GuardError(400, "nextTime: true for a card whose session ended");
+      const created = await fromAnswerer(() => answerer.createFromCard(params.bot, threadId, requestId, { exact: body.exact, nextTime: body?.nextTime === true }));
+      return { rule: created.rule, existing: created.existing, answered: created.answered, summary: created.summary };
+    }],
+    ["DELETE", ["v1", "bots", ":bot", "rules", ":rule"], (_request, params) => {
+      revokeRule(paths, params.bot, { identity: identityOf(params.bot), ruleId: ruleId(params.rule) });
+      return { revoked: true };
+    }],
+    ["POST", ["v1", "bots", ":bot", "rules", ":rule", "suspend"], async (request, params) => {
+      const body = await readJson(request);
+      const reason = body?.reason === "deny-race" ? "deny-race" : "paused";
+      const requestId = typeof body?.requestId === "string" && SAFE_ID.test(body.requestId) ? body.requestId : null;
+      return { rule: suspendRule(paths, params.bot, { identity: identityOf(params.bot), ruleId: ruleId(params.rule), reason, requestId }) };
+    }],
+    ["POST", ["v1", "bots", ":bot", "rules", ":rule", "resume"], (_request, params) => ({ rule: resumeRule(paths, params.bot, { identity: identityOf(params.bot), ruleId: ruleId(params.rule) }) })],
+    ["GET", ["v1", "bots", ":bot", "rules", "uses"], (request, params) => {
+      Bots.assertBotId(params.bot);
+      const thread = new URL(request.url, "http://127.0.0.1").searchParams.get("thread");
+      if (thread !== null && !SAFE_ID.test(thread)) throw new GuardError(400, "thread: a thread id"); // thread-copy-ok: names the API's own `thread` parameter (scripts and bot-web send it)
+      return { uses: ruleUses(paths, params.bot, { threadId: thread }) };
+    }],
+    // `by`: the computer, or the phone (its device id; phase C): a phone's claims are its own.
+    ["POST", ["v1", "rules", "claims"], async (request, _params, context) => {
+      const body = await readJson(request);
+      const { threadId, requestId } = ids(body);
+      const owner = body?.owner === "grant" ? "grant" : body?.owner === "user" ? "user" : null;
+      if (owner === null) throw new GuardError(400, 'owner: "user" or "grant"');
+      return { claimed: claims.claim(threadId, requestId, owner, { by: context?.deviceId ?? "computer" }), holder: claims.holder(threadId, requestId) };
+    }],
+    ["DELETE", ["v1", "rules", "claims"], async (request, _params, context) => {
+      const body = await readJson(request);
+      const { threadId, requestId } = ids(body);
+      const owner = body?.owner === "grant" ? "grant" : body?.owner === "user" ? "user" : null;
+      if (owner === null) throw new GuardError(400, 'owner: "user" or "grant"');
+      claims.release(threadId, requestId, owner, { by: context?.deviceId ?? "computer" });
+      return { released: true };
+    }],
+  ];
+}

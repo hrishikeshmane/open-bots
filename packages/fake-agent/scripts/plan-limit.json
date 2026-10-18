@@ -1,0 +1,6 @@
+{
+  "title": "Plan limit: Claude's limit notice as the reply",
+  "description": "Replies with Claude Code's own limit notice, the way Claude reports a limit hit as a successful turn (is_error: false; research 16f §2.4, OpenClaw PR #172065): bot-web shows a neutral 'Hit plan limit · resets 4:10pm' chip, never the Bot's answer (bot-kit routines/outcome planLimitReply).",
+  "steps": [{ "say": "You've hit your session limit · resets 4:10pm" }],
+  "qa": [{ "name": "default", "expect": { "items": ["assistant_message"], "text": ["You've hit your session limit"] } }]
+}

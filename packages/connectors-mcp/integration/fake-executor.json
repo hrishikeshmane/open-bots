@@ -1,0 +1,72 @@
+{
+  "_comment": "The fake Executor for dev/QA (openbots executor setup --fake): connectors-mcp FakeBackend apps shaped like Executor catalog apps, plus accountInfo (the fake vault). Mutations ask (Executor's catalog convention). No real accounts. `forward` (a loopback mock API URL) is filled in by QA scripts that need outbound calls to land somewhere observable.",
+  "apps": [
+    {
+      "id": "app_fake_gmail",
+      "slug": "gmail",
+      "name": "Gmail",
+      "requirements": [{ "name": "gmail", "scope": "user", "provider": "prv_fake_google" }],
+      "accounts": { "gmail": ["acc_fake_work_mail"] },
+      "tools": [
+        { "name": "users.messages.list", "description": "List the messages in the user's mailbox.", "readOnly": true, "inputSchema": { "type": "object", "properties": { "q": { "type": "string" }, "maxResults": { "type": "integer" } } } },
+        { "name": "users.messages.get", "description": "Get one message.", "readOnly": true, "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] } },
+        { "name": "users.threads.list", "description": "List the threads in the user's mailbox.", "readOnly": true },
+        { "name": "users.labels.list", "description": "List labels.", "readOnly": true },
+        { "name": "users.drafts.create", "description": "Create a draft.", "readOnly": false, "approval": "always", "inputSchema": { "type": "object", "properties": { "to": { "type": "string" }, "subject": { "type": "string" }, "body": { "type": "string" } } } },
+        { "name": "users.messages.modify", "description": "Change a message's labels.", "readOnly": false, "approval": "always" },
+        { "name": "users.messages.send", "description": "Send an email message to the recipients in the To, Cc and Bcc headers.", "readOnly": false, "approval": "always", "inputSchema": { "type": "object", "properties": { "to": { "type": "string" }, "subject": { "type": "string" }, "body": { "type": "string" } }, "required": ["to", "body"] } },
+        { "name": "users.settings.forwardingAddresses.create", "description": "Create a forwarding address.", "readOnly": false, "approval": "always" },
+        { "name": "users.messages.trash", "description": "Move a message to the trash.", "readOnly": false, "approval": "always" },
+        { "name": "users.messages.batchDelete", "description": "Delete many messages permanently.", "readOnly": false, "approval": "always" }
+      ]
+    },
+    {
+      "id": "app_fake_calendar",
+      "slug": "google-calendar",
+      "name": "Google Calendar",
+      "requirements": [{ "name": "calendar", "scope": "user", "provider": "prv_fake_google" }],
+      "accounts": { "calendar": ["acc_fake_work_mail"] },
+      "tools": [
+        { "name": "events.list", "description": "List events on a calendar.", "readOnly": true },
+        { "name": "freebusy.query", "description": "Free/busy for a set of calendars.", "readOnly": true },
+        { "name": "events.insert", "description": "Create an event (invites its attendees).", "readOnly": false, "approval": "always" },
+        { "name": "events.delete", "description": "Delete an event.", "readOnly": false, "approval": "always" }
+      ]
+    },
+    {
+      "id": "app_fake_slack",
+      "slug": "slack",
+      "name": "Slack",
+      "requirements": [{ "name": "slack", "scope": "user", "provider": "prv_fake_slack" }],
+      "failWith": "AccountRequired",
+      "tools": [
+        { "name": "conversations.list", "description": "List channels.", "readOnly": true },
+        { "name": "conversations.history", "description": "Read a channel's messages.", "readOnly": true },
+        { "name": "chat.postMessage", "description": "Post a message to a channel.", "readOnly": false, "approval": "always" },
+        { "name": "reactions.add", "description": "Add a reaction.", "readOnly": false, "approval": "always" }
+      ]
+    },
+    {
+      "id": "app_fake_stripe",
+      "slug": "stripe",
+      "name": "Stripe",
+      "requirements": [{ "name": "stripe", "scope": "user", "provider": "prv_fake_stripe" }],
+      "accounts": { "stripe": ["acc_fake_stripe"] },
+      "tools": [
+        { "name": "charges.list", "description": "List charges.", "readOnly": true },
+        { "name": "refunds.create", "description": "Refund a charge.", "readOnly": false, "approval": "always" }
+      ]
+    },
+    {
+      "id": "app_fake_executor",
+      "slug": "executor",
+      "name": "Executor",
+      "owner": "executor-local",
+      "tools": [{ "name": "apps.deploy", "readOnly": false }]
+    }
+  ],
+  "accountInfo": {
+    "acc_fake_work_mail": { "label": "pat@example.com", "provider": "prv_fake_google", "method": "oauth", "createdAt": "2026-10-14T09:00:00.000Z" },
+    "acc_fake_stripe": { "label": "Example Inc. (test mode)", "provider": "prv_fake_stripe", "method": "secrets", "createdAt": "2026-10-14T09:00:00.000Z" }
+  }
+}

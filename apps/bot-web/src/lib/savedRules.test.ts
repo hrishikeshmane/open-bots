@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import type { RuleOffer } from "@open-bots/bot-kit/control";
+
+import { cardsToAsk, MAX_CLOSED_ASKED, MAX_OWNER_NO, notifyRulesChanged, onRulesChanged, OWNER_NO_KEY, ownerNoOf, rememberOwnerNo, ruleCandidates, suspendRuleThatBeatDeny, withOffer } from "./savedRules";
+
+type CandidateChat = Parameters<typeof ruleCandidates>[0] & object;
+const approvalItem = (requestId: string, requestKind = "file-change") => ({ kind: "approval", id: `ap-${requestId}`, requestId, requestKind }) as never;
+const request = (id: string, fields: Record<string, unknown> = {}) => ({ id, kind: "file-change", status: "cancelled", decision: null, interruption: "stop", ...fields }) as never;
+const chatOf = (parts: { approvals?: ReadonlyArray<{ requestId: string; live: boolean; requestKind?: string }>; requests?: ReadonlyArray<never>; items?: ReadonlyArray<never> }): CandidateChat =>
+  ({
+    pending: { approvals: (parts.approvals ?? []).map((card) => ({ requestKind: "file-change", ...card })), questions: [] },
+    requests: parts.requests ?? [],
+    items: parts.items ?? [],
+  }) as never;
+
+describe("which cards the launcher is asked about (Allow next time, QA RQ-02)", () => {
+  it("every listed card of a kind rules cover, and the ones the server closed with nobody's answer", () => {
+    const chat = chatOf({
+      approvals: [{ requestId: "live", live: true }, { requestId: "ended", live: false }, { requestId: "question", live: true, requestKind: "mcp-elicitation" }],
+      requests: [
+        request("live", { status: "pending" }),
+        request("stopped"),
+        request("cancelled-by-stop", { status: "resolved", decision: "cancel", interruption: null }),
+        request("restarted", { status: "expired", interruption: "restart" }),
+        request("left-open", { leftOpen: true }),
+        request("denied", { status: "resolved", decision: "decline", interruption: null }),
+        request("allowed", { status: "resolved", decision: "accept", interruption: null }),
+        request("not-shown"),
+        request("an-app", { kind: "mcp-elicitation" }),
+      ],
+      items: ["live", "ended", "stopped", "cancelled-by-stop", "restarted", "left-open", "denied", "allowed"].map((id) => approvalItem(id)).concat(approvalItem("an-app", "mcp-elicitation")),
+    });
+    expect(ruleCandidates(chat)).toEqual([
+      { requestId: "live", state: "live" },
+      { requestId: "ended", state: "ended" },
+      { requestId: "stopped", state: "closed" },
+      { requestId: "cancelled-by-stop", state: "closed" },
+      { requestId: "restarted", state: "closed" },
+      { requestId: "left-open", state: "closed" },
+    ]);
+    expect(ruleCandidates(null)).toEqual([]);
+  });
+
+  it("never offers Allow next time on a card its owner said no to here, whoever closed it first (QA-2)", () => {
+    // The owner's Deny bounced: a Stop's `cancel` closed the card first, and T3 names no one on an answer.
+    const chat = chatOf({
+      approvals: [{ requestId: "live-denied", live: true }, { requestId: "ended-denied", live: false }],
+      requests: [request("stopped-denied", { status: "resolved", decision: "cancel", interruption: null }), request("stopped")],
+      items: ["live-denied", "ended-denied", "stopped-denied", "stopped"].map((id) => approvalItem(id)),
+    });
+    const saidNo = (requestId: string) => requestId.endsWith("-denied");
+    expect(ruleCandidates(chat, { saidNo })).toEqual([
+      { requestId: "live-denied", state: "live" },
+      { requestId: "stopped", state: "closed" },
+    ]);
+  });
+
+  it("remembers the owner's no per thread, across reloads, the newest few hundred", () => {
+    const data = new Map<string, string>();
+    const store = { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => void data.set(key, value) };
+    rememberOwnerNo("thread-1", "req-1", store);
+    rememberOwnerNo("thread-1", "req-1", store);
+    expect(ownerNoOf("thread-1", store)("req-1")).toBe(true);
+    expect(ownerNoOf("thread-2", store)("req-1")).toBe(false);
+    expect(ownerNoOf("thread-1", store)("req-2")).toBe(false);
+    expect(JSON.parse(data.get(OWNER_NO_KEY)!)).toEqual(["thread-1 req-1"]);
+    // What a reload reads: storage keeps the newest MAX_OWNER_NO.
+    for (let index = 0; index < MAX_OWNER_NO + 5; index += 1) rememberOwnerNo("thread-1", `bulk-${index}`, store);
+    const stored = JSON.parse(data.get(OWNER_NO_KEY)!) as Array<string>;
+    expect(stored).toHaveLength(MAX_OWNER_NO);
+    expect(stored).not.toContain("thread-1 req-1");
+    expect(stored).toContain(`thread-1 bulk-${MAX_OWNER_NO + 4}`);
+    // This page still knows the oldest one (its own memory), and a damaged entry never throws.
+    expect(ownerNoOf("thread-1", store)("req-1")).toBe(true);
+    data.set(OWNER_NO_KEY, "{not json");
+    expect(ownerNoOf("thread-1", store)("bulk-1")).toBe(true);
+    expect(ownerNoOf("thread-1", store)("never-denied")).toBe(false);
+  });
+
+  it("still hides a denied card in this page when storage is blocked or full", () => {
+    const blocked = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+    };
+    rememberOwnerNo("thread-b", "req-b", blocked);
+    expect(ownerNoOf("thread-b", blocked)("req-b")).toBe(true);
+    // No storage at all: this page's memory too.
+    rememberOwnerNo("thread-n", "req-n", null);
+    expect(ownerNoOf("thread-n", null)("req-n")).toBe(true);
+    expect(ownerNoOf("thread-n", null)("req-other")).toBe(false);
+  });
+
+  it("a check that comes back after the owner's Deny never puts the offer back (the Stop/Deny race)", () => {
+    const offer: RuleOffer = { offered: true, kind: "command", summary: "Run rmdir out/archive", exact: "rmdir out/archive", next: true, saved: false, tool: null, note: null, reason: null };
+    const before: ReadonlyMap<string, RuleOffer> = new Map();
+    // Asked while the card was open; the owner denies; the answer lands after.
+    rememberOwnerNo("thread-r", "req-late", null);
+    expect(withOffer(before, "req-late", offer, ownerNoOf("thread-r", null)).has("req-late")).toBe(false);
+    expect(withOffer(before, "req-other", offer, ownerNoOf("thread-r", null)).get("req-other")).toBe(offer);
+  });
+
+  it("a phone asks about no card at all, live ones included (it can never save a rule)", () => {
+    const listed = [{ requestId: "live", state: "live" as const }, { requestId: "closed", state: "closed" as const }];
+    expect(cardsToAsk(listed, { phone: true })).toEqual([]);
+    expect(cardsToAsk(listed, { phone: false })).toEqual(listed);
+  });
+
+  it("asks about the newest few closed cards only", () => {
+    const ids = Array.from({ length: MAX_CLOSED_ASKED + 5 }, (_, index) => `closed-${index}`);
+    const closed = ruleCandidates(chatOf({ requests: ids.map((id) => request(id)), items: ids.map((id) => approvalItem(id)) }));
+    expect(closed.map((card) => card.requestId)).toEqual(ids.slice(-MAX_CLOSED_ASKED));
+  });
+});
+
+describe("a Bot's Rules lists read again when this tab changes or uses a rule (QA RQ-01)", () => {
+  it("tells every listener which Bot's rules changed, until it unsubscribes", () => {
+    const heard: Array<string> = [];
+    const stop = onRulesChanged((slug, change) => heard.push(`${slug}:${change}`));
+    notifyRulesChanged("scout");
+    // A use (the Rules lists' counts) is told apart from a rule made, revoked, suspended or resumed.
+    notifyRulesChanged("pm-claude", "used");
+    stop();
+    notifyRulesChanged("scout");
+    expect(heard).toEqual(["scout:changed", "pm-claude:used"]);
+  });
+});
+
+/** The launcher's rules API, faked: `allowed` lists the cards a rule answered. */
+function fakeRules(allowed: ReadonlyArray<{ requestId: string; ruleId: string }>) {
+  const suspended: Array<{ ruleId: string; requestId: string | undefined; reason: string }> = [];
+  return {
+    suspended,
+    control: {
+      uses: async () => ({ ok: true as const, value: allowed.map((entry) => ({ ...entry, summary: "Edit notes/a.md", at: null })) }),
+      suspend: async (_bot: string, ruleId: string, input: { reason: "deny-race" | "paused"; requestId?: string }) => {
+        suspended.push({ ruleId, requestId: input.requestId, reason: input.reason });
+        return { ok: true as const, value: null };
+      },
+    },
+  };
+}
+
+describe("a user's Deny never silently loses to a saved rule (Fable round 1 change 5)", () => {
+  it("suspends the rule that answered the card before the Deny reached T3", async () => {
+    const { control, suspended } = fakeRules([{ requestId: "req-1", ruleId: "r_0000000000000001" }]);
+    const result = await suspendRuleThatBeatDeny(control as never, "scout", "thread-1", "req-1");
+    expect(result.use?.ruleId).toBe("r_0000000000000001");
+    expect(suspended).toEqual([{ ruleId: "r_0000000000000001", requestId: "req-1", reason: "deny-race" }]);
+  });
+
+  it("leaves rules alone when no rule answered that card (the Deny won)", async () => {
+    const { control, suspended } = fakeRules([{ requestId: "req-other", ruleId: "r_0000000000000001" }]);
+    const result = await suspendRuleThatBeatDeny(control as never, "scout", "thread-1", "req-1");
+    expect(result.use).toBeNull();
+    expect(suspended).toEqual([]);
+  });
+});

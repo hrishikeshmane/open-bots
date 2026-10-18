@@ -1,0 +1,56 @@
+{
+  "title": "Draft card: an outbound Gmail send behind a permission request",
+  "description": "Reads a thread, drafts a reply and asks before sending it through the connectors MCP server (connectors.gmail_users_messages_send). Send = accept, Discard = decline.",
+  "steps": [
+    { "think": "Reading the Northwind thread before drafting a reply." },
+    {
+      "mcp": "gmail_users_messages_get",
+      "arguments": { "userId": "me", "id": "18f2a", "format": "full" },
+      "output": {
+        "id": "18f2a",
+        "from": "Lilet Park <lilet.park@northwind.example>",
+        "subject": "Q4 renewal",
+        "snippet": "Attached is the revised quote for the annual plan…"
+      },
+      "ms": 600
+    },
+    { "say": "Lilet sent the revised quote. Here's a reply; nothing sends until you approve." },
+    {
+      "mcp": "gmail_users_messages_send",
+      "arguments": {
+        "userId": "me",
+        "to": "Lilet Park <lilet.park@northwind.example>",
+        "subject": "Re: Q4 renewal",
+        "body": "Hi Lilet — thanks for the revised quote. We can move forward on the annual plan at $18.4k if the onboarding credits carry over. Happy to sign this week.\n\nBest,\nAlex"
+      },
+      "output": { "id": "18f2b", "threadId": "18f2a", "labelIds": ["SENT"] },
+      "ask": { "description": "Nothing sends until you approve" },
+      "onAccept": [{ "say": "Sent to Lilet." }],
+      "onDecline": [{ "say": "Discarded. Nothing was sent." }]
+    }
+  ],
+  "qa": [
+    {
+      "name": "send",
+      "respond": { "approvals": ["accept"] },
+      "expect": {
+        "items": ["reasoning", "dynamic_tool", "approval_request", "assistant_message"],
+        "tools": ["connectors.gmail_users_messages_get", "connectors.gmail_users_messages_send"],
+        "linked": ["connectors.gmail_users_messages_send"],
+        "approvals": 1,
+        "text": ["Sent to Lilet."],
+        "notText": ["Discarded"]
+      }
+    },
+    {
+      "name": "discard",
+      "respond": { "approvals": ["decline"] },
+      "expect": {
+        "linked": ["connectors.gmail_users_messages_send"],
+        "approvals": 1,
+        "text": ["Discarded. Nothing was sent."],
+        "notText": ["Sent to Lilet."]
+      }
+    }
+  ]
+}

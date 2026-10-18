@@ -1,0 +1,226 @@
+// A small DevTools-protocol driver for QA scripts that need more than browser.mjs's steps:
+// several pages, raw CDP calls (network emulation, service workers, push delivery, permissions)
+// and orchestration from the script itself. Same rules as browser.mjs: a local Chrome/Chromium
+// (Playwright's in ~/.cache/ms-playwright, or $OPEN_BOTS_CHROME), a fresh throwaway profile every
+// launch, no session bus (dbus-reaper.mjs), and the whole process group stopped on close.
+//
+//   const chrome = await launchChrome({ args: ["--host-resolver-rules=…"] });
+//   const page = await chrome.newPage({ width: 390, height: 844 });
+//   await page.goto("http://127.0.0.1:5231/");
+//   await page.waitFor("[data-testid=app-shell]");
+//   const value = await page.evaluate("document.title");
+//   await page.send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+//   await page.screenshot("/tmp/x.png");
+//   const worker = await chrome.attach(targetId);   // e.g. a service worker from Target.getTargets
+//   await chrome.close();
+import { randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+import { chromeEnv, reapLaunchDaemons } from "./dbus-reaper.mjs";
+
+export function findChrome() {
+  if (process.env.OPEN_BOTS_CHROME) return process.env.OPEN_BOTS_CHROME;
+  const root = path.join(os.homedir(), ".cache", "ms-playwright");
+  if (fs.existsSync(root)) {
+    // As browser.mjs: the headless shell runs on hosts whose libraries full Chromium lacks (AL2).
+    for (const dir of fs.readdirSync(root).sort().reverse()) {
+      for (const candidate of [
+        path.join(root, dir, "chrome-headless-shell-linux64", "chrome-headless-shell"),
+        path.join(root, dir, "chrome-linux64", "chrome"),
+        path.join(root, dir, "chrome-linux", "chrome"),
+      ]) {
+        if (fs.existsSync(candidate)) return candidate;
+      }
+    }
+  }
+  throw new Error("no Chrome found; set OPEN_BOTS_CHROME=/path/to/chrome");
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function launchChrome({ args = [], headless = true, timeoutMs = 20_000 } = {}) {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "open-bots-qa-cdp-"));
+  const marker = randomUUID();
+  const launchedAt = Date.now();
+  const chrome = spawn(
+    findChrome(),
+    [
+      ...(headless ? ["--headless"] : []),
+      "--remote-debugging-port=0",
+      `--user-data-dir=${profile}`,
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--disable-gpu",
+      "--hide-scrollbars",
+      "--password-store=basic",
+      ...args,
+      "about:blank",
+    ],
+    { stdio: ["ignore", "ignore", "pipe"], env: chromeEnv(marker), detached: true },
+  );
+  let closed = false;
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    try {
+      socket?.close();
+    } catch {}
+    try {
+      process.kill(-chrome.pid, "SIGKILL");
+    } catch {
+      chrome.kill("SIGKILL");
+    }
+    reapLaunchDaemons(marker, launchedAt);
+    try {
+      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    } catch {}
+  };
+  process.on("exit", cleanup);
+
+  const devtoolsUrl = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Chrome did not start")), 15_000);
+    let buffer = "";
+    chrome.stderr.on("data", (chunk) => {
+      buffer += chunk;
+      const match = /DevTools listening on (ws:\/\/\S+)/.exec(buffer);
+      if (match) {
+        clearTimeout(timer);
+        resolve(match[1]);
+      }
+    });
+    chrome.on("exit", () => reject(new Error(`Chrome exited early: ${buffer.slice(-500)}`)));
+  });
+  const socket = new WebSocket(devtoolsUrl);
+  await new Promise((resolve, reject) => {
+    socket.addEventListener("open", resolve, { once: true });
+    socket.addEventListener("error", reject, { once: true });
+  });
+  let nextId = 0;
+  const pending = new Map();
+  const listeners = new Set();
+  socket.addEventListener("message", (event) => {
+    const message = JSON.parse(String(event.data));
+    if (message.id !== undefined && pending.has(message.id)) {
+      const { resolve, reject, method } = pending.get(message.id);
+      pending.delete(message.id);
+      if (message.error) reject(new Error(`${method}: ${message.error.message}`));
+      else resolve(message.result);
+      return;
+    }
+    for (const listener of [...listeners]) listener(message);
+  });
+  const send = (method, params = {}, sessionId) =>
+    new Promise((resolve, reject) => {
+      const id = ++nextId;
+      pending.set(id, { resolve, reject, method });
+      socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+      setTimeout(() => {
+        if (pending.has(id)) {
+          pending.delete(id);
+          reject(new Error(`${method}: no answer within ${timeoutMs} ms`));
+        }
+      }, timeoutMs).unref();
+    });
+
+  async function newPage({ width = 1440, height = 900, mobile = width < 768, dark = false, url = "about:blank" } = {}) {
+    const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+    const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+    const pageSend = (method, params) => send(method, params, sessionId);
+    const events = [];
+    const consoleErrors = [];
+    const on = (fn) => {
+      const listener = (message) => {
+        if (message.sessionId === sessionId) fn(message);
+      };
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    };
+    on((message) => {
+      events.push(message);
+      if (events.length > 2000) events.shift();
+      if (message.method === "Runtime.exceptionThrown") consoleErrors.push(message.params.exceptionDetails.exception?.description?.slice(0, 300) ?? "exception");
+      if (message.method === "Runtime.consoleAPICalled" && message.params.type === "error") consoleErrors.push(message.params.args.map((arg) => arg.value ?? arg.description ?? "").join(" ").slice(0, 300));
+      // What the browser itself reports, not the page's console: every security entry
+      // (a CSP refusal: "Loading the script … violates the following Content Security Policy
+      // directive"), and other errors but the network's (a failed request is its script's business).
+      const entry = message.method === "Log.entryAdded" ? message.params.entry : null;
+      if (entry !== null && (entry.source === "security" || (entry.level === "error" && entry.source !== "network"))) {
+        consoleErrors.push(`[${entry.source}] ${String(entry.text ?? "").slice(0, 300)}${entry.url ? ` (${entry.url.split(/[?#]/)[0].slice(0, 120)})` : ""}`);
+      }
+    });
+    await pageSend("Page.enable");
+    await pageSend("Runtime.enable");
+    await pageSend("Log.enable");
+    await pageSend("Network.enable");
+    await pageSend("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: mobile ? 3 : 1, mobile });
+    if (mobile) await pageSend("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    await pageSend("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }] });
+
+    async function evaluate(expression, { awaitPromise = true } = {}) {
+      const result = await pageSend("Runtime.evaluate", { expression, awaitPromise, returnByValue: true });
+      if (result.exceptionDetails) throw new Error(`evaluate failed: ${result.exceptionDetails.exception?.description ?? result.exceptionDetails.text}`);
+      return result.result.value;
+    }
+    async function waitFor(selectorOrFn, { timeout = timeoutMs } = {}) {
+      const deadline = Date.now() + timeout;
+      const expression = typeof selectorOrFn === "function" ? `(${selectorOrFn.toString()})()` : `!!document.querySelector(${JSON.stringify(selectorOrFn)})`;
+      let lastError = null;
+      while (Date.now() < deadline) {
+        try {
+          if (await evaluate(expression)) return true;
+        } catch (error) {
+          lastError = error;
+        }
+        await sleep(150);
+      }
+      throw new Error(`timed out waiting for ${typeof selectorOrFn === "function" ? "a condition" : selectorOrFn}${lastError ? ` (${lastError.message})` : ""}`);
+    }
+    async function goto(target, { wait = true } = {}) {
+      const loaded = new Promise((resolve) => {
+        const off = on((message) => {
+          if (message.method === "Page.loadEventFired") {
+            off();
+            resolve();
+          }
+        });
+        setTimeout(resolve, timeoutMs).unref();
+      });
+      const result = await pageSend("Page.navigate", { url: target });
+      if (wait) await loaded;
+      return result;
+    }
+    async function click(selector) {
+      const ok = await evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.scrollIntoView({ block: "center" }); el.click(); return true; })()`);
+      if (!ok) throw new Error(`no element ${selector}`);
+    }
+    async function screenshot(file, { fullPage = false } = {}) {
+      const { data } = await pageSend("Page.captureScreenshot", { format: "png", captureBeyondViewport: fullPage });
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, Buffer.from(data, "base64"));
+      return file;
+    }
+    return { targetId, sessionId, send: pageSend, on, events, consoleErrors, evaluate, waitFor, goto, click, screenshot, close: () => send("Target.closeTarget", { targetId }).catch(() => {}) };
+  }
+
+  /**
+   * Attaches to another target (a service worker: `Target.getTargets` lists it as type
+   * "service_worker"): `{ send, evaluate }` in its own context.
+   */
+  async function attach(targetId) {
+    const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+    const targetSend = (method, params) => send(method, params, sessionId);
+    await targetSend("Runtime.enable").catch(() => undefined);
+    await targetSend("Runtime.runIfWaitingForDebugger").catch(() => undefined);
+    async function evaluate(expression, { awaitPromise = true } = {}) {
+      const result = await targetSend("Runtime.evaluate", { expression, awaitPromise, returnByValue: true });
+      if (result.exceptionDetails) throw new Error(`evaluate failed: ${result.exceptionDetails.exception?.description ?? result.exceptionDetails.text}`);
+      return result.result.value;
+    }
+    return { sessionId, send: targetSend, evaluate };
+  }
+
+  return { send, newPage, attach, onEvent: (fn) => (listeners.add(fn), () => listeners.delete(fn)), close: cleanup, profile };
+}

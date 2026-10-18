@@ -1,0 +1,21 @@
+{
+  "title": "Pending row and Stop: a long step you can interrupt",
+  "description": "A visible reasoning line (the pending-row label), then a 30 s step that checks for Stop every 100 ms. The qa run presses Stop after 3 s and expects the run to end interrupted.",
+  "steps": [
+    { "say": "Comparing the venues now; this takes a while." },
+    { "slow": "Comparing offsite venues", "ms": 30000 },
+    { "say": "Done comparing. Lisbon wins on price and dates." }
+  ],
+  "qa": [
+    {
+      "name": "stop",
+      "respond": { "interruptAfterMs": 3000 },
+      "expect": {
+        "run": "interrupted",
+        "items": ["assistant_message", "reasoning"],
+        "text": ["Comparing the venues now"],
+        "notText": ["Done comparing"]
+      }
+    }
+  ]
+}

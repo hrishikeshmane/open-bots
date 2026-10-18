@@ -1,0 +1,95 @@
+/**
+ * The server's own words, as OpenBots says them. T3 is an internal abstraction (docs/build/PLAN.md),
+ * so text the server itself writes and a person reads goes through here, at the boundary:
+ *
+ *   serverSentence(text)  only a whole sentence of T3's own (SENTENCES), else the text as it is:
+ *                         for rows that may carry the Bot's words (an activity row's summary, a
+ *                         notice, an error's message), which are never rewritten inside
+ *   serverNote(detail)    a restart row's detail: only T3's fixed first line; the work it lists
+ *                         ("- command: <label>") stays as the Bot wrote it
+ *   serverCopy(text)      T3's own fixed strings (its errors, provider messages, tool labels): the
+ *                         sentences, then "T3 Code" / "the T3 server" as "the server" and its
+ *                         "thread" as "chat", never inside quotes, a path, a file name or an id
+ *
+ * Pure; the same string when there is nothing to change. A bare "T3" is never rewritten (it may be
+ * anything: `ls T3`, "Compare T3 and T4"), nor are `thread:<uuid>`, `t3_thread_send`, `/threads/`,
+ * `thread.updated`, `T3CODE_HOME`, `T3 Connect` or a lowercase `t3` (`npx t3`, `~/.t3`).
+ */
+
+/** Whole sentences T3 writes, mapped to OpenBots copy (chips have no final period). */
+const SENTENCES: ReadonlyArray<readonly [RegExp, string]> = [
+  // orchestration-v2/RestartContinuation.ts: the work-log row of a turn a server restart picked up.
+  [/^T3 Code restarted and resumed this turn\.?$/, "The server restarted and picked this up again"],
+  [/^T3 Code restarted and stopped background work\.?$/, "The server restarted and stopped its background work"],
+];
+
+/** RestartBackgroundNote.ts: the first line of a restart row's detail (the list of cancelled work follows). */
+// t3-copy-ok: T3's own line, only matched so it is replaced, never shown.
+const RESTART_NOTE = "Note: the T3 server restarted, and this background work was cancelled before it finished. It will not report back:";
+const RESTART_NOTE_COPY = "Note: the server restarted, and this background work was cancelled before it finished. It will not report back:";
+
+/** "T3 Code", "T3 Code server", "the T3 server", "a T3 Code …"; never a bare "T3", never "T3 Connect" (T3's relay). */
+const PRODUCT = /\b(?:([Tt]he|[Aa]n?)\s+)?T3(?:\s+Code(?:\s+[Ss]erver)?|\s+[Ss]erver)\b(?!\s+Connect)/g;
+/** The word, never inside an id. */
+const THREAD = /(?<![\w:/.-])(t)hread(s?)(?![\w:/-]|\.\w)/gi;
+/** What follows a word that is part of a file's name ("thread notes.md"): it stays too. */
+const FILE_NEXT = /^\s+[\w-]+\.[A-Za-z0-9]{1,8}\b/;
+/** What is never rewritten: quoted text, a path, a file name. */
+const KEPT = /"[^"\n]*"|“[^”\n]*”|(?<!\w)'[^'\n]*'(?!\w)|‘[^’\n]*’|`[^`\n]*`|\S*[\\/]\S*|\S+\.[A-Za-z0-9]{1,8}\b/g;
+
+/** A command line, not a sentence ("grep -rn thread src/", "cat ./notes"): kept whole. */
+const COMMAND = /^[a-z][\w.-]*\s+(?:-{1,2}\w|\S*[\\/])/;
+
+/** At the start of the text or of a sentence. */
+const sentenceStart = (text: string, index: number) => /(?:^|[.!?]\s+|\n\s*)$/.test(text.slice(0, index));
+
+function sentence(text: string): string | null {
+  const trimmed = text.trim();
+  for (const [pattern, replacement] of SENTENCES) if (pattern.test(trimmed)) return replacement;
+  return null;
+}
+
+/** A whole sentence of T3's own in OpenBots' words; any other text exactly as it is. */
+export function serverSentence(text: string): string;
+export function serverSentence(text: string | null): string | null;
+export function serverSentence(text: string | null): string | null {
+  return text === null ? null : (sentence(text) ?? text);
+}
+
+/** A restart row's detail: T3's fixed first line in OpenBots' words, the rest (the Bot's work) as it is. */
+export function serverNote(detail: string | null): string | null {
+  if (detail === null) return null;
+  const end = detail.indexOf("\n");
+  const first = end === -1 ? detail : detail.slice(0, end);
+  return first === RESTART_NOTE ? `${RESTART_NOTE_COPY}${end === -1 ? "" : detail.slice(end)}` : detail;
+}
+
+/** T3's own fixed text with its names and its "thread" in OpenBots' words (never inside quotes, paths or file names). */
+export function serverCopy(text: string): string;
+export function serverCopy(text: string | null): string | null;
+export function serverCopy(text: string | null): string | null {
+  if (text === null || !/T3|thread/i.test(text)) return text;
+  const whole = sentence(text);
+  if (whole !== null) return whole;
+  if (COMMAND.test(text.trimStart())) return text;
+  let out = "";
+  let at = 0;
+  // A stretch between kept parts: names first (indices into the original text), then the word
+  // (what follows it: the rest of this stretch, then the text after it).
+  const free = (part: string, offset: number) => {
+    const after = text.slice(offset + part.length);
+    return part
+      .replace(PRODUCT, (_match, article: string | undefined, index: number) => {
+        const noun = article !== undefined && /^an?$/i.test(article) ? "a server" : "the server";
+        return sentenceStart(text, offset + index) ? `${noun[0]!.toUpperCase()}${noun.slice(1)}` : noun;
+      })
+      .replace(THREAD, (match: string, t: string, plural: string, index: number, current: string) =>
+        FILE_NEXT.test(current.slice(index + match.length) + after) ? match : `${t === "T" ? "C" : "c"}hat${plural}`,
+      );
+  };
+  for (const kept of text.matchAll(KEPT)) {
+    out += free(text.slice(at, kept.index), at) + kept[0];
+    at = kept.index + kept[0].length;
+  }
+  return out + free(text.slice(at), at);
+}

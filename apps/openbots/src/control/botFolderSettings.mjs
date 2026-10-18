@@ -1,0 +1,414 @@
+// One Bot must not read another Bot's Claude transcripts (FOUNDATION.md §11f). Every Bot shares the
+// bots config dir, where Claude keeps each session under `projects/<cwd as dashes>/`: the
+// transcript, subagent transcripts, the session's large tool outputs (`<session>/tool-results/`)
+// and Claude's per-project memory. A user-level Read deny on `projects/**` would also stop a
+// session reading its OWN tool outputs back (measured on 2.1.296), so every project dir but the
+// Bot's own (other Bots', leftovers of deleted Bots, T3's title generations) is denied per Bot
+// instead: in each Bot folder's root `.claude/settings.json` (project settings,
+// which Claude merges into the session's denies; the folder's root `.claude/` is write-denied to
+// the Bot, and a deny cannot be lifted from another source). Every ensure rewrites them as Bots
+// come and go. The user-level layers (transcript globs, the shared per-session dirs, the sandbox
+// denyRead of the whole config dir) are botsSettings.mjs managedRules.
+//
+// The same file gives each Bot its own shell (FOUNDATION.md §11j, real-Claude QA RC2-06/RC2-08).
+// Every Bot session keeps its temp files (task outputs, a sandboxed shell's `$TMPDIR`) in Claude's
+// `<bots' temp root>/claude-<uid>/<cwd key>/` (the instance's TMPDIR/CLAUDE_CODE_TMPDIR, never the
+// user's `/tmp/claude-<uid>`), and Claude lets a sandboxed shell write that whole `claude-<uid>/`
+// for every session, so the other Bots' key dirs there are sandbox-denyRead (a tmpfs over each,
+// which binds inside a write path: measured) and Read/Edit/Write-denied per Bot, like the project
+// dirs. `CLAUDE_ENV_FILE` (Claude prepends the file to every Bash command; a project `env` reaches
+// it, measured) points at `<control>/bot-shell/<slug>.env`, which sets `$HOME` and `$TMPDIR` to the
+// Bot's own `<key>/home` and `<key>/tmp` there: a writable home with nothing in it but what the
+// Bot puts there (`~/.gitconfig`, `~/.cache`, `~/.npm`), instead of the dedicated home the sandbox
+// hides.
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+import { canonicalPath } from "../paths.mjs";
+import { assertSegment, removeManaged, writeManaged } from "./fsguard.mjs";
+import { botClaudeTempDirs, claudeProjectKey } from "./transcripts.mjs";
+
+export { botClaudeTempDirs };
+
+const SETTINGS = "settings.json";
+const MAX_SETTINGS_BYTES = 2 * 1024 * 1024;
+/** Under the control dir: `<slug>.env` per Bot (read- and write-denied to Bots with the control dir). */
+export const BOT_SHELL_DIR = "bot-shell";
+const unique = (values) => [...new Set(values)];
+const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const spellings = (p) => unique([path.resolve(p), canonicalPath(p)]);
+const plainName = (key) => typeof key === "string" && key !== "" && !key.includes("/") && key !== "." && key !== "..";
+
+/** The spellings of `<claude-bots>/projects` a managed rule may start with. */
+function projectsBases(paths) {
+  return spellings(paths.claudeBotsDir).map((dir) => path.join(dir, "projects"));
+}
+
+/**
+ * Bot folder `folder`'s own shell: `{ slug, key, dir, home, tmp, envFile }` (`dir`:
+ * `<claude temp>/<key>`, Claude's temp dir for sessions in the folder), or null without a temp
+ * root, a control dir or a plain folder name.
+ */
+export function botShellPaths(paths, folder) {
+  const [temp] = botClaudeTempDirs(paths);
+  const slug = path.basename(folder);
+  if (!temp || typeof paths.controlDir !== "string") return null;
+  try {
+    assertSegment(slug);
+  } catch {
+    return null;
+  }
+  const key = claudeProjectKey(canonicalPath(folder));
+  const dir = path.join(temp, key);
+  return { slug, key, dir, home: path.join(dir, "home"), tmp: path.join(dir, "tmp"), envFile: path.join(paths.controlDir, BOT_SHELL_DIR, `${slug}.env`) };
+}
+
+/** A value for a POSIX shell, single-quoted. */
+const shellQuote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
+
+/**
+ * The env file of a Bot's shell: its own `$HOME` and `$TMPDIR`, and the XDG base dirs unset so
+ * `~/.config`, `~/.cache` and friends follow `$HOME` even when the server's environment sets them.
+ */
+export function botShellEnv(shell) {
+  return [
+    "# OpenBots: this Bot's shell (FOUNDATION.md §11j). The launcher rewrites this file.",
+    `export HOME=${shellQuote(shell.home)}`,
+    `export TMPDIR=${shellQuote(shell.tmp)}`,
+    "unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME",
+    "",
+  ].join("\n");
+}
+
+/**
+ * Claude's project dir names for a Bot folder (transcripts.mjs `claudeProjectKey`, long paths
+ * hashed as Claude does): its resolved path and as typed, each NFC-normalized too.
+ */
+export function transcriptDirNames(folder) {
+  const typed = path.resolve(folder);
+  const real = canonicalPath(folder);
+  return unique([real, typed, real.normalize("NFC"), typed.normalize("NFC")].map(claudeProjectKey));
+}
+
+/** At most this many project dirs are denied to a Bot by name (blockReads and the sandbox's deny of the whole bots dir cover the rest). */
+export const MAX_DENIED_PROJECT_DIRS = 1000;
+/**
+ * At most this many entries of the Bots' Claude temp dir are denied to a Bot by name: each is a
+ * bwrap mount (or two) inside a write path, and past 9000 bwrap arguments every command fails
+ * (verify:bots-offline (q) runs a command with this many).
+ */
+export const MAX_DENIED_TEMP_DIRS = 500;
+
+/** A directory's entries now (names only, sorted), or [] when it is missing or not a plain directory. */
+function entriesOf(dir) {
+  const stat = lstatOrNull(dir);
+  if (stat === null || !stat.isDirectory() || stat.isSymbolicLink()) return [];
+  try {
+    return fs.readdirSync(dir).sort();
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The entries of `<claude-bots>/projects/` now (names only, sorted; links and files included: a
+ * deny by name is harmless), or [] when there is none or it is not a plain directory.
+ */
+export function existingProjectDirs(paths) {
+  return entriesOf(path.join(paths.claudeBotsDir, "projects"));
+}
+
+/**
+ * The directories in the Bots' Claude temp dir now (every Bot's key dir, Claude's own
+ * `bash-edit-diff/`), sorted. Not its files (Claude's `cwd-<id>` file of each sandboxed command
+ * lives there, and a deny of one would take a slot and break that command) and never a link: a
+ * deny through a link lands on what it points at, so a link one Bot plants to another Bot's own dir
+ * would hide that Bot's home and temp from itself (reading through it reaches a dir denied anyway).
+ */
+export function existingTempEntries(paths) {
+  const [temp] = botClaudeTempDirs(paths);
+  if (!temp) return [];
+  return entriesOf(temp).filter((name) => {
+    const stat = lstatOrNull(path.join(temp, name));
+    return stat !== null && stat.isDirectory() && !stat.isSymbolicLink();
+  });
+}
+
+/** Every key that is not `folder`'s own: the other Bot folders' (made yet or not) and every existing entry. */
+function otherKeys(folder, botFolders, existing) {
+  const own = canonicalPath(folder);
+  const ownKeys = new Set(transcriptDirNames(folder));
+  const others = botFolders.filter((other) => canonicalPath(other) !== own).flatMap(transcriptDirNames);
+  return unique([...others, ...existing]).filter((key) => !ownKeys.has(key) && plainName(key));
+}
+
+/**
+ * The Read denies Bot folder `folder` gets: every project dir that is not its own, in every
+ * spelling of the config dir: each OTHER Bot folder's (whether Claude made it yet or not) and
+ * every entry already under `projects/` (a deleted Bot's, T3's title generations, verify runs),
+ * so nobody's tool outputs or memory there are readable by name. `{ rules, truncated }`; the
+ * other Bots' come first when the cap cuts.
+ */
+export function botFolderDenyPlan(paths, folder, botFolders, existing = existingProjectDirs(paths)) {
+  const keys = otherKeys(folder, botFolders, existing);
+  const kept = keys.slice(0, MAX_DENIED_PROJECT_DIRS);
+  return {
+    rules: unique(projectsBases(paths).flatMap((base) => kept.map((key) => `Read(/${path.join(base, key)}/**)`))),
+    truncated: keys.length - kept.length,
+  };
+}
+
+/**
+ * The entries of the Bots' Claude temp dir Bot folder `folder` is denied: every one that exists
+ * now but its own, the other Bot folders' key dirs first (in their order), then the rest (a
+ * deleted Bot's, Claude's `bash-edit-diff/`). Only existing ones: a deny of a missing path mounts
+ * nothing, and a new Bot's dir is made (by the ensure, before any settings are written) and so
+ * denied to the others in the same ensure. Usually one key per Bot (the resolved spelling its shell
+ * dir is made under; the typed one too only when Claude made that dir as well), so the cap counts
+ * Bots, not spellings.
+ */
+function otherTempKeys(folder, botFolders, existing) {
+  const present = new Set(existing.filter(plainName));
+  const own = canonicalPath(folder);
+  const ownKeys = new Set(transcriptDirNames(folder));
+  const siblings = botFolders.filter((other) => canonicalPath(other) !== own).flatMap(transcriptDirNames).filter((key) => present.has(key));
+  return unique([...siblings, ...[...present].sort()]).filter((key) => !ownKeys.has(key));
+}
+
+/**
+ * What Bot folder `folder` is denied of the Bots' Claude temp dir (otherTempKeys: the other Bots'
+ * task outputs and shells, a deleted Bot's, Claude's shared `bash-edit-diff/`). `{ dirs,
+ * sandboxDirs, rules, truncated }`: `rules` the Read/Edit/Write denies of `dirs` (both spellings of
+ * the temp root: Claude's tools match the path as written); `sandboxDirs` the project sandbox
+ * denyRead and denyWrite, resolved only (the sandbox mounts at the resolved path, and each entry is
+ * a bwrap mount inside a write path: at most MAX_DENIED_TEMP_DIRS, verify:bots-offline (q));
+ * `truncated`: how many existing entries stay readable to this Bot.
+ */
+export function botFolderTempPlan(paths, folder, botFolders, existing = existingTempEntries(paths)) {
+  const temps = botClaudeTempDirs(paths);
+  if (temps.length === 0) return { dirs: [], sandboxDirs: [], rules: [], truncated: 0 };
+  const keys = otherTempKeys(folder, botFolders, existing);
+  const kept = keys.slice(0, MAX_DENIED_TEMP_DIRS);
+  const dirs = unique(temps.flatMap((temp) => kept.map((key) => path.join(temp, key))));
+  const sandboxDirs = kept.map((key) => path.join(temps[0], key));
+  return { dirs, sandboxDirs, rules: dirs.flatMap((dir) => [`Read(/${dir}/**)`, `Edit(/${dir}/**)`, `Write(/${dir}/**)`]), truncated: keys.length - kept.length };
+}
+
+/** The Read denies Bot folder `folder` gets (botFolderDenyPlan's rules). */
+export function botFolderReadDenies(paths, folder, botFolders, existing) {
+  return botFolderDenyPlan(paths, folder, botFolders, existing).rules;
+}
+
+/** A rule this module wrote (any spelling of `<claude-bots>/projects/<dir>/**`, or of a dir in the Bots' temp), so a rewrite replaces exactly those. */
+function managedRule(paths, rule) {
+  if (typeof rule !== "string" || !rule.endsWith("/**)")) return false;
+  if (projectsBases(paths).some((base) => rule.startsWith(`Read(/${base}/`))) return true;
+  return botClaudeTempDirs(paths).some((temp) => ["Read", "Edit", "Write"].some((tool) => rule.startsWith(`${tool}(/${temp}/`)));
+}
+
+/** A sandbox denyRead or denyWrite entry this module wrote (a dir in the Bots' temp). */
+function managedDenyRead(paths, entry) {
+  return typeof entry === "string" && botClaudeTempDirs(paths).some((temp) => entry.startsWith(`${temp}/`));
+}
+
+function lstatOrNull(file) {
+  try {
+    return fs.lstatSync(file);
+  } catch {
+    return null;
+  }
+}
+
+/** The file as JSON: `{ value }` (null: missing), or `{ problem }` (a link, not a file, too big, not an object). */
+function readSettings(file) {
+  const stat = lstatOrNull(file);
+  if (stat === null) return { value: null };
+  if (!stat.isFile()) return { problem: "not a regular file" };
+  let fd;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    if (fs.fstatSync(fd).size > MAX_SETTINGS_BYTES) return { problem: "larger than 2 MiB" };
+    const value = JSON.parse(fs.readFileSync(fd, "utf8"));
+    return isRecord(value) ? { value } : { problem: "not a JSON object" };
+  } catch (error) {
+    return { problem: error instanceof SyntaxError ? "not valid JSON" : error.message };
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+/**
+ * What Claude 2.1.296 itself keeps at the top of the Bots' Claude temp dir for every session alike:
+ * `bash-edit-diff/` (snapshots of files a Bash command edits; Claude makes it 0700 and uses it
+ * from outside the sandbox, after checking it is a plain dir of this uid with no group or other
+ * bits). Made by the ensure, so it is always there to deny: made later by Claude, it stayed
+ * readable to the other Bots' shells until the next ensure.
+ */
+export const CLAUDE_SHARED_TEMP_DIRS = Object.freeze(["bash-edit-diff"]);
+
+/** Makes CLAUDE_SHARED_TEMP_DIRS (0700, never through a link) in the Bots' Claude temp dir, when that dir is there. */
+function ensureSharedTempDirs(paths, problems) {
+  const [temp] = botClaudeTempDirs(paths);
+  if (!temp) return;
+  const stat = lstatOrNull(temp);
+  if (stat === null || stat.isSymbolicLink() || !stat.isDirectory()) return;
+  for (const name of CLAUDE_SHARED_TEMP_DIRS) {
+    try {
+      plainDir(path.join(temp, name));
+    } catch (error) {
+      problems.push(`Claude's shared ${name}/ in the Bots' temp dir not made (${error.message}): another Bot's shell may read it once Claude makes it, until the next ensure`);
+    }
+  }
+}
+
+/** Makes `dir` (0700) when missing; refuses a link or a non-directory there. */
+function plainDir(dir) {
+  const stat = lstatOrNull(dir);
+  if (stat === null) {
+    fs.mkdirSync(dir, { mode: 0o700 });
+    const made = fs.lstatSync(dir);
+    if (made.isSymbolicLink() || !made.isDirectory()) throw new Error(`${dir} changed while it was made`);
+    return;
+  }
+  if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error(`${dir} is not a plain directory`);
+}
+
+/**
+ * Makes the Bot's shell: the temp root (0700), `claude-<uid>/`, its key dir, `home/` and `tmp/`
+ * (each 0700, never through a link), and its env file (0600, by atomic rename, only when it
+ * changes). Throws when it cannot.
+ */
+export function ensureBotShell(paths, shell) {
+  const root = path.dirname(path.dirname(shell.dir));
+  fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  const rootStat = fs.lstatSync(root);
+  if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) throw new Error(`${root} is not a plain directory`);
+  for (const dir of [path.dirname(shell.dir), shell.dir, shell.home, shell.tmp]) plainDir(dir);
+  const text = botShellEnv(shell);
+  let current = null;
+  try {
+    const stat = fs.lstatSync(shell.envFile);
+    current = stat.isFile() && !stat.isSymbolicLink() ? fs.readFileSync(shell.envFile, "utf8") : null;
+  } catch {
+    current = null;
+  }
+  if (current !== text) writeManaged(paths.controlDir, [BOT_SHELL_DIR, `${shell.slug}.env`], text, { mode: 0o600 });
+}
+
+/** Removes the env files of Bot folders that are gone (`<slug>.env` for no folder in `botFolders`). */
+function removeStaleEnvFiles(paths, botFolders, problems) {
+  const dir = path.join(paths.controlDir, BOT_SHELL_DIR);
+  const live = new Set(botFolders.map((folder) => `${path.basename(folder)}.env`));
+  for (const name of entriesOf(dir)) {
+    if (!name.endsWith(".env") || live.has(name)) continue;
+    try {
+      removeManaged(paths.controlDir, [BOT_SHELL_DIR, name]);
+    } catch (error) {
+      problems.push(`${path.join(dir, name)} (a deleted Bot's shell environment) not removed: ${error.message}`);
+    }
+  }
+}
+
+/** Removes Bot `slug`'s env file (a deleted Bot's). Never throws: false when it could not. */
+export function removeBotShellEnv(paths, slug) {
+  try {
+    assertSegment(slug);
+    return removeManaged(paths.controlDir, [BOT_SHELL_DIR, `${slug}.env`]);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Writes every Bot folder's root `.claude/settings.json`: its managed Read denies (every project
+ * dir but its own), the denies of the other Bots' temp dirs (sandbox denyRead and Read/Edit/Write),
+ * and `env.CLAUDE_ENV_FILE` for its own shell (made here: ensureBotShell), keeping whatever else
+ * the file holds. Never follows a link, never writes into a `.claude` that is not a plain
+ * directory, writes by atomic rename. `{ written, problems, tempNotDenied }`: `tempNotDenied`, the
+ * most entries of the Bots' temp dir any one Bot is not denied (over MAX_DENIED_TEMP_DIRS).
+ */
+export function writeBotFolderSettings(paths, botFolders) {
+  const problems = [];
+  let written = 0;
+  if (!paths.claudeBotsDir) return { written, problems, tempNotDenied: 0 };
+  // Every Bot's shell first, so a new Bot's temp dir exists (and is denied to the others) in this ensure.
+  const shells = new Map();
+  for (const folder of botFolders) {
+    let shell = botShellPaths(paths, folder);
+    if (shell !== null) {
+      try {
+        ensureBotShell(paths, shell);
+      } catch (error) {
+        problems.push(`${folder}: its shell has no home of its own (${error.message})`);
+        shell = null;
+      }
+    }
+    shells.set(folder, shell);
+  }
+  if (botFolders.length > 0) ensureSharedTempDirs(paths, problems);
+  const projectDirs = existingProjectDirs(paths);
+  const tempEntries = existingTempEntries(paths);
+  let truncated = 0;
+  let tempTruncated = 0;
+  for (const folder of botFolders) {
+    const plan = botFolderDenyPlan(paths, folder, botFolders, projectDirs);
+    const temp = botFolderTempPlan(paths, folder, botFolders, tempEntries);
+    truncated = Math.max(truncated, plan.truncated);
+    tempTruncated = Math.max(tempTruncated, temp.truncated);
+    const denies = [...plan.rules, ...temp.rules];
+    const dir = path.join(folder, ".claude");
+    const dirStat = lstatOrNull(dir);
+    if (dirStat !== null && (!dirStat.isDirectory() || dirStat.isSymbolicLink())) {
+      problems.push(`${dir} is not a plain directory: other Bots' transcripts and temp dirs not denied to this Bot by name (still blocked by blockReadsOutsideWorkingDirectories), and its shell has no home of its own`);
+      continue;
+    }
+    const file = path.join(dir, SETTINGS);
+    const existing = dirStat === null ? { value: null } : readSettings(file);
+    if (existing.problem) {
+      problems.push(`${file}: ${existing.problem}; other Bots' transcripts and temp dirs not denied to this Bot by name (still blocked by blockReadsOutsideWorkingDirectories), and its shell has no home of its own`);
+      continue;
+    }
+    // Its own shell: without one, no env file is named (a Bot shell then has the hidden home, no worse).
+    const shell = shells.get(folder) ?? null;
+    if (existing.value === null && denies.length === 0 && temp.sandboxDirs.length === 0 && shell === null) continue;
+    const next = existing.value === null ? {} : structuredClone(existing.value);
+    const permissions = isRecord(next.permissions) ? next.permissions : {};
+    const kept = (Array.isArray(permissions.deny) ? permissions.deny : []).filter((rule) => !managedRule(paths, rule));
+    permissions.deny = [...kept, ...denies];
+    next.permissions = permissions;
+    const sandbox = isRecord(next.sandbox) ? next.sandbox : {};
+    const filesystem = isRecord(sandbox.filesystem) ? sandbox.filesystem : {};
+    // Read and write: a tmpfs over each, and no write into another Bot's shell home or task outputs.
+    for (const key of ["denyRead", "denyWrite"]) {
+      const keptEntries = (Array.isArray(filesystem[key]) ? filesystem[key] : []).filter((entry) => !managedDenyRead(paths, entry));
+      if (temp.sandboxDirs.length > 0 || keptEntries.length > 0 || filesystem[key] !== undefined) filesystem[key] = [...keptEntries, ...temp.sandboxDirs];
+    }
+    if (Object.keys(filesystem).length > 0) sandbox.filesystem = filesystem;
+    if (Object.keys(sandbox).length > 0) next.sandbox = sandbox;
+    const env = isRecord(next.env) ? next.env : {};
+    if (shell !== null) env.CLAUDE_ENV_FILE = shell.envFile;
+    else delete env.CLAUDE_ENV_FILE;
+    if (Object.keys(env).length > 0) next.env = env;
+    else delete next.env;
+    const text = `${JSON.stringify(next, null, 2)}\n`;
+    if (existing.value !== null && `${JSON.stringify(existing.value, null, 2)}\n` === text) continue;
+    try {
+      if (dirStat === null) fs.mkdirSync(dir, { mode: 0o755 });
+      const tempFile = path.join(dir, `.${SETTINGS}.openbots-${process.pid}-${Date.now()}`);
+      fs.writeFileSync(tempFile, text, { flag: "wx", mode: 0o644 });
+      fs.renameSync(tempFile, file);
+      written += 1;
+    } catch (error) {
+      problems.push(`${file} not written (${error.message}); other Bots' transcripts and temp dirs not denied to this Bot by name (still blocked by blockReadsOutsideWorkingDirectories)`);
+    }
+  }
+  if (typeof paths.controlDir === "string") removeStaleEnvFiles(paths, botFolders, problems);
+  if (truncated > 0) problems.push(`${truncated} Claude project dirs over the cap of ${MAX_DENIED_PROJECT_DIRS} not denied to Bots by name (blockReadsOutsideWorkingDirectories and the sandbox's deny of the whole bots dir still cover them)`);
+  if (tempTruncated > 0) problems.push(tempIsolationProblem(tempTruncated));
+  return { written, problems, tempNotDenied: tempTruncated };
+}
+
+/** The ensure's sentence when some Bots' temp dirs stay readable to other Bots (readiness shows it as a warning of its own). */
+export function tempIsolationProblem(notDenied) {
+  return `Some Bots' temp dirs aren't isolated: with more than ${MAX_DENIED_TEMP_DIRS} Bots' temp dirs (and leftovers) a Bot is denied only ${MAX_DENIED_TEMP_DIRS}, so up to ${notDenied} of them (task outputs, shell homes) stay readable and writable to its shell. Delete Bots you no longer use to bring the count under ${MAX_DENIED_TEMP_DIRS}.`;
+}

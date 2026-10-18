@@ -1,0 +1,122 @@
+import { CHAT_MARKDOWN_REMARK_PLUGINS, CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS, shouldPreserveAssistantLineBreaks } from "@open-bots/t3-adapter/shared/markdownPipeline";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vite-plus/test";
+
+import { BotMarkdown, BotMarkdownDocument } from "./BotMarkdown";
+
+// Through T3's real remark/rehype pipeline: the checklist and code-block
+// helpers depend on the tree shape it produces and on sanitizing keeping it.
+const render = (text: string, streaming = false, softBreaks = true) =>
+  renderToStaticMarkup(<BotMarkdown softBreaks={softBreaks} streaming={streaming} text={text} />);
+const breaks = (html: string) => html.match(/<br\/>/g)?.length ?? 0;
+/** How Claude writes lines: a count, an address, a poem, a list item that runs on, quoted lines. */
+const SOFT_BREAK_SAMPLE =
+  "Counting:\n1\n2\n3\n\nSend it to:\nLilet Park\n12 Rua Augusta\nLisbon\n\nRoses are red,\nviolets are blue.\n\n- first item\n  runs on here\n- second\n\n> quoted line\n> another one\n\nAfter **bold**\n`code` and a [link](https://example.com)\nlast";
+
+describe("BotMarkdown pipeline", () => {
+  it("turns ✓ items and GFM task items into checklist rows", () => {
+    const html = render(
+      // A different bullet starts a second list.
+      "- ✓ **Calendar** — resolved\n- ✔ **Inbox** — drafted\n\n* [x] shipped\n* [ ] later\n",
+    );
+    expect(html.match(/data-checklist=""/g)).toHaveLength(2);
+    expect(html.match(/data-checklist-item="done"/g)).toHaveLength(3);
+    expect(html.match(/data-checklist-item="open"/g)).toHaveLength(1);
+    expect(html).not.toMatch(/[✓✔]|<input/);
+  });
+
+  it("renders fences as code blocks and keeps inline code inline", () => {
+    const html = render("Run `npm test`:\n\n```sh\nnpm test\n```\n");
+    expect(html.match(/data-testid="code-block"/g)).toHaveLength(1);
+    expect(html).toContain('data-language="sh"');
+    expect(html).toContain("<code");
+  });
+
+  it("parses a streaming fence (incremental plugin) like a finished one", () => {
+    const text = "```ts\nconst a = 1;\n```\n\nAfter the block\n\n```py\nprint(1)";
+    const streamed = render(text, true);
+    expect(streamed).toContain('data-language="ts"');
+    expect(streamed).toContain('data-language="py"');
+    expect(streamed).toContain("After the block");
+  });
+
+  it("keeps a reply's single line breaks, as chat apps do (RC-13), and nothing else changes", () => {
+    // Claude's "1\n2\n…", an address, a poem: each line its own.
+    expect(breaks(render("1\n2\n3"))).toBe(2);
+    expect(breaks(render("Lilet Park\n12 Rua Augusta\nLisbon\n\nThanks!"))).toBe(2);
+    expect(breaks(render("Roses are red,\nviolets are blue."))).toBe(1);
+    // Lists, tables, code and headings are blocks, not soft breaks.
+    expect(breaks(render("- a\n- b\n\n1. one\n2. two"))).toBe(0);
+    expect(breaks(render("| a | b |\n| - | - |\n| 1 | 2 |"))).toBe(0);
+    expect(breaks(render("```\nline one\nline two\n```"))).toBe(0);
+    expect(breaks(render("# Title\nText under it"))).toBe(0);
+    // CommonMark when asked: a single newline is a space.
+    expect(breaks(render("1\n2\n3", false, false))).toBe(0);
+  });
+});
+
+describe("BotMarkdown blocks", () => {
+  // Rendered block by block (blocks.ts) must be the same document as rendered whole, for every
+  // text a stream passes through: each sample and every prefix of it, line by line.
+  const SAMPLES = [
+    // The fake agent's `/script markdown` reply.
+    "## Offsite options\n\nI compared three venues against the budget and the team's calendars.\n\n- **Lisbon**: fits 40, $18.4k, free Nov 12–14\n- **Porto**: fits 35, $15.2k, free Nov 19–21\n- **Remote**: no venue cost, two half-days\n\n| Venue | Capacity | Price | Dates |\n| --- | --- | --- | --- |\n| Lisbon | 40 | $18.4k | Nov 12–14 |\n| Porto | 35 | $15.2k | Nov 19–21 |\n\nThe budget check I ran:\n\n```ts\nconst budget = 20_000;\nconst quotes = { lisbon: 18_400, porto: 15_200 };\nconst fits = Object.entries(quotes).filter(([, price]) => price <= budget);\n```\n\nBoth fit. I'd pick **Lisbon** for the dates; Porto is the backup.",
+    "- a\n\n- b\n\n  continued b\n\n  - nested\n\n    deeper\n\n1. one\n2. two\n\n3. three\n\nAfter the lists.\n\n* other bullet\n+ plus bullet\n\nEnd",
+    "- ✓ **Calendar** — resolved\n- ✔ **Inbox** — drafted\n\n* [x] shipped\n* [ ] later\n\nDone.",
+    "Here is what I found:\n\n- a\n- b\n\nAnd then:\n\n1. x\n2. y\n\n- c\n\n\n- d\n\nText\n- e\n\n# Heading\n\n2. starts at two\n\n- f\n# Interrupted\n\n- g\n\nEnd",
+    "Para one\nline two  \nhard break\n\n    indented code\n\n    more\n\nText after\n===\n\nAnother\n---\n\n***\n\n- - -\n\n> quote\n> more\n\n> second quote\n\n> [!NOTE]\n> An alert\n\nLast",
+    "```\nunclosed fence\n\nwith blank\n\nlines",
+    "Text\n```js\nnot after a blank\n```\nmore\n\n~~~ py\ncode ``` inside\n~~~\n\n```a`b\n\nNext",
+    "A\n\nB <b>bold opens\n\nstill bold?\n\nC",
+    "Link <https://example.com> and `Array<string>`\n\nnext para",
+    "See [docs] and [the guide][guide] and a note[^1].\n\nMiddle\n\n[docs]: https://example.com/docs\n[guide]: https://example.com/guide \"Guide\"\n\n[^1]: The footnote.\n\nAfter",
+    "Intro\n\n:::note\n\ninside the directive\n\n:::\n\nAfter",
+    "Intro\n\n- item\n  ```\n  code\n\nB\n```\n\nC",
+    // Whitespace-only lines at the end of indented code: four columns or more are code lines.
+    "Intro\n\n    code a\n    code b\n    \n      \n  \n\nAfter\n\n    tabbed\n\t\n \t \n\nEnd",
+    "★ Insight ─────\nline one\nline two\n\nNext paragraph\nwith a break",
+    "# H1\n## H2\n\nemphasis *a* and **b** and `code` and ~~strike~~ www.example.com\n\n1) paren list\n2) two\n\nText\n\n\n\nAfter many blanks\n\n\t tab-indented\n\nEnd",
+    "![chart](https://example.com/c.png)\n\nThe image above.\n\nA [link](https://example.com) here.",
+  ];
+  const inner = (html: string) => /^<div[^>]*>([\s\S]*)<\/div>$/.exec(html)?.[1] ?? html;
+  // Whitespace between top-level elements differs (the whole document puts a newline between blocks).
+  const normal = (html: string) => html.replace(/>\n+</g, "><");
+  const whole = (text: string, softBreaks: boolean) =>
+    renderToStaticMarkup(
+      <BotMarkdownDocument remarkPlugins={softBreaks || shouldPreserveAssistantLineBreaks(text) ? CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS : CHAT_MARKDOWN_REMARK_PLUGINS} text={text} />,
+    );
+
+  // Soft breaks (replies, the default) and CommonMark both.
+  it.each([true, false])("renders every streamed prefix of every sample like the whole document (soft breaks: %s)", (softBreaks) => {
+    let compared = 0;
+    for (const sample of [...SAMPLES, SOFT_BREAK_SAMPLE]) {
+      const lines = sample.split("\n");
+      for (let end = 1; end <= lines.length; end += 1) {
+        const prefix = lines.slice(0, end).join("\n");
+        expect(normal(inner(render(prefix, false, softBreaks))), prefix).toBe(normal(whole(prefix, softBreaks)));
+        compared += 1;
+      }
+    }
+    expect(compared).toBeGreaterThan(150);
+  });
+});
+
+describe("BotMarkdown remote images", () => {
+  it("never fetches an agent-chosen image until you ask", () => {
+    const html = render("Here is the chart:\n\n![chart](https://evil.example/pixel.png?d=secret)\n");
+    expect(html).not.toMatch(/<img/);
+    expect(html).toContain("Load image from evil.example");
+    expect(html).toContain('data-testid="markdown-image-gate"');
+  });
+});
+
+describe("BotMarkdown links", () => {
+  it("opens web and mail links in a new tab, and leaves a path (a Bot's out/ file) as text", () => {
+    const html = render("[site](https://example.com) [mail](mailto:a@example.com) [report](out/q3.pdf) [up](../secret) [root](/bots/x) [top](#here)");
+    expect(html).toContain('<a href="https://example.com" target="_blank" rel="noopener noreferrer"');
+    expect(html).toContain('<a href="mailto:a@example.com" target="_blank"');
+    expect(html).toContain('<span class="text-strong underline decoration-border decoration-dotted underline-offset-2" data-local-link="out/q3.pdf" title="out/q3.pdf">report</span>');
+    expect(html).not.toMatch(/href="(?:out|\.\.|\/bots)/);
+    expect(html).toContain('href="#here"');
+  });
+});

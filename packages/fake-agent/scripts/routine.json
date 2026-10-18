@@ -1,0 +1,31 @@
+{
+  "title": "Routine chip: a completed t3-code schedule_task call",
+  "description": "Reports T3's own schedule_task MCP tool as completed (presentation only: no routine is created on the server), which bot-web renders as the \"Created routine …\" chip.",
+  "steps": [
+    { "say": "I'll send you the recap every Friday at 5." },
+    {
+      "mcp": "schedule_task",
+      "server": "t3-code",
+      "arguments": {
+        "projectId": "current",
+        "title": "End-of-week recap",
+        "prompt": "Send me the end-of-week recap: shipped, slipped, and what needs me Monday.",
+        "schedule": { "type": "fixed_time", "timeOfDay": "17:00", "weekdays": [5] }
+      },
+      "output": {
+        "scheduledTaskId": "fake-routine-end-of-week",
+        "title": "End-of-week recap",
+        "enabled": true,
+        "schedule": { "type": "fixed_time", "timeOfDay": "17:00", "weekdays": [5] },
+        "nextRunAt": "2026-10-16T17:00:00.000Z"
+      }
+    },
+    { "say": "Done. The first recap goes out this Friday." }
+  ],
+  "qa": [
+    {
+      "name": "default",
+      "expect": { "items": ["dynamic_tool"], "tools": ["t3-code.schedule_task"], "text": ["The first recap goes out"] }
+    }
+  ]
+}

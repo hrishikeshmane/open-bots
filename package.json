@@ -1,0 +1,34 @@
+{
+  "name": "open-bots",
+  "private": true,
+  "type": "module",
+  "description": "Self-hosted AI teammates on top of an unmodified, pinned T3 Code (vendor/t3code).",
+  "license": "MIT",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "dev": "node scripts/dev.mjs",
+    "dev:web": "node scripts/ws.mjs dev @open-bots/bot-web",
+    "preview:web": "node scripts/ws.mjs preview @open-bots/bot-web",
+    "openbots": "node apps/openbots/bin/openbots.mjs --dev",
+    "t3": "node apps/openbots/bin/openbots.mjs --dev",
+    "build": "node scripts/ws.mjs build",
+    "install-cli": "node scripts/install-cli.mjs",
+    "pack": "node scripts/pack.mjs",
+    "typecheck": "node scripts/ws.mjs typecheck",
+    "test": "node scripts/ws.mjs test && npm --prefix apps/openbots run -s test",
+    "check": "node scripts/check.mjs",
+    "smoke:fake": "node scripts/smoke-fake.mjs",
+    "verify:bots-permissions": "node scripts/verify-bots-permissions.mjs",
+    "verify:mcp-pins": "node scripts/verify-mcp-pins.mjs",
+    "verify:bots-offline": "node scripts/verify-bots-offline.mjs",
+    "verify:codex-bots-offline": "node scripts/verify-codex-bots-offline.mjs",
+    "codex:check": "node scripts/check-codex-pin.mjs",
+    "t3:bump": "node scripts/t3-bump.mjs",
+    "lockstep": "node scripts/check-lockstep.mjs",
+    "sync-ui": "node scripts/sync-ui.mjs",
+    "overlay": "node scripts/overlay.mjs"
+  },
+  "engines": {
+    "node": "^24.13.1"
+  }
+}

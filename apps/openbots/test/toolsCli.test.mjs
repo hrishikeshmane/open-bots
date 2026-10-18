@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import * as crypto from "node:crypto";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { after, describe, it } from "node:test";
+
+import { checkToolsBin, TOOLS_MANIFEST } from "../src/control/sandbox.mjs";
+import { resolveLayout } from "../src/paths.mjs";
+import { recordTools, toolsCommand, toolsReport, toolVersion } from "../src/toolsCli.mjs";
+import { BWRAP_PRINTING_STAND_IN, BWRAP_UNSHARE_STAND_IN, SOCAT_STAND_IN, unshareWorks, writeExecutable } from "./sandboxStandIns.mjs";
+
+const script = (file, text) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+  return file;
+};
+const sha256 = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+
+describe("openbots tools record (no-root sandbox tools, fresh-install QA FI-07)", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-tools-"));
+  after(() => {
+    for (const dir of [path.join(root, "state", "tools", "bin")]) if (fs.existsSync(dir)) fs.chmodSync(dir, 0o755);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const toolsDir = path.join(root, "state", "tools");
+  const bwrap = script(path.join(root, "built", "bwrap"), 'echo "bubblewrap 0.12.0"');
+  const socat = script(path.join(root, "rpm", "usr", "bin", "socat"), 'echo "socat by Gerhard Rieger and contributors - see www.dest-unreach.org"; echo "socat version 1.7.3.2 on Jun 8 2019"');
+
+  it("copies the binaries, writes the manifest the checks read, with the modes they want, and passes them", () => {
+    const manifest = recordTools(toolsDir, { bwrap, socat }, { now: new Date("2026-10-16T00:00:00Z") });
+    const bin = path.join(toolsDir, "bin");
+    assert.equal(manifest.bin.bwrap.sha256, sha256(bwrap));
+    assert.equal(manifest.bin.socat.sha256, sha256(socat));
+    assert.equal(manifest.bin.bwrap.version, "bubblewrap 0.12.0");
+    assert.equal(manifest.bin.socat.version, "socat version 1.7.3.2 on Jun 8 2019");
+    assert.equal(manifest.bin.socat.source, socat);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(toolsDir, TOOLS_MANIFEST), "utf8")), manifest);
+    assert.equal(fs.statSync(bin).mode & 0o777, 0o555);
+    for (const name of ["bwrap", "socat"]) assert.equal(fs.statSync(path.join(bin, name)).mode & 0o777, 0o555, name);
+    assert.equal(fs.statSync(path.join(toolsDir, TOOLS_MANIFEST)).mode & 0o777, 0o444);
+    assert.deepEqual(checkToolsBin(bin), { dir: path.resolve(bin), problems: [] });
+  });
+
+  it("records one again (a rebuilt bwrap), keeping the other, and refuses what is not a binary", () => {
+    const rebuilt = script(path.join(root, "built2", "bwrap"), 'echo "bubblewrap 0.12.1"');
+    const manifest = recordTools(toolsDir, { bwrap: rebuilt });
+    assert.equal(manifest.bin.bwrap.version, "bubblewrap 0.12.1");
+    assert.equal(manifest.bin.socat.source, "kept");
+    assert.equal(manifest.bin.socat.sha256, sha256(socat));
+    assert.deepEqual(checkToolsBin(path.join(toolsDir, "bin")).problems, []);
+    assert.throws(() => recordTools(toolsDir, { bwrap: path.join(root, "missing") }), /ENOENT/);
+    assert.throws(() => recordTools(toolsDir, { bwrap: root }), /not a regular file/);
+    assert.throws(() => recordTools(toolsDir, { curl: bwrap }), /not a sandbox tool/);
+    assert.equal(toolVersion("bwrap", path.join(root, "missing")), null);
+  });
+});
+
+describe("openbots tools status and record run the trials (a bwrap that sandboxes, a socat that relays)", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-tools-trial-"));
+  const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state") } });
+  const bin = path.join(root, "state", "tools", "bin");
+  after(() => {
+    if (fs.existsSync(bin)) fs.chmodSync(bin, 0o755);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  /** toolsCommand's lines and exit code (it sets process.exitCode on a failed record; restored here). */
+  const command = (sub, values) => {
+    const lines = [];
+    const before = process.exitCode;
+    process.exitCode = undefined;
+    toolsCommand(sub, values, layout, { say: (line) => lines.push(line), die: (message) => assert.fail(message) });
+    const code = process.exitCode;
+    process.exitCode = before;
+    return { text: lines.join("\n"), code };
+  };
+
+  it("refuses /bin/true recorded as bwrap and as socat, saying why, and exits 1", () => {
+    const { text, code } = command("record", { bwrap: "/bin/true", socat: "/bin/true" });
+    assert.equal(code, 1);
+    assert.match(text, new RegExp(`sandbox trial with ${bin}/bwrap: FAILS: ${bin}/bwrap exited 0 but nothing ran inside it \\(the trial command printed nothing\\): not a working bubblewrap`));
+    assert.match(text, new RegExp(`relay trial with ${bin}/socat: FAILS: ${bin}/socat did not pass the trial's bytes through a unix-socket relay \\(nothing arrived\\): not a working socat`));
+    assert.match(text, /recorded, but Bots don't start on a sandbox that fails its trial/);
+    assert.doesNotMatch(text, /PATH gets this dir first/);
+  });
+
+  it("refuses a bwrap that only prints the right answers (the host sees it in the launcher's namespaces)", () => {
+    const bwrap = writeExecutable(path.join(root, "stand-ins", "printing-bwrap"), BWRAP_PRINTING_STAND_IN);
+    const socat = writeExecutable(path.join(root, "stand-ins", "socat"), SOCAT_STAND_IN);
+    const { text, code } = command("record", { bwrap, socat });
+    assert.equal(code, 1);
+    assert.match(text, /sandbox trial with .*\/bwrap: FAILS: the process that answered \(pid \d+\) is in the launcher's own pid, mnt, net and user namespaces, seen from the host/);
+    assert.match(text, /relay trial with .*\/socat: works/);
+  });
+
+  it("passes tools that work (a bwrap stand-in that really unshares, a socat that relays) and says the next start uses them", { skip: unshareWorks() ? false : "no unprivileged user namespaces for unshare here" }, () => {
+    const bwrap = writeExecutable(path.join(root, "stand-ins", "bwrap"), BWRAP_UNSHARE_STAND_IN);
+    const socat = writeExecutable(path.join(root, "stand-ins", "socat"), SOCAT_STAND_IN);
+    const { text, code } = command("record", { bwrap, socat });
+    assert.equal(code, undefined, text);
+    assert.match(text, /tools dir .*: usable \(sha256 as recorded\)/);
+    assert.match(text, /sandbox trial with .*\/bwrap: works \(a command ran in pid, mnt, net and user namespaces of its own, seen from the host; a hidden path stayed hidden; the read-only root refused a write\)/);
+    assert.match(text, /relay trial with .*\/socat: works \(bytes passed through a Unix socket relay\)/);
+    assert.match(text, /PATH gets this dir first from the next `openbots start`/);
+    assert.match(command("status", {}).text, /sandbox trial with .*: works/);
+  });
+
+  it("never tries a recorded binary whose sha256 changed", () => {
+    fs.chmodSync(bin, 0o755);
+    fs.chmodSync(path.join(bin, "bwrap"), 0o755);
+    fs.writeFileSync(path.join(bin, "bwrap"), `${BWRAP_PRINTING_STAND_IN}# swapped\n`);
+    fs.chmodSync(path.join(bin, "bwrap"), 0o555);
+    fs.chmodSync(bin, 0o555);
+    const tried = [];
+    const report = toolsReport(layout, { trials: { bwrap: (file) => (tried.push(file), null), socat: (file) => (tried.push(file), null) } });
+    assert.equal(report.own.dir, null);
+    assert.match(report.own.problems.join(), /bwrap sha256 .* is not .* \(sandbox-tools\.json\)/);
+    assert.ok(!tried.includes(path.join(bin, "bwrap")), `tried: ${tried.join(", ")}`);
+  });
+
+  const devTools = path.join(os.homedir(), "opne-bots-dev", "tools", "bin");
+  it("passes the real tools, when this machine has them", { skip: fs.existsSync(path.join(devTools, "bwrap")) && fs.existsSync(path.join(devTools, "socat")) ? false : "no dev tools/bin here" }, () => {
+    const { text, code } = command("record", { bwrap: path.join(devTools, "bwrap"), socat: path.join(devTools, "socat") });
+    assert.equal(code, undefined, text);
+    assert.match(text, /bwrap: bubblewrap \d/);
+    assert.match(text, /sandbox trial with .*: works/);
+    assert.match(text, /relay trial with .*: works/);
+  });
+
+  it("says a recorded bwrap older than 0.12.0 has a known flaw, that Bots don't start on it, and exits 1", () => {
+    const old = script(path.join(root, "old", "bwrap"), 'echo "bubblewrap 0.11.0"');
+    const { text, code } = command("record", { bwrap: old });
+    assert.equal(code, 1);
+    assert.match(text, /tools dir .*: NOT usable: Your sandbox tool has a known flaw; run `openbots tools install` \(bwrap 0\.11\.0 is older than 0\.12\.0, which fixed CVE-2026-87766\)/);
+    assert.match(text, /Your sandbox tool has a known flaw; run `openbots tools install`: the recorded bwrap is older than 0\.12\.0 \(CVE-2026-87766\), and Bots don't start on it/);
+    assert.match(text, /recorded, but Bots don't start on a bwrap older than 0\.12\.0: `openbots tools install`/);
+    assert.match(command("status", {}).text, /Your sandbox tool has a known flaw/);
+  });
+});

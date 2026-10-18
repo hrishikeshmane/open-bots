@@ -1,0 +1,166 @@
+# Safety and your data, in full
+
+The [README](../../README.md#your-data-and-safety) has the short version. This page has all of it,
+and how to check each claim yourself.
+
+## How the pieces fit
+
+```
+ browser: the OpenBots web app (desktop, tablet or phone layout)
+      │ WebSocket                       │ HTTP + bearer token
+      ▼                                 ▼
+ ┌─────────────────────────┐    ┌────────────────────────────────────────────┐
+ │ chat server             │◀───│ openbots launcher                          │
+ │ npm, pinned,            │    │ runs it and Executor; owns the Bots'       │
+ │ unmodified              │    │ settings, grants and state; sends push;    │
+ │ 127.0.0.1:4773          │    │ caps automatic runs. API on 127.0.0.1:4779 │
+ └───────────┬─────────────┘    └────────────────────────────────────────────┘
+             │ Claude Agent SDK: one session per Bot chat
+             ▼
+ ┌─────────────────────────────────────────┐ stdio ┌───────────────────┐    ┌───────────┐
+ │ claude, the official CLI                │──────▶│ connectors-mcp    │───▶│ Executor  │──▶ Gmail,
+ │ CLAUDE_CONFIG_DIR=~/.openbots/claude-bots│       │ this Bot's grant  │    │ (tokens)  │    Slack, …
+ │ cwd ~/.openbots/projects/<bot>           │       └───────────────────┘    └───────────┘
+ │ Bash in the sandbox (bubblewrap, socat)  │
+ └─────────────────────────────────────────┘
+```
+
+- **The chat server** owns chats, durable runs, approvals, schedules and usage. OpenBots doesn't
+  patch it. It's an open-source project OpenBots builds on (see the README's Credits).
+- **The web app** (`apps/bot-web`) talks to the server through one adapter package, the only code
+  that imports the server's client packages.
+- **The launcher** (`apps/openbots`) does what the server can't from a browser: it writes files
+  outside project folders (Bot settings, grants, Bot state), runs Executor, sends push and counts
+  automatic runs. Its API answers only loopback requests that carry its token.
+- Everything binds to 127.0.0.1. Remote access, when you turn it on, goes through Tailscale Serve
+  on your own tailnet ([Your phone](remote-access.md)).
+
+## The rules Bots run under
+
+- **Bots ask first.** Anything that writes, sends or deletes waits for your tap: shell commands,
+  file edits and app calls. Read-only commands (`ls`, `cat`, `uname`) run inside the sandbox
+  without a card, as do reads in the Bot's own folder and read-only app tools; the work log shows
+  every command. Claude Code enforces this from the Bots' `settings.json`; the persona can't turn it
+  off, and bypass and auto mode are disabled. Codex Bots ask for every command and every file
+  change.
+- **A Bot can't approve itself.** The server tool that answers approval cards is denied to Bots, as
+  are the tools that message, launch or schedule other chats. Bots also have no timers, wakeups or
+  background shells: a Bot only runs when you message it, a routine you made fires, or you let a
+  handoff through.
+- **The shell runs in the sandbox.** Bash runs in Claude Code's sandbox (bubblewrap and socat on
+  Linux). It's required: if it's missing, Bots don't start until you install it or opt out. Its only
+  way out is Claude Code's proxy, which refuses the server, Executor and the launcher on this
+  machine (`127.0.0.1`, `localhost`, `0.0.0.0`, `::1`, `::`) and asks before the first connection to
+  any other host. On Linux with Claude Code 2.1.296 the sandbox's link to that proxy does not come
+  up, so a Bot's shell has no outbound network at all (checked offline the way the server runs a
+  Bot session). Bots still browse with WebFetch, which asks per site. See
+  [FOUNDATION.md](../build/FOUNDATION.md) §5a, "Network".
+- **Each Bot shell has its own home.** OpenBots' server and every Bot session run with a `HOME` of
+  their own (`~/.openbots/home`, not on macOS), each Bot shell gets its own writable `$HOME` and
+  `$TMPDIR`, and your real home stays hidden from sandboxed shells.
+- **No sandbox, no acting apps.** Without the sandbox, approving any shell command can give the Bot
+  full access to every connected app. So grants that write, send or delete are refused (or paused)
+  until the sandbox is back, unless you opt in with a separate confirmation.
+- **Bots can't edit their own rules.** Persona files, `CLAUDE.local.md`, `.mcp.json`, `.claude/`,
+  the other files Claude Code loads from a project folder, and the Bots' settings are write-denied,
+  to the file tools and to the sandboxed shell (each Bot folder's files are listed by path, since
+  the Linux sandbox ignores patterns). Instructions or skills planted in a subfolder don't load.
+- **Your secrets are out of reach.** `~/.ssh`, `~/.aws`, `~/.claude`, `~/.codex`, `~/.config/gh`,
+  `~/.netrc` and more (plus any folder in `OPEN_BOTS_SECRET_DIRS`) are read-denied to the tools and
+  to sandboxed Bash.
+- **Drafts show where they go.** An outbound draft card shows the resolved destination and
+  audience. A destination that's new to this Bot, outside your domain, public or a look-alike needs
+  a tap on it, and anything the card can't account for makes **View full request** mandatory
+  before **Send**.
+- **Only the MCP servers you allow.** Bots get the chat server's own MCP server and their
+  connectors, plus servers you opt in to. Servers that other tools add to your config are denied by
+  name and by pin.
+- **Imports land quiet.** An imported Bot gets a preview with a lint first. It arrives with its
+  routines paused and no apps granted, and it can't be given apps its file didn't ask for.
+- **Saved rules are exact.** "Always allow" saves one narrow rule for one Bot: one simple file
+  command in its folder (`mkdir`, `touch`, `cp`, `mv`, `rm` or `rmdir`, byte for byte), one file,
+  one web host, or one internal email address. Commands that run other code (shells, interpreters,
+  package runners, `git`) never qualify. Every rule is listed in **Settings › Rules** with Revoke.
+  Claude Bots only.
+- **Handoffs carry nothing but text and files.** The Bot that receives a handoff runs with its own
+  folder, apps and approvals. Its cards in that run offer only Allow once and Deny, no saved rule
+  answers them, and its answer waits for you before it goes back. See [Handoffs](handoffs.md).
+- **A cap on automatic work.** Routines and handoffs count against a per-Bot daily cap (48 by
+  default). At the cap the launcher pauses the Bot's routines.
+- **Every app call is logged.** See below.
+
+### Every app call is logged
+
+The per-Bot log records each call without its inputs (only a hash). An acting call is logged
+before it is sent, and it's refused if that write fails. The launcher checks the log's hash chain
+against heads it records, which catches a Bot or an accident changing or removing lines. Anyone
+with your Unix account can rewrite the log and the heads alike.
+
+### What this doesn't do
+
+It doesn't separate Bots from each other or from your user account the way a VM would. All Bots run
+as your user, on your machine, under the sandbox and deny rules above. A Codex Bot's approved
+command can read another Bot's folder. The rules are only as good as your reading of each card.
+Read [Why approval-first](../launch/why-approval-first.md) for the reasoning.
+
+## Check it yourself
+
+| Claim | Where to look |
+| --- | --- |
+| Bots ask before they act | The Bots' `settings.json` in `~/.openbots/claude-bots/` (bypass and auto mode disabled). In a checkout, `npm run verify:bots-offline` proves the rules bind with no model call, and `npm run verify:bots-permissions` proves it with one real Haiku message on the dev server. |
+| Your plan, the official way | The unmodified `claude` binary, on a login you make yourself, in a config dir only Bots use. No token reuse, no proxy, no shared accounts. [The compliance contract](../launch/compliance-contract.md) has Anthropic's own wording. |
+| Per-Bot apps | The "Can access" line on every Bot, and the per-Bot activity log. |
+| Bots are files you own | `ls ~/.openbots/projects/<bot>/`: `bot.json`, persona files, `USER.md`, `MEMORY.md`. |
+| Codex Bots are locked down | `npm run verify:codex-bots-offline` in a checkout ([Codex Bots](codex-bots.md)). |
+| The server is unmodified and pinned | `t3-pin.json`, `npm run lockstep`, `npm run t3:bump`. The open-source server OpenBots runs on ships about 50 commits a day. OpenBots pins one nightly and imports its client code in exactly one package, so an upgrade is one tested bump. |
+
+## Where your data lives
+
+On your machine, under `~/.openbots/` (or `OPEN_BOTS_HOME`), owner-only (0700 dirs, 0600 files):
+
+| What | Where |
+| --- | --- |
+| Bot folders: `bot.json`, persona, `USER.md`, `MEMORY.md`, `inbox/`, `out/` | `~/.openbots/projects/<bot>/` |
+| Your chats, routines and paired browsers (the server's database) | the server's home inside `~/.openbots/` (`openbots status` prints its path) |
+| The Bots' Claude config and login | `~/.openbots/claude-bots/` |
+| The Codex Bots' config and login | `~/.openbots/codex-bots/` |
+| Bot state (pins, sections, the Bot's chats) | `~/.openbots/bots-state/` |
+| App grants and their activity logs | `~/.openbots/connectors/` |
+| Saved approval rules and their audit | `~/.openbots/rules/` |
+| The launcher's token, routine clock, limits and handoff records | `~/.openbots/control/` |
+| Executor's vault (app tokens) | `~/.openbots/executor/` |
+| Push settings | `~/.openbots/notifications/` |
+| Logs (secrets redacted in `openbots logs`) | `~/.openbots/logs/` |
+| The `HOME` Bot sessions run with | `~/.openbots/home/` |
+| The sandbox tools you recorded | `~/.openbots/tools/` |
+| Old-glibc downloads | `~/.cache/openbots/` |
+
+A Bot you share exports as an `.openbots.json` file without memory or secrets.
+
+## What leaves your computer
+
+Every day:
+
+- model requests, from Claude Code to Anthropic (or to your Bedrock or API endpoint), and from Codex
+  to OpenAI (or your Codex provider);
+- web pages and searches a Bot makes with Claude Code's own web tools (a fetch asks before it
+  reaches a new site; this machine's addresses are blocked);
+- app calls through Executor to the services you connected;
+- pushes, if you turn them on: to the ntfy server you chose, and Web Push (encrypted for the
+  browser) to the push service of each browser you turned **This device** on in.
+
+Once:
+
+- `npm run setup` downloads the pinned server and the packages it builds with (npm and GitHub);
+- the pinned Executor package from npm, if you set it up;
+- on an old-glibc host, Debian's glibc packages and patchelf.
+
+OpenBots has no telemetry, and the launcher starts the server and Executor with theirs off. Claude
+Code's own telemetry follows your Claude Code settings.
+
+## The server's own web UI
+
+The chat server OpenBots runs has a raw web UI of its own, at its port (`http://127.0.0.1:4773`).
+It isn't part of OpenBots, and nothing in OpenBots links to it. Answering a Bot's approval there
+skips OpenBots' checks (a Codex command card there can't show whether the command leaves the
+sandbox), so answer approvals in OpenBots.

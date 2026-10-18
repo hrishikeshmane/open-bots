@@ -1,0 +1,12 @@
+{
+  "title": "Handoff: a reply that hands a request to another Bot (an openbots-handoff block)",
+  "description": "The research half of the offsite: a short summary, then one fenced openbots-handoff block asking the Bot named in the input (its slug, e.g. `/script handoff inbox-concierge`) to draft the email. The chat shows it as a card; nothing is sent until the owner allows it (docs/hld/handoffs-rooms.md).",
+  "chunkMs": 15,
+  "steps": [
+    { "think": "The venue and dates are settled. Inbox Concierge has Gmail, so the email is its job." },
+    {
+      "say": "Lisbon works best: three venues within walking distance of the old town, and flights from all three offices are under four hours.\n\nI'll ask Inbox Concierge to draft the email to Ana. Nothing goes out until you say so.\n\n```openbots-handoff\n{\"to\": \"{{input}}\", \"task\": \"Draft an email to Ana with the offsite plan below. Don't send it.\", \"context\": \"Lisbon, Nov 12-14, 8 people.\\nVenue shortlist: Palácio Chiado, LX Factory, Hotel Avenida.\\nBudget: about 1,200 EUR a person.\", \"reply\": true}\n```"
+    }
+  ],
+  "qa": [{ "name": "default", "expect": { "items": ["reasoning", "assistant_message"], "text": ["openbots-handoff", "Draft an email to Ana"] } }]
+}

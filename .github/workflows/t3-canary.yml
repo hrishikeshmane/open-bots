@@ -1,0 +1,40 @@
+# Rides T3's velocity: catches upstream breakage before we bump.
+#  - nightly: compile and test our code against T3 main (no pin change).
+#  - weekly: try the newest nightly tag end to end (what `npm run t3:bump` does).
+name: t3-canary
+
+on:
+  schedule:
+    - cron: "17 6 * * *" # daily, against T3 main
+    - cron: "43 7 * * 1" # Mondays, newest nightly tag
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "main or tag"
+        default: tag
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: npm run setup
+      - name: Against T3 main (compile-only)
+        if: github.event.schedule == '17 6 * * *' || inputs.mode == 'main'
+        run: node scripts/t3-bump.mjs --main
+      - name: Newest nightly tag (full bump checks)
+        if: github.event.schedule == '43 7 * * 1' || inputs.mode == 'tag'
+        run: |
+          node scripts/t3-bump.mjs
+          npm run t3 -- start --no-web
+          npm run smoke:fake
+          npm run t3 -- stop
+          git status --short

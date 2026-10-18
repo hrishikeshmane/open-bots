@@ -1,0 +1,46 @@
+{
+  "title": "Draft card: a Slack post to #team-ops behind a permission request",
+  "description": "Reads the channel, drafts a status post and asks before posting it through the connectors MCP server (connectors.slack_chat_post_message). The card shows the channel; Send = accept, Discard = decline.",
+  "steps": [
+    { "think": "Checking #team-ops before posting the deploy status." },
+    {
+      "mcp": "slack_conversations_history",
+      "arguments": { "channel": "#team-ops", "limit": 5 },
+      "output": { "messages": [{ "user": "sam", "text": "Is the deploy done?" }] },
+      "ms": 500
+    },
+    { "say": "Sam asked about the deploy. Here's a post for #team-ops; nothing posts until you approve." },
+    {
+      "mcp": "slack_chat_post_message",
+      "arguments": { "channel": "#team-ops", "text": "Deploy 2026.10.14 is done: web, API and workers are on the new build. No errors in the last 30 minutes." },
+      "output": { "ok": true, "channel": "C0TEAMOPS1", "ts": "1760436000.000100" },
+      "ask": { "description": "Nothing posts until you approve" },
+      "onAccept": [{ "say": "Posted to #team-ops." }],
+      "onDecline": [{ "say": "Discarded. Nothing was posted." }]
+    }
+  ],
+  "qa": [
+    {
+      "name": "post",
+      "respond": { "approvals": ["accept"] },
+      "expect": {
+        "items": ["reasoning", "dynamic_tool", "approval_request", "assistant_message"],
+        "tools": ["connectors.slack_conversations_history", "connectors.slack_chat_post_message"],
+        "linked": ["connectors.slack_chat_post_message"],
+        "approvals": 1,
+        "text": ["Posted to #team-ops."],
+        "notText": ["Discarded"]
+      }
+    },
+    {
+      "name": "discard",
+      "respond": { "approvals": ["decline"] },
+      "expect": {
+        "linked": ["connectors.slack_chat_post_message"],
+        "approvals": 1,
+        "text": ["Discarded. Nothing was posted."],
+        "notText": ["Posted to #team-ops."]
+      }
+    }
+  ]
+}

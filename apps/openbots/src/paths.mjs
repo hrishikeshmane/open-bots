@@ -1,0 +1,377 @@
+// Where the launcher keeps state, and the guards that keep it away from the
+// user's own T3 installs.
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { aliasedEnv } from "./env.mjs";
+
+export { cleanEnv } from "./env.mjs";
+
+export const APP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+/** The open-bots checkout this launcher runs from (dev only; may not exist in a packaged install). */
+export const REPO_ROOT = path.resolve(APP_DIR, "..", "..");
+
+/** Ports the user's live T3 servers use. Never bind or connect to them. */
+export const RESERVED_PORTS = Object.freeze(new Set([3773, 3774]));
+
+/**
+ * Whether OpenBots' T3, and so every provider process it starts (claude-bots, codex-bots, any
+ * wrapper around their CLIs), runs with the dedicated `$HOME` `<root>/home` instead of the user's
+ * (FOUNDATION.md §11h). On by default except on macOS, where Claude keeps a login in the login
+ * keychain under `$HOME/Library/Keychains` (T3's ClaudeHome.ts says so) and a moved `$HOME`
+ * would read as logged out. `OPEN_BOTS_DEDICATED_HOME=1|0` forces it either way.
+ */
+export function dedicatedHomeEnabled(env = process.env, platform = process.platform) {
+  if (env.OPEN_BOTS_DEDICATED_HOME === "1") return true;
+  if (env.OPEN_BOTS_DEDICATED_HOME === "0") return false;
+  return platform !== "darwin";
+}
+
+/**
+ * dev:  $OPEN_BOTS_DEV_DIR or ~/opne-bots-dev   (T3 home at <root>/t3home)
+ * prod: $OPEN_BOTS_HOME or ~/.openbots          (T3 home at <root>/t3)
+ * $OPEN_BOTS_SERVER_HOME (its older name $OPEN_BOTS_T3_HOME, env.mjs ENV_ALIASES) overrides the T3
+ * home, the server's data, in both; the two set to different paths throw. `serverHome` is the
+ * `$HOME` T3 runs with: `<root>/home` (`dedicatedHome`), or the user's own when that is off
+ * (`dedicatedHomeEnabled`).
+ */
+export function resolveLayout({ dev, env = process.env, home = os.homedir(), platform = process.platform }) {
+  const root = path.resolve(
+    // An empty variable is unset (path.resolve("") would be the working directory).
+    dev ? (env.OPEN_BOTS_DEV_DIR || path.join(home, "opne-bots-dev")) : (env.OPEN_BOTS_HOME || path.join(home, ".openbots")),
+  );
+  const dedicatedHome = dedicatedHomeEnabled(env, platform);
+  const serverData = aliasedEnv(env, "OPEN_BOTS_SERVER_HOME", { same: (a, b) => path.resolve(a) === path.resolve(b) });
+  return {
+    dev,
+    root,
+    dedicatedHome,
+    /** The user's own home (the launcher's), whatever T3 runs with. */
+    userHome: path.resolve(home),
+    serverHome: dedicatedHome ? path.join(root, "home") : path.resolve(home),
+    t3Home: path.resolve(serverData?.value ?? path.join(root, dev ? "t3home" : "t3")),
+    runDir: path.join(root, "run"),
+    logDir: path.join(root, "logs"),
+    compatDir: path.join(root, "compat"),
+    toolsDir: path.join(root, "tools"),
+    runtimeDir: path.join(root, "runtime"),
+    projectsDir: path.join(root, "projects"),
+    /** Every Bot session's temp root (`TMPDIR`/`CLAUDE_CODE_TMPDIR`, never the user's `/tmp/claude-<uid>`), FOUNDATION §11j. */
+    botTmpDir: path.join(root, "bot-tmp"),
+    /** The codex-bots instance's `TMPDIR` (Codex Bots' temp files, never `/tmp`), FOUNDATION §11j. */
+    codexTmpDir: path.join(root, "codex-bots-tmp"),
+  };
+}
+
+/**
+ * The canonical form of a path that may not exist yet: realpath of its nearest
+ * existing ancestor plus the remaining segments. `~/x` and `/local/home/u/x`
+ * compare equal when `/home/u` is a symlink to `/local/home/u`, and `.`/`..`
+ * segments in the non-existing tail cannot escape the check.
+ */
+export function canonicalPath(p) {
+  let current = path.resolve(p);
+  const tail = [];
+  for (;;) {
+    try {
+      const real = fs.realpathSync(current);
+      return tail.length === 0 ? real : path.join(real, ...tail.reverse());
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) return path.resolve(p);
+      tail.push(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+/**
+ * A file name as a case-insensitive filesystem may compare it (macOS by default, a casefold Linux
+ * volume): `agents.md` and `.CODEX` are `AGENTS.md` and `.codex` there. Compatibility-normalized
+ * first, so a long s or a Kelvin sign folds too. For checks that refuse protected names: folding
+ * more than one filesystem does only refuses more.
+ */
+export const foldName = (name) => String(name).normalize("NFKC").toLowerCase();
+
+function isInside(child, parent) {
+  return child === parent || child.startsWith(parent.endsWith(path.sep) ? parent : `${parent}${path.sep}`);
+}
+
+/** Directories that belong to the user's live T3 installs, for every spelling of $HOME. */
+function defaultHomes() {
+  const homes = [os.homedir(), process.env.HOME];
+  try {
+    homes.push(os.userInfo().homedir); // the passwd entry, even if $HOME was changed
+  } catch {
+    // no passwd entry (some containers)
+  }
+  return homes.filter(Boolean);
+}
+
+/**
+ * A path list from the environment (`:`-separated, `;` on Windows): each entry absolute, or
+ * relative to $HOME. Empty entries and `..` escapes are skipped.
+ */
+export function envPathList(name, env = process.env) {
+  return String(env[name] ?? "")
+    .split(path.delimiter)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "" && (path.isAbsolute(entry) || !path.normalize(entry).split(path.sep).includes("..")));
+}
+
+/**
+ * `NAME=value` pairs from a comma-separated environment variable (`$OPEN_BOTS_HOME_POINTERS`,
+ * `$OPEN_BOTS_PROVIDER_ENV`), in order, the first of a name winning; malformed pairs are skipped.
+ */
+export function envPairs(name, env = process.env) {
+  const pairs = new Map();
+  for (const part of String(env?.[name] ?? "").split(",")) {
+    const at = part.indexOf("=");
+    if (at <= 0) continue;
+    const key = part.slice(0, at).trim();
+    const value = part.slice(at + 1).trim();
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && value !== "" && !pairs.has(key)) pairs.set(key, value);
+  }
+  return [...pairs];
+}
+
+/**
+ * The user's live T3 installs, relative to $HOME (or absolute): `~/.t3`, plus every entry of
+ * `$OPEN_BOTS_LIVE_T3_DIRS` (another T3 build's state dir, e.g. `.local/state/t3code-nightly`).
+ */
+export function liveT3Entries(env = process.env) {
+  return [".t3", ...envPathList("OPEN_BOTS_LIVE_T3_DIRS", env)];
+}
+
+export function liveInstallDirs({ homes = defaultHomes(), env = process.env } = {}) {
+  const dirs = new Set();
+  for (const home of homes) {
+    for (const base of [home, canonicalPath(home)]) {
+      for (const live of liveT3Entries(env)) {
+        const dir = path.resolve(base, live);
+        dirs.add(dir);
+        dirs.add(canonicalPath(dir));
+      }
+    }
+  }
+  return [...dirs];
+}
+
+function nearestExistingDir(p) {
+  let current = path.resolve(p);
+  while (!fs.existsSync(current)) {
+    const parent = path.dirname(current);
+    if (parent === current) return current;
+    current = parent;
+  }
+  return current;
+}
+
+export class IsolationError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "IsolationError";
+  }
+}
+
+/**
+ * Refuses ports and directories that belong to the user's live T3 installs,
+ * and T3 homes inside a git checkout. Call before touching the filesystem or
+ * the network.
+ */
+export function assertIsolated(layout, ports, options = {}) {
+  for (const port of ports) {
+    if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new IsolationError(`invalid port ${port}`);
+    if (RESERVED_PORTS.has(port)) throw new IsolationError(`port ${port} is reserved for another app's server on this machine`);
+  }
+  const forbidden = liveInstallDirs(options);
+  const candidates = [layout.root, layout.t3Home, layout.runDir, layout.logDir, layout.runtimeDir, layout.compatDir, layout.dedicatedHome ? layout.serverHome : null];
+  for (const dir of candidates.filter(Boolean)) {
+    const spellings = [path.resolve(dir), canonicalPath(dir)];
+    for (const live of forbidden) {
+      if (spellings.some((spelling) => isInside(spelling, live) || isInside(live, spelling))) {
+        throw new IsolationError(`${dir} overlaps another app's live server directory ${live}; refusing`);
+      }
+    }
+  }
+  // T3 checkpoints projects that live inside git repos, and hides Scratch when
+  // its home is inside one. Keep the isolated home outside every checkout.
+  if (options.skipGitCheck !== true) {
+    const probe = nearestExistingDir(layout.t3Home);
+    const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: probe, encoding: "utf8" });
+    if (top.status === 0) {
+      throw new IsolationError(`${layout.t3Home} is inside the git checkout ${top.stdout.trim()}; use a directory outside any repo`);
+    }
+  }
+}
+
+export function ensureDirs(layout) {
+  for (const dir of [layout.root, layout.runDir, layout.logDir, layout.t3Home]) {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  }
+  ensureStateMarker(layout.root);
+  ensureServerHome(layout);
+  ensureBotTmp(layout);
+}
+
+/** The file that marks a dir as an OpenBots state dir (`uninstall --purge` deletes only a marked one). */
+export const STATE_MARKER = ".openbots-state";
+
+/** Writes the marker into state root `root` (once): `{ createdBy: "openbots", root }`, the canonical path. */
+export function ensureStateMarker(root) {
+  const file = path.join(root, STATE_MARKER);
+  if (fs.existsSync(file)) return;
+  try {
+    fs.writeFileSync(file, `${JSON.stringify({ createdBy: "openbots", root: canonicalPath(root) })}\n`, { mode: 0o600, flag: "wx" });
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+}
+
+/** `root` carries the marker, written for this very path (a copied or planted one elsewhere doesn't count). */
+export function hasStateMarker(root) {
+  try {
+    const stat = fs.lstatSync(path.join(root, STATE_MARKER));
+    if (!stat.isFile()) return false;
+    return JSON.parse(fs.readFileSync(path.join(root, STATE_MARKER), "utf8"))?.root === canonicalPath(root);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Creates the Bots' temp roots (0700, owner only): claude-bots' (Claude makes `claude-<uid>` in it)
+ * and codex-bots'. Returns claude-bots' one.
+ */
+export function ensureBotTmp(layout) {
+  const dir = layout.botTmpDir ?? path.join(layout.root, "bot-tmp");
+  for (const each of [dir, layout.codexTmpDir ?? path.join(layout.root, "codex-bots-tmp")]) {
+    fs.mkdirSync(each, { recursive: true, mode: 0o700 });
+    fs.chmodSync(each, 0o700);
+  }
+  return dir;
+}
+
+/** Owner-only modes for the state tree: dirs 0700, files 0600 (fresh-install QA FI-15). */
+const PRIVATE_DIR = 0o700;
+const PRIVATE_FILE = 0o600;
+
+/**
+ * Makes the state tree owner-only, for an install made before this (fresh-install QA FI-15: the
+ * root, `projects/` with the Bot folders and memory, T3's chat database and traces were 0755/0644,
+ * private only while `$HOME` is 0700). The root and the launcher's own dirs become 0700 (which
+ * alone shuts every other user out of everything below); T3's data files, the logs and the run
+ * files 0600, each Bot folder 0700. Never follows a symlink; never touches a mode that is already
+ * tighter, or the 0555 sandbox tools. Returns the paths it changed. New files get 0600 anyway: the
+ * launcher and the supervisor run with umask 077.
+ */
+export function hardenStateTree(layout) {
+  const changed = [];
+  const tighten = (target, mode) => {
+    let stat;
+    try {
+      stat = fs.lstatSync(target);
+    } catch {
+      return;
+    }
+    if (stat.isSymbolicLink() || (!stat.isDirectory() && !stat.isFile())) return;
+    const current = stat.mode & 0o777;
+    const next = current & mode;
+    if (next === current) return;
+    try {
+      fs.chmodSync(target, next);
+      changed.push(target);
+    } catch {
+      // not ours (a file another user left): leave it
+    }
+  };
+  const children = (dir) => {
+    try {
+      return fs.readdirSync(dir).map((name) => path.join(dir, name));
+    } catch {
+      return [];
+    }
+  };
+  const filesBelow = (dir, depth = 4) =>
+    depth === 0
+      ? []
+      : children(dir).flatMap((entry) => {
+          try {
+            const stat = fs.lstatSync(entry);
+            if (stat.isSymbolicLink()) return [];
+            return stat.isDirectory() ? [entry, ...filesBelow(entry, depth - 1)] : [entry];
+          } catch {
+            return [];
+          }
+        });
+  const userdata = path.join(layout.t3Home, "userdata");
+  for (const dir of [layout.root, layout.runDir, layout.logDir, layout.t3Home, userdata, path.join(userdata, "logs"), layout.projectsDir, layout.runtimeDir]) tighten(dir, PRIVATE_DIR);
+  // T3's own files: the chat database and its WAL, settings, ids, caches; its logs and traces below.
+  for (const entry of children(userdata)) {
+    try {
+      if (fs.lstatSync(entry).isFile()) tighten(entry, PRIVATE_FILE);
+    } catch {
+      // gone
+    }
+  }
+  for (const entry of filesBelow(path.join(userdata, "logs"))) tighten(entry, fs.lstatSync(entry).isDirectory() ? PRIVATE_DIR : PRIVATE_FILE);
+  for (const dir of [layout.logDir, layout.runDir]) {
+    for (const entry of children(dir)) {
+      try {
+        if (fs.lstatSync(entry).isFile()) tighten(entry, PRIVATE_FILE);
+      } catch {
+        // gone
+      }
+    }
+  }
+  // Each Bot folder (its files stay as they are: nobody else can reach them through 0700 dirs).
+  for (const entry of children(layout.projectsDir)) {
+    try {
+      if (fs.lstatSync(entry).isDirectory()) tighten(entry, PRIVATE_DIR);
+    } catch {
+      // gone
+    }
+  }
+  return changed;
+}
+
+/** Creates the dedicated `$HOME` (0700, owner only), when there is one. Returns it, or null. */
+export function ensureServerHome(layout) {
+  if (!layout.dedicatedHome) return null;
+  fs.mkdirSync(layout.serverHome, { recursive: true, mode: 0o700 });
+  fs.chmodSync(layout.serverHome, 0o700);
+  return layout.serverHome;
+}
+
+/**
+ * Why `openbots reset` must not delete `layout.t3Home`, or null (security review of fresh-install
+ * QA FI-06). It deletes only a T3 home strictly inside this install's state root, never a symbolic
+ * link, and never one that is or contains the user's home (every spelling), the state root, the
+ * Bot folders, the run dir or T3's own $HOME: an OPEN_BOTS_SERVER_HOME (or OPEN_BOTS_T3_HOME)
+ * pointed elsewhere is the user's to delete by hand. Compared canonically, so a symlink on the
+ * way can't move it.
+ */
+export function resetRefusal(layout, { homes = defaultHomes() } = {}) {
+  let link = false;
+  try {
+    link = fs.lstatSync(layout.t3Home).isSymbolicLink();
+  } catch {
+    // absent: nothing to follow
+  }
+  if (link) return `${layout.t3Home} is a symbolic link; reset deletes only a real server data directory inside ${layout.root}`;
+  const target = canonicalPath(layout.t3Home);
+  const root = canonicalPath(layout.root);
+  if (target === root || !isInside(target, root)) {
+    return `${layout.t3Home} is not inside this install's state root ${layout.root} (OPEN_BOTS_SERVER_HOME?); reset deletes only the server data there. Delete it by hand if you mean to.`;
+  }
+  const kept = [...homes, layout.userHome, layout.root, layout.projectsDir, layout.runDir, layout.serverHome];
+  for (const dir of kept) {
+    for (const spelling of new Set([path.resolve(dir), canonicalPath(dir)])) {
+      if (isInside(spelling, target)) return `${layout.t3Home} is or contains ${dir}; reset deletes only the server data`;
+    }
+  }
+  return null;
+}

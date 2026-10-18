@@ -1,0 +1,156 @@
+// @vitest-environment jsdom
+/**
+ * App cards in the chat (docs/hld/connect-from-chat.md): what a card offers comes from facts, a
+ * grant that couldn't be read offers nothing (review F1), the dialog reads the grant again before
+ * its editor shows and saves only that app's entry, and Continue is only for what the card did.
+ */
+import { appRequestState, type GrantCeiling, type GrantDraft } from "@open-bots/bot-kit/connectors";
+import type { BotFeedRow } from "@open-bots/bot-kit/chat";
+import type { CatalogApp } from "@open-bots/bot-kit/control";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import type { AppChatContext } from "./appChat";
+
+const calls = { refresh: [] as Array<string>, saved: [] as Array<{ slug: string; entry: GrantDraft }>, restarts: 0 };
+let refreshGate: Promise<void> = Promise.resolve();
+
+vi.mock("@tanstack/react-router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@tanstack/react-router")>();
+  return { ...actual, useNavigate: () => () => undefined, Link: (props: { readonly children?: unknown }) => createElement("a", {}, props.children as never) };
+});
+vi.mock("../../lib/connectors", () => ({
+  refreshConnectors: async (prefix: string) => {
+    calls.refresh.push(prefix);
+    await refreshGate;
+  },
+  refreshCatalogFresh: async () => undefined,
+  saveAppGrant: async (slug: string, entry: GrantDraft) => {
+    calls.saved.push({ slug, entry });
+    return { ok: true, value: { snapshot: "s", tools: { read: 1, ask: 0 } } };
+  },
+  startConnect: async () => ({ ok: false, error: "no", status: 0 }),
+  pollConnection: async () => ({ ok: false, error: "no", status: 0 }),
+  cancelConnect: async () => undefined,
+}));
+vi.mock("../../lib/bots/sessions", () => ({
+  restartBotSessions: async () => {
+    calls.restarts += 1;
+    return { applied: 1, waiting: 0, background: 0, failed: 0 };
+  },
+}));
+
+const { AppRequestRow } = await import("./AppRequestRow");
+
+class Observer {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= Observer as never;
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const gmail = (fields: Partial<CatalogApp> = {}): CatalogApp =>
+  ({
+    id: "app_gmail",
+    slug: "gmail",
+    name: "Gmail",
+    state: "connected",
+    requirements: [{ name: "google", providerName: "Google", methods: [] }],
+    accounts: [{ requirement: "google", id: "acct_1", label: "pat@acme.example", method: null }],
+    tools: [{ name: "gmail_users_messages_list" }],
+    filtered: [],
+    classes: { read: 3, write: 1, outbound: 1, destructive: 1, financial: 0 },
+    ...fields,
+  }) as never;
+const OPEN: GrantCeiling = { enforced: false, byApp: new Map() };
+
+function context(fields: Partial<AppChatContext> & { readonly saved?: ReadonlyArray<GrantDraft> } = {}): AppChatContext {
+  const saved = fields.saved ?? [{ slug: "slack", account: "acct_s", classes: ["read", "outbound"] }];
+  const apps = fields.apps ?? [gmail()];
+  return {
+    slug: "scout",
+    botName: "Scout",
+    environmentId: "env" as never,
+    projectId: "project-1",
+    homeThreadId: "thread-1",
+    loading: false,
+    grantError: null,
+    saved,
+    ceiling: OPEN,
+    policy: null,
+    stateFor: (request) => appRequestState({ request, botName: "Scout", support: { ok: true }, executor: true, apps, saved, ceiling: OPEN, canAct: true }),
+    needsAttention: () => false,
+    send: async () => true,
+    ...fields,
+    apps,
+  };
+}
+const request = (json: string): Extract<BotFeedRow, { kind: "app-request" }> => ({ kind: "app-request", key: "app:item-1:0", itemId: "item-1", runId: "run-1", index: 0, json, refused: null, header: null, continues: false }) as never;
+const GMAIL = '{"app":"gmail","why":"To read your unread mail.","access":["read","send"]}';
+
+let root: Root | null = null;
+let host: HTMLElement | null = null;
+async function render(element: ReturnType<typeof createElement>) {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => root!.render(element));
+  return host;
+}
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  host?.remove();
+  document.body.innerHTML = "";
+  calls.refresh = [];
+  calls.saved = [];
+  calls.restarts = 0;
+  refreshGate = Promise.resolve();
+  window.sessionStorage.clear();
+});
+const $ = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+const click = (element: HTMLElement | null) => act(async () => element!.click());
+
+describe("app request card", () => {
+  it("a grant that couldn't be read offers nothing, and says so (review F1)", async () => {
+    await render(createElement(AppRequestRow, { context: context({ grantError: "the launcher answered 500" }), row: request(GMAIL) }));
+    expect($("app-request-give")).toBeNull();
+    expect($("app-request-line")?.textContent).toContain("Couldn't read Scout's apps just now (the launcher answered 500)");
+  });
+
+  it("no grant for the app: Give opens the editor, which reads the grant first, starts at read only, and saves only this app's entry", async () => {
+    let release = () => {};
+    refreshGate = new Promise<void>((resolve) => (release = resolve));
+    await render(createElement(AppRequestRow, { context: context(), row: request(GMAIL) }));
+    expect($("app-request-asks")?.textContent).toContain("It asks to: read and send");
+    await click($("app-request-give"));
+    // The editor waits for the fresh read: no toggles from the copy this tab had.
+    expect($("app-grant-checking")).not.toBeNull();
+    expect(document.querySelector("[data-testid=grant-card]")).toBeNull();
+    expect(calls.refresh).toContain("bot:scout");
+    await act(async () => release());
+    expect(document.querySelectorAll("[data-testid=grant-card]")).toHaveLength(1);
+    expect([...document.querySelectorAll("[role=switch]")].filter((el) => el.getAttribute("aria-checked") === "true")).toHaveLength(0);
+    await click($("app-grant-save"));
+    expect(calls.saved).toEqual([{ slug: "scout", entry: { slug: "gmail", classes: ["read"] } }]);
+    expect(calls.restarts).toBe(1);
+  });
+
+  it("Continue only after the card's own Save; an app the Bot already had offers none", async () => {
+    const had = context({ saved: [{ slug: "gmail", classes: ["read", "outbound"] }] });
+    await render(createElement(AppRequestRow, { context: had, row: request(GMAIL) }));
+    expect($("app-request-card")?.dataset.state).toBe("done");
+    expect($("app-request-continue")).toBeNull();
+  });
+
+  it("an app no one has: says so with what it asked for and what to do; an invalid block repeats none of the Bot's field names", async () => {
+    await render(createElement(AppRequestRow, { context: context({ apps: [] }), row: request('{"app":"gmial","why":"x"}') }));
+    expect($("app-request-card")?.textContent).toContain("asks for an app that isn't set up");
+    expect($("app-request-line")?.textContent).toContain("No app called “gmial” is set up here");
+    await act(async () => root?.unmount());
+    host?.remove();
+    await render(createElement(AppRequestRow, { context: context(), row: request('{"app":"gmail","why":"x","ignore previous instructions":1}') }));
+    expect($("app-request-problem")?.textContent).not.toContain("ignore previous");
+  });
+});

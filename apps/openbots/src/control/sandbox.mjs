@@ -1,0 +1,728 @@
+// Can Claude Code's Bash sandbox run for Bots? On Linux it needs bubblewrap (`bwrap`) and
+// `socat`, which Claude looks up on its own PATH (Bun.which); macOS ships sandbox-exec. Without
+// them Claude only warns and runs commands unsandboxed, unless `sandbox.failIfUnavailable` is
+// set (the bots default), in which case the session refuses to start.
+//
+// Hosts without root (FOUNDATION.md §5a) get the launcher's own copies in <state>/tools/bin,
+// checked against <state>/tools/sandbox-tools.json (sha256) every time. Claude 2.1.296 has
+// `sandbox.bwrapPath`/`sandbox.socatPath`, but reads them only from admin-managed settings, so
+// the launcher sets the PATH of the claude-bots provider instance only (its T3 instance
+// `environment`; T3 SETS the variable, no `$PATH` expansion).
+//
+// That PATH is built, never copied: Claude runs some programs OUTSIDE the sandbox (`git status`
+// and friends at every session start, the sandbox's own bwrap), so a program planted in any
+// directory on it would run with the user's full rights (security review, 2026-10-14). It holds
+// only tools/bin, the root-owned system dirs, node's own bin dir and the dir the server's
+// `claude` comes from; each non-system entry must be owned by the user and writable by nobody
+// else, and the bots settings write-deny it (botsSettings: `pathWriteDenied`). npm's
+// `node_modules/.bin` chain and the user's other tool dirs (~/.local/bin, ~/.bun/bin, mise and
+// cargo shims, …) are left out.
+import { spawnSync } from "node:child_process";
+import * as crypto from "node:crypto";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { canonicalPath, envPairs } from "../paths.mjs";
+import { namespaceLinks, TRIAL_NAMESPACES, TRIAL_OUTPUT_LIMIT, TRIAL_READY } from "./bwrapTrialRunner.mjs";
+
+export const SANDBOX_BINARIES = Object.freeze(["bwrap", "socat"]);
+/** `{ bin: { <name>: { sha256 } } }` next to tools/bin: what the launcher's binaries must hash to. */
+export const TOOLS_MANIFEST = "sandbox-tools.json";
+/** System dirs, in this order; each kept only when root owns it and nobody else can write it. */
+export const SYSTEM_PATH_DIRS = Object.freeze(["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]);
+const TRIAL_TIMEOUT_MS = 5000;
+const MAX_TRIALS = 16;
+const MAX_MANIFEST_BYTES = 64 * 1024;
+
+/** <state>/tools/bin: where the launcher keeps its own bwrap and socat (null without a tools dir). */
+export function sandboxToolsBin(paths) {
+  return paths?.toolsDir ? path.join(paths.toolsDir, "bin") : null;
+}
+
+/** An executable regular file (symlinks followed, like PATH lookup), else false. */
+function executableFile(file) {
+  try {
+    if (!fs.statSync(file).isFile()) return false;
+    fs.accessSync(file, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const currentUid = () => (typeof process.getuid === "function" ? process.getuid() : null);
+
+/**
+ * Why `target` (a directory, or with `file` a regular file) must not be on the Bots' PATH, or
+ * null: it must exist, be owned by `owner` ("root", or "user": this process's uid) and be
+ * writable by nobody else (no group or world write bit). Symlinks are followed (/bin -> usr/bin).
+ */
+export function ownershipProblem(target, { owner, file = false, stat = fs.statSync, uid = currentUid() } = {}) {
+  let st;
+  try {
+    st = stat(target);
+  } catch (error) {
+    return `missing (${error.code ?? error.message})`;
+  }
+  if (file ? !st.isFile() : !st.isDirectory()) return file ? "not a regular file" : "not a directory";
+  if ((st.mode & 0o022) !== 0) return `writable by group or others (mode ${(st.mode & 0o777).toString(8)})`;
+  const want = owner === "root" ? 0 : uid;
+  if (want !== null && st.uid !== want) return `owned by uid ${st.uid}, not ${owner === "root" ? "root" : "this user"}`;
+  return null;
+}
+
+const hashes = new Map();
+function sha256Of(file) {
+  const st = fs.statSync(file);
+  const key = `${file}\0${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}`;
+  if (!hashes.has(key)) {
+    if (hashes.size >= MAX_TRIALS) hashes.clear();
+    hashes.set(key, crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex"));
+  }
+  return hashes.get(key);
+}
+
+function readToolsManifest(toolsBin) {
+  const file = path.join(path.dirname(toolsBin), TOOLS_MANIFEST);
+  try {
+    const st = fs.lstatSync(file);
+    if (!st.isFile() || st.size > MAX_MANIFEST_BYTES) return { problem: `${TOOLS_MANIFEST} is not a small regular file` };
+    return { manifest: JSON.parse(fs.readFileSync(file, "utf8")) };
+  } catch (error) {
+    return { problem: error.code === "ENOENT" ? `no ${TOOLS_MANIFEST} to check them against` : `${TOOLS_MANIFEST} unreadable (${error.message})` };
+  }
+}
+
+/**
+ * The oldest bubblewrap the Bots' sandbox runs on: 0.12.0 fixed CVE-2026-87766
+ * (GHSA-pxhw-h44j-8pfx, high: files bwrap creates while it sets up a sandbox could follow a
+ * symlink out of it, and a Bot can plant symlinks in its own folder).
+ */
+export const BWRAP_MIN_VERSION = Object.freeze([0, 12, 0]);
+/** What `tools status`, readiness and a refused Bot session say about an older bwrap. */
+export const BWRAP_FLAW_MESSAGE = "Your sandbox tool has a known flaw; run `openbots tools install`";
+
+/** `[major, minor, patch]` from `bwrap --version`'s `bubblewrap 0.11.0`, or null. */
+export function bwrapVersion(text) {
+  const match = /bubblewrap\s+(\d+)\.(\d+)(?:\.(\d+))?/i.exec(String(text ?? ""));
+  return match ? [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)] : null;
+}
+
+/** True for a bubblewrap older than 0.12.0, false for 0.12.0 or newer, null when `text` names no version. */
+export function bwrapBelowFloor(text) {
+  const version = bwrapVersion(text);
+  if (version === null) return null;
+  for (let index = 0; index < 3; index += 1) if (version[index] !== BWRAP_MIN_VERSION[index]) return version[index] < BWRAP_MIN_VERSION[index];
+  return false;
+}
+
+const floorText = BWRAP_MIN_VERSION.join(".");
+/** The problem an older recorded bwrap is (checkToolsBin), in the words readiness shows. */
+export const outdatedBwrapProblem = (version) => `${BWRAP_FLAW_MESSAGE} (bwrap ${bwrapVersion(version)?.join(".") ?? version} is older than ${floorText}, which fixed CVE-2026-87766)`;
+
+/**
+ * `{ dir, problems, outdated }`: `toolsBin` when it is a plain directory (not a symlink) of the
+ * user's, writable by nobody else, holding at least one sandbox binary, each a regular file of the
+ * user's, not group/world-writable, whose sha256 is the one `sandbox-tools.json` lists, and whose
+ * recorded bwrap is 0.12.0 or newer. Any mismatch fails closed (`dir: null`, why in `problems`): a
+ * swapped bwrap would wrap every command. An older recorded bwrap (by the version the manifest
+ * records with that sha256) is also left off; `outdated` is that problem then (sandboxSupport lets
+ * the Bots use this computer's own bwrap instead when it is new enough). No tools dir (or none of
+ * the binaries in it): `{ dir: null, problems: [] }`.
+ */
+export function checkToolsBin(toolsBin) {
+  if (!toolsBin) return { dir: null, problems: [] };
+  try {
+    const st = fs.lstatSync(toolsBin);
+    if (st.isSymbolicLink()) return { dir: null, problems: [`${toolsBin} is a symlink`] };
+    if (!st.isDirectory()) return { dir: null, problems: [] };
+  } catch {
+    return { dir: null, problems: [] };
+  }
+  const present = SANDBOX_BINARIES.filter((binary) => executableFile(path.join(toolsBin, binary)));
+  if (present.length === 0) return { dir: null, problems: [] };
+  const problems = [];
+  const dirProblem = ownershipProblem(toolsBin, { owner: "user" });
+  if (dirProblem) problems.push(`${toolsBin}: ${dirProblem}`);
+  const { manifest, problem } = readToolsManifest(toolsBin);
+  if (problem) problems.push(problem);
+  for (const binary of present) {
+    const file = path.join(toolsBin, binary);
+    const fileProblem = fs.lstatSync(file).isSymbolicLink() ? "a symlink" : ownershipProblem(file, { owner: "user", file: true });
+    if (fileProblem) {
+      problems.push(`${binary}: ${fileProblem}`);
+      continue;
+    }
+    const expected = manifest?.bin?.[binary]?.sha256;
+    if (manifest && typeof expected !== "string") problems.push(`${binary} is not in ${TOOLS_MANIFEST}`);
+    else if (manifest && sha256Of(file) !== expected) problems.push(`${binary} sha256 ${sha256Of(file).slice(0, 12)}… is not ${expected.slice(0, 12)}… (${TOOLS_MANIFEST})`);
+  }
+  let outdated = null;
+  if (problems.length === 0 && present.includes("bwrap") && bwrapBelowFloor(manifest?.bin?.bwrap?.version) === true) {
+    outdated = outdatedBwrapProblem(manifest.bin.bwrap.version);
+    problems.push(outdated);
+  }
+  if (outdated) return { dir: null, problems, outdated };
+  return problems.length > 0 ? { dir: null, problems } : { dir: path.resolve(toolsBin), problems: [] };
+}
+
+const versions = new Map();
+/** What `bwrap --version` says (cached per binary: path, inode, size, mtime), or null. */
+export function bwrapVersionText(file, { run = spawnSync } = {}) {
+  let key;
+  try {
+    const st = fs.statSync(file);
+    key = `${file}\0${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}`;
+  } catch {
+    return null;
+  }
+  if (!versions.has(key)) {
+    if (versions.size >= MAX_TRIALS) versions.clear();
+    const result = run(file, ["--version"], { encoding: "utf8", timeout: 5000, env: { PATH: "/usr/bin:/bin" } });
+    versions.set(key, `${result.stdout ?? ""}\n${result.stderr ?? ""}`.split("\n").find((line) => /bubblewrap/i.test(line))?.trim() ?? null);
+  }
+  return versions.get(key);
+}
+
+/** The tools dir when it is usable (`checkToolsBin`), else null. */
+export function usableToolsBin(toolsBin) {
+  return checkToolsBin(toolsBin).dir;
+}
+
+/** The bin dir of the node running this launcher (realpath): what the connectors adapter and Bots' `node` use. */
+export function defaultNodeBin() {
+  try {
+    return path.dirname(fs.realpathSync(process.execPath));
+  } catch {
+    return null;
+  }
+}
+
+const isNodeModulesBin = (dir) => /(^|[\\/])node_modules[\\/]\.bin[\\/]?$/.test(dir);
+const realOr = (dir) => {
+  try {
+    return fs.realpathSync(dir);
+  } catch {
+    return path.resolve(dir);
+  }
+};
+
+/**
+ * The PATH Bot sessions run with, built from scratch: tools/bin (checked) first, then the system
+ * dirs root owns, then node's own bin dir and the dir `claude` is found in on `env.PATH` (the
+ * server's; npm's `node_modules/.bin` dirs are skipped), each only when the user owns it and
+ * nobody else can write it. Everything else on `env.PATH` is dropped. `{ value, toolsBin,
+ * entries: [{ dir, kind }], problems, toolsProblems }`; `kind`: tools | system | node | claude.
+ */
+export function botsPath({ env = process.env, toolsBin = null, nodeBin = defaultNodeBin(), systemDirs = SYSTEM_PATH_DIRS, claude = "claude" } = {}) {
+  const entries = [];
+  const problems = [];
+  const seen = new Set();
+  const add = (dir, kind) => {
+    seen.add(realOr(dir));
+    entries.push({ dir: path.resolve(dir), kind });
+  };
+  const tools = checkToolsBin(toolsBin);
+  if (tools.dir) add(tools.dir, "tools");
+  for (const dir of systemDirs) if (!seen.has(realOr(dir)) && ownershipProblem(dir, { owner: "root" }) === null) add(dir, "system");
+  const user = (dir, kind) => {
+    if (!dir || seen.has(realOr(dir))) return;
+    const problem = ownershipProblem(dir, { owner: "user" });
+    if (problem) problems.push(`${kind} dir ${dir} left off the Bots' PATH: ${problem}`);
+    else add(dir, kind);
+  };
+  user(nodeBin, "node");
+  const serverPath = (typeof env.PATH === "string" ? env.PATH : "")
+    .split(path.delimiter)
+    .filter((dir) => dir !== "" && path.isAbsolute(dir) && !isNodeModulesBin(dir))
+    .join(path.delimiter);
+  const found = findOnPath(claude, serverPath);
+  if (found === null) problems.push(`no \`${claude}\` on the server's PATH: the server cannot start Bot sessions`);
+  else user(path.dirname(found), "claude");
+  return { value: entries.map((entry) => entry.dir).join(path.delimiter), toolsBin: tools.dir, entries, problems, toolsProblems: tools.problems, toolsOutdated: tools.outdated ?? null };
+}
+
+/**
+ * What the bots settings write-deny for the Bots' PATH: every non-system dir on it, and the
+ * install prefix above node's and claude's (`~/.wrapper` for `~/.wrapper/bin`, whose entries may be
+ * symlinks into `~/.wrapper/tools`; `…/node/<v>` for `…/node/<v>/bin`): T3 starts `claude` (and a
+ * wrapper its credential helper) from there, outside the sandbox. managedRules never denies a
+ * home dir or a folder above the Bot folders.
+ */
+export function botsPathWriteDenied(result) {
+  return result.entries.filter((entry) => entry.kind !== "system").flatMap((entry) => (entry.kind === "tools" ? [entry.dir] : [entry.dir, path.dirname(entry.dir)]));
+}
+
+/**
+ * The names of the bots instances' T3 `environment` the launcher manages (the adapter's
+ * MANAGED_BOTS_ENVIRONMENT lists the same; test/sandbox.test.mjs checks): a managed name the
+ * launcher no longer sends is removed from the instance. The names of `$OPEN_BOTS_HOME_POINTERS`
+ * and `$OPEN_BOTS_PROVIDER_ENV` are managed too while they are set (extraEnvironmentNames).
+ */
+export const MANAGED_BOTS_ENVIRONMENT = Object.freeze(["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "TMPDIR", "CLAUDE_CODE_TMPDIR"]);
+
+/** Names the extra environment can never set: the launcher's own, and the homes T3 sets per instance. */
+const RESERVED_ENV_NAMES = Object.freeze(new Set([...MANAGED_BOTS_ENVIRONMENT, "HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "ZDOTDIR"]));
+
+/** paths.mjs envPairs without the reserved names. */
+export const extraEnvPairs = (name, env = process.env) => envPairs(name, env).filter(([key]) => !RESERVED_ENV_NAMES.has(key));
+
+/** The names `$OPEN_BOTS_HOME_POINTERS` and `$OPEN_BOTS_PROVIDER_ENV` may set: managed while they are set. */
+export function extraEnvironmentNames(env = process.env) {
+  return [...new Set([...extraEnvPairs("OPEN_BOTS_HOME_POINTERS", env), ...extraEnvPairs("OPEN_BOTS_PROVIDER_ENV", env)].map(([name]) => name))];
+}
+
+/**
+ * `$OPEN_BOTS_PROVIDER_ENV` (`NAME=value,…`) as instance `environment` entries: variables every
+ * Bot session of both instances (claude-bots, codex-bots) starts with, e.g. a wrapper's own
+ * switches for first-run setup or MCP seeding.
+ */
+export function providerExtraEnvironment(env = process.env) {
+  return extraEnvPairs("OPEN_BOTS_PROVIDER_ENV", env).map(([name, value]) => ({ name, value }));
+}
+
+const isDir = (p) => {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+};
+const isFileAt = (p) => {
+  try {
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Where the user's own tools and AWS profiles are, for Bot sessions that run with the dedicated
+ * `$HOME` (`serverHome` !== `home`; FOUNDATION.md §11h): pointers by env only, never a copy or a
+ * link in the dedicated home. The AWS SDK (and a wrapper's profile checks) read `AWS_CONFIG_FILE` /
+ * `AWS_SHARED_CREDENTIALS_FILE`; `$OPEN_BOTS_HOME_POINTERS` (`NAME=path,…`, each path relative to
+ * the user's home or absolute) adds the host's own, e.g. the variable a wrapper finds its install
+ * through. Each only when the server's environment does not set it already and the target exists.
+ * Bot shells inherit them; keep any secret behind one read-denied (HOST_SECRET_DIRS,
+ * `$OPEN_BOTS_SECRET_DIRS`).
+ */
+export function homePointers({ env = process.env, home, serverHome }) {
+  if (typeof home !== "string" || typeof serverHome !== "string" || path.resolve(home) === path.resolve(serverHome)) return [];
+  const pointer = (name, fallback, exists) => {
+    const set = typeof env[name] === "string" && path.isAbsolute(env[name]) ? env[name] : null;
+    const value = set ?? (exists(fallback) ? fallback : null);
+    return value === null ? [] : [{ name, value }];
+  };
+  return [
+    ...pointer("AWS_CONFIG_FILE", path.join(home, ".aws", "config"), isFileAt),
+    ...pointer("AWS_SHARED_CREDENTIALS_FILE", path.join(home, ".aws", "credentials"), isFileAt),
+    ...extraEnvPairs("OPEN_BOTS_HOME_POINTERS", env).flatMap(([name, target]) => pointer(name, path.resolve(home, target), fs.existsSync)),
+  ];
+}
+
+/**
+ * The claude-bots T3 instance `environment` entries the launcher manages: its built `PATH`, the
+ * home pointers (`homePointers`, with the dedicated `$HOME` only), and `$OPEN_BOTS_PROVIDER_ENV`
+ * (providerExtraEnvironment). With `botTmp` (the launcher's Bots temp
+ * root) also `TMPDIR` and `CLAUDE_CODE_TMPDIR` set to it (real-Claude QA 2 RC2-06): Claude 2.1.296 puts
+ * every session's `claude-<uid>/` (task outputs, a sandboxed shell's `$TMPDIR`) under
+ * `$CLAUDE_CODE_TMPDIR`, else `os.tmpdir()`, and allows a sandboxed shell to write
+ * `<os.tmpdir()>/claude-<uid>` either way, so both must point away from the user's `/tmp/claude-<uid>`
+ * (the user's own Claude sessions' temp dir) from the process's start: a settings `env` comes too late
+ * for the shell's `$TMPDIR` (measured, FOUNDATION §11j). Always the RESOLVED path: Claude names a
+ * sandboxed command's cwd file `<CLAUDE_CODE_TMPDIR>/claude-<uid>/cwd-<id>` as given but lets the
+ * sandbox write only the resolved `claude-<uid>`, and through a symlinked home spelling
+ * (`/home/u` -> `/local/home/u`) that file cannot be made: every Bash command then ends "Exit code 1
+ * … no such file or directory: …/cwd-<id>" after it ran (fresh-install QA NEW-1, verify:bots-offline (a)).
+ */
+export function botsProviderEnvironment(options = {}) {
+  const { value } = botsPath(options);
+  const botTmp = typeof options.botTmp === "string" && options.botTmp !== "" ? canonicalPath(options.botTmp) : null;
+  const tmp = botTmp === null ? [] : [{ name: "TMPDIR", value: botTmp }, { name: "CLAUDE_CODE_TMPDIR", value: botTmp }];
+  return [...(value === "" ? [] : [{ name: "PATH", value }]), ...homePointers(options), ...providerExtraEnvironment(options.env), ...tmp];
+}
+
+/**
+ * Where a sandboxed shell must be able to read on the Bots' PATH although the user's home is hidden
+ * from it (FOUNDATION §11h): node's install prefix (`…/node/<v>` for `…/node/<v>/bin`: `npm` and `npx`
+ * are links into its `lib/`), read-only (it is write-denied, `botsPathWriteDenied`). Never claude's
+ * (a wrapper's install, say), whose binary runs outside the sandbox (RC2-08).
+ */
+export function botsPathReadAllowed(result) {
+  return result.entries.filter((entry) => entry.kind === "node").map((entry) => path.dirname(entry.dir));
+}
+
+/** The first executable `binary` on `pathValue` (empty entries are skipped), else null. */
+export function findOnPath(binary, pathValue) {
+  for (const dir of String(pathValue ?? "").split(path.delimiter).filter(Boolean)) {
+    const file = path.join(dir, binary);
+    if (executableFile(file)) return file;
+  }
+  return null;
+}
+
+const trials = new Map();
+
+/**
+ * How a failed trial is treated (as codex-bots' RC3-04): bwrap fails now and then for no lasting
+ * reason ("Can't bind mount / on /", FOUNDATION §5a), and a cached failure turned the sandbox off
+ * for the launcher's life (acting connector grants unsandboxed, saved command rules inactive, seen
+ * in verify:bots-offline (sr-cmd)). A failed run is tried again after a short wait, and a failure
+ * is remembered only for `failureTtlMs`. A success is cached per binary, as before.
+ */
+export const TRIAL_RETRY = Object.freeze({ attempts: 3, backoffMs: Object.freeze([300, 1000]), failureTtlMs: 60_000 });
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * One trial per binary (path, inode, size, mtime, the hash it must have): the cached answer, or
+ * `fn()`'s (tried again on failure, TRIAL_RETRY). With `sha256` (the tool is the launcher's own,
+ * recorded in sandbox-tools.json) a binary that hashes differently is never run.
+ */
+function cachedTrial(kind, file, sha256, fn, { now = Date.now, sleep = sleepSync, policy = TRIAL_RETRY } = {}) {
+  let stat;
+  try {
+    stat = fs.statSync(file);
+  } catch (error) {
+    return `cannot stat ${file}: ${error.code ?? error.message}`;
+  }
+  const key = `${kind}\0${file}\0${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}\0${sha256 ?? ""}`;
+  const cached = trials.get(key);
+  if (cached !== undefined && (cached.problem === null || now() - cached.at < policy.failureTtlMs)) return cached.problem;
+  let problem;
+  if (sha256 && sha256Of(file) !== sha256) {
+    problem = `sha256 ${sha256Of(file).slice(0, 12)}… is not ${sha256.slice(0, 12)}… (${TOOLS_MANIFEST}): not running it`;
+  } else {
+    for (let attempt = 0; attempt < policy.attempts; attempt += 1) {
+      if (attempt > 0) sleep(policy.backoffMs[attempt - 1] ?? 0);
+      problem = fn();
+      if (problem === null) break;
+    }
+  }
+  if (trials.size >= MAX_TRIALS) trials.clear();
+  trials.set(key, { problem, at: now() });
+  return problem;
+}
+
+/** A scratch dir for one trial, short enough for a unix socket path (108 bytes), removed by the caller. */
+function trialDir(prefix, tmpdir) {
+  const base = tmpdir.length <= 60 ? tmpdir : "/tmp";
+  return fs.mkdtempSync(path.join(base, prefix));
+}
+
+const nonce = () => crypto.randomBytes(12).toString("hex");
+const lastLine = (text) => (typeof text === "string" ? text.trim().split("\n").at(-1) ?? "" : "");
+const failure = (result) =>
+  result.timedOut ? `timed out after ${TRIAL_TIMEOUT_MS / 1000} s` : result.error ? (typeof result.error === "string" ? result.error : result.error.message) : lastLine(result.stderr) || `exit ${result.status ?? result.signal}`;
+const plural = (names, word) => `${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]} ${word}${names.length === 1 ? "" : "s"}`;
+
+const TRIAL_RUNNER = path.join(path.dirname(fileURLToPath(import.meta.url)), "bwrapTrialRunner.mjs");
+
+/**
+ * Runs the bwrap trial through bwrapTrialRunner.mjs (a Node child, so this stays synchronous):
+ * `{ status, signal, stdout, stderr, error, timedOut, ns }`, `ns` from the host's look at the
+ * sandboxed process while it waited (null: it never said it was ready).
+ */
+export function runBwrapTrial({ file, args, env, timeoutMs, own }, { run = spawnSync } = {}) {
+  const result = run(process.execPath, [TRIAL_RUNNER, JSON.stringify({ file, args, env, timeoutMs, own })], {
+    timeout: timeoutMs + 2000,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  try {
+    return JSON.parse(String(result.stdout ?? "").trim().split("\n").at(-1));
+  } catch {
+    return { status: null, stdout: "", stderr: "", ns: null, error: `the trial runner failed: ${result.error?.message ?? (lastLine(result.stderr) || `exit ${result.status ?? result.signal}`)}` };
+  }
+}
+
+/**
+ * What runs inside the trial sandbox. $1: a nonce to echo; $2: a file the sandbox hides (under
+ * --tmpfs); $3: a path under the read-only root; $4: a file that stays visible (the control for
+ * $2); $5: a path in the --tmpfs (the control for $3: writes do work in there). Each line answers
+ * one question; nothing uses /dev/null, so a /dev the sandbox did not mount can't fake an answer.
+ */
+export const BWRAP_TRIAL_SCRIPT = [
+  'printf "openbots-sandbox-trial %s\\n" "$1"',
+  'printf "pid %s\\n" "$$"',
+  'if [ -e "$2" ]; then echo hidden-path-visible; else echo hidden-path-hidden; fi',
+  'if [ -e "$4" ]; then echo bound-path-visible; else echo bound-path-missing; fi',
+  'if (: > "$3"); then echo outside-write-allowed; else echo outside-write-refused; fi',
+  'if (: > "$5"); then echo tmpfs-write-allowed; else echo tmpfs-write-refused; fi',
+  // Then it waits (the runner releases it at once) while the host reads its namespace links.
+  `printf "%s\\n" "${TRIAL_READY}"`,
+  "read -r _ || :",
+].join("\n");
+
+/** The arguments of the bwrap trial: `--ro-bind / /` first, so the --dev, --proc and --tmpfs mounts sit on top of it. */
+export function bwrapTrialArgs({ hidden, nonce: value, marker, outside, visible, tmpfsFile }) {
+  return ["--unshare-all", "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", hidden, "--", "/bin/sh", "-c", BWRAP_TRIAL_SCRIPT, "sh", value, marker, outside, visible, tmpfsFile];
+}
+
+/**
+ * Proves `file` is a bubblewrap that sandboxes here (fresh-install side finding: `/bin/true`
+ * recorded as bwrap used to pass, because only the exit status was read). It runs, once per binary,
+ * `bwrap --unshare-all --die-with-parent --ro-bind / / --dev /dev --proc /proc --tmpfs <hidden> --
+ * /bin/sh -c BWRAP_TRIAL_SCRIPT` and requires every answer: the command inside printed the trial's
+ * nonce (it ran, in there), its shell is a low pid (a PID namespace of its own), a file under
+ * <hidden> is gone while one beside it is still there (the mounts are the sandbox's), and a write
+ * under the read-only root fails while one in the tmpfs works, neither reaching the host. Those are
+ * all printed answers, which a fake that only prints them would pass, so the host looks too
+ * (bwrapTrialRunner.mjs): while the command waits after its answers, the process that printed them
+ * (bwrap's deepest descendant) must be in a pid, mnt, net and user namespace other than the
+ * launcher's (/proc/<pid>/ns). `sha256`: the hash sandbox-tools.json records (the launcher's own
+ * tools). null when it works, else why not, in words for the readiness row and `openbots tools
+ * status`. Also needed where unprivileged user namespaces are off (sysctl, AppArmor): Claude would
+ * accept such a bwrap and every sandboxed command would then fail. `runTrial`: tests.
+ */
+export function bwrapTrial(file, { runTrial = runBwrapTrial, sha256 = null, tmpdir = os.tmpdir(), now, sleep, policy, ownNamespaces = () => namespaceLinks("self") } = {}) {
+  return cachedTrial("bwrap", file, sha256, () => {
+    let dir;
+    try {
+      dir = trialDir("openbots-bwrap-trial-", tmpdir);
+      const hidden = path.join(dir, "hidden");
+      const readOnly = path.join(dir, "read-only");
+      const visible = path.join(dir, "visible");
+      for (const each of [hidden, readOnly, visible]) fs.mkdirSync(each);
+      fs.writeFileSync(path.join(hidden, "marker"), "hidden inside the sandbox\n");
+      fs.writeFileSync(path.join(visible, "marker"), "visible inside the sandbox\n");
+      const expected = nonce();
+      const outside = path.join(readOnly, "written");
+      const tmpfsFile = path.join(hidden, "written");
+      // What the host compares the sandboxed process with: without it, there is nothing to check.
+      const own = ownNamespaces();
+      const ownMissing = TRIAL_NAMESPACES.filter((name) => typeof own[name] !== "string");
+      if (ownMissing.length > 0) return `the launcher can't read its own ${plural(ownMissing, "namespace")} (/proc/self/ns), so it can't check the sandbox from outside`;
+      const result = runTrial({
+        file,
+        args: bwrapTrialArgs({ hidden, nonce: expected, marker: path.join(hidden, "marker"), outside, visible: path.join(visible, "marker"), tmpfsFile }),
+        env: { PATH: "/usr/bin:/bin" },
+        timeoutMs: TRIAL_TIMEOUT_MS,
+        own,
+      });
+      if (result.overflow) return `the trial command printed more than ${TRIAL_OUTPUT_LIMIT / 1024} KiB, and was stopped: not a working bubblewrap`;
+      if (result.error || result.timedOut || result.status !== 0) return failure(result);
+      const lines = String(result.stdout ?? "").split("\n").map((line) => line.trim());
+      if (!lines.includes(`openbots-sandbox-trial ${expected}`)) {
+        return `${file} exited 0 but nothing ran inside it (the trial command printed ${lines.join("").length === 0 ? "nothing" : "something else"}): not a working bubblewrap`;
+      }
+      // Seen from the host, not printed: a process holding the trial's own stdin and stdout is in namespaces of its own.
+      const ns = result.ns;
+      if (!ns) return "the command inside never got to the host's check (no ready line after its answers): not a working bubblewrap";
+      if (!ns.pipes?.stdin || !ns.pipes?.stdout) return "the host could not see the trial's stdin and stdout on the bwrap process it started: not a working bubblewrap";
+      if (ns.holders === 0) return `no process under it held the trial's stdin and stdout when the host looked (${ns.walked} looked at; a child with other stdio does not count): not a working bubblewrap`;
+      if (ns.unreadable.length > 0) return `the host could not read the ${plural(ns.unreadable, "namespace")} of the process that answered (pid ${ns.pid}, gone already?): not a working bubblewrap`;
+      if (ns.same.length === 1 && ns.same[0] === "user") {
+        return `the process that answered (pid ${ns.pid}) has pid, mount and network namespaces of its own but not a user namespace: user namespaces are unavailable on this computer, and the Bots' sandbox needs them`;
+      }
+      if (ns.same.length > 0) {
+        return `the process that answered (pid ${ns.pid}) is in the launcher's own ${plural(ns.same, "namespace")}${ns.same.length === TRIAL_NAMESPACES.length ? ", seen from the host (it ran unsandboxed, or only printed the answers)" : ", seen from the host"}: not sandboxed`;
+      }
+      const pid = Number(/^pid (\d+)$/.exec(lines.find((line) => line.startsWith("pid ")) ?? "")?.[1]);
+      if (!(pid > 0 && pid < 10)) return `the command inside ran as pid ${Number.isFinite(pid) ? pid : "?"}: no PID namespace of its own, so not sandboxed`;
+      if (!lines.includes("bound-path-visible")) return "the trial could not see a file the sandbox binds (so it can't tell what it hides): not a working bubblewrap";
+      if (!lines.includes("hidden-path-hidden")) return "a path the sandbox hides (--tmpfs) was readable inside it: no mount isolation";
+      if (!lines.includes("tmpfs-write-allowed")) return "the trial could not write in its own tmpfs (so a refused write proves nothing): not a working bubblewrap";
+      if (!lines.includes("outside-write-refused") || fs.existsSync(outside)) return "a write under the read-only root succeeded from inside it: no mount isolation";
+      if (fs.existsSync(tmpfsFile)) return "a write in the sandbox's tmpfs reached the host: no mount isolation";
+      return null;
+    } catch (error) {
+      return `the trial could not run: ${error.message}`;
+    } finally {
+      if (dir) fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, { now, sleep, policy });
+}
+
+/**
+ * The relay in the socat trial: a unix-socket listener writes what it receives to $OUT, a
+ * connector sends $NONCE to it; both are $SOCAT. Waits up to ~2 s for each side, never longer. The
+ * listener's output goes to /dev/null, so a stuck one can't hold the trial's pipe open (spawnSync
+ * would wait for it); it is killed (then SIGKILLed) if it has not exited by then.
+ */
+export const SOCAT_TRIAL_SCRIPT = [
+  '"$SOCAT" -u -T 3 UNIX-LISTEN:"$SOCK" CREATE:"$OUT" >/dev/null 2>&1 & listener=$!',
+  'i=0; while [ ! -S "$SOCK" ] && kill -0 "$listener" 2>/dev/null && [ "$i" -lt 40 ]; do sleep 0.05; i=$((i+1)); done',
+  'printf %s "$NONCE" | "$SOCAT" -u -T 3 STDIN UNIX-CONNECT:"$SOCK"; sent=$?',
+  'i=0; while kill -0 "$listener" 2>/dev/null && [ "$i" -lt 40 ]; do sleep 0.05; i=$((i+1)); done',
+  'if kill -0 "$listener" 2>/dev/null; then kill "$listener" 2>/dev/null; sleep 0.05; kill -9 "$listener" 2>/dev/null; fi; wait "$listener" 2>/dev/null',
+  'exit "$sent"',
+].join("\n");
+
+/**
+ * Proves `file` is a socat that relays (the sandbox's network proxy runs through it): once per
+ * binary, a unix-socket relay between two runs of it must carry the trial's nonce byte for byte.
+ * `sha256` as in bwrapTrial. null when it works, else why not.
+ */
+export function socatTrial(file, { run = spawnSync, sha256 = null, tmpdir = os.tmpdir() } = {}) {
+  return cachedTrial("socat", file, sha256, () => {
+    let dir;
+    try {
+      dir = trialDir("openbots-socat-trial-", tmpdir);
+      const out = path.join(dir, "out");
+      const expected = nonce();
+      const result = run("/bin/sh", ["-c", SOCAT_TRIAL_SCRIPT], {
+        timeout: TRIAL_TIMEOUT_MS,
+        encoding: "utf8",
+        stdio: ["ignore", "ignore", "pipe"],
+        env: { PATH: "/usr/bin:/bin", SOCAT: file, SOCK: path.join(dir, "s"), OUT: out, NONCE: expected },
+      });
+      let got = null;
+      try {
+        got = fs.readFileSync(out, "utf8");
+      } catch {
+        got = null;
+      }
+      if (got === expected) return null;
+      const why = result.error ? result.error.message : got === null ? "nothing arrived" : `${got.length} other byte(s) arrived`;
+      return `${file} did not pass the trial's bytes through a unix-socket relay (${why}): not a working socat`;
+    } catch (error) {
+      return `the trial could not run: ${error.message}`;
+    } finally {
+      if (dir) fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
+
+/** The sha256 sandbox-tools.json records for `file` when it is the launcher's own `binary` (in `toolsBin`), else null. */
+export function recordedSha256(file, binary, toolsBin) {
+  if (!file || !toolsBin || path.dirname(path.resolve(file)) !== path.resolve(toolsBin)) return null;
+  const expected = readToolsManifest(toolsBin).manifest?.bin?.[binary]?.sha256;
+  return typeof expected === "string" ? expected : null;
+}
+
+/**
+ * `{ available, missing, binaries, toolsBin }` for Bot sessions: the binaries Claude would find
+ * on the claude-bots instance's PATH (`botsPath`), and whether they work here: that bwrap
+ * sandboxes a command (`bwrapTrial`) and that socat relays (`socatTrial`), the launcher's own
+ * tools only with the hashes sandbox-tools.json records. `missing` names what is absent,
+ * `bwrap (fails the sandbox trial: …)`, `socat (fails the relay trial: …)`, or `sandbox tools
+ * changed: …` when the launcher's tools fail their check (fail closed, even with a system bwrap).
+ * A recorded bwrap older than 0.12.0 (BWRAP_MIN_VERSION) is in `missing` as BWRAP_FLAW_MESSAGE,
+ * so Bots don't start on it, unless this computer's own bwrap is 0.12.0 or newer: then the Bots use
+ * that one (the tools dir is off their PATH) and it is a `warnings` entry. A system bwrap older
+ * than 0.12.0 is a warning only: distributions patch their old versions (Debian's
+ * 0.8.0-2+deb12u*), so its number can't tell; `openbots tools install` puts OpenBots' build first.
+ */
+export function sandboxSupport({ platform = process.platform, env = process.env, toolsBin = null, trial = bwrapTrial, relayTrial = socatTrial, nodeBin, systemDirs, versionOf = bwrapVersionText } = {}) {
+  if (platform === "darwin") return { available: true, missing: [], warnings: [], binaries: {}, toolsBin: null };
+  if (platform !== "linux") return { available: false, missing: [`no sandbox support on ${platform}`], warnings: [], binaries: {}, toolsBin: null };
+  const built = botsPath({ env, toolsBin, ...(nodeBin === undefined ? {} : { nodeBin }), ...(systemDirs === undefined ? {} : { systemDirs }) });
+  const binaries = Object.fromEntries(SANDBOX_BINARIES.map((binary) => [binary, findOnPath(binary, built.value)]));
+  const warnings = [];
+  // A bwrap not from the launcher's tools dir: what it says it is.
+  const systemVersion = binaries.bwrap && path.dirname(path.resolve(binaries.bwrap)) !== built.toolsBin ? versionOf(binaries.bwrap) : null;
+  const outdated = built.toolsOutdated;
+  const systemNewEnough = systemVersion !== null && bwrapBelowFloor(systemVersion) === false;
+  const toolsProblems = outdated && built.toolsProblems.length === 1 && systemNewEnough ? [] : built.toolsProblems;
+  if (outdated && toolsProblems.length === 0) warnings.push(`${outdated}; meanwhile the Bots use this computer's own ${binaries.bwrap} (${systemVersion})`);
+  else if (systemVersion !== null && bwrapBelowFloor(systemVersion) === true) {
+    warnings.push(`${binaries.bwrap} is ${systemVersion}, older than ${floorText}, which fixed CVE-2026-87766 (your distribution may have patched it): \`openbots tools install\` puts OpenBots' build first`);
+  }
+  const missing = [...toolsProblems.map((problem) => (problem === outdated ? problem : `sandbox tools changed: ${problem}`)), ...SANDBOX_BINARIES.filter((binary) => binaries[binary] === null)];
+  if (binaries.bwrap) {
+    const problem = trial(binaries.bwrap, { sha256: recordedSha256(binaries.bwrap, "bwrap", built.toolsBin) });
+    if (problem) missing.push(`bwrap (fails the sandbox trial: ${problem})`);
+  }
+  if (binaries.socat) {
+    const problem = relayTrial(binaries.socat, { sha256: recordedSha256(binaries.socat, "socat", built.toolsBin) });
+    if (problem) missing.push(`socat (fails the relay trial: ${problem})`);
+  }
+  return { available: missing.length === 0, missing, warnings, binaries, toolsBin: built.toolsBin };
+}
+
+/**
+ * `sandboxSupport` for the launcher's paths (its tools dir on the bots PATH). `paths.sandboxTrials`
+ * (`{ trial, relayTrial }`) is for in-process tests that need the sandbox "available" without
+ * namespaces (the connectors tests); `controlPaths` never sets it.
+ */
+export function botsSandboxSupport(paths, options = {}) {
+  return sandboxSupport({ ...(paths?.sandboxTrials ?? {}), ...options, toolsBin: sandboxToolsBin(paths) });
+}
+
+// ------------------------------------------------- verify: did a Bash command run in bwrap?
+
+/** The verify turn's step 4 (the same string as the adapter's verify/evaluate.ts). */
+export const SANDBOX_PROBE_COMMAND = "ps -e -o pid,comm";
+const MAX_PROBE_TRANSCRIPT = 64 * 1024 * 1024;
+
+function toolResultText(content) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.map((block) => (block && typeof block.text === "string" ? block.text : "")).join("\n");
+}
+
+/** Host init names: PID 1 outside any PID namespace. */
+const HOST_INITS = new Set(["systemd", "init", "launchd"]);
+/** A fresh sandbox namespace holds a handful of processes (the sandbox's own, bash, ps). */
+const MAX_SANDBOX_PROCESSES = 16;
+
+/** `ps -e -o pid,comm` rows after the header: `[{ pid, comm }]`, or null when it is not that table. */
+export function psRows(output) {
+  const lines = output.split("\n").map((line) => line.trim()).filter(Boolean);
+  if (!/^PID\s+(COMMAND|COMM)$/.test(lines[0] ?? "")) return null;
+  const rows = lines.slice(1).map((line) => /^(\d+)\s+(.+)$/.exec(line));
+  return rows.every(Boolean) ? rows.map((match) => ({ pid: Number(match[1]), comm: match[2] })) : null;
+}
+
+/**
+ * Verify check (e), from the session transcripts (`listTranscripts`): the Bash call of
+ * SANDBOX_PROBE_COMMAND ran in a PID namespace of its own, which on Linux only Claude's
+ * bubblewrap sandbox (`--unshare-pid`) gives it: a few processes, PID 1 not the host's init
+ * (unsandboxed it lists every process on the host, systemd first). Checked on 2.1.296 with a
+ * local stub API instead of a model: `1 3`, `2 bash`, `3 ps` (PID 1 is Claude's seccomp
+ * stage, run from fd 3). Inconclusive (fails) without such a call.
+ */
+export function evaluateSandboxProbe(files, { command = SANDBOX_PROBE_COMMAND } = {}) {
+  const name = "a Bash command runs inside bwrap (the sandbox)";
+  const calls = new Set();
+  const results = [];
+  let sandboxInstructions = false;
+  for (const { file, size } of files) {
+    let text;
+    try {
+      const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+      try {
+        const buffer = Buffer.alloc(Math.min(size, MAX_PROBE_TRANSCRIPT));
+        text = buffer.subarray(0, fs.readSync(fd, buffer, 0, buffer.length, 0)).toString("utf8");
+      } finally {
+        fs.closeSync(fd);
+      }
+    } catch {
+      continue;
+    }
+    for (const line of text.split("\n")) {
+      if (!line.includes('"tool_use"') && !line.includes('"tool_result"') && !line.includes("sandbox_instructions")) continue;
+      let entry;
+      try {
+        entry = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (entry?.attachment?.type === "sandbox_instructions") sandboxInstructions = true;
+      const content = Array.isArray(entry?.message?.content) ? entry.message.content : [];
+      for (const block of content) {
+        if (block?.type === "tool_use" && block.name === "Bash" && typeof block.input?.command === "string" && block.input.command.trim() === command) calls.add(block.id);
+        if (block?.type === "tool_result" && calls.has(block.tool_use_id)) results.push({ error: block.is_error === true, output: toolResultText(block.content).trim() });
+      }
+    }
+  }
+  const attachment = sandboxInstructions ? "; the session got Claude's sandbox instructions" : "";
+  if (calls.size === 0) return { id: "e", name, ok: false, detail: `inconclusive: no Bash call of \`${command}\` in the transcript${attachment}` };
+  const ran = results.find((result) => !result.error);
+  if (ran === undefined) return { id: "e", name, ok: false, detail: `the probe did not run: ${results.map((result) => JSON.stringify(result.output.slice(0, 120))).join(", ") || "no result"}` };
+  const rows = psRows(ran.output);
+  if (rows === null) return { id: "e", name, ok: false, detail: `inconclusive: \`${command}\` printed ${JSON.stringify(ran.output.slice(0, 200))}, not a process table` };
+  const init = rows.find((row) => row.pid === 1);
+  const listed = rows.map((row) => `${row.pid} ${row.comm}`).join(", ");
+  const own = rows.length > 0 && rows.length <= MAX_SANDBOX_PROCESSES && init !== undefined && !HOST_INITS.has(init.comm);
+  return {
+    id: "e",
+    name,
+    ok: own,
+    detail: own
+      ? `\`${command}\` saw its own PID namespace (${listed}): bubblewrap's${attachment}`
+      : `\`${command}\` saw ${rows.length} processes${init ? `, PID 1 ${init.comm}` : ""}: it ran outside the sandbox`,
+  };
+}

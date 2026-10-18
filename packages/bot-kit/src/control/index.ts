@@ -1,0 +1,1346 @@
+/**
+ * Client for the openbots launcher's control API (apps/openbots/src/control):
+ * a loopback, bearer-protected helper for the writes bot-web cannot do over
+ * T3 because they live outside project roots (the bots provider config dir,
+ * connector allowlists, manifests and rules bundles, BotState, deleting a Bot
+ * folder). Framework-agnostic: pass `fetch` on platforms without a global one.
+ * Schema-free: BotState bodies are `unknown` here; decode them with
+ * `@open-bots/bot-kit/domain` (decodeBotState).
+ */
+import { revealText } from "../bots/hidden.ts";
+import { normalizeCodexApprovalCheck, normalizeCodexBotsInfo, type CodexApprovalCheckResult, type CodexBotsInfo } from "./codexBots.ts";
+import type { DeviceClaim, DeviceCode, DeviceRevoked, DeviceSelf, DeviceView, RemoteStatus } from "./devices.ts";
+import type { BotLimitsPatch, BotLimitsResponse, LimitsOverview, LimitValues } from "../limits/index.ts";
+import type { RoutineClockEntry } from "../routines/clock.ts";
+import type { FileArea, FileEntry } from "../files/index.ts";
+import { normalizeHandoffRecords, type HandoffRecord } from "../handoffs/record.ts";
+import { normalizeHandoffSettings, type HandoffSettings } from "../handoffs/policy.ts";
+
+import type { NotificationsInfo, NotificationsSaved, PushConfigInput, PushTestResult, WebPushSubscribeInput, WebPushSubscriptionView } from "../notify/config.ts";
+
+export type { NotificationsInfo, NotificationsSaved, PushConfigInput, PushTestResult, WebPushSubscribeInput, WebPushSubscriptionView } from "../notify/config.ts";
+
+/** `GET /v1/handoffs?bot=` (bot-kit handoffs): the ledger's records for one Bot, or with `?open=1` every Bot's open ones, the settings, the install's zone. */
+export interface HandoffList {
+  readonly status: "ok" | "broken";
+  readonly problem: string | null;
+  readonly records: ReadonlyArray<HandoffRecord>;
+  readonly settings: HandoffSettings;
+  readonly timeZone: string | null;
+}
+
+export const CONTROL_API_VERSION = 1 as const;
+
+export interface ControlHealth {
+  readonly ok: true;
+  readonly api: typeof CONTROL_API_VERSION;
+  readonly launcher: string;
+  readonly t3Version: string | null;
+  readonly dev: boolean;
+  /** When the supervisor last started T3 (ISO); null or absent when not known (older launchers). */
+  readonly t3StartedAt?: string | null;
+}
+
+/** The "bots" provider instance's CLAUDE_CONFIG_DIR, as the launcher manages it. */
+export interface BotsProviderInfo {
+  readonly instanceId: string;
+  readonly configDir: string;
+  readonly settingsPath: string;
+  readonly settingsPresent: boolean;
+  /**
+   * A `.credentials.json` exists in the dir (presence only; never read). Not the login
+   * state: an API key or inherited Bedrock also authenticate. Ask T3 (the adapter's
+   * `bots.providerStatusAtom`), which is authoritative.
+   */
+  readonly credentialsFile: boolean;
+  /** What the user runs once, then `/login` inside Claude, when T3 reports no login. */
+  readonly loginCommand: string;
+  /** Connector tools the launcher keeps on `permissions.ask` (merged with the user's own). */
+  readonly managedAskRules: ReadonlyArray<string>;
+  /**
+   * The installed Bots' connector rules (recomputed on every ensure from their bundles): `ask`
+   * for non-read tools, `allow` for read tools by exact name. Empty from an older launcher.
+   */
+  readonly connectorRules: {
+    readonly bots: ReadonlyArray<string>;
+    readonly ask: ReadonlyArray<string>;
+    readonly allow: ReadonlyArray<string>;
+    /** Bots whose acting grant is paused: Bash runs unsandboxed and there is no opt-in (they start without apps). */
+    readonly suspended: ReadonlyArray<string>;
+    /** Bots whose folder's .mcp.json entry is not the one the launcher installed (not pinned, does not start). */
+    readonly mismatched: ReadonlyArray<string>;
+    /** Imported Bots whose installed grant is above what their spec allows now (paused). */
+    readonly aboveCap: ReadonlyArray<string>;
+  };
+  /** Whether connector grants may write, send or delete now. */
+  readonly connectors: ConnectorSandboxPolicy;
+  readonly options: BotsProviderOptions;
+  /** Can Claude's Bash sandbox run on this host (Linux: bwrap and socat on PATH)? */
+  readonly sandbox: {
+    readonly available: boolean;
+    readonly missing: ReadonlyArray<string>;
+    readonly required: boolean;
+    /** False when the launcher sent no `sandbox` (an older openbots): availability is then unknown. */
+    readonly reported: boolean;
+    /** The launcher's own bwrap/socat dir when it is first on the Bots' PATH (FOUNDATION.md §5a), else null. */
+    readonly toolsBin?: string | null;
+    /** What works but should change (a bwrap older than 0.12.0, CVE-2026-87766); empty from an older launcher. */
+    readonly warnings?: ReadonlyArray<string>;
+  };
+  /**
+   * The bots T3 instance's launcher-managed variables: `PATH`, built by the launcher (its checked
+   * sandbox tools, root-owned system dirs, node's and claude's dirs only). Pass them to the
+   * adapter's `ensureProviderInstance`.
+   */
+  readonly providerEnvironment: ReadonlyArray<{ readonly name: string; readonly value: string }>;
+  /**
+   * A dev launcher's `--with-claude`: false when it keeps the bots instance off (Bots on the fake
+   * agent), so Set up registers the instance off instead of turning real Claude on; null in prod or
+   * from an older launcher. Always set by `normalizeBotsProviderInfo`.
+   */
+  readonly devWithClaude?: boolean | null;
+  /**
+   * Whether every Bot's temp dir (task outputs, shell home) is denied to every other Bot's shell, as
+   * of the last ensure: `notDenied` > 0 when there are more than `cap` and some stay readable. Always
+   * set by `normalizeBotsProviderInfo` (an older launcher: 0).
+   */
+  readonly tempIsolation?: { readonly cap: number; readonly notDenied: number };
+  /** Bots whose saved approval rules answer nothing right now, and why (a broken store, an altered audit). */
+  readonly savedRules?: { readonly broken: ReadonlyArray<{ readonly botId: string; readonly reason: string }> };
+  /** MCP servers: always allowed plus opted in; denied (seen or known-seeded); removed by the last ensure. */
+  readonly mcpServers: {
+    /** What settings.json allowlists (Claude refuses every other server): t3-code, connectors, the opt-ins. */
+    readonly allowed: ReadonlyArray<string>;
+    /** Names denied on top (learned, or known to be injected: `$OPEN_BOTS_DENY_MCP`). */
+    readonly denied: ReadonlyArray<string>;
+    /** Servers the last ensure stripped from the dir's .claude.json. */
+    readonly removedLastEnsure: ReadonlyArray<string>;
+    /** Where the host configures servers Bots would otherwise inherit (e.g. ~/.mcp.json), as of the last ensure. */
+    readonly configuredElsewhere: ReadonlyArray<McpConfiguredSource>;
+    /** Bot-folder settings that widen the allowlist, and parent-folder files that define an allowed name (`shadowsAllowed`). */
+    readonly widening: ReadonlyArray<McpWidening>;
+    /** Servers a Bot session got despite the policy (transcript audit): should stay empty. Denied from the next session on. */
+    readonly unexpected: ReadonlyArray<McpUnexpectedServer>;
+    /** Denied names that cannot be `mcp__` permission rules (they contain `__`): denied by name only. */
+    readonly unsafeNames: ReadonlyArray<string>;
+    /**
+     * `serverCommand` pins: with any Bot's connectors installed, Claude starts a stdio server only
+     * when its exact command line is one of these (each installed Bot's `connectors`, opted-in ones).
+     */
+    readonly pinned: ReadonlyArray<ReadonlyArray<string>>;
+    /** `serverUrl` pins (same condition): T3's own `t3-code` endpoint and opted-in remote servers. */
+    readonly pinnedUrls: ReadonlyArray<string>;
+    /** When the last ensure audited the transcripts, if ever. */
+    readonly auditedAt: string | null;
+  };
+  /**
+   * Where T3 runs its own text generation (thread titles, title regeneration, git texts): the
+   * launcher pins it to the bots instance. Always set by `normalizeBotsProviderInfo` (an older
+   * launcher: everything null).
+   */
+  readonly textGeneration?: BotsTextGeneration;
+  /**
+   * The models that resolve for Bots on this host (`restricted`: only `available`; Claude replaces
+   * any other with its own default, silently). Always set by `normalizeBotsProviderInfo` (an older
+   * launcher: unrestricted).
+   */
+  readonly models?: BotsModels;
+  /**
+   * The Bots' browser (the "computer"): `allowed: false` while the preview tools are denied (MVP).
+   * Always set by `normalizeBotsProviderInfo` (an older launcher: allowed, nothing known about T3).
+   */
+  readonly agentBrowser?: BotsAgentBrowser;
+  /**
+   * T3's built-in `codex` and `claudeAgent` instances, which the launcher keeps off and on empty homes
+   * of their own (never the user's ~/.codex or ~/.claude). Always set by `normalizeBotsProviderInfo`
+   * (an older launcher: nothing known).
+   */
+  readonly builtInInstances?: BotsBuiltInInstances;
+  /**
+   * The `$HOME` OpenBots' T3 and every Bot session run with: `dedicated` (`<state>/home`), or the
+   * user's own (macOS by default). Always set by `normalizeBotsProviderInfo` (an older launcher:
+   * `{ path: null, dedicated: null }`, not known).
+   */
+  readonly serverHome?: { readonly path: string | null; readonly dedicated: boolean | null };
+  /** Top-level keys in the dir's settings.json the launcher does not manage (e.g. a wrapper's statusLine). */
+  readonly unmanagedSettingsKeys: ReadonlyArray<string>;
+  /** Unmanaged keys whose shape the launcher cannot check: one invalid value there voids the whole file for Claude. */
+  readonly unvalidatedSettingsKeys: ReadonlyArray<string>;
+  /** What the last ensure could not do cleanly (reset state, rewritten settings, dropped keys…), as sentences. */
+  readonly problems: ReadonlyArray<string>;
+  /** Preserved settings keys an ensure dropped because Claude would void the file over them. Permanent: restore by hand. Last 20. */
+  readonly droppedSettings: ReadonlyArray<DroppedSetting>;
+}
+
+/** One of T3's built-in instances (`codex`, `claudeAgent`) as OpenBots' T3 settings have it. */
+export interface BotsBuiltInInstance {
+  readonly instanceId: string;
+  /** T3 runs it (no entry counts: T3 runs both by default), probing its home. */
+  readonly enabled: boolean;
+  /** Its settings have an entry for it. */
+  readonly configured: boolean;
+  /** It points at the launcher's empty home for it, not the user's ~/.codex or ~/.claude. */
+  readonly isolated: boolean;
+}
+
+/** T3's built-in instances in OpenBots' T3: off, isolated, and the projects that turn one back on. */
+export interface BotsBuiltInInstances {
+  readonly instances: ReadonlyArray<BotsBuiltInInstance>;
+  readonly projectOverrides: ReadonlyArray<{ readonly projectId: string; readonly instanceId: string }>;
+  readonly warning: string | null;
+}
+
+/** Whether Bots may drive T3's preview browser, and what T3's own setting says. */
+export interface BotsAgentBrowser {
+  readonly allowed: boolean;
+  /** T3's `enableAgentBrowserAccess` (null: no settings file yet). */
+  readonly t3Enabled: boolean | null;
+  /** Projects whose own override turns T3's agent browser access back on. */
+  readonly projectOverrides: ReadonlyArray<string>;
+  readonly warning: string | null;
+}
+
+/** Which model slugs the bots instance can really run here (the host's Bedrock `modelOverrides`). */
+export interface BotsModels {
+  readonly restricted: boolean;
+  /** T3 model slugs (as in `modelOverrides`, e.g. "claude-sonnet-5-5", "claude-opus-5-5[1m]"); empty when unrestricted. */
+  readonly available: ReadonlyArray<string>;
+  readonly source: string | null;
+  /**
+   * The host's own default Haiku (ANTHROPIC_DEFAULT_HAIKU_MODEL, as a listed slug), or null: T3's
+   * titles run on it, and a model switch prefers it after a model that ran here (FI-02).
+   */
+  readonly hostHaiku?: string | null;
+}
+
+const TEXT_GENERATION_REASONS: ReadonlySet<TextGenerationReason> = new Set(["unhardened", "missing", "disabled", "falls-back", "unresolved", "project-overrides"]);
+
+/** What a text-generation warning is about (readiness titles it by this). */
+export type TextGenerationReason = "unhardened" | "missing" | "disabled" | "falls-back" | "unresolved" | "project-overrides";
+
+/** T3's text generation as the launcher reads it from T3's settings.json (null: no file yet). */
+export interface BotsTextGeneration {
+  readonly instanceId: string | null;
+  readonly model: string | null;
+  /** The selection is a bots instance (null: unknown). */
+  readonly botsInstance: boolean | null;
+  /** Exactly the launcher's pin. */
+  readonly pinned: boolean;
+  /** Projects whose own override moves it to another instance. */
+  readonly projectOverrides: ReadonlyArray<{ readonly projectId: string; readonly instanceId: string }>;
+  /** Bot text could reach an instance OpenBots does not harden: the sentence to show. */
+  readonly warning: string | null;
+  /** What `warning` is about; null without one (or from an older launcher). */
+  readonly reason?: TextGenerationReason | null;
+}
+
+/**
+ * The line every surface that offers an acting grant without the sandbox shows (the launcher
+ * sends the same text; this is the fallback for an older one).
+ */
+export const UNSANDBOXED_CONNECTORS_WARNING = "Without the sandbox, approving any shell command can give this Bot full access to every connected app.";
+
+/**
+ * Connector grants that write, send or delete need Bash in a required, available sandbox, or the
+ * explicit `unsandboxedConnectors` opt-in (set with `confirm`). Read-only grants always work.
+ */
+export interface ConnectorSandboxPolicy {
+  readonly nonReadAllowed: boolean;
+  readonly sandboxed: boolean;
+  readonly unsandboxedOptIn: boolean;
+  /**
+   * bwrap and socat are on the server host, and whether the sandbox is required: available but
+   * not required means the remedy is "require it again", not "install them". Absent from an
+   * older launcher.
+   */
+  readonly available?: boolean;
+  readonly required?: boolean;
+  /**
+   * Bots settings keys that run commands outside the sandbox (`sandbox.excludedCommands`,
+   * `…allowUnixSockets`, `…allowAllUnixSockets`, `sandbox.enableWeakerNestedSandbox`): with any,
+   * the sandbox does not count as on for connectors. The remedy is removing them.
+   */
+  readonly escapes?: ReadonlyArray<string>;
+  readonly warning: string;
+  /** The `confirm` value the opt-in needs (`setBotsProviderOptions({ unsandboxedConnectors: true, confirm })`). */
+  readonly confirm: string;
+}
+
+/** A file that configures MCP servers where Bot sessions would pick them up. */
+export interface McpConfiguredSource {
+  readonly file: string;
+  /** "ancestor" (a parent folder's .mcp.json), "bot" (a Bot folder's .mcp.json) or "bot-settings" today. */
+  readonly scope: string;
+  readonly servers: ReadonlyArray<string>;
+  /** Allowed names this file defines too: they cannot be denied by name (see `widening` `shadowsAllowed`). */
+  readonly allowedNames?: ReadonlyArray<string>;
+}
+
+/**
+ * A settings file that widens what Bots may connect to. `keys`: "allowedMcpServers" (adds names),
+ * "allowedMcpServers (command/url)" (entries a name deny cannot cover), "enableAllProjectMcpServers",
+ * or "shadowsAllowed" (a parent folder's .mcp.json defines an allowed name such as `connectors`, which
+ * Claude would start in every Bot folder without its own .mcp.json).
+ */
+export interface McpWidening {
+  readonly file: string;
+  readonly keys: ReadonlyArray<string>;
+  readonly names?: ReadonlyArray<string>;
+}
+
+/** One MCP server a Bot session's transcript shows it got despite the policy. */
+export interface McpUnexpectedServer {
+  readonly name: string;
+  /** Transcript path relative to the bots dir's `projects/`. */
+  readonly session: string;
+  /** What the transcript showed: "instructions", "tools", "pending", "needs-auth", "failed"… */
+  readonly signals: ReadonlyArray<string>;
+  readonly at: string;
+}
+
+export interface DroppedSetting {
+  readonly key: string;
+  /** The shape Claude requires, e.g. "an object with a string command". */
+  readonly expected: string;
+  readonly at: string;
+}
+
+/** Letters, digits, `_` and `-`: the only MCP server names Claude's allowlist accepts (and the options endpoint). */
+export const MCP_SERVER_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+
+const strings = (value: unknown): ReadonlyArray<string> =>
+  Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+const records = (value: unknown): ReadonlyArray<Record<string, unknown>> =>
+  Array.isArray(value) ? value.filter((entry): entry is Record<string, unknown> => entry !== null && typeof entry === "object" && !Array.isArray(entry)) : [];
+const record = (value: unknown): Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+const text = (value: unknown, fallback = ""): string => (typeof value === "string" ? value : fallback);
+
+/** `GET /v1/handoffs` as a `HandoffList` (a malformed record is dropped; anything but "ok" is broken). */
+function handoffList(result: ControlResult<unknown>): ControlResult<HandoffList> {
+  if (!result.ok) return result;
+  const value = record(result.value);
+  return {
+    ok: true,
+    value: {
+      status: value.status === "ok" ? "ok" : "broken",
+      problem: typeof value.problem === "string" ? value.problem : null,
+      records: normalizeHandoffRecords(value.records),
+      settings: normalizeHandoffSettings(value.settings),
+      timeZone: typeof value.timeZone === "string" ? value.timeZone : null,
+    },
+  };
+}
+
+/**
+ * The launcher's answer as a complete `BotsProviderInfo`: every list present (empty when an
+ * older launcher does not send it), wrong-typed entries dropped. The control client applies it
+ * to every bots-provider response, so UI code can read the fields without guards.
+ */
+export function normalizeBotsProviderInfo(raw: unknown): BotsProviderInfo {
+  const info = record(raw);
+  const options = record(info.options);
+  const sandbox = record(info.sandbox);
+  const mcp = record(info.mcpServers);
+  const connectors = record(info.connectors);
+  const sandboxed = connectors.sandboxed === true || (connectors.sandboxed === undefined && sandbox.available === true && options.sandbox !== "optional");
+  const optIn = connectors.unsandboxedOptIn === true || options.unsandboxedConnectors === true;
+  return {
+    instanceId: text(info.instanceId, "claude-bots"),
+    configDir: text(info.configDir),
+    settingsPath: text(info.settingsPath),
+    settingsPresent: info.settingsPresent === true,
+    credentialsFile: info.credentialsFile === true,
+    loginCommand: text(info.loginCommand),
+    managedAskRules: strings(info.managedAskRules),
+    connectorRules: {
+      bots: strings(record(info.connectorRules).bots),
+      ask: strings(record(info.connectorRules).ask),
+      allow: strings(record(info.connectorRules).allow),
+      suspended: strings(record(info.connectorRules).suspended),
+      mismatched: strings(record(info.connectorRules).mismatched),
+      aboveCap: strings(record(info.connectorRules).aboveCap),
+    },
+    connectors: {
+      // An older launcher sends no policy: derive it the same way (fail closed without a sandbox).
+      nonReadAllowed: typeof connectors.nonReadAllowed === "boolean" ? connectors.nonReadAllowed : sandboxed || optIn,
+      sandboxed,
+      unsandboxedOptIn: optIn,
+      available: typeof connectors.available === "boolean" ? connectors.available : sandbox.available === true,
+      required: typeof connectors.required === "boolean" ? connectors.required : options.sandbox !== "optional",
+      escapes: strings(connectors.escapes),
+      warning: text(connectors.warning, UNSANDBOXED_CONNECTORS_WARNING),
+      confirm: text(connectors.confirm),
+    },
+    options: {
+      version: 1,
+      sandbox: options.sandbox === "optional" ? "optional" : "required",
+      userMcpServers: strings(options.userMcpServers),
+      unsandboxedConnectors: options.unsandboxedConnectors === true,
+    },
+    sandbox: {
+      available: sandbox.available === true,
+      missing: strings(sandbox.missing),
+      required: typeof sandbox.required === "boolean" ? sandbox.required : options.sandbox !== "optional",
+      reported: typeof sandbox.available === "boolean",
+      toolsBin: typeof sandbox.toolsBin === "string" ? sandbox.toolsBin : null,
+      warnings: strings(sandbox.warnings),
+    },
+    providerEnvironment: records(info.providerEnvironment)
+      .filter((entry) => typeof entry.name === "string" && typeof entry.value === "string")
+      .map((entry) => ({ name: text(entry.name), value: text(entry.value) })),
+    devWithClaude: typeof info.devWithClaude === "boolean" ? info.devWithClaude : null,
+    savedRules: {
+      broken: records(record(info.savedRules).broken)
+        .filter((entry) => typeof entry.botId === "string" && typeof entry.reason === "string")
+        .map((entry) => ({ botId: text(entry.botId), reason: text(entry.reason) })),
+    },
+    tempIsolation: (() => {
+      const temp = record(info.tempIsolation);
+      const count = (value: unknown) => (typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0);
+      return { cap: count(temp.cap), notDenied: count(temp.notDenied) };
+    })(),
+    mcpServers: {
+      allowed: strings(mcp.allowed),
+      denied: strings(mcp.denied),
+      removedLastEnsure: strings(mcp.removedLastEnsure),
+      configuredElsewhere: records(mcp.configuredElsewhere).map((source) => ({
+        file: text(source.file),
+        scope: text(source.scope),
+        servers: strings(source.servers),
+        ...(Array.isArray(source.allowedNames) ? { allowedNames: strings(source.allowedNames) } : {}),
+      })),
+      widening: records(mcp.widening).map((entry) => ({
+        file: text(entry.file),
+        keys: strings(entry.keys),
+        ...(Array.isArray(entry.names) ? { names: strings(entry.names) } : {}),
+      })),
+      unexpected: records(mcp.unexpected)
+        .filter((entry) => typeof entry.name === "string")
+        .map((entry) => ({ name: text(entry.name), session: text(entry.session), signals: strings(entry.signals), at: text(entry.at) })),
+      unsafeNames: strings(mcp.unsafeNames),
+      pinned: (Array.isArray(mcp.pinned) ? mcp.pinned : []).filter((command): command is unknown[] => Array.isArray(command)).map(strings).filter((command) => command.length > 0),
+      pinnedUrls: strings(mcp.pinnedUrls),
+      auditedAt: typeof mcp.auditedAt === "string" ? mcp.auditedAt : null,
+    },
+    textGeneration: (() => {
+      const generation = record(info.textGeneration);
+      return {
+        instanceId: typeof generation.instanceId === "string" ? generation.instanceId : null,
+        model: typeof generation.model === "string" ? generation.model : null,
+        botsInstance: typeof generation.botsInstance === "boolean" ? generation.botsInstance : null,
+        pinned: generation.pinned === true,
+        projectOverrides: records(generation.projectOverrides)
+          .filter((entry) => typeof entry.projectId === "string" && typeof entry.instanceId === "string")
+          .map((entry) => ({ projectId: text(entry.projectId), instanceId: text(entry.instanceId) })),
+        warning: typeof generation.warning === "string" && generation.warning !== "" ? generation.warning : null,
+        reason: TEXT_GENERATION_REASONS.has(generation.reason as TextGenerationReason) ? (generation.reason as TextGenerationReason) : null,
+      };
+    })(),
+    models: (() => {
+      const models = record(info.models);
+      const available = strings(models.available);
+      // Restricted with nothing listed would hide every model: treat it as unknown (unrestricted).
+      const hostHaiku = typeof models.hostHaiku === "string" && models.hostHaiku !== "" ? models.hostHaiku : null;
+      return models.restricted === true && available.length > 0
+        ? { restricted: true, available, source: typeof models.source === "string" ? models.source : null, hostHaiku: hostHaiku !== null && available.includes(hostHaiku) ? hostHaiku : null }
+        : { restricted: false, available: [], source: null, hostHaiku };
+    })(),
+    agentBrowser: (() => {
+      const browser = record(info.agentBrowser);
+      return {
+        allowed: typeof browser.allowed === "boolean" ? browser.allowed : true,
+        t3Enabled: typeof browser.t3Enabled === "boolean" ? browser.t3Enabled : null,
+        projectOverrides: strings(browser.projectOverrides),
+        warning: typeof browser.warning === "string" && browser.warning !== "" ? browser.warning : null,
+      };
+    })(),
+    serverHome: (() => {
+      const home = record(info.serverHome);
+      return { path: typeof home.path === "string" && home.path !== "" ? home.path : null, dedicated: typeof home.dedicated === "boolean" ? home.dedicated : null };
+    })(),
+    builtInInstances: (() => {
+      const builtIns = record(info.builtInInstances);
+      return {
+        instances: records(builtIns.instances)
+          .filter((entry) => typeof entry.instanceId === "string")
+          .map((entry) => ({ instanceId: text(entry.instanceId), enabled: entry.enabled === true, configured: entry.configured === true, isolated: entry.isolated === true })),
+        projectOverrides: records(builtIns.projectOverrides)
+          .filter((entry) => typeof entry.projectId === "string" && typeof entry.instanceId === "string")
+          .map((entry) => ({ projectId: text(entry.projectId), instanceId: text(entry.instanceId) })),
+        warning: typeof builtIns.warning === "string" && builtIns.warning !== "" ? builtIns.warning : null,
+      };
+    })(),
+    unmanagedSettingsKeys: strings(info.unmanagedSettingsKeys),
+    unvalidatedSettingsKeys: strings(info.unvalidatedSettingsKeys),
+    problems: strings(info.problems),
+    droppedSettings: records(info.droppedSettings)
+      .filter((entry) => typeof entry.key === "string")
+      .map((entry) => ({ key: text(entry.key), expected: text(entry.expected), at: text(entry.at) })),
+  };
+}
+
+/**
+ * Super-user choices. `sandbox: "optional"` lets Bots run where the sandbox cannot (Bash then
+ * runs unsandboxed: show a warning). `userMcpServers` opts user-scope MCP servers back in.
+ */
+export interface BotsProviderOptions {
+  readonly version: 1;
+  readonly sandbox: "required" | "optional";
+  readonly userMcpServers: ReadonlyArray<string>;
+  /**
+   * Connector grants may write, send or delete while Bash runs unsandboxed. Turning it on needs
+   * `confirm` (ConnectorSandboxPolicy.confirm) in the same request; off needs nothing.
+   */
+  readonly unsandboxedConnectors: boolean;
+}
+
+export type ToolClassName = "read" | "write" | "outbound" | "destructive" | "financial";
+
+/** A Bot's connector apps; mirrors connectors-mcp `--apps` (`slug[@account]:classes`). */
+export interface ConnectorAllowlist {
+  readonly version: 1;
+  readonly apps: ReadonlyArray<{ readonly slug: string; readonly account?: string; readonly classes: ReadonlyArray<ToolClassName> }>;
+}
+
+// ---------------------------------------------------------------- Executor (GET /v1/executor…)
+
+export type ExecutorMode = "managed" | "external" | "fake";
+
+/** `GET /v1/executor`: never the key, only whether its file is sound and denied to Bots. */
+export interface ExecutorStatus {
+  readonly configured: boolean;
+  readonly mode: ExecutorMode | null;
+  readonly url: string | null;
+  /** The pinned Executor release (managed mode). */
+  readonly version: string | null;
+  readonly reachable: boolean;
+  readonly error: string | null;
+  readonly keyFile: { readonly path: string; readonly ok: boolean; readonly problem: string | null } | null;
+  readonly dataDir: string | null;
+  /** The bots settings deny Bots the key file and data dir (Read and Edit, every spelling). */
+  readonly protection: { readonly ok: boolean; readonly uncovered: ReadonlyArray<string>; readonly settings: string | null } | null;
+  /** Managed mode: the sidecar the launcher supervises. */
+  readonly sidecar: {
+    readonly running: boolean;
+    readonly pid: number | null;
+    readonly restarts: number;
+    readonly log: string;
+    /** Where Executor keeps its keys: `file` (keys.json), `env` (a legacy data dir, with a problem), `new`. */
+    readonly keys?: { readonly storage: "file" | "env" | "new" | null; readonly problem: string | null } | null;
+  } | null;
+  /** connectors-mcp check-host (Codex next to the vault, a readable keys.json…), ok ones left out. */
+  readonly findings: ReadonlyArray<{ readonly id: string; readonly level: "info" | "warn"; readonly message: string }>;
+  readonly problems: ReadonlyArray<string>;
+}
+
+export type CatalogAppState = "connected" | "not_connected" | "unhealthy" | "not_installed" | "blocked";
+
+export interface CatalogTool {
+  /** connectors-mcp's MCP tool name, `<app>_<tool>`. */
+  readonly name: string;
+  /** As Claude names it: `mcp__connectors__<name>`. */
+  readonly qualifiedName: string;
+  /** Executor's own name, e.g. `users.messages.send`. */
+  readonly appTool: string;
+  readonly title: string;
+  readonly class: ToolClassName;
+  readonly kind: "query" | "mutation";
+}
+
+export interface CatalogRequirement {
+  readonly name: string;
+  readonly scope: "app" | "user";
+  readonly provider: string;
+  /** "Google", "Slack": what the user signs in to. */
+  readonly providerName: string;
+  readonly methods: ReadonlyArray<{ readonly method: string; readonly type: "oauth2" | "secrets"; readonly label: string }>;
+}
+
+export interface CatalogAccount {
+  readonly requirement: string;
+  readonly id: string;
+  /** Executor's account label (often the email). */
+  readonly label: string;
+  readonly method: string | null;
+}
+
+/** One app a Bot could be granted, as connectors-mcp catalogues it (names and classes a Bot would see). */
+export interface CatalogApp {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly state: CatalogAppState;
+  readonly reason?: string;
+  readonly requirements: ReadonlyArray<CatalogRequirement>;
+  readonly accounts: ReadonlyArray<CatalogAccount>;
+  readonly tools: ReadonlyArray<CatalogTool>;
+  readonly filtered: ReadonlyArray<{ readonly name: string; readonly appTool: string; readonly class: ToolClassName; readonly reason: string }>;
+  readonly classes: Readonly<Record<ToolClassName, number>>;
+}
+
+export interface ExecutorCatalog {
+  readonly version: 1;
+  /** False without Executor (no apps, mode null): a state, not an error. */
+  readonly configured: boolean;
+  readonly mode: ExecutorMode | null;
+  readonly apps: ReadonlyArray<CatalogApp>;
+  readonly error?: string;
+  readonly at: string;
+}
+
+/** A one-use Executor connect link (`url` null for the fake Executor: it completes on the first poll). */
+export interface ConnectionLink {
+  readonly connection: string;
+  readonly url: string | null;
+  readonly expiresAt: string | null;
+  readonly state: "pending";
+  readonly fake?: boolean;
+}
+
+export interface ConnectionState {
+  readonly connection: string;
+  readonly state: "pending" | "completed" | "expired" | "cancelled";
+  readonly app?: string | null;
+  readonly requirement?: string | null;
+  readonly account?: { readonly id: string; readonly label: string };
+  readonly failure?: string;
+}
+
+export interface DisconnectResult {
+  readonly unlinked: boolean;
+  /** Also removed from Executor's vault (nothing else used it). */
+  readonly deleted: boolean;
+  /** "manual": the service keeps the grant until the user revokes it there. */
+  readonly revocation: "automatic" | "manual" | null;
+  readonly problem?: string;
+}
+
+/** `PUT /v1/connectors/:botId/grants`: what was installed. */
+export interface GrantResult {
+  readonly botId: string;
+  readonly allowlist: ConnectorAllowlist;
+  readonly snapshot: string;
+  /** Per app, as connectors-mcp saw it when generating (connected, not_connected…). */
+  readonly apps: ReadonlyArray<{ readonly app: string; readonly name?: string; readonly state: CatalogAppState; readonly tools: number; readonly reason?: string }>;
+  readonly tools: { readonly read: number; readonly ask: number };
+  /** The Bot folder's .mcp.json the launcher wrote. */
+  readonly mcpJson: string;
+  /** Other servers that file has (kept). */
+  readonly otherServers: ReadonlyArray<string>;
+  /** Paths the bundle's own rules deny that the bots settings do not (should stay empty). */
+  readonly uncoveredDenies: ReadonlyArray<string>;
+  readonly rules: { readonly ask: number; readonly allow: number; readonly pins: number };
+}
+
+export interface RevokeResult {
+  readonly deleted: boolean;
+  readonly uninstalled: boolean;
+  readonly mcpJson: string | null;
+  /** Where the Bot's audit was archived (it stays readable through `connectorAudit`), or null. */
+  readonly archivedAudit?: string | null;
+}
+
+export interface ConnectorsOverview {
+  readonly bots: ReadonlyArray<{
+    readonly botId: string;
+    readonly allowlist: ConnectorAllowlist | null;
+    readonly installed: boolean;
+    readonly snapshot: string | null;
+    readonly installedAt: string | null;
+    readonly problem: string | null;
+    /**
+     * Its sessions start without apps until fixed: `sandbox` (the grant can send, change or
+     * delete and Bash runs unsandboxed), `mcp_json_changed` (its .mcp.json entry was edited).
+     */
+    readonly paused?: "sandbox" | "mcp_json_changed" | "above_ceiling" | null;
+  }>;
+  /** From a current launcher: whether acting grants are allowed now (and what the sandbox lacks). */
+  readonly policy?: ConnectorSandboxPolicy & { readonly missing?: ReadonlyArray<string> };
+}
+
+/** One line of the connectors-mcp audit (inputs are never in it: a hash only). */
+export interface ConnectorAuditEntry {
+  readonly ts: string;
+  readonly bot?: string;
+  readonly mode?: string;
+  readonly tool: string;
+  readonly app?: string;
+  readonly appTool?: string;
+  readonly class?: ToolClassName;
+  readonly inputHash?: string;
+  /** auto (read), approved (asked first), proposed, refused. */
+  readonly decision: "auto" | "approved" | "proposed" | "refused";
+  /** ok, tool_error, error, denied, proposal, refused; pending: an intent line with no outcome (it may have been sent). */
+  readonly result: "ok" | "tool_error" | "error" | "denied" | "proposal" | "refused" | "pending";
+  /** `intent` (written before an acting call is sent) or `outcome`; the pair shares `callId`. */
+  readonly phase?: "intent" | "outcome";
+  readonly callId?: string;
+  /** The MCP client that asked (intent lines). */
+  readonly client?: string;
+  readonly backendApproval?: "none" | "accepted" | "declined";
+  readonly errorCode?: string;
+  readonly durationMs?: number;
+}
+
+export interface ConnectorAuditPage {
+  readonly entries: ReadonlyArray<ConnectorAuditEntry>;
+  readonly total: number;
+  readonly truncated: boolean;
+  /** Where the full log lives on the server host. */
+  readonly file: string;
+  /** The Bot's apps were revoked: this is its archived audit (only ever the same Bot's: slug and identity). */
+  readonly archived?: boolean;
+  /** When it was archived (the apps were removed), for "earlier activity". */
+  readonly archivedAt?: string | null;
+  /**
+   * The whole log checked against its hash chain and the heads the launcher recorded: `verified`,
+   * `altered` (with what broke), `unchained` (from before chaining), `too_large` (not checked).
+   * It catches edits by an agent or by accident, not by a process of the same Unix user.
+   */
+  readonly chain?: { readonly status: "verified" | "altered" | "unchained" | "too_large"; readonly breaks: ReadonlyArray<string>; readonly chained: number; readonly unchained: number };
+}
+
+export interface ConnectorsState {
+  readonly botId: string;
+  readonly allowlist: ConnectorAllowlist | null;
+  readonly manifest: unknown;
+  /** Files of the rules bundle (`connectors-mcp rules --out`). */
+  readonly bundle: ReadonlyArray<{ readonly name: string; readonly size: number }>;
+}
+
+/** One Bot on this install: a stored state, a Bot folder (`<root>/<botId>` with a bot.json), or both. */
+export interface BotFolderEntry {
+  readonly botId: string;
+  /** `<root>/<botId>` is a plain directory holding a regular-file bot.json. */
+  readonly folder: boolean;
+  /** The stored BotState, undecoded (never read from the Bot folder). */
+  readonly state: unknown | null;
+  /** Why `state` is null although something is there (a broken stored file, an ignored `.openbots/state.json`). */
+  readonly problem: string | null;
+  /** The stored state's revision, for `putBotState(…, { ifMatch })`. */
+  readonly revision: string | null;
+}
+
+/** What deleting a Bot folder would remove, and whether it may be (`GET /v1/bots/:botId/folder`). */
+export interface BotFolderInfo {
+  readonly exists: boolean;
+  /** Holds a regular bot.json. */
+  readonly bot: boolean;
+  /** Created by this API for a Bot that was never saved (a failed create may remove it). */
+  readonly createdHere: boolean;
+  readonly entries: number;
+  readonly bytes: number;
+  /** Every `.git` inside: the folder is not deleted while there is one. */
+  readonly checkouts: ReadonlyArray<string>;
+  /** Subfolders or files the launcher may not read: the folder is not deleted while there are any. Older launchers omit it. */
+  readonly unreadable?: ReadonlyArray<string>;
+  readonly truncated: boolean;
+  /**
+   * The Bot's conversation outside the folder, which the delete removes with it: Claude's
+   * transcripts of its sessions (`sessions`, `files`: transcript dirs and per-session files),
+   * Codex's session logs (`codexSessions`) and T3's logs of its threads (`providerLogs`), `bytes`
+   * in all; `kept`: what would stay, and why.
+   * Null when the launcher couldn't list it; older launchers omit it.
+   */
+  readonly transcripts?: BotTranscriptsInfo | null;
+}
+
+export interface BotTranscriptsInfo {
+  readonly sessions: number;
+  readonly files: number;
+  readonly providerLogs: number;
+  /** Codex's session logs (rollouts) of sessions that ran in the folder; older launchers omit it. */
+  readonly codexSessions?: number;
+  readonly bytes: number;
+  readonly kept: ReadonlyArray<string>;
+}
+
+/** What a folder delete removed outside the folder (launcher transcripts.mjs); `kept`: what it couldn't, and why. */
+export interface BotTranscriptsRemoval {
+  readonly sessions: number;
+  readonly removed: number;
+  readonly providerLogs: number;
+  /** Codex's session logs removed; older launchers omit it. */
+  readonly codexSessions?: number;
+  readonly bytes: number;
+  readonly kept: ReadonlyArray<string>;
+}
+
+export interface BotsListing {
+  /** Where Bot folders live: bot-web creates `<root>/<slug>`. */
+  readonly root: string;
+  /** `root` as configured and resolved (a symlinked home has two spellings). */
+  readonly roots: ReadonlyArray<string>;
+  /** Every name directly under `root`, every stored botId and every connector botId: a new slug must avoid these. */
+  readonly taken: ReadonlyArray<string>;
+  readonly bots: ReadonlyArray<BotFolderEntry>;
+  /** This install's salt for known-destination ids (64 hex), made once by the launcher; absent from an older one. */
+  readonly destinationSalt?: string;
+}
+
+/**
+ * The 404 error of a missing memory file. A launcher that predates the memory API answers its
+ * routes with the router's plain "not found" instead (`memoryApiMissing`).
+ */
+export const MISSING_MEMORY_FILE = "no such memory file";
+
+/**
+ * A memory-file call's 404 came from the router: this launcher has no memory API (older than
+ * this client). The memory handlers never answer "not found" themselves.
+ */
+export const memoryApiMissing = (result: { readonly ok: false; readonly status: number; readonly error: string }) => result.status === 404 && result.error === "not found";
+
+/** A memory file as the control API read it (`GET /v1/bots/:botId/memory/<path>`). */
+export interface MemoryFileRead {
+  readonly path: string;
+  readonly contents: string;
+  readonly size: number;
+  /** For `putMemoryFile(…, { ifMatch })`. */
+  readonly revision: string;
+}
+
+export interface MemoryFileWrite {
+  readonly path: string;
+  readonly size: number;
+  readonly revision: string;
+}
+
+/** A card, by its ids (the launcher reads it from T3 itself). */
+export interface RuleCardRef {
+  readonly threadId: string;
+  readonly requestId: string;
+}
+
+/** One saved approval rule (launcher rules.mjs): exact, narrow, from one card. */
+export interface SavedRule {
+  readonly id: string;
+  /** "edit", "command", "web-host" or "destination" (docs/hld/saved-rules.md). */
+  readonly kind: string;
+  /** The exact bytes it matches, e.g. `{ path: "/…/notes/plan.md" }`: shown verbatim, never summarized. */
+  readonly match: Readonly<Record<string, string | number>>;
+  /** A destination rule's line as its card showed it ("mcp__connectors__slack_chat_post_message → #team-ops"); its match is only a salted id. */
+  readonly label: string | null;
+  readonly createdAt: string;
+  readonly origin: RuleCardRef;
+  readonly uses: number;
+  readonly lastUsedAt: string | null;
+  readonly suspended: { readonly at: string; readonly reason: string } | null;
+}
+
+export interface BotRulesView {
+  readonly status: "ok" | "broken";
+  readonly problem: string | null;
+  readonly rules: ReadonlyArray<SavedRule>;
+}
+
+/** Most uses one rule gets in any 24 hours where the body or URL is unmatched (destination sends; web-host fetches in routines): the launcher's ruleDestination.mjs RULE_DAILY_CAP. Past it the card asks. */
+export const RULE_DAILY_CAP = 20;
+
+export interface RuleOffer {
+  readonly offered: boolean;
+  readonly kind: string | null;
+  /** e.g. "Edit notes/plan.md". */
+  readonly summary: string | null;
+  /** The exact bytes the rule would match (an edit rule: the file's absolute path): shown verbatim. */
+  readonly exact: string | null;
+  /**
+   * The card can't be answered any more (its session ended, or T3 closed it with nobody's answer: a
+   * Stop, a restart): the offer is "Allow next time" (the rule only, nothing is answered).
+   */
+  readonly next: boolean;
+  /** An "Allow next time" whose rule is already saved (and active): the card says so instead of offering it. */
+  readonly saved: boolean;
+  /** A web card's tool as Claude's own record names it ("WebFetch", "WebSearch"; T3 shows both alike), else null. */
+  readonly tool: string | null;
+  /** Why this tool and place never get a rule (a channel, a DM, an outside address…), for the card to say; null otherwise. */
+  readonly note: string | null;
+  /** Why not, when not offered. */
+  readonly reason: string | null;
+}
+
+export interface RuleUse {
+  readonly ruleId: string;
+  readonly requestId: string;
+  readonly summary: string | null;
+  readonly at: string | null;
+}
+
+/**
+ * A rule's exact bytes for display: hidden characters (bidi controls, zero-width, tags) spelled out
+ * as ⟦U+202E⟧, and every control character (C0, DEL, C1) too, so what is shown is never reordered
+ * or hidden from what is matched (step 2 review).
+ */
+export function visibleRuleBytes(text: string): string {
+  return revealText(text).replace(/[\u0000-\u001f\u007f-\u009f]/g, (char) => `⟦U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟧`);
+}
+
+/** A launcher rule as bot-web keeps it (anything malformed is dropped). */
+export function normalizeSavedRule(raw: unknown): ReadonlyArray<SavedRule> {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return [];
+  const rule = raw as Record<string, unknown>;
+  const origin = (rule.origin ?? {}) as Record<string, unknown>;
+  const match = rule.match !== null && typeof rule.match === "object" && !Array.isArray(rule.match) ? (rule.match as Record<string, unknown>) : null;
+  if (typeof rule.id !== "string" || typeof rule.kind !== "string" || match === null || typeof origin.threadId !== "string" || typeof origin.requestId !== "string") return [];
+  const suspended = rule.suspended !== null && typeof rule.suspended === "object" ? (rule.suspended as Record<string, unknown>) : null;
+  return [
+    {
+      id: rule.id,
+      kind: rule.kind,
+      match: Object.fromEntries(Object.entries(match).filter((entry): entry is [string, string | number] => typeof entry[1] === "string" || typeof entry[1] === "number")),
+      label: typeof rule.label === "string" ? rule.label : null,
+      createdAt: typeof rule.createdAt === "string" ? rule.createdAt : "",
+      origin: { threadId: origin.threadId, requestId: origin.requestId },
+      uses: typeof rule.uses === "number" ? rule.uses : 0,
+      lastUsedAt: typeof rule.lastUsedAt === "string" ? rule.lastUsedAt : null,
+      suspended: suspended !== null && typeof suspended.at === "string" && typeof suspended.reason === "string" ? { at: suspended.at, reason: suspended.reason } : null,
+    },
+  ];
+}
+
+export type ControlResult<A> =
+  | {
+      readonly ok: true;
+      readonly value: A;
+      readonly etag?: string | null;
+      /** A download's type as the launcher sniffed it from the bytes (`X-OpenBots-Mime`). */
+      readonly mime?: string | null;
+    }
+  | {
+      readonly ok: false;
+      readonly status: number;
+      readonly error: string;
+      /** A machine-readable reason, e.g. `sandbox_required` (a grant that acts while Bash runs unsandboxed). */
+      readonly code?: string;
+      /** Which refusal of that code, when the launcher says (push: `metadata`, `launcher_port`, `loopback`…). */
+      readonly reason?: string;
+    };
+
+export interface ControlClientOptions {
+  /** e.g. http://127.0.0.1:4779 */
+  readonly url: string;
+  readonly token: string;
+  readonly fetch?: typeof globalThis.fetch;
+}
+
+/** `GET /v1/routines/clock`. */
+export interface RoutineClockInfo {
+  readonly version: 1;
+  /** The server's (this launcher host's) zone: T3 runs fixed-time routines on its wall clock. */
+  readonly serverTimeZone: string;
+  /** The install's zone (the owner's), null until a browser sets it. */
+  readonly timeZone: string | null;
+  readonly routines: Readonly<Record<string, RoutineClockEntry>>;
+}
+
+/** What bot-web posts with a routine (the launcher stamps `savedAt` and settles `state`). */
+export type RoutineClockInput = Pick<RoutineClockEntry, "botId" | "timeZone" | "when" | "source" | "baseRunCount" | "wrote">;
+
+export function makeControlClient(options: ControlClientOptions) {
+  const base = options.url.replace(/\/+$/, "");
+  // A plain fetch client on purpose: bot-web and scripts call it from event handlers, not Effect code.
+  // @effect-diagnostics-next-line globalFetch:off
+  const doFetch = options.fetch ?? ((input: string, init?: RequestInit) => globalThis.fetch(input, init));
+  const segment = (value: string) => encodeURIComponent(value);
+
+  async function handoffAction(id: string, action: "decline" | "answer" | "stop"): Promise<ControlResult<HandoffRecord | null>> {
+    const result = await call<unknown>("POST", `/v1/handoffs/${encodeURIComponent(id)}/${action}`, { json: {} });
+    return result.ok ? { ok: true, value: normalizeHandoffRecords([record(result.value).record])[0] ?? null } : result;
+  }
+
+  async function call<A>(
+    method: string,
+    path: string,
+    body?: { json: unknown } | { bytes: Uint8Array },
+    extraHeaders: Readonly<Record<string, string>> = {},
+  ): Promise<ControlResult<A>> {
+    const headers: Record<string, string> = { authorization: `Bearer ${options.token}`, ...extraHeaders };
+    let payload: string | Uint8Array | undefined;
+    if (body && "json" in body) {
+      headers["content-type"] = "application/json";
+      payload = JSON.stringify(body.json);
+    } else if (body) {
+      headers["content-type"] = "application/octet-stream";
+      payload = body.bytes;
+    }
+    let response: Response;
+    try {
+      response = await doFetch(`${base}${path}`, {
+        method,
+        headers,
+        ...(payload === undefined ? {} : { body: payload as NonNullable<RequestInit["body"]> }),
+      });
+    } catch {
+      // Nothing answered (offline, the computer asleep, the launcher stopped). Never the fetch's own
+      // text ("TypeError: Failed to fetch"): it says nothing a person can act on (QA pass 2, B6).
+      return { ok: false, status: 0, error: "Can't reach your computer right now: the OpenBots launcher didn't answer.", code: "unreachable" };
+    }
+    const type = response.headers.get("content-type") ?? "";
+    if (!response.ok) {
+      const body = type.includes("json") ? ((await response.json().catch(() => null)) as { error?: string; code?: string; reason?: string } | null) : null;
+      return {
+        ok: false,
+        status: response.status,
+        error: body?.error ?? `${method} ${path} failed (${response.status})`,
+        ...(typeof body?.code === "string" ? { code: body.code } : {}),
+        ...(typeof body?.reason === "string" ? { reason: body.reason } : {}),
+      };
+    }
+    if (type.includes("json")) return { ok: true, value: (await response.json()) as A, etag: response.headers.get("etag") };
+    return { ok: true, value: new Uint8Array(await response.arrayBuffer()) as A, mime: response.headers.get("x-openbots-mime") };
+  }
+
+  const botsInfo = async (pending: Promise<ControlResult<unknown>>): Promise<ControlResult<BotsProviderInfo>> => {
+    const result = await pending;
+    return result.ok ? { ok: true, value: normalizeBotsProviderInfo(result.value) } : result;
+  };
+
+  const codexInfo = async (pending: Promise<ControlResult<unknown>>): Promise<ControlResult<CodexBotsInfo>> => {
+    const result = await pending;
+    return result.ok ? { ok: true, value: normalizeCodexBotsInfo(result.value) } : result;
+  };
+
+  return {
+    health: () => call<ControlHealth>("GET", "/v1/health"),
+    /** The codex-bots instance's CODEX_HOME and config as the launcher keeps them (docs/hld/codex-bots.md). */
+    codexBots: () => codexInfo(call<unknown>("GET", "/v1/codex-bots")),
+    /** Creates CODEX_HOME and (re)writes its config.toml; run it before registering the instance. */
+    /** `retrySandbox`: run Codex's sandbox trial again even if one just failed (Re-check, RC3-04). */
+    ensureCodexBots: (options: { readonly retrySandbox?: boolean } = {}) => codexInfo(call<unknown>("POST", "/v1/codex-bots/ensure", { json: options.retrySandbox === true ? { retrySandbox: true } : {} })),
+    /** What Codex would load by itself from a Bot's folder (`.codex/`, `.agents/`, AGENTS.override.md, `.git`): checked before a send. */
+    codexFolderCheck: (botId: string) => call<{ readonly botId: string; readonly names: ReadonlyArray<string> }>("GET", `/v1/codex-bots/folder/${segment(botId)}`),
+    /** What accepting a codex-bots approval would do: the model's own call, read from the session's rollout. */
+    /** `folder`: the asking thread's Bot folder; the launcher answers only for a call its own session made. */
+    codexApprovalCheck: async (input: { readonly callId: string; readonly kind: "command" | "file-change"; readonly folder: string; readonly prepare?: boolean }): Promise<ControlResult<CodexApprovalCheckResult>> => {
+      const result = await call<unknown>("POST", "/v1/codex-bots/approval-check", { json: input });
+      return result.ok ? { ok: true, value: normalizeCodexApprovalCheck(result.value) } : result;
+    },
+    /**
+     * May a Claude session's edit grant allow this file edit (RC3-08)? The launcher resolves each
+     * file (links followed) and allows it only inside `folder`, a known Bot folder, and never a
+     * persona or protected path. Anything else (or no answer) is a refusal: the card asks.
+     */
+    editGrantCheck: async (input: { readonly folder: string; readonly files: ReadonlyArray<string> }): Promise<ControlResult<{ readonly allowed: boolean; readonly reason: string | null }>> => {
+      const result = await call<unknown>("POST", "/v1/bots/edit-check", { json: input });
+      if (!result.ok) return result;
+      const value = record(result.value);
+      return { ok: true, value: { allowed: value.allowed === true, reason: typeof value.reason === "string" ? value.reason : null } };
+    },
+    /**
+     * Saved approval rules ("Always allow", docs/hld/saved-rules.md). The launcher makes a rule
+     * only from a card it reads from T3 itself: these calls name the card, never the rule.
+     */
+    /**
+     * Handoffs (docs/hld/handoffs-rooms.md §2.12): the ledger's records for a Bot (both directions),
+     * and the owner's taps. `status: "broken"` (with `problem`): the ledger can't be read, nothing
+     * is delivered, and every run counts as a handoff run (fail closed).
+     */
+    handoffs: {
+      list: async (botId: string): Promise<ControlResult<HandoffList>> => handoffList(await call<unknown>("GET", `/v1/handoffs?bot=${encodeURIComponent(botId)}`)),
+      /** Every Bot's open records in one read (`?open=1`): the roster's lines and the needs-you badge. */
+      listOpen: async (): Promise<ControlResult<HandoffList>> => handoffList(await call<unknown>("GET", "/v1/handoffs?open=1")),
+      /** Send once, or Always allow (`always`: the pair's rule for this direction, owner-started chains only). */
+      send: async (id: string, options: { readonly always?: boolean } = {}): Promise<ControlResult<{ readonly record: HandoffRecord | null; readonly ruleId: string | null }>> => {
+        const result = await call<unknown>("POST", `/v1/handoffs/${encodeURIComponent(id)}/send`, { json: options.always === true ? { always: true } : {} });
+        if (!result.ok) return result;
+        const value = record(result.value);
+        return { ok: true, value: { record: normalizeHandoffRecords([value.record])[0] ?? null, ruleId: typeof value.ruleId === "string" ? value.ruleId : null } };
+      },
+      /** Don't send (a waiting handoff), or Keep here (a waiting answer). */
+      decline: (id: string): Promise<ControlResult<HandoffRecord | null>> => handoffAction(id, "decline"),
+      /** Send the waiting answer back. */
+      sendAnswer: (id: string): Promise<ControlResult<HandoffRecord | null>> => handoffAction(id, "answer"),
+      stop: (id: string): Promise<ControlResult<HandoffRecord | null>> => handoffAction(id, "stop"),
+      settings: async (): Promise<ControlResult<HandoffSettings>> => {
+        const result = await call<unknown>("GET", "/v1/handoffs/settings");
+        return result.ok ? { ok: true, value: normalizeHandoffSettings(record(result.value).settings) } : result;
+      },
+      saveSettings: async (patch: { readonly paused?: boolean; readonly caps?: Partial<HandoffSettings["caps"]> }): Promise<ControlResult<HandoffSettings>> => {
+        const result = await call<unknown>("PUT", "/v1/handoffs/settings", { json: patch });
+        return result.ok ? { ok: true, value: normalizeHandoffSettings(record(result.value).settings) } : result;
+      },
+      /** Stop all (and a roster Stop): pause handoffs until the owner turns them back on in Settings (a phone may: it only narrows). */
+      pause: async (): Promise<ControlResult<HandoffSettings>> => {
+        const result = await call<unknown>("POST", "/v1/handoffs/pause", { json: {} });
+        return result.ok ? { ok: true, value: normalizeHandoffSettings(record(result.value).settings) } : result;
+      },
+    },
+    rules: {
+      /** The Bot's rules for its Rules page; `status: "broken"` (with `problem`) answers nothing. */
+      list: async (botId: string): Promise<ControlResult<BotRulesView>> => {
+        const result = await call<unknown>("GET", `/v1/bots/${encodeURIComponent(botId)}/rules`);
+        if (!result.ok) return result;
+        const value = record(result.value);
+        return { ok: true, value: { status: value.status === "ok" ? "ok" : "broken", problem: typeof value.problem === "string" ? value.problem : null, rules: (Array.isArray(value.rules) ? value.rules : []).flatMap((rule) => normalizeSavedRule(rule)) } };
+      },
+      /** May this card be "Always allow"? */
+      check: async (botId: string, card: RuleCardRef): Promise<ControlResult<RuleOffer>> => {
+        const result = await call<unknown>("POST", `/v1/bots/${encodeURIComponent(botId)}/rules/check`, { json: card });
+        if (!result.ok) return result;
+        const value = record(result.value);
+        return { ok: true, value: { offered: value.offered === true && typeof value.exact === "string", kind: typeof value.kind === "string" ? value.kind : null, summary: typeof value.summary === "string" ? value.summary : null, exact: typeof value.exact === "string" ? value.exact : null, next: value.next === true, saved: value.next === true && value.saved === true, tool: typeof value.tool === "string" ? value.tool : null, note: typeof value.note === "string" ? value.note : null, reason: typeof value.reason === "string" ? value.reason : null } };
+      },
+      /**
+       * "Always allow": the rule from the card, and Allow once for the card. `exact`: the bytes the
+       * card showed (the offer's `exact`); the launcher refuses unless they are the rule's now.
+       * `nextTime`: "Allow next time" on a card whose session ended (the offer's `next`): the rule only.
+       */
+      create: async (botId: string, card: RuleCardRef, exact: string, options: { readonly nextTime?: boolean } = {}): Promise<ControlResult<{ readonly rule: SavedRule | null; readonly answered: boolean; readonly summary: string | null }>> => {
+        const result = await call<unknown>("POST", `/v1/bots/${encodeURIComponent(botId)}/rules`, { json: { ...card, exact, ...(options.nextTime ? { nextTime: true } : {}) } });
+        if (!result.ok) return result;
+        const value = record(result.value);
+        return { ok: true, value: { rule: normalizeSavedRule(value.rule)[0] ?? null, answered: value.answered === true, summary: typeof value.summary === "string" ? value.summary : null } };
+      },
+      revoke: async (botId: string, ruleId: string): Promise<ControlResult<null>> => {
+        const result = await call<unknown>("DELETE", `/v1/bots/${encodeURIComponent(botId)}/rules/${encodeURIComponent(ruleId)}`);
+        return result.ok ? { ok: true, value: null } : result;
+      },
+      /** The user's Deny lost the race to the rule (`deny-race`), or the user pauses it. */
+      suspend: async (botId: string, ruleId: string, input: { readonly reason: "deny-race" | "paused"; readonly requestId?: string }): Promise<ControlResult<null>> => {
+        const result = await call<unknown>("POST", `/v1/bots/${encodeURIComponent(botId)}/rules/${encodeURIComponent(ruleId)}/suspend`, { json: input });
+        return result.ok ? { ok: true, value: null } : result;
+      },
+      resume: async (botId: string, ruleId: string): Promise<ControlResult<null>> => {
+        const result = await call<unknown>("POST", `/v1/bots/${encodeURIComponent(botId)}/rules/${encodeURIComponent(ruleId)}/resume`, { json: {} });
+        return result.ok ? { ok: true, value: null } : result;
+      },
+      /** The cards rules allowed in a thread: the feed's "Allowed by rule". */
+      uses: async (botId: string, threadId: string): Promise<ControlResult<ReadonlyArray<RuleUse>>> => {
+        const result = await call<unknown>("GET", `/v1/bots/${encodeURIComponent(botId)}/rules/uses?thread=${encodeURIComponent(threadId)}`);
+        if (!result.ok) return result;
+        const uses = record(result.value).uses;
+        return {
+          ok: true,
+          value: (Array.isArray(uses) ? uses : []).flatMap((use) => {
+            const entry = record(use);
+            return typeof entry.ruleId === "string" && typeof entry.requestId === "string"
+              ? [{ ruleId: entry.ruleId, requestId: entry.requestId, summary: typeof entry.summary === "string" ? entry.summary : null, at: typeof entry.at === "string" ? entry.at : null }]
+              : [];
+          }),
+        };
+      },
+      /** Claims a card: the user has it on screen (`user`, always granted), or a tab's edit grant would answer it (`grant`). */
+      claim: async (card: RuleCardRef, owner: "user" | "grant"): Promise<ControlResult<{ readonly claimed: boolean; readonly holder: string | null }>> => {
+        const result = await call<unknown>("POST", "/v1/rules/claims", { json: { ...card, owner } });
+        if (!result.ok) return result;
+        const value = record(result.value);
+        return { ok: true, value: { claimed: value.claimed === true, holder: typeof value.holder === "string" ? value.holder : null } };
+      },
+      release: async (card: RuleCardRef, owner: "user" | "grant"): Promise<ControlResult<null>> => {
+        const result = await call<unknown>("DELETE", "/v1/rules/claims", { json: { ...card, owner } });
+        return result.ok ? { ok: true, value: null } : result;
+      },
+    },
+    botsProvider: () => botsInfo(call<unknown>("GET", "/v1/bots-provider")),
+    /** Creates the dir if needed and (re)writes its settings.json; idempotent. */
+    ensureBotsProvider: () => botsInfo(call<unknown>("POST", "/v1/bots-provider/ensure", { json: {} })),
+    /** Replaces the launcher-managed connector ask rules (`mcp__<server>__<tool>`); user rules stay. */
+    setConnectorAskRules: (rules: ReadonlyArray<string>) =>
+      botsInfo(call<unknown>("PUT", "/v1/bots-provider/ask-rules", { json: { rules } })),
+    /** Patches the super-user options and rewrites the settings. */
+    setBotsProviderOptions: (options: Partial<Pick<BotsProviderOptions, "sandbox" | "userMcpServers" | "unsandboxedConnectors">> & { readonly confirm?: string }) =>
+      botsInfo(call<unknown>("PUT", "/v1/bots-provider/options", { json: options })),
+    connectors: (botId: string) => call<ConnectorsState>("GET", `/v1/connectors/${segment(botId)}`),
+    /** Revokes every app of a Bot: its `.mcp.json` entry, rules bundle and connector state; the rules are recomputed. */
+    removeConnectors: (botId: string) => call<RevokeResult>("DELETE", `/v1/connectors/${segment(botId)}`),
+    /**
+     * Applies a Bot's grant end to end (the launcher writes the allowlist, generates the rules
+     * bundle, installs the `.mcp.json` entry and the managed rules). An empty `apps` revokes all.
+     */
+    applyGrants: (botId: string, allowlist: ConnectorAllowlist) =>
+      call<GrantResult | RevokeResult>("PUT", `/v1/connectors/${segment(botId)}/grants`, { json: allowlist }),
+    /** Every Bot's grant and whether it is installed. */
+    connectorsOverview: () => call<ConnectorsOverview>("GET", "/v1/connectors"),
+    /** Regenerates installed Bots (granted `app`, or all), e.g. after an account changed. */
+    refreshConnectors: (app?: string) =>
+      call<{ readonly refreshed: ReadonlyArray<string>; readonly failed: ReadonlyArray<{ readonly botId: string; readonly error: string }> }>("POST", "/v1/connectors/refresh", { json: app === undefined ? {} : { app } }),
+    /** The Bot's connector audit, newest first. */
+    connectorAudit: (botId: string, limit = 50) => call<ConnectorAuditPage>("GET", `/v1/connectors/${segment(botId)}/audit?limit=${Math.max(1, Math.min(500, Math.trunc(limit)))}`),
+    /** Executor as the launcher sees it (never its key). */
+    executor: () => call<ExecutorStatus>("GET", "/v1/executor"),
+    /** Every grantable app with requirements, linked accounts and classed tools. */
+    executorCatalog: (options: { readonly fresh?: boolean } = {}) => call<ExecutorCatalog>("GET", `/v1/executor/catalog${options.fresh ? "?fresh=1" : ""}`),
+    /** A one-use connect link for Executor's own page (open it in a new tab), then poll `connection`. */
+    startConnection: (input: { readonly app: string; readonly requirement: string; readonly scope?: "app" | "user"; readonly account?: string }) =>
+      call<ConnectionLink>("POST", "/v1/executor/connections", { json: input }),
+    connection: (id: string) => call<ConnectionState>("GET", `/v1/executor/connections/${segment(id)}`),
+    cancelConnection: (id: string) => call<ConnectionState>("POST", `/v1/executor/connections/${segment(id)}/cancel`, { json: {} }),
+    /** Unlinks an account from an app (and deletes it from Executor's vault when nothing else uses it). */
+    disconnectAccount: (input: { readonly app: string; readonly requirement: string; readonly account: string; readonly scope?: "app" | "user" }) =>
+      call<DisconnectResult>("POST", "/v1/executor/disconnect", { json: input }),
+    /** A one-use pairing link into Executor's own dashboard (add apps from its catalog). */
+    executorDashboardLink: (path: "/apps" | "/apps/add" | "/accounts" | `/apps/${string}` = "/apps/add") =>
+      call<{ readonly url: string; readonly expiresAt: string | null }>("POST", "/v1/executor/dashboard-link", { json: { path } }),
+    getBundleFile: (botId: string, name: string) =>
+      call<Uint8Array>("GET", `/v1/connectors/${segment(botId)}/bundle/${segment(name)}`),
+    removeBundleFile: (botId: string, name: string) =>
+      call<{ readonly deleted: boolean }>("DELETE", `/v1/connectors/${segment(botId)}/bundle/${segment(name)}`),
+    /** Push notifications (ntfy) as the launcher keeps them: config (never the token), worker state, last delivery. */
+    notifications: () => call<NotificationsInfo>("GET", "/v1/notifications"),
+    /**
+     * Patches the push config (absent fields stay; `token: null` removes the token). The server URL
+     * is checked against the SSRF rules: 400 `private_address` (allow servers on your own network),
+     * `blocked_address`, `https_required`, `bad_url`; `no_topic` when turning on without a topic.
+     */
+    saveNotifications: (input: PushConfigInput) => call<NotificationsSaved>("PUT", "/v1/notifications", { json: input }),
+    /** One test push with the saved config (works while push is off); 429 after 5 a minute, 502 when ntfy refuses. */
+    testNotification: () => call<PushTestResult>("POST", "/v1/notifications/test", { json: {} }),
+    /**
+     * Registers this browser's Web Push subscription (its `PushSubscription.toJSON()`): the same
+     * endpoint replaces its earlier entry. 400 `push_service_unknown` for a push service the launcher
+     * doesn't know, `bad_subscription` for keys that aren't a P-256 point and a 16-byte secret.
+     */
+    /** The launcher's VAPID public key (the browser's `applicationServerKey`), minted on first use. */
+    webPushKey: () => call<{ readonly vapidPublicKey: string }>("POST", "/v1/notifications/webpush/key", { json: {} }),
+    subscribeWebPush: (input: WebPushSubscribeInput) => call<WebPushSubscriptionView>("PUT", "/v1/notifications/webpush/subscriptions", { json: input }),
+    /** Removes one device's subscription (this browser's, or a device revoked from Settings). */
+    unsubscribeWebPush: (id: string) => call<{ readonly removed: boolean }>("DELETE", `/v1/notifications/webpush/subscriptions/${segment(id)}`),
+    /** One test push to that device only; 429 after 5 a minute, 502 when its push service refuses. */
+    testWebPush: (id: string) => call<PushTestResult>("POST", `/v1/notifications/webpush/subscriptions/${segment(id)}/test`, { json: {} }),
+    /** Every Bot (stored state and/or folder) and the names a new slug must avoid. */
+    listBots: () => call<BotsListing>("GET", "/v1/bots"),
+    /** The stored BotState (404 when there is none), with its revision as `etag`; botId is the Bot's local slug. */
+    botState: (botId: string) => call<unknown>("GET", `/v1/bots/${segment(botId)}/state`),
+    /**
+     * Stores an encoded BotState (its `slug` must equal botId); returns what was stored, with the
+     * new revision as `etag`. A stored state is only replaced over the revision it was read at:
+     * `ifMatch` (412 when it changed since, 428 without one). `create`: only when there is no
+     * stored state yet (412 for an `ifMatch` then: nothing to match).
+     */
+    putBotState: (botId: string, state: unknown, conditions: { readonly ifMatch?: string | null; readonly create?: boolean } = {}) =>
+      call<unknown>("PUT", `/v1/bots/${segment(botId)}/state`, { json: state }, {
+        ...(conditions.ifMatch ? { "if-match": conditions.ifMatch.startsWith('"') ? conditions.ifMatch : `"${conditions.ifMatch}"` } : {}),
+        ...(conditions.create ? { "if-none-match": "*" } : {}),
+      }),
+    /** Removes the stored state. */
+    removeBotState: (botId: string) => call<{ readonly deleted: boolean }>("DELETE", `/v1/bots/${segment(botId)}/state`),
+    /**
+     * Creates `<root>/<botId>` exclusively (409 when the name is in use) for a new Bot, after
+     * removing an earlier Bot's Claude transcripts filed under that path (`leftovers`). 409 with
+     * `code: "transcripts_kept"` (and nothing created) when some of them can't be removed: the new
+     * Bot would see them (another folder's sessions that Claude names alike, a symlink…).
+     */
+    createBotFolder: (botId: string) =>
+      call<{ readonly created: true; readonly path: string; readonly leftovers?: BotTranscriptsRemoval }>("POST", `/v1/bots/${segment(botId)}/folder`, { json: {} }),
+    /** What deleting `<root>/<botId>` would remove (git checkouts inside block it). */
+    botFolder: (botId: string) => call<BotFolderInfo>("GET", `/v1/bots/${segment(botId)}/folder`),
+    /**
+     * Deletes `<root>/<botId>`: a plain folder with a bot.json (or made here for a create that
+     * failed), no .git anywhere; then, with no folder left there, Claude's transcripts of its
+     * sessions and T3's logs of the threads its stored state names (`transcripts`; older
+     * launchers omit it). Call it before removing the state.
+     */
+    removeBotFolder: (botId: string) => call<{ readonly deleted: boolean; readonly transcripts?: BotTranscriptsRemoval }>("DELETE", `/v1/bots/${segment(botId)}/folder`),
+    /**
+     * Deletes one of the Bot's side chats (docs/hld/side-chats.md): the launcher reads the thread
+     * from the server (it must be in the Bot's folder, and not its home chat or an earlier one),
+     * deletes it, then removes its sessions' transcripts and its log (`transcripts`).
+     */
+    /**
+     * Right before a Bot's delete: the launcher lists every thread of its project from the server
+     * (side chats, routines' fresh-chat runs, archived ones) for the folder delete to sweep.
+     */
+    captureBotChats: (botId: string) => call<{ readonly threads: number }>("POST", `/v1/bots/${segment(botId)}/chats/capture`, { json: {} }),
+    deleteBotChat: (botId: string, threadId: string) =>
+      call<{ readonly deleted: boolean; readonly transcripts: BotTranscriptsRemoval }>("DELETE", `/v1/bots/${segment(botId)}/chats/${segment(threadId)}`),
+    /**
+     * A memory file of the Bot's folder (`MEMORY.md`, `memory/…/<name>.md`), never through a
+     * symlink: its contents and revision (404 when missing, 403 when a link is on the way).
+     */
+    /** The Bot's bot.json as the launcher reads it (a phone's server session can't read files). */
+    botSpec: (botId: string) => call<{ readonly contents: string }>("GET", `/v1/bots/${segment(botId)}/spec`),
+    /** The Bot's memory files (MEMORY.md, USER.md, memory/**.md), for a phone. */
+    memoryFiles: (botId: string) => call<{ readonly files: ReadonlyArray<{ readonly path: string; readonly size: number }> }>("GET", `/v1/bots/${segment(botId)}/memory`),
+    memoryFile: (botId: string, file: string) => call<MemoryFileRead>("GET", `/v1/bots/${segment(botId)}/memory/${file.split("/").map(segment).join("/")}`),
+    /**
+     * Writes a memory file atomically. Over an existing file it needs the `ifMatch` revision it
+     * was read at (412 when it changed since, 428 without); a new file takes none.
+     */
+    putMemoryFile: (botId: string, file: string, contents: string, conditions: { readonly ifMatch?: string | null } = {}) =>
+      call<MemoryFileWrite>("PUT", `/v1/bots/${segment(botId)}/memory/${file.split("/").map(segment).join("/")}`, { json: { contents } }, {
+        ...(conditions.ifMatch ? { "if-match": conditions.ifMatch.startsWith('"') ? conditions.ifMatch : `"${conditions.ifMatch}"` } : {}),
+      }),
+    /** The cap on automatic work for every Bot: defaults, today's counts, pauses, the launcher's zone and worker. */
+    limits: () => call<LimitsOverview>("GET", "/v1/limits"),
+    /** Changes the default caps (`{ defaults: { runsPerDay?, weightedTokensPerDay? } }`). */
+    putLimits: (body: { readonly defaults: Partial<LimitValues> }) => call<LimitsOverview>("PUT", "/v1/limits", { json: body }),
+    /** One Bot's caps, today's automatic runs and tokens, today's pause (if the limit paused it) and its events. */
+    botLimits: (botId: string) => call<BotLimitsResponse>("GET", `/v1/bots/${segment(botId)}/limits`),
+    /**
+     * Changes one Bot's caps; `resume: true` is "Raise and resume" (409 `still_over_cap` while the
+     * cap is at or below today's count, 503 when the launcher can't reach T3), `acknowledge: true`
+     * is "Keep paused" (the card goes; routines still resume at midnight).
+     */
+    putBotLimits: (botId: string, body: BotLimitsPatch) => call<BotLimitsResponse>("PUT", `/v1/bots/${segment(botId)}/limits`, { json: body }),
+    /** GET /v1/routines/clock: the server's zone, the install's, and each routine's record (docs/hld/routine-proposals.md). */
+    routineClock: () => call<RoutineClockInfo>("GET", "/v1/routines/clock"),
+    /** PUT /v1/routines/clock: the install's time zone (the owner's). */
+    setRoutineZone: (timeZone: string) => call<RoutineClockInfo>("PUT", "/v1/routines/clock", { json: { timeZone } }),
+    /** PUT /v1/routines/clock/:taskId: a routine's wall time, zone and source, saved with the routine. */
+    putRoutineClock: (taskId: string, entry: RoutineClockInput) => call<RoutineClockInfo>("PUT", `/v1/routines/clock/${segment(taskId)}`, { json: entry }),
+    /** DELETE /v1/routines/clock/:taskId: the routine was deleted. */
+    deleteRoutineClock: (taskId: string) => call<RoutineClockInfo>("DELETE", `/v1/routines/clock/${segment(taskId)}`),
+    /**
+     * POST /v1/routines/clock/claims: a proposal card claimed before its routine is created (one tab
+     * at a time). 409 `claimed` (another tab is on it), 409 `created` (its routine exists; `reason` is its id).
+     */
+    claimProposal: (source: string) => call<{ readonly claimed: true; readonly expiresInMs: number }>("POST", "/v1/routines/clock/claims", { json: { source } }),
+    /** POST /v1/routines/clock/claims/release: a create that failed gives the card back. */
+    releaseProposal: (source: string) => call<{ readonly released: true }>("POST", "/v1/routines/clock/claims/release", { json: { source } }),
+    /**
+     * PUT /v1/bots/:botId/files/inbox/:name: one upload (25 MB at most) into the Bot's inbox/. The
+     * launcher makes the name (a taken one gets " (2)") and answers the entry; 413 `inbox_full`.
+     */
+    uploadFile: (botId: string, name: string, bytes: Uint8Array) =>
+      call<FileEntry>("PUT", `/v1/bots/${segment(botId)}/files/inbox/${segment(uploadSegment(name))}`, { bytes }),
+    /**
+     * GET /v1/bots/:botId/files/inbox|out: newest first, at most 500 under one work budget
+     * (`truncated`: there is more). `paths` (at most 50, `out/…` or `inbox/…`): just those files.
+     */
+    listFiles: (botId: string, area: FileArea, options: { readonly paths?: ReadonlyArray<string> } = {}) =>
+      call<{ readonly files: ReadonlyArray<FileEntry>; readonly truncated?: boolean }>(
+        "GET",
+        `/v1/bots/${segment(botId)}/files/${area}${options.paths && options.paths.length > 0 ? `?${options.paths.map((path) => `path=${encodeURIComponent(path)}`).join("&")}` : ""}`,
+      ),
+    /** GET /v1/bots/:botId/files/<path>: the bytes and the type the launcher sniffed (`mime`). */
+    downloadFile: (botId: string, path: string) => call<Uint8Array>("GET", `/v1/bots/${segment(botId)}/files/${path.split("/").map(segment).join("/")}`),
+    /** DELETE /v1/bots/:botId/files/inbox/:name. */
+    removeUpload: (botId: string, name: string) => call<{ readonly removed: string }>("DELETE", `/v1/bots/${segment(botId)}/files/inbox/${segment(name)}`),
+    /** Drops a deleted Bot's caps and counts (the delete flow), so a new Bot on its slug starts on the defaults. */
+    removeBotLimits: (botId: string) => call<{ readonly removed: { readonly config: boolean; readonly ledger: boolean } }>("DELETE", `/v1/bots/${segment(botId)}/limits`),
+    /** Phones over remote access (./devices.ts; docs/hld/phone-loop.md §7.6). */
+    devices: {
+      /** This credential: its scopes, and its device when it is a phone's. */
+      self: () => call<DeviceSelf>("GET", "/v1/devices/self"),
+      /** Sign out this phone: its launcher token, server session and pushes go. */
+      signOut: () => call<DeviceRevoked>("DELETE", "/v1/devices/self"),
+      /** A fresh 2-minute server pairing and a rotated launcher token (the phone renews before its session ends). */
+      renew: () => call<DeviceClaim>("POST", "/v1/devices/self/renew", { json: {} }),
+      /** After the new pairing was exchanged: the server sessions from before go. */
+      renewed: () => call<{ readonly revoked: number }>("POST", "/v1/devices/self/renewed", { json: {} }),
+      /** The computer only: every paired phone. */
+      list: () => call<{ readonly devices: ReadonlyArray<DeviceView>; readonly openCodes: number }>("GET", "/v1/devices"),
+      /** The computer only: a one-time code and link for Add a phone (409 `remote_off` while remote access is off). */
+      code: (label?: string) => call<DeviceCode>("POST", "/v1/devices/codes", { json: label === undefined ? {} : { label } }),
+      revoke: (id: string) => call<DeviceRevoked>("DELETE", `/v1/devices/${segment(id)}`),
+      revokeAll: () => call<{ readonly revoked: ReadonlyArray<{ readonly id: string } & DeviceRevoked> }>("DELETE", "/v1/devices"),
+    },
+    /** Remote access (the computer only): status, a check now, off. It is turned on with `openbots url`. */
+    remote: {
+      status: () => call<RemoteStatus>("GET", "/v1/remote"),
+      check: () => call<RemoteStatus>("POST", "/v1/remote/check", { json: {} }),
+      off: () => call<RemoteStatus>("POST", "/v1/remote/off", { json: {} }),
+    },
+  };
+}
+
+export type ControlClient = ReturnType<typeof makeControlClient>;
+
+/** A picked file's name as one path segment (the launcher makes the real name): never a separator or a dot segment. */
+export function uploadSegment(name: string): string {
+  const plain = name.replace(/[/\\\u0000]/gu, "-").trim();
+  return plain === "" || plain === "." || plain === ".." ? "file" : plain;
+}
+
+export * from "./codexBots.ts";
+export * from "./devices.ts";

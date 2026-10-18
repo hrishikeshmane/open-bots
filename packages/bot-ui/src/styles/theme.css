@@ -1,0 +1,857 @@
+/*
+ * open-bots theme. The single source of design tokens for bot-web (and any
+ * future web surface). Do not add colors elsewhere: add a token here.
+ *
+ * Values come from docs/hld/mockup.html, which follows T3 Code's default
+ * palette. They are exposed twice:
+ *   1. the mockup's own names (--canvas, --surface, --strong, --faint, --bot…)
+ *      as Tailwind colors: bg-canvas, text-strong, bg-bot, shadow-float…
+ *   2. T3's semantic names (--background, --foreground, --popover, --primary,
+ *      --muted-foreground, --sidebar…), which the primitives copied from T3
+ *      (../components) are styled with.
+ * Dark mode is the `.dark` class on <html> (same as T3).
+ *
+ * Usage (in an app stylesheet):  @import "tailwindcss";  @import "@open-bots/bot-ui/styles/theme.css";
+ */
+
+/* Scan bot-ui's own components for class names. */
+@source "../";
+
+/* Inter, self-hosted (no CDN), so screenshots match everywhere. OFL: ../fonts/Inter-LICENSE.txt */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../fonts/InterVariable.woff2") format("woff2");
+}
+
+@custom-variant dark (&:is(.dark, .dark *));
+@custom-variant light (&:not(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+
+  /* ---- mockup tokens (light) ---- */
+  --canvas: #fcfcfc;
+  --surface: #ffffff;
+  --sidebar: #fafafa;
+  --row-hover: #f4f4f5;
+  --row-active: #ffffff;
+  --border: #e4e4e7;
+  --border-soft: #efeff1;
+  --text: #27272a;
+  --strong: #18181b;
+  /*
+   * Text tiers, all at least 4.5:1 on canvas, sidebar, surface and card (review: --faint was 2.5:1).
+   * T3 has no faint tier (it fades muted to 70%, which also fails), so faint sits at the 4.5:1
+   * floor and muted moves a visible step above it. Faint was #73737d: 4.49:1 on the sidebar's
+   * #fafafa, under its section headings (QA pass 2); #71717b is 4.63:1 there, 4.71:1 on canvas.
+   */
+  --muted-text: #62626b;
+  --faint: #71717b;
+  --control: #f4f4f5;
+  --primary: #18181b;
+  --primary-fg: #ffffff;
+  --success: #16a34a;
+  --warning: #e08a00;
+  --scrim: rgb(0 0 0 / 28%);
+  --shadow-row: 0 1px 2px rgb(0 0 0 / 5%), 0 0 0 1px rgb(0 0 0 / 4%);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 4%);
+  --shadow-float: 0 1px 2px rgb(0 0 0 / 6%), 0 4px 14px -6px rgb(0 0 0 / 14%);
+  --shadow-composer: 0 12px 28px -18px rgb(0 0 0 / 40%);
+  --shadow-sheet: 0 -12px 40px -12px rgb(0 0 0 / 25%);
+  /* A Bot's color is the only accent. Components set --bot per Bot. */
+  --bot: #7c6cf2;
+  --bot-tint: 11%;
+  /* Chat surfaces derived from the Bot's color (mockup .user, .composer, .composer-m .send). */
+  --user-bubble: color-mix(in srgb, var(--bot) var(--bot-tint), var(--surface));
+  --composer-border: color-mix(in srgb, var(--bot) 35%, var(--border));
+  --composer-border-phone: color-mix(in srgb, var(--bot) 30%, var(--border));
+  --send-soft: color-mix(in srgb, var(--bot) 22%, var(--control));
+  --send-soft-fg: color-mix(in srgb, var(--bot) 70%, var(--strong));
+
+  /* Connector app tiles (mockup .tile): the apps' own brand colors, white glyphs. */
+  --app-tile-fg: #ffffff;
+  --app-gmail: #ea4335;
+  --app-outlook: #0a64ad;
+  --app-slack: #611f69;
+  --app-discord: #5865f2;
+  --app-teams: #5b5fc7;
+  --app-calendar: #1a73e8;
+  --app-notion: #2f2f2f;
+  --app-drive: #188038;
+  --app-github: #24292f;
+  --app-linear: #5e6ad2;
+  --app-jira: #1868db;
+  --app-stripe: #635bff;
+  --app-other: #8b8b94;
+
+  /* The Bot's computer view (mockup `.computer`): always dark, in both themes. */
+  --computer-bg: #000000;
+  --computer-glass: #1a1a1a;
+  --computer-fg: #f5f5f5;
+  --computer-log: #c4c4c4;
+  --computer-muted: #9a9a9a;
+  --computer-faint: #6b6b6b;
+
+  /* ---- T3 semantic tokens, mapped onto the mockup ---- */
+  --background: var(--canvas);
+  --foreground: var(--text);
+  --card: var(--surface);
+  --card-foreground: var(--text);
+  --popover: var(--surface);
+  --popover-foreground: var(--text);
+  --primary-foreground: var(--primary-fg);
+  --secondary: var(--control);
+  --secondary-foreground: var(--text);
+  --muted: var(--control);
+  --muted-foreground: var(--muted-text);
+  --accent: var(--row-hover);
+  --accent-foreground: var(--strong);
+  --input: #d4d4d8;
+  --ring: color-mix(in srgb, var(--strong) 55%, transparent);
+  --placeholder: var(--faint);
+  --secondary-label: var(--muted-text);
+  --icon-muted: var(--muted-text);
+  --error: #ef4444;
+  --error-foreground: #b91c1c;
+  --error-surface: color-mix(in srgb, var(--error) 8%, transparent);
+  --destructive: var(--error);
+  --destructive-foreground: var(--error-foreground);
+  --success-foreground: #15803d;
+  --warning-foreground: #b45309;
+  --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
+  --info: #3b82f6;
+  --info-foreground: #1d4ed8;
+  --sidebar-foreground: var(--text);
+  --sidebar-muted-foreground: var(--muted-text);
+  --sidebar-border: var(--border-soft);
+  --sidebar-row-hover: var(--row-hover);
+  --sidebar-row-active: var(--row-active);
+  --sidebar-row-selected: var(--row-active);
+  --sidebar-control-surface: var(--control);
+  /* T3's primitives read these "contrast" variants directly. */
+  --contrast-foreground: var(--foreground);
+  --contrast-muted-foreground: var(--muted-foreground);
+  --control-icon-color: var(--muted-text);
+
+  /* ---- geometry and layers (shared with T3's primitives) ---- */
+  --radius: 0.625rem;
+  --control-radius: 0.5rem;
+  --command-shell-inset: 0.5rem;
+  --command-content-inset: 1rem;
+  --floating-content-inset: 0.75rem;
+  --z-sheet: 46;
+  --glass-blur: 12px;
+  --glass-opacity: 80%;
+  --glass-saturation: 1.14;
+  --app-scrollbar-thumb: rgb(217 217 217);
+  --app-scrollbar-thumb-hover: rgb(191 191 191);
+
+  /* ---- app layout (docs/hld/mockup.html) ---- */
+  --roster-width: 264px;
+  --details-width: 280px;
+  --drawer-width: 340px;
+  --topbar-height: 52px;
+  --chat-max-width: 46rem;
+
+  /* ---- motion (docs/design/motion) ---- */
+  --duration-press: 140ms;
+  /* A long press: the held shrink runs this long, linear, and the press fires as it ends
+     (roster useLongPress reads it, through bot-web's readCssDuration: minified, this is `.48s`);
+     letting go springs back in --duration-release. */
+  --duration-hold: 480ms;
+  --duration-release: 160ms;
+  --duration-popover: 180ms;
+  --duration-enter: 200ms;
+  --duration-exit: 150ms;
+  /* Colour and background changes that ride along a press or a state change. */
+  --duration-color: 150ms;
+  /* A revealed log, the Stop glyph: small reveals under their trigger. */
+  --duration-reveal: 150ms;
+  --duration-sheet: 420ms;
+  --duration-sheet-exit: 280ms;
+  --duration-panel: 300ms;
+  --duration-panel-exit: 220ms;
+  --duration-toast: 400ms;
+  --duration-toast-exit: 200ms;
+  --duration-spring: 440ms;
+  --duration-highlight: 1200ms;
+  /* The amber ring on a card you jumped to: held, then faded ([data-attention]). */
+  --duration-attention: 1600ms;
+  --motion-rise: 4px;
+  --motion-rise-lg: 8px;
+  --motion-press: 0.97;
+  --motion-press-deep: 0.95;
+  --motion-pop-from: 0.8;
+
+  /* Reduced motion: fewer and gentler, not none. Fades stay; travel and scale go. */
+  @media (prefers-reduced-motion: reduce) {
+    --motion-rise: 0px;
+    --motion-rise-lg: 0px;
+    --motion-press: 1;
+    --motion-press-deep: 1;
+    --motion-pop-from: 1;
+  }
+
+  /* Tablet: a wider roster, details as a 340px drawer. */
+  @media (max-width: 1179px) {
+    --roster-width: 280px;
+  }
+}
+
+.dark {
+  color-scheme: dark;
+  --canvas: #0a0a0a;
+  --surface: #111111;
+  --sidebar: #000000;
+  --row-hover: #131313;
+  --row-active: #1a1b1b;
+  --border: #1f1f1f;
+  --border-soft: #1a1a1a;
+  --text: #f5f5f5;
+  --strong: #fafafa;
+  /* Same tiers in dark (T3: muted #818181 at 4.9:1; faint was #555555 at 2.5:1). */
+  --muted-text: #959595;
+  --faint: #7d7d7d;
+  --control: #161616;
+  --primary: #f5f5f5;
+  --primary-fg: #0a0a0a;
+  --success: #4ade80;
+  --warning: #ffb900;
+  --scrim: rgb(0 0 0 / 55%);
+  --shadow-row: 0 0 0 1px rgb(255 255 255 / 4%);
+  --shadow-card: none;
+  --shadow-float: 0 0 0 1px rgb(255 255 255 / 6%);
+  --shadow-composer: 0 14px 32px -18px rgb(0 0 0 / 75%);
+  --shadow-sheet: 0 0 0 1px rgb(255 255 255 / 6%);
+  --bot-tint: 22%;
+
+  --input: rgb(255 255 255 / 10%);
+  --error: color-mix(in srgb, #ef4444 90%, white);
+  --error-foreground: #f87171;
+  --error-surface: color-mix(in srgb, var(--error) 16%, transparent);
+  --success-foreground: #4ade80;
+  --warning-foreground: #fbbf24;
+  --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
+  --info-foreground: #60a5fa;
+  --glass-blur: 16px;
+  --glass-saturation: 1.08;
+  --app-scrollbar-thumb: rgb(255 255 255 / 8%);
+  --app-scrollbar-thumb-hover: rgb(255 255 255 / 12%);
+}
+
+/* A Bot's chat (its --bot set inline, `data-bot-scope`): the surfaces derived from its color,
+   declared again here. A custom property's var() resolves where it is declared, so the :root ones
+   keep the default color in every chat. */
+[data-bot-scope] {
+  --user-bubble: color-mix(in srgb, var(--bot) var(--bot-tint), var(--surface));
+  --composer-border: color-mix(in srgb, var(--bot) 35%, var(--border));
+  --composer-border-phone: color-mix(in srgb, var(--bot) 30%, var(--border));
+  --send-soft: color-mix(in srgb, var(--bot) 22%, var(--control));
+  --send-soft-fg: color-mix(in srgb, var(--bot) 70%, var(--strong));
+}
+/* Settings › Appearance › Colored bubbles off: your messages in a quiet neutral bubble. */
+[data-bot-scope][data-bubbles="plain"] {
+  --user-bubble: color-mix(in srgb, var(--strong) 7%, var(--surface));
+}
+
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+/*
+ * Motion vocabulary (docs/design/motion/OPPORTUNITIES.md). Easing tokens double as Tailwind
+ * utilities: ease-out, ease-in-out, ease-drawer, ease-spring. They replace Tailwind's weak
+ * defaults on purpose. T3 copies that entered with `ease-in-out` are pinned back to a
+ * fast-start curve below ("T3 copies"); after a T3 bump, grep new copies for `ease-in-out`
+ * on an entrance and pin them the same way.
+ */
+@theme static {
+  /* entering and leaving */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  /* moving on screen */
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  /* sheets and drawers (iOS curve; T3's own token) */
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  /* Untyped transitions (`transition-colors`, T3's Button press, popovers, tooltips) start fast
+     too, instead of Tailwind's slow-start cubic-bezier(0.4, 0, 0.2, 1). */
+  --default-transition-timing-function: var(--ease-out);
+  --default-transition-duration: var(--duration-color);
+  /* Apple spring, damping 0.7, response 0.3 s: settles in 440 ms, peaks at 1.046. Pops only. */
+  --ease-spring: linear(0, 0.036, 0.126, 0.245, 0.375, 0.505, 0.625, 0.731, 0.82, 0.892, 0.947, 0.987, 1.015, 1.033, 1.042, 1.046, 1.045, 1.042, 1.036, 1.03, 1.024, 1.019, 1.014, 1.009, 1.006, 1.003, 1.001, 1, 0.999, 0.998, 0.998, 0.998, 1);
+}
+
+@theme inline {
+  /* Dense UI sizes, as in T3 (registered with tailwind-merge in lib/utils.ts). */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: calc(1 / 0.6875);
+  --text-3xs: 0.625rem;
+  --text-3xs--line-height: calc(0.875 / 0.625);
+  --text-4xs: 0.5rem;
+  --text-4xs--line-height: 1;
+  --text-5xs: 0.4375rem;
+  --text-5xs--line-height: 1;
+
+  --color-zinc-25: oklch(99.2% 0 0);
+  /* mockup names */
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-row-hover: var(--row-hover);
+  --color-row-active: var(--row-active);
+  --color-border-soft: var(--border-soft);
+  --color-text: var(--text);
+  --color-strong: var(--strong);
+  --color-faint: var(--faint);
+  --color-control: var(--control);
+  --color-scrim: var(--scrim);
+  --color-bot: var(--bot);
+  --color-bot-tint: color-mix(in srgb, var(--bot) var(--bot-tint), transparent);
+  --color-user-bubble: var(--user-bubble);
+  --color-composer-border: var(--composer-border);
+  --color-composer-border-phone: var(--composer-border-phone);
+  --color-send-soft: var(--send-soft);
+  --color-send-soft-fg: var(--send-soft-fg);
+  --color-app-tile-fg: var(--app-tile-fg);
+  --color-app-gmail: var(--app-gmail);
+  --color-app-outlook: var(--app-outlook);
+  --color-app-slack: var(--app-slack);
+  --color-app-discord: var(--app-discord);
+  --color-app-teams: var(--app-teams);
+  --color-app-calendar: var(--app-calendar);
+  --color-app-notion: var(--app-notion);
+  --color-app-drive: var(--app-drive);
+  --color-app-github: var(--app-github);
+  --color-app-linear: var(--app-linear);
+  --color-app-jira: var(--app-jira);
+  --color-app-stripe: var(--app-stripe);
+  --color-app-other: var(--app-other);
+  --color-computer-bg: var(--computer-bg);
+  --color-computer-glass: var(--computer-glass);
+  --color-computer-fg: var(--computer-fg);
+  --color-computer-log: var(--computer-log);
+  --color-computer-muted: var(--computer-muted);
+  --color-computer-faint: var(--computer-faint);
+  /* T3 semantic names */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-placeholder: var(--placeholder);
+  --color-secondary-label: var(--secondary-label);
+  --color-icon-muted: var(--icon-muted);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-error: var(--error);
+  --color-error-foreground: var(--error-foreground);
+  --color-error-surface: var(--error-surface);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-surface: var(--warning-surface);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-muted-foreground: var(--sidebar-muted-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-row-hover: var(--sidebar-row-hover);
+  --color-sidebar-row-active: var(--sidebar-row-active);
+  --color-sidebar-row-selected: var(--sidebar-row-selected);
+  --color-sidebar-control-surface: var(--sidebar-control-surface);
+
+  --shadow-row: var(--shadow-row);
+  --shadow-card: var(--shadow-card);
+  --shadow-float: var(--shadow-float);
+  --shadow-composer: var(--shadow-composer);
+  --shadow-sheet: var(--shadow-sheet);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+
+  /* T3's duty-cycled status pulse (apps/web/src/index.css): long holds with stepped ramps, so
+     the compositor updates a few discrete frames instead of every vsync. Use it behind
+     motion-safe: (the connection dot while it connects). */
+  --animate-status-pulse: status-pulse 2s infinite;
+  @keyframes status-pulse {
+    0%,
+    40% {
+      opacity: 1;
+      animation-timing-function: steps(6);
+    }
+    50%,
+    90% {
+      opacity: 0.5;
+      animation-timing-function: steps(6);
+    }
+    100% {
+      opacity: 1;
+    }
+  }
+
+  --animate-skeleton: skeleton 2.4s infinite;
+  @keyframes skeleton {
+    0%,
+    42% {
+      opacity: 1;
+      animation-timing-function: steps(4);
+    }
+    50%,
+    92% {
+      opacity: 0.55;
+      animation-timing-function: steps(4);
+    }
+    100% {
+      opacity: 1;
+    }
+  }
+}
+
+/* Utilities T3's primitives use (ported from apps/web/src/index.css). */
+@utility surface-glass {
+  background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+}
+
+/* Dialog and AlertDialog popups and their backdrop (components/dialog-styles.ts, command.tsx). */
+@utility dialog-glass {
+  background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  border-color: color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
+  box-shadow: 0 24px 64px -24px rgb(0 0 0 / 65%);
+
+  @variant dark {
+    border-color: color-mix(in srgb, var(--color-white) 8%, transparent);
+    box-shadow:
+      inset 0 1px rgb(255 255 255 / 4%),
+      0 24px 72px -20px rgb(0 0 0 / 90%);
+  }
+
+  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    background: var(--popover) !important;
+  }
+}
+
+@utility dialog-backdrop {
+  background: color-mix(in srgb, var(--background) 60%, transparent);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+
+  @variant dark {
+    background: color-mix(in srgb, var(--background) 64%, transparent);
+  }
+
+  /* Phones (the app's < 768px): the sheets' solid scrim and no blur. Fading a full-screen
+     backdrop blur is the most expensive fade we draw, and alert dialogs dock there; the scrim
+     fades by opacity alone. */
+  @media (max-width: 767px) {
+    background: var(--scrim);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    @variant dark {
+      background: var(--scrim);
+    }
+  }
+}
+
+/* Popover, Select and Menu popups (components/popover.tsx, select.tsx, menu.tsx). */
+@utility dropdown-glass {
+  background: color-mix(in srgb, var(--popover) 18%, color-mix(in srgb, var(--popover) var(--glass-opacity), transparent));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  border: 1px solid color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
+
+  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    background: var(--popover) !important;
+  }
+}
+
+@utility alert-glass {
+  --alert-glass-tint: transparent;
+  background:
+    linear-gradient(
+      color-mix(in srgb, var(--alert-glass-tint) 4%, transparent),
+      color-mix(in srgb, var(--alert-glass-tint) 4%, transparent)
+    ),
+    color-mix(in srgb, var(--background) var(--glass-opacity), transparent) !important;
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  &[data-variant="error"] {
+    --alert-glass-tint: var(--destructive);
+  }
+  &[data-variant="info"] {
+    --alert-glass-tint: var(--info);
+  }
+  &[data-variant="success"] {
+    --alert-glass-tint: var(--success);
+  }
+  &[data-variant="warning"] {
+    --alert-glass-tint: var(--warning);
+  }
+}
+
+/* T3's spinner (components/spinner.tsx): spins only while visible (lib/visibleAnimation.ts). */
+@utility visible-animate-spin {
+  animation: var(--animate-spin);
+  animation-play-state: var(--visible-animation-state, paused);
+  will-change: var(--visible-animation-will-change, auto);
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
+  /* Mobile-native baseline (docs/design/motion/MOBILE.md). Tailwind's preflight sets these two
+     as well; they stay here so the baseline doesn't hang on it. */
+  html {
+    /* No grey flash on tap: every tappable brings its own :active (the `press` utility). */
+    -webkit-tap-highlight-color: transparent;
+    /* No font inflation when a phone turns to landscape. */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  html,
+  body {
+    height: 100%;
+    /* No pull-to-refresh and no whole-app rubber band; inner scrollers add overscroll-contain.
+       Vertical only: `none` on both axes would also kill desktop trackpad swipe back/forward. */
+    overscroll-behavior-y: none;
+  }
+  body {
+    margin: 0;
+    background: var(--canvas);
+    color: var(--text);
+    font: 400 14px/1.5 var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  /* Phones read at 16px (and iOS does not zoom into 16px inputs). */
+  @media (max-width: 767px) {
+    body {
+      font-size: 16px;
+    }
+  }
+  /* Taps fire at once: no wait to see whether a double-tap zoom follows. */
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+  /* A long press on a control doesn't select its label or open the link callout. Controls
+     only: messages, memory and plain links stay selectable (never on body or `a`). T3's Button
+     marks the links it renders (Back, Open in T3) with data-slot="button". */
+  button,
+  [role="button"],
+  [data-slot="button"] {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  /* iOS zooms into a focused field under 16px and stays zoomed. On touch screens no field is
+     smaller: a landscape phone gets the tablet layout, where T3's controls are 14px (sm:text-sm).
+     Fields inherit their size from the control's wrapper, so this wins over a className there;
+     1em keeps larger sizes. Desktop (a fine pointer) keeps its sizes. */
+  @media (pointer: coarse) {
+    input,
+    textarea,
+    select {
+      font-size: max(16px, 1em);
+    }
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--app-scrollbar-thumb) transparent;
+  }
+}
+
+/* Chat motion (mockup .pending .av "bob", the composer caret). Off for reduced motion. */
+@keyframes bot-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+@utility animate-bot-bob {
+  animation: bot-bob 1.6s ease-in-out infinite;
+  /* Running by default; paused off screen or in a hidden tab once the row attaches
+     observeVisibleAnimation (plan 003). */
+  animation-play-state: var(--visible-animation-state, running);
+  will-change: var(--visible-animation-will-change, auto);
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+/* The chat scroller fades its top 24px (mockup .scroll mask) on desktop and tablet. */
+@utility chat-scroll-fade {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24px);
+  mask-image: linear-gradient(to bottom, transparent, #000 24px);
+  @media (max-width: 767px) {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+/* ---- motion primitives (docs/design/motion/PLANS) ----
+   Each primitive owns transition-property/-duration/-timing-function, so never put two of
+   them (e.g. `press` and an `enter-*`) on the same element: the later one in the CSS wins and
+   the other silently loses its transition. Put the entrance on a wrapper instead. */
+
+/* Press feedback for raw buttons and tiles (T3's Button already has its own). Includes the
+   colour transitions, so use it INSTEAD of transition-colors on that element. Uses the
+   individual `scale` property, so it composes with Tailwind translate-* classes. */
+@utility press {
+  transition-property: scale, color, background-color, border-color, opacity, box-shadow;
+  transition-duration: var(--duration-press), var(--duration-color), var(--duration-color), var(--duration-color), var(--duration-color), var(--duration-color);
+  transition-timing-function: var(--ease-out), ease, ease, ease, ease, ease;
+  /* Pointer presses only: Space on a keyboard-focused button sets :active too, and keyboard
+     actions never animate. */
+  &:active:not(:disabled, [aria-disabled="true"], [data-disabled], :focus-visible) {
+    scale: var(--motion-press);
+  }
+  /* Reduced motion: the travel and scale tokens are 0/1 there, but against a resting `none` they
+     would still run invisible transitions: leave them out. */
+  @media (prefers-reduced-motion: reduce) {
+    transition-property: color, background-color, border-color, opacity, box-shadow;
+    transition-duration: var(--duration-color);
+    transition-timing-function: ease;
+  }
+}
+
+/* Press-and-hold (long-press targets): while held, an even (linear) shrink over the whole hold,
+   so it reads as a press that is going somewhere and ends as the long press fires; letting go
+   is fast (--ease-out). */
+@utility press-hold {
+  transition-property: scale, background-color;
+  transition-duration: var(--duration-release), var(--duration-color);
+  transition-timing-function: var(--ease-out), ease;
+  &:active {
+    scale: var(--motion-press-deep);
+    transition-duration: var(--duration-hold), var(--duration-color);
+    transition-timing-function: linear, ease;
+  }
+  /* Reduced motion: the travel and scale tokens are 0/1 there, but against a resting `none` they
+     would still run invisible transitions: leave them out. */
+  @media (prefers-reduced-motion: reduce) {
+    transition-property: background-color;
+    transition-duration: var(--duration-color);
+    transition-timing-function: ease;
+    &:active {
+      transition-duration: var(--duration-color);
+      transition-timing-function: ease;
+    }
+  }
+}
+
+/* Entrances for elements that mount (Base UI-free, via @starting-style). Never combine with
+   Tailwind translate-* or scale-* on the same element: they share the `translate`/`scale`
+   properties. */
+@utility enter-rise {
+  transition-property: opacity, translate;
+  transition-duration: var(--duration-enter);
+  transition-timing-function: var(--ease-out);
+  @starting-style {
+    opacity: 0;
+    translate: 0 var(--motion-rise);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition-property: opacity;
+  }
+}
+@utility enter-rise-lg {
+  transition-property: opacity, translate;
+  transition-duration: var(--duration-enter);
+  transition-timing-function: var(--ease-out);
+  @starting-style {
+    opacity: 0;
+    translate: 0 var(--motion-rise-lg);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition-property: opacity;
+  }
+}
+/* From above (banners, a revealed log under its toggle). */
+@utility enter-drop {
+  transition-property: opacity, translate;
+  transition-duration: var(--duration-reveal);
+  transition-timing-function: var(--ease-out);
+  @starting-style {
+    opacity: 0;
+    translate: 0 calc(var(--motion-rise) * -1);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition-property: opacity;
+  }
+}
+@utility enter-fade {
+  transition-property: opacity;
+  transition-duration: var(--duration-enter);
+  transition-timing-function: var(--ease-out);
+  @starting-style {
+    opacity: 0;
+  }
+}
+/* The rare "it worked" pop (a check icon). Spring on scale, plain fade on opacity. Reduced
+   motion: the fade only (a starting `scale: 1` still differs from the resting `none`, so it would
+   run an invisible 440 ms transition). */
+@utility enter-pop {
+  transition-property: opacity, scale;
+  transition-duration: var(--duration-enter), var(--duration-spring);
+  transition-timing-function: var(--ease-out), var(--ease-spring);
+  @starting-style {
+    opacity: 0;
+    scale: var(--motion-pop-from);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition-property: opacity;
+  }
+}
+
+/* One-time "here it is" highlight for a row that just appeared. Opacity only, so it also runs
+   under reduced motion. In-flow elements only (it sets position: relative). */
+@keyframes fresh-highlight {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@utility fresh-highlight {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: color-mix(in srgb, var(--bot) var(--bot-tint), transparent);
+    pointer-events: none;
+    animation: fresh-highlight var(--duration-highlight) var(--ease-out) 300ms both;
+  }
+}
+
+/* "Here it is" on a card you jumped to (bot-web details intents, after the scroll settles): an
+   amber ring that holds, then fades. Opacity only, on a pseudo-element with a static ring, so it
+   composites (no box-shadow animation repainting every frame); kept under reduced motion like the
+   highlight. Driven by a data attribute the jump sets, so a re-render never wipes it mid-flash. */
+@keyframes attention-ring {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+[data-attention] {
+  position: relative;
+}
+[data-attention]::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--warning) 75%, transparent);
+  animation: attention-ring var(--duration-attention) var(--ease-out) both;
+}
+
+/* (No @property rules for Base UI Drawer's swipe variables: Base UI 1.5 already registers
+   them with inherits: false itself, drawer/popup/DrawerPopup.js:36-72, so a drag restyles the
+   popup, not every row inside it.) */
+
+/* T3 copies that enter with Tailwind's ease-in-out: keep a fast start now that --ease-in-out
+   is the strong on-screen curve. (The ⌘K popup shares these classes but does not move: below.) */
+[data-slot="dialog-popup"],
+[data-slot="alert-dialog-popup"],
+[data-slot="sheet-popup"] {
+  transition-timing-function: var(--ease-out);
+}
+
+/* ⌘K is keyboard-initiated and opened 100+ times a day: no animation, open or close, backdrop
+   included (OPPORTUNITIES.md K1). It shares the T3 dialog classes, so undo their transition and
+   their starting/ending styles: never a half-transparent frame. */
+[data-slot="command-dialog-popup"],
+[data-slot="command-dialog-backdrop"] {
+  transition: none;
+}
+[data-slot="command-dialog-popup"]:is([data-starting-style], [data-ending-style]) {
+  opacity: 1;
+  scale: 1;
+}
+[data-slot="command-dialog-backdrop"]:is([data-starting-style], [data-ending-style]) {
+  opacity: 1;
+}
+
+/* Dialogs and alert dialogs (occasional, D1): T3's centred scale-98 + fade on the tokens. In
+   200 ms, out faster in 150 ms, both --ease-out; the backdrop only fades (the copy transitions
+   `all`, over a 4px backdrop blur). Modals stay centred: no transform-origin. */
+[data-slot="dialog-popup"],
+[data-slot="alert-dialog-popup"],
+[data-slot="dialog-backdrop"],
+[data-slot="alert-dialog-backdrop"] {
+  transition-duration: var(--duration-enter);
+}
+[data-slot="dialog-backdrop"],
+[data-slot="alert-dialog-backdrop"] {
+  transition-property: opacity;
+  transition-timing-function: var(--ease-out);
+}
+[data-slot="dialog-popup"][data-ending-style],
+[data-slot="alert-dialog-popup"][data-ending-style],
+[data-slot="dialog-backdrop"][data-ending-style],
+[data-slot="alert-dialog-backdrop"][data-ending-style] {
+  transition-duration: var(--duration-exit);
+}
+/* Reduced motion: they crossfade in place (the 98% scale and the phone layout's 16px rise go).
+   `1` and `0` equal the resting computed values, so no zero-distance transition is created. */
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="dialog-popup"]:is([data-starting-style], [data-ending-style]),
+  [data-slot="alert-dialog-popup"]:is([data-starting-style], [data-ending-style]) {
+    scale: 1;
+    translate: 0;
+  }
+}
+
+/* Theme switches cut cleanly: nothing fades on its own clock while `.dark` flips (applyTheme
+   in ../hooks/useTheme.ts adds this for one frame; T3 index.css:1078-1085). */
+.no-transitions,
+.no-transitions *,
+.no-transitions *::before,
+.no-transitions *::after {
+  transition-duration: 0s !important;
+  animation-duration: 0s !important;
+}
+

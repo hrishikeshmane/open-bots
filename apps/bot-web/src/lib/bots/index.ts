@@ -1,0 +1,70 @@
+/**
+ * `~/lib/bots`: the app's Bots, for every feature (roster, chat, details, lifecycle pages).
+ *
+ * Read
+ *   useBotDirectory()        every Bot of the active server: BotRecord[] (slug, project, home thread,
+ *                            spec from bot.json, BotState from the launcher), status, root, taken names
+ *   useBotRecord(slug)       one Bot (and the directory's status)
+ *   useBotCount()            how many Bots, or null when it can't tell (no launcher token)
+ *   useBotChats(slug)        its home chat, side chats, archived ones and the home chat's chips for
+ *                            routine runs in a fresh chat (docs/hld/side-chats.md)
+ *   refreshBotDirectory()    re-read after a change made elsewhere
+ *
+ * Write (BotState through the control API, T3 through the adapter; each refreshes the directory)
+ *   updateBotState(slug, { pinned?, hidden?, section?, tag? })   roster row actions
+ *   markBotRead(slug)        marks the home chat read
+ *   rememberSentDestinations(slug, keys)   where a draft went (known destinations, hashes)
+ *   moveBotProvider          a Bot on a disallowed instance (codex) → the bots instance, one click
+ *   switchBotModel           the chat's model switch: the edit save with only the model (bot.json too)
+ *   botProviderProblem(id)   why a Bot may not run there (v1: claude-bots, plus the fake in dev)
+ *   startBotChat / renameBotChat / archiveBotChat / deleteBotChat / titleChatFromFirstMessage
+ *                            side chats (chatsCore.ts): never the home chat
+ *   createBot / duplicateBot / saveBot / placeBot / deleteBot / setHiddenBySlug
+ *                            the lifecycle pages' actions. duplicateBot and saveBot refuse a
+ *                            bot.json open-bots didn't write (bot-kit `specGate`): a copy never,
+ *                            a save only with `reviewed`. Every action returns `{ ok, error }`.
+ *                            createBot({ …, intro }) records the creation intro as pending/skipped
+ *   sendIntro({ record, … }) sends a pending creation intro once (features/bots IntroSender, when
+ *                            the owner first opens the chat) and records it in BotState
+ *   restartIntro({ … })      starts an intro again that a restart or Stop cut off (the chat's
+ *                            "Restart intro", only then: bot-kit `introCutOff`)
+ *   restartBotSessions(…) / restartSessionsForEdit(slug, path)
+ *                            after an owner edit of a file a session loads at its start (persona,
+ *                            USER.md, MEMORY.md): the Bot's quiet threads restart their sessions now,
+ *                            busy ones once quiet (SessionRestarter, the bots feature's overlay), so
+ *                            the next turn reads the edit. saveBot does it itself.
+ *
+ * Pure helpers (spec drift, roster entries, routines…) are in `@open-bots/bot-kit/bots`.
+ */
+export type { BotRecord } from "@open-bots/bot-kit/bots";
+export { knownBotRoots, lastBotRecord, LAUNCHER_UNREACHABLE, refreshBotDirectory, useBotCount, useBotDirectory, useBotRecord, type BotDirectory } from "./directory";
+export {
+  botModelProblem,
+  botProviderProblem,
+  botSendProblem,
+  botsInstanceModel,
+  createBot,
+  deleteBot,
+  devBotProvider,
+  duplicateBot,
+  markBotRead,
+  modelOf,
+  moveBotProvider,
+  switchBotModel,
+  placeBot,
+  rememberSentDestinations,
+  restartIntro,
+  saveBot,
+  sendIntro,
+  setHiddenBySlug,
+  setPlacementBySlug,
+  updateBotState,
+  type ActionResult,
+  type BotPlacementPatch,
+  type DeleteReport,
+  type IntroOutcome,
+  type SaveReport,
+  type SessionRestartReport,
+} from "./lifecycle";
+export { pendingSessionRestarts, restartBotSessions, restartSessionsForEdit, SessionRestarter } from "./sessions";
+export { archiveBotChat, deleteBotChat, renameBotChat, startBotChat, titleChatFromFirstMessage, useBotChats, type BotChats } from "./chats";

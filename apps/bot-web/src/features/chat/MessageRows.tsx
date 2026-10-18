@@ -1,0 +1,372 @@
+/**
+ * The owner's messages and the Bot's replies with their actions (research 18 item 10): on a
+ * desktop, a toolbar beside each message while it is hovered or focused (its time, react, quote,
+ * copy; your own messages also Send again, and the last one Edit as a new message); a long press
+ * with a finger or a pen (a phone, a tablet) opens the same actions in a sheet, which can also
+ * lift the press for that message so its text can be selected. Your reaction shows under the message (this
+ * browser only, never sent to the model). A quote-reply's quote shows in the bubble and jumps to
+ * the message it quotes. Long replies fold with Show more, except the one that just came.
+ *
+ * T3 can't rewind a Bot's chat (no checkpoints: Bot folders never hold git, and only the Claude
+ * and Codex adapters roll back), so Send again and Edit always add a new message; nothing is
+ * taken back.
+ */
+import { quoteOf, REACTIONS, reactionKey, splitQuote, type BotFeedRow, type Reaction } from "@open-bots/bot-kit/chat";
+import { AssistantBody, UserBubble } from "@open-bots/bot-ui/chat/FeedRows";
+import { MessageToolbar, QuoteCard, ReactionPill, ReactionRow, type MessageTime } from "@open-bots/bot-ui/chat/MessageActions";
+import { Drawer, DrawerContent, DrawerHandle, DrawerPopup, DrawerTitle } from "@open-bots/bot-ui/components/drawer";
+import { showToast } from "@open-bots/bot-ui/components/toast";
+import { CopyIcon, PencilIcon, QuoteIcon, RotateCcwIcon, TextSelectIcon } from "lucide-react";
+import { createContext, use, useEffect, useMemo, useState, type ReactNode } from "react";
+
+import { SheetDone } from "../../app/shell/Toolbar";
+import type { EnvironmentId } from "@open-bots/t3-adapter";
+
+import { AttachmentStrip } from "./Attachments";
+import { OutFileCards, useUserFiles } from "./FileCards";
+import { messageTime } from "./messageTime";
+import { takeFreshReaction, toggleMessageReaction, useReaction } from "./reactions";
+import { useLongPress } from "../../lib/hold";
+
+/** What a message's actions do in this chat; null outside a chat that can take them. */
+export interface MessageActions {
+  readonly environmentId: string;
+  readonly threadId: string;
+  readonly botName: string;
+  readonly phone: boolean;
+  /** The chat can send now (Send again, Edit). */
+  readonly canSend: boolean;
+  readonly onQuote: (quote: { readonly text: string; readonly author: string }) => void;
+  readonly onSendAgain: (text: string) => void;
+  readonly onEdit: (message: { readonly text: string; readonly quote: string | null }) => void;
+  /** Jumps to the message a quote came from: the newest before `fromRowKey` that holds it (false: not loaded). */
+  readonly onOpenQuote: (quote: string, fromRowKey: string) => boolean;
+}
+
+const MessageActionsContext = createContext<MessageActions | null>(null);
+
+/** The sheet's opener, and the message whose long press is lifted so its text can be selected. */
+interface SheetControls {
+  readonly open: (target: SheetTarget) => void;
+  readonly selectable: string | null;
+}
+const SheetContext = createContext<SheetControls | null>(null);
+
+interface SheetTarget {
+  /** Its feed row (Select text lifts the long press there). */
+  readonly rowKey: string;
+  readonly author: string;
+  readonly time: MessageTime | null;
+  readonly reactionKey: string;
+  readonly copyText: string;
+  readonly quoteText: string;
+  readonly sendAgain: string | null;
+  readonly edit: { readonly text: string; readonly quote: string | null } | null;
+}
+
+/** Copies plain text; false when the browser refused. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.append(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    return ok;
+  }
+}
+
+/**
+ * A reply's text as it reads on screen (its Markdown rendered: no `##`, `**` or table pipes),
+ * for a quote; the Markdown itself when the row isn't rendered.
+ */
+export function renderedText(rowKey: string, fallback: string): string {
+  const host = document.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(rowKey)}"] [data-find-text]`);
+  if (host === null) return fallback;
+  // Its text only: no Copy buttons, code-block labels or other chrome (buttons, [data-find-skip]),
+  // and blocks kept apart, so "Offsite options" and the paragraph after it don't run together.
+  const copy = host.cloneNode(true) as HTMLElement;
+  for (const chrome of copy.querySelectorAll("button, [data-find-skip], svg")) chrome.remove();
+  for (const block of copy.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, pre, tr, td, th, blockquote, div")) block.append("\n");
+  const text = copy.textContent ?? "";
+  return text.trim() === "" ? fallback : text;
+}
+
+/** How long the sheet takes to go (theme.css --duration-sheet-exit, 280 ms) plus a frame. */
+const SHEET_EXIT_MS = 320;
+
+/** Selects a message's text (the sheet's Select text). */
+function selectRowText(rowKey: string): void {
+  const host = document.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(rowKey)}"] [data-find-text]`);
+  if (host) window.getSelection()?.selectAllChildren(host);
+}
+
+/** The text selected inside a message's row, if any (a quote of part of a reply). */
+function selectionIn(rowKey: string): string | null {
+  const selection = typeof window === "undefined" ? null : window.getSelection();
+  const element = document.querySelector(`[data-row-key="${CSS.escape(rowKey)}"]`);
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0 || element === null) return null;
+  const range = selection.getRangeAt(0);
+  return element.contains(range.commonAncestorContainer) ? selection.toString() : null;
+}
+
+/** The chat's message actions, and the sheet for them. */
+export function MessageActionsProvider(props: { readonly value: MessageActions | null; readonly children: ReactNode }) {
+  const [target, setTarget] = useState<SheetTarget | null>(null);
+  const [selectable, setSelectable] = useState<string | null>(null);
+  const controls = useMemo<SheetControls>(() => ({ open: setTarget, selectable }), [selectable]);
+  return (
+    <MessageActionsContext value={props.value}>
+      <SheetContext value={controls}>{props.children}</SheetContext>
+      {props.value ? (
+        <MessageSheet
+          actions={props.value}
+          onClose={() => setTarget(null)}
+          onSelectText={(rowKey) => {
+            setTarget(null);
+            setSelectable(rowKey);
+            // Once the sheet has gone (and given the focus back), its text is selected for you to adjust.
+            window.setTimeout(() => selectRowText(rowKey), SHEET_EXIT_MS);
+          }}
+          target={target}
+        />
+      ) : null}
+    </MessageActionsContext>
+  );
+}
+
+/**
+ * A finger's or a pen's long press opens the sheet (a phone, a touch tablet; the mouse keeps its
+ * own context menu). While it is armed the text can't be selected there (`data-hold`, styles:
+ * iOS would select it under the sheet); Select text lifts it for that message.
+ */
+function useHold(rowKey: string, target: () => SheetTarget | null) {
+  const actions = use(MessageActionsContext);
+  const sheet = use(SheetContext);
+  const hold = useLongPress(
+    () => {
+      const next = target();
+      if (next !== null) sheet?.open(next);
+    },
+    { touchOnly: true },
+  );
+  if (actions === null || sheet === null || sheet.selectable === rowKey) return undefined;
+  return { ...hold, "data-hold": "" };
+}
+
+type UserRow = Extract<BotFeedRow, { kind: "user" }>;
+type AssistantRow = Extract<BotFeedRow, { kind: "assistant" }>;
+
+/** Your message: quote, text, file cards, reaction and actions. */
+export function UserMessage(props: { readonly row: UserRow; readonly environmentId: EnvironmentId; readonly onRetry: (() => void) | undefined; readonly last: boolean }) {
+  const { row } = props;
+  const actions = use(MessageActionsContext);
+  const files = useUserFiles(row.text);
+  const split = splitQuote(files.text);
+  const key = reactionKey(props.environmentId, actions?.threadId ?? "", row.key);
+  const reaction = useReaction(key);
+  const time = row.at ? messageTime(row.at) : null;
+  const settled = row.local === null;
+  // Only your own message, as typed: images wouldn't go again, and another sender's isn't yours to repeat.
+  const repeatable = actions?.canSend === true && settled && row.attachments.length === 0 && row.attribution === null;
+  const sendAgain = repeatable ? row.text : null;
+  const edit = repeatable && props.last ? { text: splitQuote(row.text).text, quote: split.quote } : null;
+  const sheetTarget = (): SheetTarget | null =>
+    actions && settled
+      ? { rowKey: row.key, author: "You", time, reactionKey: key, copyText: split.text, quoteText: quoteOf(split.text), sendAgain, edit }
+      : null;
+  const hold = useHold(row.key, sheetTarget);
+  const strip = row.attachments.length > 0 ? <AttachmentStrip attachments={row.attachments} environmentId={props.environmentId} /> : null;
+  return (
+    <UserBubble
+      aside={
+        actions && !actions.phone && settled ? (
+          <MessageToolbar
+            className="mt-1 shrink-0"
+            onCopy={() => copyText(split.text)}
+            onEdit={edit ? () => actions.onEdit(edit) : undefined}
+            onQuote={() => actions.onQuote({ text: quoteOf(split.text, selectionIn(row.key)), author: "You" })}
+            onReact={(emoji) => toggleMessageReaction(key, emoji as Reaction)}
+            onSendAgain={sendAgain !== null ? () => actions.onSendAgain(sendAgain) : undefined}
+            reaction={reaction}
+            reactions={REACTIONS}
+            time={time}
+          />
+        ) : undefined
+      }
+      attachments={
+        strip || files.cards ? (
+          <>
+            {strip}
+            {files.cards}
+          </>
+        ) : undefined
+      }
+      attribution={row.attribution}
+      error={row.error}
+      footer={reaction ? <YourReaction align="end" emoji={reaction} reactionKey={key} /> : undefined}
+      holdProps={hold}
+      local={row.local}
+      onRetry={props.onRetry}
+      quote={
+        split.quote !== null ? (
+          <QuoteCard
+            onOpen={
+              actions
+                ? () => {
+                    if (!actions.onOpenQuote(split.quote!, row.key)) showToast("That message isn't loaded here. Scroll up to find it.");
+                  }
+                : undefined
+            }
+            text={split.quote}
+            variant="bubble"
+          />
+        ) : undefined
+      }
+      steered={row.steered}
+      text={split.text}
+    />
+  );
+}
+
+/** The Bot's reply: text (folded when long and not the newest), file cards, reaction and actions. */
+export function ReplyMessage(props: { readonly row: AssistantRow; readonly environmentId: EnvironmentId; readonly newest: boolean }) {
+  const { row } = props;
+  const actions = use(MessageActionsContext);
+  // Decided once: the reply you just got stays open; a long older one folds.
+  const [collapsible] = useState(() => !props.newest);
+  const key = reactionKey(props.environmentId, actions?.threadId ?? "", row.key);
+  const reaction = useReaction(key);
+  const time = row.at ? messageTime(row.at) : null;
+  const author = actions?.botName ?? "Bot";
+  const sheetTarget = (): SheetTarget | null => {
+    if (!actions || row.streaming) return null;
+    // A finger copies what it reads (no Markdown marks); the desktop's Copy keeps the Markdown.
+    const reads = renderedText(row.key, row.text);
+    return { rowKey: row.key, author, time, reactionKey: key, copyText: reads, quoteText: quoteOf(reads), sendAgain: null, edit: null };
+  };
+  const hold = useHold(row.key, sheetTarget);
+  return (
+    // Bled 10px into the gutter, so the ring a quote's jump draws has room around the text.
+    <div {...hold} className="group/message relative -mx-2.5 -my-1.5 rounded-xl px-2.5 py-1.5" data-message-target="">
+      <AssistantBody collapsible={collapsible} streaming={row.streaming} text={row.text} />
+      <OutFileCards streaming={row.streaming} text={row.text} />
+      {reaction ? (
+        <div className="mt-1.5">
+          <YourReaction align="start" emoji={reaction} reactionKey={key} />
+        </div>
+      ) : null}
+      {actions && !actions.phone && !row.streaming ? (
+        <MessageToolbar
+          className="absolute end-2.5 -top-4 z-10"
+          onCopy={() => copyText(row.text)}
+          onQuote={() => actions.onQuote({ text: quoteOf(renderedText(row.key, row.text), selectionIn(row.key)), author })}
+          onReact={(emoji) => toggleMessageReaction(key, emoji as Reaction)}
+          reaction={reaction}
+          reactions={REACTIONS}
+          time={time}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** Your reaction under a message: it pops in only when you just reacted, never on a reload or a scroll. */
+function YourReaction(props: { readonly reactionKey: string; readonly emoji: Reaction; readonly align: "start" | "end" }) {
+  const [pop] = useState(() => takeFreshReaction(props.reactionKey));
+  return <ReactionPill align={props.align} animate={pop} emoji={props.emoji} onRemove={() => toggleMessageReaction(props.reactionKey, props.emoji)} />;
+}
+
+function SheetRow(props: { readonly icon: ReactNode; readonly children: ReactNode; readonly onClick: () => void; readonly testId: string }) {
+  return (
+    <button
+      className="grid min-h-13 w-full grid-cols-[22px_minmax(0,1fr)] items-center gap-3 rounded-xl px-3 text-start text-[15.5px] text-strong active:bg-row-hover"
+      data-testid={props.testId}
+      onClick={props.onClick}
+      type="button"
+    >
+      <span className="grid place-items-center text-muted-foreground [&_svg]:size-[18px]">{props.icon}</span>
+      <span className="truncate">{props.children}</span>
+    </button>
+  );
+}
+
+/** The sheet's message actions: react, quote, copy, select text, send again, edit. */
+function MessageSheet(props: { readonly actions: MessageActions; readonly target: SheetTarget | null; readonly onClose: () => void; readonly onSelectText: (rowKey: string) => void }) {
+  // Keep showing the message while the sheet closes.
+  const [shown, setShown] = useState<SheetTarget | null>(props.target);
+  useEffect(() => {
+    if (props.target !== null) setShown(props.target);
+  }, [props.target]);
+  const target = props.target ?? shown;
+  const reaction = useReaction(target?.reactionKey ?? "");
+  const run = (action: () => void) => {
+    props.onClose();
+    action();
+  };
+  return (
+    <Drawer onOpenChange={(open) => (open ? undefined : props.onClose())} open={props.target !== null} swipeDirection="down">
+      <DrawerPopup className="max-h-[92dvh] pb-[calc(env(safe-area-inset-bottom)+12px)]" data-testid="message-sheet" side="bottom">
+        <DrawerHandle />
+        {target ? (
+          <>
+            <div className="flex items-center gap-3 px-5 pt-3 pb-2">
+              <div className="min-w-0 flex-1">
+                <DrawerTitle className="truncate text-[17px] font-semibold text-strong" dir="auto">
+                  {target.author}
+                </DrawerTitle>
+                {target.time ? (
+                  <p className="truncate text-[13.5px] text-muted-foreground" data-testid="message-sheet-time">
+                    {target.time.long}
+                  </p>
+                ) : null}
+              </div>
+              <SheetDone mode="phone" onDone={props.onClose} />
+            </div>
+            <DrawerContent className="px-2 pb-2">
+              <div className="px-3 pt-1 pb-3">
+                <ReactionRow current={reaction} onPick={(emoji) => run(() => toggleMessageReaction(target.reactionKey, emoji as Reaction))} reactions={REACTIONS} size="lg" />
+              </div>
+              <div className="grid gap-0.5">
+                <SheetRow icon={<QuoteIcon />} onClick={() => run(() => props.actions.onQuote({ text: target.quoteText, author: target.author }))} testId="sheet-message-quote">
+                  Quote in reply
+                </SheetRow>
+                <SheetRow
+                  icon={<CopyIcon />}
+                  onClick={() =>
+                    run(() => {
+                      void copyText(target.copyText).then((ok) => showToast(ok ? "Copied" : "Couldn't copy here", ok ? "info" : "error"));
+                    })
+                  }
+                  testId="sheet-message-copy"
+                >
+                  Copy
+                </SheetRow>
+                <SheetRow icon={<TextSelectIcon />} onClick={() => props.onSelectText(target.rowKey)} testId="sheet-message-select">
+                  Select text
+                </SheetRow>
+                {target.sendAgain !== null ? (
+                  <SheetRow icon={<RotateCcwIcon />} onClick={() => run(() => props.actions.onSendAgain(target.sendAgain!))} testId="sheet-message-send-again">
+                    Send again
+                  </SheetRow>
+                ) : null}
+                {target.edit !== null ? (
+                  <SheetRow icon={<PencilIcon />} onClick={() => run(() => props.actions.onEdit(target.edit!))} testId="sheet-message-edit">
+                    Edit as a new message
+                  </SheetRow>
+                ) : null}
+              </div>
+            </DrawerContent>
+          </>
+        ) : null}
+      </DrawerPopup>
+    </Drawer>
+  );
+}

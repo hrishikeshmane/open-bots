@@ -1,0 +1,59 @@
+{
+  "name": "@open-bots/t3-adapter",
+  "private": true,
+  "type": "module",
+  "description": "The only OpenBots package that imports T3's client packages (@t3tools/client-runtime, contracts, shared). Owns the Effect wiring and maps T3 types to our own plain view types, so a T3 bump is fixed here.",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./types": {
+      "types": "./src/types.ts",
+      "default": "./src/types.ts"
+    },
+    "./ids": {
+      "types": "./src/ids.ts",
+      "default": "./src/ids.ts"
+    },
+    "./checks": {
+      "types": "./src/checks.ts",
+      "default": "./src/checks.ts"
+    },
+    "./policy": {
+      "types": "./src/policy.ts",
+      "default": "./src/policy.ts"
+    },
+    "./editGrant": {
+      "types": "./src/editGrant.ts",
+      "default": "./src/editGrant.ts"
+    },
+    "./fixtures": {
+      "types": "./src/fixtures.ts",
+      "default": "./src/fixtures.ts"
+    },
+    "./script": {
+      "types": "./src/script.ts",
+      "default": "./src/script.ts"
+    },
+    "./shared/*": {
+      "types": "./src/shared/*.ts",
+      "default": "./src/shared/*.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc-rs --noEmit",
+    "test": "vp test run --passWithNoTests"
+  },
+  "dependencies": {
+    "@t3tools/client-runtime": "workspace:*",
+    "@t3tools/contracts": "workspace:*",
+    "@t3tools/shared": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

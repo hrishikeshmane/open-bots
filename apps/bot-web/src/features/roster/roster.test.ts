@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import type { Command } from "../../app/registry/types";
+import { browserReserved, shortcutSheetGroups } from "../../app/shell/shortcutSheet";
+import { rowKey, stopNotice, toRosterInput, unreadRows } from "./model";
+
+const command = (id: string, title: string, shortcut: string | undefined, group = "Navigation"): Command => ({ id, title, group, ...(shortcut ? { shortcut } : {}), run: () => {} });
+
+describe("shortcut sheet", () => {
+  it("groups by palette group, joins second keys and collapses numbered series", () => {
+    const pinned = Array.from({ length: 9 }, (_, index) => command(`roster.pinned-${index + 1}`, `Open pinned Bot ${index + 1}`, `mod+${index + 1}`, "Bots"));
+    const groups = shortcutSheetGroups([
+      command("home.go", "Go home", "alt+h"),
+      command("navigation.palette", "Open command palette", "mod+k"),
+      command("roster.go-home", "Go home", "g h"),
+      command("bots.new-blank", "New blank Bot", undefined, "Bots"),
+      command("bots.new", "New Bot…", "mod+n", "Bots"),
+      ...pinned,
+    ]);
+    expect(groups).toEqual([
+      {
+        title: "Navigation",
+        rows: [
+          { id: "home.go", title: "Go home", shortcuts: ["alt+h", "g h"], range: null, reserved: null },
+          { id: "navigation.palette", title: "Open command palette", shortcuts: ["mod+k"], range: null, reserved: null },
+        ],
+      },
+      {
+        title: "Bots",
+        rows: [
+          { id: "bots.new", title: "New Bot…", shortcuts: ["mod+n"], range: null, reserved: "opens a browser window" },
+          { id: "roster.pinned-1", title: "Open pinned Bot", shortcuts: ["mod+1", "mod+9"], range: "1–9", reserved: "switches browser tabs" },
+        ],
+      },
+    ]);
+  });
+
+  it("does not collapse unrelated numbered titles", () => {
+    const groups = shortcutSheetGroups([command("a", "Layout 1", "alt+1"), command("b", "Layout 3", "alt+3"), command("c", "Theme 4", "alt+4")]);
+    expect(groups[0]?.rows.map((row) => [row.title, row.range])).toEqual([
+      ["Layout 1", null],
+      ["Layout 3", null],
+      ["Theme 4", null],
+    ]);
+  });
+
+  it("knows which chords a browser tab never delivers", () => {
+    expect(browserReserved("mod+1")).toBe("switches browser tabs");
+    expect(browserReserved("mod+t")).toBe("opens a browser tab");
+    expect(browserReserved("mod+k")).toBeNull();
+    expect(browserReserved("mod+\\")).toBeNull();
+    expect(browserReserved("alt+arrowup")).toBeNull();
+    expect(browserReserved("g h")).toBeNull();
+    expect(browserReserved("mod+banana")).toBeNull();
+  });
+});
+
+describe("roster records", () => {
+  it("maps a directory record to the roster's plain input", () => {
+    const input = toRosterInput({
+      slug: "chief",
+      project: null,
+      homeThread: null,
+      spec: { name: "Chief of Staff", avatar: { shape: "squircle", color: "#7c6cf2" } },
+      state: { placement: { section: "Daily", pinned: true, hidden: false, label: "Primary" } },
+    });
+    expect(input).toEqual({
+      slug: "chief",
+      name: "Chief of Staff",
+      label: "Primary",
+      avatar: { shape: "squircle", color: "#7c6cf2", glyph: null },
+      placement: { section: "Daily", pinned: true, hidden: false },
+      thread: null,
+      handoffs: null,
+    });
+    expect(toRosterInput({ slug: "x", project: null, homeThread: null, spec: null, state: null })).toMatchObject({ name: "x", avatar: null, placement: { section: null, pinned: false, hidden: false } });
+  });
+
+  it("says a Stop paused handoffs for all Bots, with Turn back on on a computer and where to on a phone (QA v0.2)", () => {
+    const base = { stopped: ["Research Analyst"], failed: [], error: null, pauseProblem: null, phone: false };
+    // A short title, the pause as its description (one long line wrapped to four at 390).
+    const paused = "Handoffs are paused for all Bots until you turn them back on.";
+    expect(stopNotice(base)).toEqual({ title: "Stopped Research Analyst", description: paused, tone: "info", turnBackOn: true });
+    expect(stopNotice({ ...base, stopped: ["A", "B"] }).title).toBe("Stopped 2 Bots");
+    expect(stopNotice({ ...base, phone: true })).toEqual({ title: "Stopped Research Analyst", description: "Handoffs are paused for all Bots until you turn them back on from your computer.", tone: "info", turnBackOn: false });
+    expect(stopNotice({ ...base, pauseProblem: "the launcher didn't answer" })).toEqual({ title: "Stopped Research Analyst, but OpenBots couldn't pause handoffs (the launcher didn't answer).", description: null, tone: "error", turnBackOn: false });
+    expect(stopNotice({ ...base, failed: ["Scout"], error: "it already stopped" })).toEqual({ title: "Couldn't stop Scout: it already stopped", description: paused, tone: "error", turnBackOn: false });
+  });
+
+  it("carries the ledger's lines for the Bot (a tap the owner owes, an answer it waits for)", () => {
+    const handoffs = { waiting: "Waits for you · Handoff to Inbox Concierge", awaiting: null };
+    expect(toRosterInput({ slug: "x", project: null, homeThread: null, spec: null, state: null }, undefined, handoffs).handoffs).toBe(handoffs);
+  });
+
+  it("leaves Bots that wait on the user out of Mark all read (reading does not answer them)", () => {
+    const row = (slug: string, status: "needs-you" | "unread" | "idle", unread: boolean) => ({ slug, status, unread, threadId: `${slug}-t` }) as never;
+    expect(unreadRows([row("a", "needs-you", true), row("b", "unread", true), row("c", "idle", false)]).map((r: { slug: string }) => r.slug)).toEqual(["b"]);
+  });
+});
+
+describe("keys inside a roster row (one tab stop per row, QA-032)", () => {
+  const key = (name: string, mods: Partial<{ shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean }> = {}) => ({
+    key: name,
+    shiftKey: false,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    ...mods,
+  });
+  it("moves between the link and its buttons with the arrows, and back with Esc", () => {
+    expect(rowKey(key("ArrowRight"), 0, 3)).toEqual({ focus: 1 });
+    expect(rowKey(key("ArrowRight"), 1, 3)).toEqual({ focus: 2 });
+    expect(rowKey(key("ArrowRight"), 2, 3)).toBeNull();
+    expect(rowKey(key("ArrowLeft"), 2, 3)).toEqual({ focus: 1 });
+    expect(rowKey(key("ArrowLeft"), 0, 3)).toBeNull();
+    expect(rowKey(key("Escape"), 2, 3)).toEqual({ focus: 0 });
+    // Esc on the link is the page's (closing panes), not the row's.
+    expect(rowKey(key("Escape"), 0, 3)).toBeNull();
+  });
+  it("opens the actions with Shift+F10 or the context-menu key, and leaves chords alone", () => {
+    expect(rowKey(key("F10", { shiftKey: true }), 0, 3)).toEqual({ menu: true });
+    expect(rowKey(key("ContextMenu"), 1, 3)).toEqual({ menu: true });
+    expect(rowKey(key("F10"), 0, 3)).toBeNull();
+    // ⌥↑ / ⌥↓ (previous / next Bot) and other chords stay global.
+    expect(rowKey(key("ArrowRight", { altKey: true }), 0, 3)).toBeNull();
+    expect(rowKey(key("ArrowDown", { altKey: true }), 0, 3)).toBeNull();
+    expect(rowKey(key("Enter"), 0, 3)).toBeNull();
+  });
+});

@@ -1,0 +1,615 @@
+/**
+ * One thread's chat: the adapter's read model (batched per frame), the bot-kit feed, disclosure
+ * and optimistic messages, and every command the view runs. All T3 access goes through `t3`.
+ */
+import { useAtomValue } from "@effect/atom-react";
+import {
+  createBotFeedDeriver,
+  draftEditMessageId,
+  feedDisclosureReducer,
+  INITIAL_DISCLOSURE,
+  resolveDispatch,
+  routineChipSources,
+  routineFeedEvents,
+  routinesInChat,
+  signInName,
+  type BotFeedRow,
+  type ConnectorCatalog,
+  type FeedEvent,
+  type FeedOptions,
+  type LocalMessage,
+} from "@open-bots/bot-kit/chat";
+import type { ChatLink } from "@open-bots/bot-kit/bots";
+import { visitWatermark } from "@open-bots/bot-kit/roster";
+import { routineClock } from "@open-bots/bot-kit/routines";
+import type { RunBlocker } from "@open-bots/bot-kit/readiness";
+import {
+  BOTS_PROVIDER_INSTANCE_ID,
+  CODEX_BOTS_INSTANCE_ID,
+  sendFailure,
+  type SendFailure,
+  type ApprovalDecision,
+  type ChatAnswers,
+  type ChatToolInput,
+  type EnvironmentId,
+  type ModelRef,
+  type ThreadChatView,
+  type ThreadId,
+} from "@open-bots/t3-adapter";
+import { showToast } from "@open-bots/bot-ui/components/toast";
+import { randomUUID } from "@open-bots/bot-ui/lib/utils";
+import { startTransition, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+
+import { t3 } from "../../connection/client";
+import { useServerInfo } from "../../connection/hooks";
+import { appAtomRegistry } from "../../lib/atomRegistry";
+import { runCommand } from "../../lib/commands";
+import { observeRoutines, useRoutineLog } from "../../lib/routineLog";
+import { codexFolderProblem, codexSendRefusal } from "../../lib/codexBots";
+import { claimLeftOpen, leftOpenKey } from "./leftOpen";
+import { launcherClaims, useThreadRules } from "~/lib/savedRules";
+
+import { claimForUserEverywhere } from "./approvalClaims";
+import { useCodexApprovalGate } from "./useCodexApprovalGate";
+import { useEditGrant } from "./useEditGrant";
+import { handoffFeedOption } from "./handoffChat";
+import { ownerAttended, runOrigin, type RunOrigin } from "@open-bots/bot-kit/handoffs";
+import type { BotHandoffs } from "../../lib/handoffs";
+import { useFrameAtomValue } from "./useFrameValue";
+
+export interface SendOptions {
+  /** ⌘↵: the other dispatch (queue instead of steer, or the reverse). */
+  readonly alternate?: boolean;
+  readonly images?: ReadonlyArray<{ readonly name: string; readonly mimeType: string; readonly sizeBytes: number; readonly dataUrl: string }>;
+  /** Force the dispatch (e.g. "queue" for a draft edit, so the Bot finishes its reply first). */
+  readonly dispatch?: "start" | "steer" | "queue";
+  /** The note is an Edit of the draft whose approval is this request (bot-kit `draftEditMessageId`). */
+  readonly editOf?: string;
+}
+
+/** A new message that failed: what its Retry sends (the same message and, unless refused, the same command). */
+interface FailedSend {
+  readonly text: string;
+  readonly images: NonNullable<SendOptions["images"]>;
+  readonly commandId: string;
+  readonly dispatch: "start" | "steer" | "queue";
+  readonly failure: SendFailure;
+}
+
+const newId = () => randomUUID();
+const NO_EVENTS: ReadonlyArray<FeedEvent> = [];
+const NO_LINKS: ReadonlyArray<ChatLink> = [];
+
+export function useChat(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  options: {
+    readonly connectorCatalog?: ConnectorCatalog | null;
+    readonly isBot?: boolean;
+    readonly runBlocker?: RunBlocker | null;
+    /** What stops this Codex Bot's sessions (its folder, or codex-bots as a whole), used on a codex-bots thread. */
+    readonly codexRunBlocker?: RunBlocker | null;
+    /** The Bot's slug: a codex-bots Bot's folder is checked before every send. */
+    readonly botSlug?: string | null;
+    readonly serverStartedAt?: string | null;
+    readonly extraEvents?: ReadonlyArray<FeedEvent>;
+    /** A Bot's home chat: its routine runs in a fresh chat, as chips (docs/hld/side-chats.md). */
+    readonly chatLinks?: ReadonlyArray<ChatLink>;
+    /**
+     * A Bot's chat: the launcher's handoff ledger for it (`~/lib/handoffs`) and Bot names. Peer
+     * bubbles come only from it, and a card of a run it doesn't attribute to the owner or a routine
+     * gets no "Allow this session" and no edit grant (fail closed while it can't be read).
+     */
+    readonly handoffs?: { readonly ledger: BotHandoffs; readonly nameOf: (botId: string) => string } | null;
+  } = {},
+) {
+  const connectorCatalog = options.connectorCatalog ?? null;
+  const isBot = options.isBot === true;
+  const claudeRunBlocker = options.runBlocker ?? null;
+  const codexBlocker = options.codexRunBlocker ?? null;
+  const botSlug = options.botSlug ?? null;
+  const serverStartedAt = options.serverStartedAt ?? null;
+  const extraEvents = options.extraEvents ?? NO_EVENTS;
+  const chatLinks = options.chatLinks ?? NO_LINKS;
+  const handoffLedger = options.handoffs?.ledger ?? null;
+  const handoffNameOf = options.handoffs?.nameOf ?? null;
+  // At most one render per frame, and none for socket messages that change nothing we show.
+  const chat = useFrameAtomValue(t3.thread.chatAtom(environmentId, threadId));
+  // codex-bots: which pending approvals OpenBots allows (the escalation gate; null elsewhere).
+  const approvalGate = useCodexApprovalGate(chat, useAtomValue(t3.thread.folderAtom(environmentId, threadId)));
+  // A Claude Bot's "Allow edits this session" (RC3-08): the grant, its auto-answers and what they allowed.
+  // Handoffs: the feed's ledger view, and who started each run. Never "the owner's" by default
+  // (security r1 HIGH-1): a Bot's chat without its ledger (its Bot not known here) says unknown for
+  // every run; a chat that is no Bot's has no ledger, and its runs are the owner's only when their
+  // own message says so (a server-made message never is).
+  const handoffs = useMemo((): NonNullable<FeedOptions["handoffs"]> | null => {
+    if (handoffLedger !== null && handoffNameOf !== null) return handoffFeedOption(chat, handoffLedger, handoffNameOf, threadId);
+    if (isBot) return { delivered: new Map(), origin: () => "unknown", readable: false, nameOf: (botId) => botId, answers: new Map() };
+    return null;
+  }, [chat, handoffLedger, handoffNameOf, threadId, isBot]);
+  const handoffsRef = useRef(handoffs);
+  handoffsRef.current = handoffs;
+  const chatRef = useRef(chat);
+  chatRef.current = chat;
+  /** Whether a card of `runId` may be given "Allow this session" or the edit grant: the owner's or a routine's run. */
+  const attendedRun = useCallback((runId: string | null) => {
+    const origin: RunOrigin = handoffsRef.current ? handoffsRef.current.origin(runId) : runOrigin(chatRef.current, runId, { readable: true, delivered: new Set() });
+    return ownerAttended(origin);
+  }, []);
+  const editGrant = useEditGrant(environmentId, threadId, chat, attendedRun);
+  // Saved approval rules ("Always allow"): the launcher's offers for open cards, and what rules allowed.
+  const threadRules = useThreadRules(threadId, chat, botSlug);
+  const onCodex = chat?.model.instanceId === CODEX_BOTS_INSTANCE_ID;
+  const runBlocker = onCodex ? codexBlocker : claudeRunBlocker;
+  const codexBlockerRef = useRef(codexBlocker);
+  codexBlockerRef.current = codexBlocker;
+  const routines = useAtomValue(t3.routines.listAtom(environmentId));
+  // Who a sign-in error says to sign in to again: the thread's provider's login (Amazon Bedrock, Claude…).
+  const signInTo = signInName(useServerInfo(environmentId)?.providers.find((provider) => provider.instanceId === chat?.model.instanceId) ?? null);
+  const deriver = useMemo(() => createBotFeedDeriver(), [threadId]);
+  const [disclosure, dispatchDisclosure] = useReducer(feedDisclosureReducer, INITIAL_DISCLOSURE);
+  const [localMessages, setLocalMessages] = useState<ReadonlyArray<LocalMessage>>([]);
+  // New messages that failed, by message id: what Retry sends again, the same message (`retryLocal`).
+  // Until it goes through or T3's copy arrives.
+  const failedSends = useRef(new Map<string, FailedSend>());
+  // Retries in flight (a second click on Retry is ignored).
+  const retrying = useRef(new Set<string>());
+  // Counts Stops sent here: a steer T3 refused isn't queued after a Stop.
+  const stops = useRef(0);
+  // Every message sent from this tab, by id: the feed follows a steer down only when it was typed here (B7).
+  const sentHere = useRef(new Set<string>());
+  // Full tool inputs (over 16 KB on the wire) and their fetch state, by tool item id.
+  const [fullInputs, setFullInputs] = useState<ReadonlyMap<string, ChatToolInput>>(() => new Map());
+  const [fullFetch, setFullFetch] = useState<ReadonlyMap<string, "loading" | "failed">>(() => new Map());
+  const [sentAt, setSentAt] = useState<number | null>(null);
+  // Drafts declined through Edit here, so the outcome says "Asked for changes" before the note's
+  // own message (which says so on every device) arrives.
+  const [editedRequests, setEditedRequests] = useState<ReadonlySet<string>>(() => new Set());
+  const fetching = useRef(new Set<string>());
+
+  useEffect(() => {
+    if (chat) dispatchDisclosure({ type: "sync", chat });
+  }, [chat]);
+
+  const routineTitles = useMemo(() => new Map(routines.routines.map((routine) => [routine.id, routine.title])), [routines.routines]);
+  // Routine chips keep what each routine and run was when first seen (this browser's log), so a
+  // rename or delete never rewrites the chat (QA-016).
+  const routineLog = useRoutineLog(environmentId, threadId);
+  const routineRuns = useMemo(
+    () => (chat?.runs ?? []).flatMap((run) => (run.scheduledTaskId ? [{ runId: run.id, routineId: run.scheduledTaskId }] : [])),
+    [chat?.runs],
+  );
+  // The home chat (the one given `chatLinks`: where a fresh-chat routine's runs show) also gets
+  // that routine's "Created routine" chip (bot-kit routinesInChat).
+  const homeProjectId = options.chatLinks !== undefined ? (chat?.projectId ?? null) : null;
+  const chatRoutines = useMemo(() => routinesInChat(routines.routines, homeProjectId === null ? null : { threadId, projectId: homeProjectId }), [routines.routines, homeProjectId, threadId]);
+  useEffect(() => {
+    if (routines.status === "ready") observeRoutines(environmentId, threadId, chatRoutines, routineRuns);
+  }, [environmentId, threadId, routines.status, chatRoutines, routineRuns]);
+  // Fixed times are on the server's clock: say so when it isn't this browser's (QA-017). With no
+  // routine showing the clock any more (deleted, paused, intervals), the thread's last known one.
+  const routineZone = useMemo(() => {
+    const clock = routineClock(routines.routines, { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, nowMs: Date.now() });
+    return clock.basis === "server" ? clock.label : clock.basis === "local" ? null : (routineLog.serverZone ?? null);
+  }, [routines.routines, routineLog.serverZone]);
+  // "Created routine" chips for routines made outside the agent (details pane, starter routines).
+  const events = useMemo(
+    () => [...routineFeedEvents(routineChipSources(routineLog, chatRoutines, threadId), threadId, undefined, routineZone), ...extraEvents],
+    [routineLog, chatRoutines, threadId, routineZone, extraEvents],
+  );
+  const runTitles = routineLog.runTitles;
+  const rows: ReadonlyArray<BotFeedRow> = useMemo(
+    () =>
+      chat === null
+        ? []
+        : deriver(chat, {
+            expandedRunIds: disclosure.expandedRunIds,
+            localMessages,
+            now: Date.now(),
+            routineTitles,
+            runTitles,
+            routineZone,
+            fullInputs,
+            events,
+            connectorCatalog,
+            editedRequests,
+            runBlocker,
+            botsInstanceId: chat.model.instanceId === CODEX_BOTS_INSTANCE_ID ? CODEX_BOTS_INSTANCE_ID : BOTS_PROVIDER_INSTANCE_ID,
+            serverStartedAt,
+            approvalGate,
+            autoAllowedEdits: editGrant.autoAllowed,
+            ruleAllowed: threadRules.uses,
+            ruleDenyLost: threadRules.denyLost,
+            ruleSavedFrom: threadRules.savedFrom,
+            webTools: threadRules.webTools,
+            chatLinks,
+            handoffs,
+            signInTo,
+          }),
+    [chat, deriver, disclosure.expandedRunIds, localMessages, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, runBlocker, serverStartedAt, approvalGate, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, threadRules.savedFrom, threadRules.webTools, chatLinks, handoffs, signInTo],
+  );
+
+  // Drop optimistic rows the server echoed (or queued).
+  useEffect(() => {
+    if (!chat || localMessages.length === 0) return;
+    const echoed = new Set<string>([
+      ...chat.items.flatMap((item) => (item.kind === "user" ? [item.messageId] : [])),
+      ...chat.queue.messages.map((message) => message.messageId),
+    ]);
+    if (localMessages.some((message) => echoed.has(message.messageId))) {
+      for (const message of localMessages) if (echoed.has(message.messageId)) failedSends.current.delete(message.messageId);
+      setLocalMessages((current) => current.filter((message) => !echoed.has(message.messageId)));
+    }
+  }, [chat, localMessages]);
+
+  // Drafts and approvals over 16 KB arrive as a preview: fetch the full input once (research 14
+  // §1.4), so nothing is sent or allowed unseen. Only the input is kept; the live item's status
+  // and output keep updating (review round 1, item 6).
+  useEffect(() => {
+    for (const row of rows) {
+      if ((row.kind !== "draft" && row.kind !== "approval") || !row.needsFullInput || !row.toolItemId) continue;
+      const itemId = row.toolItemId;
+      if (fetching.current.has(itemId) || fullInputs.has(itemId) || fullFetch.get(itemId) === "failed") continue;
+      fetching.current.add(itemId);
+      setFullFetch((current) => new Map(current).set(itemId, "loading"));
+      void runCommand(t3.thread.getItem, { environmentId, threadId, itemId }).then((result) => {
+        fetching.current.delete(itemId);
+        const item = result.ok ? result.value : null;
+        if (item && item.kind === "tool" && item.input.kind === "object") {
+          setFullInputs((current) => new Map(current).set(itemId, item.input));
+          setFullFetch((current) => {
+            const next = new Map(current);
+            next.delete(itemId);
+            return next;
+          });
+        } else {
+          setFullFetch((current) => new Map(current).set(itemId, "failed"));
+        }
+      });
+    }
+  }, [rows, environmentId, threadId, fullInputs, fullFetch]);
+  const retryFullInput = useCallback((itemId: string) => {
+    setFullFetch((current) => {
+      const next = new Map(current);
+      next.delete(itemId);
+      return next;
+    });
+  }, []);
+
+  const running = chat?.activity.working === true;
+  const canSteer = chat?.capabilities.steer === true;
+
+  // Commands stay stable (memoized rows skip renders) and decide from the registry's view, not the
+  // committed `chat`: streamed frames commit as transitions, so a run that started a frame ago may
+  // not be rendered yet, and Enter must steer it, Stop stop it, a queued message go into it.
+  const latestChat = useCallback(() => appAtomRegistry.get(t3.thread.chatAtom(environmentId, threadId)), [environmentId, threadId]);
+  const localRef = useRef(localMessages);
+  localRef.current = localMessages;
+
+  const send = useCallback(
+    async (text: string, options: SendOptions = {}): Promise<boolean> => {
+      const trimmed = text.trim();
+      if (!trimmed && !options.images?.length) return false;
+      const current = latestChat();
+      // A Codex Bot's folder must not hold what Codex would load by itself (.codex/ and the like):
+      // checked right before the send, not only at the launcher's last scan.
+      if (isBot && current?.model.instanceId === CODEX_BOTS_INSTANCE_ID) {
+        // T3's codex-bots entry drifted from the managed one (another home, launch args…) or the
+        // sandbox is gone: a turn would run outside what OpenBots checked, so it doesn't start
+        // (Fable round 2). Readiness says what to do.
+        const refusal = codexSendRefusal(codexBlockerRef.current);
+        if (refusal !== null) {
+          showToast(refusal, "error");
+          return false;
+        }
+      }
+      if (isBot && botSlug !== null && current?.model.instanceId === CODEX_BOTS_INSTANCE_ID) {
+        const planted = await codexFolderProblem(botSlug);
+        if (planted !== null) {
+          showToast(`This Bot can't run on Codex right now: ${planted}`, "error");
+          return false;
+        }
+      }
+      const dispatch =
+        options.dispatch ?? resolveDispatch({ running: current?.activity.working === true, alternate: options.alternate === true, canSteer: current?.capabilities.steer === true });
+      const messageId = options.editOf ? draftEditMessageId(options.editOf, newId()) : newId();
+      sentHere.current.add(messageId);
+      const optimistic = dispatch === "start";
+      if (optimistic) {
+        // A transition: the keypress paints the cleared composer at once, and the chat (the
+        // bubble, the pending row: a render of the whole feed) follows in slices.
+        const createdAt = new Date().toISOString();
+        const at = Date.now();
+        startTransition(() => {
+          setLocalMessages((current) => [...current, { messageId, text: trimmed, createdAt, status: "sending" }]);
+          setSentAt(at);
+        });
+      }
+      const stopsAtStart = stops.current;
+      // Every dispatch names its command: a Retry of a new message sends the same one again.
+      const dispatchAs = (mode: typeof dispatch, id: string, commandId: string = newId()) =>
+        runCommand(t3.thread.send, {
+          environmentId,
+          threadId,
+          text: trimmed,
+          messageId: id,
+          commandId,
+          dispatchMode: mode,
+          ...(options.images?.length ? { images: options.images } : {}),
+        });
+      const commandId = newId();
+      const result = await dispatchAs(dispatch, messageId, commandId);
+      if (result.ok) return true;
+      if (optimistic) {
+        failedSends.current.set(messageId, { text: trimmed, images: options.images ?? [], commandId, dispatch, failure: sendFailure(result) ?? "unknown" });
+        setLocalMessages((current) => current.map((message) => (message.messageId === messageId ? { ...message, status: "failed", error: result.error } : message)));
+        return false;
+      }
+      // After a timeout or a dropped socket T3 may have taken it: never send a copy (T3 upserts a
+      // message by id, so a second dispatch would not be refused). Say so; the text comes back.
+      const failure = sendFailure(result);
+      if (failure === "unknown") {
+        showToast(`Couldn't tell whether it reached the Bot (${result.error}). Check the chat before you send it again.`, "error");
+        return false;
+      }
+      // A steer T3 refused (the run is still starting, or its session is being replaced after a
+      // model change: real-Claude QA RC-11) goes to the queue, so the words reach the Bot after
+      // this reply; the queue tray offers "Steer now" once the run can take it. Only a refusal:
+      // that alone makes a second dispatch safe. A failure before sending (an image upload, the
+      // connection) would fail the same way: its reason is shown below.
+      let reason = result.error;
+      // Not after a Stop sent meanwhile: the queue would start the words as a new run right after it.
+      if (dispatch === "steer" && failure === "refused" && current?.capabilities.queue !== false && stops.current === stopsAtStart) {
+        const queued = await dispatchAs("queue", messageId);
+        if (queued.ok) {
+          showToast("Couldn't steer it in yet, so it's queued for after this reply");
+          return true;
+        }
+        if (sendFailure(queued) === "unknown") {
+          showToast(`Couldn't tell whether it reached the Bot (${queued.error}). Check the chat before you send it again.`, "error");
+          return false;
+        }
+        reason = queued.error;
+      }
+      // Never silent: the composer gives the text back, this says why.
+      showToast(`Couldn't ${dispatch === "queue" ? "queue" : "send"} it: ${reason}`, "error");
+      return false;
+    },
+    [environmentId, threadId, latestChat, isBot, botSlug],
+  );
+
+  /**
+   * Retry of a new message that failed: the same message again, never a copy. The same bubble goes
+   * back to "sending", with the same message id and, unless T3 refused it, the same command id:
+   * if T3 had taken the first try (an answer lost on the way, "unknown"), it replays that receipt
+   * without a second run, re-uploading the images over the same files (their ids come from the
+   * message id), and its copy of the message then replaces the bubble. T3 refuses a refused command
+   * id for good, so after "refused" the command id is new. A second click while it runs is ignored.
+   */
+  const retryLocal = useCallback(
+    (messageId: string) => {
+      const failed = failedSends.current.get(messageId);
+      if (failed === undefined || retrying.current.has(messageId) || !localRef.current.some((candidate) => candidate.messageId === messageId)) return;
+      retrying.current.add(messageId);
+      const commandId = failed.failure === "refused" ? newId() : failed.commandId;
+      const at = Date.now();
+      startTransition(() => {
+        setLocalMessages((current) => current.map((message) => (message.messageId === messageId ? { ...message, status: "sending", error: null } : message)));
+        setSentAt(at);
+      });
+      void runCommand(t3.thread.send, {
+        environmentId,
+        threadId,
+        text: failed.text,
+        messageId,
+        commandId,
+        dispatchMode: failed.dispatch,
+        ...(failed.images.length > 0 ? { images: failed.images } : {}),
+      })
+        .then((result) => {
+          if (result.ok) {
+            failedSends.current.delete(messageId);
+            return;
+          }
+          failedSends.current.set(messageId, { ...failed, commandId, failure: sendFailure(result) ?? "unknown" });
+          setLocalMessages((current) => current.map((message) => (message.messageId === messageId ? { ...message, status: "failed", error: result.error } : message)));
+        })
+        .finally(() => retrying.current.delete(messageId));
+    },
+    [environmentId, threadId],
+  );
+
+  const stop = useCallback(async () => {
+    const current = latestChat();
+    if (!current?.activity.interruptibleRunId && !current?.activity.working) return null;
+    stops.current += 1;
+    const result = await runCommand(t3.thread.interrupt, { environmentId, threadId, runId: current?.activity.interruptibleRunId ?? null });
+    return result.ok ? null : result.error;
+  }, [environmentId, threadId, latestChat]);
+
+  const respond = useCallback(
+    async (requestId: string, decision: ApprovalDecision, tool: { readonly toolName: string | null; readonly connector: boolean }) => {
+      // The user is answering it: no tab's edit grant and no saved rule takes this card (approvalClaims.ts).
+      claimForUserEverywhere(environmentId, threadId, requestId, launcherClaims());
+      // The adapter refuses "Allow this session" unless the ledger says the card's run is the owner's or a routine's.
+      const runId = latestChat()?.pending.approvals.find((approval) => approval.requestId === requestId)?.runId ?? null;
+      const result = await runCommand(t3.thread.respondToApproval, { environmentId, threadId, requestId, decision, toolName: tool.toolName, connector: tool.connector, attended: attendedRun(runId) });
+      // A Deny a rule beat to the card suspends that rule ("Allowed by rule before your Deny").
+      void threadRules.afterUserAnswer(requestId, decision);
+      return result.ok ? null : result.error;
+    },
+    [environmentId, threadId, threadRules.afterUserAnswer, attendedRun, latestChat],
+  );
+
+  /**
+   * "Edit" on a draft: decline it, then send the note (queued while the Bot is still replying, so
+   * it finishes saying what happened first). The note's message id names the draft.
+   */
+  const editDraft = useCallback(
+    async (requestId: string, toolName: string | null, text: string, options: SendOptions = {}): Promise<boolean> => {
+      const mark = (on: boolean) =>
+        setEditedRequests((current) => {
+          const next = new Set(current);
+          if (on) next.add(requestId);
+          else next.delete(requestId);
+          return next;
+        });
+      mark(true);
+      const failure = await respond(requestId, "decline", { toolName, connector: true });
+      if (failure) {
+        mark(false);
+        return false;
+      }
+      const sent = await send(text, { ...options, dispatch: latestChat()?.activity.working === true ? "queue" : "start", editOf: requestId });
+      // Declined but the note never left: that is a discard after all.
+      if (!sent) mark(false);
+      return sent;
+    },
+    [respond, send, latestChat],
+  );
+
+  const answer = useCallback(
+    async (requestId: string, answers: ChatAnswers) => {
+      const result = await runCommand(t3.thread.answerQuestion, { environmentId, threadId, requestId, answers });
+      return result.ok ? null : result.error;
+    },
+    [environmentId, threadId],
+  );
+
+  const dismiss = useCallback(
+    async (requestId: string) => {
+      const result = await runCommand(t3.thread.dismissQuestion, { environmentId, threadId, requestId });
+      return result.ok ? null : result.error;
+    },
+    [environmentId, threadId],
+  );
+
+  const answerSecret = useCallback(
+    async (itemId: string, answer: { readonly type: "save"; readonly secret: string } | { readonly type: "decline" }) => {
+      const result = await runCommand(t3.thread.answerSecret, { environmentId, threadId, itemId, answer });
+      return result.ok ? null : result.error;
+    },
+    [environmentId, threadId],
+  );
+
+  const loadEarlier = useCallback(async () => {
+    const result = await runCommand(t3.thread.loadEarlier, { environmentId, threadId });
+    return result.ok ? result.value.outcome : "error";
+  }, [environmentId, threadId]);
+
+  const resumeQueue = useCallback(() => void runCommand(t3.thread.resumeQueue, { environmentId, threadId }), [environmentId, threadId]);
+  const cancelQueued = useCallback((runId: string) => void runCommand(t3.thread.cancelQueued, { environmentId, threadId, runId }), [environmentId, threadId]);
+  const steerQueued = useCallback(
+    (queuedRunId: string) => {
+      const targetRunId = latestChat()?.activity.activeRunId;
+      if (!targetRunId) return;
+      void runCommand(t3.thread.steerQueued, { environmentId, threadId, queuedRunId, targetRunId }).then((result) => {
+        if (!result.ok) showToast(`Couldn't send it now: ${result.error}`, "error");
+      });
+    },
+    [environmentId, threadId, latestChat],
+  );
+  const setModel = useCallback(
+    async (model: ModelRef) => {
+      // A Bot's thread may only move to an allowed instance (the adapter refuses the rest).
+      const result = await runCommand(t3.thread.setModel, { environmentId, threadId, model, bot: isBot });
+      return result.ok ? null : result.error;
+    },
+    [environmentId, threadId, isBot],
+  );
+  const setRuntimeMode = useCallback(
+    async (runtimeMode: string) => {
+      const result = await runCommand(t3.thread.setRuntimeMode, { environmentId, threadId, runtimeMode });
+      return result.ok ? null : result.error;
+    },
+    [environmentId, threadId],
+  );
+  const toggleRun = useCallback((runId: string) => dispatchDisclosure({ type: "toggle", runId }), []);
+
+  // Mark the thread read (roster unread state) when it opens, when a run settles while it is on
+  // screen, and when the tab comes back; not on every streamed update.
+  const latestRun = chat?.runs.at(-1);
+  const settledKey = latestRun ? `${latestRun.id}:${latestRun.status}` : "none";
+  const loaded = chat !== null;
+  // visitedAt is the shell row's own time (T3 web does the same), never this browser's clock; the
+  // row's completion time is a dependency so a run that settles here is covered once the shell
+  // has it.
+  const shellRow = useAtomValue(t3.thread.summaryAtom(environmentId, threadId));
+  const shellCompletedAt = shellRow?.latestRunCompletedAt ?? null;
+  useEffect(() => {
+    if (!loaded) return;
+    const visit = () => {
+      const visitedAt = visitWatermark(appAtomRegistry.get(t3.thread.summaryAtom(environmentId, threadId)));
+      if (visitedAt !== null && document.visibilityState === "visible") void runCommand(t3.thread.markVisited, { environmentId, threadId, visitedAt });
+    };
+    // In its own task: running a T3 command costs a frame's worth of time, and this effect runs
+    // in the commit of the update that settled the run.
+    const timer = window.setTimeout(visit, 0);
+    document.addEventListener("visibilitychange", visit);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", visit);
+    };
+  }, [loaded, settledKey, shellCompletedAt, environmentId, threadId]);
+
+  // Requests T3 left pending on a run that already ended: closed in T3 once (`leftOpen.ts`), from
+  // live data only (a cached snapshot may be older than T3's own answer).
+  const leftOpen = chat !== null && chat.sync.status === "live" ? leftOpenKey(chat.requests) : "";
+  useEffect(() => {
+    if (leftOpen === "") return;
+    for (const requestId of leftOpen.split("\n")) {
+      if (claimLeftOpen(environmentId, requestId)) void runCommand(t3.thread.closeLeftOpen, { environmentId, threadId, requestId });
+    }
+  }, [leftOpen, environmentId, threadId]);
+
+  // The composer's history recall: the same array until a message is added (not per streamed token).
+  const userTextsRef = useRef<ReadonlyArray<string>>([]);
+  const userTexts = useMemo(() => {
+    const next = (chat?.items ?? []).flatMap((item) => (item.kind === "user" && !item.scheduledTaskId && item.createdBy !== "agent" ? [item.text] : []));
+    const previous = userTextsRef.current;
+    if (next.length === previous.length && next.every((text, index) => text === previous[index])) return previous;
+    userTextsRef.current = next;
+    return next;
+  }, [chat?.items]);
+
+  return {
+    chat: chat as ThreadChatView | null,
+    rows,
+    running,
+    canSteer,
+    sentAt: localMessages.some((message) => message.status === "sending") ? sentAt : null,
+    /** Ids of the messages sent from this tab (one Set for the chat's life; read, never rendered). */
+    sentHere: sentHere.current as ReadonlySet<string>,
+    fullFetch,
+    retryFullInput,
+    userTexts,
+    send,
+    retryLocal,
+    stop,
+    respond,
+    editDraft,
+    answer,
+    dismiss,
+    answerSecret,
+    loadEarlier,
+    resumeQueue,
+    cancelQueued,
+    steerQueued,
+    setModel,
+    setRuntimeMode,
+    toggleRun,
+    /** Routine titles by id (the queue tray names a routine's queued fire). */
+    routineTitles,
+    /** The thread's "Allow edits this session" grant in this tab, and its Revoke (RC3-08). */
+    editGrant: editGrant.grant,
+    revokeEditGrant: editGrant.revoke,
+    /** Saved rules for this chat: offers per open card, Always allow, rules a lost Deny suspended. */
+    ruleOffers: threadRules.offers,
+    alwaysAllow: threadRules.alwaysAllow,
+    rulesSuspendedByDeny: threadRules.suspendedByDeny,
+    revokeRule: threadRules.revokeRule,
+    resumeRule: threadRules.resumeRule,
+  };
+}
+
+export type ChatController = ReturnType<typeof useChat>;

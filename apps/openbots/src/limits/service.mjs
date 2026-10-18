@@ -1,0 +1,502 @@
+// The cap on automatic work, enforced by the launcher (PLAN v1 item 4; research 16f §3.2).
+//
+// Every 30 s the worker looks at T3 (one RPC session per look, the adapter's script client):
+//   1. the routine rows (`scheduledTasks.list`) of every Bot's project;
+//   2. when a row moved (run count, last run) or a counted run hasn't settled, the routine runs in
+//      the Bot's threads' windows (`getThreadProjection`, bounded): trigger and fire time from
+//      T3's `scheduled-task-message:<taskId>:<epochMs>:<trigger>` ids, tokens from the turns;
+//   3. bot-kit `observeBot` folds both into the ledger (<state>/control/limits/ledger.json), and
+//      `limitDecision` says what to do: at the cap (48 automatic runs per Bot per local day by
+//      default; a weighted-token cap when set) it pauses the Bot's enabled routines with T3
+//      `setEnabled(false)` and records exactly which, with T3's `updatedAt`; at the launcher's
+//      local midnight it resumes ONLY those, and only the ones nobody touched since.
+// T3 has no pre-run hook, so the run that reaches the cap finishes; a routine someone resumes by
+// hand runs once more before the next look pauses it again. Owner messages are never touched.
+//
+// The owner's actions (PUT /v1/bots/:botId/limits): Keep paused (`acknowledge`: the card goes,
+// the routines still resume at midnight) and Raise and resume (the new cap, then every routine the
+// limit paused that is still paused). Everything that writes the ledger runs through one queue.
+//
+// Routines on a model this host can't run (models.mjs, QA-2 B3 review): every look first pauses
+// the enabled ones (never resumed by the launcher; the cap's resumes skip them too), with one
+// `model-paused` event per routine and model.
+//
+// Events (`subscribe`, and process-wide `onLimitEvent` in events.mjs): { botId, type: "paused" | "resumed",
+// … } as bot-kit `LimitEvent`, with `text` (bot-kit `limitEventText`), for pushes.| "resumed", … } as bot-kit `LimitEvent`, with
+// `text` (bot-kit `limitEventText`), for the notifications builder's pushes.
+import * as Bots from "../control/bots.mjs";
+import { GuardError } from "../control/fsguard.mjs";
+import { readBotsModels } from "../control/botsSettings.mjs";
+import { applyClock } from "./clock.mjs";
+import { emitLimitEvent } from "./events.mjs";
+import { loadLimitsKit } from "./kit.mjs";
+import { modelBlocked, pauseBlockedRoutines } from "./models.mjs";
+import { LimitsFileError, readLimitsConfig, readLimitsLedger, takeWorkerLock, writeLimitsConfig, writeLimitsLedger } from "./store.mjs";
+
+export const LIMITS_INTERVAL_MS = 30_000;
+const FIRST_LOOK_MS = 5_000;
+
+/** The Bots the launcher knows with a saved state: id, project and home thread. */
+export function botsFromListing(paths) {
+  return Bots.listBots(paths)
+    .bots.filter((bot) => bot.state && typeof bot.state.projectId === "string")
+    .map((bot) => ({ botId: bot.botId, projectId: bot.state.projectId, homeThreadId: bot.state.homeThreadId ?? null, identity: Bots.botIdentityOf(bot.state) }));
+}
+
+/** What the ledger keeps for THIS Bot: an entry counted for another Bot on the slug starts over (R3-015). */
+const ledgerFor = (kit, ledger, bot) => (kit.sameBot(ledger.bots[bot.botId], bot.identity ?? null) ? ledger.bots[bot.botId] : kit.EMPTY_BOT_LEDGER);
+
+const toRow = (routine) => ({
+  id: routine.id,
+  title: routine.title,
+  enabled: routine.enabled,
+  schedule: routine.schedule,
+  runCount: routine.runCount,
+  lastRunAt: routine.lastRunAt,
+  nextRunAt: routine.nextRunAt,
+  updatedAt: routine.updatedAt,
+  threadId: routine.threadId,
+});
+
+/** A look at the windows is needed when a row moved since the last look, or a counted run hasn't settled. */
+function needsWindow(bot, rows) {
+  if (bot.runs.some((run) => !run.settled)) return true;
+  return rows.some((row) => {
+    const seen = bot.seen[row.id];
+    return seen === undefined || seen.runCount !== row.runCount || seen.lastRunAt !== row.lastRunAt;
+  });
+}
+
+/**
+ * The limits service. `connect(body)` opens a T3 session (`withRoutinesSession`) and runs `body`
+ * with it; null when this process can't reach T3 (owner resumes then answer 503). `listBots`,
+ * `now` and `timeZone` are injectable for tests. `only`: a set of Bot ids to enforce for (a QA
+ * sidecar on the shared server never touches other builders' Bots).
+ */
+export function createLimitsService({
+  paths,
+  connect = null,
+  listBots = () => botsFromListing(paths),
+  now = () => Date.now(),
+  // The day boundary: read once, so a host zone change applies from the next launcher start (a
+  // pause ends at the first look whose local date differs from its day; FOUNDATION §14).
+  timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+  intervalMs = LIMITS_INTERVAL_MS,
+  only = null,
+  log = () => {},
+  // Also deliver events to `onLimitEvent` listeners (events.mjs): the supervisor's service does.
+  shareEvents = true,
+  /**
+   * The runs handoffs and their answers started in a Bot's chats (the handoff worker reads them
+   * from its ledger, plus server-made runs it can't attribute): automatic work, counted with the
+   * routine fires (docs/hld/handoffs-rooms.md §2.9, Fable r1 change 6). `[{ key, runId, at }]`.
+   */
+  handoffRuns = async () => [],
+  /** The host's models now (botsSettings `readBotsModels`): the model guard's (models.mjs). */
+  readModels = () => readBotsModels(paths),
+} = {}) {
+  let status = { state: "off", lastCycleAt: null, error: null };
+  let timer = null;
+  let queue = Promise.resolve();
+  let releaseLock = null;
+  const listeners = new Set();
+
+  /** Runs `task` after everything queued before it; the queue survives failures. */
+  const enqueue = (task) => {
+    const result = queue.then(task, task);
+    queue = result.catch(() => {});
+    return result;
+  };
+
+  async function emit(kit, events) {
+    for (const event of events) deliver({ ...event, text: kit.limitEventText(event) });
+  }
+
+  /** One event, with its text, to the subscribers and (shared) to `onLimitEvent` listeners. */
+  function deliver(payload) {
+    for (const listener of listeners) {
+      try {
+        listener(payload);
+      } catch (error) {
+        log(`limits listener failed: ${error?.message ?? error}`);
+      }
+    }
+    // And to other launcher modules in this process (events.mjs `onLimitEvent`).
+    if (shareEvents) emitLimitEvent(payload, log);
+  }
+
+  /**
+   * The Bot's archived threads (the server lists them apart from the shell, as side chats read
+   * them). A failed list counts what the active ones show, as before archived runs counted, and is
+   * logged once until it answers again: the cap keeps working on the rest.
+   */
+  let archivedError = null;
+  async function archivedThreads(t3, bot) {
+    try {
+      const ids = await t3.archivedThreadIds(bot.projectId);
+      archivedError = null;
+      return ids;
+    } catch (error) {
+      const message = String(error?.message ?? error);
+      if (message !== archivedError) log(`limits: ${bot.botId}: archived chats not listed (their runs aren't counted this look): ${message}`);
+      archivedError = message;
+      return [];
+    }
+  }
+
+  async function lookAt(t3, kit, bot, previous, routines, config, nowMs, models) {
+    const rows = routines.filter((routine) => routine.projectId === bot.projectId).map(toRow);
+    if (rows.length === 0 && previous.runs.length === 0 && previous.pause === null) return previous;
+    const runs = [];
+    if (needsWindow(previous, rows)) {
+      // A routine that runs in a fresh chat each time (no thread: docs/hld/side-chats.md) leaves its
+      // runs in new threads of the Bot's project: then every thread of the project counts, archived
+      // ones too (the owner archives a run's chat in Chats; its run still happened today).
+      const fresh = rows.some((row) => row.threadId === null || row.threadId === undefined);
+      const projectThreads = fresh ? [...(await t3.projectThreadIds(bot.projectId)), ...(await archivedThreads(t3, bot))] : [];
+      const threads = [...new Set([bot.homeThreadId, ...rows.map((row) => row.threadId), ...projectThreads].filter(Boolean))];
+      for (const threadId of threads) {
+        for (const run of await t3.routineRuns(threadId)) runs.push({ ...run, weighted: kit.runWeightedTokens(run.turns) });
+      }
+    }
+    const options = { nowMs, timeZone };
+    let next = kit.observeBot(previous, { routines: rows, runs, ...options });
+    const decision = kit.limitDecision(next, kit.effectiveLimits(config, bot.botId, bot.identity ?? null), rows, options);
+    if (decision?.type === "pause" || decision?.type === "extend") {
+      // Each one on its own: a routine deleted since the list must not lose the record of the
+      // others (they would never resume at midnight).
+      const paused = [];
+      for (const id of decision.routineIds) {
+        try {
+          const done = await pauseOne(t3, id);
+          if (done) paused.push(done);
+        } catch (error) {
+          log(`limits: could not pause ${id} of ${bot.botId}: ${error?.message ?? error}`);
+        }
+      }
+      if (paused.length > 0) {
+        next = kit.recordPause(next, decision, paused, options);
+        log(`limits: paused ${paused.length} routine(s) of ${bot.botId} (${decision.type})`);
+      }
+    } else if (decision?.type === "resume" && next.pause !== null) {
+      const resumed = [];
+      const kept = [...decision.kept];
+      let failed = false;
+      for (const id of decision.resume) {
+        const record = next.pause.routines.find((routine) => routine.id === id);
+        try {
+          const outcome = record ? await resumeOne(t3, record, { owner: false, models }) : "gone";
+          if (outcome === "resumed") resumed.push(id);
+          else if (outcome === "kept") kept.push(id);
+        } catch (error) {
+          // Gone since the list: nothing to resume. Anything else: keep the pause, try next look.
+          if (!/not found/i.test(String(error?.message ?? error))) failed = true;
+          log(`limits: could not resume ${id} of ${bot.botId}: ${error?.message ?? error}`);
+        }
+      }
+      if (!failed) {
+        next = kit.recordResume(next, { reason: "midnight", cap: null, resumed, kept }, nowMs);
+        log(`limits: resumed ${resumed.length} routine(s) of ${bot.botId} at midnight${kept.length ? `, kept ${kept.length}` : ""}`);
+      }
+    }
+    return next;
+  }
+
+  /** T3's row for `id` as it is now (a fresh list, not the cycle's), or null when it is gone. */
+  const freshRow = async (t3, id) => (await t3.listRoutines()).find((routine) => routine.id === id) ?? null;
+
+  /**
+   * Pauses one routine for the limit, or null when it isn't the limit's to pause. The cycle's list
+   * may be stale: the owner can pause a routine between it and this call, and T3's `setEnabled` on
+   * a paused routine returns the row unchanged (ScheduledTaskService: `existing.enabled ===
+   * input.enabled`), with the OWNER's `updatedAt`, which the midnight resume would then take for
+   * the limit's own. So: skip it when a fresh read says it is off, and record the pause only when
+   * T3's answer shows this call changed it (`updatedAt` at or after the call's start).
+   */
+  async function pauseOne(t3, id) {
+    const row = await freshRow(t3, id);
+    if (row === null || !row.enabled) return null;
+    const started = now();
+    const view = await t3.setEnabled(id, false);
+    const at = Date.parse(view.updatedAt ?? "");
+    if (view.enabled !== false || !Number.isFinite(at) || at < started) {
+      log(`limits: ${id} was already paused by someone else; not the limit's to resume`);
+      return null;
+    }
+    return { id, title: view.title, updatedAt: view.updatedAt };
+  }
+
+  /**
+   * Resumes one routine the limit paused, read fresh right before: "gone" when it no longer exists
+   * or is on already; "kept" when someone changed it since the limit paused it (its `updatedAt`
+   * differs; the owner's Raise and resume brings back any still paused), or when its own model
+   * can't run here (the model guard's: never resumed until it is on one that does); else "resumed".
+   */
+  async function resumeOne(t3, record, { owner, models = null }) {
+    const row = await freshRow(t3, record.id);
+    if (row === null || row.enabled) return "gone";
+    if (!owner && row.updatedAt !== record.updatedAt) return "kept";
+    if (modelBlocked(row.model, models)) return "kept";
+    await t3.setEnabled(record.id, true);
+    return "resumed";
+  }
+
+  /** One look at T3 for every Bot. */
+  function cycle() {
+    return enqueue(async () => {
+      if (connect === null) throw new Error("no connection to the server");
+      const kit = await loadLimitsKit();
+      const nowMs = now();
+      try {
+        const config = readLimitsConfig(paths, kit);
+        const before = readLimitsLedger(paths, kit);
+        let ledger = before;
+        const bots = (await listBots()).filter((bot) => only === null || only.has(bot.botId));
+        const events = [];
+        let modelEvents = [];
+        await connect(async (t3) => {
+          const routines = await t3.listRoutines();
+          // The routine clock first: zones re-timed, once reminders paused after they ran (clock.mjs).
+          try {
+            await applyClock({ paths, t3, routines, serverZone: timeZone, nowMs, only, log });
+          } catch (error) {
+            log(`routines: clock pass failed: ${error?.message ?? error}`);
+          }
+          // Then the model guard: a routine on a model this host lacks would quietly run on Opus (models.mjs).
+          let models = null;
+          try {
+            models = readModels();
+            modelEvents = await pauseBlockedRoutines({ t3, bots, routines, models, now, log });
+          } catch (error) {
+            log(`routines: model guard failed: ${error?.message ?? error}`);
+          }
+          for (const bot of bots) {
+            const previous = ledgerFor(kit, ledger, bot);
+            let next;
+            try {
+              next = await lookAt(t3, kit, bot, previous, routines, config, nowMs, models);
+              next = kit.withHandoffRuns(next, await handoffRuns(bot), nowMs);
+            } catch (error) {
+              log(`limits: ${bot.botId}: ${error?.message ?? error}`);
+              continue;
+            }
+            if (next === previous) continue;
+            events.push(...kit.newLimitEvents(previous, next).map((event) => ({ botId: bot.botId, ...event })));
+            ledger = { version: 1, bots: { ...ledger.bots, [bot.botId]: bot.identity ? { ...next, identity: bot.identity } : next } };
+          }
+        });
+        // Entries from before identities (R3-015) take the identity of the Bot on their slug.
+        for (const bot of bots) {
+          const entry = ledger.bots[bot.botId];
+          if (entry !== undefined && entry.identity === undefined && bot.identity) ledger = { version: 1, bots: { ...ledger.bots, [bot.botId]: { ...entry, identity: bot.identity } } };
+        }
+        if (only === null) {
+          ledger = kit.pruneLedger(ledger, new Set(bots.map((bot) => bot.botId)));
+          const stamped = kit.stampLimitsConfig(config, new Map(bots.map((bot) => [bot.botId, bot.identity ?? null])));
+          if (stamped !== config) writeLimitsConfig(paths, stamped);
+        }
+        if (ledger !== before) writeLimitsLedger(paths, ledger);
+        status = { state: "running", lastCycleAt: new Date(nowMs).toISOString(), error: null };
+        await emit(kit, events);
+        for (const event of modelEvents) deliver(event);
+      } catch (error) {
+        status = { state: "error", lastCycleAt: status.lastCycleAt, error: String(error?.message ?? error).slice(0, 300) };
+        throw error;
+      }
+    });
+  }
+
+  let lastError = null;
+  function schedule(delay) {
+    if (timer === null) return;
+    timer = setTimeout(async () => {
+      try {
+        await cycle();
+        if (lastError !== null) log("limits: looking at the server again");
+        lastError = null;
+      } catch (error) {
+        // Once per distinct failure (T3 restarting would otherwise log every 30 s).
+        const message = String(error?.message ?? error);
+        if (message !== lastError) log(`limits: look at the server failed: ${message}`);
+        lastError = message;
+      }
+      schedule(intervalMs);
+    }, delay);
+    timer.unref?.();
+  }
+
+  /**
+   * Both files for an answer that only reads: a damaged one (store.mjs LimitsFileError) gives empty
+   * data and the `problem`, never a write; the worker's own look fails on it the same way.
+   */
+  function readForStatus(kit) {
+    try {
+      return { config: readLimitsConfig(paths, kit), ledger: readLimitsLedger(paths, kit), problem: null };
+    } catch (error) {
+      if (error instanceof LimitsFileError) return { config: kit.EMPTY_LIMITS_CONFIG, ledger: kit.EMPTY_LEDGER, problem: error.message };
+      throw error;
+    }
+  }
+  /** A file read before a write: damaged is a 503 (`limits_file_damaged`), and nothing is written. */
+  function readForWrite(read) {
+    try {
+      return read();
+    } catch (error) {
+      if (error instanceof LimitsFileError) throw Object.assign(new GuardError(503, error.message), { code: "limits_file_damaged" });
+      throw error;
+    }
+  }
+
+  /** The Bot the slug names now (its identity), or null when the launcher knows no such Bot. */
+  const findBot = async (botId) => (await listBots()).find((bot) => bot.botId === botId) ?? null;
+
+  const botStatus = async (botId, nowMs = now()) => {
+    const kit = await loadLimitsKit();
+    const { config, ledger, problem } = readForStatus(kit);
+    const identity = (await findBot(botId))?.identity ?? null;
+    return { ...kit.botLimitsStatus(botId, config, ledger.bots[botId], { nowMs, timeZone }, identity), timeZone, worker: status, problem };
+  };
+
+  const overview = async () => {
+    const kit = await loadLimitsKit();
+    const nowMs = now();
+    const { config, ledger, problem } = readForStatus(kit);
+    const ids = new Set([...Object.keys(ledger.bots), ...Object.keys(config.bots)]);
+    const identities = new Map();
+    for (const bot of await listBots()) {
+      ids.add(bot.botId);
+      identities.set(bot.botId, bot.identity ?? null);
+    }
+    return {
+      version: 1,
+      timeZone,
+      day: kit.localDay(nowMs, timeZone),
+      resetsAt: new Date(kit.nextLocalMidnight(nowMs, timeZone)).toISOString(),
+      defaults: config.defaults,
+      worker: status,
+      problem,
+      bots: [...ids].sort().map((botId) => kit.botLimitsStatus(botId, config, ledger.bots[botId], { nowMs, timeZone }, identities.get(botId) ?? null)),
+    };
+  };
+
+  return {
+    timeZone,
+    /** Starts the loop (first look in 5 s). Throws when another worker holds this state's lock. */
+    start() {
+      if (timer !== null) return;
+      releaseLock = takeWorkerLock(paths);
+      status = { state: "starting", lastCycleAt: null, error: null };
+      timer = 0;
+      schedule(FIRST_LOOK_MS);
+    },
+    stop() {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      releaseLock?.();
+      releaseLock = null;
+      if (status.state !== "off") status = { ...status, state: "off" };
+    },
+    cycle,
+    status: () => status,
+    /** Push hook: `listener({ botId, type, at, …, text })` for every new pause and resume. */
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+
+    /** GET /v1/limits. */
+    overview,
+    /** GET /v1/bots/:botId/limits. */
+    botStatus,
+
+    /** PUT /v1/limits { defaults }. */
+    putDefaults(body) {
+      return enqueue(async () => {
+        const kit = await loadLimitsKit();
+        const patched = kit.patchDefaults(readForWrite(() => readLimitsConfig(paths, kit)), body);
+        if (!patched.ok) throw new GuardError(400, patched.error);
+        writeLimitsConfig(paths, patched.value);
+        return overview();
+      });
+    },
+
+    /**
+     * PUT /v1/bots/:botId/limits. The new settings are saved first; `resume` then brings back
+     * every routine the limit paused that is still paused (the cap must now be above today's
+     * count), `acknowledge` hides the card. 409 when nothing is paused, 503 without T3.
+     */
+    putBot(botId, body) {
+      return enqueue(async () => {
+        const kit = await loadLimitsKit();
+        const nowMs = now();
+        // Only a Bot the launcher knows (R3-015): a slug nobody uses now gets no caps to inherit later.
+        const known = await findBot(botId);
+        if (known === null) throw new GuardError(404, "no such Bot");
+        const identity = known.identity ?? null;
+        const patched = kit.patchBotLimits(readForWrite(() => readLimitsConfig(paths, kit)), botId, body, identity);
+        if (!patched.ok) throw new GuardError(400, patched.error);
+        const { config, resume, acknowledge } = patched.value;
+        const ledger = readForWrite(() => readLimitsLedger(paths, kit));
+        const bot = ledgerFor(kit, ledger, known);
+        const pause = kit.botLimitsStatus(botId, config, bot, { nowMs, timeZone }, identity).pause;
+        if ((resume || acknowledge) && pause === null) throw new GuardError(409, "nothing of this Bot is paused by the limit today");
+        if (resume) {
+          const limits = kit.effectiveLimits(config, botId, identity);
+          const counts = kit.dayCounts(bot, { nowMs, timeZone });
+          const still = kit.overCap(counts, limits);
+          if (still !== null) {
+            throw Object.assign(new GuardError(409, `Raise the ${still.metric === "runs" ? "run" : "token"} cap above today's ${Math.round(still.count).toLocaleString("en-US")} first.`), { code: "still_over_cap" });
+          }
+          if (connect === null) throw new GuardError(503, "this launcher can't reach the server to resume the routines; try again once it runs");
+        }
+        writeLimitsConfig(paths, config);
+        let next = bot;
+        if (acknowledge) next = kit.acknowledgePause(bot, nowMs);
+        if (resume) {
+          await connect(async (t3) => {
+            const routines = (await t3.listRoutines()).map(toRow);
+            const { resume: candidates } = kit.resumable(pause, routines, { owner: true });
+            const ids = [];
+            for (const id of candidates) {
+              const record = pause.routines.find((routine) => routine.id === id);
+              if (record && (await resumeOne(t3, record, { owner: true, models: readModels() })) === "resumed") ids.push(id);
+            }
+            const cap = pause.metric === "runs" ? kit.effectiveLimits(config, botId, identity).runsPerDay : kit.effectiveLimits(config, botId, identity).weightedTokensPerDay;
+            next = kit.recordResume(bot, { reason: "raised", cap, resumed: ids, kept: [] }, nowMs);
+          });
+          log(`limits: ${botId} raised and resumed`);
+        }
+        if (next !== bot) {
+          writeLimitsLedger(paths, { version: 1, bots: { ...ledger.bots, [botId]: identity ? { ...next, identity } : next } });
+          await emit(kit, kit.newLimitEvents(bot, next).map((event) => ({ botId, ...event })));
+        }
+        return botStatus(botId, nowMs);
+      });
+    },
+
+    /**
+     * DELETE /v1/bots/:botId/limits: the Bot is deleted (bot-web's delete flow), so its caps and
+     * counts go too, whoever the slug names next. Unknown slugs are fine (nothing to remove).
+     */
+    removeBot(botId) {
+      return enqueue(async () => {
+        const kit = await loadLimitsKit();
+        const config = readForWrite(() => readLimitsConfig(paths, kit));
+        const ledger = readForWrite(() => readLimitsLedger(paths, kit));
+        const removed = { config: botId in config.bots, ledger: botId in ledger.bots };
+        if (removed.config) {
+          const bots = { ...config.bots };
+          delete bots[botId];
+          writeLimitsConfig(paths, { ...config, bots });
+        }
+        if (removed.ledger) {
+          const bots = { ...ledger.bots };
+          delete bots[botId];
+          writeLimitsLedger(paths, { version: 1, bots });
+        }
+        return { removed };
+      });
+    },
+  };
+}
+

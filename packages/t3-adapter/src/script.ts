@@ -1,0 +1,795 @@
+/**
+ * A small T3 client for Node scripts (smoke tests, verify:bots-permissions,
+ * fake-agent and chat fixtures): bearer token, one WebSocket RPC session,
+ * plain inputs and outputs, and one error type (T3ScriptError). Runs under
+ * Node's type stripping, so it sticks to erasable TypeScript and imports no
+ * client-runtime module that touches the browser.
+ *
+ *   await withT3Script({ url, token }, (t3) => Effect.gen(function* () {
+ *     const projectId = yield* t3.ensureProject({ workspaceRoot, title });
+ *     const threadId = yield* t3.launchThread({ projectId, title, model, text });
+ *     ...
+ *   }));
+ */
+import { applyOrchestrationV2ProjectionEvent } from "@t3tools/client-runtime/state/orchestration-v2-projection";
+import {
+  CommandId,
+  MessageId,
+  ORCHESTRATION_PROTOCOL_HEADER,
+  ORCHESTRATION_PROTOCOL_VERSION,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadStreamItem,
+  ProjectId,
+  ProviderInstanceId,
+  ProviderSessionId,
+  RunId,
+  RuntimeRequestId,
+  ScheduledTaskId,
+  ThreadId,
+  TurnItemId,
+  WsRpcGroup,
+} from "@t3tools/contracts";
+import * as Data from "effect/Data";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import { RpcClient, RpcSerialization } from "effect/rpc";
+import { Socket } from "effect/socket";
+
+import { toThreadChatView } from "./chatView.ts";
+import { toT3ProviderInstance, toT3RuntimeMode } from "./modes.ts";
+import { userMessagesIn } from "./olderMessages.ts";
+import { pendingApprovalTarget } from "./policy.ts";
+import { toProviderView } from "./providers.ts";
+import { toRoutineView, toUpsertInput } from "./routineMapping.ts";
+import { toRoutineRuns } from "./routineRuns.ts";
+import { scheduledTaskIdOfMessageId } from "./scheduledRuns.ts";
+import { SESSION_RESTART_REASON, sessionRestartPlan } from "./sessionRestart.ts";
+import { usageOfThreadRecord } from "./threadUsage.ts";
+import { toShellItemView, toThreadSummary } from "./shell.ts";
+import { toThreadView, type ThreadItemView, type ThreadView } from "./threadView.ts";
+import {
+  RUNTIME_MODES,
+  type ApprovalDecision,
+  type ModelRef,
+  type ProviderInstanceInput,
+  type ProviderView,
+  type RoutineInput,
+  type RoutineRunView,
+  type RoutineView,
+  type RuntimeModeName,
+  type SessionRestartOutcome,
+  type ShellItemView,
+  type ThreadChatView,
+  type ThreadPendingPreview,
+  type ThreadSummary,
+  type UserMessageOrigin,
+} from "./types.ts";
+import { reservedServerReason } from "./reservedHosts.ts";
+import { newId } from "./uuid.ts";
+
+export { TERMINAL_RUN_STATUSES } from "./threadView.ts";
+export type { ThreadItemView, ThreadView } from "./threadView.ts";
+/** @deprecated names kept for existing scripts: the same plain types as the live thread slice. */
+export type ScriptThreadView = ThreadView;
+export type ScriptTurnItem = ThreadItemView;
+
+export interface ScriptOptions {
+  /** The T3 server, e.g. http://127.0.0.1:4773 (never the user's 3773/3774). */
+  readonly url: string;
+  /**
+   * A bearer from `openbots token` (default scopes: orchestration, filesystem). Provider
+   * instance changes need `--scope orchestration:operate --scope providers:manage`.
+   */
+  readonly token: string;
+  /** How long the session's WebSocket ticket may take (default 15 s: `TICKET_TIMEOUT_MS`). */
+  readonly ticketTimeoutMs?: number;
+}
+
+/** Every failure of the script client, T3's included (message only, the cause attached). */
+export class T3ScriptError extends Data.TaggedError("T3ScriptError")<{ readonly message: string; readonly cause?: unknown }> {}
+
+const scriptError = (cause: unknown) =>
+  cause instanceof T3ScriptError
+    ? cause
+    : new T3ScriptError({
+        message:
+          cause && typeof cause === "object" && "message" in cause && typeof (cause as { message: unknown }).message === "string"
+            ? (cause as { message: string }).message
+            : String((cause as { _tag?: unknown })?._tag ?? cause),
+        cause,
+      });
+
+/** A recorded subscribeThread item: the wire JSON as T3 sent it, plus our view after applying it. */
+export interface RecordedThreadItem {
+  readonly raw: unknown;
+  readonly view: ThreadView | null;
+}
+
+/** Plain HTTP against the server's REST surface (outside Effect, wrapped by `http`). */
+/**
+ * How long the WebSocket ticket may take. A server still starting can take the request and never
+ * answer it (rules-e2e: the launcher's answerer asked 20 s into T3's start and waited for good), so
+ * a long-lived watcher gets an error to retry on instead of hanging.
+ */
+const TICKET_TIMEOUT_MS = 15_000;
+
+async function httpJson(origin: string, headers: Record<string, string>, method: string, path: string, body?: unknown, timeoutMs?: number): Promise<unknown> {
+  const response = await fetch(`${origin}${path}`, {
+    method,
+    headers,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    ...(timeoutMs === undefined ? {} : { signal: AbortSignal.timeout(timeoutMs) }),
+  });
+  if (!response.ok) throw new Error(`${method} ${path} failed: ${response.status} ${await response.text()}`);
+  return response.json();
+}
+
+async function httpText(origin: string, headers: Record<string, string>, path: string): Promise<string> {
+  const response = await fetch(`${origin}${path}`, { headers });
+  if (!response.ok) throw new Error(`GET ${path} failed: ${response.status} ${await response.text()}`);
+  return response.text();
+}
+
+const decodeTicket = Schema.decodeUnknownEffect(Schema.Struct({ ticket: Schema.String }));
+// The JSON codec is what the RPC wire uses (DateTime as ISO strings, …).
+const encodeStreamItem = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2ThreadStreamItem));
+const encodeProjection = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2ThreadProjection));
+
+function projectsIn(document: unknown): Array<{ id: string; workspaceRoot: string }> {
+  const found: Array<{ id: string; workspaceRoot: string }> = [];
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) value.forEach(visit);
+    else if (value !== null && typeof value === "object") {
+      const record = value as Record<string, unknown>;
+      if (typeof record.id === "string" && typeof record.workspaceRoot === "string") {
+        found.push({ id: record.id, workspaceRoot: record.workspaceRoot });
+      }
+      Object.values(record).forEach(visit);
+    }
+  };
+  visit(document);
+  return found;
+}
+
+const SEND_MODES = {
+  start: { type: "start_immediately" },
+  queue: { type: "queue_after_active" },
+} as const;
+
+function makeClient(options: ScriptOptions) {
+  const origin = options.url.replace(/\/$/, "");
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${options.token}`,
+    "Content-Type": "application/json",
+    [ORCHESTRATION_PROTOCOL_HEADER]: String(ORCHESTRATION_PROTOCOL_VERSION),
+  };
+  const http = (method: string, path: string, body?: unknown, timeoutMs?: number) =>
+    Effect.tryPromise({ try: () => httpJson(origin, headers, method, path, body, timeoutMs), catch: scriptError });
+  return Effect.gen(function* () {
+    const ticket = yield* http("POST", "/api/auth/websocket-ticket", undefined, options.ticketTimeoutMs ?? TICKET_TIMEOUT_MS).pipe(Effect.flatMap(decodeTicket), Effect.mapError(scriptError));
+    const socketUrl = `${origin.replace(/^http/, "ws")}/ws?orchestrationProtocol=${ORCHESTRATION_PROTOCOL_VERSION}&wsTicket=${encodeURIComponent(ticket.ticket)}`;
+    // Same ping budget as T3's client-runtime (packages/client-runtime/src/rpc/protocol.ts).
+    const layerProtocol = Layer.effect(
+      RpcClient.Protocol,
+      RpcClient.makeProtocolSocket({ pingTimeout: "15 seconds", retryTransientErrors: false }),
+    ).pipe(
+      Layer.provide(Socket.layerWebSocket(socketUrl).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal))),
+      Layer.provide(RpcSerialization.layerJson),
+    );
+    // Built into the caller's scope, so the socket stays open until withT3Script returns.
+    const protocol = yield* Layer.build(layerProtocol);
+    const rpc = yield* RpcClient.make(WsRpcGroup).pipe(Effect.provide(protocol));
+    const dispatch = (command: Parameters<(typeof rpc)["orchestration.dispatchCommand"]>[0]) =>
+      rpc["orchestration.dispatchCommand"](command).pipe(Effect.asVoid, Effect.mapError(scriptError));
+    const projection = (threadId: string) =>
+      rpc["orchestration.getThreadProjection"]({ threadId: ThreadId.make(threadId) }).pipe(Effect.mapError(scriptError));
+    const upsertInstance = (instanceId: string, instance: ProviderInstanceInput) =>
+      rpc["server.updateSettings"]({
+        patch: {},
+        providerInstanceMutation: { operation: "upsert", instanceId: ProviderInstanceId.make(instanceId), instance: toT3ProviderInstance(instance) },
+      }).pipe(Effect.asVoid, Effect.mapError(scriptError));
+
+    const listProjects = http("GET", "/api/projects").pipe(Effect.map(projectsIn));
+
+    return {
+      listProjects,
+      /** The project registered for this folder, else a new one (folder created if missing). */
+      ensureProject: (input: { readonly workspaceRoot: string; readonly title: string }) =>
+        Effect.gen(function* () {
+          const existing = (yield* listProjects).find((project) => project.workspaceRoot === input.workspaceRoot);
+          if (existing) return ProjectId.make(existing.id);
+          const projectId = ProjectId.make(newId());
+          yield* http("POST", "/api/projects/mutate", {
+            type: "project.create",
+            commandId: newId(),
+            projectId,
+            title: input.title,
+            workspaceRoot: input.workspaceRoot,
+            createWorkspaceRootIfMissing: true,
+          });
+          return projectId;
+        }),
+      /**
+       * Creates a thread (one RPC); with `text` its first message starts a run. Defaults to
+       * Supervised. Without `text` nothing runs until `send`.
+       */
+      launchThread: (input: {
+        readonly projectId: string;
+        readonly title: string;
+        readonly model: ModelRef;
+        readonly runtimeMode?: RuntimeModeName;
+        readonly text?: string;
+        readonly threadId?: string;
+      }) =>
+        Effect.gen(function* () {
+          const runtimeMode = yield* Effect.try({ try: () => toT3RuntimeMode(input.runtimeMode ?? RUNTIME_MODES.supervised), catch: scriptError });
+          const threadId = ThreadId.make(input.threadId ?? newId());
+          yield* rpc["orchestration.launchThread"]({
+            commandId: CommandId.make(newId()),
+            threadId,
+            projectId: ProjectId.make(input.projectId),
+            title: input.title,
+            modelSelection: { instanceId: ProviderInstanceId.make(input.model.instanceId), model: input.model.model },
+            runtimeMode,
+            interactionMode: "default",
+            workspaceStrategy: { type: "root" },
+            ...(input.text === undefined ? {} : { initialMessage: { text: input.text, attachments: [] } }),
+          }).pipe(Effect.mapError(scriptError));
+          return threadId;
+        }),
+      /** Pins a thread (a Bot's home thread is its pinned thread). */
+      pinThread: (threadId: string) => dispatch({ type: "thread.pin", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId) }),
+      /** Deletes one thread (QA cleanup: a smoke or test thread left behind). Its project stays. */
+      deleteThread: (threadId: string) => dispatch({ type: "thread.delete", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId) }),
+      /** Deletes a project and its threads (QA cleanup). The folder on disk stays. */
+      deleteProject: (projectId: string) =>
+        http("POST", "/api/projects/mutate", { type: "project.delete", commandId: newId(), projectId, force: true }).pipe(Effect.asVoid),
+      /**
+       * Sends a user message: `start` a run now, `queue` it after the active run, or `steer` the
+       * active run. Fixed `commandId`/`messageId` replay a command T3 already accepted (QA of
+       * idempotent sends such as the creation intro).
+       */
+      send: (
+        threadId: string,
+        text: string,
+        { mode = "start", commandId, messageId: fixedMessageId }: { readonly mode?: "start" | "queue" | "steer"; readonly commandId?: string; readonly messageId?: string } = {},
+      ) =>
+        Effect.gen(function* () {
+          const run = mode === "steer" ? (yield* projection(threadId)).runs.at(-1) : undefined;
+          if (mode === "steer" && !run) return yield* new T3ScriptError({ message: "nothing to steer: the chat has nothing running" });
+          const dispatchMode = mode === "steer" && run ? { type: "steer_active" as const, targetRunId: run.id } : SEND_MODES[mode === "steer" ? "start" : mode];
+          const messageId = MessageId.make(fixedMessageId ?? newId());
+          yield* dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make(commandId ?? newId()),
+            threadId: ThreadId.make(threadId),
+            messageId,
+            text,
+            attachments: [],
+            dispatchMode,
+          });
+          return messageId;
+        }),
+      /**
+       * The launcher's handoff delivery (docs/hld/handoffs-rooms.md §2.4, Fable r1 change 1): a
+       * message dispatched by the server on another thread's behalf (`creationSource: "server"`,
+       * `senderThreadId`), always `start_immediately`, with the worker's fixed message and command
+       * ids so a retry replays it. T3 still stores it as `createdBy: "user"` (ws.ts forces it) and
+       * queues a start behind a run that intervened: `deliveryCheck` (delivery.ts) says which.
+       */
+      deliver: (input: {
+        readonly threadId: string;
+        readonly messageId: string;
+        readonly commandId: string;
+        readonly text: string;
+        readonly senderThreadId: string;
+        /** `reserve`: T3's `defer_start` (the run waits, `preparing`, holding the thread, until `releasePreparedRun`). */
+        readonly mode?: "start" | "reserve";
+      }) =>
+        dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "server",
+          senderThreadId: ThreadId.make(input.senderThreadId),
+          commandId: CommandId.make(input.commandId),
+          threadId: ThreadId.make(input.threadId),
+          messageId: MessageId.make(input.messageId),
+          text: input.text,
+          attachments: [],
+          dispatchMode: input.mode === "reserve" ? { type: "defer_start" } : SEND_MODES.start,
+        }),
+      /** Starts a run that a `reserve` delivery left `preparing` (T3 `prepared-run.release`). */
+      releasePreparedRun: (threadId: string, runId: string, commandId?: string) =>
+        dispatch({ type: "prepared-run.release", commandId: CommandId.make(commandId ?? newId()), threadId: ThreadId.make(threadId), runId: RunId.make(runId) }),
+      /** Cancels one queued run (T3 `queued-run.cancel`): a delivery T3 queued behind a run that intervened. */
+      cancelQueuedRun: (threadId: string, runId: string) =>
+        dispatch({ type: "queued-run.cancel", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), runId: RunId.make(runId) }),
+      /** Interrupts one run (Stop on a handoff, or a delivery that didn't start fresh). Holds the queue, like Stop. */
+      interruptRun: (threadId: string, runId: string, reason?: string) =>
+        dispatch({ type: "run.interrupt", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), runId: RunId.make(runId), holdQueue: true, ...(reason === undefined ? {} : { reason }) }),
+      /** The thread's raw projection (pure helpers such as delivery.ts read it). */
+      projection: (threadId: string) => projection(threadId),
+      thread: (threadId: string) => projection(threadId).pipe(Effect.map(toThreadView)),
+      /** The thread's view after every change (snapshot first). */
+      follow: (threadId: string) =>
+        rpc["orchestration.subscribeThread"]({ threadId: ThreadId.make(threadId) }).pipe(
+          Stream.mapEffect((item) => (item.kind === "snapshot" ? Effect.succeed(item.projection) : projection(threadId))),
+          Stream.map(toThreadView),
+          Stream.mapError(scriptError),
+        ),
+      /**
+       * The raw subscribeThread wire items (JSON, as T3 sent them) with our view after each,
+       * built with T3's own projection reducer, the same way `fixtures.replayThreadStream` replays them.
+       */
+      recordThread: (threadId: string) => {
+        let current: OrchestrationV2ThreadProjection | null = null;
+        let latestLocalTurnOrdinal: number | null | undefined;
+        return rpc["orchestration.subscribeThread"]({ threadId: ThreadId.make(threadId) }).pipe(
+          Stream.map((item): RecordedThreadItem => {
+            if (item.kind === "snapshot") {
+              current = item.projection;
+              latestLocalTurnOrdinal = item.latestLocalTurnOrdinal;
+            } else if (item.kind === "event") {
+              current = applyOrchestrationV2ProjectionEvent(current, item.event, latestLocalTurnOrdinal === undefined ? undefined : { latestLocalTurnOrdinal });
+            }
+            return { raw: JSON.parse(JSON.stringify(encodeStreamItem(item))), view: current === null ? null : toThreadView(current) };
+          }),
+          Stream.mapError(scriptError),
+        );
+      },
+      /** The thread's projection as JSON (what `fixtures.replayMismatch` compares a replay against). */
+      threadProjectionJson: (threadId: string) =>
+        projection(threadId).pipe(Effect.map((current): unknown => JSON.parse(JSON.stringify(encodeProjection(current))))),
+      /** Answers an approval card. */
+      respond: (threadId: string, requestId: string, decision: ApprovalDecision) =>
+        dispatch({
+          type: "runtime-request.respond",
+          commandId: CommandId.make(newId()),
+          threadId: ThreadId.make(threadId),
+          requestId: RuntimeRequestId.make(requestId),
+          decision,
+        }),
+      /** Answers a question card: question id to the option value(s) or custom text. */
+      answer: (threadId: string, requestId: string, answers: Readonly<Record<string, string | ReadonlyArray<string>>>) =>
+        dispatch({
+          type: "runtime-request.respond",
+          commandId: CommandId.make(newId()),
+          threadId: ThreadId.make(threadId),
+          requestId: RuntimeRequestId.make(requestId),
+          answers: { ...answers },
+        }),
+      /** Answers a secret_request item: save a value (it never enters orchestration) or decline. */
+      answerSecret: (threadId: string, turnItemId: string, answer: { readonly save: string } | "decline") =>
+        rpc["secrets.answerRequest"]({
+          threadId: ThreadId.make(threadId),
+          turnItemId: TurnItemId.make(turnItemId),
+          answer: answer === "decline" ? { type: "decline" } : { type: "save", secret: answer.save },
+        }).pipe(Effect.asVoid, Effect.mapError(scriptError)),
+      interrupt: (threadId: string) =>
+        projection(threadId).pipe(
+          Effect.flatMap((current) => {
+            const run = current.runs.at(-1);
+            if (!run || ["completed", "failed", "cancelled", "interrupted", "rolled_back"].includes(run.status)) return Effect.void;
+            return dispatch({ type: "run.interrupt", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), runId: run.id, holdQueue: true });
+          }),
+        ),
+      /** Detaches the thread's provider sessions (the provider process goes; the thread stays), like T3's stopThreadSession. */
+      detachSessions: (threadId: string) =>
+        projection(threadId).pipe(
+          Effect.flatMap((current) =>
+            Effect.forEach(
+              current.providerSessions,
+              (session) =>
+                dispatch({
+                  type: "provider-session.detach",
+                  commandId: CommandId.make(newId()),
+                  threadId: ThreadId.make(threadId),
+                  providerSessionId: ProviderSessionId.make(session.id),
+                  reason: "client-requested",
+                }),
+              { discard: true },
+            ),
+          ),
+        ),
+      /**
+       * bot-web's `t3.bots.restartIdleSession` for scripts: detaches the thread's provider sessions
+       * only when it is quiet (sessionRestart.ts), so its next turn starts a new session.
+       */
+      restartIdleSession: (threadId: string) =>
+        projection(threadId).pipe(
+          Effect.flatMap((current): Effect.Effect<SessionRestartOutcome, T3ScriptError> => {
+            const plan = sessionRestartPlan(current);
+            if (plan.kind !== "detach") return Effect.succeed(plan.kind);
+            return Effect.forEach(
+              plan.sessionIds,
+              (sessionId) =>
+                dispatch({
+                  type: "provider-session.detach",
+                  commandId: CommandId.make(newId()),
+                  threadId: ThreadId.make(threadId),
+                  providerSessionId: ProviderSessionId.make(sessionId),
+                  reason: SESSION_RESTART_REASON,
+                }),
+              { discard: true },
+            ).pipe(Effect.as("restarted" as const));
+          }),
+        ),
+      /**
+       * What a client's live window of a thread holds (T3's bounded snapshot, the one bot-web's
+       * chat and usage start from): how many runs and provider turns, and whether older history exists.
+       */
+      liveWindow: (threadId: string) =>
+        http("GET", `/api/orchestration/threads/${encodeURIComponent(threadId)}/bounded`).pipe(
+          Effect.map((body) => {
+            const snapshot = body as { projection?: { runs?: ReadonlyArray<unknown>; providerTurns?: ReadonlyArray<unknown> }; hasMoreHistory?: boolean };
+            return { runs: snapshot.projection?.runs?.length ?? 0, turns: snapshot.projection?.providerTurns?.length ?? 0, hasMoreHistory: snapshot.hasMoreHistory === true };
+          }),
+        ),
+      /**
+       * Every run and provider turn (with tokens) of a thread from T3's full record over HTTP, the
+       * way bot-web's `usage.backfillAtom` reads it (QA of the usage count beyond T3's live window).
+       */
+      threadRecordUsage: (threadId: string) =>
+        Effect.tryPromise({ try: () => httpText(origin, headers, `/api/orchestration/threads/${encodeURIComponent(threadId)}`), catch: scriptError }).pipe(
+          Effect.flatMap((text) => usageOfThreadRecord(text).pipe(Effect.mapError(scriptError))),
+        ),
+      /**
+       * Who made these user messages of a thread, read from T3's older history pages (the live
+       * window's cursor back, at most `maxPages` pages of up to 20 user turns); ids it didn't reach
+       * are absent. The handoff worker's backstop before it counts a run it never saw in view.
+       */
+      olderUserMessages: (threadId: string, messageIds: ReadonlyArray<string>, maxPages = 5) =>
+        Effect.gen(function* () {
+          const wanted = new Set(messageIds);
+          const path = `/api/orchestration/threads/${encodeURIComponent(threadId)}`;
+          const snapshot = (yield* http("GET", `${path}/bounded`)) as { projection?: { messages?: ReadonlyArray<unknown>; turnItems?: ReadonlyArray<unknown> }; historyCursor?: string | null; hasMoreHistory?: boolean };
+          const found = userMessagesIn([...(snapshot.projection?.turnItems ?? []), ...(snapshot.projection?.messages ?? [])], wanted);
+          let cursor = snapshot.hasMoreHistory === true && typeof snapshot.historyCursor === "string" ? snapshot.historyCursor : null;
+          for (let pages = 0; cursor !== null && found.size < wanted.size && pages < maxPages; pages += 1) {
+            const page = (yield* http("GET", `${path}/history?cursor=${encodeURIComponent(cursor)}&view=conversation`)) as { items?: ReadonlyArray<unknown>; nextCursor?: string | null; hasMoreHistory?: boolean };
+            userMessagesIn(page.items ?? [], wanted, found);
+            cursor = page.hasMoreHistory === true && typeof page.nextCursor === "string" ? page.nextCursor : null;
+          }
+          return found as ReadonlyMap<string, UserMessageOrigin>;
+        }),
+      /** The live shell: a snapshot, then every project and thread change (plain views), until the socket closes. */
+      shell: rpc["orchestration.subscribeShell"]({}).pipe(Stream.map(toShellItemView), Stream.mapError(scriptError)),
+      /**
+       * What a pending request is about (the tool's name and kind, the request kind), linked the
+       * way the chat links it (policy `pendingApprovalTarget`); null when the thread does not show
+       * that request (yet: its item lags the request by an event).
+       */
+      pendingPreview: (threadId: string, requestId: string) =>
+        projection(threadId).pipe(
+          Effect.map((current): ThreadPendingPreview | null => {
+            const target = pendingApprovalTarget(toThreadChatView(current), requestId);
+            return target?.requestId === requestId ? target : null;
+          }),
+        ),
+      /** The routine (scheduled task id) whose fire sent the message that started this run, or null (the user, a wake). */
+      runRoutineId: (threadId: string, runId: string) =>
+        projection(threadId).pipe(Effect.map((current) => scheduledTaskIdOfMessageId(current.runs.find((run) => run.id === runId)?.userMessageId ?? null))),
+      /**
+       * The thread's chat read model (the window T3 sends: recent runs and items), the one the chat
+       * and the routines pane read run outcomes from (bot-kit routines `runReplies`/`outcomeOfRun`).
+       */
+      threadChat: (threadId: string) => projection(threadId).pipe(Effect.map((current): ThreadChatView => toThreadChatView(current))),
+      /** Every archived (non-deleted) thread on the server (T3 lists them apart from the shell). */
+      listArchivedThreads: rpc["orchestration.getArchivedShellSnapshot"]({}).pipe(
+        Effect.map((snapshot): ReadonlyArray<{ readonly id: string; readonly projectId: string }> =>
+          snapshot.threads.filter((thread) => !thread.deletedAt).map((thread) => ({ id: String(thread.id), projectId: String(thread.projectId) })),
+        ),
+        Effect.mapError(scriptError),
+      ),
+      /** Every (non-deleted) thread on the server, from the shell snapshot. */
+      listThreads: rpc["orchestration.subscribeShell"]({}).pipe(
+        Stream.filter((item) => item.kind === "snapshot"),
+        Stream.take(1),
+        Stream.runCollect,
+        Effect.map((items): ReadonlyArray<ThreadSummary> => {
+          const first = [...items][0] as { snapshot?: { threads: ReadonlyArray<Parameters<typeof toThreadSummary>[0]> } } | undefined;
+          return (first?.snapshot?.threads ?? []).filter((thread) => !thread.deletedAt).map(toThreadSummary);
+        }),
+        Effect.mapError(scriptError),
+      ),
+      /**
+       * A server-browser tab for a thread (T3's `preview.open`, `runtime: "server"`), e.g. to QA a
+       * Bot's computer view. Needs `preview:operate`. Close it with `closePreview`.
+       */
+      openPreview: (threadId: string, url?: string) =>
+        rpc["preview.open"]({ threadId: ThreadId.make(threadId), runtime: "server", ...(url === undefined ? {} : { url }) }).pipe(
+          Effect.map((session) => ({ tabId: session.tabId })),
+          Effect.mapError(scriptError),
+        ),
+      /** Closes one preview tab of a thread, or all of them. Needs `preview:operate`. */
+      closePreview: (threadId: string, tabId?: string) =>
+        rpc["preview.close"]({ threadId: ThreadId.make(threadId), ...(tabId === undefined ? {} : { tabId }) }).pipe(Effect.asVoid, Effect.mapError(scriptError)),
+      /** Every routine (scheduled task) on the server, as ids and owners (QA cleanup checks). */
+      listRoutines: rpc["scheduledTasks.list"]({}).pipe(
+        Effect.map((result) => result.tasks.map((task) => ({ id: task.id, title: task.title, projectId: task.projectId, threadId: task.threadId, enabled: task.enabled }))),
+        Effect.mapError(scriptError),
+      ),
+      /** A thread's preview tabs (ids and runtime). */
+      listPreviews: (threadId: string) =>
+        rpc["preview.list"]({ threadId: ThreadId.make(threadId) }).pipe(
+          Effect.map((result) => result.sessions.map((session) => ({ tabId: session.tabId, runtime: session.runtime ?? "desktop", status: session.navStatus._tag }))),
+          Effect.mapError(scriptError),
+        ),
+      /** Project files through T3 (workspace-relative paths). */
+      writeFile: (workspaceRoot: string, relativePath: string, contents: string) =>
+        rpc["projects.writeFile"]({ cwd: workspaceRoot, relativePath, contents }).pipe(Effect.asVoid, Effect.mapError(scriptError)),
+      readFile: (workspaceRoot: string, relativePath: string) =>
+        rpc["projects.readFile"]({ cwd: workspaceRoot, relativePath }).pipe(
+          Effect.map((result) => result.contents),
+          Effect.mapError(scriptError),
+        ),
+      providers: rpc["server.getConfig"]({}).pipe(
+        Effect.map((config): ReadonlyArray<ProviderView> => config.providers.map(toProviderView)),
+        Effect.mapError(scriptError),
+      ),
+      refreshProvider: (instanceId: string) =>
+        rpc["server.refreshProviders"]({ instanceId: ProviderInstanceId.make(instanceId) }).pipe(Effect.asVoid, Effect.mapError(scriptError)),
+      /** Needs `providers:manage` (and `orchestration:operate`). */
+      upsertProviderInstance: upsertInstance,
+      /** An ACP agent run from a local command, e.g. the fake agent (`acpRegistry`, `source: "local"`). */
+      upsertLocalAcpInstance: (input: {
+        readonly instanceId: string;
+        readonly displayName?: string;
+        readonly commandPath: string;
+        readonly commandArgs?: ReadonlyArray<string>;
+        readonly environment?: Readonly<Record<string, string>>;
+        readonly enabled?: boolean;
+      }) =>
+        upsertInstance(input.instanceId, {
+          driver: "acpRegistry",
+          ...(input.displayName === undefined ? {} : { displayName: input.displayName }),
+          enabled: input.enabled ?? true,
+          environment: Object.entries(input.environment ?? {}).map(([name, value]) => ({ name, value })),
+          config: { source: "local", commandPath: input.commandPath, commandArgs: [...(input.commandArgs ?? [])] },
+        }),
+      removeProviderInstance: (instanceId: string) =>
+        rpc["server.updateSettings"]({
+          patch: {},
+          providerInstanceMutation: { operation: "remove", instanceId: ProviderInstanceId.make(instanceId) },
+        }).pipe(Effect.asVoid, Effect.mapError(scriptError)),
+      /** Every scheduled task (routine) on the server, as RoutineViews. */
+      listScheduledTasks: rpc["scheduledTasks.list"]({}).pipe(
+        Effect.map(({ tasks }): ReadonlyArray<RoutineView> => tasks.map(toRoutineView)),
+        Effect.mapError(scriptError),
+      ),
+      deleteScheduledTask: (id: string) =>
+        rpc["scheduledTasks.delete"]({ id: ScheduledTaskId.make(id) }).pipe(Effect.asVoid, Effect.mapError(scriptError)),
+      /** Pauses or resumes a routine (T3 `setEnabled`: resuming re-aims its next run from now). */
+      setScheduledTaskEnabled: (id: string, enabled: boolean) =>
+        rpc["scheduledTasks.setEnabled"]({ id: ScheduledTaskId.make(id), enabled }).pipe(
+          Effect.map((result) => toRoutineView(result.task)),
+          Effect.mapError(scriptError),
+        ),
+      /** Creates (no `id`) or updates a routine, Supervised, like bot-web's routine form (QA). */
+      upsertScheduledTask: (input: Omit<RoutineInput, "environmentId">) =>
+        rpc["scheduledTasks.upsert"](toUpsertInput({ ...input, environmentId: "" as RoutineInput["environmentId"] })).pipe(
+          Effect.map((result) => toRoutineView(result.task)),
+          Effect.mapError(scriptError),
+        ),
+      /** Fires a routine now (its message id says `manual`: never automatic work). */
+      runScheduledTaskNow: (id: string) =>
+        rpc["scheduledTasks.runNow"]({ id: ScheduledTaskId.make(id) }).pipe(
+          Effect.map((result) => toRoutineView(result.task)),
+          Effect.mapError(scriptError),
+        ),
+      /** The routine runs in a thread's window: trigger, fire time, status and turn tokens. */
+      routineRuns: (threadId: string) => projection(threadId).pipe(Effect.map(toRoutineRuns)),
+      /** Creates (or, with `id`, updates) a routine bound to a thread, Supervised, like bot-web's (QA). Needs `orchestration:operate`. */
+      upsertRoutine: (input: Omit<RoutineInput, "environmentId">) =>
+        rpc["scheduledTasks.upsert"](toUpsertInput({ ...input, environmentId: "" as RoutineInput["environmentId"] })).pipe(
+          Effect.map((result): RoutineView => toRoutineView(result.task)),
+          Effect.mapError(scriptError),
+        ),
+      /** Fires a routine now (T3 sends its prompt into its thread as a scheduled-task message). */
+      runRoutineNow: (id: string) => rpc["scheduledTasks.runNow"]({ id: ScheduledTaskId.make(id) }).pipe(Effect.asVoid, Effect.mapError(scriptError)),
+    };
+  }).pipe(Effect.mapError(scriptError));
+}
+
+export type ScriptClient = Effect.Success<ReturnType<typeof makeClient>>;
+
+/** Reads a long-lived `watchShell` makes while its session is open (they reject once it closed). */
+export interface ShellLookups {
+  readonly pendingPreview: (threadId: string, requestId: string) => Promise<ThreadPendingPreview | null>;
+  readonly runRoutineId: (threadId: string, runId: string) => Promise<string | null>;
+  /** The thread's chat read model (recent runs and items), for run outcomes. */
+  readonly threadChat: (threadId: string) => Promise<ThreadChatView>;
+  /** Who made these older user messages (the client's `olderUserMessages`: T3's history pages). */
+  readonly olderUserMessages: (threadId: string, messageIds: ReadonlyArray<string>) => Promise<ReadonlyMap<string, UserMessageOrigin>>;
+  readonly routines: () => Promise<ReadonlyArray<RoutineView>>;
+  /**
+   * Answers an approval card over the same session (the launcher's saved-rules answerer: only ever
+   * `accept`, Allow once; it needs a session with `orchestration:operate`).
+   */
+  readonly respond: (threadId: string, requestId: string, decision: ApprovalDecision) => Promise<void>;
+  /**
+   * The launcher's handoff worker (docs/hld/handoffs-rooms.md "Phase 1 measurements"): a thread's
+   * raw projection for delivery.ts, and the delivery's commands over the same session (reserve or
+   * start a server-made message, release a reservation, cancel a queued run, interrupt a run, detach
+   * the thread's sessions). Only the launcher's own session makes these; Bots have no T3 thread,
+   * queue or run tool (T3_DENIED_TOOLS).
+   */
+  readonly projection: (threadId: string) => Promise<OrchestrationV2ThreadProjection>;
+  readonly deliver: (input: { readonly threadId: string; readonly messageId: string; readonly commandId: string; readonly text: string; readonly senderThreadId: string; readonly mode?: "start" | "reserve" }) => Promise<void>;
+  readonly releasePreparedRun: (threadId: string, runId: string, commandId?: string) => Promise<void>;
+  readonly cancelQueuedRun: (threadId: string, runId: string) => Promise<void>;
+  readonly interruptRun: (threadId: string, runId: string, reason?: string) => Promise<void>;
+  readonly detachSessions: (threadId: string) => Promise<void>;
+}
+
+/**
+ * Follows the server's shell for a long-lived Node process (the launcher's notifier worker):
+ * `onOpen` gets promise lookups for the open session, `onItem` every shell item (the snapshot
+ * first). Resolves when `signal` aborts or the server ends the stream, rejects (T3ScriptError)
+ * when the session fails; the caller reconnects. Needs only `orchestration:read`.
+ */
+export function watchShell(
+  options: ScriptOptions,
+  handlers: { readonly onItem: (item: ShellItemView) => void; readonly onOpen?: (lookups: ShellLookups) => void; readonly signal?: AbortSignal },
+): Promise<void> {
+  const refusal = reservedServerReason(options.url);
+  if (refusal !== null) return Promise.reject(new T3ScriptError({ message: refusal }));
+  if (handlers.signal?.aborted) return Promise.resolve();
+  const program = makeClient(options).pipe(
+    Effect.flatMap((client) => {
+      // Promise lookups for callbacks outside this fiber, over the same open session.
+      const run = <A>(effect: Effect.Effect<A, T3ScriptError>): Promise<A> => Effect.runPromise(effect);
+      handlers.onOpen?.({
+        pendingPreview: (threadId, requestId) => run(client.pendingPreview(threadId, requestId)),
+        runRoutineId: (threadId, runId) => run(client.runRoutineId(threadId, runId)),
+        threadChat: (threadId) => run(client.threadChat(threadId)),
+        olderUserMessages: (threadId, messageIds) => run(client.olderUserMessages(threadId, messageIds)),
+        routines: () => run(client.listScheduledTasks),
+        respond: (threadId, requestId, decision) => run(client.respond(threadId, requestId, decision)).then(() => undefined),
+        projection: (threadId) => run(client.projection(threadId)),
+        deliver: (input) => run(client.deliver(input)).then(() => undefined),
+        releasePreparedRun: (threadId, runId, commandId) => run(client.releasePreparedRun(threadId, runId, commandId)).then(() => undefined),
+        cancelQueuedRun: (threadId, runId) => run(client.cancelQueuedRun(threadId, runId)).then(() => undefined),
+        interruptRun: (threadId, runId, reason) => run(client.interruptRun(threadId, runId, reason)).then(() => undefined),
+        detachSessions: (threadId) => run(client.detachSessions(threadId)).then(() => undefined),
+      });
+      return client.shell.pipe(Stream.runForEach((item) => Effect.sync(() => handlers.onItem(item))));
+    }),
+    Effect.scoped,
+  );
+  return Effect.runPromise(program, handlers.signal ? { signal: handlers.signal } : undefined).catch((error: unknown) => {
+    if (handlers.signal?.aborted) return;
+    throw scriptError(error);
+  });
+}
+
+/** Opens one RPC session, runs `body`, closes the session. Rejects with the first failure. */
+export function withT3Script<A, E>(options: ScriptOptions, body: (client: ScriptClient) => Effect.Effect<A, E>): Promise<A> {
+  const refusal = reservedServerReason(options.url);
+  if (refusal !== null) return Promise.reject(new T3ScriptError({ message: refusal }));
+  return Effect.runPromise(makeClient(options).pipe(Effect.flatMap(body), Effect.scoped));
+}
+
+/**
+ * The routines slice of the script client as plain promises, for callers without Effect (the
+ * launcher's limits worker, plain `.mjs`). The session stays open until `body` settles.
+ */
+export interface RoutinesSession {
+  readonly listRoutines: () => Promise<ReadonlyArray<RoutineView>>;
+  readonly routineRuns: (threadId: string) => Promise<ReadonlyArray<RoutineRunView>>;
+  readonly setEnabled: (id: string, enabled: boolean) => Promise<RoutineView>;
+  /**
+   * One routine's schedule changed, everything else as T3 has it (the launcher's routine clock:
+   * a daily routine re-timed across DST, a once routine's interval corrected). Supervised, like bot-web's.
+   */
+  readonly setSchedule: (routine: RoutineView, schedule: RoutineInput["schedule"]) => Promise<RoutineView>;
+  /** The launcher's persona refresh: a thread's sessions detached when it is quiet (bot-web's `t3.bots.restartIdleSession`). */
+  readonly restartIdleSession: (threadId: string) => Promise<SessionRestartOutcome>;
+  /** Every (non-deleted) thread of a project, from T3's shell. */
+  readonly projectThreadIds: (projectId: string) => Promise<ReadonlyArray<string>>;
+  /** A project's archived threads (T3 lists them apart from the shell). */
+  readonly archivedThreadIds: (projectId: string) => Promise<ReadonlyArray<string>>;
+  /**
+   * One thread as T3 records it, for the launcher's side-chat delete (docs/hld/side-chats.md) and its
+   * sweep of chats deleted on the server directly (control/chatSweep.mjs): its project and that
+   * project's folder, the native session ids of its runs (each provider thread's native ref, each
+   * attempt's native thread), and when T3 deleted it (`deletedAt`: T3 keeps a deleted thread's
+   * record). Null only when T3 has no such thread; any other failure (T3 down, a read error, a
+   * record without a project) throws.
+   */
+  readonly chatRecord: (threadId: string) => Promise<ChatRecord | null>;
+  /** Deletes a thread in T3 (`thread.delete`). Needs `orchestration:operate`. */
+  readonly deleteThread: (threadId: string) => Promise<void>;
+}
+
+/** What `chatRecord` reads. */
+export interface ChatRecord {
+  readonly threadId: string;
+  readonly projectId: string;
+  readonly workspaceRoot: string | null;
+  readonly nativeIds: ReadonlyArray<string>;
+  /** When T3 deleted the thread (its record stays), or null. */
+  readonly deletedAt: string | null;
+}
+
+/** T3's answer for a thread or projection it doesn't have (any other failure is not this). */
+export function isNotFoundError(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  for (let current = error; current !== null && typeof current === "object" && !seen.has(current); current = (current as { cause?: unknown }).cause) {
+    seen.add(current);
+    const tag = (current as { _tag?: unknown })._tag;
+    const message = (current as { message?: unknown }).message;
+    if (typeof tag === "string" && /NotFound/.test(tag)) return true;
+    if (typeof message === "string" && /\bnot found\b|no orchestration projection exists/i.test(message)) return true;
+  }
+  return false;
+}
+
+/** A thread projection's native session ids (as JSON: providerThreads' native refs and attempts' native threads). */
+export function nativeSessionIds(projection: unknown): ReadonlyArray<string> {
+  const record = (projection ?? {}) as { providerThreads?: ReadonlyArray<{ nativeThreadRef?: { nativeId?: unknown } | null }>; attempts?: ReadonlyArray<{ nativeThreadId?: unknown }> };
+  const ids = new Set<string>();
+  for (const thread of record.providerThreads ?? []) if (typeof thread?.nativeThreadRef?.nativeId === "string") ids.add(thread.nativeThreadRef.nativeId);
+  for (const attempt of record.attempts ?? []) if (typeof attempt?.nativeThreadId === "string") ids.add(attempt.nativeThreadId);
+  return [...ids];
+}
+
+export function withRoutinesSession<A>(options: ScriptOptions, body: (session: RoutinesSession) => Promise<A>): Promise<A> {
+  return withT3Script(options, (client) => {
+    // The project list `chatRecord` reads, once per session (the chat sweep reads many chats in one); a failed read is tried again.
+    let projectList: Promise<ReadonlyArray<{ readonly id: string; readonly workspaceRoot: string }>> | null = null;
+    const projectsOnce = () =>
+      (projectList ??= Effect.runPromise(client.listProjects).catch((error: unknown) => {
+        projectList = null;
+        throw error;
+      }));
+    return Effect.tryPromise({
+      try: () =>
+        body({
+          listRoutines: () => Effect.runPromise(client.listScheduledTasks),
+          routineRuns: (threadId) => Effect.runPromise(client.routineRuns(threadId).pipe(Effect.mapError(scriptError))),
+          setEnabled: (id, enabled) => Effect.runPromise(client.setScheduledTaskEnabled(id, enabled)),
+          setSchedule: (routine, schedule) =>
+            Effect.runPromise(
+              client.upsertRoutine({
+                id: routine.id,
+                title: routine.title,
+                prompt: routine.prompt,
+                enabled: routine.enabled,
+                schedule,
+                projectId: routine.projectId,
+                threadId: routine.threadId,
+                model: routine.model,
+              }),
+            ),
+          restartIdleSession: (threadId) => Effect.runPromise(client.restartIdleSession(threadId)),
+          projectThreadIds: (projectId) =>
+            Effect.runPromise(client.listThreads.pipe(Effect.map((threads) => threads.filter((thread) => thread.projectId === projectId).map((thread) => String(thread.id))))),
+          archivedThreadIds: (projectId) =>
+            Effect.runPromise(client.listArchivedThreads.pipe(Effect.map((threads) => threads.filter((thread) => thread.projectId === projectId).map((thread) => String(thread.id))))),
+          chatRecord: async (threadId) => {
+            let projection: { thread?: { id?: unknown; projectId?: unknown; deletedAt?: unknown } } | null;
+            try {
+              projection = (await Effect.runPromise(client.threadProjectionJson(threadId))) as { thread?: { id?: unknown; projectId?: unknown; deletedAt?: unknown } } | null;
+            } catch (error) {
+              // Only "no such thread" is no chat; T3 down or a read error is the caller's 503.
+              if (isNotFoundError(error)) return null;
+              throw error;
+            }
+            // A record that names no project says nothing about the chat (never "no such chat").
+            if (projection === null || typeof projection.thread?.projectId !== "string") throw new T3ScriptError({ message: `the server's record of chat ${threadId} names no project` });
+            const projectId = projection.thread.projectId;
+            const deletedAt = typeof projection.thread.deletedAt === "string" ? projection.thread.deletedAt : null;
+            const projects = await projectsOnce();
+            return { threadId, projectId, workspaceRoot: projects.find((project) => project.id === projectId)?.workspaceRoot ?? null, nativeIds: nativeSessionIds(projection), deletedAt };
+          },
+          deleteThread: (threadId) => Effect.runPromise(client.deleteThread(threadId).pipe(Effect.asVoid, Effect.mapError(scriptError))),
+        }),
+      catch: scriptError,
+    });
+  });
+}

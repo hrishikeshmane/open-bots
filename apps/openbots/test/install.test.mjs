@@ -1,0 +1,421 @@
+// The installed copy (install.mjs), update's flow (update.mjs) and uninstall's plan (uninstall.mjs),
+// on throwaway state dirs with a stand-in package (no server, no network).
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import * as crypto from "node:crypto";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { after, describe, it } from "node:test";
+
+import {
+  CHECKOUT_SHIM_MARKER,
+  COMPLETE_FILE,
+  appPaths,
+  currentVersion,
+  findServerPackage,
+  installVersion,
+  isReleaseVersion,
+  pruneVersions,
+  serverPackageDirs,
+  readInstall,
+  removeShim,
+  shimOwner,
+  shimText,
+  sumMismatches,
+  switchCurrent,
+  writeInstall,
+  writeShim,
+} from "../src/install.mjs";
+import { STATE_MARKER, hasStateMarker } from "../src/paths.mjs";
+import { purgeRefusal, runUninstall, uninstallPlan } from "../src/uninstall.mjs";
+import { fetchRelease, provideServer, runUpdate, supervisorVersion } from "../src/update.mjs";
+import { newerVersion, osRelease, sandboxPackagesCommand } from "../src/setup.mjs";
+
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-install-test-"));
+after(() => {
+  const writable = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory() && !entry.isSymbolicLink()) {
+        fs.chmodSync(full, 0o700);
+        writable(full);
+      }
+    }
+  };
+  fs.chmodSync(scratch, 0o700);
+  writable(scratch);
+  fs.rmSync(scratch, { recursive: true, force: true });
+});
+let counter = 0;
+const layoutFor = () => {
+  const root = path.join(scratch, `state-${(counter += 1)}`);
+  return { root, runDir: path.join(root, "run"), logDir: path.join(root, "logs"), t3Home: path.join(root, "t3"), dev: false };
+};
+const sha = (text) => crypto.createHash("sha256").update(text).digest("hex");
+
+/** A stand-in release: a launcher that prints its version, SHA256SUMS, and a server package beside it. */
+function fakePackage(version, { pin = "0.0.1-test", corrupt = false } = {}) {
+  const dir = path.join(scratch, `pkg-${version}-${(counter += 1)}`);
+  const files = {
+    "bin/openbots.mjs": `if (process.argv.includes("--version")) process.stdout.write("openbots ${version}\\n");\n`,
+    "package.json": JSON.stringify({ name: "openbots", version, dependencies: { t3: pin } }),
+    "src/x.mjs": "export const x = 1;\n",
+    "dist/kit/manifest.json": "{}\n",
+    "web/index.html": "<html></html>\n",
+  };
+  for (const [file, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), text);
+  }
+  fs.writeFileSync(path.join(dir, "SHA256SUMS"), `${Object.entries(files).map(([file, text]) => `${sha(text)}  ${file}`).join("\n")}\n`);
+  if (corrupt) fs.writeFileSync(path.join(dir, "src/x.mjs"), "export const x = 2;\n");
+  for (const name of ["t3", "@t3code/t3-linux-x64"]) {
+    const pkg = path.join(dir, "node_modules", ...name.split("/"));
+    fs.mkdirSync(pkg, { recursive: true });
+    fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ name, version: pin, main: "index.js" }));
+    fs.writeFileSync(path.join(pkg, "index.js"), "");
+  }
+  return dir;
+}
+
+describe("install.mjs: the installed copy", () => {
+  it("installs a package as versions/<v>, read-only, with the server package, once", () => {
+    const layout = layoutFor();
+    const source = fakePackage("1.0.0");
+    const first = installVersion(layout, { sourceDir: source, version: "1.0.0", pin: "0.0.1-test", platform: "linux", arch: "x64" });
+    assert.equal(first.changed, true);
+    const dir = path.join(appPaths(layout).versionsDir, "1.0.0");
+    assert.equal(fs.readFileSync(path.join(dir, COMPLETE_FILE), "utf8").trim(), "1.0.0");
+    assert.ok(fs.existsSync(path.join(dir, "node_modules", "t3", "package.json")));
+    assert.ok(fs.existsSync(path.join(dir, "node_modules", "@t3code", "t3-linux-x64", "package.json")));
+    assert.equal(fs.statSync(path.join(dir, "src", "x.mjs")).mode & 0o222, 0, "files are read-only");
+    assert.equal(fs.statSync(path.join(dir, "src")).mode & 0o222, 0, "dirs are read-only");
+    assert.deepEqual(sumMismatches(dir), []);
+    const again = installVersion(layout, { sourceDir: source, version: "1.0.0", pin: "0.0.1-test", platform: "linux", arch: "x64" });
+    assert.equal(again.changed, false);
+    assert.deepEqual(fs.readdirSync(appPaths(layout).versionsDir), ["1.0.0"], "no staging dir left");
+  });
+
+  it("refuses a package whose files differ from its SHA256SUMS, or a server that isn't the pin, and leaves nothing", () => {
+    const layout = layoutFor();
+    assert.throws(() => installVersion(layout, { sourceDir: fakePackage("1.0.1", { corrupt: true }), version: "1.0.1", pin: "0.0.1-test", platform: "linux", arch: "x64" }), /differ from its SHA256SUMS.*src\/x\.mjs/);
+    assert.throws(() => installVersion(layout, { sourceDir: fakePackage("1.0.2", { pin: "0.0.2" }), version: "1.0.2", pin: "0.0.1-test", platform: "linux", arch: "x64" }), /pins 0\.0\.1-test/);
+    assert.deepEqual(fs.readdirSync(appPaths(layout).versionsDir), []);
+  });
+
+  it("switches current atomically and prunes to the versions it keeps", () => {
+    const layout = layoutFor();
+    for (const version of ["1.0.0", "1.1.0", "1.2.0"]) installVersion(layout, { sourceDir: fakePackage(version), version, platform: "linux", arch: "x64" });
+    assert.equal(currentVersion(layout), null);
+    assert.equal(switchCurrent(layout, "1.1.0"), null);
+    assert.equal(switchCurrent(layout, "1.2.0"), "1.1.0");
+    assert.equal(currentVersion(layout), "1.2.0");
+    assert.throws(() => switchCurrent(layout, "9.9.9"), /not installed/);
+    assert.deepEqual(pruneVersions(layout, ["1.2.0", "1.1.0"]), ["1.0.0"]);
+    assert.deepEqual(fs.readdirSync(appPaths(layout).versionsDir).sort(), ["1.1.0", "1.2.0"]);
+  });
+
+  it("keeps install.json owner-only and merges patches", () => {
+    const layout = layoutFor();
+    writeInstall(layout, { version: "1.0.0" });
+    writeInstall(layout, { service: { kind: "cron", name: "openbots" } });
+    assert.deepEqual(readInstall(layout), { version: "1.0.0", service: { kind: "cron", name: "openbots" } });
+    assert.equal(fs.statSync(appPaths(layout).installFile).mode & 0o777, 0o600);
+    assert.equal(fs.statSync(appPaths(layout).configDir).mode & 0o777, 0o700);
+  });
+
+  it("writes the command only where it wrote it before: never over the checkout's install-cli shim or another file", () => {
+    const bin = path.join(scratch, `bin-${(counter += 1)}`);
+    const options = { nodePath: "/opt/node/bin/node", launcher: "/s/app/current/bin/openbots.mjs", root: "/s/it's" };
+    const first = writeShim(bin, options);
+    assert.deepEqual([first.changed, first.conflict], [true, null]);
+    assert.equal(shimOwner(first.file), "setup");
+    assert.equal(fs.statSync(first.file).mode & 0o111, 0o111);
+    assert.deepEqual([writeShim(bin, options).changed, writeShim(bin, options).conflict], [false, null]);
+    const text = shimText(options);
+    assert.match(text, /\[ -n "\$\{OPEN_BOTS_HOME:-\}" \] \|\| OPEN_BOTS_HOME='\/s\/it'\\''s'/);
+    assert.match(text, /exec "\$node" '\/s\/app\/current\/bin\/openbots\.mjs' "\$@"/);
+    fs.writeFileSync(first.file, `#!/bin/sh\n${CHECKOUT_SHIM_MARKER}\n`);
+    assert.deepEqual(writeShim(bin, options), { file: first.file, changed: false, conflict: "checkout" });
+    assert.equal(removeShim(first.file), false, "uninstall leaves the checkout's shim");
+    fs.writeFileSync(first.file, "#!/bin/sh\necho mine\n");
+    assert.equal(writeShim(bin, options).conflict, "other");
+    assert.equal(writeShim(bin, options, { force: true }).changed, true);
+    assert.equal(removeShim(first.file), true);
+    assert.equal(fs.existsSync(first.file), false);
+  });
+
+  it("runs the shim: the recorded Node, else the one on PATH, and this state dir unless one is set", () => {
+    const bin = path.join(scratch, `bin-${(counter += 1)}`);
+    const launcher = path.join(scratch, `echo-${counter}.mjs`);
+    fs.writeFileSync(launcher, "process.stdout.write(JSON.stringify({ home: process.env.OPEN_BOTS_HOME, args: process.argv.slice(2) }));\n");
+    const { file } = writeShim(bin, { nodePath: "/nowhere/node", launcher, root: "/state/dir" });
+    const run = (env) => JSON.parse(execFileSync(file, ["status", "--json"], { encoding: "utf8", env: { PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`, ...env } }));
+    assert.deepEqual(run({}), { home: "/state/dir", args: ["status", "--json"] });
+    assert.equal(run({ OPEN_BOTS_HOME: "/other" }).home, "/other");
+  });
+});
+
+describe("install.mjs: what an install trusts", () => {
+  it("takes the server only from the package's own node_modules or npx's flat one, never NODE_PATH or a node_modules further up", () => {
+    const base = path.join(scratch, `lookup-${(counter += 1)}`);
+    const plant = (dir) => {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "t3", version: "6.6.6" }));
+    };
+    // A package with no server beside it, and decoys where Node's own search would look.
+    const lonely = path.join(base, "somewhere", "openbots");
+    fs.mkdirSync(lonely, { recursive: true });
+    plant(path.join(base, "somewhere", "node_modules", "t3"));
+    plant(path.join(base, "node_modules", "t3"));
+    plant(path.join(base, "nodepath", "t3"));
+    const before = process.env.NODE_PATH;
+    process.env.NODE_PATH = path.join(base, "nodepath");
+    try {
+      assert.equal(findServerPackage(lonely), null);
+      assert.throws(() => serverPackageDirs(lonely, { platform: "linux", arch: "x64" }), /the chat server package is missing next to/);
+    } finally {
+      if (before === undefined) delete process.env.NODE_PATH;
+      else process.env.NODE_PATH = before;
+    }
+    // npx's layout: <npx>/node_modules/openbots beside <npx>/node_modules/t3.
+    const npx = path.join(base, "npx", "node_modules");
+    fs.mkdirSync(path.join(npx, "openbots"), { recursive: true });
+    plant(path.join(npx, "t3"));
+    assert.equal(findServerPackage(path.join(npx, "openbots")), path.join(npx, "t3"));
+    assert.throws(() => serverPackageDirs(path.join(npx, "openbots"), { platform: "linux", arch: "x64" }), /the chat server for this platform \(linux-x64\) is missing/);
+  });
+
+  it("accepts only strict release versions, and refuses links: in the package, at versions/<v>, or as versions/", () => {
+    for (const good of ["0.4.0", "1.2.3-rc.1", "0.2.1-qa.1"]) assert.equal(isReleaseVersion(good), true, good);
+    for (const bad of ["../x", "1.2", "1.2.3/..", "1.2.3-", "01.2.3", "1.2.3-a..b", "", null]) assert.equal(isReleaseVersion(bad), false, String(bad));
+    const layout = layoutFor();
+    assert.throws(() => installVersion(layout, { sourceDir: fakePackage("1.0.0"), version: "../../escape", platform: "linux", arch: "x64" }), /isn't a release version/);
+    const linked = fakePackage("1.0.3");
+    fs.symlinkSync("/etc/passwd", path.join(linked, "web", "passwd"));
+    assert.throws(() => installVersion(layout, { sourceDir: linked, version: "1.0.3", platform: "linux", arch: "x64" }), /symbolic link \(web\/passwd\)/);
+    fs.mkdirSync(appPaths(layout).versionsDir, { recursive: true });
+    const elsewhere = path.join(scratch, `elsewhere-${(counter += 1)}`);
+    fs.mkdirSync(elsewhere);
+    fs.symlinkSync(elsewhere, path.join(appPaths(layout).versionsDir, "1.0.4"));
+    assert.throws(() => installVersion(layout, { sourceDir: fakePackage("1.0.4"), version: "1.0.4", platform: "linux", arch: "x64" }), /symbolic link; refusing/);
+    assert.deepEqual(fs.readdirSync(elsewhere), [], "nothing written through the link");
+  });
+});
+
+describe("update.mjs: a release is checked before any of it runs", () => {
+  /** A release tarball (package/…, as npm pack lays it out) and its sha256. */
+  const tarballOf = (version, { mutate } = {}) => {
+    const dir = path.join(scratch, `tgz-${(counter += 1)}`);
+    const pkg = fakePackage(version);
+    fs.mkdirSync(dir);
+    fs.cpSync(pkg, path.join(dir, "package"), { recursive: true });
+    fs.rmSync(path.join(dir, "package", "node_modules"), { recursive: true });
+    mutate?.(path.join(dir, "package"));
+    const file = path.join(dir, `openbots-${(counter += 1)}.tgz`);
+    execFileSync("tar", ["-czf", file, "-C", dir, "package"]);
+    return { file, sha256: crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex") };
+  };
+  const recordingRun = () => {
+    const calls = [];
+    return { calls, run: (command, args, options) => (calls.push(command), spawnSync(command, args, options)) };
+  };
+
+  it("refuses npm until the package is published, and any release without its expected sha256", async () => {
+    await assert.rejects(fetchRelease(null, {}), /Updates from npm will be enabled once the package is published/);
+    const { file } = tarballOf("3.0.0");
+    await assert.rejects(fetchRelease(file, {}), /pass --sha256/);
+    await assert.rejects(fetchRelease("http://example.invalid/openbots.tgz", { sha256: "0".repeat(64) }), /must be https/);
+    await assert.rejects(fetchRelease("openbots@1.2.3", { sha256: "0".repeat(64) }), /neither a release tarball/);
+  });
+
+  it("checks the tarball's sha256 before unpacking, then links, the version and SHA256SUMS, and never runs npm", async () => {
+    const wrong = recordingRun();
+    const { file } = tarballOf("3.0.1");
+    await assert.rejects(fetchRelease(file, { sha256: "f".repeat(64), run: wrong.run, tmpRoot: scratch }), /sha256 is [0-9a-f]{64}, not the --sha256 given/);
+    assert.deepEqual(wrong.calls, [], "nothing unpacked, nothing run");
+    const escape = tarballOf("3.0.2", { mutate: (pkg) => fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ name: "openbots", version: "../../../x" })) });
+    await assert.rejects(fetchRelease(escape.file, { sha256: escape.sha256, tmpRoot: scratch }), /isn't a release version/);
+    const linked = tarballOf("3.0.3", { mutate: (pkg) => fs.symlinkSync("/etc", path.join(pkg, "web", "etc")) });
+    await assert.rejects(fetchRelease(linked.file, { sha256: linked.sha256, tmpRoot: scratch }), /symbolic link \(package\/web\/etc\)/);
+    const tampered = tarballOf("3.0.4", { mutate: (pkg) => fs.appendFileSync(path.join(pkg, "src", "x.mjs"), "// changed\n") });
+    await assert.rejects(fetchRelease(tampered.file, { sha256: tampered.sha256, tmpRoot: scratch }), /differ from its SHA256SUMS \(src\/x\.mjs\)/);
+    const good = recordingRun();
+    const release = tarballOf("3.0.5");
+    const fetched = await fetchRelease(release.file, { sha256: release.sha256, run: good.run, tmpRoot: scratch });
+    assert.deepEqual([fetched.version, fetched.pin, good.calls], ["3.0.5", "0.0.1-test", ["tar"]]);
+    fetched.cleanup();
+  });
+
+  it("installs a release's server with --ignore-scripts, and only an exact pin", () => {
+    const calls = [];
+    const run = (command, args) => (calls.push([command, ...args].join(" ")), { status: 0, stdout: "", stderr: "" });
+    provideServer({ dir: scratch, pin: "0.0.46-nightly.1" }, { currentDir: null, currentPin: null, run });
+    assert.match(calls[0], /^npm install .*--ignore-scripts.* t3@0\.0\.46-nightly\.1$/);
+    assert.throws(() => provideServer({ dir: scratch, pin: "latest" }, { currentDir: null, currentPin: null, run }), /no exact server version/);
+  });
+});
+
+describe("update.mjs: switch, restart, roll back", () => {
+  const install = (layout, versions) => {
+    for (const version of versions) installVersion(layout, { sourceDir: fakePackage(version), version, platform: "linux", arch: "x64" });
+  };
+  const releaseOf = (layout, version) => ({ version, pin: null, dir: null, cleanup() {}, install: () => install(layout, [version]) });
+  const steps = (layout, version, { healthy = () => true, running = true, confirm = true, check = true } = {}) => {
+    const log = [];
+    const release = releaseOf(layout, version);
+    return {
+      log,
+      options: {
+        layout,
+        say: (line) => log.push(line),
+        fetch: () => release,
+        install: (r) => r.install(),
+        check: () => check,
+        confirm: async () => confirm,
+        running: () => running,
+        restart: (v) => log.push(`restart ${v}`),
+        healthy: async (v) => healthy(v),
+      },
+    };
+  };
+
+  it("installs beside, switches, restarts and keeps the previous version", async () => {
+    const layout = layoutFor();
+    install(layout, ["1.0.0"]);
+    switchCurrent(layout, "1.0.0");
+    const { log, options } = steps(layout, "1.1.0");
+    const result = await runUpdate(options);
+    assert.deepEqual(result, { outcome: "updated", from: "1.0.0", to: "1.1.0" });
+    assert.equal(currentVersion(layout), "1.1.0");
+    assert.deepEqual([readInstall(layout).version, readInstall(layout).previous], ["1.1.0", "1.0.0"]);
+    assert.ok(log.includes("restart 1.1.0"));
+    assert.match(log.join("\n"), /Restarting stops replies that are in progress/);
+  });
+
+  it("goes back to the previous version when the new one doesn't come up", async () => {
+    const layout = layoutFor();
+    install(layout, ["1.0.0"]);
+    switchCurrent(layout, "1.0.0");
+    const { log, options } = steps(layout, "1.1.0", { healthy: (v) => v === "1.0.0" });
+    const result = await runUpdate(options);
+    assert.equal(result.outcome, "rolled-back");
+    assert.equal(currentVersion(layout), "1.0.0");
+    assert.deepEqual(log.filter((line) => line.startsWith("restart")), ["restart 1.1.0", "restart 1.0.0"]);
+    assert.match(log.join("\n"), /didn't come up within 2 minutes: going back to 1\.0\.0/);
+    assert.deepEqual([readInstall(layout).version, readInstall(layout).previous], ["1.0.0", "1.1.0"]);
+  });
+
+  it("switches without a restart when declined, and refuses a release whose own check fails", async () => {
+    const layout = layoutFor();
+    install(layout, ["1.0.0"]);
+    switchCurrent(layout, "1.0.0");
+    const declined = steps(layout, "1.1.0", { confirm: false });
+    assert.equal((await runUpdate(declined.options)).outcome, "switched");
+    assert.ok(!declined.log.some((line) => line.startsWith("restart")));
+    assert.match(declined.log.join("\n"), /keeps running 1\.0\.0 until `openbots restart`/);
+    const failing = steps(layout, "1.2.0", { check: false });
+    await assert.rejects(runUpdate(failing.options), /its own check failed; 1\.1\.0 stays current/);
+    assert.equal(currentVersion(layout), "1.1.0");
+    const same = steps(layout, "1.1.0");
+    assert.equal((await runUpdate(same.options)).outcome, "current");
+  });
+
+  it("reads which version a supervisor runs from its argv", () => {
+    assert.equal(supervisorVersion(layoutFor(), process.pid), null);
+  });
+});
+
+describe("uninstall.mjs", () => {
+  it("lists the service, the command and the versions, keeps the data unless --purge, and asks", async () => {
+    const layout = layoutFor();
+    install2(layout);
+    const bin = path.join(scratch, `bin-${(counter += 1)}`);
+    const { file } = writeShim(bin, { nodePath: process.execPath, launcher: appPaths(layout).launcher, root: layout.root });
+    writeInstall(layout, { binFile: file, service: { kind: "cron", name: "openbots-test" } });
+    const plan = uninstallPlan(layout, {});
+    assert.deepEqual([plan.service.kind, plan.command, plan.app, plan.purge], ["cron", file, appPaths(layout).appRoot, []]);
+    const said = [];
+    const declined = await runUninstall({ layout, plan, say: (line) => said.push(line), confirm: async () => false, stop: async () => assert.fail("stopped"), removeService: async () => assert.fail("removed") });
+    assert.equal(declined, false);
+    assert.match(said.join("\n"), /are kept\. `openbots uninstall --purge` removes them too\.[\s\S]*Left as it is\./);
+    const events = [];
+    await runUninstall({ layout, plan, say: () => {}, confirm: async () => true, stop: async () => events.push("stop"), removeService: async () => events.push("service") });
+    assert.deepEqual(events, ["stop", "service"]);
+    assert.equal(fs.existsSync(file), false);
+    assert.equal(fs.existsSync(appPaths(layout).appRoot), false);
+    assert.ok(fs.existsSync(appPaths(layout).installFile), "the data stays");
+  });
+
+  it("--purge refuses /, the home dir, its dot-dirs, the temp dir, a link and a live server's dir", () => {
+    const home = path.join(scratch, `home-${(counter += 1)}`);
+    for (const dir of [".claude", ".codex", ".cache", ".openbots"]) fs.mkdirSync(path.join(home, dir), { recursive: true });
+    const env = {};
+    assert.match(purgeRefusal("/", { home, env }), /filesystem's root/);
+    assert.match(purgeRefusal(home, { home, env }), /home directory/);
+    assert.match(purgeRefusal(scratch, { home, env }), /holds\) your home/);
+    for (const dir of [".claude", ".codex", ".cache"]) assert.match(purgeRefusal(path.join(home, dir), { home, env }), /dot-dir of your home/, dir);
+    assert.equal(purgeRefusal(path.join(home, ".openbots"), { home, env }), null, "the default state dir is OpenBots' own");
+    assert.match(purgeRefusal(os.tmpdir(), { home, env }), /temp dir|holds\) your home/);
+    assert.match(purgeRefusal("/tmp", { home, env }), /temp dir|holds\) your home/);
+    fs.symlinkSync(path.join(home, ".claude"), path.join(home, "link"));
+    assert.match(purgeRefusal(path.join(home, "link"), { home, env }), /symbolic link/);
+    assert.match(purgeRefusal(path.join(os.homedir(), ".t3"), { env }), /live server directory|doesn't exist|dot-dir/);
+  });
+
+  it("--purge plans only a marked state dir and the exact <cache>/openbots, never OPEN_BOTS_CACHE_DIR as given", () => {
+    const home = path.join(scratch, `home-${(counter += 1)}`);
+    fs.mkdirSync(path.join(home, ".cache", "openbots"), { recursive: true });
+    fs.mkdirSync(path.join(home, "xdg", "openbots"), { recursive: true });
+    const unmarked = layoutFor();
+    fs.mkdirSync(unmarked.root, { recursive: true });
+    const plan = uninstallPlan(unmarked, { purge: true, home, env: { OPEN_BOTS_CACHE_DIR: path.join(home, ".cache") } });
+    assert.deepEqual(plan.purge, [path.join(home, ".cache", "openbots")]);
+    assert.deepEqual(plan.kept.map((entry) => entry.dir), [unmarked.root, path.join(home, ".cache")]);
+    assert.match(plan.kept[0].why, /doesn't carry OpenBots' state marker/);
+    assert.match(plan.kept[1].why, /OPEN_BOTS_CACHE_DIR/);
+    const marked = layoutFor();
+    writeInstall(marked, {});
+    assert.equal(hasStateMarker(marked.root), true);
+    const xdg = uninstallPlan(marked, { purge: true, home, env: { XDG_CACHE_HOME: path.join(home, "xdg") } });
+    assert.deepEqual(xdg.purge, [marked.root, path.join(home, "xdg", "openbots")]);
+    // A marker copied from another dir doesn't count.
+    const copied = layoutFor();
+    fs.mkdirSync(copied.root, { recursive: true });
+    fs.copyFileSync(path.join(marked.root, STATE_MARKER), path.join(copied.root, STATE_MARKER));
+    assert.equal(hasStateMarker(copied.root), false);
+  });
+
+  it("after an uninstall without --purge nothing counts as installed (the next npx openbots offers setup)", async () => {
+    const layout = layoutFor();
+    install2(layout);
+    writeInstall(layout, { version: "2.0.0" });
+    await runUninstall({ layout, plan: uninstallPlan(layout, {}), say: () => {}, confirm: async () => true, stop: async () => {}, removeService: async () => {} });
+    assert.equal(fs.existsSync(appPaths(layout).launcher), false);
+    assert.equal(readInstall(layout).version, null);
+  });
+});
+
+function install2(layout) {
+  installVersion(layout, { sourceDir: fakePackage("2.0.0"), version: "2.0.0", platform: "linux", arch: "x64" });
+  switchCurrent(layout, "2.0.0");
+}
+
+describe("setup.mjs helpers", () => {
+  it("picks the distro's sandbox packages, and none on Amazon Linux 2", () => {
+    const has = (tools) => (tool) => tools.includes(tool);
+    assert.equal(sandboxPackagesCommand({ ID: "amzn", VERSION_ID: "2" }, has(["yum"])), null);
+    assert.deepEqual(sandboxPackagesCommand({ ID: "ubuntu", ID_LIKE: "debian" }, has(["apt-get"])), ["sudo", "apt-get", "install", "-y", "bubblewrap", "socat"]);
+    assert.deepEqual(sandboxPackagesCommand({ ID: "amzn", VERSION_ID: "2023" }, has(["dnf", "yum"])).slice(0, 2), ["sudo", "dnf"]);
+    assert.equal(sandboxPackagesCommand({ ID: "plan9" }, has([])), null);
+  });
+
+  it("compares versions and reads os-release", () => {
+    assert.equal(newerVersion("0.4.1", "0.4.0"), true);
+    assert.equal(newerVersion("0.4.0", "0.10.0"), false);
+    assert.equal(newerVersion("0.4.0", "0.4.0"), false);
+    assert.equal(newerVersion("0.4.0", "0.4.0-rc.1"), true);
+    assert.deepEqual(osRelease('ID="amzn"\nVERSION_ID="2"\nPRETTY_NAME="Amazon Linux 2"\n'), { ID: "amzn", VERSION_ID: "2", PRETTY_NAME: "Amazon Linux 2" });
+  });
+});

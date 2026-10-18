@@ -1,0 +1,329 @@
+/**
+ * The roster as every surface shows it (docs/hld/mockup.html), from plain per-Bot facts:
+ *
+ *   sections  desktop/tablet sidebar: the user's sections (their order, then alphabetical),
+ *             then the default "Bots"; inside each, pinned Bots first (pin order), then by
+ *             recency (working Bots first, then latest activity), then name
+ *   pinned    every pinned Bot in pin order (⌘1…9 index it, never capped)
+ *   pinnedShown / pinnedMore
+ *             the phone home's grid with `phonePinLimit` cells: past the limit the last cell is
+ *             a "+N" More tile standing for the rest (Fable's pins decision)
+ *   recent    phone home's list: every visible unpinned Bot by recency (no sections); pins past
+ *             the grid are never repeated here
+ *   order     keyboard order (⌥↑ / ⌥↓): the sections flattened
+ *
+ * Hidden Bots are left out (the lifecycle feature lists them). Input is plain data so the Bot
+ * directory, scripts and tests can all feed it.
+ */
+import type { RunBlocker } from "../readiness/runFailure.ts";
+import { deriveAttention } from "./attention.ts";
+import {
+  activityAt,
+  isStoppable,
+  ROSTER_STATUS_PRIORITY,
+  rosterStatus,
+  statusLine,
+  statusWord,
+  type RosterStatus,
+  type RosterThread,
+} from "./status.ts";
+
+export interface RosterAvatar {
+  readonly shape: string | null;
+  readonly color: string | null;
+  readonly glyph?: string | null;
+}
+
+export interface RosterPlacementInput {
+  readonly section: string | null;
+  readonly pinned: boolean;
+  readonly hidden: boolean;
+}
+
+/**
+ * What the handoff ledger says about a Bot (bot-kit handoffs `rosterHandoffs`), as lines:
+ * `waiting` a tap the owner owes in its chat (the row needs you, like a pending approval),
+ * `awaiting` an answer it waits for from another Bot (said instead of idle).
+ */
+export interface RosterHandoffs {
+  readonly waiting: string | null;
+  readonly awaiting: string | null;
+}
+
+export interface RosterBotInput {
+  readonly slug: string;
+  readonly name: string;
+  /** The roster chip beside the name ("Kyoto, Nov"): BotState placement.label. */
+  readonly label: string | null;
+  readonly avatar: RosterAvatar | null;
+  readonly placement: RosterPlacementInput;
+  /** The Bot's home thread summary, or null before it has one. */
+  readonly thread: RosterThread | null;
+  /** Its handoffs, from the launcher's ledger; absent or null: nothing to say (or no launcher). */
+  readonly handoffs?: RosterHandoffs | null;
+}
+
+export interface RosterRow {
+  readonly slug: string;
+  readonly name: string;
+  readonly label: string | null;
+  readonly avatar: RosterAvatar | null;
+  readonly pinned: boolean;
+  /** The named section, or null for the default one. */
+  readonly section: string | null;
+  readonly status: RosterStatus;
+  /** Phone status word ("Approval", "Working", "Failed"), or null. */
+  readonly statusWord: string | null;
+  readonly statusLine: string;
+  /** Something new since the last visit (a pending request counts). */
+  readonly unread: boolean;
+  readonly activityAt: number | null;
+  readonly threadId: string | null;
+  /** The epoch of the run a "mark read" should cover (latest completion), or null. */
+  readonly latestRunCompletedAt: number | null;
+  /** T3 can mark it unread only once a run has completed. */
+  readonly canMarkUnread: boolean;
+  /** A run Stop all would interrupt. */
+  readonly stoppable: boolean;
+  /** The run to interrupt (so a Stop never hits a newer run), or null. */
+  readonly activeRunId: string | null;
+  /** The request it waits on (the shell's), or null: its status line reads better once fetched. */
+  readonly pendingRequestId: string | null;
+  /** A handoff or an answer waits for the owner's tap in its chat (the ledger's): the row needs you. */
+  readonly handoffWaiting: boolean;
+}
+
+export interface RosterSectionView {
+  /** "section:<name>" for the user's sections, "bots" for the default one. */
+  readonly id: string;
+  readonly title: string;
+  /** Null for the default section. */
+  readonly name: string | null;
+  readonly rows: ReadonlyArray<RosterRow>;
+}
+
+/** The phone grid's More tile: the pins it doesn't show. */
+export interface RosterPinsMore {
+  /** The pins behind the tile, in pin order (its 2×2 cluster shows the first four). */
+  readonly rows: ReadonlyArray<RosterRow>;
+  /** N in "+N". */
+  readonly count: number;
+  /** The badge the tile carries when one of them waits on the user or failed, else null. */
+  readonly status: "needs-you" | "error" | null;
+}
+
+export interface RosterView {
+  readonly sections: ReadonlyArray<RosterSectionView>;
+  readonly pinned: ReadonlyArray<RosterRow>;
+  /** The pins the phone grid shows as tiles (all of them within `phonePinLimit`). */
+  readonly pinnedShown: ReadonlyArray<RosterRow>;
+  /** The More tile when there are more pins than `phonePinLimit` cells, else null. */
+  readonly pinnedMore: RosterPinsMore | null;
+  readonly recent: ReadonlyArray<RosterRow>;
+  readonly order: ReadonlyArray<RosterRow>;
+  /** Named sections in display order (the "Move to section" list). */
+  readonly sectionNames: ReadonlyArray<string>;
+  readonly hiddenCount: number;
+  readonly counts: Readonly<Record<RosterStatus, number>>;
+}
+
+export interface RosterViewOptions {
+  /**
+   * What stops Bot sessions now (bot-kit readiness `botRunBlocker`) and the bots instance: a
+   * failed Bot's line names that cause, not T3's start error (QA-045).
+   */
+  readonly runBlocker?: { readonly blocker: RunBlocker | null; readonly botsInstanceId: string } | null;
+  /** What stops Codex Bots (readiness `codexRunBlocker`) and their instance: used for Bots whose thread runs there. */
+  readonly codexRunBlocker?: { readonly blocker: RunBlocker | null; readonly botsInstanceId: string } | null;
+  /** The user's section order (names); others follow alphabetically. */
+  readonly sectionOrder?: ReadonlyArray<string>;
+  /** The user's pin order (slugs); other pinned Bots follow by name. */
+  readonly pinOrder?: ReadonlyArray<string>;
+  /** Title of the section for Bots without one (default "Bots"). */
+  readonly defaultSectionTitle?: string;
+  /** Cells of the phone pin grid (6: two rows of three); past it the last cell is the More tile. No cap without it. */
+  readonly phonePinLimit?: number;
+}
+
+/** The phone home's pin grid: two rows of three. */
+export const PHONE_PIN_LIMIT = 6;
+
+export const DEFAULT_SECTION_ID = "bots";
+
+const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+const byName = (a: RosterRow, b: RosterRow) => collator.compare(a.name, b.name) || a.slug.localeCompare(b.slug);
+/** A Bot that is working right now is the most recent activity there is (a chat list's live row). */
+const live = (row: RosterRow) => (row.status === "working" ? 1 : 0);
+const byActivity = (a: RosterRow, b: RosterRow) => live(b) - live(a) || (b.activityAt ?? 0) - (a.activityAt ?? 0) || byName(a, b);
+
+/** A section name as stored: trimmed, inner whitespace collapsed; blank means none. */
+export function normalizeSectionName(name: string | null | undefined): string | null {
+  const value = (name ?? "").replace(/\s+/g, " ").trim();
+  return value === "" ? null : value;
+}
+
+/**
+ * C0/C1 controls, line and paragraph separators, bidi embeddings, overrides and isolates, and the
+ * Unicode tag block: what `isSafeLine` (domain primitives) refuses in sections and tags.
+ */
+const UNSHOWN = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}\u{E0000}-\u{E007F}]/gu;
+
+/**
+ * A name as the roster shows it: without control and bidi characters (they draw as boxes, or
+ * reorder what follows), whitespace collapsed. Display only; the stored name is unchanged.
+ */
+export function displayName(name: string): string {
+  return name.replace(UNSHOWN, "").replace(/\s+/g, " ").trim();
+}
+
+export function toRosterRow(bot: RosterBotInput, options: Pick<RosterViewOptions, "runBlocker" | "codexRunBlocker"> = {}): RosterRow {
+  const codex = options.codexRunBlocker ?? null;
+  const blocked = codex !== null && bot.thread?.model?.instanceId === codex.botsInstanceId ? codex : (options.runBlocker ?? null);
+  const attention = deriveAttention(bot.thread);
+  // A tap the owner owes on a handoff needs them like a pending request does; a request, when there
+  // is one, keeps the line (it is the newest thing in the chat).
+  const handoffs = bot.handoffs ?? null;
+  const waiting = bot.thread?.pendingRuntimeRequest ? null : (handoffs?.waiting ?? null);
+  const status = waiting !== null ? "needs-you" : rosterStatus(attention);
+  const completed = bot.thread?.latestRunCompletedAt ? Date.parse(bot.thread.latestRunCompletedAt) : Number.NaN;
+  // An answer it waits for is said instead of idle, never over news, a failure or work.
+  const awaiting = attention.state === "idle" ? (handoffs?.awaiting ?? null) : null;
+  return {
+    slug: bot.slug,
+    name: displayName(bot.name) || bot.slug,
+    label: bot.label?.trim() ? bot.label.trim() : null,
+    avatar: bot.avatar,
+    pinned: bot.placement.pinned,
+    section: normalizeSectionName(bot.placement.section),
+    status,
+    statusWord: waiting !== null ? "Handoff" : statusWord(status, bot.thread?.pendingRuntimeRequest?.kind),
+    statusLine: waiting ?? awaiting ?? statusLine(bot.thread, attention, blocked),
+    unread: attention.unread || waiting !== null,
+    activityAt: activityAt(bot.thread),
+    threadId: bot.thread?.id ?? null,
+    latestRunCompletedAt: Number.isFinite(completed) ? completed : null,
+    canMarkUnread: Number.isFinite(completed) && !attention.unread,
+    stoppable: isStoppable(bot.thread, attention),
+    activeRunId: bot.thread?.activeRunId ?? null,
+    pendingRequestId: bot.thread?.pendingRuntimeRequest?.id ?? null,
+    handoffWaiting: waiting !== null,
+  };
+}
+
+/** Orders rows by a list of keys first (its order), then the rest by `rest`. */
+function byList<T>(items: ReadonlyArray<T>, list: ReadonlyArray<string>, key: (item: T) => string, rest: (a: T, b: T) => number): Array<T> {
+  const index = new Map(list.map((value, position) => [value, position] as const));
+  return items.toSorted((a, b) => {
+    const ia = index.get(key(a));
+    const ib = index.get(key(b));
+    if (ia !== undefined && ib !== undefined) return ia - ib;
+    if (ia !== undefined) return -1;
+    if (ib !== undefined) return 1;
+    return rest(a, b);
+  });
+}
+
+/**
+ * Section headings show once the user has made a section (docs/design/simplify-v04.md change 4,
+ * as T3 shows its labels only when they sort something): one default "Bots" section needs no title.
+ */
+export const showsSectionHeadings = (view: Pick<RosterView, "sectionNames">): boolean => view.sectionNames.length > 0;
+
+export function buildRosterView(bots: ReadonlyArray<RosterBotInput>, options: RosterViewOptions = {}): RosterView {
+  const visible = bots.filter((bot) => !bot.placement.hidden).map((bot) => toRosterRow(bot, options));
+  const pinOrder = options.pinOrder ?? [];
+  const pinned = byList(
+    visible.filter((row) => row.pinned),
+    pinOrder,
+    (row) => row.slug,
+    byName,
+  );
+  const pinRank = new Map(pinned.map((row, position) => [row.slug, position] as const));
+  const inSection = (a: RosterRow, b: RosterRow) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    if (a.pinned && b.pinned) return (pinRank.get(a.slug) ?? 0) - (pinRank.get(b.slug) ?? 0);
+    return byActivity(a, b);
+  };
+
+  const named = new Map<string, Array<RosterRow>>();
+  const unsectioned: Array<RosterRow> = [];
+  for (const row of visible) {
+    if (row.section === null) unsectioned.push(row);
+    else named.set(row.section, [...(named.get(row.section) ?? []), row]);
+  }
+  const sectionNames = byList(
+    [...named.keys()],
+    (options.sectionOrder ?? []).map((name) => normalizeSectionName(name) ?? ""),
+    (name) => name,
+    (a, b) => collator.compare(a, b),
+  );
+  const sections: Array<RosterSectionView> = sectionNames.map((name) => ({
+    id: `section:${name}`,
+    title: name,
+    name,
+    rows: (named.get(name) ?? []).toSorted(inSection),
+  }));
+  if (unsectioned.length > 0) {
+    sections.push({ id: DEFAULT_SECTION_ID, title: options.defaultSectionTitle ?? "Bots", name: null, rows: unsectioned.toSorted(inSection) });
+  }
+
+  const counts: Record<RosterStatus, number> = { "needs-you": 0, error: 0, unread: 0, working: 0, idle: 0 };
+  for (const row of visible) counts[row.status] += 1;
+
+  const limit = options.phonePinLimit;
+  const capped = limit !== undefined && limit >= 1 && pinned.length > limit;
+  const behind = capped ? pinned.slice(limit - 1) : [];
+  const pinnedMore: RosterPinsMore | null = capped
+    ? {
+        rows: behind,
+        count: behind.length,
+        status: behind.some((row) => row.status === "needs-you") ? "needs-you" : behind.some((row) => row.status === "error") ? "error" : null,
+      }
+    : null;
+
+  return {
+    sections,
+    pinned,
+    pinnedShown: capped ? pinned.slice(0, limit - 1) : pinned,
+    pinnedMore,
+    recent: visible.filter((row) => !row.pinned).toSorted(byActivity),
+    order: sections.flatMap((section) => section.rows),
+    sectionNames,
+    hiddenCount: bots.length - visible.length,
+    counts,
+  };
+}
+
+/**
+ * The Bot ⌥↑ / ⌥↓ moves to: the next or previous one in `order`, staying put at either end.
+ * From outside the roster (no Bot open, or a hidden one), ↓ starts at the top and ↑ at the bottom.
+ */
+export function stepRoster(order: ReadonlyArray<{ readonly slug: string }>, current: string | null, delta: 1 | -1): string | null {
+  if (order.length === 0) return null;
+  const index = current === null ? -1 : order.findIndex((row) => row.slug === current);
+  if (index === -1) return (delta > 0 ? order[0] : order[order.length - 1])!.slug;
+  return order[Math.min(order.length - 1, Math.max(0, index + delta))]!.slug;
+}
+
+/** Rows that need the user first, then the rest, each in roster order (palette "jump to"). */
+export function triageOrder(order: ReadonlyArray<RosterRow>): ReadonlyArray<RosterRow> {
+  // Working and idle Bots keep their roster order; only what waits on the user moves up.
+  const rank = (row: RosterRow) => Math.min(ROSTER_STATUS_PRIORITY[row.status], ROSTER_STATUS_PRIORITY.working);
+  return order.toSorted((a, b) => rank(a) - rank(b));
+}
+
+/** Moves `name` one step in a section order (adds the current display order first, so it sticks). */
+export function moveSection(displayOrder: ReadonlyArray<string>, name: string, delta: 1 | -1): ReadonlyArray<string> {
+  const order = [...displayOrder];
+  const index = order.indexOf(name);
+  const target = index + delta;
+  if (index === -1 || target < 0 || target >= order.length) return order;
+  [order[index], order[target]] = [order[target]!, order[index]!];
+  return order;
+}
+
+/** A pin order after pinning or unpinning `slug` (pinning appends; unpinning removes). */
+export function updatePinOrder(pinOrder: ReadonlyArray<string>, slug: string, pinned: boolean): ReadonlyArray<string> {
+  const rest = pinOrder.filter((value) => value !== slug);
+  return pinned ? [...rest, slug] : rest;
+}

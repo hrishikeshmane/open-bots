@@ -1,0 +1,1767 @@
+/**
+ * The chat feed: the adapter's ThreadChatView (plus local state) → BotFeedRow[], the rows the
+ * chat renders top to bottom. Pure TypeScript, no React or DOM, so web, RN and bridges share it.
+ *
+ * The shape follows docs/hld/mockup.html and research 14 §1/§2:
+ *   - user messages are bubbles; a routine's message is a centered "Routine ran" chip, and the
+ *     creation intro open-bots sent (bots/intro.ts INTRO_MARKER) shows nothing (its reply says it);
+ *   - assistant text is bubble-less markdown under the Bot's header (first bot row of a turn);
+ *   - tool calls, thoughts and answered requests are steps folded under "Worked for Xs ›" (shown
+ *     once a run settles; while it runs the pending row stands in, and both expand the steps in
+ *     place, in order);
+ *   - routines created, memory edits, notifications, notices and Stop are centered chips;
+ *   - pending approvals, questions and secrets are inline cards, driven by runtime requests (the
+ *     item lags its request by an event) and placed by the tool call they are about;
+ *   - outbound connector calls are draft cards; what was sent stays visible as an outcome line;
+ *   - one live pending row ("Comparing offsite venues 12s") at the end, never two.
+ *
+ * `createBotFeedDeriver()` keeps per-instance caches (no module state) so unchanged rows keep
+ * their identity between updates and only the streaming row re-renders.
+ */
+import {
+  approvalDetail,
+  isPermissionRequest,
+  linkApprovalTool,
+  mcpApprovalQuestion,
+  safePermissionForm,
+  sessionAllowRefusal,
+  webCallOf,
+  type ApprovalToolLink,
+} from "@open-bots/t3-adapter/policy";
+import type {
+  ChatAnswers,
+  ChatAttachmentView,
+  ChatHtmlRender,
+  ChatItem,
+  ChatPendingApproval,
+  ChatPendingQuestion,
+  ChatToolInput,
+  ThreadChatView,
+} from "@open-bots/t3-adapter/types";
+
+import { introAttemptOf, isIntroMessage } from "../bots/intro.ts";
+import { EDIT_GRANT_INSTANCE_ID } from "@open-bots/t3-adapter/editGrant";
+import { approvalActions, approvalKindLabel, approvalOutcomeLabel, approvalRequestView, webCallTitle, type ApprovalAction, type ApprovalRequestView } from "./approvals.ts";
+import { classifyConnectorTool, connectorActionLabel, connectorTool, isConnectorItem, type ConnectorApp, type ConnectorCatalog, type ConnectorClass } from "./connectors.ts";
+import { destinationShortLabel, safeText } from "./destination.ts";
+import { CODEX_READ_ONLY_SHELL_NOTE, shellCommandWrites } from "./shellWrites.ts";
+import { displayRecipient, draftEditKey, draftEditKeyOfMessageId, draftNeedsFullInput, presentOutboundDraft, type OutboundDraft } from "./drafts.ts";
+import { baseName, dayCaption, dayKey, epochOf, formatClock, formatDuration } from "./format.ts";
+import { relativeAt } from "../routines/markers.ts";
+import { failureReply, mayBecomeQuiet, planLimitLabel, planLimitReply, quietReply } from "../routines/outcome.ts";
+import { ownerAttended, runOrigin, type RunOrigin } from "../handoffs/origin.ts";
+import type { DeliveredKind, HandoffRecord } from "../handoffs/record.ts";
+import { replyBlocks } from "./fenced.ts";
+import { routineTitle } from "../routines/titles.ts";
+import { answerPreview } from "./questions.ts";
+import { describeSchedule, withScheduleZone } from "./schedule.ts";
+import { explainRunFailure, type RunBlocker } from "../readiness/runFailure.ts";
+import { apiFailure, modelUnavailable, providerErrorReply, retryCanHelp, signInProblem } from "./providerErrors.ts";
+import { derivePendingStatus, isLiveItem, stepFor, todoProgress, WORKING, type StepRow } from "./steps.ts";
+
+const TERMINAL_RUN = new Set(["completed", "interrupted", "failed", "cancelled", "rolled_back"]);
+
+/** How a bot-owned row sits in its group: the first one of a turn carries the header. */
+export interface BotRowLayout {
+  /** Show the avatar, the Bot's name and this time (mockup `.by`): the first bot row of a turn. */
+  readonly header: { readonly at: string | null } | null;
+  /** The row directly continues the bot row above it (tighter spacing). */
+  readonly continues: boolean;
+}
+
+export type ChipIcon = "routine" | "routine-created" | "memory" | "notice" | "stopped" | "ok" | "fail" | "switch" | "thread" | "compaction" | "info" | "intro" | "quiet" | "limit";
+
+export type BotFeedRow =
+  | { readonly kind: "caption"; readonly key: string; readonly text: string }
+  | {
+      readonly kind: "user";
+      readonly key: string;
+      readonly messageId: string;
+      readonly text: string;
+      readonly attachments: ReadonlyArray<ChatAttachmentView>;
+      readonly at: string | null;
+      readonly steered: boolean;
+      /** Someone other than the user sent it ("Sent by another agent"). */
+      readonly attribution: string | null;
+      /** An optimistic row not yet echoed by the server. */
+      readonly local: "sending" | "failed" | null;
+      readonly error: string | null;
+    }
+  | ({ readonly kind: "worked"; readonly key: string; readonly runId: string; readonly label: string; readonly durationMs: number | null; readonly expanded: boolean; readonly stepCount: number; readonly failed: boolean } & BotRowLayout)
+  | ({ readonly kind: "steps"; readonly key: string; readonly runId: string | null; readonly steps: ReadonlyArray<StepRow> } & BotRowLayout)
+  | ({
+      readonly kind: "assistant";
+      readonly key: string;
+      readonly itemId: string;
+      readonly runId: string | null;
+      readonly text: string;
+      readonly streaming: boolean;
+      readonly attachments: ReadonlyArray<ChatAttachmentView>;
+      /** When the reply came (ISO), for its hover time; every part of a reply has it. */
+      readonly at?: string | null;
+    } & BotRowLayout)
+  | ({ readonly kind: "plan"; readonly key: string; readonly itemId: string; readonly markdown: string; readonly streaming: boolean } & BotRowLayout)
+  | ({
+      /**
+       * An app the Bot asked for in its reply (connectors/appRequest.ts): a card that opens the
+       * owner's own grant editor for it; the block grants nothing.
+       */
+      readonly kind: "app-request";
+      readonly key: string;
+      readonly itemId: string;
+      readonly runId: string | null;
+      /** Its place among the reply's app blocks: `app:<itemId>:<index>`. */
+      readonly index: number;
+      /** The block's JSON as the Bot wrote it (null: not closed); the card checks it (`parseAppRequest`). */
+      readonly json: string | null;
+      /** Why this card can't be used: it came from a run that is neither the owner's nor a routine's (`cardRefusal`). */
+      readonly refused: string | null;
+    } & BotRowLayout)
+  | ({
+      /**
+       * A connector call of this run failed (one row per app per run). The chat's compact tool
+       * output has no error code, so bot-web shows a Reconnect card only when Executor's catalog
+       * says the app needs signing in (again); otherwise nothing.
+       */
+      readonly kind: "app-attention";
+      readonly key: string;
+      /** The app's slug (the connector tool's). */
+      readonly app: string;
+      readonly itemId: string;
+      readonly runId: string | null;
+    } & BotRowLayout)
+  | ({
+      /**
+       * A handoff the reply carried (bot-kit handoffs): a card. Its state comes ONLY from the
+       * launcher's ledger (`handoff:<itemId>:<index>`); the block itself sends nothing.
+       */
+      readonly kind: "handoff";
+      readonly key: string;
+      readonly itemId: string;
+      readonly runId: string | null;
+      /** Its place among the reply's handoff blocks (a second one is unusable). */
+      readonly index: number;
+      readonly json: string | null;
+      /** Written inside another fence (a code block, another card's block): never used (`parseHandoffBlock` says so). */
+      readonly nested: boolean;
+    } & BotRowLayout)
+  | ({
+      /** Under the reply that answered a handoff (the receiver's chat): what became of the answer. */
+      readonly kind: "handoff-answer";
+      readonly key: string;
+      readonly itemId: string;
+      readonly record: HandoffRecord;
+    } & BotRowLayout)
+  | {
+      /**
+       * A message another of the owner's Bots handed over (`handoff`), or the answer to one
+       * (`answer`): a left-side bubble with that Bot's identity, rendered ONLY because the ledger
+       * names this message id as its delivery (never from the text, `senderThreadId` or
+       * `creationSource`). Its text is the request as the owner approved it, not the envelope.
+       */
+      readonly kind: "peer";
+      readonly key: string;
+      readonly messageId: string;
+      readonly role: "handoff" | "answer";
+      readonly record: HandoffRecord;
+      /** The Bot that wrote it (its id and display name). */
+      readonly from: string;
+      readonly fromName: string;
+      readonly at: string | null;
+    }
+  | ({
+      /** A routine proposal the reply carried (routines/proposal.ts): a card, nothing until the owner's tap. */
+      readonly kind: "proposal";
+      readonly key: string;
+      readonly itemId: string;
+      readonly runId: string | null;
+      /** Its place among the reply's blocks: `proposal:<itemId>:<index>` names the card's routine. */
+      readonly index: number;
+      /** The block's JSON as the Bot wrote it (null: not closed); the card checks it (`parseProposal`). */
+      readonly json: string | null;
+      /** Why this card can't be used: it came from a run that is neither the owner's nor a routine's (`cardRefusal`). */
+      readonly refused: string | null;
+    } & BotRowLayout)
+  | {
+      readonly kind: "chip";
+      readonly key: string;
+      readonly icon: ChipIcon;
+      /** Leading plain text ("Created routine"). */
+      readonly text: string;
+      /** Emphasised part ("End-of-week recap"). */
+      readonly strong: string | null;
+      /** Trailing faint part ("Fridays at 5:00 PM", "7:30 AM"). */
+      readonly detail: string | null;
+      readonly tone: "default" | "warn" | "ok" | "fail";
+      /** Longer text on expand / hover (a routine's prompt). */
+      readonly more: string | null;
+      /** Plain text right after `strong`, no gap (": nothing new"). */
+      readonly after?: string | null;
+      /**
+       * The chip is a disclosure: toggle this key like a "Worked for" fold. A quiet run's chip opens
+       * the run it folds (its run id); a plan-limit chip opens the reply as it came (`reply:<itemId>`).
+       */
+      readonly toggleRunId?: string | null;
+      readonly expanded?: boolean;
+      /** Words on the toggle ("Show reply"), else a chevron only. */
+      readonly toggleLabel?: string | null;
+      /** What the chip is, for tests and styles: "quiet", "plan-limit", "limit", "plan-warning". */
+      readonly tag?: string | null;
+    }
+  | {
+      /**
+       * A routine run in a fresh chat (docs/hld/side-chats.md), in the home chat where it would
+       * have been: its title, when, how it ended, and a way to it. Back-to-back runs of one routine
+       * (nothing between them) are one row: `count` runs, the newest's chat, time and status.
+       */
+      readonly kind: "chat-link";
+      readonly key: string;
+      readonly threadId: string;
+      readonly title: string;
+      readonly at: string;
+      readonly status: "running" | "failed" | "done";
+      readonly count: number;
+    }
+  | ({ readonly kind: "question"; readonly key: string; readonly request: ChatPendingQuestion; readonly answerable: boolean } & BotRowLayout)
+  | ({
+      readonly kind: "approval";
+      readonly key: string;
+      readonly approval: ChatPendingApproval;
+      readonly title: string;
+      readonly subtitle: string;
+      /** What is asked: the command, or the connector call's main field, or the provider's prompt. */
+      readonly detail: string | null;
+      /** `detail` is the real command line (mono block); otherwise plain text. */
+      readonly detailIsCommand: boolean;
+      readonly meta: string | null;
+      readonly app: ConnectorApp | null;
+      readonly toolName: string | null;
+      readonly connector: boolean;
+      readonly toolClass: ConnectorClass | null;
+      /** A WebFetch ("fetch"), WebSearch ("search") or other web call (policy `webCallOf`), else null: its icon. */
+      readonly web: "fetch" | "search" | "web" | null;
+      readonly actions: ReadonlyArray<ApprovalAction>;
+      /**
+       * "question": an MCP tool approval that arrived as a form (codex-acp). Answer it with
+       * `answers.allow` (null: the form cannot be answered one-time, so only Deny shows), or
+       * `answers.deny` (null: Deny stops the run). Never a persist choice.
+       */
+      readonly via: "approval" | "question";
+      readonly answers: { readonly allow: ChatAnswers | null; readonly deny: ChatAnswers | null } | null;
+      /** Why the card offers less than usual ("…can't be allowed from here"), or null. */
+      readonly note: string | null;
+      /** Everything asked, for "View full request" (the linked call's arguments in full). */
+      readonly request: ApprovalRequestView;
+      /** Closed by the server with nobody's answer (B13): read-only, no buttons; null otherwise. */
+      readonly ended: string | null;
+      /** The linked tool item, for `thread.getItem` when its input is trimmed. */
+      readonly toolItemId: string | null;
+      readonly needsFullInput: boolean;
+    } & BotRowLayout)
+  | ({
+      readonly kind: "draft";
+      readonly key: string;
+      readonly approval: ChatPendingApproval;
+      readonly draft: OutboundDraft;
+      /** Everything asked, for the draft's "View full request" (the call's arguments in full). */
+      readonly request: ApprovalRequestView;
+      readonly toolItemId: string | null;
+      readonly toolName: string | null;
+      /** The tool input was cut on the wire: fetch the full item before Send. */
+      readonly needsFullInput: boolean;
+      /**
+       * Closed by the server with nobody's answer ("Interrupted: the server restarted", B13): the
+       * card stays, read-only, with what it asked; null for a live or pending card.
+       */
+      readonly ended: string | null;
+    } & BotRowLayout)
+  | ({
+      readonly kind: "outcome";
+      readonly key: string;
+      readonly icon: "sent" | "discarded" | "edited" | "allowed" | "denied" | "answered" | "secret-saved" | "secret-declined" | "ended" | "interrupted";
+      readonly text: string;
+      readonly detail: string | null;
+      readonly app: ConnectorApp | null;
+      /**
+       * An approved draft's call: its request, and whether the call went through (true), failed
+       * (false) or still runs (null). Only a call that went through makes a destination known.
+       */
+      readonly delivery?: { readonly requestId: string; readonly succeeded: boolean | null } | undefined;
+      /**
+       * The card this line stands for closed with nobody's yes or no (a Stop, its run's end): its
+       * request id, so a saved rule can still be offered for it ("Allow next time"); absent otherwise.
+       */
+      readonly closedRequestId?: string | undefined;
+    } & BotRowLayout)
+  | ({
+      readonly kind: "secret";
+      readonly key: string;
+      readonly itemId: string;
+      readonly label: string;
+      readonly reason: string;
+      readonly placeholder: string | null;
+      /** False for a request inherited from another thread (answer it there). */
+      readonly answerable: boolean;
+    } & BotRowLayout)
+  | ({ readonly kind: "artifact"; readonly key: string; readonly itemId: string; readonly html: ChatHtmlRender } & BotRowLayout)
+  | ({
+      readonly kind: "error";
+      readonly key: string;
+      readonly runId: string | null;
+      readonly title: string;
+      readonly message: string;
+      readonly failureClass: string;
+      readonly resetAt: string | null;
+      readonly canRetry: boolean;
+      /**
+       * The provider's own words, folded under the card (the raw API error Claude records as its
+       * reply, or T3's message when the card says it plainly), or null (fresh-install QA FI-12).
+       */
+      readonly details: string | null;
+      /** "model-unavailable": the model isn't offered to this account here (`modelUnavailable`, FI-02). */
+      readonly cause: "model-unavailable" | null;
+      /** The model the run ran on (its slug), when known. */
+      readonly model: string | null;
+    } & BotRowLayout)
+  | {
+      readonly kind: "pending";
+      readonly key: "pending";
+      readonly label: string;
+      /** The run's work start (ISO); null before the server answers a send (count from `sentAt`). */
+      readonly startedAt: string | null;
+      /** Time already spent waiting on you, left out of the timer like the fold leaves it out. */
+      readonly waitedMs: number;
+      readonly runId: string | null;
+      readonly expanded: boolean;
+      readonly stepCount: number;
+      readonly progress: string | null;
+    };
+
+export type BotFeedRowKind = BotFeedRow["kind"];
+
+/** A message the user sent that the server has not echoed yet. */
+export interface LocalMessage {
+  readonly messageId: string;
+  readonly text: string;
+  readonly createdAt: string;
+  readonly status: "sending" | "failed";
+  readonly error?: string | null;
+}
+
+/** A run that did work and completed with no reply at all (no text, card or error). */
+export const NO_REPLY_TEXT = "The turn ended without a reply";
+
+/** A codex-bots approval the gate has not answered yet (FeedOptions.approvalGate). */
+export const CODEX_GATE_CHECKING = "Checking that this runs in the Bot's sandbox…";
+
+export interface FeedOptions {
+  readonly expandedRunIds: ReadonlySet<string>;
+  readonly localMessages?: ReadonlyArray<LocalMessage>;
+  /** Day captions are relative to this (epoch ms). */
+  readonly now: number;
+  readonly locale?: string;
+  readonly timeZone?: string;
+  /** Routine titles by scheduled task id, for "Routine ran" chips. */
+  readonly routineTitles?: ReadonlyMap<string, string>;
+  /**
+   * The home chat's chips for routine runs in a fresh chat (bot-kit bots `routineChatLinks`), placed
+   * by time. One older than the loaded history waits until that history is loaded.
+   */
+  readonly chatLinks?: ReadonlyArray<{ readonly threadId: string; readonly routineId?: string; readonly title: string; readonly at: string; readonly status: "running" | "failed" | "done" }>;
+  /** A routine run's title as first seen (bot-kit `RoutineLog.runTitles`), by run id: wins over `routineTitles`. */
+  readonly runTitles?: Readonly<Record<string, string>>;
+  /**
+   * The server clock's label when it differs from this browser's ("UTC"), appended to fixed-time
+   * schedules in routine chips like the details pane does; null when the clocks match or it isn't known.
+   */
+  readonly routineZone?: string | null;
+  /** Paths (as items report them) that are the Bot's memory: MEMORY.md, USER.md, memory/**. */
+  readonly isMemoryPath?: (path: string) => boolean;
+  /** Full tool inputs fetched with `thread.getItem` (over 16 KB on the wire), by item id. Only the input is used. */
+  readonly fullInputs?: ReadonlyMap<string, ChatToolInput>;
+  /**
+   * The Bot's connector tools as its rules manifest describes them (`connectorCatalogFromManifest`):
+   * with it, draft vs approval cards follow connectors-mcp's own classes, and labels its tool names.
+   */
+  readonly connectorCatalog?: ConnectorCatalog | null;
+  /**
+   * Chips for things the thread itself doesn't record, placed by time (never inside a run's rows):
+   * e.g. routines created from the details pane (`routineFeedEvents`).
+   */
+  readonly events?: ReadonlyArray<FeedEvent>;
+  /**
+   * Drafts this browser just declined through Edit (approval request ids), until the note's own
+   * message (`draftEditMessageId`) arrives and says so for every device.
+   */
+  readonly editedRequests?: ReadonlySet<string>;
+  /**
+   * File-change cards this tab's edit grant answered by itself (request id -> files: the adapter's
+   * `editGrants.autoAllowed`, RC3-08): their line reads "Allowed (this session) · Edited X".
+   */
+  readonly autoAllowedEdits?: Readonly<Record<string, ReadonlyArray<string>>>;
+  /**
+   * Cards the launcher's saved rules answered (request id -> the use: docs/hld/saved-rules.md):
+   * their line reads "Allowed by rule · <the rule's summary>".
+   */
+  readonly ruleAllowed?: Readonly<Record<string, { readonly summary: string | null }>>;
+  /** Of those, the ones the user denied too late (the rule won the race and is suspended now). */
+  readonly ruleDenyLost?: ReadonlySet<string>;
+  /**
+   * Cards a saved rule was made from ("Always allow": the rule's `origin`), the launcher's Allow
+   * once on them included: their line reads "Always allowed", not "Allowed once" (QA pass 2, shot 35).
+   */
+  readonly ruleSavedFrom?: ReadonlySet<string>;
+  /**
+   * Request id -> the tool Claude's own record names for a web card's call ("WebFetch",
+   * "WebSearch": the launcher's rules check `tool`). T3 shows both alike, so without it a web card
+   * reads "Use the web?".
+   */
+  readonly webTools?: Readonly<Record<string, string>>;
+  /**
+   * What stops Bot sessions right now (bot-kit readiness `botRunBlocker`), and the bots instance:
+   * a failed run there reads as that cause, not as T3's start error (QA-045).
+   */
+  readonly runBlocker?: RunBlocker | null;
+  readonly botsInstanceId?: string;
+  /** Who a sign-in error says to sign in to again (providerErrors `signInName`: "Amazon Bedrock"…). */
+  readonly signInTo?: string | null;
+  /**
+   * codex-bots (docs/hld/codex-bots.md §6.2): what OpenBots' gate says about each pending approval,
+   * by request id: null = it may be allowed, a string = why only Deny is offered. With the option
+   * set, an approval that has no entry yet is shown Deny only ("checking"), never allowable early.
+   */
+  readonly approvalGate?: {
+    readonly verdicts: ReadonlyMap<string, string | null>;
+    /** Requests whose "Allow this session" the gate refuses (Allow once only). */
+    readonly sessionRefused?: ReadonlySet<string>;
+  } | null;
+  /**
+   * When the server last started (launcher health `t3StartedAt`): T3 cancels open requests while
+   * it shuts down, so one closed just before this was cut off by a restart (B13).
+   */
+  readonly serverStartedAt?: string | null;
+  /**
+   * Handoffs (docs/hld/handoffs-rooms.md): the launcher's ledger as this chat needs it. Peer
+   * bubbles render ONLY for message ids it names; `origin` says who started a run (a card of a
+   * run that is neither the owner's nor a routine's offers Allow once and Deny only, and says it
+   * was asked during a handoff); `answers`: records whose answer is a reply of this chat, by the
+   * reply's item id. Bot-web passes it for every Bot chat (with `origin` unknown while the ledger
+   * can't be read, or when the chat's Bot isn't known: fail closed). Without it (a chat that is no
+   * Bot's), a run is the owner's only when its own message says so (`runOrigin` with an empty
+   * ledger: a server-made message is never the owner's), never by default (security r1 HIGH-1).
+   */
+  readonly handoffs?: {
+    readonly delivered: ReadonlyMap<string, { readonly record: HandoffRecord; readonly kind: DeliveredKind }>;
+    readonly origin: (runId: string | null) => RunOrigin;
+    /** False while the ledger can't be read (`origin` says unknown for every run then). Absent: readable. */
+    readonly readable?: boolean;
+    readonly nameOf: (botId: string) => string;
+    readonly answers: ReadonlyMap<string, HandoffRecord>;
+  } | null;
+}
+
+/** On a card asked during a handoff run: who handed it over (or that nobody can tell). */
+export function handoffCardNote(origin: RunOrigin, fromName: string | null): string | null {
+  if (origin === "handoff") return `Asked during a handoff${fromName ? ` from ${fromName}` : ""}. Allow once or Deny: nothing here is kept for later.`;
+  if (origin === "unknown") return "OpenBots can't tell what started this, so each card is answered on its own.";
+  return null;
+}
+
+/** Who started `runId` when the feed has no ledger (a chat that is no Bot's): its own message decides, never a default. */
+const NO_LEDGER = { readable: true, delivered: new Set<string>() } as const;
+
+/**
+ * Why a card a Bot wrote into its reply (a routine proposal, an app request) can't be used in this
+ * run, or null (security r1 MEDIUM-3: depth 1 is about what a handed-over request can set up, not
+ * only about handing on). Only the owner's run or a routine's may propose; a run a handoff or an
+ * answer started may not, and neither may one nobody can attribute. While the ledger can't be read
+ * the run's own message decides (a delivery is always server-made, so it is never the owner's).
+ */
+export function cardRefusal(kind: "proposal" | "app-request", origin: RunOrigin): string | null {
+  if (ownerAttended(origin)) return null;
+  if (origin === "handoff") return kind === "proposal" ? "Bots can't add routines from a handoff." : "Bots can't ask for apps from a handoff.";
+  return kind === "proposal" ? "OpenBots couldn't tell what started this, so it can't add a routine." : "OpenBots couldn't tell what started this, so it can't ask for an app.";
+}
+
+/** How long before the server's start a session close still counts as that restart's. */
+const RESTART_WINDOW_MS = 60_000;
+
+/** A centered chip from outside the thread's items (see `FeedOptions.events`). */
+export interface FeedEvent {
+  /** Unique among events; the row key is `event:<key>`. */
+  readonly key: string;
+  /** When it happened (ISO): where it sits in the timeline. */
+  readonly at: string;
+  readonly icon: ChipIcon;
+  readonly text: string;
+  readonly strong: string | null;
+  readonly detail: string | null;
+  readonly more: string | null;
+  /** Default "default"; "warn" for a limit that paused work. */
+  readonly tone?: "default" | "warn" | "ok" | "fail";
+  /** The chip's `tag` ("limit", "plan-warning"). */
+  readonly tag?: string;
+}
+
+/** The default memory rule: the Bot's private memory files (bot-kit domain/files.ts names). */
+export function defaultIsMemoryPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, "/");
+  const name = normalized.split("/").at(-1) ?? normalized;
+  return name === "MEMORY.md" || name === "USER.md" || name === "SOUL.md" || name === "DREAMS.md" || /(^|\/)memory\//.test(normalized);
+}
+
+const T3_ROUTINE_TOOLS: Readonly<Record<string, string>> = {
+  schedule_task: "Created routine",
+  update_scheduled_task: "Updated routine",
+  delete_scheduled_task: "Deleted routine",
+  run_scheduled_task_now: "Ran routine",
+};
+
+type Pre =
+  | { readonly bot: true; readonly runId: string | null; readonly at: string | null; readonly row: DistributiveOmit<BotRowOf, "header" | "continues"> }
+  | { readonly bot: false; readonly runId: string | null; readonly at: string | null; readonly row: Exclude<BotFeedRow, BotRowOf> }
+  | { readonly step: StepRow; readonly runId: string | null; readonly at: string | null };
+
+type BotRowOf = Extract<BotFeedRow, BotRowLayout>;
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+function shallowEqual(left: Record<string, unknown>, right: Record<string, unknown>): boolean {
+  const keys = Object.keys(left);
+  if (keys.length !== Object.keys(right).length) return false;
+  for (const key of keys) {
+    const a = left[key];
+    const b = right[key];
+    if (a === b) continue;
+    if (key === "header" && a && b && typeof a === "object" && typeof b === "object" && (a as { at: unknown }).at === (b as { at: unknown }).at) continue;
+    if (key === "steps" && Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((step, index) => step === b[index])) continue;
+    if ((key === "actions" || key === "request") && a && b && typeof a === "object" && typeof b === "object" && JSON.stringify(a) === JSON.stringify(b)) continue;
+    return false;
+  }
+  return true;
+}
+
+export { linkApprovalTool, type ApprovalToolLink } from "@open-bots/t3-adapter/policy";
+
+export { realCommand } from "./steps.ts";
+
+/** What an approval card says when the provider gave nothing concrete (never an empty card). */
+export const NO_COMMAND_DETAIL = "The provider didn't say which command.";
+export const NO_DETAIL = "The provider didn't say what this does.";
+/** The note on a permission form that can only be denied here. */
+export const UNSAFE_FORM_NOTE = "This form would remember the permission, so it can't be allowed from here.";
+/**
+ * The note on a file-change card: T3 sends only the path. Claude's permission callback gets the
+ * whole Write/Edit input, but T3 forwards none of it, and its wire strips a file change's diff
+ * (FOUNDATION "Upstream asks"). Said on the card, so nobody thinks they saw the change (RC-10).
+ */
+export const FILE_CONTENT_NOTE = "The server doesn't send the file's new content with this request, so it can't be shown here.";
+
+/** "Northwind Q4 renewal is…": a preview clamped at a word boundary. */
+export function clampWords(text: string, max = 40): string {
+  const line = text.trim().split(/\r?\n/, 1)[0] ?? "";
+  if (line.length <= max) return line;
+  const cut = line.slice(0, max);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max * 0.5 ? cut.slice(0, space) : cut).replace(/[\s,;:—-]+$/u, "")}…`;
+}
+
+/**
+ * Time a run spent waiting on the user (approval, question and secret cards), overlaps merged.
+ * With `until` (the run's end), a wait counts up to it: a card answered after its run had ended
+ * (Stop left it open) is not the run's time ("You stopped after 35s" read "<1s"), and one never
+ * answered waited until the end.
+ */
+export function waitingMs(runItems: ReadonlyArray<ChatItem>, until: number | null = null): number {
+  const spans = runItems
+    .filter((item) => item.kind === "approval" || item.kind === "question" || item.kind === "secret")
+    .map((item) => {
+      const end = epochOf(item.completedAt);
+      return [epochOf(item.startedAt), until === null ? end : Math.min(end ?? until, until)] as const;
+    })
+    .filter((span): span is readonly [number, number] => span[0] !== null && span[1] !== null && span[1] > span[0])
+    .toSorted((a, b) => a[0] - b[0]);
+  let total = 0;
+  let cursor = -Infinity;
+  for (const [from, to] of spans) {
+    const begin = Math.max(from, cursor);
+    if (to > begin) total += to - begin;
+    cursor = Math.max(cursor, to);
+  }
+  return total;
+}
+
+/** Duration and label of a settled run's fold, or null while it is active. Waiting on you does not count. */
+export function deriveWorkedFor(
+  run: Pick<ThreadChatView["runs"][number], "status" | "startedAt" | "completedAt" | "workStartedAt"> | undefined,
+  runItems: ReadonlyArray<ChatItem>,
+): { readonly label: string; readonly durationMs: number | null } | null {
+  if (!run || !TERMINAL_RUN.has(run.status)) return null;
+  const start = epochOf(run.workStartedAt ?? run.startedAt);
+  const end = epochOf(run.completedAt);
+  let durationMs = start !== null && end !== null ? Math.max(0, end - start - waitingMs(runItems, end)) : null;
+  if (durationMs === null && runItems.length > 0) {
+    // Web's fallback: first item start to the last item's end.
+    const first = epochOf(runItems[0]!.startedAt ?? runItems[0]!.updatedAt);
+    const last = Math.max(...runItems.map((item) => epochOf(item.completedAt ?? item.updatedAt) ?? 0));
+    durationMs = first !== null && last > 0 ? Math.max(0, last - first) : null;
+  }
+  // Under a second reads as "<1s" (T3's "1ms" is precise but odd in a chat).
+  const time = durationMs === null ? null : durationMs < 1_000 ? "<1s" : formatDuration(durationMs);
+  if (run.status === "interrupted") return { label: time ? `You stopped after ${time}` : "You stopped it", durationMs };
+  return { label: time ? `Worked for ${time}` : "Worked", durationMs };
+}
+
+/** A new deriver with its own caches; make one per mounted thread. */
+export function createBotFeedDeriver() {
+  let previousByKey = new Map<string, BotFeedRow>();
+  const stepCache = new WeakMap<ChatItem, { readonly outcome: string; readonly step: StepRow | null }>();
+  const mergedCache = new WeakMap<ChatItem, { readonly input: ChatToolInput; readonly merged: ChatItem }>();
+  // Permission forms shown without their remembering options (stable identity per request).
+  const safeForms = new WeakMap<ChatPendingQuestion, ReturnType<typeof safePermissionForm>>();
+  const safeRequests = new WeakMap<ChatPendingQuestion, ChatPendingQuestion>();
+
+  return (chat: ThreadChatView, options: FeedOptions): ReadonlyArray<BotFeedRow> => {
+    const isMemoryPath = options.isMemoryPath ?? defaultIsMemoryPath;
+    const fullInputs = options.fullInputs;
+    // A fetched full input replaces only `input`: status and output stay live (review round 1).
+    const items =
+      fullInputs && fullInputs.size > 0
+        ? chat.items.map((item) => {
+            const input = item.kind === "tool" ? fullInputs.get(item.id) : undefined;
+            if (input === undefined || item.kind !== "tool") return item;
+            const cached = mergedCache.get(item);
+            if (cached && cached.input === input) return cached.merged;
+            const merged = { ...item, input };
+            mergedCache.set(item, { input, merged });
+            return merged;
+          })
+        : chat.items;
+    const runsById = new Map(chat.runs.map((run) => [run.id, run]));
+    const itemsByRun = new Map<string, Array<ChatItem>>();
+    for (const item of items) {
+      if (item.runId === null) continue;
+      const list = itemsByRun.get(item.runId);
+      if (list) list.push(item);
+      else itemsByRun.set(item.runId, [item]);
+    }
+    const requestById = new Map(chat.requests.map((request) => [request.id, request]));
+    const editKeys = new Set<string>();
+    for (const item of items) {
+      const key = item.kind === "user" ? draftEditKeyOfMessageId(item.messageId) : null;
+      if (key !== null) editKeys.add(key);
+    }
+    const pendingApprovals = new Map(chat.pending.approvals.map((approval) => [approval.requestId, approval]));
+    const pendingQuestions = new Map(chat.pending.questions.map((question) => [question.requestId, question]));
+    const placedRequests = new Set<string>();
+    const appAttentionKeys = new Set<string>();
+    // Closed by the server with nobody's answer: neither a yes nor a no (B13). A restart closes
+    // the provider sessions first (cancelled, no decision) and only then starts T3 again, so a
+    // cancel shortly before the server's start (launcher `t3StartedAt`) is that restart's; a Stop
+    // ("the run was interrupted") never is.
+    const startedMs = epochOf(options.serverStartedAt ?? null);
+    const closedAtRestart = (request: (typeof chat.requests)[number] | undefined) => {
+      const closedMs = epochOf(request?.resolvedAt ?? null);
+      return request?.status === "cancelled" && closedMs !== null && startedMs !== null && closedMs <= startedMs + 5_000 && startedMs - closedMs <= RESTART_WINDOW_MS;
+    };
+    const serverCut = (requestId: string): string | null => {
+      const request = requestById.get(requestId);
+      switch (request?.interruption ?? null) {
+        case "restart":
+          return "Interrupted: the server restarted";
+        case "shutdown":
+          return "Interrupted: the server shut down";
+        case "session-closed":
+          return closedAtRestart(request) ? "Interrupted: the server restarted" : "Interrupted: the agent's session closed";
+        case "unexplained":
+          // No reason given: only its time can say; otherwise the card keeps its old outcome.
+          return closedAtRestart(request) ? "Interrupted: the server restarted" : null;
+        case "session-failed":
+          return "Interrupted: the agent's session failed";
+        default:
+          return null;
+      }
+    };
+    const outcomeOf = (requestId: string) => {
+      const request = requestById.get(requestId);
+      return serverCut(requestId) ?? approvalOutcomeLabel(request?.decision ?? null, request?.status ?? "resolved");
+    };
+    // Tool calls the user declined (or that a Stop cancelled while asking): not failures.
+    const declined = new Map<string, "declined" | "stopped">();
+    // When a tool's approval was answered: its log duration starts there (waiting on you is not work).
+    const answeredAt = new Map<string, number>();
+    // Approvals whose tool line already says "Declined …": no second "Denied" line.
+    const foldedApprovals = new Set<string>();
+    for (const item of items) {
+      if (item.kind !== "approval" || pendingApprovals.has(item.requestId)) continue;
+      const link = linkApprovalTool({ nativeId: item.nativeId, runId: item.runId }, items, item);
+      if (!link || link.how !== "native") continue;
+      const answered = epochOf(item.completedAt);
+      if (answered !== null) answeredAt.set(link.tool.id, answered);
+      const decision = requestById.get(item.requestId)?.decision ?? null;
+      if (decision === "accept" || decision === "acceptForSession" || decision === "acceptAlways") continue;
+      declined.set(link.tool.id, decision === "decline" ? "declined" : "stopped");
+      foldedApprovals.add(item.id);
+    }
+    const step = (item: ChatItem) => {
+      if (foldedApprovals.has(item.id)) return null;
+      const outcome = item.kind === "approval" ? outcomeOf(item.requestId) : (declined.get(item.id) ?? "");
+      const cached = stepCache.get(item);
+      if (cached && cached.outcome === outcome) return cached.step;
+      let value = stepFor(item, { requestOutcome: outcomeOf, declined: declined.get(item.id) ?? null, connectorCatalog: options.connectorCatalog ?? null });
+      const answered = answeredAt.get(item.id);
+      const end = epochOf(item.completedAt);
+      if (value !== null && value.durationMs !== null && answered !== undefined && end !== null) {
+        value = { ...value, durationMs: Math.max(0, Math.min(value.durationMs, end - answered)) };
+      }
+      stepCache.set(item, { outcome, step: value });
+      return value;
+    };
+    const runSettled = (runId: string | null) => runId === null || TERMINAL_RUN.has(runsById.get(runId)?.status ?? "completed");
+
+    // Reply markers (routines/outcome.ts), for every run: a quiet final reply folds the run into
+    // one chip (failures always show, so not in a failed run), a `[ROUTINE_FAILURE]` final reply is
+    // a failure card, and a plan-limit notice is never the Bot's answer.
+    const finalReplies = new Map<string, Extract<ChatItem, { kind: "assistant" }>>();
+    for (const item of items) if (item.kind === "assistant" && item.runId !== null && item.text.trim() !== "") finalReplies.set(item.runId, item);
+    const quietRuns = new Map<string, { readonly itemId: string; readonly note: string | null }>();
+    const failedReplies = new Map<string, NonNullable<ReturnType<typeof failureReply>>>();
+    for (const [runId, reply] of finalReplies) {
+      const status = runsById.get(runId)?.status;
+      if (!runSettled(runId) || planLimitReply(reply.text) !== null) continue;
+      const failure = failureReply(reply.text);
+      if (failure) {
+        failedReplies.set(reply.id, failure);
+        continue;
+      }
+      const quiet = quietReply(reply.text);
+      // Never fold away a failure: not a failed run, and not one with a failed step inside.
+      const failedStep = (itemsByRun.get(runId) ?? []).some((item) => step(item)?.status === "fail" || (item.kind === "error" && item.status === "failed"));
+      if (quiet && !failedStep && status !== "failed" && status !== "interrupted" && status !== "cancelled" && status !== "rolled_back") quietRuns.set(runId, { itemId: reply.id, note: quiet.note });
+    }
+    // A failed run's raw API error, which Claude records as the run's reply ("API Error (…): 400
+    // The provided model identifier is invalid.", or its own sentence for a 404: "There's an issue
+    // with the selected model…"): folded into the run's error card, never the Bot's own words
+    // (fresh-install QA FI-12, QA-2 B4). Only where that card exists, and by the server's signal
+    // first: the run failed on an API call (T3's `api_error[_<status>]`) and nothing of it came
+    // after the reply but the failure; else by Claude's "API Error" wording.
+    const failedCards = new Map<string, Extract<ChatItem, { kind: "error" }>>();
+    for (const item of items) if (item.kind === "error" && item.status === "failed" && item.runId !== null) failedCards.set(item.runId, item);
+    const errorReplies = new Map<string, Extract<ChatItem, { kind: "assistant" }>>();
+    for (const [runId, reply] of finalReplies) {
+      const failure = failedCards.get(runId);
+      if (failure === undefined || !runSettled(runId)) continue;
+      const run = itemsByRun.get(runId) ?? [];
+      const after = run.slice(run.indexOf(reply) + 1);
+      const lastWords = runsById.get(runId)?.status === "failed" && apiFailure(failure.code) !== null && after.every((item) => item.kind === "error");
+      if (lastWords || providerErrorReply(reply.text)) errorReplies.set(runId, reply);
+    }
+    const routineTitleOf = (runId: string | null, routineId: string | null) => {
+      const title = (runId !== null ? options.runTitles?.[runId] : undefined) ?? (routineId !== null ? options.routineTitles?.get(routineId) : undefined);
+      return title === undefined ? null : routineTitle(title);
+    };
+    const routineOfRunId = new Map<string, string>();
+    for (const run of chat.runs) if (run.scheduledTaskId) routineOfRunId.set(run.id, run.scheduledTaskId);
+    for (const item of items) if (item.kind === "user" && item.scheduledTaskId && item.runId !== null) routineOfRunId.set(item.runId, item.scheduledTaskId);
+    /** Runs folded into their quiet chip (not opened). */
+    const foldedQuiet = new Set([...quietRuns.keys()].filter((runId) => !options.expandedRunIds.has(runId)));
+    const quietChip = (runId: string, at: string | null, keyId: string, prompt: string | null) => {
+      const quiet = quietRuns.get(runId)!;
+      const title = routineTitleOf(runId, routineOfRunId.get(runId) ?? null);
+      const clock = formatClock(at, options.locale, options.timeZone);
+      return {
+        kind: "chip" as const,
+        key: `chip:${keyId}`,
+        icon: "quiet" as const,
+        text: title === null ? "Nothing new" : "",
+        strong: title,
+        after: title === null ? null : ": nothing new",
+        detail: clock,
+        tone: "default" as const,
+        more: quiet.note ?? prompt,
+        toggleRunId: runId,
+        expanded: options.expandedRunIds.has(runId),
+        tag: "quiet",
+      };
+    };
+
+    /** The display name of the Bot whose handoff started `runId` (the ledger's delivery), or null. */
+    const handoffSenderOf = (runId: string): string | null => {
+      const messageId = runsById.get(runId)?.userMessageId ?? null;
+      const delivered = messageId === null ? undefined : options.handoffs?.delivered.get(messageId);
+      if (delivered === undefined) return null;
+      const from = delivered.kind === "answer" ? delivered.record.target.botId : delivered.record.source.botId;
+      return options.handoffs?.nameOf(from) ?? from;
+    };
+    /** Who started `runId`, for a card a Bot wrote into its reply (`cardRefusal`). */
+    const actingOrigin = (runId: string | null): RunOrigin => {
+      const ledger = options.handoffs;
+      if (!ledger) return runOrigin(chat, runId, NO_LEDGER);
+      const origin = ledger.origin(runId);
+      return origin === "unknown" && ledger.readable === false ? runOrigin(chat, runId, NO_LEDGER) : origin;
+    };
+    const pre: Array<Pre> = [];
+    const bot = (item: ChatItem | null, runId: string | null, row: DistributiveOmit<BotRowOf, "header" | "continues">) =>
+      pre.push({ bot: true, runId, at: item?.startedAt ?? item?.updatedAt ?? null, row });
+    const center = (item: ChatItem, row: Exclude<BotFeedRow, BotRowOf>) => pre.push({ bot: false, runId: item.runId, at: item.startedAt ?? item.updatedAt, row });
+    const pushStep = (item: ChatItem) => {
+      // A folded quiet run keeps its steps behind its chip.
+      if (item.runId !== null && foldedQuiet.has(item.runId)) return;
+      const value = step(item);
+      if (value) pre.push({ step: value, runId: item.runId, at: item.startedAt });
+    };
+
+    const approvalRow = (
+      approval: ChatPendingApproval,
+      approvalItem: ChatItem | null,
+      viaQuestion: { readonly allow: ChatAnswers | null; readonly deny: ChatAnswers | null; readonly link: ApprovalToolLink | null } | null = null,
+      ended: string | null = null,
+    ) => {
+      placedRequests.add(approval.requestId);
+      const link = viaQuestion ? viaQuestion.link : linkApprovalTool(approval, items, approvalItem);
+      const tool = link?.tool ?? null;
+      const toolName = tool?.kind === "tool" ? tool.toolName : null;
+      const sourceKey = tool?.kind === "tool" ? (tool.toolSource?.key ?? null) : null;
+      const isConnector = tool?.kind === "tool" && isConnectorItem(tool);
+      const connector = tool?.kind === "tool" ? connectorTool(toolName, sourceKey, options.connectorCatalog) : null;
+      const toolClass = connector ? classifyConnectorTool(connector) : null;
+      const runId = approval.runId ?? approvalItem?.runId ?? tool?.runId ?? null;
+      // Claude's WebFetch and WebSearch: T3 asks with kind `command` about a web item (no tool item).
+      const web = viaQuestion ? null : webCallOf(approval, items, approvalItem, options.webTools?.[approval.requestId] ?? null);
+      if (!viaQuestion && tool?.kind === "tool" && connector && toolClass === "outbound") {
+        const draft = presentOutboundDraft(toolName, tool.input, sourceKey, options.connectorCatalog);
+        if (draft) {
+          bot(approvalItem, runId, {
+            kind: "draft",
+            key: `request:${approval.requestId}`,
+            approval,
+            draft,
+            request: approvalRequestView(approval, link),
+            toolItemId: tool.id,
+            toolName,
+            needsFullInput: draftNeedsFullInput(tool.input),
+            ended,
+          });
+          return;
+        }
+      }
+      const input = tool?.kind === "tool" && tool.input.kind === "object" ? tool.input.value : null;
+      // The shared policy says what is asked (never T3's "Ran command" placeholder) …
+      const shown = approvalDetail(approval, link);
+      // … and the card is never empty: a connector card names its action in the title.
+      const detail = shown?.text ?? (tool?.kind === "command" ? NO_COMMAND_DETAIL : connector ? null : NO_DETAIL);
+      // Fail closed (allowlist): "Allow this session" only for a native-linked, known non-connector
+      // call that says what it runs. The adapter's gate runs the same check.
+      // A handoff run (or one nobody can attribute) gets no "Allow this session" and no edit grant.
+      const origin: RunOrigin = options.handoffs ? options.handoffs.origin(runId) : runOrigin(chat, runId, NO_LEDGER);
+      const attended = ownerAttended(origin);
+      const handoffFrom = origin === "handoff" && runId !== null ? (handoffSenderOf(runId) ?? null) : null;
+      const handoffNote = handoffCardNote(origin, handoffFrom);
+      const sessionAllowed = attended && !viaQuestion && !isConnector && sessionAllowRefusal({ requestKind: approval.requestKind, link, prompt: approval.prompt }) === null;
+      // codex-bots: only what the gate cleared may be allowed; until it answers, Deny only.
+      const gate = options.approvalGate ?? null;
+      const gateRefusal = gate === null ? null : gate.verdicts.has(approval.requestId) ? (gate.verdicts.get(approval.requestId) ?? null) : CODEX_GATE_CHECKING;
+      // codex-bots' shell is read-only (FI-11): a command that writes would fail; say so, block nothing.
+      const readOnlyShell = gate !== null && !viaQuestion && approval.requestKind === "command" && shown?.isCommand === true && shellCommandWrites(shown.text) ? CODEX_READ_ONLY_SHELL_NOTE : null;
+      const appLabel = connector?.app.label ?? approval.appName;
+      bot(approvalItem, runId, {
+        kind: "approval",
+        key: `request:${approval.requestId}`,
+        approval,
+        title: connector
+          ? `${capitalize(connectorActionLabel(connector, "present"))}?`
+          : viaQuestion
+            ? "Allow this app request?"
+            : web !== null
+              ? webCallTitle(web.kind)
+              : approval.requestKind === "mcp-elicitation" && appLabel
+                ? `Let ${appLabel} act?`
+                : approvalKindLabel(approval.requestKind),
+        // A subtitle only when it says something (simplify-v04 change 3): the app or host it is about.
+        // "Asked because this Bot runs Supervised" was the default reason, and every chat's header
+        // now says "Asks first".
+        subtitle: connector
+          ? `${connector.app.label} · asked because ${toolClass === "read" ? "this app" : toolClass ?? "this"} actions ask first`
+          : web?.kind === "fetch"
+            ? web.host
+            : appLabel && tool?.kind !== "command"
+              ? `${appLabel} · asks before acting`
+              : "",
+        detail,
+        detailIsCommand: shown?.isCommand === true,
+        meta: connector ? (input && typeof input.channel === "string" ? `To ${input.channel}` : null) : null,
+        app: connector?.app ?? null,
+        toolName,
+        connector: isConnector,
+        toolClass,
+        web: web?.kind ?? null,
+        actions: viaQuestion
+          ? [
+              ...(viaQuestion.allow ? [{ decision: "accept", label: "Allow once", tone: "primary", warning: null } as const] : []),
+              { decision: "decline", label: viaQuestion.deny ? "Deny" : "Deny and stop", tone: viaQuestion.allow ? "ghost" : "secondary", warning: viaQuestion.deny ? null : "Stops this reply" },
+            ]
+          : gateRefusal !== null
+            ? [{ decision: "decline", label: "Deny", tone: "secondary", warning: null } as const]
+            : approvalActions({
+                options: approval.options,
+                sessionAllowed: sessionAllowed && gate?.sessionRefused?.has(approval.requestId) !== true,
+                // A Claude Bot's file change: the adapter keeps "Allow edits this session" for the Claude session (RC3-08).
+                editsForSession: attended && approval.requestKind === "file-change" && chat.model.instanceId === EDIT_GRANT_INSTANCE_ID,
+              }),
+        via: viaQuestion ? "question" : "approval",
+        answers: viaQuestion ? { allow: viaQuestion.allow, deny: viaQuestion.deny } : null,
+        // The gate's refusal (codex-bots) says why only Deny is offered; it wins over the other notes.
+        note: viaQuestion && !viaQuestion.allow ? UNSAFE_FORM_NOTE : (gateRefusal ?? handoffNote ?? readOnlyShell ?? (approval.requestKind === "file-change" || tool?.kind === "file_change" ? FILE_CONTENT_NOTE : null)),
+        request: approvalRequestView(approval, link),
+        toolItemId: tool?.id ?? null,
+        needsFullInput: tool?.kind === "tool" && draftNeedsFullInput(tool.input),
+        ended,
+      });
+    };
+
+    const questionRow = (question: ChatPendingQuestion, item: ChatItem | null) => {
+      const formApproval = (allow: ChatAnswers | null, deny: ChatAnswers | null, link: ApprovalToolLink | null, prompt: string | null) =>
+        approvalRow(
+          {
+            requestId: question.requestId,
+            requestKind: "mcp-elicitation",
+            createdAt: question.createdAt,
+            prompt,
+            appName: null,
+            options: null,
+            nativeId: question.nativeId,
+            providerTurnId: null,
+            runId: question.runId,
+            live: question.live,
+          },
+          item,
+          { allow, deny, link },
+        );
+      const mcp = mcpApprovalQuestion(question, items);
+      if (mcp !== null) {
+        formApproval(mcp.allow, mcp.deny, mcp.link, mcp.prompt);
+        return;
+      }
+      // Any other permission form shows without the options that would remember (the gate refuses
+      // them too); one with nothing safe left can only be denied.
+      let request = question;
+      if (isPermissionRequest(question)) {
+        const safe = safeForms.get(question) ?? safePermissionForm(question.questions);
+        safeForms.set(question, safe);
+        if (!safe.answerable) {
+          const found = linkApprovalTool({ nativeId: null, runId: question.runId }, items);
+          formApproval(null, null, found !== null && found.tool.kind === "tool" ? found : null, question.questions[0]?.question ?? null);
+          return;
+        }
+        if (safe.questions.some((field, index) => field !== question.questions[index])) {
+          const cached = safeRequests.get(question);
+          request = cached ?? { ...question, questions: safe.questions };
+          safeRequests.set(question, request);
+        }
+      }
+      placedRequests.add(question.requestId);
+      bot(item, question.runId ?? item?.runId ?? null, {
+        kind: "question",
+        key: `request:${question.requestId}`,
+        request,
+        answerable: question.live && (item === null || item.visibility === "local"),
+      });
+    };
+
+    for (const item of items) {
+      switch (item.kind) {
+        case "user": {
+          if (item.messageId.startsWith("async-answer:") || item.id.startsWith("async-answer:")) break;
+          // A message the ledger names as a handoff's delivery: a peer bubble (or, for an attempt that
+          // never started, a quiet chip). Only the ledger decides: text that looks like an envelope stays the owner's.
+          const delivered = options.handoffs?.delivered.get(item.messageId);
+          if (delivered !== undefined) {
+            const record = delivered.record;
+            const from = delivered.kind === "answer" ? record.target.botId : record.source.botId;
+            const fromName = options.handoffs?.nameOf(from) ?? from;
+            if (delivered.kind === "withdrawn") {
+              center(item, { kind: "chip", key: `chip:${item.id}`, icon: "info", text: `A handoff from ${fromName} that didn't start`, strong: null, detail: formatClock(item.startedAt ?? item.updatedAt, options.locale, options.timeZone), tone: "default", more: null, tag: "handoff-withdrawn" });
+              break;
+            }
+            center(item, { kind: "peer", key: `peer:${item.id}`, messageId: item.messageId, role: delivered.kind, record, from, fromName, at: item.startedAt ?? item.updatedAt });
+            break;
+          }
+          // A routine run that found nothing: its chip says so and opens the run.
+          if (item.scheduledTaskId && item.runId !== null && quietRuns.has(item.runId)) {
+            center(item, quietChip(item.runId, item.startedAt ?? item.updatedAt, item.id, item.text));
+            break;
+          }
+          if (item.scheduledTaskId) {
+            center(item, {
+              kind: "chip",
+              key: `chip:${item.id}`,
+              icon: "routine",
+              text: "",
+              strong: routineTitleOf(item.runId, item.scheduledTaskId) ?? "Routine",
+              detail: formatClock(item.startedAt ?? item.updatedAt, options.locale, options.timeZone),
+              tone: "default",
+              more: item.text,
+            });
+            break;
+          }
+          // The creation intro open-bots sent (bots/intro.ts): never the owner's bubble, and no chip
+          // either (simplify-v04 change 2: the Bot's intro reply says what it is). Only THE intro: its
+          // fixed ids for this thread (one per attempt), unattributed, with the marker. The owner
+          // typing the marker, or another agent's message, stays a bubble.
+          if (
+            introAttemptOf(chat.threadId, item.messageId) !== null &&
+            item.createdBy !== "agent" &&
+            !item.senderThreadId &&
+            item.creationSource !== "server" &&
+            isIntroMessage(item.text)
+          ) {
+            break;
+          }
+          pre.push({
+            bot: false,
+            runId: item.runId,
+            at: item.startedAt ?? item.updatedAt,
+            row: {
+              kind: "user",
+              key: `user:${item.messageId}`,
+              messageId: item.messageId,
+              text: item.text,
+              attachments: item.attachments,
+              at: item.startedAt ?? item.updatedAt,
+              steered: item.inputIntent === "steer" || item.inputIntent === "promoted_queued_to_steer",
+              attribution:
+                item.createdBy === "agent" || item.senderThreadId
+                  ? "Sent by another agent"
+                  : item.creationSource === "server"
+                    ? "Sent by the server"
+                    : null,
+              local: null,
+              error: null,
+            },
+          });
+          break;
+        }
+        case "assistant": {
+          if (!item.text.trim()) break;
+          const runId = item.runId;
+          if (runId !== null && errorReplies.get(runId)?.id === item.id) break;
+          const streaming = item.streaming && !runSettled(runId);
+          // A provider's plan-limit notice (Claude sends it as a successful reply): a neutral
+          // notice, never the Bot's answer.
+          const limit = streaming ? null : planLimitReply(item.text, { at: item.completedAt ?? item.updatedAt });
+          if (limit) {
+            // "Show reply" opens the reply as it came (the disclosure key `reply:<itemId>`).
+            const revealKey = `reply:${item.id}`;
+            const revealed = options.expandedRunIds.has(revealKey);
+            center(item, {
+              kind: "chip",
+              key: `chip:${item.id}`,
+              icon: "limit",
+              text: planLimitLabel(limit, (iso) => relativeAt(iso, { nowMs: options.now, ...(options.timeZone ? { timeZone: options.timeZone } : {}), ...(options.locale ? { locale: options.locale } : {}) })),
+              strong: null,
+              detail: null,
+              tone: "default",
+              more: limit.notice,
+              tag: "plan-limit",
+              toggleRunId: revealKey,
+              expanded: revealed,
+              toggleLabel: revealed ? "Hide reply" : "Show reply",
+            });
+            if (revealed) bot(item, runId, { kind: "assistant", key: `assistant:${item.id}`, itemId: item.id, runId, text: item.text, streaming: false, attachments: item.attachments, at: item.startedAt ?? item.updatedAt });
+            break;
+          }
+          const quiet = runId === null ? undefined : quietRuns.get(runId);
+          if (runId !== null && quiet !== undefined) {
+            if (quiet.itemId === item.id) {
+              // The quiet reply itself: a routine's chip already says it; an owner turn gets one here.
+              if (!routineOfRunId.has(runId)) center(item, quietChip(runId, item.startedAt ?? item.updatedAt, item.id, null));
+              else if (!foldedQuiet.has(runId) && quiet.note) bot(item, runId, { kind: "assistant", key: `assistant:${item.id}`, itemId: item.id, runId, text: quiet.note, streaming: false, attachments: item.attachments, at: item.startedAt ?? item.updatedAt });
+              break;
+            }
+            if (foldedQuiet.has(runId)) break;
+          }
+          // While a reply streams, the start of a quiet token waits: the run may fold.
+          if (streaming && mayBecomeQuiet(item.text)) break;
+          const failure = failedReplies.get(item.id);
+          if (failure) {
+            if (failure.body) bot(item, runId, { kind: "assistant", key: `assistant:${item.id}`, itemId: item.id, runId, text: failure.body, streaming: false, attachments: item.attachments, at: item.startedAt ?? item.updatedAt });
+            const title = routineTitleOf(runId, runId === null ? null : (routineOfRunId.get(runId) ?? null));
+            bot(item, runId, {
+              kind: "error",
+              key: `error:failure:${item.id}`,
+              runId,
+              title: title ? `${title} failed` : "A routine failed",
+              message: failure.reason ?? "The Bot gave no reason.",
+              failureClass: "routine_failure",
+              resetAt: null,
+              canRetry: false,
+              details: null,
+              cause: null,
+              model: null,
+            });
+            break;
+          }
+          // The cards a Bot writes as fenced blocks (routine proposals, app requests, handoffs) come out
+          // of the text where they were written (an unclosed one is hidden while it streams), read by
+          // the one function the launcher's worker reads handoffs with (chat/fenced.ts `replyBlocks`).
+          // The first text part keeps the reply's own key.
+          const split = replyBlocks(item.text, { streaming });
+          const parts = split.parts;
+          const answered = options.handoffs?.answers.get(item.id) ?? null;
+          if (!parts.some((part) => part.kind !== "text")) {
+            bot(item, runId, { kind: "assistant", key: `assistant:${item.id}`, itemId: item.id, runId, text: split.text, streaming, attachments: item.attachments, at: item.startedAt ?? item.updatedAt });
+            if (answered !== null && !streaming) bot(item, runId, { kind: "handoff-answer", key: `handoff-answer:${item.id}`, itemId: item.id, record: answered });
+            break;
+          }
+          let texts = 0;
+          for (const part of parts) {
+            // Indexes count per kind across the reply, in the order written: each card keeps its identity as
+            // text streams in, and a handoff's is the launcher's `handoff:<itemId>:<index>`.
+            if (part.kind === "handoff") {
+              bot(item, runId, { kind: "handoff", key: `handoff:${item.id}:${part.index}`, itemId: item.id, runId, index: part.index, json: part.json, nested: part.nested });
+              continue;
+            }
+            if (part.kind === "app") {
+              bot(item, runId, { kind: "app-request", key: `app:${item.id}:${part.index}`, itemId: item.id, runId, index: part.index, json: part.json, refused: cardRefusal("app-request", actingOrigin(runId)) });
+              continue;
+            }
+            if (part.kind === "proposal") {
+              bot(item, runId, { kind: "proposal", key: `proposal:${item.id}:${part.index}`, itemId: item.id, runId, index: part.index, json: part.json, refused: cardRefusal("proposal", actingOrigin(runId)) });
+              continue;
+            }
+            const key = texts === 0 ? `assistant:${item.id}` : `assistant:${item.id}:${texts}`;
+            texts += 1;
+            // Attachments go with the reply's first text (cards carry none).
+            bot(item, runId, { kind: "assistant", key, itemId: item.id, runId, text: part.text, streaming, attachments: texts === 1 ? item.attachments : [], at: item.startedAt ?? item.updatedAt });
+          }
+          if (answered !== null && !streaming) bot(item, runId, { kind: "handoff-answer", key: `handoff-answer:${item.id}`, itemId: item.id, record: answered });
+          break;
+        }
+        case "plan":
+          if (item.runId !== null && foldedQuiet.has(item.runId)) break;
+          if (!item.markdown.trim()) break;
+          // ACP plans can stay "streaming" after the run settles (fidelity gap 5).
+          bot(item, item.runId, { kind: "plan", key: `plan:${item.id}`, itemId: item.id, markdown: item.markdown, streaming: item.streaming && !runSettled(item.runId) });
+          break;
+        case "question": {
+          const pending = pendingQuestions.get(item.requestId);
+          const mcp = !pending && item.answers ? mcpApprovalQuestion({ nativeId: item.nativeId, runId: item.runId, questions: item.questions }, items) : null;
+          const allowAnswers = mcp?.allow ?? null;
+          if (pending) questionRow(pending, item);
+          else if (mcp && allowAnswers && item.answers) {
+            // An answered MCP approval form reads as the approval it was, not as form fields.
+            const answers = item.answers;
+            const allowed = Object.entries(allowAnswers).every(([id, value]) => answers[id] === value);
+            const app = mcp.link?.tool.kind === "tool" ? (connectorTool(mcp.link.tool.toolName, mcp.link.tool.toolSource?.key ?? null)?.app ?? null) : null;
+            bot(item, item.runId, { kind: "outcome", key: `outcome:${item.id}`, icon: allowed ? "allowed" : "denied", text: allowed ? "Allowed once" : "Denied", detail: mcp.prompt, app });
+          } else if (item.answers) {
+            bot(item, item.runId, {
+              kind: "outcome",
+              key: `outcome:${item.id}`,
+              icon: "answered",
+              text: "You answered",
+              detail: answerPreview(item.questions, item.answers),
+              app: null,
+            });
+          } else {
+            const cut = serverCut(item.requestId);
+            if (cut) bot(item, item.runId, { kind: "outcome", key: `outcome:${item.id}`, icon: "interrupted", text: cut, detail: item.questions[0]?.header ?? null, app: null });
+            pushStep(item);
+          }
+          break;
+        }
+        case "approval": {
+          const pending = pendingApprovals.get(item.requestId);
+          if (pending) {
+            approvalRow(pending, item);
+            break;
+          }
+          // Cut off by the server (a restart): the card stays, read-only, with what it asked (B13).
+          const cutOff = serverCut(item.requestId);
+          if (cutOff) {
+            const asked: ChatPendingApproval = {
+              requestId: item.requestId,
+              requestKind: item.requestKind,
+              createdAt: item.startedAt ?? item.updatedAt ?? "",
+              prompt: item.prompt,
+              appName: item.appName,
+              options: item.options,
+              nativeId: item.nativeId,
+              providerTurnId: item.providerTurnId,
+              runId: item.runId,
+              live: false,
+            };
+            approvalRow(asked, item, null, cutOff);
+            break;
+          }
+          const link = linkApprovalTool({ nativeId: item.nativeId, runId: item.runId }, items, item);
+          const tool = link?.tool ?? null;
+          const sourceKey = tool?.kind === "tool" ? (tool.toolSource?.key ?? null) : null;
+          const connector = tool?.kind === "tool" ? connectorTool(tool.toolName, sourceKey, options.connectorCatalog) : null;
+          const draft = tool?.kind === "tool" && connector ? presentOutboundDraft(tool.toolName, tool.input, sourceKey, options.connectorCatalog) : null;
+          const request = requestById.get(item.requestId);
+          if (draft && connector) {
+            const accepted = request?.decision === "accept" || request?.decision === "acceptForSession";
+            // Short and safe (R3-003, R3-006): "Lilet Park + 11 others", escaped, never the raw list.
+            const to = destinationShortLabel(draft.destination) ?? (draft.to ? safeText(displayRecipient(draft.to)).slice(0, 60) : null);
+            const ended = !accepted && request?.decision !== "decline";
+            // A decline that came from Edit asked for changes; it didn't throw the draft away (QA-014).
+            const edited = !accepted && !ended && (editKeys.has(draftEditKey(item.requestId)) || options.editedRequests?.has(item.requestId) === true);
+            const noun = draft.kind === "message" ? "post" : draft.kind === "email" ? "email" : "draft";
+            // A send a saved destination rule allowed (the launcher answered it): says so.
+            const sentByRule = accepted && options.ruleAllowed?.[item.requestId] !== undefined ? (options.ruleDenyLost?.has(item.requestId) === true ? " by rule, before your Deny" : " by rule") : "";
+            bot(item, item.runId, {
+              kind: "outcome",
+              key: `outcome:${item.id}`,
+              icon: accepted ? "sent" : ended ? "ended" : edited ? "edited" : "discarded",
+              text: accepted
+                ? `${draft.kind === "message" ? "Posted" : "Sent"}${to ? ` to ${to}` : ""}${sentByRule}`
+                : ended
+                    ? `${draft.kind === "message" ? "Post" : "Email"} not sent`
+                    : `${edited ? "Asked for changes to" : "Discarded"} the ${noun}${to ? ` to ${to}` : ""}`,
+              // A post says where it went; its text is already in the log (review round 1, item 10).
+              detail: draft.kind === "email" ? draft.subject : draft.kind === "message" ? null : draft.body ? clampWords(draft.body) : null,
+              app: connector.app,
+              ...(accepted && tool?.kind === "tool" ? { delivery: { requestId: item.requestId, succeeded: callSucceeded(tool) } } : {}),
+              // Not sent, and nobody said no (a Stop, the run's end): "Allow next time" can still save its rule.
+              ...(ended && request !== undefined ? { closedRequestId: item.requestId } : {}),
+            });
+          } else if (request !== undefined) {
+            // A plain approval leaves a line where its card was, like a sent draft or a saved
+            // secret: "Allowed once · Run rm -rf ./tmp/exports", "Denied · Edit MEMORY.md" (RC-14),
+            // and for a card its run's end closed unanswered, "Stopped before you answered" (a
+            // Stop, RC-05) or "Not answered". The log keeps the tool's own line ("Declined …").
+            const decision = request.decision;
+            const allowed = decision === "accept" || decision === "acceptForSession" || decision === "acceptAlways";
+            const stopped = item.runId !== null && runsById.get(item.runId)?.status === "interrupted";
+            // An edit the session's grant allowed by itself (Allow once, no card was shown): says so, and what it edited.
+            const auto = allowed ? (options.autoAllowedEdits?.[item.requestId] ?? null) : null;
+            // A card a saved rule answered (Allow once, by the launcher): says so, with the rule's summary.
+            const byRule = allowed ? (options.ruleAllowed?.[item.requestId] ?? null) : null;
+            const ruleText = byRule === null ? null : options.ruleDenyLost?.has(item.requestId) === true ? "Allowed by rule before your Deny" : "Allowed by rule";
+            bot(item, item.runId, {
+              kind: "outcome",
+              key: `outcome:${item.id}`,
+              icon: allowed ? "allowed" : decision === "decline" ? "denied" : "ended",
+              text: ruleText ?? (auto !== null ? "Allowed (this session)" : allowed ? (decision === "accept" ? (options.ruleSavedFrom?.has(item.requestId) === true ? "Always allowed" : "Allowed once") : "Allowed for the session") : decision === "decline" ? "Denied" : stopped ? "Stopped before you answered" : "Not answered"),
+              detail: byRule !== null ? (byRule.summary ?? approvalOutcomeDetail(connector, link, item.prompt)) : auto !== null ? editedDetail(auto, link) : approvalOutcomeDetail(connector, link, item.prompt),
+              app: connector?.app ?? null,
+              // Stopped (or its run ended) before anyone answered: "Allow next time" can still save its rule.
+              ...(!allowed && decision !== "decline" ? { closedRequestId: item.requestId } : {}),
+            });
+            if (!allowed) pushStep(item);
+          } else pushStep(item);
+          break;
+        }
+        case "secret":
+          if (item.secretStatus === "pending") {
+            bot(item, item.runId, {
+              kind: "secret",
+              key: `secret:${item.id}`,
+              itemId: item.id,
+              label: item.label,
+              reason: item.reason,
+              placeholder: item.placeholder,
+              answerable: item.visibility === "local",
+            });
+          } else {
+            bot(item, item.runId, {
+              kind: "outcome",
+              key: `outcome:${item.id}`,
+              icon: item.secretStatus === "saved" ? "secret-saved" : item.secretStatus === "declined" ? "secret-declined" : "ended",
+              text: item.secretStatus === "saved" ? `${item.label} saved` : item.secretStatus === "declined" ? `Declined: ${item.label}` : `${item.label}: request ended`,
+              detail: item.secretStatus === "saved" ? "Stored securely, never shown to the agent" : null,
+              app: null,
+            });
+          }
+          break;
+        case "file_change":
+          pushStep(item);
+          // Never "Memory updated" for an edit that was declined or whose card nobody answered,
+          // whatever status the provider closed it with (an ACP turn end completes open calls).
+          if (item.status === "completed" && !declined.has(item.id)) {
+            const memory = item.paths.filter(isMemoryPath);
+            if (memory.length > 0) {
+              center(item, {
+                kind: "chip",
+                key: `chip:${item.id}`,
+                icon: "memory",
+                text: "Memory updated",
+                strong: null,
+                detail: memory.map((path) => path.split("/").at(-1) ?? path).join(", "),
+                tone: "default",
+                more: null,
+              });
+            }
+          }
+          break;
+        case "tool": {
+          if (item.t3Tool === "request_secret") break;
+          const routineVerb = item.t3Tool ? T3_ROUTINE_TOOLS[item.t3Tool] : undefined;
+          if (routineVerb && item.status === "completed" && !item.outputFailed) {
+            const input = item.input.kind === "object" ? item.input.value : {};
+            const raw = typeof input.title === "string" ? input.title : (item.outputIds.scheduledTaskId && options.routineTitles?.get(item.outputIds.scheduledTaskId)) || null;
+            const title = raw === null ? null : routineTitle(raw);
+            pushStep(item);
+            center(item, {
+              kind: "chip",
+              key: `chip:${item.id}`,
+              icon: "routine-created",
+              text: routineVerb,
+              strong: title,
+              detail: withScheduleZone(describeSchedule(input.schedule, options.locale), input.schedule, options.routineZone),
+              tone: "default",
+              more: typeof input.prompt === "string" ? input.prompt : null,
+            });
+            break;
+          }
+          if (item.htmlRender && item.status === "completed") {
+            bot(item, item.runId, { kind: "artifact", key: `artifact:${item.id}`, itemId: item.id, html: item.htmlRender });
+            break;
+          }
+          pushStep(item);
+          // A connector call that failed: one row per app per run, which bot-web turns into a
+          // Reconnect card when the app needs signing in (connect-from-chat).
+          if (isConnectorItem(item) && callSucceeded(item) === false) {
+            const failed = connectorTool(item.toolName, item.toolSource?.key ?? null, options.connectorCatalog);
+            const attentionKey = failed === null ? null : `app-attention:${item.runId ?? "none"}:${failed.app.slug}`;
+            if (failed !== null && attentionKey !== null && !appAttentionKeys.has(attentionKey)) {
+              appAttentionKeys.add(attentionKey);
+              bot(item, item.runId, { kind: "app-attention", key: attentionKey, app: failed.app.slug, itemId: item.id, runId: item.runId });
+            }
+          }
+          break;
+        }
+        case "notification":
+          center(item, {
+            kind: "chip",
+            key: `chip:${item.id}`,
+            icon: item.outcome === "failed" ? "fail" : item.outcome === "completed" ? "ok" : "info",
+            text: item.summary,
+            strong: null,
+            detail: formatClock(item.startedAt ?? item.updatedAt, options.locale, options.timeZone),
+            tone: item.outcome === "failed" ? "fail" : "default",
+            more: item.detail,
+          });
+          break;
+        case "error": {
+          // T3's providerErrorPresentation: a live retry is the pending row's "Retrying (2/5)", a
+          // recovered or stopped retry is a log line, and only a failed error is a card.
+          if (item.retry && isLiveItem(item)) break;
+          if (item.code === "workspace_preparation_failed" && item.status === "cancelled") break;
+          if (item.status !== "failed") {
+            pushStep(item);
+            break;
+          }
+          const retries = item.retry ? ` after ${item.retry.attempt}${item.retry.maxAttempts ? `/${item.retry.maxAttempts}` : ""} retries` : "";
+          // A readiness blocker (the sandbox missing) is why the session never started (QA-045).
+          // Only a failure of this run's own instance, while the blocker stood, that reads like it (R3-013).
+          const cause = explainRunFailure(
+            {
+              instanceId: (item.runId !== null ? runsById.get(item.runId)?.instanceId : undefined) ?? chat.model.instanceId,
+              failureClass: item.failureClass,
+              message: item.message,
+              at: item.completedAt ?? item.updatedAt ?? item.startedAt,
+            },
+            options.runBlocker ?? null,
+            options.botsInstanceId ?? "",
+          );
+          // The raw error Claude recorded as the reply, and whether it (or T3's message) says the
+          // model isn't offered here: then the card says so plainly and the UI offers a switch.
+          const raw = item.runId !== null ? (errorReplies.get(item.runId)?.text.trim() ?? null) : null;
+          // A 404 from the API is the model (Claude's own sentence for it blames the model too).
+          const unavailable = cause === null && (modelUnavailable(raw, item.message) || apiFailure(item.code)?.status === 404);
+          // The intro's own turn: Restart intro (the chat's banner) starts it again with the intro's
+          // ids; Try again would send its text as a plain message (FI-12).
+          const introRun = item.runId !== null && introAttemptOf(chat.threadId, runsById.get(item.runId)?.userMessageId) !== null;
+          // Try again only where it can help (QA-2 B4); on the model's card, once the chat runs on another one.
+          const canRetry = !introRun && (unavailable ? item.failureClass !== "usage_limit" : retryCanHelp(item));
+          // An API refusal the same message meets again (a 4xx): said plainly, the provider's words folded.
+          const refused = cause === null && !unavailable && apiFailure(item.code) !== null && !retryCanHelp(item);
+          // A 401 or 403: the sign-in expired (an expired Bedrock token is a 403); Try again works once renewed.
+          const signIn = cause === null && !unavailable && signInProblem(item.code);
+          const details = raw ?? ((unavailable || refused || signIn) && item.message ? item.message : null);
+          bot(item, item.runId, {
+            kind: "error",
+            key: `error:${item.id}`,
+            runId: item.runId,
+            title: cause
+              ? cause.title
+              : unavailable
+                ? "This model isn't available on your account"
+                : signIn
+                  ? "Sign in again"
+                  : refused
+                    ? "The provider refused this message"
+                    : `${item.failureClass === "usage_limit" ? "Usage limit reached" : item.failureClass === "permission_error" ? "Not allowed" : "Something went wrong"}${retries}`,
+            message: cause
+              ? cause.message
+              : unavailable
+                ? "It couldn't reply on this model: your provider doesn't offer it here. Pick another one."
+                : signIn
+                  ? `Sign in to ${options.signInTo ?? "your provider"} again, then try again.`
+                  : refused
+                    ? `Trying it again won't help.${details ? " What it said is under Details." : ""}`
+                    : item.message,
+            failureClass: item.failureClass,
+            resetAt: item.resetAt,
+            canRetry,
+            details,
+            cause: unavailable ? "model-unavailable" : null,
+            model: (item.runId !== null ? runsById.get(item.runId)?.model : undefined) ?? chat.model.model ?? null,
+          });
+          break;
+        }
+        case "notice":
+          center(item, { kind: "chip", key: `chip:${item.id}`, icon: "notice", text: item.message, strong: null, detail: null, tone: "warn", more: null });
+          break;
+        case "interrupt_result":
+          center(item, {
+            kind: "chip",
+            key: `chip:${item.id}`,
+            icon: "stopped",
+            text: "Stopped",
+            strong: null,
+            detail: formatClock(item.startedAt ?? item.updatedAt, options.locale, options.timeZone),
+            tone: "default",
+            more: null,
+          });
+          break;
+        case "compaction":
+          // A step in the fold ("Compacted context"): a centered chip would split the turn.
+          if (!isLiveItem(item)) pushStep(item);
+          break;
+        case "handoff":
+          center(item, { kind: "chip", key: `chip:${item.id}`, icon: "switch", text: "Switched to", strong: item.toModel ?? item.toProviderInstanceId, detail: null, tone: "default", more: null });
+          break;
+        case "fork":
+          center(item, { kind: "chip", key: `chip:${item.id}`, icon: "thread", text: "Forked into a new chat", strong: null, detail: null, tone: "default", more: null });
+          break;
+        case "thread_created":
+          center(item, { kind: "chip", key: `chip:${item.id}`, icon: "thread", text: "Started a chat", strong: null, detail: item.targetModel, tone: "default", more: null });
+          break;
+        case "unknown":
+          if (item.runId === null) {
+            center(item, { kind: "chip", key: `chip:${item.id}`, icon: "info", text: item.title ?? item.type.replace(/_/g, " "), strong: null, detail: null, tone: "default", more: null });
+          } else pushStep(item);
+          break;
+        case "todo":
+        case "checkpoint":
+        case "interrupt_request":
+          break;
+        default:
+          pushStep(item);
+      }
+    }
+
+    // Pending requests whose item has not arrived yet: after their tool call, else at the end of their run.
+    const insertAfter = (runId: string | null, nativeId: string | null, push: () => void) => {
+      const before = pre.length;
+      push();
+      const added = pre.splice(before, pre.length - before);
+      let at = -1;
+      if (nativeId) {
+        const toolIndex = items.findIndex((item) => (item.kind === "tool" || item.kind === "command") && item.nativeId === nativeId);
+        if (toolIndex >= 0) {
+          const toolId = items[toolIndex]!.id;
+          at = pre.findIndex((entry) => "step" in entry && entry.step.itemId === toolId);
+          if (at >= 0) at += 1;
+        }
+      }
+      if (at < 0 && runId !== null) {
+        const last = pre.findLastIndex((entry) => entry.runId === runId);
+        if (last >= 0) at = last + 1;
+      }
+      if (at < 0) at = pre.length;
+      pre.splice(at, 0, ...added);
+    };
+    for (const approval of chat.pending.approvals) {
+      if (!placedRequests.has(approval.requestId)) insertAfter(approval.runId, approval.nativeId, () => approvalRow(approval, null));
+    }
+    for (const question of chat.pending.questions) {
+      if (!placedRequests.has(question.requestId)) insertAfter(question.runId, question.nativeId, () => questionRow(question, null));
+    }
+
+    // Outside events: by time, after any run they would split. An event older than the loaded
+    // history waits for that page (it would otherwise sit above messages it came after).
+    if (options.events && options.events.length > 0) {
+      const first = items[0];
+      const loadedFrom = chat.history.hasMore && first ? epochOf(first.startedAt ?? first.updatedAt) : null;
+      const events = options.events.toSorted((a, b) => (epochOf(a.at) ?? 0) - (epochOf(b.at) ?? 0));
+      for (const event of events) {
+        const at = epochOf(event.at);
+        if (at === null || (loadedFrom !== null && at < loadedFrom)) continue;
+        let index = pre.findIndex((entry) => {
+          const entryAt = epochOf(entry.at);
+          return entryAt !== null && entryAt > at;
+        });
+        if (index === -1) index = pre.length;
+        while (index > 0 && index < pre.length && pre[index - 1]!.runId !== null && pre[index - 1]!.runId === pre[index]!.runId) index += 1;
+        pre.splice(index, 0, {
+          bot: false,
+          runId: null,
+          at: event.at,
+          row: { kind: "chip", key: `event:${event.key}`, icon: event.icon, text: event.text, strong: event.strong, detail: event.detail, tone: event.tone ?? "default", more: event.more, tag: event.tag ?? null },
+        });
+      }
+    }
+
+    // Optimistic messages the server has not echoed (queued ones show in the queue tray instead).
+    const echoed = new Set<string>();
+    for (const item of items) if (item.kind === "user") echoed.add(item.messageId);
+    for (const queued of chat.queue.messages) echoed.add(queued.messageId);
+    for (const local of options.localMessages ?? []) {
+      if (echoed.has(local.messageId)) continue;
+      pre.push({
+        bot: false,
+        runId: null,
+        at: local.createdAt,
+        row: {
+          kind: "user",
+          key: `user:${local.messageId}`,
+          messageId: local.messageId,
+          text: local.text,
+          attachments: [],
+          at: local.createdAt,
+          steered: false,
+          attribution: null,
+          local: local.status,
+          error: local.error ?? null,
+        },
+      });
+    }
+
+    // Routine runs in a fresh chat: a chip where each ran (never before the loaded history's start).
+    const loadedFrom = chat.history.hasMore ? (pre.find((entry) => entry.at !== null)?.at ?? null) : null;
+    const linkRoutines = new Map<string, string | null>();
+    for (const link of options.chatLinks ?? []) {
+      if (loadedFrom !== null && link.at < loadedFrom) continue;
+      const key = `chat-link:${link.threadId}`;
+      linkRoutines.set(key, link.routineId ?? null);
+      const entry: Pre = { bot: false, runId: null, at: link.at, row: { kind: "chat-link", key, threadId: link.threadId, title: link.title, at: link.at, status: link.status, count: 1 } };
+      const index = pre.findIndex((other) => other.at !== null && other.at > link.at);
+      if (index < 0) pre.push(entry);
+      else pre.splice(index, 0, entry);
+    }
+    // Back-to-back runs of one routine are one chip (it keeps the first's key: no row jumps as more run).
+    const linkOf = (entry: Pre | undefined) => (entry !== undefined && "row" in entry && entry.row.kind === "chat-link" ? entry.row : null);
+    for (let index = pre.length - 1; index > 0; index -= 1) {
+      const row = linkOf(pre[index]);
+      const before = linkOf(pre[index - 1]);
+      if (row === null || before === null) continue;
+      const routineId = linkRoutines.get(row.key) ?? null;
+      if (routineId === null || routineId !== linkRoutines.get(before.key)) continue;
+      const newer = row.at >= before.at ? row : before;
+      pre[index - 1] = { bot: false, runId: null, at: newer.at, row: { ...before, threadId: newer.threadId, at: newer.at, status: newer.status, count: before.count + row.count } };
+      pre.splice(index, 1);
+    }
+
+    // Runs: which have steps, which are settled, where the fold goes.
+    const stepCounts = new Map<string, number>();
+    const stepFailures = new Set<string>();
+    for (const entry of pre) {
+      if ("step" in entry && entry.runId !== null) {
+        stepCounts.set(entry.runId, (stepCounts.get(entry.runId) ?? 0) + 1);
+        if (entry.step.status === "fail") stepFailures.add(entry.runId);
+      }
+    }
+    const activeRunId = chat.activity.working ? (chat.activity.activeRunId ?? chat.activity.interruptibleRunId) : null;
+
+    // Assemble: steps (when expanded) grouped in place, the fold before a settled run's first bot row.
+    type Out = { readonly bot: boolean; readonly runId: string | null; readonly at: string | null; readonly row: BotFeedRow | DistributiveOmit<BotRowOf, "header" | "continues"> };
+    const out: Array<Out> = [];
+    const foldPlaced = new Set<string>();
+    let stepBuffer: Array<StepRow> = [];
+    let stepRunId: string | null = null;
+    let stepAt: string | null = null;
+    const flushSteps = () => {
+      if (stepBuffer.length === 0) return;
+      out.push({ bot: true, runId: stepRunId, at: stepAt, row: { kind: "steps", key: `steps:${stepBuffer[0]!.itemId}`, runId: stepRunId, steps: stepBuffer } });
+      stepBuffer = [];
+    };
+    const placeFold = (runId: string | null, at: string | null) => {
+      if (runId === null || foldPlaced.has(runId) || runId === activeRunId) return;
+      const count = stepCounts.get(runId) ?? 0;
+      if (count === 0) return;
+      const worked = deriveWorkedFor(runsById.get(runId), itemsByRun.get(runId) ?? []);
+      if (!worked) return;
+      foldPlaced.add(runId);
+      out.push({
+        bot: true,
+        runId,
+        at,
+        row: {
+          kind: "worked",
+          key: `worked:${runId}`,
+          runId,
+          label: worked.label,
+          durationMs: worked.durationMs,
+          expanded: options.expandedRunIds.has(runId),
+          stepCount: count,
+          failed: stepFailures.has(runId) || runsById.get(runId)?.status === "failed",
+        },
+      });
+    };
+    for (const entry of pre) {
+      if ("step" in entry) {
+        placeFold(entry.runId, entry.at);
+        const expanded = entry.runId === null || options.expandedRunIds.has(entry.runId);
+        if (!expanded) continue;
+        if (stepBuffer.length > 0 && stepRunId !== entry.runId) flushSteps();
+        if (stepBuffer.length === 0) {
+          stepRunId = entry.runId;
+          stepAt = entry.at;
+        }
+        stepBuffer.push(entry.step);
+        continue;
+      }
+      if (entry.bot) placeFold(entry.runId, entry.at);
+      flushSteps();
+      out.push(entry);
+    }
+    flushSteps();
+
+    // A run that did work, then ended without a word (QA round 3 RC3-03: Codex ended a turn with an
+    // empty reply after an approved command it never reported back): say so, or the chat just stops
+    // after "Allowed once". Only a run that completed; a Stop, a failure or a quiet reply say their own.
+    const SAYS = new Set(["assistant", "plan", "proposal", "app-request", "handoff", "handoff-answer", "question", "approval", "draft", "secret", "artifact", "error", "chip"]);
+    const lastRowOf = new Map<string, number>();
+    const spoke = new Set<string>();
+    const didWork = new Set<string>();
+    out.forEach((entry, index) => {
+      if (entry.runId === null) return;
+      lastRowOf.set(entry.runId, index);
+      if (SAYS.has(entry.row.kind)) spoke.add(entry.runId);
+      if (entry.row.kind === "worked" || entry.row.kind === "steps" || entry.row.kind === "outcome") didWork.add(entry.runId);
+    });
+    const silent = [...didWork].filter((runId) => !spoke.has(runId) && runId !== activeRunId && runsById.get(runId)?.status === "completed");
+    for (const runId of silent.sort((a, b) => lastRowOf.get(b)! - lastRowOf.get(a)!)) {
+      out.splice(lastRowOf.get(runId)! + 1, 0, {
+        bot: false,
+        runId,
+        at: runsById.get(runId)?.completedAt ?? null,
+        row: { kind: "chip", key: `no-reply:${runId}`, icon: "notice", text: NO_REPLY_TEXT, strong: null, detail: null, tone: "default", more: null, tag: "no-reply" },
+      });
+    }
+
+    // The single live slot.
+    const localSending = (options.localMessages ?? []).some((local) => local.status === "sending" && !echoed.has(local.messageId));
+    if (chat.activity.working || localSending) {
+      const status = chat.activity.working ? derivePendingStatus(chat) : { label: WORKING, since: null };
+      if (status !== null) {
+        const runId = chat.activity.activeRunId ?? chat.activity.interruptibleRunId;
+        out.push({
+          bot: false,
+          runId,
+          at: null,
+          row: {
+            kind: "pending",
+            key: "pending",
+            label: status.label,
+            startedAt: status.since,
+            waitedMs: runId === null ? 0 : waitingMs(itemsByRun.get(runId) ?? []),
+            runId,
+            expanded: runId !== null && options.expandedRunIds.has(runId),
+            stepCount: runId === null ? 0 : (stepCounts.get(runId) ?? 0),
+            progress: todoProgress(items, runId),
+          },
+        });
+      }
+    }
+
+    // Headers, spacing and day captions.
+    const rows: Array<BotFeedRow> = [];
+    let lastSpeaker: { bot: boolean; runId: string | null } | null = null;
+    let previousWasBot = false;
+    let captionDay: string | null = null;
+    // A turn's header shows when its first message or card arrived, so it does not change when
+    // the fold appears above it at the end of the run.
+    const headerAt = (index: number): string | null => {
+      const first = out[index]!;
+      for (let next = index; next < out.length; next += 1) {
+        const entry = out[next]!;
+        if (!entry.bot || entry.runId !== first.runId) break;
+        if (entry.row.kind !== "worked" && entry.row.kind !== "steps") return entry.at ?? first.at;
+      }
+      return first.at;
+    };
+    for (const [index, entry] of out.entries()) {
+      const row = entry.row;
+      const centered = row.kind === "chip" || row.kind === "caption" || row.kind === "pending";
+      const epoch = epochOf(entry.at);
+      if (epoch !== null && !(entry.bot && previousWasBot)) {
+        const day = dayKey(epoch, options.timeZone);
+        if (day !== captionDay) {
+          captionDay = day;
+          rows.push({ kind: "caption", key: `caption:${day}`, text: dayCaption(epoch, options.now, options.locale, options.timeZone) });
+          previousWasBot = false;
+          lastSpeaker = null;
+        }
+      }
+      if (entry.bot) {
+        const newTurn = lastSpeaker === null || !lastSpeaker.bot || lastSpeaker.runId !== entry.runId;
+        const layout: BotRowLayout = {
+          header: newTurn ? { at: formatClock(headerAt(index), options.locale, options.timeZone) } : null,
+          continues: previousWasBot && !newTurn,
+        };
+        rows.push({ ...(row as DistributiveOmit<BotRowOf, "header" | "continues">), ...layout } as BotFeedRow);
+        lastSpeaker = { bot: true, runId: entry.runId };
+        previousWasBot = true;
+      } else {
+        rows.push(row as BotFeedRow);
+        if (!centered) lastSpeaker = { bot: false, runId: entry.runId };
+        previousWasBot = false;
+      }
+    }
+
+    // Keep row identity for rows that did not change, so memoized components skip them.
+    const nextByKey = new Map<string, BotFeedRow>();
+    const stable = rows.map((row) => {
+      const previous = previousByKey.get(row.key);
+      const value = previous && previous.kind === row.kind && shallowEqual(previous as never, row as never) ? previous : row;
+      nextByKey.set(row.key, value);
+      return value;
+    });
+    previousByKey = nextByKey;
+    return stable;
+  };
+}
+
+const capitalize = (text: string) => (text ? text[0]!.toUpperCase() + text.slice(1) : text);
+
+/** What a resolved approval was about, for its outcome line: the app's action, "Run …", "Edit MEMORY.md". */
+function approvalOutcomeDetail(connector: ReturnType<typeof connectorTool>, link: ApprovalToolLink | null, prompt: string | null): string | null {
+  if (connector) return capitalize(connectorActionLabel(connector, "present"));
+  const tool = link?.tool ?? null;
+  if (tool?.kind === "file_change") {
+    const first = tool.paths[0] ?? tool.fileName;
+    return `Edit ${baseName(first)}${tool.paths.length > 1 ? ` +${tool.paths.length - 1}` : ""}`;
+  }
+  const shown = approvalDetail({ prompt }, link);
+  return shown ? (shown.isCommand ? `Run ${shown.text}` : shown.text) : null;
+}
+
+/** "Edited notes.md" (+N more) for an edit a session grant allowed: its files as the grant checked them, else the call's. */
+function editedDetail(files: ReadonlyArray<string>, link: ApprovalToolLink | null): string {
+  const tool = link?.tool ?? null;
+  const names = files.length > 0 ? files : tool?.kind === "file_change" ? (tool.paths.length > 0 ? tool.paths : [tool.fileName]) : [];
+  if (names.length === 0) return "Edited a file";
+  return `Edited ${baseName(names[0]!)}${names.length > 1 ? ` +${names.length - 1}` : ""}`;
+}
+
+/** Whether a tool call went through: completed without a failed output (true), ended otherwise (false), or still runs (null). */
+function callSucceeded(tool: Extract<ChatItem, { readonly kind: "tool" }>): boolean | null {
+  if (tool.outputFailed || ["failed", "cancelled", "interrupted"].includes(tool.status)) return false;
+  return tool.status === "completed" ? true : null;
+}
+
+/** Approved drafts' calls by request id, from the feed's outcome rows (see `delivery`). */
+export function draftDeliveries(rows: ReadonlyArray<BotFeedRow>): ReadonlyMap<string, boolean | null> {
+  const out = new Map<string, boolean | null>();
+  for (const row of rows) if (row.kind === "outcome" && row.delivery) out.set(row.delivery.requestId, row.delivery.succeeded);
+  return out;
+}
+
+/** Rows that render in the Bot's column (avatar gutter), as opposed to centered or user rows. */
+export function isBotRow(row: BotFeedRow): row is Extract<BotFeedRow, BotRowLayout> {
+  return "continues" in row;
+}

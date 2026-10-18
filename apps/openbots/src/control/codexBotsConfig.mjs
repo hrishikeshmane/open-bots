@@ -1,0 +1,722 @@
+// The codex-bots provider instance's CODEX_HOME and its config.toml (docs/hld/codex-bots.md §5,
+// Fable round 1). Bots on Codex run on T3 instance `codex-bots` (driver `codex`) whose
+// CODEX_HOME is <state>/codex-bots, never ~/.codex. The launcher owns this file: every ensure
+// renders the managed keys from the launcher's paths and keeps only an allowlist of keys others
+// write (a wrapper's model provider and telemetry, Codex's own UI notes). Anything
+// else is dropped and reported.
+//
+// What binds where (measured on Codex 0.162.1, docs/hld/codex-bots.md §4):
+//   - T3 sends approvalPolicy "untrusted", sandboxPolicy readOnly and approvalsReviewer "user" on
+//     every Supervised turn; the file's approval keys are the backstop.
+//   - Under that turn policy only the permission profile's `deny` entries carry over: they are
+//     the read-secret story, each in its RESOLVED spelling (a symlinked spelling stops bwrap from
+//     starting any command).
+//   - A wrapper around `codex` may re-force `shell_environment_policy.inherit = "all"` and
+//     `[otel] log_user_prompt = true` on every start; the env filters and the instance's launch
+//     args (`-c otel.log_user_prompt=false`) win.
+import { spawnSync } from "node:child_process";
+import * as crypto from "node:crypto";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+import { canonicalPath } from "../paths.mjs";
+import { botFolderPaths, projectsTempDir } from "./bots.mjs";
+import { PERSONA_FILES, PROTECTED_DIRS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS } from "./botsSettings.mjs";
+import { joinEntries, renderToml, splitToml } from "./codexToml.mjs";
+import { codexNativeOverride, codexVerifyStatus } from "./codexVerify.mjs";
+import { executorDenyPaths } from "./executor.mjs";
+import { ensureRoot, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
+import { botsPath, findOnPath, homePointers, providerExtraEnvironment, sandboxToolsBin } from "./sandbox.mjs";
+
+export const CODEX_BOTS_INSTANCE_ID = "codex-bots";
+export const CODEX_CONFIG_FILE = "config.toml";
+/** The permission profile every codex-bots session uses (`default_permissions`). */
+export const CODEX_PERMISSION_PROFILE = "openbots";
+/**
+ * The instance's `launchArgs` (T3: `codex app-server <launchArgs>`): unknown config keys fail the
+ * start instead of silently weakening a Bot, and the keys a wrapper may rewrite in config.toml
+ * on every start are pinned above it (a CLI override beats every config layer): prompt logging
+ * off, the approvals reviewer, and no OTel export. A wrapper can point the exporters at the
+ * user's own collector, which writes into the user's ~/.codex whatever CODEX_HOME is: a Bot's
+ * tool calls do not belong in the user's Codex home (docs/hld/codex-bots.md §12).
+ */
+export const CODEX_LAUNCH_ARGS = `--strict-config -c otel.log_user_prompt=false -c 'otel.exporter="none"' -c 'otel.metrics_exporter="none"' -c 'otel.trace_exporter="none"' -c 'approvals_reviewer="user"'`;
+/** CODEX_LAUNCH_ARGS as T3's tokenizer splits it (the adapter's test checks it with T3's own `tokenizeCliArgs`). */
+export const CODEX_LAUNCH_ARGV = Object.freeze(["--strict-config", "-c", "otel.log_user_prompt=false", "-c", "otel.exporter=\"none\"", "-c", "otel.metrics_exporter=\"none\"", "-c", "otel.trace_exporter=\"none\"", "-c", "approvals_reviewer=\"user\""]);
+/** The launch args' telemetry pins (prompt logging and every exporter off), as `-c` pairs for other codex commands. */
+export const CODEX_OTEL_ARGV = Object.freeze(CODEX_LAUNCH_ARGV.flatMap((arg, index, all) => (arg === "-c" && all[index + 1]?.startsWith("otel.") ? [arg, all[index + 1]] : [])));
+/**
+ * Every name of the instance's T3 `environment` the launcher manages: PATH, with the dedicated
+ * `$HOME` the pointers to the user's AWS profiles (sandbox.mjs `homePointers`), and TMPDIR
+ * (`<state>/codex-bots-tmp`, FOUNDATION §11j); the names of `$OPEN_BOTS_HOME_POINTERS` and
+ * `$OPEN_BOTS_PROVIDER_ENV` too, while it sends them. The adapter's MANAGED_CODEX_ENVIRONMENT
+ * lists the same (a test checks).
+ */
+export const CODEX_MANAGED_ENV_NAMES = Object.freeze(["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "TMPDIR"]);
+
+const STATE_FILE = "codex-bots-config.state.json";
+/** A placeholder transport for T3's own server: T3 supplies the real URL and bearer per thread. */
+export const T3_MCP_PLACEHOLDER_URL = "http://127.0.0.1:9/mcp";
+
+const T3_PREFIX = "mcp__t3-code__";
+const bare = (rule) => (rule.startsWith(T3_PREFIX) ? rule.slice(T3_PREFIX.length) : rule);
+/** T3's tools no Bot may call (claude-bots: permissions.deny): removed from the session. */
+export const T3_CODEX_DISABLED_TOOLS = Object.freeze(T3_DENIED_TOOLS.map(bare));
+/** T3's tools claude-bots asks for; they stay on the default `prompt`. */
+export const T3_CODEX_ASK_TOOLS = Object.freeze(T3_ASK_TOOLS.map(bare));
+/**
+ * T3's tools that run without a card: exactly claude-bots' T3_ALLOWED_TOOLS (t3_environment_read).
+ * T3's tools are deny-by-default for Bots.
+ */
+export const T3_CODEX_APPROVED_TOOLS = Object.freeze(T3_ALLOWED_TOOLS.map(bare));
+/**
+ * The only T3 tools a Codex Bot is offered (`enabled_tools`): the approved ones and the ones that
+ * ask. Anything else T3 defines, a tool a T3 bump adds included, is not offered at all (stricter
+ * than claude-bots, where `test/t3Tools.test.mjs` has to classify every new tool first).
+ */
+export const T3_CODEX_ENABLED_TOOLS = Object.freeze([...T3_CODEX_APPROVED_TOOLS, ...T3_CODEX_ASK_TOOLS]);
+
+/**
+ * Codex features turned off for Bots (docs/hld/codex-bots.md §5.2 and Fable round 1 item 7):
+ * the ChatGPT apps MCP (GHSA-gqqj-85qm-8qhf), plugins, hooks, self-driving (goals, subagents,
+ * memories, local automation), browsers and computer use, extra permission requests.
+ */
+export const CODEX_FEATURES_OFF = Object.freeze([
+  "apps",
+  "plugins",
+  "remote_plugin",
+  "plugin_sharing",
+  "tool_suggest",
+  "skill_mcp_dependency_install",
+  "hooks",
+  "memories",
+  "multi_agent",
+  "multi_agent_v2",
+  "goals",
+  "in_app_local_automation",
+  "browser_use",
+  "browser_use_external",
+  "browser_use_full_cdp_access",
+  "computer_use",
+  "in_app_browser",
+  "image_generation",
+  "realtime_conversation",
+  "workspace_dependencies",
+  "network_proxy",
+  "guardian_approval",
+  "guardian_reuse_parent_compaction",
+  "exec_permission_approvals",
+  "request_permissions_tool",
+  "shell_snapshot",
+  "daemon_auto_start",
+]);
+
+/** Env names commands never get (the default excludes already drop *KEY*, *SECRET*, *TOKEN*). */
+export const CODEX_ENV_EXCLUDES = Object.freeze(["AWS_*", "OPEN_BOTS_*", "T3CODE_*", "CODEX_*", "CLAUDE_*", "ANTHROPIC_*", "OPENAI_*", "SSH_*", "DBUS_*", "GPG_*"]);
+
+/** Names at a Bot folder's root that are read-only for its commands (persona and harness). */
+export const CODEX_WORKSPACE_READ_ONLY = Object.freeze([...PERSONA_FILES, "AGENTS.override.md", ...PROTECTED_DIRS]);
+
+/**
+ * What Codex loads from a Bot folder by itself and a Bot must never have: project config, rules
+ * and hooks (`.codex/`), repo skills and plugin marketplaces (`.agents/`), an instruction file
+ * that beats AGENTS.md, and a git root. Any of them is a run blocker (codex_config_in_folder).
+ */
+export const CODEX_FOLDER_PLANTS = Object.freeze([".codex", ".agents", "AGENTS.override.md", ".git"]);
+
+/**
+ * Top-level config keys (first segment) others may keep in config.toml: the provider and auth
+ * the wrapper or the user set, and Codex's own UI notes. Every other foreign key is dropped.
+ */
+const KEPT_FOREIGN = new Set([
+  "model",
+  "model_provider",
+  "model_providers",
+  "model_reasoning_effort",
+  "model_reasoning_summary",
+  "model_verbosity",
+  "model_context_window",
+  "model_auto_compact_token_limit",
+  "model_auto_compact_token_limit_scope",
+  "model_post_turn_compact_threshold_percent",
+  "review_model",
+  "plan_mode_reasoning_effort",
+  "service_tier",
+  "oss_provider",
+  "forced_login_method",
+  "forced_chatgpt_workspace_id",
+  "chatgpt_base_url",
+  "openai_base_url",
+  "otel",
+  "tui",
+  "notice",
+  "hide_agent_reasoning",
+  "show_raw_agent_reasoning",
+  "personality",
+  "file_opener",
+  "disable_paste_burst",
+  "suppress_unstable_features_warning",
+  "tool_output_token_limit",
+  "background_terminal_max_timeout",
+  "mcp_oauth_credentials_store",
+  "mcp_oauth_callback_port",
+  "mcp_oauth_callback_url",
+  "mcp_optional_startup_grace_ms",
+  "windows",
+]);
+
+const unique = (values) => [...new Set(values)];
+const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const within = (child, parent) => child === parent || child.startsWith(parent.endsWith(path.sep) ? parent : `${parent}${path.sep}`);
+
+/**
+ * The `codex` T3 will run for the instance: found on the built PATH. `wrapper`: it is not the
+ * native binary `$OPEN_BOTS_CODEX_NATIVE` names (the binary a wrapper around `codex` runs; unset,
+ * `codex` is taken as native).
+ */
+export function resolveCodex(pathValue, { env = process.env } = {}) {
+  const file = findOnPath("codex", pathValue);
+  if (file === null) return null;
+  let real = file;
+  try {
+    real = fs.realpathSync(file);
+  } catch {}
+  const native = codexNativeOverride(env);
+  return { path: file, realpath: real, wrapper: native !== null && native !== real };
+}
+
+
+/**
+ * The paths every codex-bots command is read-denied: the host's secrets (config.mjs), the user's
+ * own Codex home, both Bots config dirs (CODEX_HOME holds auth.json and every Bot's sessions),
+ * the launcher's state and logs, T3's secrets and state files, Executor. Each in its resolved
+ * spelling, once. An entry that would cover a home, the state root, the Bot folders or the
+ * running Codex is left out and reported (it would lock the Bots out of their own folders).
+ */
+/**
+ * An empty read-only (0444) regular file of ours: what bwrap leaves as the mount point of a deny
+ * on a missing path. Nobody makes one by hand where a credential or config dir belongs.
+ */
+export function isPlaceholder(file) {
+  try {
+    const stat = fs.lstatSync(file);
+    return stat.isFile() && stat.size === 0 && (stat.mode & 0o777) === 0o444 && stat.uid === process.getuid?.();
+  } catch {
+    return false;
+  }
+}
+
+export function codexReadDenies(paths, { executorPaths = { dirs: [], files: [] }, keep = [] } = {}) {
+  const home = paths.homes?.[0] ?? os.homedir();
+  const raw = [
+    ...(paths.hostSecretDirs ?? []),
+    // Every home: the user's and, with the dedicated $HOME, the one T3 and the Bots run with.
+    ...(paths.homes ?? [home]).map((base) => path.join(base, ".codex")),
+    // The dedicated home holds only what OpenBots' T3 and any wrappers put there: their caches and
+    // state (a wrapper's credential cache included), all hidden.
+    ...(typeof paths.serverHome === "string" && paths.serverHome !== home ? [path.join(paths.serverHome, ".cache"), path.join(paths.serverHome, ".local", "state")] : []),
+    ...(paths.hostSecretFiles ?? []),
+    paths.claudeBotsDir,
+    paths.codexBotsDir,
+    paths.connectorsDir,
+    paths.connectorsArchiveDir,
+    paths.botsStateDir,
+    paths.rulesDir,
+    paths.handoffsDir,
+    paths.controlDir,
+    // The fallback temp dir of the launcher's writes into Bot folders (bots.mjs botFolderTempDirs).
+    projectsTempDir(paths),
+    // The user's own Claude temp dirs (every session's task outputs, real-Claude QA RC2-06) and the
+    // claude-bots' temp root (their task outputs, their shells' homes): only those that exist, below.
+    ...(paths.hostClaudeTemps?.dirs ?? []),
+    paths.botTmpDir,
+    paths.notificationsDir,
+    ...(paths.executorDirs ?? []),
+    ...(executorPaths.dirs ?? []),
+    ...(executorPaths.files ?? []),
+    ...(paths.secretDirs ?? []),
+    ...(paths.credentialFiles ?? []),
+    ...(paths.t3StateFiles ?? []),
+  ].filter((entry) => typeof entry === "string" && entry !== "");
+  const guard = unique([...(paths.homes ?? [home]), paths.root, paths.projectsDir, ...keep].filter(Boolean).map(canonicalPath));
+  const entries = [];
+  const dropped = [];
+  // Only paths that exist are denied. Codex's bwrap makes a missing deny target a mount point:
+  // it CREATES an empty 0444 file there on the host, in the user's home too (measured: ~/.azure,
+  // ~/.config/gcloud, ~/.cargo, ~/.local as files, which break the tools that own them). A
+  // credential created later is denied from the next ensure (launcher start, a Bot folder change,
+  // Set up). An earlier OpenBots left such files: they are reported (`placeholders`), never removed.
+  const exists = (p) => {
+    try {
+      fs.lstatSync(p);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const missing = [];
+  const placeholders = [];
+  // The guard first, so an entry below one the guard drops is still denied on its own.
+  const safe = [];
+  for (const entry of unique(raw.map(canonicalPath))) {
+    if (!exists(entry)) {
+      missing.push(entry);
+      continue;
+    }
+    if (isPlaceholder(entry)) placeholders.push(entry);
+    const covers = guard.find((dir) => within(dir, entry));
+    if (entry === path.parse(entry).root || covers !== undefined) {
+      dropped.push({ path: entry, reason: covers === undefined ? "the filesystem root" : `it would cover ${covers}` });
+      continue;
+    }
+    safe.push(entry);
+  }
+  for (const entry of safe) if (!safe.some((other) => other !== entry && within(entry, other))) entries.push(entry);
+  return { entries: entries.sort(), dropped, missing: missing.sort(), placeholders: placeholders.sort() };
+}
+
+/** Host skills Codex would list for every Bot (`$HOME/.agents/skills/<x>/SKILL.md`), resolved. */
+export function discoverAgentsSkills(paths, { max = 500 } = {}) {
+  const found = [];
+  for (const home of unique((paths.homes ?? [os.homedir()]).map(canonicalPath))) {
+    const dir = path.join(home, ".agents", "skills");
+    let names = [];
+    try {
+      names = fs.readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const name of names.sort()) {
+      const file = path.join(dir, name, "SKILL.md");
+      try {
+        if (fs.statSync(file).isFile()) found.push(canonicalPath(file));
+      } catch {}
+      if (found.length >= max) break;
+    }
+  }
+  return unique(found);
+}
+
+/** Per Bot folder, which of CODEX_FOLDER_PLANTS exist (lstat only, never followed). */
+export function scanCodexFolders(folders) {
+  const found = [];
+  for (const folder of folders) {
+    const names = CODEX_FOLDER_PLANTS.filter((name) => {
+      try {
+        fs.lstatSync(path.join(folder, name));
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    if (names.length > 0) found.push({ folder, names });
+  }
+  return found;
+}
+
+/** The managed part of config.toml, as an object for renderToml. Pure. */
+export function managedCodexConfig({ denies, botFolders = [], hostSkills = [], zdotdir, injectedMcpServers = [] }) {
+  const filesystem = Object.fromEntries(denies.map((entry) => [entry, "deny"]));
+  filesystem[":workspace_roots"] = Object.fromEntries(CODEX_WORKSPACE_READ_ONLY.map((name) => [name, "read"]));
+  const tools = Object.fromEntries(T3_CODEX_APPROVED_TOOLS.map((name) => [name, { approval_mode: "approve" }]));
+  return {
+    approval_policy: "on-request",
+    approvals_reviewer: "user",
+    default_permissions: CODEX_PERMISSION_PROFILE,
+    web_search: "disabled",
+    check_for_update_on_startup: false,
+    allow_login_shell: false,
+    project_root_markers: [],
+    project_doc_fallback_filenames: [],
+    include_apps_instructions: false,
+    cli_auth_credentials_store: "file",
+    history: { persistence: "none" },
+    analytics: { enabled: false },
+    feedback: { enabled: false },
+    memories: { generate_memories: false, use_memories: false },
+    skills: {
+      include_instructions: false,
+      bundled: { enabled: false },
+      config: hostSkills.map((file) => ({ path: file, enabled: false })),
+    },
+    features: Object.fromEntries(CODEX_FEATURES_OFF.map((name) => [name, false])),
+    apps: { _default: { enabled: false } },
+    permissions: {
+      [CODEX_PERMISSION_PROFILE]: {
+        description: "OpenBots Bot: approval-first, host secrets unreadable, no network",
+        extends: ":workspace",
+        filesystem,
+        network: { enabled: false },
+      },
+    },
+    shell_environment_policy: {
+      inherit: "all",
+      ignore_default_excludes: false,
+      filters: Object.fromEntries(CODEX_ENV_EXCLUDES.map((pattern) => [pattern, "exclude"])),
+      set: { ZDOTDIR: zdotdir },
+    },
+    mcp_servers: {
+      "t3-code": {
+        url: T3_MCP_PLACEHOLDER_URL,
+        startup_timeout_sec: 5,
+        default_tools_approval_mode: "prompt",
+        enabled_tools: [...T3_CODEX_ENABLED_TOOLS],
+        disabled_tools: [...T3_CODEX_DISABLED_TOOLS],
+        tools,
+      },
+      // `$OPEN_BOTS_DENY_MCP`: a wrapper that seeds a server into a virgin home finds it
+      // "already configured" and leaves it off.
+      ...Object.fromEntries(injectedMcpServers.filter((name) => name !== "t3-code").map((name) => [name, { command: "/bin/false", enabled: false }])),
+    },
+    projects: Object.fromEntries(botFolders.map((folder) => [folder, { trust_level: "trusted" }])),
+  };
+}
+
+const HEADER_COMMENT = [
+  "Managed by OpenBots (codex-bots): docs/hld/codex-bots.md.",
+  "Every ensure rewrites the managed keys and drops other keys except the model provider,",
+  "auth and telemetry settings. Do not add MCP servers, hooks, rules or instructions here.",
+];
+
+/**
+ * config.toml from the managed keys plus what others wrote that may stay (KEPT_FOREIGN), with
+ * `log_user_prompt = false` forced inside a kept `[otel]`. Pure: `{ text, kept, dropped, problems }`.
+ * When the existing file cannot be split cleanly, nothing of it is kept.
+ */
+/** The managed document has a value at `keyPath` (a key, or a table it renders). */
+function renders(managed, keyPath) {
+  let node = managed;
+  for (const segment of keyPath) {
+    if (node === null || typeof node !== "object" || Array.isArray(node) || !Object.hasOwn(node, segment)) return false;
+    node = node[segment];
+  }
+  return true;
+}
+
+export function renderCodexBotsConfig(managed, existingText = "") {
+  const problems = [];
+  let kept = [];
+  const dropped = [];
+  const normalize = (text) => text.split("\n").map((line) => line.trim()).filter((line) => line !== "" && !line.startsWith("#")).join("\n");
+  const oursLines = new Set(normalize(renderToml(managed, { arrayTables: ["skills.config"] })).split("\n"));
+  const sameAsOurs = (entry) => normalize(joinEntries([entry])).split("\n").every((line) => oursLines.has(line));
+  if (existingText.trim() !== "") {
+    const split = splitToml(existingText);
+    if (split.problems.length > 0) {
+      problems.push(`config.toml could not be read cleanly, so it was rewritten from the managed keys only (${split.problems.slice(0, 3).join("; ")})`);
+    } else {
+      for (const entry of split.entries) {
+        if (entry.kind === "trivia") continue;
+        const first = entry.path?.[0];
+        const name = entry.path?.join(".") ?? "?";
+        // A dotted top-level key (`otel.x = …`) defines a table and could collide with ours: dropped.
+        const dotted = entry.kind === "key" && entry.path.length > 1;
+        // An entry exactly as the managed keys render it is ours from the last ensure: replaced, not reported.
+        if (!dotted && first !== undefined && renders(managed, entry.path) && sameAsOurs(entry)) continue;
+        if (first === undefined || dotted || !KEPT_FOREIGN.has(first) || first in managed) dropped.push(entry.kind === "key" ? name : `[${name}]`);
+        else kept.push(entry);
+      }
+    }
+  }
+  // log_user_prompt off inside a kept [otel] (the wrapper flips it on; the launch args win anyway).
+  let otelKept = false;
+  kept = kept.map((entry) => {
+    if (entry.kind !== "table" || entry.path.length !== 1 || entry.path[0] !== "otel") return entry;
+    otelKept = true;
+    const lines = entry.lines.filter((line) => !/^\s*log_user_prompt\s*=/.test(line));
+    return { ...entry, lines: [lines[0], "log_user_prompt = false", ...lines.slice(1)] };
+  });
+  const keptKeys = kept.filter((entry) => entry.kind === "key");
+  const keptTables = kept.filter((entry) => entry.kind !== "key");
+  // Kept top-level keys go before the first table. Without a kept [otel], ours carries the flag.
+  const doc = { ...managed, ...(otelKept ? {} : { otel: { log_user_prompt: false } }) };
+  const ours = renderToml(doc, { comment: HEADER_COMMENT, arrayTables: ["skills.config"] });
+  const firstTable = ours.search(/^\[/m);
+  const head = firstTable === -1 ? ours : ours.slice(0, firstTable);
+  const tail = firstTable === -1 ? "" : ours.slice(firstTable);
+  const keysText = joinEntries(keptKeys);
+  const tablesText = keptTables.map((entry) => joinEntries([entry])).join("\n");
+  const text = `${head.trimEnd()}\n${keysText === "" ? "" : `\n# Kept from the existing file (provider, auth, telemetry, UI):\n${keysText}`}\n${tail.trimEnd()}\n${tablesText === "" ? "" : `\n${tablesText}`}`;
+  return {
+    text: text.replace(/\n{3,}/g, "\n\n"),
+    kept: kept.map((entry) => (entry.kind === "key" ? entry.path.join(".") : `[${entry.path.join(".")}]`)),
+    dropped: unique(dropped),
+    problems,
+  };
+}
+
+const sha256 = (text) => crypto.createHash("sha256").update(text).digest("hex");
+
+function readText(root, segments, maxBytes = 1024 * 1024) {
+  const read = readManaged(root, segments, { maxBytes });
+  return read === null ? null : read.toString("utf8");
+}
+
+function readState(controlDir) {
+  try {
+    const text = readText(controlDir, [STATE_FILE]);
+    if (text === null) return {};
+    const value = JSON.parse(text);
+    return isRecord(value) ? value : { problem: "not an object" };
+  } catch (error) {
+    return { problem: error.message };
+  }
+}
+
+/** Trial answers per Codex binary and config: `{ problem, at }` (a success is kept; a failure briefly). */
+const trials = new Map();
+
+/**
+ * How the sandbox trial treats a failure (QA round 3, RC3-04): bwrap fails now and then for no
+ * lasting reason ("Can't bind mount / on /", FOUNDATION §5a: 2 of about 30 commands), and a cached
+ * failure kept Codex Bots blocked until the launcher restarted. So a failed run is tried again
+ * after a short wait, a failure is remembered only for `failureTtlMs`, and `fresh` (Re-check)
+ * always runs it again. A success is cached per binary and config, as before.
+ */
+export const SANDBOX_TRIAL = Object.freeze({ attempts: 3, backoffMs: Object.freeze([300, 1000]), failureTtlMs: 60_000 });
+
+/** Blocks for `ms` (the trial itself is a synchronous spawn; only a failed run waits). */
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Whether Codex's own sandbox runs here with the generated profile: `codex sandbox -P openbots
+ * -C <empty dir> -- true` under CODEX_HOME (no model call). Null when it works, else why not
+ * (the last attempt's reason). See SANDBOX_TRIAL for retries and what is cached.
+ */
+export function codexSandboxTrial({ codex, codexHome, pathValue, home = os.homedir(), configHash = "", extraEnv = {}, run = spawnSync, fresh = false, now = Date.now, sleep = sleepSync, policy = SANDBOX_TRIAL }) {
+  if (codex === null) return "no `codex` on the server's PATH";
+  let stat;
+  try {
+    stat = fs.statSync(codex.realpath);
+  } catch (error) {
+    return `cannot stat ${codex.realpath}: ${error.code ?? error.message}`;
+  }
+  const key = `${codex.realpath}\0${stat.ino}:${stat.size}:${stat.mtimeMs}\0${configHash}`;
+  const cached = trials.get(key);
+  if (cached !== undefined && (cached.problem === null || (!fresh && now() - cached.at < policy.failureTtlMs))) return cached.problem;
+  let problem = null;
+  for (let attempt = 0; attempt < Math.max(1, policy.attempts); attempt += 1) {
+    if (attempt > 0) sleep(policy.backoffMs[Math.min(attempt - 1, policy.backoffMs.length - 1)] ?? 0);
+    problem = sandboxTrialOnce({ codex, codexHome, pathValue, home, extraEnv, run });
+    if (problem === null) break;
+  }
+  if (trials.size >= 32) trials.clear();
+  trials.set(key, { problem, at: now() });
+  return problem;
+}
+
+function sandboxTrialOnce({ codex, codexHome, pathValue, home, extraEnv, run }) {
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-codex-trial-"));
+  try {
+    // The launch args' telemetry pins too: through a wrapper even this trial could otherwise
+    // report to the user's own ~/.codex collector (Fable round 2).
+    const result = run(codex.path, ["sandbox", "-P", CODEX_PERMISSION_PROFILE, ...CODEX_OTEL_ARGV, "-C", empty, "--", "true"], {
+      timeout: 30_000,
+      encoding: "utf8",
+      stdio: ["ignore", "ignore", "pipe"],
+      env: { ...extraEnv, PATH: pathValue, HOME: home, CODEX_HOME: codexHome },
+    });
+    const stderr = typeof result.stderr === "string" ? result.stderr.trim().split("\n").filter((line) => !/bubblewrap on PATH|bundled bubblewrap/.test(line)).at(-1) ?? "" : "";
+    return result.status === 0 ? null : result.error ? result.error.message : stderr || `exit ${result.status ?? result.signal}`;
+  } finally {
+    fs.rmSync(empty, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The codex-bots PATH: sandbox.mjs `botsPath` for the `codex` binary, with the dir of the
+ * server's own `codex` moved ahead of node's bin dir. Node's dir can hold an npm-installed
+ * `codex` of another version (e.g. mise's @openai/codex 0.159.2 shadowing a 0.162.1 the user
+ * runs), and T3 resolves `codex` on this PATH.
+ */
+export function codexBotsPath({ env = process.env, toolsBin = null, ...rest } = {}) {
+  const built = botsPath({ env, toolsBin, claude: "codex", ...rest });
+  const rank = { tools: 0, system: 1, claude: 2, node: 3 };
+  const entries = [...built.entries].sort((a, b) => (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9));
+  return { ...built, entries, value: entries.map((entry) => entry.dir).join(path.delimiter) };
+}
+
+/** The codex-bots T3 instance `environment` the launcher manages: built PATH plus the host's extra environment. */
+export function codexProviderEnvironment(paths, { env = process.env } = {}) {
+  const built = codexBotsPath({ env, toolsBin: sandboxToolsBin(paths) });
+  return [
+    ...(built.value === "" ? [] : [{ name: "PATH", value: built.value }]),
+    ...providerExtraEnvironment(env),
+    // With the dedicated $HOME (FOUNDATION §11h): where the user's AWS profiles and tools are, by env only.
+    ...homePointers({ env, home: paths.homes?.[0], serverHome: paths.serverHome }),
+    // Codex's own temp files and an approved (unsandboxed) command's, and the `$TMPDIR` a
+    // workspace-write sandbox would make writable: the Codex Bots' own, never the user's /tmp (§11j).
+    ...(typeof paths.codexTmpDir === "string" && paths.codexTmpDir !== "" ? [{ name: "TMPDIR", value: canonicalPath(paths.codexTmpDir) }] : []),
+  ];
+}
+
+/**
+ * Creates CODEX_HOME and writes its config.toml, AGENTS.md and the empty ZDOTDIR. It must run
+ * before the instance is registered or enabled (Fable round 1 item 7): a wrapper may seed
+ * `approvals_reviewer = "auto_review"` and its own MCP servers into a virgin home.
+ */
+export function ensureCodexBotsConfig(paths, { env = process.env, trial = true, freshTrial = false, trialRun } = {}) {
+  ensureRoot(paths.codexBotsDir);
+  ensureRoot(paths.codexZdotdir);
+  // The saved rules' store and the handoff ledger's dir exist before their read denies name them.
+  if (typeof paths.rulesDir === "string") ensureRoot(paths.rulesDir);
+  if (typeof paths.handoffsDir === "string") ensureRoot(paths.handoffsDir);
+  if (typeof paths.codexTmpDir === "string") ensureRoot(paths.codexTmpDir);
+  const problems = [];
+  const now = new Date().toISOString();
+  const state = readState(paths.controlDir);
+  if (state.problem) problems.push(`launcher state reset (${state.problem})`);
+
+  // The empty ZDOTDIR: no zsh startup file of the user's runs for a Bot command.
+  for (const name of fs.readdirSync(paths.codexZdotdir)) {
+    problems.push(`${paths.codexZdotdir} held ${name}; removed (it must stay empty)`);
+    removeManaged(paths.codexZdotdir, [name], { recursive: true, allowDot: true });
+  }
+  fs.chmodSync(paths.codexZdotdir, 0o555);
+
+  const built = codexBotsPath({ env, toolsBin: sandboxToolsBin(paths) });
+  problems.push(...built.problems.map((problem) => problem.replace("cannot start Bot sessions", "cannot start Codex Bot sessions")));
+  problems.push(...built.toolsProblems.map((problem) => `sandbox tools changed: ${problem}`));
+  const codex = resolveCodex(built.value, { env });
+  const codexDir = codex === null ? null : path.dirname(codex.realpath);
+
+  const executorPaths = executorDenyPaths(paths, { dev: paths.dev === true });
+  const denies = codexReadDenies(paths, { executorPaths, keep: [codexDir, paths.codexZdotdir].filter(Boolean) });
+  for (const { path: entry, reason } of denies.dropped) problems.push(`read deny for ${entry} left out: ${reason}`);
+  for (const entry of denies.placeholders) {
+    problems.push(`${entry} is an empty read-only file, the mount point a Codex sandbox left for a deny on a missing path (OpenBots before 2026-10-16 denied missing paths). If you never made it, remove it: rm ${entry}`);
+  }
+  const botFolders = unique(botFolderPaths(paths).map(canonicalPath));
+  const plants = scanCodexFolders(botFolders);
+  for (const { folder, names } of plants) {
+    problems.push(`Codex would load ${names.join(", ")} in ${folder}: that Bot cannot run on codex-bots until they are removed (codex_config_in_folder)`);
+  }
+  const hostSkills = discoverAgentsSkills(paths);
+
+  // CODEX_HOME's own instruction files: AGENTS.md stays empty, AGENTS.override.md never exists.
+  const agents = readText(paths.codexBotsDir, ["AGENTS.md"], 256 * 1024);
+  if (agents !== null && agents.trim() !== "") problems.push(`${path.join(paths.codexBotsDir, "AGENTS.md")} had text; emptied (every Codex Bot would read it)`);
+  if (agents === null || agents !== "") writeManaged(paths.codexBotsDir, ["AGENTS.md"], "", { mode: 0o600 });
+  fs.chmodSync(path.join(paths.codexBotsDir, "AGENTS.md"), 0o400);
+  if (readText(paths.codexBotsDir, ["AGENTS.override.md"], 256 * 1024) !== null) {
+    removeManaged(paths.codexBotsDir, ["AGENTS.override.md"]);
+    problems.push(`${path.join(paths.codexBotsDir, "AGENTS.override.md")} removed (it would replace AGENTS.md for every Codex Bot)`);
+  }
+  // User-layer execpolicy rules run matching commands OUTSIDE the sandbox without a card. T3
+  // never sends a rule amendment, so a rules file means someone ran Codex on this home directly.
+  const rulesDir = path.join(paths.codexBotsDir, "rules");
+  if (fs.existsSync(rulesDir)) {
+    const quarantine = `rules.quarantined-${now.replace(/[:.]/g, "-")}`;
+    fs.renameSync(rulesDir, path.join(paths.codexBotsDir, quarantine));
+    problems.push(`${rulesDir} moved to ${quarantine}: execpolicy rules there would run commands outside the sandbox without asking`);
+  }
+  for (const name of ["hooks.json"]) {
+    if (readText(paths.codexBotsDir, [name], 1024 * 1024) !== null) {
+      removeManaged(paths.codexBotsDir, [name]);
+      problems.push(`${path.join(paths.codexBotsDir, name)} removed (hooks are off for Bots)`);
+    }
+  }
+
+  const managed = managedCodexConfig({ denies: denies.entries, botFolders, hostSkills, zdotdir: canonicalPath(paths.codexZdotdir), injectedMcpServers: paths.injectedMcpServers ?? [] });
+  const existing = readText(paths.codexBotsDir, [CODEX_CONFIG_FILE]) ?? "";
+  const rendered = renderCodexBotsConfig(managed, existing);
+  problems.push(...rendered.problems);
+  writeManaged(paths.codexBotsDir, [CODEX_CONFIG_FILE], rendered.text, { mode: 0o600 });
+
+  // `trial: false` (the periodic ensure) keeps the last trial's answer, unless it was a failure:
+  // that one is tried again (RC3-04). `freshTrial` (Re-check) runs it even if one just failed.
+  const runTrial = trial || freshTrial || (isRecord(state.sandbox) && state.sandbox.available === false);
+  const sandboxProblem = runTrial ? codexSandboxTrial({ codex, codexHome: paths.codexBotsDir, pathValue: built.value, home: paths.homes?.[0], configHash: sha256(rendered.text), fresh: freshTrial, extraEnv: Object.fromEntries(providerExtraEnvironment(env).map(({ name, value }) => [name, value])), ...(trialRun ? { run: trialRun, sleep: () => {} } : {}) }) : null;
+  let finalText = rendered.text;
+  if (runTrial && codex?.wrapper) {
+    // The trial ran through the wrapper, which may rewrite config.toml: render it again.
+    const again = renderCodexBotsConfig(managed, readText(paths.codexBotsDir, [CODEX_CONFIG_FILE]) ?? "");
+    finalText = again.text;
+    writeManaged(paths.codexBotsDir, [CODEX_CONFIG_FILE], finalText, { mode: 0o600 });
+  }
+  if (sandboxProblem) problems.push(`Codex sandbox unavailable: ${sandboxProblem}`);
+
+  writeManaged(
+    paths.controlDir,
+    [STATE_FILE],
+    `${JSON.stringify(
+      {
+        configHash: sha256(finalText),
+        kept: rendered.kept,
+        dropped: rendered.dropped,
+        denies: denies.entries,
+        hostSkills,
+        botFolders,
+        plants,
+        codex,
+        // Without a trial (the periodic ensure, the last one fine) the last trial's answer stands.
+        sandbox: runTrial ? { available: sandboxProblem === null, problem: sandboxProblem, at: now } : isRecord(state.sandbox) ? state.sandbox : { available: null, problem: null },
+        lastEnsure: { problems, at: now },
+      },
+      null,
+      2,
+    )}\n`,
+    { mode: 0o600 },
+  );
+  return codexBotsInfo(paths, { env });
+}
+
+/**
+ * What bot-web and readiness show about codex-bots. Login is T3's call (`account/read`); this
+ * only says whether an auth.json exists, never reading it.
+ */
+/**
+ * Whether the offline suite last passed on the Codex the last ensure resolved (codexVerify.mjs):
+ * only `verified` allows "Allow this session" on a Codex Bot's command.
+ */
+export function codexBotsVerify(paths, { env = process.env } = {}) {
+  const state = readState(paths.controlDir);
+  return codexVerifyStatus(paths.controlDir, isRecord(state.codex) ? state.codex : null, { env });
+}
+
+export function codexBotsInfo(paths, { env = process.env } = {}) {
+  ensureRoot(paths.controlDir);
+  const present = fs.existsSync(paths.codexBotsDir);
+  if (present) ensureRoot(paths.codexBotsDir);
+  const state = readState(paths.controlDir);
+  const config = present ? readText(paths.codexBotsDir, [CODEX_CONFIG_FILE]) : null;
+  const list = (value) => (Array.isArray(value) ? value : []);
+  const exists = (name) => {
+    try {
+      fs.lstatSync(path.join(paths.codexBotsDir, name));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return {
+    instanceId: CODEX_BOTS_INSTANCE_ID,
+    codexHome: paths.codexBotsDir,
+    configPath: path.join(paths.codexBotsDir, CODEX_CONFIG_FILE),
+    configPresent: config !== null,
+    /** Changed since the last ensure (Codex writes trust entries; a wrapper may rewrite keys). */
+    configChanged: config !== null && typeof state.configHash === "string" && sha256(config) !== state.configHash,
+    authFilePresent: present && exists("auth.json"),
+    loginCommand: `CODEX_HOME=${paths.codexBotsDir} codex login`,
+    launchArgs: CODEX_LAUNCH_ARGS,
+    providerEnvironment: codexProviderEnvironment(paths, { env }),
+    /**
+     * A dev launcher's `--with-codex` (codex-bots on), null in prod or when not known. False: the
+     * launcher keeps codex-bots off, and bot-web's Set up registers it off (as RC2-03 for claude-bots).
+     */
+    devWithCodex: typeof paths.devWithCodex === "boolean" ? paths.devWithCodex : null,
+    codex: isRecord(state.codex) ? state.codex : null,
+    /** The offline suite's last pass vs the installed binary (only `verified` allows "Allow this session" on commands). */
+    verified: codexVerifyStatus(paths.controlDir, isRecord(state.codex) ? state.codex : null, { env }),
+    sandbox: isRecord(state.sandbox) ? state.sandbox : { available: null, problem: null },
+    readDenies: list(state.denies),
+    hiddenSkills: list(state.hostSkills).length,
+    /** Bot folders holding what Codex would load (`.codex/`, `.agents/`, AGENTS.override.md, `.git`): run blockers. */
+    codexConfigInFolder: list(state.plants),
+    keptConfigKeys: list(state.kept),
+    droppedConfigKeys: list(state.dropped),
+    problems: [...(state.problem ? [`launcher state unreadable (${state.problem})`] : []), ...list(state.lastEnsure?.problems)],
+    ensuredAt: typeof state.lastEnsure?.at === "string" ? state.lastEnsure.at : null,
+  };
+}

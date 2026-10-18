@@ -1,0 +1,1425 @@
+# OpenBots: agent guide
+
+OpenBots is a self-hosted "AI teammates" web app (Grok Bot style) built on top of an
+**unmodified, pinned T3 Code**. T3 is the backend (the npm `t3` server); we build the UI
+(`apps/bot-web`) and small pure-TS packages. T3's own client packages are imported in exactly
+one place, `packages/t3-adapter` (see "The T3 adapter").
+Design: `docs/hld/open-bots-hld.html`, `docs/hld/mockup.html`. Build plan: `docs/build/PLAN.md`.
+Foundation decisions and gotchas: `docs/build/FOUNDATION.md`.
+
+**The name** (PLAN "Name: OpenBots"): every string a person reads says **OpenBots** (bot-web's
+`APP_NAME`, specs record `CREATED_WITH` = `OpenBots@<version>`). Identifiers keep their
+spellings: the CLI `openbots`, `~/.openbots`, `~/opne-bots-dev`, the `@open-bots/*` packages,
+`OPEN_BOTS_*`, storage keys, test ids, the intro marker `[open-bots intro]`, the MCP server
+identity `open-bots-connectors` and its `open-bots/*` `_meta` keys, and code comments. Share
+files export as `.openbots.json`; `.openbot.json` still imports.
+
+## Don't disrupt the user's T3
+
+The user runs two live T3 servers on this machine and is working in them (they also run you).
+
+1. **Ports 3773 and 3774 belong to the user.** Never connect to them, stop them or change them.
+   Our isolated server is **4773**, its launcher control API **4779**; bot-web dev is **5174**.
+   The launcher (every command, including `status`), bot-web's pairing, its "Open in T3" links and
+   the script client refuse ports 3773/3774 on ANY host (`reservedServerReason`, `pairingRefusal`
+   in the adapter: hostname checks cannot be complete).
+2. **All dev state lives in `~/opne-bots-dev/`** (`$OPEN_BOTS_DEV_DIR`), never in `~/.t3`. The
+   launcher refuses any state directory inside (or containing) `~/.t3` or any dir in
+   `$OPEN_BOTS_LIVE_T3_DIRS` (other live T3 installs' state dirs, ":"-separated, relative to `$HOME`
+   or absolute), under every spelling of `$HOME`, before creating anything. `~/.t3` is the live
+   T3's home and scratch area. Never write to any of them, and never read from them either: on an old glibc the launcher
+   fetches its own pinned Debian glibc and patchelf (`src/compatFetch.mjs`; FOUNDATION.md).
+3. **Never run the user's installed `t3`** (`~/.local/bin/t3`) for anything stateful: no
+   `update`, `service`, `auth`, `pair`. Only the `t3` our launcher runs from
+   `apps/openbots/node_modules`, pointed at the isolated home and port.
+4. **Leave T3's git data in this repo alone.** The live T3 keeps checkpoint refs here
+   (`refs/t3/*`). Never delete or rewrite `refs/t3/*`; never `git gc`/`git prune`;
+   never `git clean -fdx` at the repo root; never `reset --hard` on `build/v1`; no force
+   operations on `main`. Agent worktrees go in `.claude/worktrees/` (gitignored).
+5. **Keep heavy work gentle.** Our scripts already run installs, builds, typechecks and tests
+   under `nice -n 10 ionice -c3` with one package at a time. Never run T3's full monorepo
+   build or test suite (`vp run -r …`, T3's root `build`/`test`); build only our packages.
+6. **Browser checks use a throwaway profile.** With T3's preview tools, always
+   `preview_open({ …, profileId: "incognito" })` and close your tabs when done. Or use
+   `scripts/qa/browser.mjs` (headless Chrome, fresh profile each run).
+7. **Kill only what you started**, by the PID you captured (`npm run openbots -- status` prints
+   ours). Never `pkill`/`killall` by name.
+
+## Repo layout
+
+```
+apps/bot-web/          our web app (React 19, TanStack Router, Tailwind 4, Effect atoms)
+  src/app/             shell frame, registry, router (core: rarely edited)
+  src/connection/      client.ts (the one adapter instance `t3`), hooks, control.ts (launcher API)
+  src/features/<id>/   one folder per feature; register.ts plugs it in (see below)
+  src/lib/             tiny app helpers (atom registry, runCommand)
+apps/openbots/         the launcher (bin `openbots`): runs the pinned npm `t3`, serves bot-web
+  src/control/         the launcher control API (loopback, bearer): handoffs between Bots (handoffs.mjs the
+                       ledger, handoffWorker.mjs, handoffsApi.mjs), bots config dir, connector state,
+                       BotState, Bot folder deletion, Executor (executor.mjs) and per-Bot grants (grants.mjs)
+  src/limits/          the cap on automatic work: its worker (service.mjs), routes (api.mjs), T3
+                       session (t3.mjs), files (store.mjs); the math is bot-kit `limits`, loaded by kit.mjs
+  src/notify/          push notifications through ntfy and Web Push (FOUNDATION.md §13): the supervisor's
+                       notifier, its worker (T3's shell through the adapter), the SSRF-guarded senders
+                       (webpush.mjs: VAPID, RFC 8291), the browsers' subscriptions, the config
+packages/t3-adapter/   THE ONLY importer of @t3tools/*: runtime wiring + our plain view types
+packages/bot-kit/      pure TS domain logic (no React/DOM): BotSpec/BotState/Room, roster, attention,
+                       control (typed client for the launcher control API), bots (lifecycle: templates,
+                       persona files, plans, .openbots.json export/import, lint)
+packages/bot-ui/       UI primitives copied from T3 + theme tokens (styles/theme.css) + SYNC.md
+packages/connectors-mcp/ per-Bot MCP adapter in front of Executor (docs/build/CONNECTORS.md)
+packages/fake-agent/   scripted ACP agent = the dev/test provider (no model calls) + smoke test
+scripts/               setup, overlay, dev, check, check-t3-imports, t3-bump, sync-ui, lockstep,
+                       verify-bots-permissions, qa/browser, qa/control-sidecar
+vendor/t3code/         T3 Code submodule, pinned (t3-pin.json). NEVER EDIT.
+docs/                  research, HLD, mockup, build plan, FOUNDATION.md
+```
+
+How it fits together: `apps/*` and `packages/*` (except the launcher) are **mounted into T3's
+pnpm workspace** by `scripts/overlay.mjs` (untracked per-entry symlinks under
+`vendor/t3code/apps|packages/<name>/`, excluded via the submodule's `info/exclude`), so they can
+depend on T3's workspace packages with `workspace:*` (only `t3-adapter` may depend on
+`@t3tools/*`; the fake agent also uses `effect-acp`). Their `node_modules` live inside
+`vendor/t3code/…` and are symlinked back.
+
+## Commands
+
+All from the repo root. They need only Node 24 (pnpm 11.10.0 comes via corepack).
+
+| Command | What it does |
+| --- | --- |
+| `npm run setup` | Submodule checkout + overlay mount + filtered pnpm install + launcher install + lockstep. Fresh clone or worktree: ~30 s. |
+| `npm run dev` | Starts the isolated T3 (if needed) and bot-web Vite on http://127.0.0.1:5174 |
+| `npm run dev:web` | bot-web Vite only (`OPEN_BOTS_WEB_PORT=5175 npm run dev:web` for a second one) |
+| `npm run preview:web` | bot-web's production build (`apps/bot-web/dist`; build it first) on `OPEN_BOTS_WEB_PORT`, `/openbots.json` as a dev launcher answers it (any provider, no service worker). What e2e runs use (see "Testing and QA") |
+| `npm run openbots -- executor setup [--external --url U --key-file F \| --fake] \| start \| stop \| status \| off` | Executor, the connector vault (see "Connectors"). Managed by default: the launcher mints its keys and supervises `executor serve` beside T3 (`start`/`stop` include it). |
+| `npm run openbots -- start \| stop \| restart \| status \| logs \| pair \| token \| reset` | The isolated T3 server (dev mode) and its control API (:4779). `npm run t3 --` is its older name and still works; README, the CLI's dev hints and bot-web's dev copy say `npm run openbots --` (no "t3" in anything a person reads), and Bots are denied both. The server's log is `logs/server.log` (`t3.log` before 0.2.0; `start` renames it). `pair [--web-port N]` prints a one-time bot-web pairing link (15 min) with the control API's URL and token (`--no-origins`: bearer only, the origin is already allowed; `pair --forget-origin N` removes a bot-web origin a QA run left in `control/origins.json`); `token [--json]` prints a scoped bearer for scripts (one cached 15-min session per state root, reused; `--ttl`, `--fresh`, `--revoke <id>`, `--prune` revokes stale `openbots-scripts` sessions only; `--scope S`... issues a fresh, uncached session with exactly those scopes). |
+| `npm run install-cli [-- --dir DIR] [--force] [--uninstall]` | Puts `openbots` (a sh shim running this checkout's launcher) in `~/.local/bin`; never replaces a file it did not write. Normal use (README); `npm run openbots --` stays the dev path. `openbots --help` lists the launcher's commands: `tools status \| install --from <dir \| file:// \| https:// URL> [--force] \| record --bwrap F --socat F` (no-root sandbox tools: `install` takes OpenBots' prebuilt static bwrap and socat only when they hash to `prebuiltTools.mjs` `PREBUILT_SANDBOX_TOOLS` (the trust root) and pass their trials where they were downloaded, replacing recorded tools that don't work, and counts the system's own pair only with nothing recorded; `toolsCli.mjs` `ensureSandboxTools` is that decision as a function for `openbots setup`, which M2 wires in (nothing else calls it yet); a recorded bwrap older than 0.12.0 (CVE-2026-87766, `sandbox.mjs` `BWRAP_MIN_VERSION`) keeps Bots from starting unless the system's own bwrap is 0.12.0 or newer, and an older system bwrap is a readiness warning; `node scripts/sandbox-tools/build.mjs --out DIR [--twice]` builds them in an Alpine container pinned by digest from `scripts/sandbox-tools/sources.json` (sources by sha256, packages by name), writing a SELF-REPORTED `sandbox-tools-build.json`; when its bytes stop matching the pin: rebuild with `--twice`, compare the manifests, update the pin, `prebuiltTools.test.mjs` checks the pin and `sources.json` agree), `reset` (asks for the T3 home's path, `--confirm <path>`), and every command uses the ports the last `start` recorded (`run/ports.json`; a disagreeing flag is refused while it runs, except dev's web and control ports, which `pair` checks). `start` binds-tests every port it needs first (ports.mjs `busyPorts`; dev lets this checkout's bot-web Vite hold the web port) and dies naming one another program holds; one taken while it starts (the server's log, the supervisor's `state.json` `listeners`) stops everything it started and restores `ports.json`. |
+| `npm run pack [-- --build] [--publishable] [--version V]` | The installable npm package (`.cache/pack/openbots-<v>.tgz`; private unless `--publishable`; never publish from an agent). The launcher loads bot-kit/adapter/connectors-mcp only through `apps/openbots/src/kit.mjs` (sources in a checkout, `dist/kit` bundles in the package): a new launcher import of those packages goes into its `KIT_ENTRIES` (`test/kit.test.mjs` fails otherwise). `node scripts/qa/package-e2e.mjs [--only sums,suite,lifecycle,setup,run,cron,update,uninstall]` checks the tarball end to end on a throwaway home and private ports 4961/5361/4962 (a stand-in `claude`; its cron stage adds two crontab lines tagged `# openbots-e2e-<pid> state=<id>` and removes them: check `crontab -l` if a run was killed). The installed release's commands (`setup`, `run`, `service`, `update`, `uninstall`) refuse the dev stack. Crontab changes go only through service.mjs `updateCrontab` (lock, strict read, 0600 backup, line-exact merge, read back); `openbots update` takes only a file, folder or https URL with `--sha256` until the npm name is published. |
+| `npm run typecheck` / `npm test` / `npm run build` | Per package, all `@open-bots/*` (`node scripts/ws.mjs <script> @open-bots/bot-kit` for one); `npm test` also runs the launcher's `node --test` suite |
+| `npm run check` | The pre-handoff gate: vendor clean, every package mounted, lockstep, the T3 import boundary, bot-ui copies, typecheck, tests (`-- --build --smoke` for more) |
+| `npm run smoke:fake` | One fake-agent turn end to end against :4773 (`-- --prompt "/approve send it"`; `-- --script demo` or `-- --all` asserts the scripted runs, `--record` rewrites fixtures) |
+| `npm run verify:bots-permissions` | ONE real Haiku turn on the bots provider instance proving its deny/ask rules bind and that only allowlisted MCP servers reach the session (check d, from the session transcript), that Bash runs in the sandbox (e: it accepts exactly one card, `ps -e -o pid,comm`) and that no host rules load and no skill is listed (f). Runs `verify:bots-offline` first (a failure stops it before the model call; it settles a (b) the model skipped). Runs only when T3 reports the instance authenticated (login, API key or inherited Bedrock) and the required sandbox is available (`-- --allow-unsandboxed` opts out for that run); otherwise exits 2 without a model call. |
+| `npm run verify:bots-offline [-- --claude <native binary>] [--tools <dir>] [--keep]` | OFFLINE (the native Claude binary, a local stub API that streams tool calls, a scratch host whose `$HOME` is a symlink): a plain sandboxed Bash command exits 0 with no error in a T3-style session with the temp root under the user's home (control: the typed spelling of a symlinked home ends every command "Exit code 1 … cwd-<id>") (a), "Allow edits this session" holds across T3's mode reset between turns (later writes in the folder allowed by the grant, a write outside asks, a persona file denied, Revoke asks again, a write outside asks right after the grant answered a sensitive in-folder card; controls: without the grant it asks every turn, and a grant answering Allow this session lets outside writes through) (h), an Edit of AGENTS.md is denied over a blanket allow, and so is a Write to a case variant (`agents.md`, `.CLAUDE/…`: Claude's rules ignore case), in any letter case (b-case: `agents.md`, `.CLAUDE/`), Bash runs in bubblewrap with `<state>/tools/bin` first on PATH (a required sandbox refuses to start without it), only the Bot folder's memory and no host skill load (and they do leak without the two keys), a planted `git` never runs, a sandboxed shell can't write or plant a Bot folder's persona files, `CLAUDE.local.md`, `.mcp.json`, the other files Claude loads from a project folder, `.claude/`, `.openbots/` or `.git/` (literal paths per folder) but can write an ordinary file, memory and skills planted in a subfolder don't load, a skill a shell plants in a subfolder mid-session (with `allowed-tools` and a hook) can't make Bash skip its approval card or run the hook (controls: with the Skill tool on it does both) while "Allow this session" still works for Bash and file edits (control: bare asks break it), nested agents, commands, output styles, workflows, settings and `.mcp.json` planted below the root don't load (control: at the root they do), the host's agent definitions are denied by name (deep, through links; an unnameable one or an unreadable frontmatter turns the Agent and Workflow tools off, checked against Claude's own listing), no Cron, wakeup or cross-session message tool exists in a session (a message cannot reach another Bot's session or another config dir's), and this machine (127.0.0.1, localhost, 0.0.0.0, [::1], [::]) is refused to a sandboxed `curl`, by the sandbox's proxy and to WebFetch; no background Bash, background subagent, over-long command or workflow gives a Bot a turn of its own (g); of a stub `t3-code` with every pinned T3 tool only the allowed and asked ones are offered and a denied read never reaches it (c); a wrapper's model keys and output style are owned and an unlisted model is shown to be silently replaced (o); a fake `~/.codex/auth.json`, `$CODEX_HOME`, `~/.git-credentials`, gcloud, cargo and Azure credentials, the dirs in `$OPEN_BOTS_SECRET_DIRS` and Claude's per-project cache are unreadable to a sandboxed shell and the Read tool under both `$HOME` spellings of the user's home and of the dedicated `$HOME` every session runs with (r); with the dedicated `$HOME` the user's whole home stays hidden from a sandboxed shell while the Bot folder works (r-home); each Bot shell has its own writable `$HOME` and `$TMPDIR` under `<state>/bot-tmp`, node/npm/npx/git run with the home hidden, and neither another Bot's temp dir nor the user's Claude temp dir (a task output in each) reads or lists, and a delete removes its temp dir, and it cannot write into another Bot's shell home (k); a Bot command's shells (the next command, a zsh, bash or sh it starts) source no startup file the Bot planted in its shell home, and an approved `dangerouslyDisableSandbox` command still runs sandboxed (rc, control: without the ZDOTDIR, BASH_ENV and ENV pins a nested zsh runs the planted `.zshenv`); every Bash command starts in the Bot folder, so an approved `cd notes` doesn't move a later relative write (sr-cwd, control: without CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR it does); with 5,200 transcripts and more temp entries than the per-Bot cap a Bot command still runs, the transcript globs back or no cap and it fails on bwrap's argument limit (q); no placeholder appears at an absent denied path (z); each with controls. A call or session that bwrap could not mount (FOUNDATION §5a) is tried again after 1 s, then 3 s, and named in a NOTE line; when it still fails, every check on that session fails. `--keep` keeps the scratch host with a debug log and the sandbox's output per session. |
+| `npm run verify:codex-bots-offline` | OFFLINE (the native Codex binary (`$OPEN_BOTS_CODEX_NATIVE` when the `codex` on PATH is a wrapper), loopback stubs for the Responses API, ChatGPT backend and T3's MCP, a scratch host under `<state>/scratch` (the dev root with `OPEN_BOTS_DEV=1`, else whichever of `~/.openbots` and the dev root exists; removed after the run), every Codex process inside `unshare -Urn`): the generated `codex-bots` config end to end, each check with a control: read denies (both `$HOME` spellings, `view_image`, `apply_patch`), resolved deny spellings, no network or Unix sockets, a clean env (no `~/.zshenv` export), only the Bot's AGENTS.md (no host skills, no ancestor), trust, `--strict-config`, a wrapper's rewrites beaten by the launch args, no ChatGPT apps, the built PATH, a hand-added MCP server dropped, a planted `.codex/` caught, the escalation gate (e1, e2: the session cache keeps the escalation bit), writeStdin Deny only, file-change paths from the rollout (w2; w3: a new folder made by the launcher on the accept, RC4-01; and w2-link: the Bot folder through a symlinked home, typed and resolved spellings), which approved commands Codex closes (c3, info: not one its read-only sandbox refused), T3's own tools (m1), and a command's own `$TMPDIR` with the user's Claude temp dir and the claude-bots' temp root unreadable (k1). A session Codex could not start because bwrap failed to mount is tried once more. 57 checks, about a minute. Rerun after a Codex update. |
+| `npm run verify:mcp-pins [-- --claude <native binary>]` | OFFLINE (no model call: a scratch config dir, a local stub instead of the Anthropic API, Bedrock and Vertex off, stub MCP servers): the native Claude binary (`--claude`, else PATH or Claude's installer under `~/.local/share/claude/versions`; a wrapper `claude` is refused) against the pins the bots settings write while connectors are installed. `t3-code` (http) connects; a remote or differently-launched `connectors` does not; Claude passes `CLAUDE_CONFIG_DIR` to stdio servers; with every pin dropped nothing starts by name. Rerun after a Claude update. |
+| `npm run sync-ui` | Upstream changes to the copied T3 UI files (`-- update`, `-- add components/ui/tabs.tsx`) |
+| `npm run t3:bump` | Move the T3 pin to the newest nightly and rerun everything (see "Bumping T3") |
+| `npm run overlay -- status` | Show mounts and whether `vendor/t3code` is clean |
+
+After adding a top-level file or folder to one of our packages (e.g. `apps/bot-web/public2`),
+run `npm run overlay` (or `npm run setup`) so it gets mounted. New dependencies: see rules.
+
+## Rules
+
+- **Reuse T3 first.** Before designing or building anything, ask what T3 Code already has for it
+  (`vendor/t3code`): server features (remote link, pairing, auth, streaming, scheduled tasks,
+  queue), web UI components and patterns (`apps/web`, copied via `sync-ui`), the client runtime,
+  the CLI and install flow. Use it unmodified over writing our own; a custom parallel needs a
+  written reason in the design note. Reviewers flag reinvented pieces.
+- **Never edit, commit or `pnpm install` inside `vendor/`.** Use our scripts; they restore T3's
+  `pnpm-lock.yaml` after installing. `npm run check` fails if the submodule is dirty.
+- **Only `packages/t3-adapter` imports `@t3tools/*`** (client-runtime, contracts, shared) or
+  lists them in a package.json. Everything else uses the adapter's plain types; `npm run check`
+  fails otherwise (`scripts/check-t3-imports.mjs`). See "The T3 adapter".
+- **Never import T3's `apps/web`.** If you need a T3 web component, copy it into
+  `packages/bot-ui` with `npm run sync-ui -- add <path under apps/web/src>`; copies stay verbatim
+  (wrap them, don't edit them). The copy rewrites `@t3tools/shared/<x>` to
+  `@open-bots/t3-adapter/shared/<x>` (add a one-line re-export there if it is missing). Hand ports
+  are `adapted` entries in `sync-manifest.json`.
+- **Dependencies must already exist in T3's lockfile or catalog** (same version ranges T3
+  uses, `catalog:` where T3 does). That keeps installs deterministic after we restore T3's
+  lockfile. A genuinely new dependency needs the orchestrator's OK and a note in FOUNDATION.md.
+- **Tests and QA use the fake provider.** The isolated server's default provider is the fake
+  agent; real Claude/Codex are off: without `--with-claude` the dev launcher also turns
+  `claude-bots` off (the create form then defaults to the fake agent), points T3's thread titles at
+  the fake instance (which writes none: T3 runs a title on a disabled instance), and bot-web's Set up
+  registers `claude-bots` off instead of turning it on (`GET /v1/bots-provider` `devWithClaude:
+  false`; readiness says to restart with `--with-claude`); without `--with-codex` it turns off a
+  set-up `codex-bots`, and Set up registers it off too (`GET /v1/codex-bots` `devWithCodex: false`). Real-model turns: only when asked, tiny, cheap model (`npm run openbots --
+  restart --with-claude` or `--with-codex`, then restart without it).
+- **OpenBots never modifies the agent config homes (`~/.claude`, `~/.codex`, `~/.mcp.json`).** OpenBots' T3 runs
+  with the real `HOME`, and T3 runs its built-in `codex` and `claudeAgent` instances on `~/.codex` and
+  `~/.claude` unless settings say otherwise, so the launcher writes both OFF at every start, dev and
+  prod, each on an empty home of its own (`<t3Home>/builtin-homes/<id>`), and turns off project
+  overrides that turn one back on; `--with-claude` enables only `claude-bots` (FOUNDATION.md §11g).
+  Never re-enable them, and start every T3 (private QA ones too) through the launcher, never with
+  `t3 serve` by hand. `node scripts/qa/t3-builtins-e2e.ts` proves it on a private T3 with a canary
+  `HOME` (`scripts/lib/homeCanary.mjs`; `--fake-only` runs no real CLI).
+- **OpenBots' T3 runs with a dedicated `HOME`: `<state>/home`** (dev `~/opne-bots-dev/home`, prod
+  `~/.openbots/home`; 0700, `resolveT3`'s env, so every T3 process and every claude-bots session,
+  wrapper and probe it starts), never the user's (FOUNDATION.md §11h). The wrappers' state,
+  caches, telemetry and first-run setup land there. Off by default on macOS only (Claude's keychain
+  login lives under `$HOME`); `OPEN_BOTS_DEDICATED_HOME=1|0` forces it. The bots instance gets the
+  user's AWS profiles by env pointers only (`AWS_CONFIG_FILE`, `AWS_SHARED_CREDENTIALS_FILE`, plus any
+  `NAME=path` in `$OPEN_BOTS_HOME_POINTERS` whose target exists, from `providerEnvironment`); never copy or link a credential into the
+  dedicated home. With it on, the bots settings hide the user's whole home from sandboxed shells
+  (`blockReadsOutsideWorkingDirectories` only hides `$HOME`) and re-allow node's install folder
+  read-only. `node scripts/qa/t3-dedicated-home-e2e.ts` checks it against the REAL home (size and
+  mtime only, no model call).
+- **Bot sessions keep their temp files under `<state>/bot-tmp`, never the user's `/tmp/claude-<uid>`**
+  (the instance's `TMPDIR` and `CLAUDE_CODE_TMPDIR`, always the resolved path: through a symlinked home
+  spelling every Bash command ends "Exit code 1 … cwd-<id>", FOUNDATION.md §11j): Claude puts every session's
+  task outputs in `<tmp>/claude-<uid>/<cwd key>/` and lets a sandboxed shell write that whole dir. Each
+  Bot folder's settings deny the other Bots' key dirs there, and `CLAUDE_ENV_FILE`
+  (`<state>/control/bot-shell/<slug>.env`) gives each Bot shell its own `$HOME` and `$TMPDIR`
+  (`<key>/home`, `<key>/tmp`: writable, nothing of the host's in them); the user's `claude-<uid>` is
+  denied to every Bot. A delete removes the Bot's key dir and env file. Any script that runs a Bot
+  session by hand to check this must pass the instance's `TMPDIR`/`CLAUDE_CODE_TMPDIR` too (verify:bots-offline
+  does; the other offline scripts still use the system temp, scratch keys only).
+- **Design tokens live in `packages/bot-ui/src/styles/theme.css`.** No hex colors in features;
+  use the token utilities (`bg-canvas`, `bg-surface`, `text-strong`, `text-muted-foreground`,
+  `text-faint`, `border-border-soft`, `shadow-float`, `bg-bot`, …). Add a token there if missing.
+  Light/dark is the `.dark` class on `<html>`; check both. JS reads a duration token with
+  `readCssDuration` (`~/lib/cssTime`), never `parseFloat`: the minified CSS says `.48s` (B1).
+- **UI primitives come from `@open-bots/bot-ui/components/*`** (Button, Dialog, Sheet, Menu,
+  Popover, Tooltip, Command, Input, Select, Switch, ToggleGroup, ScrollArea, Kbd, Empty…).
+  Don't add a parallel set. Right-click menus: `ContextMenu` + `ContextMenuTrigger` from
+  `components/context-menu` (our own; T3 has none) with menu.tsx's `MenuPopup`/`MenuItem` inside.
+  Phone bottom sheets: `components/drawer` (our own, on Base UI Drawer:
+  `Drawer` with `swipeDirection`, `DrawerPopup side="bottom" | "end"`, `DrawerHandle`,
+  `DrawerTitle`, scrolling body in `DrawerContent`; drag, flick, motion tokens built in), not the
+  Dialog-based `Sheet` copy. The tablet's Bot panel is T3's own right panel (simplify-v04 change 1):
+  `components/RightPanelSheet` with `components/DiffPanelShell` (`mode="sheet"`) inside; the
+  desktop column uses `DiffPanelShell` too (`mode="sidebar"`, its header row holds the toggle).
+- **Shared logic goes to `packages/bot-kit/src/<area>/`** (pure TS, effect/Schema, tests next to
+  it; exported as `@open-bots/bot-kit/<area>` via `src/<area>/index.ts`). It compiles with
+  `lib: ["ESNext"]`, so DOM APIs fail there by design. React, DOM and atoms stay in bot-web.
+- **Environment variables** all use the `OPEN_BOTS_` prefix: `OPEN_BOTS_WEB_PORT`,
+  `OPEN_BOTS_SERVER_PORT` (older name `OPEN_BOTS_T3_PORT`), `OPEN_BOTS_CONTROL_PORT`, `OPEN_BOTS_DEV_DIR`, `OPEN_BOTS_HOME`,
+  `OPEN_BOTS_SERVER_HOME` (the server's data; older name `OPEN_BOTS_T3_HOME`: both old names keep
+  working, help and errors say the new ones, and an old and a new one set to different values are
+  refused, env.mjs `ENV_ALIASES`; a QA script that clears one clears both), `OPEN_BOTS_GLIBC_DIR`, `OPEN_BOTS_PATCHELF`, `OPEN_BOTS_GLIBC_COMPAT`,
+  `OPEN_BOTS_GENTLE`, `OPEN_BOTS_EXPECTED_T3_VERSION` (QA: a Vite dev build pretends another
+  pinned T3, to see the version-skew states), `OPEN_BOTS_SERVICE_WORKER=0|1` (the installable app's
+  worker; default on for `openbots start`, off for a dev stack), `OPEN_BOTS_WEBPUSH_TEST_SERVICE`
+  (a DEV launcher only: QA's simulated push service, `http://127.0.0.1:<port>`, never a launcher port
+  or 3773/3774; never set it on the shared stack), `OPEN_BOTS_DEV_REMINDER_DELAYS_MS` (a DEV launcher
+  only: QA's short reminder delays, e.g. `15000,30000`, instead of 15 min and 2 h),
+  `OPEN_BOTS_DEV_PRESENCE_IDLE_MS` (a DEV launcher only: the presence idle limit, 5 s to 2 min),
+  `OPEN_BOTS_VITE_WATCH=0` (bot-web's Vite dev server without a file watcher: an e2e that serves the
+  sources once, on a host whose inotify instances are all taken). Host-specific settings
+  (FOUNDATION.md §11l; path lists `:`-separated, relative to `$HOME` or absolute):
+  `OPEN_BOTS_HOME_POINTERS` (`NAME=path,…`: extra env pointers on Bot sessions under the dedicated
+  `$HOME`, set only when the target exists and the server's env lacks `NAME`),
+  `OPEN_BOTS_PROVIDER_ENV` (`NAME=value,…`: extra env for `claude-bots` and `codex-bots`, e.g. a
+  wrapper's own switches), `OPEN_BOTS_SECRET_DIRS` (extra host secret dirs read-denied to Bots),
+  `OPEN_BOTS_LIVE_T3_DIRS` (other live T3 installs the launcher refuses and Bots never write; `~/.t3`
+  always), `OPEN_BOTS_CODEX_NATIVE` (the native Codex binary when the `codex` on PATH is a wrapper),
+  `OPEN_BOTS_DENY_MCP` (comma-separated MCP server names the host slips into every session: denied
+  by name, and a disabled placeholder in codex-bots' config.toml), `OPEN_BOTS_CLAUDE_NATIVE` (the
+  offline verify scripts' native Claude binary when the `claude` on PATH is a wrapper).
+- **Local preferences** (this browser): `usePrefs()`, `readPrefs()`, `writePrefs(patch)` from
+  `~/lib/prefs` (bot-kit `prefs`, key `openbots.prefs.v1`): `defaultModel` for new Bots (resolve it
+  with `resolveDefaultBotModel(prefs, providers, { botsInstanceId, allowAnyProvider })`),
+  `newBotIntro` (new Bots start with the creation intro; the create form's Skip intro default),
+  `welcome.seenAt`, `roster` (`showRawT3Projects`, `sectionOrder`, `pinOrder`: the sidebar's local
+  layout; which Bots are pinned and in which section is BotState). The theme stays in bot-ui's
+  `useTheme`. No notification prefs: the in-browser switches never fired and are gone (research 18
+  bug 1); notifications are the launcher's pushes (Web Push "This device" is docs/hld/phone-loop.md
+  §5.5). Their old `notifications`/`bots` keys stay in storage, unread.
+- **Push notifications** (ntfy and Web Push, sent by the launcher; FOUNDATION.md §13) are not local prefs:
+  `usePush()`, `savePush(patch)`, `setBotPush(slug, on)`, `sendTestPush()` from `~/lib/push`
+  (bot-kit `notify` for the types and pure helpers). Per-Bot push is the launcher's `mutedBots`:
+  the details pane's switch, kept while push isn't set up too. The page never calls `new Notification()`:
+  every notification is the service worker's, from a push. This browser's Web Push subscription
+  ("This device") is `~/lib/webpush` (`enableDevicePush()` from a tap, `disableDevicePush()`,
+  `removeDevice(id)`, `testDevicePush(id)`, `syncDevicePush(info)`; which launcher entry is this
+  browser's: localStorage `openbots:webpush:v1`).
+- **The installable app** (docs/hld/phone-loop.md §5; feature `pwa`): `public/manifest.webmanifest`
+  and icons (`node scripts/make-icons.mjs` renders them from the favicon's face), and a hand-written
+  service worker, `src/sw/sw.ts` (wiring) over `src/sw/routes.ts` (pure decisions, tested), built by
+  vite.config.ts's `openbots:service-worker` plugin as `dist/sw.js` with its precache list (the
+  ~3.4 MB shell) and `openbots-build.json`'s build id injected. Rules: it never intercepts another
+  origin's request (the server, the launcher API, attachments) and never caches an API answer;
+  pages are network-first (2.5 s) with the saved shell as the fallback; `/assets/*` cache-first. The
+  worker must stay ONE file (a classic script): the build fails if it imports a chunk, so never
+  import from `src/sw/` in app code (copy a constant, with a test that they agree, as `lib/reach.ts`
+  does). `~/lib/pwa` registers it only in a production build, in a secure context, and when
+  `/openbots.json` says `serviceWorker: true` (Fable r1 change 8: the shared dev stack serves a built
+  bundle, so a dev launcher keeps it off unless `--service-worker`); otherwise it unregisters this
+  origin's worker and deletes its `openbots-*` caches. A waiting build shows the lasting "Update
+  ready · Reload" toast. `--no-service-worker` makes the launcher serve a self-removing worker
+  (static.mjs `KILL_SWITCH_WORKER`). `~/lib/reach` says which hop failed offline (this device, the
+  computer, the server on it; the `reach-banner` on chat screens, `connection-notice` elsewhere);
+  nothing is answerable or queued offline. A push's `?card=<request id>` opens the chat at that card
+  (features/chat/CardLink.tsx: ringed, or "Answered already…" when it closed). The needs-you count
+  sits on the tab title, the favicon and the app badge (features/pwa/badge.ts).
+- **Server data comes from the adapter's atoms** through `t3` in `~/connection/client` and the
+  hooks in `~/connection/hooks` (`useActiveEnvironment`, `useShellState`, `useServerInfo`, …).
+  Don't build Effect layers or open sockets in features. Run adapter commands with
+  `runCommand(t3.<area>.<command>, input)` from `~/lib/commands`.
+- **Writes outside project roots go through the launcher control API** (`~/connection/control`),
+  never through T3 or the browser. Inside a project, use `t3.files.*` (T3's file RPCs).
+- **No credential goes to the server's port unless this install's server holds it**
+  (`apps/openbots/src/serverGuard.mjs`; review of fix/cli-polish: while T3 is down or restarting,
+  another program, another user's on a shared host, can take the port). In the supervisor every
+  bearer comes from the guarded launcher session (`limitsSession.token()`: limits, session
+  restarts, saved rules, chat deletes) or the notifier's guarded need-token; the remote gate
+  forwards a phone's request only while the guard passes. A new worker that connects to T3 with a
+  credential takes its token from one of those, never from a cached copy across a lost connection.
+  On Linux the guard fails closed when /proc can't tell; with another program on the port it
+  revokes the issued session. `start` counts the server as up only when its process group holds
+  the socket.
+- Effect language-service rules from T3's tsconfig apply (e.g. no `new Date()` in Effect code).
+  bot-web relaxes the browser-global ones like T3's apps/web does.
+
+## The T3 adapter
+
+T3 lands ~50 commits a day; its client packages are an internal API. `packages/t3-adapter` is
+the one place that knows them, so a T3 bump is fixed there and nowhere else ("make the adapter's
+typecheck and tests pass"). It owns the Effect layer wiring and maps T3 objects to **our plain
+types** (`src/types.ts`: copies, ISO timestamps, T3 union values kept as `string` so new values
+flow through instead of breaking a switch, `unknown` fallbacks like `RoutineSchedule`).
+
+| Import | For |
+| --- | --- |
+| `@open-bots/t3-adapter` | `makeT3Client(host)`, `runT3Command`, plain types, `resolveVersionSkew`, `stripPairingSecretsFromUrl`, constants |
+| `@open-bots/t3-adapter/types` | the plain types only (safe in bot-kit: no runtime code) |
+| `@open-bots/t3-adapter/ids` | T3's ID brands (`EnvironmentId`, `ThreadId`, …), e.g. for bot-kit schemas |
+| `@open-bots/t3-adapter/checks` | T3 limits/validators for contract tests (e.g. routine schedules) |
+| `@open-bots/t3-adapter/script` | a Node client for scripts (`withT3Script`): launch/send, follow/`recordThread`, approvals (`accept`/`acceptForSession`/`decline`/`cancel`), answers, secrets, `detachSessions`, `restartIdleSession` (bot-web's, below), `threadRecordUsage` (T3's full thread record, as `usage.backfillAtom` reads it), `liveWindow` (what a client's bounded snapshot holds), `listThreads`, `deleteThread` (QA cleanup), provider instances (`upsertLocalAcpInstance`), QA routines (`upsertRoutine`, `runRoutineNow`); and `watchShell(options, { onItem, onOpen, signal })` for long-lived watchers (the launcher's push notifier): the live shell as `ShellItemView`s with promise lookups (`pendingPreview`, `runRoutineId`, `routines`), `orchestration:read` only |
+| `@open-bots/t3-adapter/fixtures` | `replayThreadStream(stream, upTo?)` and `replayMismatch(stream, finalJson)` over a `recordThread` recording; same `ThreadView` as `t3.thread.viewAtom` |
+| `@open-bots/t3-adapter/shared/<x>` | re-exports of `@t3tools/shared/<x>` for bot-ui's T3 copies |
+
+One file per area, each a `make<Area>(rt)` factory composed by `makeT3Client` (`src/client.ts`):
+`runtime.ts` (layers, platform, persistence over a tiny `T3Host`), `servers.ts` (list, pair,
+retry, remove, server info, version skew), `shell.ts` (`ProjectSummary`/`ThreadSummary`,
+attention inputs), `thread.ts` (summary, `viewAtom`, the chat read model `chatAtom` via `chatView.ts`, and the chat commands), `files.ts`, `routines.ts`,
+`bots.ts` (Bot workspaces, the bots instance, `restartIdleSession`: a quiet thread's next turn starts a new session), `usage.ts` (plan windows `planAtom`, usage summary `summaryAtom`, one thread's runs and turn tokens `threadAtom`, its older runs paged from history `historyAtom`, every run and turn with tokens from T3's full thread record `backfillAtom`; the pure parts in `threadUsage.ts`), `computer.ts` (a thread's server-browser tabs `computerAtom`, `streamAccessAtom`, `connectStream`, `framePainter`), `search.ts` (T3's cross-chat message search `messagesAtom(env, query)`: 2-200 characters, at most 50 matches, ONE per thread, the person's messages first; `messageSearchQuery`), `commands.ts`. bot-web makes one client, `t3` in `~/connection/client.ts`:
+
+```ts
+const shell = useAtomValue(t3.shell.atom(environmentId));          // ShellView
+const result = await runCommand(t3.routines.upsert, { environmentId, title, prompt, … });
+if (!result.ok) toast(result.error);
+```
+
+**Adding a slice** (F2/F3 and the chat builder do this):
+1. Add our plain types to `src/types.ts` (never re-export a T3 type; brands come from `ids.ts`).
+2. In the area file, map client-runtime atoms with `Atom.make((get) => toView(get(…)))` (use
+   `Atom.family` per environment, and a constant atom for `null`), and wrap commands with
+   `wrapCommand(atomCommand, toT3Input, fromT3Result)` so callers get `CommandResult`. Shared
+   client-runtime families live in `rt.core` (create new ones there, once).
+3. Expose it from `makeT3Client`, export new names from `src/index.ts`, and add a test of the
+   mapping next to it (`src/*.test.ts`, fixtures cast `as never`).
+4. Pure helpers a Node script needs go in a file without client-runtime imports (like
+   `providers.ts`, `botsInstance.ts`), because scripts run under Node's type stripping.
+
+## The launcher control API
+
+The `openbots` supervisor serves a tiny HTTP API on **127.0.0.1:4779** (`--control-port`,
+`OPEN_BOTS_CONTROL_PORT`) for writes bot-web cannot do through T3 because they live outside
+project roots. Code: `apps/openbots/src/control/`; typed client: `@open-bots/bot-kit/control`.
+
+- **Auth:** `Authorization: Bearer <token>` on every request (bar CORS preflights). The token is
+  minted by the first `openbots start` into `<state>/control/token` (0600) and reused across
+  restarts. `openbots pair` puts the API's URL in the link's query (`control=`) and the token in
+  its fragment (`controlToken=`); bot-web's `/pair` strips both from the address bar and, once the
+  pairing succeeds, saves them for that server (`~/connection/control`, keyed by environment id):
+  a token is used only while its server is active, and Forget drops it. Rotate: delete the file,
+  restart, pair again.
+- **Loopback only:** bound to 127.0.0.1, loopback peers, `Host` must be the loopback address
+  (DNS rebinding). **CORS** answers only bot-web origins the launcher registered: `start` adds its
+  own web port, `pair --web-port N` adds `http://127.0.0.1:N` and `http://localhost:N`.
+- **Writes only in launcher-managed roots** under the state dir: `claude-bots/`, `codex-bots/`, `codex-bots-zdotdir/`, `connectors/`,
+  `control/`, `bots-state/`, `executor/`, `notifications/`. Never `~/.t3`, the repo, or T3 projects (those go through T3; the
+  exceptions are creating an empty Bot folder exclusively, deleting a whole one, writing the
+  `connectors` server of a Bot folder's `.mcp.json` for a grant, below, and every `ensure` keeping
+  the Read denies in each Bot folder's root `.claude/settings.json` that hide the OTHER Bots'
+  Claude transcripts and tool outputs from it, `botFolderSettings.mjs`, FOUNDATION.md §11f, and
+  every `ensure` rewriting an untouched Bot's generated `AGENTS.md`, below). Path segments are
+  validated, symlinks are never followed, files are written 0600 by atomic rename. A write into
+  a Bot folder (AGENTS.md, `.mcp.json`) makes its temp file outside it, in `control/tmp/` or, on
+  another filesystem, `<projects>/.openbots-tmp/` (both denied to Bots), and reads the file back
+  after the rename (FOUNDATION.md §10).
+- **AGENTS.md refresh on ensure** (`personaRefresh.mjs`, bot-kit `planAgentsRefresh`): at start
+  and on each `POST …/ensure`, a Bot's `AGENTS.md` is rendered again from its `bot.json` (with this
+  launcher's working rules, Codex's form on `codex-bots`) and rewritten only when `bot.json` and
+  `AGENTS.md` still match the digests in its `BotState.generated` and the render differs. A hand
+  edit (drift, which the edit page reports) or an edited `bot.json` is left alone. The new digest
+  is written with If-Match; the file keeps its mode. After a `POST` ensure the Bot's quiet threads
+  get their provider sessions restarted (`sessionRestarts.mjs`: the adapter's `restartIdleSession`
+  through the launcher's T3 session, busy ones asked again later), so the next turn reads it; at
+  start none is needed (T3 starts with the API).
+
+| Endpoint | What |
+| --- | --- |
+| `GET /v1/health` | `{ ok, api: 1, launcher, t3Version, dev, t3StartedAt }` (`t3StartedAt`: when the supervisor last started T3, ISO, or null) |
+| `GET /v1/bots-provider` | the bots `CLAUDE_CONFIG_DIR`, whether settings and a login exist, the login command, `mcpServers` (allowed, denied, `configuredElsewhere`, `widening`, `unsafeNames`, `unexpected`: servers a Bot session got anyway), `problems`, `droppedSettings` (permanent), `unvalidatedSettingsKeys` (nothing shows these yet; F4 will), `sandbox` (`available`, `missing`, `binaries`, `toolsBin`), `providerEnvironment` (the instance's managed variables: `PATH`, with the dedicated `$HOME` the AWS and `$OPEN_BOTS_HOME_POINTERS` pointers, the `$OPEN_BOTS_PROVIDER_ENV` variables, the Bots' `TMPDIR`/`CLAUDE_CODE_TMPDIR`), `devWithClaude` (a dev launcher's `--with-claude`, null in prod: false and Set up registers claude-bots off), `tempIsolation` (`{ cap, notDenied }`: past `cap` Bots' temp dirs some stay open to other Bots, a readiness error), `hostContext` (counts of excluded memory globs and hidden host skills), `textGeneration` (where T3 writes thread titles and git texts, from its settings.json: `instanceId`, `model`, `pinned`, `projectOverrides`, `warning` when it is not a bots instance, and its `reason`, which readiness titles it by), `models` (`{ restricted, available, hostHaiku }`: the model slugs that resolve on this host, from the bots settings' `modelOverrides`; pickers offer only these; `hostHaiku`: the host's own default Haiku, which titles run on), `agentBrowser` (`{ allowed: false, t3Enabled, projectOverrides, warning }`: Bots get no browser in the MVP, and T3's own `enableAgentBrowserAccess` as its settings.json has it), `builtInInstances` (`{ instances: [{ instanceId, enabled, configured, isolated }], projectOverrides, warning }`: T3's built-in `codex` and `claudeAgent`, which the launcher keeps off on empty homes of their own; `warning` once one is back on), `serverHome` (`{ path, dedicated }`: the `$HOME` T3 and every Bot session run with) |
+| `POST /v1/bots-provider/ensure` | create that dir and (re)write its `settings.json` (idempotent); then the AGENTS.md refresh, above |
+| `GET /v1/codex-bots` | the `codex-bots` instance (docs/hld/codex-bots.md): its `CODEX_HOME`, whether `config.toml` and an `auth.json` exist (never read), the login command, managed `launchArgs` and `providerEnvironment`, the `codex` found (`wrapper`), the sandbox trial, `readDenies`, `codexConfigInFolder` (Bot folders holding `.codex/`, `.agents/`, `AGENTS.override.md` or `.git`), kept and dropped config keys, `problems`, and `approvalChecks` (rollout lookups that found or missed the call) |
+| `POST /v1/codex-bots/ensure` | create `CODEX_HOME` and (re)write its `config.toml` (idempotent; runs before the instance is registered, and again after Bot folder changes); then the AGENTS.md refresh, above |
+| `GET /v1/codex-bots/folder/:botId` | lstat the Bot folder for what Codex would load by itself: `{ folder, names }` (bot-web checks it before every send to a Codex Bot) |
+| `POST /v1/codex-bots/approval-check` `{ callId, kind }` | what accepting a Codex approval would do, read from the session's rollout (tail first): `sandboxed`, `escalated`, `stdin`, `allowed`, `protected` or `unknown`, with a `reason` (and `paths` for a file change). Only `sandboxed` and `allowed` may be accepted |
+| `POST /v1/bots/edit-check` `{ folder, files }` | may a Claude Bot's "Allow edits this session" grant answer a file-change card for these files (FOUNDATION.md §11k): `{ allowed, reason, paths }`; `allowed` only when the folder is a Bot folder and every file is an absolute path that resolves (`canonicalPath`, links followed) inside it and is no persona or protected path (any letter case) |
+| `GET /v1/bots/:bot/rules`, `POST /v1/bots/:bot/rules/check` `{ threadId, requestId }`, `POST /v1/bots/:bot/rules` `{ threadId, requestId, exact, nextTime? }`, `DELETE /v1/bots/:bot/rules/:rule`, `POST …/:rule/suspend` `{ reason, requestId? }`, `POST …/:rule/resume`, `GET /v1/bots/:bot/rules/uses?thread=` | saved approval rules ("Always allow", docs/hld/saved-rules.md §16, `rulesApi.mjs`): the Rules section's list (`status: "broken"` with `problem` answers nothing), whether a card may be a rule (`{ offered, kind, summary, exact, next, saved, tool, note, reason }`, `exact` the bytes it would match, `tool` for a web card the tool Claude's own record names (WebFetch or WebSearch: T3 shows both alike; the card's title comes from it), `next` it can't be answered any more: its session ended, or T3 closed it with nobody's answer (a Stop, a restart: `closedApproval` reads it back from T3's request and item), `saved` that Allow next time's rule exists already and its store answers (the audit verifies; its `created` line says `nextTime: true`), `note` why this tool and place never get a rule), "Always allow" (the launcher reads the card from T3 itself, saves the rule, answers the card Allow once; `nextTime: true` is "Allow next time" on an ended card: the same qualifier and raw-call check, the rule only), revoke, suspend (a Deny that lost the race: `deny-race`) and resume, and the cards rules allowed (the feed's "Allowed by rule"). Kinds: edit, command (only while the sandbox is required and available and the cwd and shell pins hold), web-host (one host for WebFetch, the URL from Claude's record) and destination (one known email address, your own or in your account's domain, of one outbound connector tool, at most 20 a day, each routine send pushed; never a channel, DM or repo), web-host fetches in routines capped at 20 a day and pushed. Settings → Rules lists every Bot's |
+| `POST /v1/rules/claims` `{ threadId, requestId, owner }`, `DELETE /v1/rules/claims` | who answers a card (`ruleClaims.mjs`): bot-web claims a card the user answers (`user`, never refused) and its edit grant's (`grant`); the launcher's rules answerer leaves a claimed card alone |
+| `PUT /v1/bots-provider/ask-rules` `{ rules }` | the launcher-managed connector `ask` rules (`mcp__<server>__<tool>`); the user's own rules stay |
+| `PUT /v1/bots-provider/options` `{ sandbox?, userMcpServers?, unsandboxedConnectors?, confirm? }` | super-user choices: `sandbox: "optional"` lets Bots run where the sandbox cannot (show a warning), `userMcpServers` adds names (`[A-Za-z0-9_-]`) to the MCP allowlist, `unsandboxedConnectors: true` allows connector grants that write, send or delete while Bash runs unsandboxed (needs `confirm: "full-access-to-every-connected-app"`, else 409 `confirm_required`) |
+| `GET /v1/executor` | Executor status: mode (managed/external/fake), reachable with the key, key file sound, its key and data dir denied to Bots (`protection`), sidecar, check-host findings. Never the key |
+| `GET /v1/executor/catalog[?fresh=1]` | grantable apps (management app left out): requirements (provider, auth methods), linked accounts, tools with connectors-mcp names and classes; without Executor a 200 with `configured: false`, `mode: null`, no apps (connect, disconnect and grants are 409 then) |
+| `POST /v1/executor/connections` `{ app, requirement }` | a one-use Executor connect link (`/account-connect/<con_…>#token=…`, Executor's own page) / `GET …/:id` polls it (a completed one regenerates the Bots it unlocks) / `POST …/:id/cancel` |
+| `POST /v1/executor/disconnect` `{ app, requirement, account }` | unlink, and delete the account when no other app uses it (`revocation: "manual"`: revoke at the service too) |
+| `POST /v1/executor/dashboard-link` `{ path }` | a one-use pairing link into Executor's dashboard (`/apps/add` to add catalog apps) |
+| `GET /v1/connectors` | every Bot's grant, whether it is installed and `paused` (`sandbox`, `mcp_json_changed`), and `policy` (`nonReadAllowed`, `sandboxed`, `unsandboxedOptIn`, `warning`, `confirm`) |
+| `PUT /v1/connectors/:botId/grants` `{ version: 1, apps: [{ slug, account?, classes }] }` | apply a grant end to end (grants.mjs): a saved Claude Bot only (409 for Codex), read always, financial never, write/outbound/destructive only with the sandbox or the opt-in (409 `code: "sandbox_required"`); `rules --out` bundle, the Bot's `.mcp.json` `connectors` entry (exactly the launcher's own command line), then allowlist, manifest, install record, managed ask/allow rules and the pins. A failure leaves the previous grant as it was. Empty `apps` revokes. `PUT …/allowlist` is the same |
+| `DELETE /v1/connectors/:botId` | revoke: `.mcp.json` entry, bundle, allowlist, manifest, install record; the audit is archived (`<state>/connectors-archive/<botId>/<ts>--<identity>.jsonl`, served only to that same Bot, never to a new one with the slug); rules recomputed |
+| `POST /v1/connectors/refresh` `{ app? }` | regenerate installed Bots (after an account changed) |
+| `GET /v1/connectors/:botId` / `…/allowlist` / `…/manifest` / `GET`/`DELETE …/bundle/:file` | the state as stored; `PUT …/manifest` and `PUT …/bundle/:file` answer 405 (the launcher generates them) |
+| `GET /v1/connectors/:botId/audit?limit=N` | the connectors-mcp audit tail, newest first (no inputs, only hashes); a revoked Bot's newest archive (`archived: true`); `chain` verifies the hash-chained log against the heads recorded on ensure (`verified` / `altered` / `unchained`) |
+| `GET /v1/bots` | `{ root, roots, taken, bots: [{ botId, folder, state, problem, revision }] }`: Bot folders live at `<root>/<slug>`; a new slug must avoid `taken` (folders, states and connector state) |
+| `GET`/`PUT`/`DELETE /v1/bots/:botId/state` | BotState (never in the Bot folder: `<state>/bots-state/<botId>/state.json`; a `.openbots/state.json` in a folder is ignored and reported). ETag = revision; PUT checks shape, size (64 KiB), `slug === botId` and one-line section/tag. Over a stored state PUT needs `If-Match: "<revision>"` (428 without, 412 stale or `*`); with none, any `If-Match` is 412; `If-None-Match: *` = create only |
+| `POST`/`GET`/`DELETE /v1/bots/:botId/folder` | create `<root>/<botId>` exclusively (409 if the name is in use, or connector state by that name exists), with a creation record (inode + nonce) and the nonce in `.openbots-creation` until the state is saved (an earlier Bot's Claude transcripts and Codex session logs filed under that path go: `leftovers`; 409 `transcripts_kept`, nothing made, when some Claude ones can't, since the new Bot would see them) / what deleting it removes (`checkouts`, `unreadable`, `transcripts`: sessions, files, provider logs, Codex sessions, bytes, `kept`) / delete it: a plain dir with a `bot.json` (or made by POST for a create that failed: inode AND nonce match), no `.git` anywhere, nothing it can't read, no symlink; then, with no folder left there, its conversation outside it (`control/transcripts.mjs`: Claude's `<claude-bots>/projects/<key>` for both spellings, the key exactly as Claude 2.1.296 names it, and those sessions' `tasks/`, `debug/`, `file-history/`, `session-env/`, `todos/`; T3's `events.<thread>.log[.N]` of the threads the stored state names, only under the state root; Codex's `<codex-bots>/sessions/**` and `archived_sessions/` `rollout-*.jsonl` whose session_meta `cwd` is exactly the Bot folder, `codexSessions`; Codex's own SQLite copy stays, and the dialog says so), exact names only, and a session only when the `cwd` Claude recorded at its start is exactly the Bot folder (`foo/notes` and `foo-notes` share a project dir: the other folder's sessions and the shared `memory/` stay), symlinks refused, each item's real path checked again right before it goes, reported in `transcripts` (`kept`: what stayed, never a failure), swept again 3 s, 10 s, 60 s, 3 min and 10 min later (T3 logs the sessions closing, a Codex thread just after the minute: `RESWEEP_MS`; a session the first sweep found the Bot's goes then even when its close wrote the transcript back with no `cwd`, QA-2 B2). Call it before removing the state. A permission error answers 403 with a reason |
+| `DELETE /v1/bots/:bot/chats/:thread` | deletes one side chat (docs/hld/side-chats.md, `chatsApi.mjs`): the launcher reads the thread from T3 with its own session (its project must be the stored state's, in the Bot folder; never the stored home thread or an earlier one: 409), takes its runs' native session ids from T3's record, deletes the thread, then removes only those sessions' transcripts and per-session files (each only when it ran in the Bot folder), their Codex rollouts and T3's log of the thread (`planChatTranscripts`); the same sessions and log are swept again at 3 s, 15 s and 2 min (a Claude session T3 closes after the delete writes its transcript back within a second with no `cwd`; named by the chat's own session id from T3's record, in the Bot's project dir, it goes too, while one recording another folder, a link or a non-file stays: `knownSessions`, QA-2 B2): `{ deleted, transcripts }`. 503 without the launcher's T3 session (a sidecar) or when T3 doesn't answer (only T3's not-found is a 404). A chat a phone's server session deletes itself skips this route: the supervisor's chat sweep (`chatSweep.mjs`, a minute after start, then hourly, the same guarded session) keeps the native session ids of every listed chat of each Bot's project (active and archived, never the home chats) in `control/chat-sweep.json`, and once T3's record of a kept chat (or of a recorded `chatThreadIds` one, in the Bot folder) is deleted in this project (`deletedAt`) removes its sessions and log the same way (`removeChatTranscripts`; none of a session a home or listed chat uses), again at each sweep for a day. T3 never hard-deletes a thread, so "no such thread" for a home, listed or kept chat means another database (a reset or restored home, a migration): then, and while the current home chat doesn't read as present in the project, nothing of that Bot's is removed. A failed list, an unreadable record or an unreachable server removes nothing either. `chatRecord` reads the project list once per session |
+| `POST /v1/bots/:bot/chats/capture` `{}` | right before a Bot's delete (bot-web, before removing its project): the launcher lists every thread of the stored state's project from T3 (active and archived) into `<bots-state>/<bot>/threads.json` (6 h), so the folder delete sweeps their logs too (side chats, routines' fresh-chat runs); recorded `chatThreadIds` never name what is swept: `{ threads }`. Phone scopes: `CHAT_ROUTE_SCOPES` (admin), and a BotState write that changes `chatThreadIds` is admin (`chatThreadIdsChanged`) |
+| `GET`/`PUT /v1/bots/:botId/memory/<path>` | a memory file of a Bot folder (`MEMORY.md`, `USER.md` or `memory/…/<name>.md`, up to 4 segments, never an instruction name such as AGENTS.md): `{ path, contents, size, revision }` / `{ contents }` written atomically (512 KiB cap, mode kept). No symlink on the way (403), regular single-link files only (409; also 409 when it vanishes mid-save); missing: 404 `no such memory file`. ETag = content-hash revision; over an existing file PUT needs `If-Match` (428 without, 412 stale); a new file takes none |
+| `GET /v1/notifications` | push through ntfy (FOUNDATION.md §13): `{ config, tokenSet, configured, worker: { state, detail, since }, lastSent, counts, protection, server, defaultClickOrigin, problems }`. `config`: `enabled`, `server`, `topic`, `allowPrivateNetwork`, `privacy` (`summary`/`title-only`), `events` (`needsYou`, `routineDone`, `failed`, `limits`), `quietHours` (`enabled`, `start`, `end`, `timeZone`), `maxPerBotPerHour`, `clickOrigin`, `mutedBots`. Never the token. Off until enabled with a topic |
+| `PUT /v1/notifications` | a patch of `config` plus `token` (a string sets it, `null`/`""` removes it, absent keeps it, except that a new server origin removes it: `tokenCleared`); 16 KiB; unknown fields and wrong types 400. The server is SSRF-checked when it, `allowPrivateNetwork` or `enabled` changes: 400 `private_address` (needs `allowPrivateNetwork`), `blocked_address` (link-local, metadata, reserved: always; the launcher's own ports on loopback: always), `https_required`, `bad_url`; `no_topic` when enabling without one; an unresolvable name saves with `warning`. Then the notifier starts, reloads or stops |
+| `POST /v1/notifications/webpush/key` `{}` | Web Push (docs/hld/phone-loop.md §6): `{ vapidPublicKey }`, the browser's `applicationServerKey`; the key pair (`notifications/secrets/vapid.json`, 0600, Bot-denied) is minted on first use |
+| `PUT /v1/notifications/webpush/subscriptions` `{ endpoint, keys: { p256dh, auth }, label?, expirationTime? }` | register a browser (the same endpoint keeps its id): `WebPushSubscriptionView` `{ id, label, endpointHost, createdAt, lastOkAt, lastError }`. Endpoints only on a known push service (`fcm.googleapis.com`, `*.push.apple.com`, `updates.push.services.mozilla.com`, `*.notify.windows.com`; 400 `push_service_unknown`), https, ≤ 1 KiB; keys a P-256 point and 16 bytes (400 `bad_subscription`); 409 `no_key` before the key, `too_many` past 20. Stored in `notifications/secrets/webpush.json` (0600, Bot-denied); no route ever returns an endpoint or keys. `GET /v1/notifications` adds `webPush: { vapidPublicKey, subscriptions }`, and `events.replyReady` (opt-in, default off) |
+| `DELETE /v1/notifications/webpush/subscriptions/:id` | revoke one device's pushes: `{ removed }` |
+| `POST /v1/notifications/webpush/subscriptions/:id/test` `{}` | one test push to that device (5 a minute); 410 when its push service says it's gone (the entry is removed), 502 for other refusals |
+| `PUT /v1/presence` `{ clientId, view: { kind: "bot", slug } \| null, visible, focused, idleMs }` | phone loop phase 2: which Bot's chat this tab shows (`~/lib/presence` sends it on a change, every 20 s while visible, and a last "not visible" on pagehide). The bearer is the control; an allowed Origin is also required (no Origin: 403 `browser_only`), which keeps scripts from reporting by mistake. Memory only; a report lapses after 45 s. Watching = visible with input within 2 min, focused or not: the notifier holds back that Bot's push of the moment. Attention = a visible, focused tab's last input (`attentionAt`): only attention after a card arrived marks it seen (`seen:<id>` in the push log), and a seen card gets no reminder. A phone's report (a device token) holds a push back but is never attention; a page with no input yet reports a day idle. `{ ok, ttlMs }` |
+| `POST /v1/notifications/test` `{}` | one test push with the saved config (also while off); 409 `no_topic`, 429 after 5 a minute, 400 for the SSRF codes, 502 `ntfy_status`/`network`/`timeout` (the server's body is never echoed). Every refusal here and on PUT has `{ error, code, reason }`: `reason` says which one (e.g. `blocked_address` + `metadata` or `launcher_port`), for bot-kit `pushRefusalText` |
+| `GET /v1/handoffs?bot=<slug>`, `POST /v1/handoffs/:id/send` `{ always? }`, `…/decline`, `…/answer`, `…/stop`, `GET`/`PUT /v1/handoffs/settings` `{ paused?, caps? }`, `POST /v1/handoffs/pause` | handoffs between Bots (docs/hld/handoffs-rooms.md "Phase 1 as built"; `handoffsApi.mjs`, the worker `handoffWorker.mjs`): a Bot's records sent and received (`{ status, problem, records, settings, timeZone }`; `?open=1` only the open ones, of every Bot without `bot`: the roster's and the badge's one read; the launcher reuses the ledger's parse while the file is the same one, its checks run on every read; `status: "broken"` while the ledger can't be read: nothing is delivered and every run counts as a handoff run), Send once or Always allow (the pair's rule: this direction, owner-started chains, bound to both Bots' identities), Don't send or Keep here, Send back the held answer, Stop, the pause and the daily caps (1-50); `pause` is Stop all's (and a roster Stop's): handoffs pause until Settings turns them back on (`settings.pausedBy: "stop"`). 409 when a tap doesn't apply now (a cap, one still open, a Bot made again on the slug, Always allow on a handoff whose text OpenBots marked), 503 without the worker. Phone scopes: the reads `read`, `pause` `limits` (it only narrows), every tap and the settings `admin` |
+| `GET /v1/routines/clock` / `PUT /v1/routines/clock` `{ timeZone }` / `PUT|DELETE /v1/routines/clock/:taskId` | the routine clock (`src/limits/clock.mjs`, docs/hld/routine-proposals.md): the server's zone, the install's (the owner's; the first browser that sees none sets it), and each routine's record (bot-kit `RoutineClockEntry`: its wall time and zone, a once routine's state, the proposal card it came from). bot-web saves a record with every routine it saves (`~/lib/routineClock` `saveRoutine`) |
+| `GET /v1/limits` / `PUT /v1/limits` `{ defaults: { runsPerDay?, weightedTokensPerDay? } }` | the cap on automatic work (bot-kit `limits` `LimitsOverview`): the launcher's `timeZone`, `day`, `resetsAt` (next local midnight), `defaults` (48 runs, no token cap), `worker` (`running`/`starting`/`error`/`off`), and every Bot's status |
+| `GET /v1/bots/:botId/limits` / `PUT …` `{ runsPerDay?: n\|null, weightedTokensPerDay?: n\|null\|"default", resume?, acknowledge? }` | one Bot (`BotLimitsResponse`): `limits`, `override`, `today` (automatic and manual runs, weighted tokens), today's `pause` (which routines, T3 `updatedAt`), `events`, `armedSince` per routine (for missed slots). `acknowledge` = Keep paused; `resume` = Raise and resume (409 `still_over_cap` while the cap is at or below today's count, 409 with nothing paused, 503 without T3, 404 for a Bot the launcher has no state for). Entries carry the Bot's `identity` (bots.mjs `botIdentity`, as connector archives), so a new Bot on a deleted one's slug never inherits them |
+| `DELETE /v1/bots/:botId/limits` | `{ removed: { config, ledger } }`: drops a deleted Bot's caps and counts (bot-web's `deleteBot`, after its connector state; a failure doesn't stop the delete) |
+| `POST /v1/devices/codes` `{ label? }` | remote access (docs/hld/phone-loop.md §7.6, §7.10): a phone claim code `{ code, expiresAt, link }` (12 Crockford characters, one use, 10 minutes, ≤ 5 open, memory only; 5 wrong tries void all). The master token on a local request only; 409 `remote_off` while remote access is off |
+| `POST /v1/devices/claim` `{ code, label }` | no bearer: a remote request (the owner's login) with the remote web Origin, JSON, 10 a minute in total: `{ device, controlToken: "obd_<id>.<secret>", server: { url, pairingCode } }` (a 2-minute pairing with `orchestration:read` and `orchestration:operate` only, labelled `openbots-device:<id>`). 401 `bad_code` / `codes_voided` |
+| `GET`/`DELETE /v1/devices/self`, `POST …/self/renew`, `POST …/self/renewed` | this credential: `{ device, scopes, local, remote, renewDueAt }` (the master token: `device: null`, every scope) / Sign out this phone / a fresh pairing and a rotated token (the old one works 2 minutes or until the new one is used) / revoke the sessions from before the renewal |
+| `GET /v1/devices`, `DELETE /v1/devices`, `DELETE /v1/devices/:id` | `admin`: the phones; Revoke all phones (voids codes); Revoke one. A revoke removes the record, its Web Push subscriptions and its server sessions (by label): `{ revoked, sessionsRevoked, sessionsProblem }` |
+| `GET /v1/remote`, `POST /v1/remote/check`, `POST /v1/remote/off` | `admin`: `{ state, host, ports, owner, urls, verifiedAt, off, problem, devices, gate, router, layout }`; a check now (the supervisor's re-verification); off (never on: `openbots url` / `remote enable` only) |
+| `GET /v1/bots/:botId/spec`, `GET /v1/bots/:botId/memory` | `read`: bot.json `{ contents }` and the memory files `{ files: [{ path, size }] }` of a Bot folder, regular files only, never through a link (a phone's server session can't read files) |
+
+**Remote requests and scopes:** a request is remote when its Host is the remote launcher name or it
+carries a Tailscale or X-Forwarded header; it needs remote access on, the owner's
+`Tailscale-User-Login` (absent: 403), the remote web Origin only, and a device token bound to that
+Origin (the master token: 403 `local_only`). Every route's scope is in `control/scopes.mjs`; a
+phone (every scope but `admin` and `device:mint`) gets 403 `{ code: "local_only", error: "Change
+this on your computer." }` for the rest, and field rules on `PUT …/state`, `PUT /v1/notifications`
+and `PUT …/limits`. **One origin (v0.4 M4, remote.json `layout: "one-origin"`):** Tailscale Serve
+maps one port to the router (`src/remote/router.mjs`, 127.0.0.1:4778, held by the remote manager
+like the gate), which hands `/v1/*` to this API, the server's paths (`/.well-known`, `/oauth`,
+`/api`, `/ws`, `/mcp`, any case or encoding) to the gate and the rest to the static server, in
+process, after the gate's own `canonicalTarget` (it refuses what the gate refuses, and adds no
+authority). `ports.web/server/launcher` are then one port, so every URL a reader builds is the one
+origin. A browser sends no Origin on a same-origin GET: there only (one origin, the remote name),
+`Sec-Fetch-Site: same-origin` stands for the remote web Origin a device token is bound to.
+
+```ts
+const control = launcherControlClient();             // the active server's launcher; null without a token for it
+const info = await control?.ensureBotsProvider();     // { configDir, sandbox, mcpServers, loginCommand, … }
+if (info?.ok) await runCommand(t3.bots.ensureProviderInstance, { environmentId, configDir: info.value.configDir });
+```
+
+**The bots provider instance:** Bots run on T3 instance `claude-bots` (driver `claudeAgent`)
+whose `CLAUDE_CONFIG_DIR` is `<state>/claude-bots/`, never `~/.claude`. T3's own built-in `claudeAgent`
+and `codex` stay off in OpenBots' T3 (Rules; FOUNDATION.md §11g). The control API owns the
+directory and its settings (see FOUNDATION.md §11); the adapter registers the instance with T3
+(`server.updateSettings`, needs `providers:manage` and `orchestration:operate`). Whether it is
+logged in is T3's call (`t3.bots.providerStatusAtom(env).authenticated`): a one-time
+`CLAUDE_CONFIG_DIR=<state>/claude-bots claude` then `/login`, an API key, or inherited Bedrock
+(as on the AL2 dev host). Never copy or symlink credentials. Bot threads are always Supervised
+(`RUNTIME_MODES.supervised`). **Bots run ONLY on `claude-bots` or `codex-bots`** (plus `fake` in dev builds):
+`botProviderRefusal` in the adapter refuses anything else in `t3.bots.createWorkspace`/`update` and a Bot
+thread's `setModel`, the launcher refuses it in BotState writes (409 `provider_not_allowed`), and a client
+built with `allowAnyProvider` (dev) may add only the fake agent (`fake`, or a worktree's own
+`fake-wt-<hash>[-pid]` from `smoke:fake --worktree-agent`, `isFakeAgentInstance`). bot-web turns that on in Vite dev builds
+(`npm run dev`, `npm run dev:web`), in `npm run preview:web` (its `/openbots.json`) and for a launcher-served bundle when the launcher runs in dev
+mode (`--dev`, `OPEN_BOTS_DEV=1`: its `/openbots.json` carries `allowAnyBotProvider: true`), so QA
+can create Bots on the `fake` instance either way; a prod launcher never sets it.
+Bots get **only** the MCP servers `t3-code` and `connectors` plus the opt-in list in the options,
+whoever adds others: a vendor wrapper `claude` may seed its own server into every new config dir,
+and Claude reads `.mcp.json` from every ancestor of a Bot folder (so a server in `~/.mcp.json`
+joins every Bot under `$HOME`). The bots `settings.json` carries Claude's own
+`allowedMcpServers` (fail-closed for every source) plus name denies for every other server seen
+(`mcpPolicy.mjs`, FOUNDATION.md §11a). While any Bot has connectors installed, it also pins every
+stdio server by its exact command line (`serverCommand`: each installed `connectors` entry whose
+`.mcp.json` entry still equals `installed.json`, env included, and the opted-in stdio servers'
+configured commands) and every remote one by URL (`serverUrl`: T3's own `t3-code` at
+`<t3>/mcp` from `<state>/control/endpoints.json`, and opted-in remote servers), so a `connectors` in a
+parent folder's `.mcp.json`, or a remote one, cannot start. `npm run verify:mcp-pins` checks this
+offline against the installed `claude`. Never add an MCP server to Bots by editing that file or a
+Bot folder's `.claude/settings.json`; use `PUT /v1/bots-provider/options {userMcpServers}`. The
+Bash sandbox is required unless the user opts out. On hosts without system `bwrap`/`socat` the
+launcher's own live in `<state>/tools/bin` (this AL2 host: bubblewrap 0.12.0 built from the AL2023
+SRPM, socat from AL2; 0555, sha256-checked against `<state>/tools/sandbox-tools.json` on every
+probe, "sandbox tools changed" fails closed; FOUNDATION.md §5a) and reach only `claude-bots`: the
+instance's T3 `environment` sets a `PATH` the launcher BUILDS (T3 does not expand `$PATH`):
+`tools/bin`, root-owned system dirs, node's own bin dir and the dir of the server's `claude`,
+never the rest of the server's PATH (Claude runs `git` and bwrap outside the sandbox, so a
+program planted in a PATH dir would run with the user's rights); those non-system dirs and their
+install prefixes are write-denied to Bots. `GET /v1/bots-provider` hands it out as
+`providerEnvironment` (with the dedicated `HOME` also the `AWS_CONFIG_FILE`/
+`AWS_SHARED_CREDENTIALS_FILE` pointers and those in `$OPEN_BOTS_HOME_POINTERS`, the `NAME=value`
+pairs in `$OPEN_BOTS_PROVIDER_ENV` (e.g. a wrapper's own switches), and `TMPDIR`/`CLAUDE_CODE_TMPDIR` =
+`<state>/bot-tmp`: the managed names are
+`MANAGED_BOTS_ENVIRONMENT`, the same list in sandbox.mjs and the adapter) and
+`t3.bots.ensureProviderInstance({ …, environment })` applies it (bot-web's Set up; keep passing it
+from any script that upserts the instance; the launcher also refreshes it at every start). Claude's
+`sandbox.bwrapPath` is honored from managed settings only, so it is not an option. The host's
+secrets (`~/.claude`, `~/.codex`, `~/.aws`, `~/.ssh`, `~/.config/gh`, `~/.config/gcloud`,
+`~/.config/op`, `~/.azure`, `~/.docker`, `~/.kube`, `~/.gnupg`, `~/.password-store`,
+`~/.local/share/keyrings`, `~/.t3/userdata`, Claude's `~/.cache/claude-cli-nodejs` (every
+project's MCP logs), the dirs in `$OPEN_BOTS_SECRET_DIRS` (":"-separated, relative to `$HOME` or
+absolute: e.g. a wrapper's telemetry or credential cache), `~/.netrc`, `~/.npmrc`, `~/.git-credentials`,
+`~/.config/git/credentials`, `~/.cargo/credentials{,.toml}`, and `$CODEX_HOME` when set; `config.mjs`
+`HOST_SECRET_DIRS`/`HOST_SECRET_FILES`, the one list to extend) are Read- and sandbox-read-denied
+under the user's home and the dedicated one, in both spellings of each (`verify:bots-offline` (r),
+(r-home)). One Bot cannot read another's Claude data in the
+shared bots config dir: the shared per-session dirs
+(`CLAUDE_SHARED_DATA_DIRS`/`_FILES`: todos, file-history, session-env, shell-snapshots, …) are Read-denied
+(literal paths only: **never write a `Read()` or sandbox read glob**, Claude's Linux sandbox expands it into one
+bwrap mount per matching file and past 9000 arguments every Bot command fails; `verify:bots-offline` (q)),
+the whole dir is sandbox-denyRead, and each Bot folder's root `.claude/settings.json` denies every other
+project dir under `projects/` (other Bots', leftovers; their tool outputs and memory); `projects/` itself
+stays readable because a session reads its own large tool outputs back from it (FOUNDATION.md §11f,
+`verify:bots-offline` (x)). T3's own `t3-code` tools are denied by default:
+every tool the pinned T3 defines is in exactly one of `T3_DENIED_TOOLS`, `T3_ASK_TOOLS` (empty in
+the MVP) and `T3_ALLOWED_TOOLS` (`t3_environment_read`; `request_secret` is denied: only the denied
+`schedule_task` takes its secretRef). **Bots get no browser in
+the MVP:** every `preview_*`/`t3_preview_*` tool is denied (`T3_BROWSER_TOOLS`) and the launcher sets
+T3's `enableAgentBrowserAccess: false`, because an agent tab opens in the user's persistent T3
+browser profile (their sign-ins) and reaches every loopback port (FOUNDATION.md §11e); the Computer
+row says "Not available yet" (`GET /v1/bots-provider` `agentBrowser.allowed: false`). And
+`npm test` fails when a T3 bump adds one (`test/t3Tools.test.mjs`): classify it there (deny unless a
+Bot needs it; always deny one whose arguments T3's server resolves as host paths, like
+`preview_upload` and `html_preview`/`html_render`: T3 reads them outside the sandbox and every
+read deny). The settings' `env` turns background tasks, workflows and background MCP tasks off
+(`MANAGED_ENV`: a background `sleep && echo` gave a Bot a turn of its own, RC-01), and every
+`ensure` drops a wrapper's `model`/`fallbackModel` and sets `outputStyle: "default"` (the Bedrock
+`modelOverrides` stay; `GET /v1/bots-provider` `models` lists what resolves, and bot-web's pickers
+offer only that: Claude silently runs Opus for any other; a chat already on another one sends
+nothing: a calm card above its disabled composer, "<model> isn't available on this computer", offers
+the same switch, and readiness's Your Bots flags the Bot or a routine on its own such model:
+prefs `modelUnavailableHere`, bot-web `ModelBlockedCard`; the intro, Restart intro, queued
+Resume/Steer now, a routine proposal's Create and Run now refuse too (`~/lib/bots`
+`botModelProblem`/`botSendProblem` as their provider problem, `useHostModels()`), and the routine
+row says "model unavailable" (`routine-model-unavailable`); scheduled ones fire in T3 by themselves,
+so the launcher's limits worker pauses every enabled routine on such a model at its next look
+(`limits/models.mjs`: owner-paused ones untouched, never resumed by the launcher, the cap's resumes
+skip them, one needs-you push per routine and model, a `model-paused` limit event), its row then
+says "Paused: <model> isn't available on this computer" and Resume refuses until it's on a model
+that works; test ids `model-blocked`,
+`model-blocked-title`, `model-blocked-switch`, `model-blocked-pick`, QA-2 B3; `node scripts/qa/runtime-fixes-e2e.ts` checks it on a stub model). A listed model is no proof it runs
+(fresh-install QA FI-02: a wrapper mapped Haiku 4.5 to a Bedrock profile the account could not use), so
+the pickers say "on your plan" only for a model that completed a turn here (T3's usage summary under
+the bots dir, bot-kit usage `provenModels`), and a run that fails with "model not available" shows
+a plain card with the raw error folded and a one-click switch (bot-kit chat `modelUnavailable`,
+prefs `switchTargetModel`). What Claude records for a failed API call (its "API Error …" or, for a
+404, its own "There's an issue with the selected model…") is never shown as the Bot's words: the
+feed folds a failed run's last reply into its card by T3's signal first (`apiFailure`: the run
+failed with an `api_error[_<status>]` code and nothing came after the reply), a 404 is the model's
+card, and Try again shows only where it can help (`retryCanHelp`: never after a 4xx but 401/403/408/409/429,
+a too-long prompt, a bad image or a spent budget; those say "The provider refused this message"; a
+401 or 403 is an expired sign-in, "Sign in to <provider> again, then try again." with Try again kept,
+`signInProblem`, `signInName`, feed option `signInTo`; QA-2 B4). T3's own text generation (thread titles, title regeneration, git texts)
+runs on `claude-bots` with the host's own default Haiku (`ANTHROPIC_DEFAULT_HAIKU_MODEL`, `models.hostHaiku`)
+when it resolves, else the newest cheapest model that does (Haiku 5.5 before Haiku 4.5): the
+launcher pins `textGenerationModelSelection` in its T3's settings.json at every start
+(`src/t3Settings.mjs`, FOUNDATION.md §11d), never the user's `codex`. The host's own instructions and skills stay out of Bot
+sessions: the settings carry `claudeMdExcludes` (every CLAUDE.md/AGENTS.md/`.claude/rules/**` from
+the Bots root up to `/`, and the bots dir's own `rules/`) and `skillOverrides` "off" for every
+skill in those folders' `.claude/skills|commands` (FOUNDATION.md §11b); the Bot folder's own
+CLAUDE.md/AGENTS.md always load. **The Skill tool is denied** (`permissions.deny: ["Skill"]`,
+`SKILL_TOOL_DENY`): a skill's `allowed-tools` pre-approve tool calls once its launch is approved,
+its `hooks` run outside the sandbox, and a shell can write `notes/.claude/skills/x/SKILL.md`
+which Claude lists in the same session, too soon for any `ensure`. Do NOT close that with bare
+`ask` rules on Bash/WebFetch/Write/Edit: Claude evaluates ask before allow, and T3 sends "Allow
+this session" as a session `allow` rule, so every later call would ask again. Do not add any
+allow rule for those tools either. When Bot-side skills ship (none do in v1), replace the blanket
+deny with a plugin-only route (FOUNDATION.md §11c "When skills ship"). Agent definitions
+(`.claude/agents`, with `permissionMode`/`hooks`/`mcpServers`) are the same kind of risk: below a
+Bot folder's root Claude 2.1.296 does not load them or any other nested `.claude` tree but skills
+(`verify:bots-offline` (t), with root controls), so the Agent tool stays; the host's own
+`.claude/agents` do load into Bots on a symlinked `$HOME` (at any depth, links followed), so every
+`ensure` denies them by name (`Agent(<name>)`), and denies the `Agent` and `Workflow` tools outright
+while any of them cannot be named, read or bounded (`hostContext.agentTool`; FOUNDATION.md §11c).
+The scan reads a frontmatter only as far as it can vouch for it (a BOM, blanks, one plain or quoted
+`name:` line) and treats everything else YAML can say (two `name` keys, anchors, merge keys, JSON, a
+nested name ...) as a reason to turn the tools off; `verify:bots-offline` checks it against Claude
+itself. Claude's cron and wakeup tools, `SendMessage`/`ListAgents` (cross-session messaging, which
+reached another config dir's sessions) and `Workflow` (it only runs in the background) are denied by
+name (`SELF_DRIVING_TOOLS`). `npm run
+verify:bots-offline` proves the persona deny, the sandbox, the exclusions, the built PATH (a
+planted `git` never runs) and the skill gap with no model.
+
+**The Codex Bots instance** (docs/hld/codex-bots.md, FOUNDATION.md §11i): T3 instance `codex-bots`
+(driver `codex`, `homePath` = `<state>/codex-bots`, so `CODEX_HOME` is never `~/.codex`; no
+`shadowHomePath`, no `binaryPath`, launch args `CODEX_LAUNCH_ARGS`: `--strict-config`, prompt logging
+off, every OTel exporter `"none"` and `approvals_reviewer="user"`, pinned above config.toml; the managed env
+`PATH`, the `$OPEN_BOTS_PROVIDER_ENV` variables, and `TMPDIR=<state>/codex-bots-tmp`, so
+Codex's own and an approved command's temp files never go to `/tmp`; the profile also denies the
+user's Claude temp dirs and `<state>/bot-tmp` when they exist, FOUNDATION.md §11j).
+Set up runs `POST /v1/codex-bots/ensure` first, then `t3.bots.ensureCodexProviderInstance`, then a
+provider refresh (`lib/codexBots.ts` `setUpCodexBots`); never register it before the config exists.
+The launcher's `config.toml` (`codexBotsConfig.mjs`) selects the `openbots` permission profile (the
+same host-secret read denies, resolved spellings), turns off ChatGPT apps, plugins, memories, skills
+and the ancestor walk, filters the env, and gives T3's `t3-code` tools the claude-bots policy. A Codex
+approval request cannot say whether the command leaves the sandbox, so the adapter's
+`respondToApproval` asks the launcher's `approval-check` (`ThreadOptions.codexApprovalCheck`) and
+refuses everything but `sandboxed` commands and `allowed` file changes, a repeated `nativeId`, a
+second answer, and any runtime mode but Supervised on a Bot thread. bot-web shows the same verdict on
+the card (Deny only otherwise) and a Codex run blocker (sandbox, instance, login, T3's entry drifting
+from the managed one, a Bot folder holding `.codex/` and the rest). Answer Codex Bot approvals only in
+OpenBots: T3's own web UI can answer them directly, past the gate (only the user, with their pairing;
+`CODEX_T3_WARNING`, readiness `codex-t3-approvals`). The approval check is bound to the asking
+thread's Bot folder (`folder`), and the config is ensured again every 12 minutes. Codex Bots get no connectors.
+`npm run verify:codex-bots-offline` proves all of it with no model, and stamps the Codex binary
+it passed on (`<state>/control/codex-verified.json`; when the `codex` on PATH is a wrapper, set
+`OPEN_BOTS_CODEX_NATIVE` to the native binary's absolute path: the launcher then treats `codex` as a
+wrapper, pins the verified binary to that file and re-renders `config.toml` after its sandbox trial): while the installed Codex is another one,
+command cards offer Allow once only (`npm run codex:check`, a notice at the end of `npm run
+check`, the readiness "Codex approvals" warning, also in Settings; `t3:bump` reruns the suite). `node scripts/qa/codex-bots-stub-e2e.ts
+--web-port N [--fake-home]` runs the gate end to end through a private T3 with a loopback stub as
+the model (no model call): nativeId = call_id per kind, verdicts, bot-web's buttons, refused
+injected accepts. Saved approval rules ("Always allow", docs/hld/saved-rules.md §16, in progress) keep
+each Bot's rules in `<state>/rules/<botId>.json` (0600, `rules.mjs`, denied to every Bot), matched
+byte for byte (`ruleMatch.mjs`), and are answered through the launcher's own T3 session:
+`node scripts/qa/rules-scope-e2e.ts` proves that session can answer a card and that
+`orchestration:read` alone can't (rerun on every T3 bump). `node scripts/qa/rules-e2e.ts` runs saved rules end to end through a private T3 with a stub model (no model call): "Always allow" on an edit, a command and a WebFetch (`.invalid` hosts), then the next matching card answered by the launcher through T3; "Allow next time" on a card a Stop closed (the next turn's same command answered by it) and on one a restart closed. bot-web asks about the newest few closed cards of a chat (`ruleCandidates`; with a phone credential no card at all, which never saves a rule; never a card its owner denied in this browser, `rememberOwnerNo`) and offers it on a restart's read-only card and under the line a Stop leaves (bot-ui `NextTimeOffer`, test ids `next-time-offer`, `next-time-allow`, `next-time-saved`); every Rules list on screen reads again after a rule is made, used, revoked, suspended or resumed in the tab (`notifyRulesChanged`). Destination rules (`ruleDestination.mjs`) use bot-kit's own draft-card logic; `verify:bots-offline` (sr-dest) and (sr-web) measure them on real Claude. `scripts/qa/codex-bots-real.ts` is the real-model run (Bedrock; turns only
+when asked). Codex denies name only existing paths: its bwrap creates a missing
+deny target as an empty 0444 file on the host (FOUNDATION.md §11i). Approval cards carry
+`data-request-id`.
+
+## bot-web: adding a feature
+
+Each feature owns `apps/bot-web/src/features/<id>/` and default-exports its definition from
+`register.ts`. `src/features/index.ts` collects every `*/register.ts` with `import.meta.glob`,
+so **adding a feature never edits a shared file**. Ids must be unique (checked at startup) and
+the feature id must equal the folder name.
+
+```ts
+// apps/bot-web/src/features/roster/register.tsx  (register.ts or .tsx)
+import { createRoute, Link } from "@tanstack/react-router";
+import { PlusIcon } from "lucide-react";
+import { defineFeature } from "../../app/registry/types";
+import { ToolbarButton } from "../../app/shell/Toolbar";
+import { BotProfile } from "./BotProfile";
+import { NewBotPage } from "./NewBotPage";
+import { RosterSection } from "./RosterSection";
+import { useBotJumpCommands } from "./useBotJumpCommands";
+
+export default defineFeature({
+  id: "roster",
+  routes: ({ shell }) => [createRoute({ getParentRoute: () => shell, path: "/bots/new", component: NewBotPage })],
+  sidebar: [{ id: "roster.bots", order: 100, slot: "main", component: RosterSection }],
+  toolbar: [
+    {
+      id: "roster.new-bot",
+      order: 100,
+      area: "end",
+      component: ({ mode }) => (
+        <ToolbarButton label="New Bot" mode={mode} render={<Link to="/bots/new" />}><PlusIcon /></ToolbarButton>
+      ),
+    },
+  ],
+  details: [
+    { id: "roster.profile", order: 10, title: "Profile", when: (s) => s.kind === "bot", component: BotProfile },
+  ],
+  commands: [
+    { id: "roster.new-bot", title: "New Bot…", group: "Bots", shortcut: "mod+shift+n", run: ({ navigate }) => navigate("/bots/new") },
+  ],
+  paletteSources: [{ id: "roster.jump", group: "Bots", useCommands: useBotJumpCommands }],
+});
+```
+
+- **Routes**: code-based TanStack routes. Parent on `shell` (inside the 3-pane frame) or `root`
+  (full screen, e.g. `/pair`). Never import `app/router` from a feature (import cycle).
+  Pages start with `<PageHeader title=… actions=…/>` and `<PageBody>` from `~/app/shell/PageHeader`
+  (52px top bar; on phones a floating 44px back button and details toggle).
+- **Route ownership**: every path has one owner; two features registering the same path fail
+  at startup. `/bots/$slug` belongs to the **chat core** (Bot home chat), `/rooms/$slug` to group
+  chats. System pages under them use reserved segments (`RESERVED_SEGMENTS` in
+  `app/shell/selection.ts`: `new`, `import`, `export`, `templates`, `archived`, `hidden`,
+  `settings`, `search`, `pinned`), e.g. `/bots/new` for the Bot lifecycle feature; Bot/Room slugs must not
+  use them (`isReservedSegment`). To add a page "under" a route you do not own, register a
+  flat shell route with the full path (`/bots/$slug/memory`); never nest into another feature's
+  route object.
+- **URL conventions** (the shell derives its selection from them):
+  `/bots/:slug` a Bot, `/rooms/:slug` a Room, `/threads/:environmentId/:threadId` a raw T3 thread.
+  `useShell().selection` gives `{ kind: "bot" | "room" | "thread" | "none", … }`.
+- **Sidebar sections**: `slot` `top` (under the header), `main` (the scrolling roster),
+  `footer` (desktop/tablet bottom; on phones they move into the account sheet). `order` 0-99 is
+  reserved for core; features use 100+. Use `SidebarSectionHeading` (hidden on phones, like the
+  mockup); the roster shows its headings only once the user made a section (bot-kit roster
+  `showsSectionHeadings`). Footer rows must be ≥44px on phones (`max-md:min-h-11`). Footer order (mockup):
+  100-119 Hidden Bots (Bot lifecycle), 120 `account.connect-apps`, 900 `account.row` (host, the
+  plan meter once reported, a Settings gear `account-settings-gear`; opens the account popover).
+  Quiet at rest (simplify-v04 change 4): a footer row renders only when it has something (Hidden
+  Bots once one is hidden, Connect apps while an app needs attention), so the footer is usually
+  the one account row. The theme is in the account menu and Settings, not the footer. On phones
+  the account sheet lists the other features' footer rows.
+- **Toolbar items** (`toolbar`): buttons in the roster header. `area: "end"` sits by the
+  search button (brand row on desktop/tablet, right side of the phone home bar); `area:
+  "start"` is the phone home bar's left slot, where the account feature's avatar
+  (`account.sheet`, phones only) replaces the shell's default account button. Render them with `<ToolbarButton mode=…>` so they are
+  28px icon buttons on desktop and 44px floating circles on phones.
+- **Details sections** (the Bot panel): rendered in the right column (desktop), T3's right sheet
+  (tablet) or a bottom sheet (phone), the sheets with a "Done" pill; `when(selection)` filters them.
+  The panel exists only on a Bot's routes and is closed until opened (`app/shell/panel.ts`,
+  simplify-v04 change 1): the desktop column remembers an open choice (`openbots:details-open`),
+  ⌘\ and the header toggle do nothing elsewhere, and pages without a Bot have no toggle. Register
+  sections for `selection.kind === "bot"` only; anything that opens one calls `setDetailsOpen(true)`
+  first (e2es open it the same way: the toggle, `[aria-label="Toggle details"]`, or ⌘\).
+- **Commands** appear in the ⌘K palette and may declare one chord: `mod+k`, `mod+shift+l`,
+  `alt+h`, `?`, `mod+\`. `mod` = ⌘ on macOS, Ctrl elsewhere. Chords match the physical key
+  (`KeyboardEvent.code`), so Option/Shift layers work; plain-key chords (`?`) never fire while
+  typing. A shortcut may also be a short sequence of plain keys, `"g h"` (each next key within
+  1.2 s). Duplicate chords, and a sequence overlapping another shortcut (`g` vs `g h`), fail at
+  startup. Taken: `mod+k` palette, `mod+b` roster sidebar, `mod+\` details, `mod+,` settings,
+  `mod+shift+l` theme, `alt+h` and `g h` home, `alt+arrowup`/`alt+arrowdown` previous/next Bot,
+  `mod+1`…`mod+9` pinned Bots, `?` shortcut sheet, `mod+n` New Bot (bots), `mod+f` find in chat
+  (only while a chat is on screen, else the browser's find). Reserved for chat:
+  `mod+.` Stop, Enter/Shift+Enter in the composer. Browser tabs never deliver `mod+1`…`9`,
+  `mod+n`, `mod+t`, `mod+w` (an app window does); the `?` sheet notes it (roster `browserReserved`).
+  Optional `icon`/`detail` render before/after the palette title and `description` under it (a
+  message's snippet); `palette: false` keeps a
+  shortcut out of the palette (a second key for a listed command); `whileTyping: false` keeps
+  even a mod/alt chord from firing in a text field (⌥↑/⌥↓ and ⌘1…9 do this). The `?` sheet and
+  Settings › Keyboard shortcuts render `app/shell/ShortcutList` (`shortcutSheet.ts`: one row per
+  title, numbered series collapse to "1–9").
+- **Dynamic palette entries** (`paletteSources`): `useCommands` is a hook the palette calls on
+  each render (read atoms, return a memoized array), e.g. "Jump to <Bot>" per Bot or "Run
+  <routine>". Their ids are namespaced `<source>:<id>`; they cannot have shortcuts.
+  `placement: "top"` lists them before the registered commands while nothing is typed (the
+  roster's Bot jumps) and `emptyLimit` caps them until the user types (5 jumps); with a query
+  everything ranks by bot-kit `search` (`fuzzyScore`). A source with `matchesQuery: true` (the
+  search feature's Messages) gets the query in `useCommands(query)` and returns only what matches:
+  never fuzzy-filtered, listed after everything ranked; `useStatus(query, { messagesOnly })` adds
+  a line ("Searching messages…"). A quoted query (`"invoice"`) lists only those sources (bot-kit
+  `parsePaletteQuery`).
+- **Overlays** (`overlays`): components mounted once in the shell outside every pane, for
+  dialogs that commands open and small live stores commands read (the roster's shortcut sheet,
+  Stop all confirmation, `currentRoster()`). Render nothing until needed.
+- **Shell controls** for components and commands: `useShell()` → `mode`, `selection`,
+  `openPalette`, `toggleDetails`/`setDetailsOpen`, `toggleSidebar`.
+- **The chat** (`features/chat/`) owns `/bots/:slug` (the Bot's pinned home thread; the Bot is
+  the project whose folder is named by the slug, identity from its `bot.json`) and renders the
+  same `ChatView` at `/threads/:environmentId/:threadId`. Three layers, keep them apart:
+  - adapter `t3.thread.chatAtom(env, thread)` → `ThreadChatView` (typed `ChatItem`s with an
+    `unknown` fallback, pending approvals/questions from runtime requests, run activity, queue)
+    plus the commands: `send` (dispatch `start`/`steer`/`queue`; one T3 start-turn with the
+    images inside, so T3 orders it with a Stop; images T3 would refuse fail first,
+    `imagesRefusal`; `sendFailure` reads a failure as "refused" by T3, "not-sent" (failed before
+    the dispatch: storing images, connecting) or "unknown" (the answer was lost; T3 upserts
+    messages by id, so a copy is never refused). bot-web queues only a steer T3 refused, keeps
+    the text with the real reason for "not-sent", only says it can't tell for "unknown", and a
+    new message's Retry sends the same message again, images included (its message id, and its
+    command id unless T3 refused it, so T3 replays a try it took; one try at a time); only for
+    sends, never for commands T3 can fail after saving), `interrupt` (holds the queue, then answers `cancel` to the stopped run's live
+    approvals: T3's Claude adapter leaves them pending; the view also reads a live request still
+    pending on an ended run as closed, `requestEndedWithRun`, flagged `requests[].leftOpen`, and
+    the chat closes each in T3 once with `closeLeftOpen`, per tab and across tabs: `leftOpen.ts`),
+    `resumeQueue`, `cancelQueued`, `steerQueued`, `respondToApproval` (refuses `acceptAlways`,
+    and `acceptForSession` unless `@open-bots/t3-adapter/policy` allows it: an allowlist of
+    native-linked commands, file edits, Claude built-ins and T3's own tools that say what they
+    run; "Allow edits this session" on a Claude Bot's file change also starts a session grant that
+    `autoAllowEdit` uses for that session's later file-change cards, answering each Allow once, in memory only, `editGrants`
+    for the chip and feed, FOUNDATION.md §11k), `answerQuestion` (refuses answers that remember a permission, for every ACP form
+    elicitation), `dismissQuestion`,
+    `answerSecret`, `loadEarlier`, `getItem` (full tool input over 16 KB), `setModel`,
+    `setRuntimeMode`, `markVisited`, `markUnread` (T3 `thread.mark-unread`; needs a finished
+    run), `attachmentUrlAtom`, and `fetchPreview` (a thread's newest visible message, once: it
+    mounts the thread state, waits until live, reads it and unmounts; T3's shell rows never carry
+    message text, so roster status lines of idle/unread Bots on screen use it, cached per
+    `latestRunCompletedAt`; with `pendingRequestId` it also says what a waiting Bot's request is
+    about, `pending`, via policy `pendingApprovalTarget`, for "Wants to use Notes"; visitedAt for `markVisited` is the shell row's time, bot-kit
+    `visitWatermark`, never the browser clock);
+  - `@open-bots/bot-kit/chat`: `createBotFeedDeriver()` turns it into `BotFeedRow`s (bubbles,
+    "Worked for Xs ›" folds, chips, cards, drafts, the one pending row), plus pure helpers
+    (connector tool names/classes, drafts, approval buttons, question drafts, composer keys);
+  - `@open-bots/bot-ui/chat/*`: props-only renderers (`FeedRows`, `Cards`, `BotAvatar`,
+    `AppTile`, `ChatCard`) and T3 copies (`WorkLog`, `HtmlRenderFrame`; `markdown/BotMarkdown`,
+    where a single newline is a line break unless `softBreaks={false}`).
+  Real Claude through the pinned T3 (FOUNDATION "Upstream asks" 3-5): reply text arrives whole per
+  block (the pending row says "Working" until something shows, "Thinking" only for a real thought,
+  and "Writing" once a thought ends or, on Bedrock where thoughts arrive empty, once the provider
+  reports a block that showed nothing: `activity.providerReportedAt`), a Stop leaves approvals pending (see
+  `interrupt`), and a file-change card has only the path (it says the server sent no content). The fake
+  scripts `memory-edit` and `stale-approval` (`ask.leaveOpen`) cover the cards;
+  `node scripts/qa/chat-claude-fixes-e2e.ts --web-port N [--t3-port 4801 --control-port 4802 --dev-port 5197] --out DIR`
+  checks them in headless Chrome on a private throwaway T3 running this checkout's agent (shots at
+  1440 and 390 in both themes; build bot-web and start `OPEN_BOTS_WEB_PORT=N
+  OPEN_BOTS_DEFAULT_SERVER_URL=http://127.0.0.1:4801 npm run preview:web`
+  first). Its image-send and Retry checks drive the app's own client from the page, which only Vite
+  dev serves: the script starts a dev server of this checkout on `--dev-port` for them and stops it.
+  QA without the lifecycle UI: `node scripts/qa/chat-bot.ts --root <scratch> [--slug … --name …]`
+  makes a Bot on :4773 (`--cleanup <projectId>` removes it, `--fill <threadId>` adds history).
+  Rendering guide: `docs/research/14-t3-chat-implementation-guide.md`.
+- **The Bot details pane** (`features/details/`, F3) registers `bare` details sections (they draw
+  their own heading) for a Bot selection: identity, Computer / Usage / Notifications, Routines,
+  Memory; plus `/bots/:slug/memory` (files, search, edit) and `/bots/:slug/computer` (the Bot's
+  live browser). Its pure parts are bot-kit `routines`, `memory`, `usage` (`botWeekUsage`) and
+  `chat` (`routineFeedEvents`, `computerSteps`). Hooks for other features: feed rows carry
+  `data-row-key` (`request:<id>` scrolls to a card), `requestRoutineDialog({ slug, routineId })`
+  opens the routine dialog, per-Bot prefs are `prefs.bots[botPrefsKey(env, slug)]`. Real vs
+  estimated usage, learned-today and the memory write rule: FOUNDATION.md §12. Usage counts every
+  turn of the week (older ones from T3's full thread record, stopped ones by their last call) and
+  shows tokens without cache reads, with input, cache writes, output and cache reads apart in the
+  breakdown (RC-06); `node scripts/qa/usage-backfill-e2e.ts` checks the full-record path on a
+  private T3.
+- **The roster** (`features/roster/`, sidebar main 100): status as words, never colour alone (a row's
+  slot, `parts.tsx` `StatusSlot`: the word, else the time; a dot only for unread). Bot sections on desktop/tablet, the phone
+  home (a grid of six pins, the sixth a "+N" tile to `/bots/pinned` past that, then the recency
+  list), row actions, the palette's Bot jumps and the navigation shortcuts.
+  Pure derivation is bot-kit `roster` (`buildRosterView`: sections, pins, `pinnedShown` /
+  `pinnedMore` with `phonePinLimit`, recent, keyboard `order`; `displayName`; `rosterStatus`, `statusLine`, `statusWord`; `stepRoster`). Commands read the live
+  roster with `currentRoster()`. Bot data comes from `~/lib/bots` (re-exported by
+  `features/roster/botData.ts`); pin, hide, section and tag are `updateBotState`, the pin
+  *order* and section *order* are local prefs. QA: `node scripts/qa/roster-bots.ts --out
+  <scratch>/manifest.json` makes the mockup's eight Bots in the launcher's Bot root in mixed
+  states (`--again <manifest> --work a,b` starts long runs, `--cleanup <manifest>` deletes
+  projects, folders and BotState); `node scripts/qa/roster-e2e.mjs [--t3-port 4881 --control-port
+  4882 --web-port 5281]` (build bot-web first) makes them on a private stack (scratch state, the
+  built web app; `roster-bots.ts --placed` stores their placement as BotState) and runs the
+  keyboard and row-action checks;
+  `scripts/qa/roster-screens.mjs --manifest … --out <dir>` shoots 3 layouts × 2 themes beside the
+  mockup; `scripts/qa/roster-measure.mjs --manifest …` counts the wire cost (WebSocket bytes and
+  thread subscriptions over 30 s while an unseen Bot replies; browser.mjs `{"wsStats": …}` step).
+- **Search** (`features/search/`): ⌘K's Messages group (a `matchesQuery` palette source over the
+  adapter's `t3.search`, Bots mapped by project with bot-kit `messageResults`; other projects' chats
+  only with "Show other chats"), `/bots/search?q=` (the phone home's search field, a sidebar `top`
+  section, opens it), and results that open the chat on their message through `requestChatFind`
+  (`features/chat/find/intent.ts`). The chat's find bar (`features/chat/find/`, ⌘F) searches the
+  DOM of the loaded messages (`data-find-text` on user bubbles and replies, buttons skipped), paints
+  CSS Custom Highlights (`::highlight(chat-find)`, `chat-find-active` in `styles/index.css`; a row
+  ring where the browser has none), counts newest first, and pages back through the Feed's
+  `handle.loadEarlier` (the reader's place is kept) until it finds one or the chat's start: 25 pages
+  per search, step or opened result, and a search that ran out remembers its query and pages no
+  further on later scans (new rows, streamed tokens) until the query changes or ↑ (the pure
+  `find/findDecision.ts`). A result's message is found by bot-kit `locateMatchRow` (T3's snippet, "…" cuts off); results show the snippet as plain text (bot-kit `plainSnippet`: T3 cuts it from the Markdown source).
+  QA: `node scripts/qa/search-e2e.ts --web-port N [--t3-port … --control-port …] --out DIR` on a
+  private server with the fake agent (build bot-web first; shots at 1440 and 390, both themes).
+- **Message actions** (research 18 item 10, `features/chat/MessageRows.tsx`, bot-ui
+  `chat/MessageActions.tsx`, bot-kit `chat/messageActions.ts`): on a desktop each message has a
+  toolbar beside it while hovered or focused (its time, React, Quote, Copy; your own messages Send
+  again, the last one Edit as a new message), never animated; a finger's or a pen's long press (the
+  shared hold, `~/lib/hold` `useLongPress` touch-only, timed by `holdMs()`: phones and touch tablets) opens the same in a sheet, with Select text
+  (which lifts the press on that message: `data-hold` blocks selection on touch screens) and Copy
+  of the text as it reads. Send again is only on your own messages without images, sends once per
+  click, and queues while the Bot works; Edit never writes over what the composer holds. Reactions are this browser's only
+  (`openbots.reactions.v1`, one per message, never sent). A quote-reply waits above the composer
+  and goes out as Markdown quote lines above the text (`withQuote`; the reply as it reads on
+  screen, `renderedText`); the bubble shows it as a card (`splitQuote`) that jumps to the newest
+  message before it holding the quote and rings it (`lib/cards` `scrollToMessage`). A long reply
+  (over 720px) folds to 440px with Show more unless it was the newest when it first showed (decided
+  once per row key, so a new reply re-renders no other row); find opens a folded one
+  (`EXPAND_EVENT`). Settings › Appearance › Colored bubbles (`prefs.chat.tintedBubbles`): the chat
+  view is a `data-bot-scope`, where theme.css computes the Bot-derived surfaces again (at :root they
+  kept the default color). T3 can't rewind a Bot's chat (no checkpoints without git; only its
+  Claude and Codex adapters roll back), so Send again and Edit always add a message. QA:
+  `node scripts/qa/chat-polish-e2e.ts --web-port N [--t3-port … --control-port …] --out DIR`
+  (fake script `long-reply`; 28 checks; headless Chrome here has no colour emoji font).
+- **Files** (`features/files/`, docs/hld/files.md): a Bot's chat attaches any file (25 MB): the
+  composer uploads it into the Bot's `inbox/` on send (launcher `control/files.mjs`, the name the
+  server makes) and the message names it (`[file] inbox/<name> · <kind> · <size>`, bot-kit `files`
+  `withFileTrailers`); the bubble shows cards instead (`features/chat/FileCards.tsx`,
+  `splitFileTrailers`). A reply's links into `out/` (`outFileRefs`) get cards under it from one
+  lookup by path per chat (`?path=`, never the capped listing). Listings and the upload quota run
+  under one work budget in the launcher (5,000 entries, 500 folders; `truncated`), so a Bot's
+  folder of 100k entries can't hold the event loop. Every card, row and page opens the shell's one viewer
+  (`previewBotFile`; raster images, PDF in a new tab, text, Markdown, CSV) or downloads
+  (`downloadFile`); `/bots/:slug/files` lists out/ and inbox/, the details pane has a Files
+  section. Bytes only through the launcher (`lib/files.ts`), never a URL a file controls. Phone
+  scopes for phase C: `FILE_ROUTE_SCOPES`. QA: `node scripts/qa/files-e2e.ts --web-port N
+  [--t3-port … --control-port …] --out DIR` (build bot-web first; 27 checks, shots at 1440 dark and
+  light, 390 dark).
+- **Handoffs** (docs/hld/handoffs-rooms.md "Phase 1 measurements" and "Phase 1 as built"; Fable r1): a
+  Bot hands a request to another of the owner's Bots by ending a reply with one `openbots-handoff`
+  block (bot-kit `handoffs`: `parseHandoffBlock`, strict; the persona's working rule teaches it).
+  The launcher's worker (`control/handoffWorker.mjs`, the launcher's T3 session) reads blocks only
+  from finished replies of a Bot's HOME chat after this install enabled handoffs, with the feed's
+  own reading of a reply (bot-kit chat/fenced.ts `replyBlocks`: fence-aware; a handoff fence inside
+  another fence is refused, never recorded), admits them
+  (depth 1: a run a handoff or an answer started can't hand off; caps; the pair-loop guard; one open
+  per pair; the sender's identity-bound `handoff` rule, owner-started chains only, 10 a day), and the
+  owner taps Send once, Always allow or Don't send on the card. Delivery is reserve (T3 `defer_start`),
+  restart (detach every live session while it holds the chat), verify, release, verify by run order
+  (adapter `delivery.ts`; script client `deliver`/`releasePreparedRun`/`cancelQueuedRun`/`interruptRun`):
+  T3 keeps the session id across a restart and queues a start behind an intervening run, so a
+  session id proves nothing. A reservation T3 queued is cancelled (busy, later), one not released in
+  30 s or any failed check is interrupted and refused ("OpenBots couldn't give <B> a clean start for
+  this"); the sweep interrupts reservations the ledger doesn't hold; recovery without a baseline
+  withdraws. Every answer waits for the owner's Send back (`answer-awaiting-owner`), and goes back
+  the same way as an `<answer-…>` envelope. Text from another Bot (task, context, answer) goes
+  through bot-kit `peerText` where it is stored, sent and shown: hidden, control and bidi characters
+  become visible marks the cards draw as chips (in words: "hidden text ×22: …", "flips text
+  direction"; the exact mark in the title and `data-peer-mark`), tag-like text a placeholder; an
+  answer renders in bot-ui `markdown/PeerMarkdown` with bot-kit `peerMarkdown`'s SAFE SUBSET
+  (paragraphs, bold, italic, inline code, fences with their info string as text, lists keeping
+  their numbers, quotes, ATX headings, links as "text (address)"; everything else shown as its
+  source, `data-peer-literal`; plain text, `data-peer-plain`, if any token wouldn't be drawn in
+  order). Every character is drawn or is a syntax marker of a supported construct. The ledger stays small: refused blocks
+  keep no task, at most 100 records a Bot a day, the writer keeps 2,000 records and 4 MiB. Stop all
+  (and a roster Stop) pauses handoffs first (`pauseHandoffs`), for every Bot, and says so in those
+  words: the toast and the roster's note (`handoffs-paused-note`, `handoffs-paused-text`) read bot-kit
+  `HANDOFFS_PAUSED_FOR_ALL` ("Handoffs are paused for all Bots until you turn them back on"; the
+  toast's words are roster `stopNotice`), with Turn back on on a computer ("…from your computer" on
+  a phone), and the Stop all confirmation says it before. A waiting handoff or answer is
+  pushed as needs-you (`control/handoffEvents.mjs` → the notifier → `handleHandoffEvent`), and the
+  roster says so: the Bot whose chat holds the tap (a handoff's sender, an answer's writer, as the
+  push) needs you, "Waits for you · Handoff to <B>" / "Waits for you · Answer for <A>" (the state first), word "Handoff",
+  and counts in the badge (bot-web's and the launcher's push badge, bot-kit handoffs
+  `botsWaitingOnOwner`); a sender whose handoff's answer is still to come reads "Waiting for <B>'s
+  answer" instead of idle (bot-kit handoffs `rosterHandoffs` → roster `RosterBotInput.handoffs`;
+  bot-web reads every Bot's open records in one call, `useOpenHandoffs`: `GET /v1/handoffs?open=1`, 15 s, 5 s while one is open). Nothing
+  is delivered into a chat whose model this host can't run (limits/models.mjs `modelBlocked`:
+  refused, or the answer kept, "<B>'s model isn't available on this computer"). A routine
+  proposal or an app request in a run that is neither the owner's nor a routine's is refused on its
+  card (feed rows' `refused`); without a ledger a run is the owner's only by its own message, and
+  `/threads/:env/:thread` sends a Bot's chat to its Bot's page. The ledger
+  (`<state>/control/handoffs/`, 0600, in every deny) is the ONLY source of provenance: bot-kit feed
+  rows `peer` render only for message ids it names (never from text, `senderThreadId` or
+  `creationSource`), and bot-kit `runOrigin` (owner, routine, handoff, unknown) decides that a
+  card of a handoff run (or of one nobody can attribute, e.g. a broken ledger) offers Allow once
+  and Deny only (adapter: `respondToApproval`/`autoAllowEdit` need `attended`), no saved rule
+  answers it, and no edit grant does. Handoff and result runs count as the receiver's automatic
+  work. bot-web: `~/lib/handoffs` (`useBotHandoffs`, `tapHandoff`, `saveHandoffSettings`),
+  `features/chat/handoffChat.tsx` (the card, the peer bubble, the answer row, the feed option),
+  bot-ui `chat/HandoffCard.tsx`, the queue tray's "Waiting for <A>'s handoff to start" (or "<B>'s answer to come in"), handoff
+  rules in Rules and Settings › Rules, Settings › Handoffs (`#handoffs`: pause, caps). Fake scripts:
+  `handoff <target>` (a reply with a block), `handoff-answer` and `handoff-result` (run by
+  themselves for a delivered `<handoff-…>`/`<answer-…>`; a delivered task that is a fake command
+  runs that command), `injected-page <target>`. QA: `node scripts/qa/handoffs-e2e.ts [--t3-port 4893
+  --control-port 4894 --web-port 5293] [--out DIR]` (a private stack with a fake ntfy, build bot-web
+  first; 79 checks, ~9 min, shots at 1440 and 390 dark, the roster's handoff lines, the pause and
+  the phone chat header (also at 340) in light too: also the chips of a hidden-character answer,
+  the pause after Stop all, the pushes); the gating measurements: `node scripts/qa/handoff-delivery-measure.ts`
+  (fake agent, private stack: what T3 does on a restart, a race, a reservation) and
+  `node scripts/qa/handoff-session-allow-real.ts [--provider claude|codex|both] [--dry-run]` (REAL
+  turns, at most 6: only when asked). Test ids: `handoff-card` (`data-state`
+  waiting/active/done/refused/invalid), `handoff-title`, `handoff-status`, `handoff-task`,
+  `handoff-context`, `handoff-files`, `handoff-answer-line`, `handoff-removed`, `handoff-answer`,
+  `handoff-answer-text` (a `peer-markdown`), `handoff-reason`, `handoff-note`, `handoff-trust`, `handoff-error`,
+  `handoff-hint` (a phone's quiet line), `handoff-paused-link` (`handoff-turn-on`, to `/settings#handoffs`),
+  `handoff-problem`, `handoff-pair`, `handoff-<send|always|decline|stop|send-answer|keep-answer>`
+  (buttons, with `data-action`), `handoff-open-other`, `handoff-row`, `handoff-answer-row`
+  (`handoff-answer-status`, `handoff-answer-hint`, `handoff-row-<action>`), marks as `[data-peer-mark]`
+  chips, an answer's links `[data-peer-link]` and images `[data-peer-image]`, `peer-message` (`data-role` handoff/answer:
+  `peer-label`, `peer-text`, `peer-context`, `peer-consent`, `peer-open`), `queue-handoff`,
+  `rule-handoff` (`rule-handoff-scope`: what it covers), `settings-handoffs` (`handoffs-paused`, `handoffs-cap-<sentPerBot|receivedPerBot|perPair>`,
+  `handoffs-settings-error`); a withdrawn attempt is an `event-chip` (`kind` `handoff-withdrawn`).
+- **Side chats** (docs/hld/side-chats.md): more chats with a Bot besides its pinned home chat, at
+  `/bots/:slug/chats/:threadId` (`BotSideChatPage`: only a thread of the Bot's project, archived
+  ones included; the home chat's id opens the home chat; a server-made id is spelled cleanly in the
+  URL, `thread:` dropped and `:` as `~`, by bot-kit `chatPathSegment`, read back by
+  `chatIdOfSegment`, which also reads an old link's raw id). The details pane's Chats section
+  (`features/details/ChatsSection.tsx`, a sheet on phones) lists the Home chat, the owner's chats
+  newest first, one row per fresh-chat routine (bot-kit `groupChats`: "7 runs · last 7:30 AM";
+  tapping it unfolds the runs, named by when they ran, with Done, Failed or Running) and, folded, Archived; "+" starts one (a "New chat…" row at once), each side
+  chat has Rename, Archive/Unarchive (a toast with Undo) and Delete (asked first) in its ⋯ menu,
+  which a long press on the row opens on touch (the shared hold; the lift opens no chat). A new chat is
+  "New chat" until its first message goes, then takes a title from that message's first line
+  (bot-kit `firstMessageTitle`/`chatTitleFromMessage`: plain text, about 40 characters cut on a word
+  with "…", no model call; `titleChatFromFirstMessage` after the chat's send); one the owner renamed
+  never does (Rename is remembered in this browser, `openbots.renamedChats.v1`). `~/lib/bots`
+  `useBotChats` (bot-kit `botChats`; T3 lists archived threads apart: `t3.shell.archivedAtom`; which
+  routine started a thread: its first run's message, `t3.bots.threadRoutine`, title and time until
+  read) and `startBotChat`/`renameBotChat`/`archiveBotChat`/`deleteBotChat` (`chatsCore.ts`): a new
+  chat's id goes into BotState `chatThreadIds` first, then `t3.bots.createChat` (Supervised, the
+  Bot's model, unpinned); a model move takes every thread of the project along (shell and archived:
+  `t3.bots.archivedThreadIds`). A routine may run in a fresh chat each time (the dialog's "Run in a
+  fresh chat each time": T3's thread-less task, a new thread per run named after it); the home chat
+  shows a `chat-link` row where each ran (bot-kit `routineChatLinks`, feed `chatLinks`; back-to-back
+  runs of one routine are one row with `count`), and a push opens the chat its headline is about
+  (`/bots/<slug>/chats/<thread>`, an allowed push path). On a phone (a device token) chats are
+  started, renamed and archived through its server session, unrecorded (`chatThreadIds` is the
+  computer's: stateScope.mjs, like the home thread and earlier ones), and Delete says "Delete from a
+  computer". A Bot's delete sweeps a stored home thread's log only when the capture lists it, and a
+  server-made id's (`thread:project:<uuid>:<uuid>`) only for the stored project; an id spelled like
+  such a log name (T3 cuts names at 80) never.
+  On a phone the chat header's pill gives the Bot's name priority (`features/chat/headerFit.ts`
+  `phoneHeaderFit`, measured by `usePhoneHeaderFit`): a side chat's title on the line under it (cut
+  to the room left, or dropped but still read out when even the name must be cut); the back button
+  always stays. Every chat header (both layouts) carries the safety line under the name, "Asks
+  first · <apps>" (`features/chat/SafetyLine.tsx` on T3's `ComposerControl`, words from bot-kit chat
+  `chatSafetyLine`; `chat-access`, `data-asks-first`, `data-tone`, `data-opens`): the mode part never
+  drops, and it never overclaims: a Bot's line counts what answers without asking ("Asks first · 2
+  rules · No apps", "· edits allowed this session"; active saved rules from `useBotRules`, the
+  session's edits grant) and its tap opens Rules while there are some, else Apps; a raw chat's
+  states its mode. The phone header is solid canvas down to that line (an 18px fade below it). One
+  vocabulary: "Asks first" as a label, "asks before it acts" in sentences, never "Supervised".
+  Presence names the chat (`view.threadId`); the notifier, reminders, the badge and the limits
+  worker's cap look at every thread of the Bot's project. QA: `node scripts/qa/side-chats-e2e.ts
+  --web-port N [--t3-port 4835 --control-port 4836] --out DIR` (a private server, the fake agent;
+  50 checks, dark shots at 1440 and 390; the titled chat, the long press (touch and pen) and the phone headers in
+  light too). Test ids: `details-chats`, `chat-row` (`data-thread`,
+  `data-home`, `data-archived`), `chat-group` (`data-routine`, `data-runs`), `chat-group-row`,
+  `chat-group-toggle` (the chevron only: the row unfolds), `chat-pending`, `chats-note` (`chats-note-which`, `chats-note-kept`), `routine-own-chat`, `chat-delete-copy`, `side-chat-hint`,
+  `chat-open`, `chat-menu`, `chat-new`, `chat-rename`,
+  `chat-rename-input`, `chat-archive`, `chat-unarchive`, `chat-delete`, `chat-delete-confirm`,
+  `chats-archived-toggle`, `side-chat-title` (on a phone `data-shown` while it shows), `side-chat-home`, `side-chat-archived`, `chat-back`,
+  `chat-header-name`, `chat-header-room`, `chat-link` (`data-status`, `data-count`), `routine-fresh-chat`.
+- Responsive modes come from `useShell().mode` (`desktop` ≥1180, `tablet` 768-1179, `phone`
+  <768). On phones `/` shows the roster with the home bar, every other route is full screen,
+  and body text is 16px. Tap targets ≥44px on phones.
+- Add `data-testid`s to things QA must find.
+
+## Bots: folders, state and lifecycle
+
+- **A Bot** = a T3 project on its folder `<state>/projects/<slug>/` (dev `~/opne-bots-dev/projects`,
+  prod `~/.openbots/projects`; the control API's `GET /v1/bots` `root`) + a pinned, Supervised home
+  thread with auto-settle off + `bot.json` (BotSpec only). The folder name is the slug and the URL
+  segment (`/bots/<slug>`). That root is outside every git checkout (T3 would checkpoint a repo),
+  it is the root the bots settings already guard (persona and `.openbots/**` write denies, MCP
+  discovery), and the control API may delete a folder there, nowhere else.
+- **Folder files:** `bot.json` is the source of truth; `CLAUDE.md` (only `@`-imports),
+  `AGENTS.md` (rules + the OpenBots working rules), `SOUL.md`, `IDENTITY.md` are generated from it
+  and stamped (digests in `BotState.generated`, so hand edits show as drift); `USER.md` and
+  `MEMORY.md` are seeded once and are memory (never regenerated, copied or exported). Persona text
+  is written with every `@` that doesn't follow a letter or digit escaped as `\@` (bot-kit
+  `importSites`/`escapeImports`, no Markdown parsing: Claude would load any `@path`; the at-import
+  lint checks the same sites), and the agent can't write any of the spec or persona files (bots
+  settings). **Every path that makes `bot.json` a new baseline goes through bot-kit `specGate`**:
+  when it no longer matches the digest this install recorded (`specDrift`), duplicate and export
+  are refused (save first), and saving needs the review tick (`saveBot({ …, reviewed })`). The
+  gate is enforced in `~/lib/bots` (`duplicateBot`, `saveBot`) and `planDuplicate`, not only in
+  the pages. Imports start from the previewed, linted bundle, not from a folder's `bot.json`.
+- **A persona or memory edit restarts the Bot's sessions** (FOUNDATION.md §15, RC-02): Claude
+  reads CLAUDE.md and its imports only when a session starts and T3 keeps sessions alive, so
+  `saveBot` (when a session-start file changed: bot-kit `changedSessionFiles`) and a USER.md or
+  MEMORY.md save on the memory page (`restartSessionsForEdit`) call `restartBotSessions`: every
+  thread of the Bot restarts its session through `t3.bots.restartIdleSession` when quiet, and a busy
+  one is kept in this browser (`openbots.sessionRestarts.v1`) for the bots feature's
+  `SessionRestarter` overlay, which restarts it once T3's shell says it is quiet (bot-kit
+  `threadBusyReason`: a run, a queued run, or background work, `ThreadSummary.backgroundTasks`;
+  busy answers back off from 3 s to 5 minutes). The Saved line says when (`saved` has
+  `data-restart`: `applied`, `waiting`, `background`, `retrying` or `none`). Never detach a Bot
+  session yourself while it runs: it interrupts the turn. QA: `node scripts/qa/persona-refresh-e2e.ts`
+  (a private T3; 35 checks).
+- **BotState** (placement: pinned, hidden, section, the Tag chip; T3 refs; routine bindings; grants;
+  audiences; the creation intro's status) lives in the launcher (`/v1/bots/:slug/state`), out of the agent's reach. "Role" is the
+  portable `spec.label`; "Tag" is the local chip (`placement.label`).
+- **A project is a Bot's** only when its folder is exactly `<root>/<slug>` (or the folder its state
+  names, if that is directly under the root): never by folder name alone.
+- **Every feature reads and changes Bots through `~/lib/bots`** (`apps/bot-web/src/lib/bots/`; features
+  never import each other): `useBotDirectory()` / `useBotRecord(slug)` / `useBotCount()` give
+  `BotRecord`s (slug, project, home thread, spec, BotState, revision), joined by bot-kit
+  `joinBotRecords` (`toRosterEntry` makes roster entries, slug included even without a state);
+  `updateBotState(slug, { pinned?, hidden?, section?, tag? })` and `markBotRead(slug)` are the
+  roster's row actions (they never throw; a section or tag with a line break or bidi control is
+  `{ ok: false }`); `createBot` / `duplicateBot` / `saveBot` / `placeBot` / `deleteBot` run bot-kit
+  plans through `t3.bots.createWorkspace` / `update` / `remove` and the control API. The chat
+  resolves `/bots/:slug` with `useBotRecord` too; without a launcher token its fallback only takes
+  the one project on a folder named exactly `slug` (under the Bots root this browser last saw,
+  `knownBotRoots`), with a decodable `bot.json` and a pinned home thread, else "Pair with the
+  launcher to open this Bot".
+- **The directory is computed once per change, for everyone (QA-042):** a derived atom per server
+  over the listing, the shell and the bot.json cache; every `useBotDirectory()` reads the same
+  object, which keeps its identity (and each unchanged record's, bot-kit `reuseRecords`) when no
+  Bot changed, so an update to an unrelated thread re-renders none of its readers. The join is
+  linear (projects indexed by folder, threads by project, once per array; each stored state and
+  bot.json text decoded and digested once), and the adapter's shell keeps the summary of every
+  row T3 didn't touch. Memoize on `directory.records` / a record, not on the shell. Readers'
+  side effects (focus refresh, bot.json reads, folder-key refresh) run once for all of them.
+- **Routes (feature `bots`):** `/bots/new`, `/bots/new/<template|blank>`, `/bots/import`,
+  `/bots/hidden`, and flat `/bots/$slug/{edit,duplicate,delete,export}` beside the chat core's
+  `/bots/$slug`. Routines from templates and imports are always created paused.
+- **The creation intro turn** (bot-kit `bots/intro.ts`): a Bot made in the create form (template
+  or blank; not duplicates or imports) gets ONE first message from OpenBots asking it to restate
+  its role and red lines, list the apps it was given (the launcher's allowlist, or its own
+  `connectors` tools) and ask 2–3 questions (Claude: through `AskUserQuestion`, i.e. T3's question
+  card; other drivers: a numbered list), with per-template topics (`BotTemplate.introTopics`,
+  `BLANK_INTRO_TOPICS`) and no owner-written text in it. `createBot({ …, intro })` records
+  `BotState.intro` `pending` (or `skipped`: the form's "Skip intro", default from Settings ›
+  Intro chat, prefs `newBotIntro`); the bots feature's `IntroSender` overlay sends it with
+  `sendIntro` the first time the Bot's home chat itself (`/bots/<slug>`, never `/apps?setup=1`)
+  is open, so a template's Connect apps step comes first and the session starts with those
+  grants. Once: the T3 command and message ids are `introIds(homeThreadId)` (T3 replays a repeated
+  command, no second turn; the adapter's `send` takes a `commandId`), the outcome goes into
+  BotState (`sent`), and a chat that already started is `skipped`. Its first line is
+  `INTRO_MARKER` (`[open-bots intro]`): the chat deriver shows an unattributed user message with
+  it as a centered "Getting to know you" chip (icon `intro`, the prompt on hover) and the roster
+  never says "You: …" for it. The persona tells the Bot to record the answers in USER.md and
+  MEMORY.md. A launcher that refuses the field (`intro: unknown key`) still gets the Bot, without one.
+  An intro a server restart or Stop cut off (bot-kit `introCutOff`: the chat's last run is an intro
+  attempt's and ended unfinished, nothing running, waiting or queued) gets "Restart intro" above the
+  composer (`~/lib/bots` `restartIntro`): the intro again, saying it is a restart, with the next
+  attempt's fixed ids (`introIds(thread, 2…)`); a completed intro is never offered again. T3
+  refuses a rejected command id for good, so a send T3 certainly didn't run (adapter
+  `sendFailure` "refused" or "not-sent") records its attempt in `BotState.intro.attempt`, and
+  the next send takes the attempt past both that and the last intro run's (a send that may not have
+  reached T3 keeps its ids); a refused first send isn't resent by itself until the chat is opened
+  again (or the toast's Retry), so a refusal never loops.
+- **QA:** `node scripts/qa/bots-lifecycle.ts [--web-port N] [--control-port N]` runs create →
+  edit → export → import → duplicate → rename/hide → a failed create's rollback → a doctored
+  bot.json (no copy, export or blind save) → delete through the UI on :4773 with the fake
+  provider and checks T3, folders and state (cleans up after itself);
+  `node scripts/qa/bots-screens.ts --out DIR` screenshots the gallery, create form, import preview
+  and delete dialog at the three sizes in both themes in one paired session.
+  Scale: `node scripts/qa/bots-scale.ts --count N --extra-threads K --out <scratch>/scale.json`
+  seeds real Bots without turns (`--cleanup <manifest>` removes them);
+  `node scripts/qa/bots-perf.mjs --slug <bot>` times the new-Bot form and a chat (full load and
+  in-app) until shown and until the main thread is quiet.
+  Intro: `node scripts/qa/bots-intro-e2e.ts [--t3-port 4951 --control-port 4952 --web-port 5351] [--shots DIR]`
+  runs the creation intro end to end on a private throwaway stack with this checkout's fake agent: the
+  intro shows no chip and never the owner's bubble (simplify-v04 change 2: its reply says it), question
+  card, reload, answers, Skip intro, a template through Connect apps, T3 replaying the repeated command,
+  40 checks, and create → intro → question card at 1440×900 and 390×844 in both themes. It checks the
+  form's provider before every Create (the default may be the real `claude-bots`). Restart intro and the delete cleanup:
+  `node scripts/qa/lifecycle-cleanup-e2e.ts --web-port N [--t3-port 4811 --control-port 4812]` on a
+  private throwaway T3 (40 checks). Test ids: `intro-cut-off` (`data-attempt`), `intro-restart`,
+  `delete-transcripts`, `delete-kept`, `bot-intro`, `skip-intro`,
+  `skip-intro-note`, Settings `new-bot-intro`, chips `event-chip` (`data-icon`, `intro` for the
+  intro); a failed send is an error toast (`roster-notice`) with Retry (`toast-action`).
+
+## Honest routines and the cap on automatic work
+
+T3's `succeeded` means a routine's prompt was delivered, T3 skips a fixed-time run more than 10
+minutes late without a trace, and Claude reports a plan-limit hit as an ordinary reply. Design and
+evidence: FOUNDATION.md §14.
+
+- **Reply markers** (bot-kit `routines/outcome.ts`, dependency-free, so the launcher and pushes can
+  use them): a reply that is `[SILENT]`/`NO_REPLY` plus at most one short line is quiet (one chip
+  "Morning scan: nothing new" that opens the run; never pushes; a success), unless a line starts with
+  `[ROUTINE_FAILURE]` or a step failed; a line `[ROUTINE_FAILURE] <reason>` fails the run (a failure
+  card; the row reads Failed); a one-line reply that is a provider limit notice in its exact wording
+  ("You've hit your session limit · resets 4:10pm") is a neutral "Hit plan limit" chip (Show reply), never
+  the Bot's answer, in every run. The persona's working rules (`OPEN_BOTS_RULES`) teach both tokens.
+- **Routine rows** (`routineMarker` with `routineRunOutcomes`, `missedRun`, `overdueRun`): Missed (a
+  slot T3 skipped, with Run now), Overdue (a next run 15 minutes past, or a run past its window),
+  Failed, Plan limit, Limit (paused by the cap), on top of T3's own states.
+- **The cap**: the launcher's limits worker (`src/limits/`, every 30 s, its own T3 session
+  `openbots-launcher`) counts routine fires per Bot per local day (Run now is not automatic) and
+  weighted tokens; at the cap (48 by default) it pauses the Bot's enabled routines with T3
+  `setEnabled(false)`, and at local midnight resumes only those nobody touched. Caps and counts
+  belong to one Bot (its `identity`), not the slug: deleting a Bot drops them, and a leftover never
+  applies to a new Bot made on the slug. bot-web shows the
+  "Paused automatic work" card (Keep paused / Raise and resume), chips and the day's count
+  (`~/lib/limits`); the owner's messages are never blocked. `service.subscribe(listener)` hands
+  `{ botId, type: "paused" | "resumed", …, text }` to the push code, and so does `onLimitEvent(listener)`
+  (`src/limits/events.mjs`) for any module in the launcher process. The 80% plan-window warning
+  (`planNotice`) is on Home, in readiness and as a chat chip; Bedrock and API keys say "not reported".
+- **Routines you can ask for** (docs/hld/routine-proposals.md): a Bot can't schedule anything, so
+  it proposes: a fenced `openbots-routine` JSON block in its reply (the working rule in
+  `OPEN_BOTS_RULES` shows the format) that the feed takes out as a `proposal` row (bot-kit
+  `splitProposals`) and the chat shows as a card (bot-ui `ProposalCard`, bot-web
+  `features/chat/ProposalRow.tsx`). The card checks the block strictly on the owner's clock
+  (`parseProposal`: only title, prompt and a daily/every/once schedule, then the form's own
+  `checkDraft`, hidden characters refused), shows the exact prompt as text, the next runs and the runs
+  a day against the cap (one over the cap can't be created), and Create routine saves it through
+  the dialog's path with the card as its source (`proposal:<itemId>:<n>`: one routine per card,
+  remembered across reloads by the routine clock). Nothing is ever applied from the text.
+- **Connect an app from the chat** (docs/hld/connect-from-chat.md): a Bot that needs an app it
+  can't use ends its reply with an `openbots-app` block (`{app, why, access?}`, the working rule
+  shows it; bot-kit `chat/fenced.ts` `splitAppRequests`, `connectors/appRequest.ts`
+  `parseAppRequest`, strict). The feed makes it an `app-request` row, and a failed connector call
+  an `app-attention` row (one per app per run). bot-web `features/chat/AppRequestRow.tsx` shows a
+  card whose state comes only from facts (`appRequestState`: a Claude Bot, Executor set up, its
+  catalog, the saved grant, the imported Bot's ceiling, the sandbox), never from the block. "Give
+  <Bot> <App>…" opens `AppGrantDialog` (Bot settings' `GrantCard` for that app, read only to
+  start whatever the Bot asked for, Sign in through Executor in the same dialog), Save is
+  `saveBotGrants` (the launcher's checks as ever), then `restartBotSessions` (RC-02), then
+  Continue sends one plain message. An attention row shows (and stays) only when Executor's
+  catalog says the app needs a sign-in (read fresh once after a failure: `refreshCatalogFresh`);
+  T3's compact tool output carries no error code. QA: `node scripts/qa/connect-from-chat-e2e.ts
+  [--t3-port 4861 --control-port 4862 --web-port 5261] [--shots DIR]` (a private stack, fake agent
+  and fake Executor, build bot-web first).
+- **Time zones and once**: T3 runs fixed-time routines on the server's wall clock and has no zone
+  or one-shot schedule. Each routine keeps its wall time and zone in the launcher's routine clock;
+  bot-kit `routines/clock.ts` gives T3 the server's `fixed_time` for the next occurrence
+  (`t3ScheduleFor`), and the limits worker re-times the row when DST (either zone's) moves it
+  (`clockActions`, only enabled rows: re-timing a paused one would change the `updatedAt` the
+  midnight resume reads), and only once T3's own next run for the new time is the routine's next
+  occurrence (T3 recomputes from now: on the day DST ends it would run twice). A once routine is a
+  T3 interval of the time left; the worker pauses it after it ran (again if anything resumes it),
+  marks it missed when its time passed, and corrects a drifted interval. `saveRoutine` writes the
+  row paused, saves the record, then resumes it (a failed create deletes the row), and a card is
+  claimed with the launcher first (`claimProposal`). The pane and the
+  dialog show times on the routine's own clock (older routines read from the server's zone exactly,
+  `whenOfSchedule`), never the server's "UTC"; Settings › Routines sets the install's zone.
+- **QA**: `node scripts/qa/control-sidecar.mjs --port 4796 --web-port N --limits-worker
+  --limits-only <botId> [--limits-interval 5000]` runs this checkout's worker for one Bot only (a
+  lock keeps a second worker off a state); `node scripts/qa/honest-routines-e2e.ts [--t3-port 4911
+  --control-port 4912 --web-port 5311] --out DIR` (a private throwaway stack whose own launcher's
+  limits worker pauses the Bot, ~4 min, 29 checks, screenshots);
+  `node scripts/qa/missed-run-e2e.ts --web-port N --out DIR` (a private throwaway T3 on 4797/4798
+  stopped across a slot: a real T3 skip, ~14 min); `node scripts/qa/routine-proposals-e2e.ts
+  --web-port N [--t3-port 4831 --control-port 4832] --out DIR` (a private server, the owner in New
+  York: cards, Create, the server's wall clock, a once reminder run and paused, markup, the cap;
+  ~8 min, dark shots at 1440 and 390). Fake scripts: `quiet`, `routine-failure`, `routine-proposal`,
+  `plan-limit` (the shared `fake` instance runs the main checkout's agent: use inline `/script {…}`
+  there until they merge). Test ids: `limit-card` (`limit-card-title`, `limit-keep`, `limit-raise`,
+  `limit-error`), `limits-usage` (has `data-worker`), `routine-missed`, `routine-run-now`,
+  `routine-honest` (has `data-marker`), `home-plan` (has `data-state`), `event-chip` (has `data-chip`:
+  `quiet`, `plan-limit`, `limit`, `plan-warning`).
+
+## Connectors (apps through Executor)
+
+- **Pieces:** Executor (the vault and app runtime, a sidecar) → `packages/connectors-mcp` (one stdio
+  adapter per Bot, from the Bot folder's `.mcp.json`) → Claude. The launcher fronts Executor
+  (`/v1/executor/*`) and applies grants (`/v1/connectors/:botId/grants`); bot-web never talks to
+  Executor or sees its key. Design: `docs/build/CONNECTORS.md` §6.
+- **Executor lifecycle:** `openbots executor setup` (managed: keys minted in `<state>/executor/secrets`
+  0600 and written once into a new data dir's `keys.json`, which Executor reads with
+  `EXECUTOR_KEY_STORAGE=file`, never from its environment; `executor@<pin>` supervised by
+  `src/sidecar.mjs` on loopback, dev port 4399, prod 4312,
+  started and stopped with `openbots start`/`stop`, never by a T3 restart), `--external --url U
+  --key-file F` (you run it, e.g. as its own Unix user), `--fake` (dev QA: connectors-mcp's
+  FakeBackend over `packages/connectors-mcp/integration/fake-executor.json`, the fake vault). Config:
+  `<state>/control/executor.json`. The key file and data dir are read- and write-denied to Bots in the
+  bots settings (`GET /v1/executor` `protection` checks the written file).
+- **Grants:** an allowlist per Bot (`slug[@account]:classes`), read always on, write / outbound /
+  destructive opt-in, financial off in v1, Claude Bots only. The launcher writes the bundle and the
+  Bot's `.mcp.json` entry, and every `ensure` recomputes from the installed Bots: `permissions.ask`
+  for non-read tools, `permissions.allow` for reads by exact name (any other `mcp__connectors…`
+  allow is dropped), and `allowedMcpServers` pins (`serverCommand` per installed entry, `serverUrl`
+  for T3's `t3-code`). Imported Bots are capped at their spec's `requiredConnectors` (the launcher reads `bot.json` and refuses more: 409 `above_ceiling`; every `ensure` pauses an installed grant above its current cap, `paused: "above_ceiling"`). BotState.grants
+  stays empty: the launcher's allowlist is the one source.
+- **The sandbox rule:** a grant that writes, sends or deletes needs Bash in the required sandbox, or
+  the explicit opt-in (`unsandboxedConnectors`, its own confirm). Kept settings that run commands
+  outside the sandbox (`sandbox.excludedCommands`, `…allowUnixSockets`, `…allowAllUnixSockets`,
+  `sandbox.enableWeakerNestedSandbox`) make it count as off (`policy.escapes`). Without either, such grants are
+  refused and installed ones paused at every `ensure` (no pin, no rules) until fixed. The line every
+  surface shows: "Without the sandbox, approving any shell command can give this Bot full access to
+  every connected app." connectors-mcp `serve` runs only under the `CLAUDE_CONFIG_DIR` it was
+  installed for (the bots config dir) and refuses `.mcp.json` env keys it never generates.
+- **Revoke** is one call; new sessions get no apps, and a running adapter refuses every call from its
+  next one (its manifest changed: `rules_changed`). A session picks up a new grant when T3 restarts
+  it (30 idle minutes, or a server restart).
+- **bot-web:** `~/lib/connectors` (`useExecutor`, `useConnectorCatalog`, `useConnectorsOverview`,
+  `useBotConnectors`, `useBotConnectorCatalog`, `useBotAudit`; `saveBotGrants`, `revokeBotGrants`,
+  `startConnect`/`pollConnection`, `disconnectAccount`); feature `connectors`: `/apps` (Connect apps),
+  `/bots/$slug/apps` (`?setup=1` after creating from a template with suggested apps),
+  `/bots/$slug/apps/activity`, details section "Apps" (order 60, after F3's Memory). The chat passes the Bot's manifest
+  (`connectorCatalog`) so draft vs approval cards follow connectors-mcp's own classes.
+- **Visible scoping** (PLAN "v1 scope after research 16" item 3): bot-kit `connectors` `botAccess` is the "Can access"
+  line (`useBotAccess(slug)` in `~/lib/connectors`; details identity, chat header, roster row tooltip;
+  `revealAppsSection` opens the Apps section). bot-kit `chat` `extractDestination` / `assessDestination` resolve and
+  flag where a draft goes (bot-ui `chat/Destination.tsx` under the draft's header: a risky one needs a tap, an
+  unshown one needs View full request). Cards fail closed (PLAN principle): Gmail `raw` is always read, every
+  spelling of a role is used (`pickRole`), a whole-input catch-all lists what the rows don't show ("Also in the
+  request"), and any of that, a channel name only the Bot gave (shown as the id, flagged), or a look-alike makes
+  the full request required. A call that went through (draft outcome rows' `delivery`) adds the destination to
+  BotState `knownDestinations` (16-hex SHA-256 of the launcher's per-install salt, `GET /v1/bots`
+  `destinationSalt`, and the key; no addresses; `rememberSentDestinations` in `~/lib/bots`).
+  `roomSendNeedsOwnerTap` is the rooms hook (TODO M3).
+- **QA:** `node scripts/qa/connectors-e2e.ts` (fake backend + mock API, 26 checks, cleans up);
+  `node scripts/qa/connectors-editor-e2e.ts [--t3-port 4943 --control-port 4944 --web-port 5343]`
+  (a private throwaway stack with the fake Executor in its scratch state; the grant editor in a
+  headless browser: Save, the opt-in dialog, the launcher's sandbox refusal, paused → read-only,
+  Remove one, Remove all; 29 checks); `npm run verify:mcp-pins [-- --claude <path>]` (offline, the
+  real `claude` against our generated pins);
+  `node scripts/qa/connectors-screens.ts --out DIR [--t3-port 4945 --control-port 4946 --web-port
+  5345]` (a private throwaway stack, the fake agent picked in the create form); `node scripts/qa/connectors-real-turn.ts [--dry-run]
+  [--allow-unsandboxed] [--allow-unverified-login]` makes ONE real Haiku turn on `claude-bots` with a
+  Gmail read+outbound grant (fake Executor, mock API), declines every card, and restores everything
+  (`--dry-run` stops before the model call). The fake Executor's config and fixture are one per
+  state root, shared by the shared server and every sidecar: a script that installs it holds
+  `<state>/run/fake-executor.lock` first (`await holdFakeExecutor(layout)` from `control/executor.mjs`,
+  released after it restores the previous config), so runs from several agents queue ("waiting for
+  another fake-Executor run (pid N)…", 10 minutes at most) instead of restoring each other's config.
+  Test ids: `connect-apps-page`, `app-row` (`data-app`,
+  `data-state`), `connect-app`, `disconnect-app`, `grant-editor`, `grant-card`, `grant-<class>`,
+  `save-grants`, `remove-app`, `revoke-all`, `suggested-app`, `apps-details`, `apps-activity-row`,
+  `activity-row`, `executor-problems`, `check-executor`, `sandbox-notice` (`data-state`
+  `read-only`/`allowed`), `sandbox-warning`, `allow-unsandboxed`, `allow-unsandboxed-dialog`,
+  `confirm-allow-unsandboxed`, `disallow-unsandboxed`, `needs-sandbox`, `make-read-only`,
+  `grant-error` (`data-code`), `grant-saved`, `grant-dirty`, `add-app-item` (`data-app`).
+  `node scripts/qa/destinations-e2e.ts [--t3-port 4941 --control-port 4942 --web-port 5341] [--shots DIR]`
+  checks Can access and the draft destinations in a headless browser on a private throwaway stack (fake
+  provider, the fake Executor in its scratch state, model variables stripped from its environment; 33 checks). Test ids: `chat-access`, `details-access` (`data-state`
+  none/apps/paused), `draft-destination` (`data-state` confirm/confirmed/clear/review/reviewed/loading,
+  `data-review` required/reviewed), `destination-flag` (`data-kind`), `destination-confirm`,
+  `destination-review`, `destination-review-box`, `destination-review-reasons`, `destination-external`,
+  `destination-new`, `draft-view-request`, `draft-request`.
+
+## Testing and QA
+
+- **Unit tests**: Vitest via T3's toolchain (`vp test`), files `src/**/*.test.ts(x)` next to the
+  code, `import { describe, expect, it } from "vite-plus/test"`. Test logic, not markup.
+  `npm test` (all) or `node scripts/ws.mjs test @open-bots/bot-web`.
+- **E2E runs use the production build** (post-MVP QA 2, B1): the minified CSS is not the dev CSS
+  (`--duration-hold: 480ms` ships as `.48s`), so a bug can hide in Vite's dev server. Build first
+  (`node scripts/ws.mjs build @open-bots/bot-web`); a script on a private stack has its launcher
+  serve `apps/bot-web/dist` (`--web-port`), one beside a sidecar or a private T3 serves it with
+  `OPEN_BOTS_WEB_PORT=N npm run preview:web` (persona-refresh and usage-backfill spawn that
+  themselves). The one exception is `fresh-install-app-e2e.ts`: it needs `/dev/chat-cases`, a route
+  only dev builds have, so it stays on `npm run dev:web`. **Read a duration token from JS with
+  `readCssDuration` / `parseCssTime` (`~/lib/cssTime`), never `parseFloat`.**
+  `node scripts/qa/hold-tap-e2e.ts [--web-port 5271 --t3-port 4871 --control-port 4872]` (about a
+  minute, private stack, real CDP touches at 390×844) checks taps against the built bundle: a tap
+  on a roster row or a pin opens the chat, a 250 ms press is still a tap, a 750 ms long press opens
+  the actions sheet, and a message opens its sheet on a long press only.
+- **Quiet at rest (v0.4 M1)**: `node scripts/qa/quiet-e2e.ts [--t3-port 4931 --control-port 4932
+  --web-port 5331] --out DIR [--before]` on a private throwaway stack (three Bots: a handoff and an
+  approval waiting, one idle): the Bot panel closed by default and only on Bot routes, nothing unbuilt
+  on screen, "Asks first" in every chat header (counting saved rules), status words, and simplify §6's
+  safety invariants as explicit checks; it counts each resting screen's elements as simplify §0 does
+  (`--before` on the old build writes `counts-before.json`; the next run compares). Shots at 1440 and
+  390 (and 1024), dark and light; ~7 min.
+- **Fake provider**: `packages/fake-agent` is registered on the isolated server as instance
+  `fake` (driver `acpRegistry`, local command). `/script <name>` plays a step script
+  (`demo` walks the mockup; `inbox-draft`, `approval`, `memory-edit`, `question`, `secret`, `plan`, `tools`,
+  `slow`, `fail`, `routine`, `markdown` cover one card each; `stale-approval` leaves a card pending
+  on a finished run, as real Claude does after a Stop; `quiet`, `routine-failure`, `plan-limit` the
+  reply markers; `intro` plays by itself for bot-web's creation intro, a message whose first line is
+  `[open-bots intro]`; `handoff`, `injected-page` write handoff blocks, and a delivered `<handoff-…>`
+  or `<answer-…>` message plays `handoff-answer`/`handoff-result` by itself; `/script` lists them). Plain text
+  echoes, `/approve <action>` asks for a tool permission, `/slow …` streams for ~10 s,
+  `/think …` emits reasoning first, `/fail` fails the turn, `/persona` replies with the instruction
+  files the session read when it started (CLAUDE.md and its imports, or AGENTS.md: like Claude, a
+  session never reads them again). Format, mappings and limits:
+  `packages/fake-agent/README.md`. Launch threads with
+  `modelSelection: { instanceId: "fake", model: "default" }` (the server's default) in
+  `runtimeMode: "approval-required"`, or no approval or draft cards appear. The shared `fake`
+  instance runs the main checkout's agent; `npm run smoke:fake -- --worktree-agent …` runs yours.
+- **Fixtures**: `packages/fake-agent/fixtures/<script>.<run>.json` are recorded T3 event
+  streams (`npm run smoke:fake -- --all --record`); replay them offline with
+  `replayFixture(loadFixture("demo.accept"))` from `@open-bots/fake-agent/fixtures`.
+- **Driving the app in a browser** (QA agents):
+  1. `npm run openbots -- status` (start it with `npm run dev` if needed) and make sure
+     http://127.0.0.1:5174 answers.
+  2. `npm run openbots -- pair` prints `http://127.0.0.1:5174/pair?host=…&control=…#token=…&controlToken=…`
+     (one-time T3 code, 15 min; the `control` parts appear once the server runs the control API).
+  3. T3 preview tools: `preview_open({ url: <that link>, profileId: "incognito", reuseExistingTab: false })`,
+     then `preview_snapshot`, `preview_click`, `preview_resize` (desktop 1440x900, tablet
+     `ipad-air`, phone `iphone-12-pro`), `preview_set_appearance` for dark. Close tabs with
+     `t3_preview_close`. Incognito tabs keep no storage, so pair in every new tab.
+  4. Without preview tools: `node scripts/qa/browser.mjs --url <link> --wait-for "[data-testid=home]" --screenshot /tmp/x.png`
+     or `--steps steps.json` (goto/waitFor/click/type/press/eval/screenshot/viewport/dark; for motion and performance also reducedMotion/cpuThrottle/playbackRate/touch/tap (`"holdMs": 750` for a long press)/trace), `--width/--height`, `--dark`, `--reduced-motion`, `--fine-pointer` (headless otherwise has no hover).
+     Launch Chrome only through it (or with its `scripts/qa/dbus-reaper.mjs` `chromeEnv`): it runs
+     Chrome without a session bus, so no orphaned `dbus-daemon` eats the user's 128 inotify
+     instances, and stops Chrome's whole process group, any leaked bus and the profile on exit.
+     `node scripts/qa/browser-dbus-check.mjs` checks it (3 launches, no daemon left).
+  Useful test ids: `app-shell` (has `data-layout`), `sidebar`, `main-pane`, `details-pane`,
+  `connection-status` (has `data-state`), `home`, `home-empty`, `home-readiness`, `thread-row`, `command-palette`, `version-skew-banner`,
+  `readiness` and `check-<id>` (has `data-status`), `account-row`, `account-popover`, `account-sheet`,
+  `plan-card`, `connection-notice`, `server-list`, `settings`, `roster`, `roster-section` (has
+  `data-section`), `roster-row` and `roster-pin` (have `data-slug`, `data-status`), `roster-list`,
+  `row-pin`, `row-more`, `row-menu`, `row-sheet`, `shortcut-sheet`, `stop-all-confirm`,
+  `section-dialog`, `roster-notice`, `details-identity`, `details-computer` (has `data-state`),
+  `details-usage` (has `data-backfill`: `idle`/`loading`/`ready`/`too-large`/`error`, and `data-runs` once the count is
+  complete), `usage-breakdown`, `usage-runs`, `usage-tokens`, `usage-input`, `usage-cache-writes`, `usage-output`,
+  `usage-cache-reads`, `usage-token-notes`, `details-notifications` (has `data-push` once push is set up), `details-routines`, `routine-row` (has
+  `data-marker`), `routines-digest`, `routine-dialog`, `details-memory`, `memory-entry` (has
+  `data-learned`), `memory-page`, `memory-file` (has `data-path`), `memory-edit`, `memory-editor`, `memory-save`,
+  `memory-message`, `memory-search`, `computer-view` (has `data-state`), the edit form's `bot-rules`, `save-bot`, `saved`.
+  Push (Settings › Notifications, `#notifications`): `settings-notifications`, `push-enabled`, `push-status` (has
+  `data-state`), `push-connection`, `push-server`, `push-topic`, `push-generate-topic`, `push-token`,
+  `push-remove-token`, `push-token-will-clear`, `push-allow-private`, `push-save`, `push-test`, `push-message`, `push-error`
+  and `push-field-error` (have `data-code` and `data-reason`: the launcher's refusal; the text is bot-kit `pushRefusalText`), `push-title-only`, `push-event-<needsYou|reminders|replyReady|routineDone|failed|limits>`,
+  `push-quiet` (`push-quiet-start`/`-end`), `push-limit`, `push-click-origin`, `push-click-here`, `push-bots`,
+  `push-bot` (has `data-slug`), `readiness-push`. This device (Settings › This device, `#this-device`):
+  `settings-this-device`, `device-push` (`device-push-row`), `device-push-old`, `device-reply-offer`
+  (`device-reply-yes`, `device-reply-no`), `device-test`, `device-message`, `device-error`, `device-list`,
+  `device-row` (has `data-id`), `device-remove`. The installable app: `reach-banner` (has `data-state`:
+  `phone-offline`/`computer-unreachable`/`server-down`, and `data-waiting` when a push opened it for a
+  Bot that waits), `connection-notice` `data-state="computer-unreachable"`, `card-link-closed`,
+  `card-waiting` ("Waiting since 9:14 AM" under a card that has waited a minute); the
+  Update ready toast is a `roster-notice` with a `toast-action` Reload.
+- **Phone loop QA (the installable app and Web Push):** build bot-web, then
+  `node scripts/qa/phone-loop-e2e.ts [--t3-port 4841 --control-port 4842 --web-port 5241] [--shots DIR]`
+  (about 4 minutes): a PRIVATE stack (scratch state, this checkout's launcher and built web app with
+  the worker on) and a simulated push service on loopback (the dev-only
+  `OPEN_BOTS_WEBPUSH_TEST_SERVICE`), which verifies each push's VAPID token and decrypts it with the
+  stub browser's key; the script hands the plaintext to the worker over CDP
+  (`ServiceWorker.deliverPushMessage`), with reminders at 15 s and 30 s and a 10 s presence idle limit (the dev-only
+  `OPEN_BOTS_DEV_REMINDER_DELAYS_MS`, `OPEN_BOTS_DEV_PRESENCE_IDLE_MS`). 38 checks: the flag, manifest and precache; This device,
+  reply ready, the device list and a test; needs-you and reply-ready pushes (vocabulary, headers, no
+  arguments); the worker's notification and its click landing on the ringed card; the badge; a
+  card answered elsewhere; phase 2: presence refused without the bearer, without an Origin or from a
+  foreign one, nothing pushed while the chat is watched with input after the card, a focused idle
+  tab and a minimised one holding back nothing, needs-you then two reminders and no third while
+  nobody watches, no reminder once seen (a key pressed on the chat), "Waiting since"; offline and "<Bot> is waiting";
+  Update ready · Reload; revoke; the kill switch. Headless Chrome denies notifications outright, so it stubs the page's permission, the
+  PushManager and, inside the running worker, `showNotification` (it records). `scripts/qa/cdp.mjs`
+  is its DevTools driver (pages, raw CDP, attaching to a worker), for scripts that need more than
+  browser.mjs's steps. Detach (`Target.detachFromTarget`) every session you opened on a service
+  worker before anything starts a new worker of that registration (an update, a reload after
+  `ServiceWorker.stopAllWorkers`): Chrome starts an inspected registration's workers paused until a
+  debugger runs them, and a navigation then waits on that paused worker for good (fix/sw-reload).
+  Never point it at a real push service.
+- **Remote access QA (phone loop phase C, v0.4's one origin):** build bot-web, then
+  `node scripts/qa/remote-e2e.ts [--t3-port 4851 --control-port 4852 --web-port 5251 --gate-port 4853 --router-port 4854] [--shots DIR]`
+  (about 2 minutes, 69 checks: `openbots url` and its coexistence and Funnel refusals, the router's
+  adversarial paths through Serve, the phone flows on one origin under its CSP, `url off` and `stop`
+  removing the mapping they made, `start` bringing it back). OFFLINE: a private stack, a fake
+  `tailscale` CLI (`scripts/qa/fake-tailscale.mjs`, its state a JSON file; `OPEN_BOTS_TAILSCALE`
+  points at a wrapper) and a fake Serve in its own process (`scripts/qa/fake-serve.mjs`: a throwaway
+  CA's certificate for box.tail1234.ts.net on loopback port 18651, a stand-in for the user's own
+  server's Tailscale HTTPS on 18652 that it never connects to (3773/3774 are never proxied), the
+  owner's `Tailscale-User-Login`, X-Forwarded-*; `x-e2e-as` / `x-e2e-funnel` stand for another
+  person's device and a Funnel request); Chrome with `--host-resolver-rules` and
+  `--ignore-certificate-errors-spki-list`. The self-test's tailnet name resolves and trusts that CA
+  through the dev-only `OPEN_BOTS_DEV_TAILNET_ADDRESS` / `OPEN_BOTS_DEV_TAILNET_CA`. **Never run
+  `openbots url` or `remote enable` against the shared dev stack or a real tailnet from an agent**:
+  it runs `tailscale serve` and changes how the machine is reachable. Router and gate refusals log
+  as `router: <status> <METHOD> /<two segments>` and `gate: …` in the supervisor log; the e2e
+  fails on any for a phone flow (the allowlist must cover the client). Remote testids:
+  `pair-phone-route` (`data-step`), `pair-this-phone`, `pair-phone-code`, `pair-phone-submit`,
+  `pair-phone-error`, `pair-phone-install-first`, `pair-phone-copy`, `phone-push-opt-in`
+  (`phone-push-enable`, `phone-push-test`, `phone-push-done`), `remote-first-run`,
+  `settings-devices`, `remote-status`, `remote-address`, `remote-off`, `add-phone`,
+  `add-phone-panel`, `add-phone-code`, `add-phone-expires`, `phone-row` (`data-device`),
+  `phone-revoke`(`-confirm`), `phones-revoke-all`(`-confirm`), `devices-message`, `this-phone`,
+  `phone-sign-out`(`-confirm`), `local-only`, `local-only-page`.
+- **Remote access, for builders:** a phone's launcher credential is a device token
+  (`readLauncherControl().device`); gate what a phone can't change with `useIsPhoneCredential()`,
+  `<ComputerOnly>` or `computerOnlyPage(title, Page)` (features/connection/LocalOnly.tsx), and add
+  every new launcher route to `apps/openbots/src/control/scopes.mjs` (a test fails otherwise; a
+  route without a scope is refused). A phone's server session has `orchestration:read` and
+  `orchestration:operate` only: no file reads through the server (`t3.files.*` fails there), so a
+  phone reads bot.json and memory through the launcher (`lib/bots/botJson.ts`, memoryStore). A new
+  server path the phone needs goes into the gate's `GATE_ROUTES` with its vendor literal.
+- **Push notifications QA:** `node scripts/qa/push-e2e.ts` (shared :4773, fake provider, a scratch
+  state and Bots root, a local fake ntfy, this checkout's notifier worker on a fresh
+  `orchestration:read` session revoked at the end): needs-you, failure and routine pushes, no
+  duplicates, no arguments in any push, a restarted worker sends nothing again. Never point a
+  test at the real ntfy.sh. A control-API sidecar saves the config into the SHARED state
+  (`~/opne-bots-dev/notifications/`): remove that directory when the QA is done.
+
+## Worktrees
+
+Every git worktree gets its own `vendor/t3code` checkout and install; the pnpm store and npm
+cache are shared, so it is fast:
+
+```sh
+git worktree add .claude/worktrees/<name> -b <branch>   # or let your harness create it
+cd .claude/worktrees/<name> && npm run setup            # ~30 s: local submodule clone (no network) + install
+npm run check
+OPEN_BOTS_WEB_PORT=5175 npm run dev:web                 # pick a free port per worktree
+```
+
+All worktrees share **one** isolated T3 server (:4773, `~/opne-bots-dev`). Any checkout can run
+`npm run openbots -- start | restart | stop`: a lockfile serializes them, a running (or booting)
+server is reused instead of duplicated, and the server runs from a self-contained runtime copy
+in `~/opne-bots-dev/runtime/` (keyed by T3 version, never by checkout), so deleting a worktree
+never breaks it. The fake provider points at the main checkout.
+
+Each worktree runs its own Vite on its own port and pairs with a link for that port:
+
+```sh
+export OPEN_BOTS_WEB_PORT=5175        # used by both Vite and the launcher
+npm run dev:web                       # http://127.0.0.1:5175
+npm run openbots -- pair                    # link for :5175 (or: npm run openbots -- pair --web-port 5175)
+```
+
+A worktree that changes the control API tests it with `node scripts/qa/control-sidecar.mjs
+[--port 4789] [--web-port 5175]` (this checkout's API on its own port, same state and token, no
+restart of :4779), then pairs with `OPEN_BOTS_CONTROL_PORT=4789 npm run openbots -- pair --web-port 5175 --no-origins`.
+The sidecar allows its bot-web origin in memory only; `--no-origins` keeps `pair` from writing it
+into the shared `<state>/control/origins.json` too. QA scripts against a sidecar pair that way, and
+tests use a temp state dir: never add origins to the shared file.
+
+Footprint per worktree: ~500 MB checkout + ~850 MB `vendor/t3code/node_modules` (hard links
+into the pnpm store) + 300 MB launcher `node_modules`.
+
+## Bumping T3
+
+`npm run t3:bump` (newest nightly) or `npm run t3:bump -- <tag>`: moves the submodule,
+`t3-pin.json` and the launcher's exact `t3` dependency together, reinstalls, runs lockstep,
+typecheck, tests and build, and lists changed bot-ui copies. Then `npm run sync-ui -- update`,
+re-run `npm run check -- --build --smoke`, and commit what it prints. Weekly by default; CI runs
+a daily compile canary against T3 main (`.github/workflows/t3-canary.yml`).
+
+## Commits
+
+- Small, logical commits on your branch; Conventional Commit titles
+  (`feat(bot-web): …`, `fix(bot-kit): …`, `build: …`, `docs: …`, `test: …`, `chore(t3): …`).
+- End messages with `Co-Authored-By: Claude <noreply@anthropic.com>`.
+- Never commit `node_modules`, `dist`, `.cache`, `~/opne-bots-dev` content, tokens or pairing links.
+- Don't push unless asked.

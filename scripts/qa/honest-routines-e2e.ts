@@ -1,0 +1,281 @@
+#!/usr/bin/env node
+// Honest routines and the cap on automatic work, end to end on a PRIVATE throwaway stack (this
+// checkout's launcher, a scratch state dir, the server on --t3-port, its launcher API on
+// --control-port, this checkout's built web app on --web-port; the shared :4773/:4779/:5174 and
+// the user's 3773/3774 are never touched) with the fake agent (no model call). The launcher's own
+// limits worker (the supervisor's, every 30 s) enforces the cap, for this stack's one Bot.
+//
+//   node scripts/ws.mjs build @open-bots/bot-web                              # the production build (B1)
+//   node scripts/qa/honest-routines-e2e.ts [--t3-port 4911 --control-port 4912 --web-port 5311] --out /tmp/hr-shots [--keep]
+//
+//   1. makes Bot `hr-honest` in the launcher's Bot root: bot.json, a pinned Supervised home
+//      thread on the fake provider (this checkout's packages/fake-agent), BotState;
+//   2. fires three routines with Run now (manual: never counted as automatic): one replies
+//      NO_REPLY, one `[ROUTINE_FAILURE] Gmail is disconnected`, one Claude's limit notice
+//      "You've hit your session limit · resets 4:10pm" (inline fake-agent scripts);
+//   3. caps the Bot at 2 automatic runs a day and starts a 1-minute routine: after its second
+//      scheduled fire the launcher's limits worker pauses the Bot's enabled routines with T3
+//      setEnabled(false), never the one the owner had paused;
+//   4. in headless Chrome: the quiet chip, the failure card, the plan-limit notice, the pause
+//      chip, the routine rows' markers, the "Paused automatic work" card; screenshots at desktop
+//      and phone, light and dark; then "Raise to 26 and resume" (today's 2 plus 24, R3-010; T3 enables them again);
+//   5. stops the private stack and deletes its state (--keep keeps the state dir).
+//
+// About 4 minutes, mostly waiting for two scheduled fires.
+import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
+import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
+import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const { values } = parseArgs({
+  options: {
+    "t3-port": { type: "string", default: "4911" },
+    "control-port": { type: "string", default: "4912" },
+    "web-port": { type: "string", default: "5311" },
+    out: { type: "string", default: path.join(os.tmpdir(), "hr-honest-shots") },
+    slug: { type: "string", default: "hr-honest" },
+    keep: { type: "boolean", default: false },
+  },
+});
+for (const port of [values["web-port"], values["t3-port"], values["control-port"]]) {
+  if (["3773", "3774", "4773", "4779", "5174"].includes(port!)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's own; 4773/4779/5174 the shared stack)`);
+}
+if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
+
+const slug = values.slug!;
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "hr-honest-state-"));
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
+const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
+// The launcher's cached script session (15 min), read again every 10 (scoped ones are fresh each time).
+let cached: { readonly token: string; readonly at: number } | null = null;
+const t3 = (...scopes: Array<string>) => {
+  if (scopes.length > 0) return { url: t3Url, token: (JSON.parse(openbots("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token };
+  if (cached === null || Date.now() - cached.at > 10 * 60_000) cached = { token: (JSON.parse(openbots("token", "--json")) as { token: string }).token, at: Date.now() };
+  return { url: t3Url, token: cached.token };
+};
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const checks: Array<{ readonly name: string; readonly ok: boolean; readonly detail?: unknown }> = [];
+const check = (name: string, ok: boolean, detail?: unknown) => {
+  checks.push({ name, ok, ...(detail === undefined ? {} : { detail }) });
+  process.stdout.write(`${ok ? "ok  " : "FAIL"} ${name}${ok || detail === undefined ? "" : ` ${JSON.stringify(detail)}`}\n`);
+};
+const script = (steps: ReadonlyArray<unknown>) => `/script ${JSON.stringify({ steps })}`;
+const FAKE = { instanceId: "fake", model: "default" };
+
+async function waitUntil<A>(what: string, probe: () => Promise<A | null | undefined | false>, timeoutMs = 60_000, everyMs = 1_000): Promise<A> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const value = await probe();
+    if (value) return value;
+    await sleep(everyMs);
+  }
+  throw new Error(`timed out: ${what}`);
+}
+
+let exitCode = 0;
+try {
+  process.stdout.write(`private stack: T3 :${values["t3-port"]}, launcher API :${values["control-port"]}, web :${values["web-port"]} (state ${scratch})\n`);
+  openbots("start", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!);
+  const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim() });
+  // The fake agent from this checkout (the inline `/script {…}` prompts below play on it).
+  await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) =>
+    client.upsertLocalAcpInstance({ instanceId: "fake", displayName: "Fake agent", commandPath: process.execPath, commandArgs: [path.join(repo, "packages/fake-agent/src/main.ts")] }),
+  );
+
+  // ---- 1. the Bot -----------------------------------------------------------------------------
+  const listing = await control.listBots();
+  if (!listing.ok) throw new Error(`private control API: ${listing.error}`);
+  const workspaceRoot = path.join(listing.value.root, slug);
+  const folder = await control.createBotFolder(slug);
+  if (!folder.ok) throw new Error(`create folder: ${folder.error}`);
+  const spec = {
+    specVersion: 1,
+    id: slug,
+    version: "1.0.0",
+    name: "Honest Bot",
+    description: "QA Bot for honest routines and the automatic-work cap.",
+    avatar: { shape: "squircle", color: "#3fb68b" },
+    persona: { soul: "", rules: "Be brief." },
+    provenance: { createdWith: "open-bots qa honest-routines" },
+  };
+  const projectId = await withT3Script(t3(), (client) => client.ensureProject({ workspaceRoot, title: spec.name }));
+  await withT3Script(t3(), (client) => client.writeFile(workspaceRoot, "bot.json", `${JSON.stringify(spec, null, 2)}\n`));
+  const threadId = await withT3Script(t3(), (client) => client.launchThread({ projectId, title: spec.name, model: FAKE, runtimeMode: "approval-required" }));
+  await withT3Script(t3(), (client) => client.pinThread(threadId));
+  const environmentId = ((await (await fetch(`${t3Url}/.well-known/t3/environment`)).json()) as { environmentId: string }).environmentId;
+  const state = adoptBotState({ slug, environmentId, projectId, workspaceRoot, homeThreadId: threadId, spec: spec as never, model: FAKE, now: new Date().toISOString() });
+  const saved = await control.putBotState(slug, botStateJson(state), { create: true });
+  check("BotState saved", saved.ok, saved.ok ? undefined : saved.error);
+
+  const upsert = (input: { readonly title: string; readonly prompt: string; readonly enabled: boolean; readonly schedule: { readonly type: "interval"; readonly everyMs: number } | { readonly type: "daily"; readonly timeOfDay: string; readonly weekdays?: ReadonlyArray<number> } }) =>
+    withT3Script(t3(), (client) => client.upsertScheduledTask({ ...input, projectId: projectId as never, threadId: threadId as never, model: FAKE }));
+  const settledRun = (routineId: string, after: number) =>
+    waitUntil(`a settled run of ${routineId}`, async () => {
+      const runs = await withT3Script(t3(), (client) => client.routineRuns(threadId));
+      return runs.find((run) => run.routineId === routineId && run.settled && Date.parse(run.firedAt ?? "") >= after - 1_000) ?? null;
+    });
+
+  // ---- 2. three runs, by hand ------------------------------------------------------------------
+  const morning = await upsert({ title: "Morning scan", prompt: script([{ think: "Checking the inbox for anything new." }, { read: "MEMORY.md", output: "(no open loops)" }, { say: "NO_REPLY" }]), enabled: true, schedule: { type: "daily", timeOfDay: "07:30", weekdays: [1, 2, 3, 4, 5] } });
+  const gmail = await upsert({ title: "Gmail check", prompt: script([{ say: "[ROUTINE_FAILURE] Gmail is disconnected\n\nI couldn't read your inbox: reconnect Gmail in Connect apps." }]), enabled: false, schedule: { type: "daily", timeOfDay: "08:00" } });
+  const digest = await upsert({ title: "Weekly digest", prompt: script([{ say: "You've hit your session limit · resets 4:10pm" }]), enabled: false, schedule: { type: "daily", timeOfDay: "17:00", weekdays: [5] } });
+  // Paused by the owner before any limit: the limit must never touch it.
+  const recap = await upsert({ title: "Evening recap", prompt: script([{ say: "Recap: nothing pending." }]), enabled: false, schedule: { type: "daily", timeOfDay: "18:00" } });
+  for (const routine of [morning, gmail, digest]) {
+    const started = Date.now();
+    await withT3Script(t3(), (client) => client.runScheduledTaskNow(routine.id));
+    const run = await settledRun(routine.id, started);
+    check(`${routine.title}: Run now ran and is manual (not automatic work)`, run.trigger === "manual", run);
+  }
+
+  // ---- 3. the cap: 2 automatic runs, a 1-minute routine ----------------------------------------
+  const limits = await control.putBotLimits(slug, { runsPerDay: 2 });
+  check("PUT /v1/bots/:botId/limits sets the cap", limits.ok && limits.value.limits.runsPerDay === 2, limits.ok ? limits.value.limits : limits.error);
+  const heartbeat = await upsert({ title: "Heartbeat", prompt: script([{ say: "NO_REPLY - all quiet" }]), enabled: true, schedule: { type: "interval", everyMs: 60_000 } });
+  process.stdout.write("… waiting for two scheduled fires of Heartbeat (about 2 minutes)\n");
+  const paused = await waitUntil(
+    "the limit's pause",
+    async () => {
+      const status = await control.botLimits(slug);
+      return status.ok && status.value.pause ? status.value : null;
+    },
+    240_000,
+    3_000,
+  );
+  check("the worker paused at 2 automatic runs", paused.pause!.count === 2 && paused.today.automaticRuns === 2 && paused.today.manualRuns === 3, { pause: paused.pause, today: paused.today });
+  const rows = await withT3Script(t3(), (client) => client.listScheduledTasks);
+  const enabled = (id: string) => rows.find((row) => row.id === id)?.enabled;
+  check("T3 shows the Bot's enabled routines paused", enabled(heartbeat.id) === false && enabled(morning.id) === false, rows.map((row) => [row.title, row.enabled]));
+  check("the owner's own pause was left alone", enabled(recap.id) === false && !paused.pause!.routines.some((routine) => routine.id === recap.id));
+  check("the pause names what it paused", paused.pause!.routines.map((routine) => routine.title).toSorted().join(",") === "Heartbeat,Morning scan", paused.pause!.routines);
+  const overview = await control.limits();
+  check("GET /v1/limits lists the Bot with the launcher's zone", overview.ok && overview.value.bots.some((bot) => bot.botId === slug && bot.pause !== null) && typeof overview.value.timeZone === "string");
+  const tooLow = await control.putBotLimits(slug, { runsPerDay: 2, resume: true });
+  check("Raise and resume below today's count is refused (409 still_over_cap)", !tooLow.ok && tooLow.status === 409 && tooLow.code === "still_over_cap", tooLow);
+  // The owner turns the failing and the limited routine on (their slots are hours away), so their
+  // rows show how their last runs really ended instead of "Paused".
+  await withT3Script(t3(), (client) => client.setScheduledTaskEnabled(gmail.id, true));
+  await withT3Script(t3(), (client) => client.setScheduledTaskEnabled(digest.id, true));
+
+  // ---- 4. the browser ------------------------------------------------------------------------
+  const out = path.resolve(values.out!);
+  fs.mkdirSync(out, { recursive: true });
+  const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
+  if (!link) throw new Error("no pairing link");
+  const web = `http://127.0.0.1:${values["web-port"]}`;
+  const read = `JSON.stringify({
+    rows: [...document.querySelectorAll('[data-testid=routine-row]')].map((row) => [row.querySelector('b')?.textContent, row.dataset.marker, row.querySelector('[data-testid=routine-marker]')?.textContent]),
+    chips: [...document.querySelectorAll('[data-testid=event-chip]')].map((chip) => [chip.dataset.chip ?? null, chip.textContent.replace(/\\s+/g, ' ').trim()]),
+    errors: [...document.querySelectorAll('[data-testid=error-card]')].map((card) => card.textContent.replace(/\\s+/g, ' ').trim()),
+    assistant: [...document.querySelectorAll('[data-testid=assistant-message]')].map((row) => row.textContent.trim()),
+    card: document.querySelector('[data-testid=limit-card]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null,
+    usage: document.querySelector('[data-testid=limits-usage]')?.textContent ?? null,
+  })`;
+  const ready = "[data-testid=limit-card]";
+  const toRoutines = { eval: "document.querySelector('[data-testid=details-routines]')?.scrollIntoView({ block: 'start' }), 'noop'" };
+  // The .dark class too: after a switch to the phone viewport the emulated color scheme alone didn't take.
+  const theme = (dark: boolean) => [{ dark }, { eval: `document.documentElement.classList.toggle('dark', ${dark}), 'noop'` }];
+  const shots = (name: string) => [{ screenshot: path.join(out, `${name}-light.png`) }, ...theme(true), { sleep: 400 }, { screenshot: path.join(out, `${name}-dark.png`) }, ...theme(false), { sleep: 300 }];
+  const steps = [
+    { goto: link },
+    { waitFor: "[data-testid=app-shell]" },
+    { sleep: 1_500 },
+    // The desktop Bot panel is closed at rest (simplify-v04 change 1); a stored open opens it.
+    { eval: "localStorage.setItem('openbots:details-open', 'true'), 'noop'" },
+    { goto: `${web}/bots/${slug}` },
+    { waitFor: "[data-chip=quiet]" },
+    { waitFor: "[data-testid=error-card]" },
+    { waitFor: "[data-chip=plan-limit]" },
+    { waitFor: ready },
+    { waitFor: "[data-chip=limit]" },
+    { sleep: 1_000 },
+    toRoutines,
+    { eval: read },
+    ...shots("desktop"),
+    { click: "[data-chip=quiet]" },
+    { sleep: 500 },
+    { eval: "JSON.stringify({ opened: document.querySelector('[data-chip=quiet]')?.getAttribute('aria-expanded'), steps: document.querySelectorAll('[data-testid=worked-toggle]').length })" },
+    { click: "[data-chip=quiet]" },
+    // The failed routine's dialog says why, though T3 called the run a success.
+    { click: `[data-testid=routine-row][data-routine-id='${gmail.id}']` },
+    { waitFor: "[data-testid=routine-honest]" },
+    { sleep: 400 },
+    { eval: "JSON.stringify({ honest: document.querySelector('[data-testid=routine-honest]')?.textContent ?? null })" },
+    { screenshot: path.join(out, "desktop-dialog-light.png") },
+    { press: "Escape" },
+    { sleep: 400 },
+    { viewport: [390, 844] },
+    { sleep: 800 },
+    ...shots("phone-chat"),
+    { click: "button[aria-label='Honest Bot profile']" },
+    { waitFor: ready },
+    { sleep: 800 },
+    toRoutines,
+    { sleep: 300 },
+    ...shots("phone-details"),
+    { eval: read },
+    { click: "[data-testid=limit-raise]" },
+    { sleep: 3_000 },
+    { eval: "JSON.stringify({ card: !!document.querySelector('[data-testid=limit-card]'), error: document.querySelector('[data-testid=limit-error]')?.textContent ?? null })" },
+  ];
+  const stepsFile = path.join(scratch, "steps.json");
+  fs.writeFileSync(stepsFile, JSON.stringify(steps), { mode: 0o600 });
+  let report: { readonly evals: ReadonlyArray<string>; readonly error?: string; readonly consoleErrors?: ReadonlyArray<unknown> };
+  try {
+    report = JSON.parse(execFileSync(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", stepsFile, "--timeout", "45000"], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }));
+  } catch (error) {
+    report = JSON.parse((error as { stdout?: string }).stdout ?? "{}");
+  } finally {
+    fs.rmSync(stepsFile, { force: true });
+  }
+  check("the browser run finished", !report.error, report.error);
+  const [desktop, opened, dialog, phone, raised] = (report.evals ?? []).filter((value) => value !== "noop").map((value) => JSON.parse(value) as Record<string, unknown>);
+  const rowMarkers = Object.fromEntries(((desktop?.rows as Array<[string, string, string]>) ?? []).map(([title, marker, label]) => [title, `${marker}:${label}`]));
+  check("rows: Morning scan paused by the limit", rowMarkers["Morning scan"]?.startsWith("limit-paused:") === true, rowMarkers);
+  check("rows: Gmail check Failed (T3 said succeeded)", rowMarkers["Gmail check"] === "failed:Failed", rowMarkers);
+  check("rows: Weekly digest hit the plan limit", rowMarkers["Weekly digest"] === "limit:Plan limit", rowMarkers);
+  check("rows: Evening recap stays the owner's Paused", rowMarkers["Evening recap"] === "paused:Paused", rowMarkers);
+  check("rows: Heartbeat paused by the limit", rowMarkers["Heartbeat"]?.startsWith("limit-paused:") === true, rowMarkers);
+  const chips = (desktop?.chips as Array<[string | null, string]>) ?? [];
+  check("chat: a quiet chip, not the NO_REPLY text", chips.some(([tag, text]) => tag === "quiet" && /Morning scan: nothing new/.test(text)) && !((desktop?.assistant as Array<string>) ?? []).some((text) => text.includes("NO_REPLY")), chips);
+  check("chat: the plan-limit notice is a neutral chip, never the Bot's answer", chips.some(([tag, text]) => tag === "plan-limit" && text.includes("Hit plan limit · resets 4:10pm")) && !((desktop?.assistant as Array<string>) ?? []).some((text) => text.includes("You've hit your session limit")), chips);
+  check("chat: the failure card with its reason", ((desktop?.errors as Array<string>) ?? []).some((text) => text.includes("Gmail check failed") && text.includes("Gmail is disconnected")), desktop?.errors);
+  check("chat: the pause chip", chips.some(([tag, text]) => tag === "limit" && text.startsWith("Paused automatic work:") && text.includes("2 runs today")), chips);
+  check("details: the limit card", typeof desktop?.card === "string" && (desktop.card as string).includes("Paused automatic work: 2 runs today") && (desktop.card as string).includes("Raise to 26 and resume"), desktop?.card);
+  // The private launcher's own worker did the pausing, so the line has no "not enforced right now".
+  const worker = overview.ok ? overview.value.worker.state : "unknown";
+  check(`details: the day's count (the launcher's worker ${worker})`, worker === "running" && desktop?.usage === "2 of 2 automatic runs today", desktop?.usage);
+  check("the quiet chip opens the run", opened?.opened === "true", opened);
+  check("the failed routine's dialog says why", dialog?.honest === "Failed last time: Gmail is disconnected", dialog);
+  check("phone details show the same card", typeof phone?.card === "string", phone?.card);
+  check("Raise to 26 and resume clears the card", raised?.card === false && raised?.error === null, raised);
+  const after = await withT3Script(t3(), (client) => client.listScheduledTasks);
+  const status = await control.botLimits(slug);
+  check("T3 enabled the paused routines again, and only those", after.find((row) => row.id === morning.id)?.enabled === true && after.find((row) => row.id === recap.id)?.enabled === false, after.map((row) => [row.title, row.enabled]));
+  check("the Bot's cap is 26 now, and the pause is gone", status.ok && status.value.limits.runsPerDay === 26 && (status.value.pause === null || status.value.pause.cap === 26), status.ok ? { limits: status.value.limits, pause: status.value.pause } : status.error);
+  // Stop the 1-minute routine before it fires again.
+  await withT3Script(t3(), (client) => client.setScheduledTaskEnabled(heartbeat.id, false));
+  process.stdout.write(`screenshots in ${out}\n`);
+} catch (error) {
+  exitCode = 1;
+  check("the run", false, String((error as Error)?.stack ?? error));
+} finally {
+  try {
+    openbots("stop");
+  } catch {
+    // already stopped
+  }
+  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+}
+const failed = checks.filter((entry) => !entry.ok).length;
+process.stdout.write(`${JSON.stringify({ checks: checks.length, failed })}\n`);
+process.exit(failed > 0 || exitCode !== 0 ? 1 : 0);

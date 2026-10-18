@@ -1,0 +1,168 @@
+/**
+ * What the launcher reports about the codex-bots instance (`GET /v1/codex-bots`,
+ * apps/openbots/src/control/codexBotsConfig.mjs codexBotsInfo) and its approval check
+ * (`POST /v1/codex-bots/approval-check`). docs/hld/codex-bots.md.
+ */
+
+export interface CodexBotsEnvironmentEntry {
+  readonly name: string;
+  readonly value: string;
+}
+
+export interface CodexBotsInfo {
+  readonly instanceId: string;
+  /** CODEX_HOME of the instance (<state>/codex-bots), never ~/.codex. */
+  readonly codexHome: string;
+  readonly configPath: string;
+  /** config.toml exists (the launcher writes it before the instance is registered). */
+  readonly configPresent: boolean;
+  /** Changed since the launcher's last write (Codex adds trust entries, a wrapper may rewrite keys). */
+  readonly configChanged: boolean;
+  /** An auth.json exists in CODEX_HOME (never read). Whether it is logged in is T3's call. */
+  readonly authFilePresent: boolean;
+  /** `CODEX_HOME=<dir> codex login`. */
+  readonly loginCommand: string;
+  /** The instance's managed `launchArgs`. */
+  readonly launchArgs: string;
+  /** The instance's managed T3 `environment` entries (PATH, the home pointers, the host's extra environment, TMPDIR). */
+  readonly providerEnvironment: ReadonlyArray<CodexBotsEnvironmentEntry>;
+  /**
+   * A dev launcher's `--with-codex`: false when it keeps codex-bots off, so Set up registers the
+   * instance off instead of turning real Codex on; null in prod or from an older launcher.
+   */
+  readonly devWithCodex?: boolean | null;
+  /** The `codex` T3 will run, as the last ensure found it (`wrapper`: not the native binary `$OPEN_BOTS_CODEX_NATIVE` names). */
+  readonly codex: { readonly path: string; readonly realpath: string; readonly wrapper: boolean } | null;
+  /**
+   * The offline suite's last pass vs the installed Codex binary (launcher codexVerify.mjs):
+   * `verified`, `changed` (an update since) or `unverified` (never passed here). Only `verified`
+   * allows "Allow this session" on a Codex Bot's command.
+   */
+  readonly verified: {
+    readonly state: "verified" | "changed" | "unverified";
+    readonly reason: string | null;
+    readonly codexVersion: string | null;
+    readonly passedAt: string | null;
+  };
+  /** Codex's own sandbox with the generated profile (`codex sandbox … true`, no model): null while untried. */
+  readonly sandbox: { readonly available: boolean | null; readonly problem: string | null };
+  readonly readDenies: ReadonlyArray<string>;
+  readonly hiddenSkills: number;
+  /** Bot folders holding what Codex would load (`.codex/`, `.agents/`, AGENTS.override.md, `.git`): those Bots cannot run on Codex. */
+  readonly codexConfigInFolder: ReadonlyArray<{ readonly folder: string; readonly names: ReadonlyArray<string> }>;
+  readonly keptConfigKeys: ReadonlyArray<string>;
+  readonly droppedConfigKeys: ReadonlyArray<string>;
+  readonly problems: ReadonlyArray<string>;
+  readonly ensuredAt: string | null;
+  /**
+   * Approval lookups since the launcher started: `read` found the model's call in the rollout,
+   * `unread` did not (the card was then Deny only). A recent unread with no read after it means
+   * Codex Bots can only deny commands and file changes (a Codex update changed its rollouts?).
+   */
+  readonly approvalChecks: {
+    readonly read: number;
+    readonly unread: number;
+    readonly lastReadAt: string | null;
+    readonly lastUnread: { readonly at: string; readonly kind: string; readonly reason: string } | null;
+  };
+}
+
+/** What accepting a codex-bots approval would do (the adapter's gate refuses all but sandboxed / allowed). */
+export interface CodexApprovalCheckResult {
+  readonly verdict: string;
+  readonly reason: string;
+  readonly paths?: ReadonlyArray<string>;
+  /** "Allow this session" may be offered (a command: only on the binary the offline suite passed on). */
+  readonly sessionAllowed: boolean;
+}
+
+/** The T3 instance Codex Bots run on (the adapter's CODEX_BOTS_INSTANCE_ID; a bot-web test compares them). */
+export const CODEX_BOTS_INSTANCE_ID = "codex-bots";
+
+const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
+const str = (value: unknown, fallback = ""): string => (typeof value === "string" ? value : fallback);
+const strs = (value: unknown): ReadonlyArray<string> => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : []);
+
+/** A launcher answer read defensively: missing or odd fields get their fail-closed defaults. */
+export function normalizeCodexBotsInfo(raw: unknown): CodexBotsInfo {
+  const value = isRecord(raw) ? raw : {};
+  const codex = isRecord(value.codex) ? value.codex : null;
+  const sandbox = isRecord(value.sandbox) ? value.sandbox : {};
+  return {
+    instanceId: str(value.instanceId, CODEX_BOTS_INSTANCE_ID),
+    codexHome: str(value.codexHome),
+    configPath: str(value.configPath),
+    configPresent: value.configPresent === true,
+    configChanged: value.configChanged === true,
+    authFilePresent: value.authFilePresent === true,
+    loginCommand: str(value.loginCommand),
+    launchArgs: str(value.launchArgs),
+    providerEnvironment: (Array.isArray(value.providerEnvironment) ? value.providerEnvironment : [])
+      .filter((entry): entry is { name: string; value: string } => isRecord(entry) && typeof entry.name === "string" && typeof entry.value === "string")
+      .map((entry) => ({ name: entry.name, value: entry.value })),
+    devWithCodex: typeof value.devWithCodex === "boolean" ? value.devWithCodex : null,
+    codex: codex === null ? null : { path: str(codex.path), realpath: str(codex.realpath), wrapper: codex.wrapper === true },
+    verified: (() => {
+      const verified = isRecord(value.verified) ? value.verified : {};
+      const stamp = isRecord(verified.stamp) ? verified.stamp : {};
+      const state = verified.state === "verified" || verified.state === "changed" ? verified.state : "unverified";
+      return {
+        state,
+        reason: typeof verified.reason === "string" ? verified.reason : null,
+        codexVersion: typeof stamp.codexVersion === "string" ? stamp.codexVersion : null,
+        passedAt: typeof stamp.passedAt === "string" ? stamp.passedAt : null,
+      };
+    })(),
+    sandbox: {
+      available: typeof sandbox.available === "boolean" ? sandbox.available : null,
+      problem: typeof sandbox.problem === "string" ? sandbox.problem : null,
+    },
+    readDenies: strs(value.readDenies),
+    hiddenSkills: typeof value.hiddenSkills === "number" ? value.hiddenSkills : 0,
+    codexConfigInFolder: (Array.isArray(value.codexConfigInFolder) ? value.codexConfigInFolder : [])
+      .filter((entry): entry is { folder: string; names: unknown } => isRecord(entry) && typeof entry.folder === "string")
+      .map((entry) => ({ folder: entry.folder, names: strs(entry.names) })),
+    keptConfigKeys: strs(value.keptConfigKeys),
+    droppedConfigKeys: strs(value.droppedConfigKeys),
+    problems: strs(value.problems),
+    ensuredAt: typeof value.ensuredAt === "string" ? value.ensuredAt : null,
+    approvalChecks: (() => {
+      const checks = isRecord(value.approvalChecks) ? value.approvalChecks : {};
+      const last = isRecord(checks.lastUnread) ? checks.lastUnread : null;
+      return {
+        read: typeof checks.read === "number" ? checks.read : 0,
+        unread: typeof checks.unread === "number" ? checks.unread : 0,
+        lastReadAt: typeof checks.lastReadAt === "string" ? checks.lastReadAt : null,
+        lastUnread: last === null ? null : { at: str(last.at), kind: str(last.kind), reason: str(last.reason) },
+      };
+    })(),
+  };
+}
+
+/**
+ * A readiness problem when the launcher's last approval lookup could not read the model's call
+ * and none succeeded after it (the gate then offers only Deny); null otherwise.
+ */
+export function codexApprovalLookupProblem(info: Pick<CodexBotsInfo, "approvalChecks">): string | null {
+  const last = info.approvalChecks.lastUnread;
+  if (last === null) return null;
+  if (info.approvalChecks.lastReadAt !== null && info.approvalChecks.lastReadAt >= last.at) return null;
+  return `OpenBots couldn't read a Codex Bot's ${last.kind === "file-change" ? "file change" : "command"} from Codex's session log (${last.reason}), so it could only offer Deny. If this repeats, Codex may have changed its log format: run \`npm run verify:codex-bots-offline\`.`;
+}
+
+/** A launcher approval-check answer read defensively: anything odd is `unknown` (the gate then refuses). */
+export function normalizeCodexApprovalCheck(raw: unknown): CodexApprovalCheckResult {
+  const value = isRecord(raw) ? raw : {};
+  const verdict = str(value.verdict, "unknown");
+  return {
+    verdict: verdict === "" ? "unknown" : verdict,
+    reason: str(value.reason, "the launcher gave no reason"),
+    ...(Array.isArray(value.paths) ? { paths: strs(value.paths) } : {}),
+    sessionAllowed: value.sessionAllowed === true,
+  };
+}
+
+/** The Bot folder's name in a codex_config_in_folder entry, for the run blocker. */
+export function codexBlockedFolders(info: Pick<CodexBotsInfo, "codexConfigInFolder">): ReadonlyArray<string> {
+  return info.codexConfigInFolder.map((entry) => entry.folder);
+}

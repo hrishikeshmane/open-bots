@@ -1,0 +1,29 @@
+{
+  "name": "@open-bots/connectors-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Per-Bot stdio MCP adapter in front of Executor: per-app tool names, side-effect classes, CLI permission rules, unattended proposals and an audit log.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "connectors-mcp": "./src/cli.ts"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "test": "node --test --test-reporter=spec \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "integration": "node integration/e2e.ts"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  }
+}

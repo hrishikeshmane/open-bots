@@ -1,0 +1,131 @@
+{
+  "title": "The mockup story: morning briefing, Gmail draft, routine, Slack approval, long step",
+  "description": "Walks docs/hld/mockup.html: a briefing with ✓ lines, an outbound Gmail send behind a permission request (draft card), the reply after it, a routine-created chip, a Slack post approval and a pending long step. Decline paths say what did not happen.",
+  "steps": [
+    { "think": "Checking your calendar and inbox before the morning briefing." },
+    {
+      "plan": [
+        { "content": "Scan today's calendar", "status": "in_progress" },
+        { "content": "Triage the inbox" },
+        { "content": "Draft the vendor reply" }
+      ],
+      "id": "morning"
+    },
+    {
+      "mcp": "calendar_events_list",
+      "arguments": { "calendarId": "primary", "timeMin": "2026-10-14T00:00:00Z", "timeMax": "2026-10-15T00:00:00Z" },
+      "output": {
+        "items": [
+          { "summary": "Board review", "start": "14:00", "end": "15:00" },
+          { "summary": "Vendor sync (moved)", "start": "16:00", "end": "16:30" }
+        ]
+      },
+      "ms": 700
+    },
+    {
+      "plan": [
+        { "content": "Scan today's calendar", "status": "completed" },
+        { "content": "Triage the inbox", "status": "in_progress" },
+        { "content": "Draft the vendor reply" }
+      ],
+      "id": "morning"
+    },
+    {
+      "mcp": "gmail_users_messages_list",
+      "arguments": { "userId": "me", "q": "is:unread newer_than:1d", "maxResults": 50 },
+      "output": { "resultSizeEstimate": 41, "messages": [{ "id": "18f2a", "threadId": "18f2a" }] },
+      "ms": 900
+    },
+    {
+      "plan": [
+        { "content": "Scan today's calendar", "status": "completed" },
+        { "content": "Triage the inbox", "status": "completed" },
+        { "content": "Draft the vendor reply", "status": "completed" }
+      ],
+      "id": "morning"
+    },
+    {
+      "say": "Morning. Here's where things stand:\n\n- ✓ **Calendar** — 2pm double-booking resolved, board review kept\n- ✓ **Inbox** — 41 unread, replies drafted; the Northwind DPA thread is waiting on legal\n\nTwo things need you today: the vendor reply below, and a yes or no on the offsite venue."
+    },
+    {
+      "mcp": "gmail_users_messages_send",
+      "arguments": {
+        "userId": "me",
+        "to": "Lilet Park <lilet.park@northwind.example>",
+        "subject": "Re: Q4 renewal",
+        "body": "Hi Lilet — thanks for the revised quote. We can move forward on the annual plan at $18.4k if the onboarding credits carry over. Happy to sign this week."
+      },
+      "output": { "id": "18f2b", "threadId": "18f2a", "labelIds": ["SENT"] },
+      "ask": { "description": "Nothing sends until you approve" },
+      "onAccept": [{ "say": "Sent. The DPA thread stays in drafts, and the Friday recap starts this week." }],
+      "onDecline": [{ "say": "Discarded. Nothing was sent; the reply to Lilet is still a draft." }]
+    },
+    {
+      "mcp": "schedule_task",
+      "server": "t3-code",
+      "arguments": {
+        "projectId": "current",
+        "title": "End-of-week recap",
+        "prompt": "Send me the end-of-week recap: shipped, slipped, and what needs me Monday.",
+        "schedule": { "type": "fixed_time", "timeOfDay": "17:00", "weekdays": [5] }
+      },
+      "output": {
+        "scheduledTaskId": "fake-routine-end-of-week",
+        "title": "End-of-week recap",
+        "enabled": true,
+        "schedule": { "type": "fixed_time", "timeOfDay": "17:00", "weekdays": [5] },
+        "nextRunAt": "2026-10-16T17:00:00.000Z"
+      },
+      "ms": 300,
+      "note": "Presentation only: the fake reports the tool call, it does not create a routine."
+    },
+    {
+      "mcp": "slack_chat_post_message",
+      "arguments": {
+        "channel": "#team-ops",
+        "text": "Northwind Q4 renewal is signed off. Legal review on the DPA is still pending — I'll follow up Thursday."
+      },
+      "output": { "ok": true, "channel": "C024BE91L", "ts": "1760430000.000100" },
+      "ask": { "description": "Slack · asked because posting is set to Ask first" },
+      "onAccept": [{ "say": "Posted in #team-ops." }],
+      "onDecline": [{ "say": "Okay, I won't post in #team-ops." }]
+    },
+    { "slow": "Comparing offsite venues", "ms": 12000 },
+    {
+      "say": "For the offsite, **Lisbon** fits the dates and the budget best; Porto is the backup. Want me to hold both until Friday?"
+    }
+  ],
+  "qa": [
+    {
+      "name": "accept",
+      "respond": { "approvals": ["accept", "accept"] },
+      "expect": {
+        "run": "completed",
+        "items": ["user_message", "reasoning", "todo_list", "dynamic_tool", "assistant_message", "approval_request"],
+        "absent": ["error"],
+        "tools": [
+          "connectors.calendar_events_list",
+          "connectors.gmail_users_messages_list",
+          "connectors.gmail_users_messages_send",
+          "t3-code.schedule_task",
+          "connectors.slack_chat_post_message"
+        ],
+        "linked": ["connectors.gmail_users_messages_send", "connectors.slack_chat_post_message"],
+        "approvals": 2,
+        "text": ["Here's where things stand", "Sent.", "Posted in #team-ops", "Lisbon"],
+        "notText": ["Discarded"]
+      }
+    },
+    {
+      "name": "decline",
+      "respond": { "approvals": ["decline", "decline"] },
+      "expect": {
+        "run": "completed",
+        "linked": ["connectors.gmail_users_messages_send", "connectors.slack_chat_post_message"],
+        "approvals": 2,
+        "text": ["Discarded. Nothing was sent", "won't post"],
+        "notText": ["Sent.", "Posted in"]
+      }
+    }
+  ]
+}

@@ -1,0 +1,224 @@
+// @vitest-environment jsdom
+/**
+ * Message actions in the feed (research 18 item 10): the toolbar's actions, reactions that stay in
+ * this browser, quote cards, Edit on your last message only, nothing on a phone but the sheet, and
+ * long older replies folding while the newest stays open.
+ */
+import type { BotFeedRow } from "@open-bots/bot-kit/chat";
+import { REACTIONS_KEY } from "@open-bots/bot-kit/chat";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+const { Feed } = await import("./Feed");
+import type { MessageActions } from "./MessageRows";
+
+class Observer {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= Observer as never;
+globalThis.IntersectionObserver ??= Observer as never;
+Element.prototype.scrollTo ??= function scrollTo() {};
+globalThis.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as never;
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const user = (id: string, text: string, at = "2026-10-16T14:14:00.000Z"): BotFeedRow => ({
+  kind: "user",
+  key: `user:${id}`,
+  messageId: id,
+  text,
+  attachments: [],
+  at,
+  steered: false,
+  attribution: null,
+  local: null,
+  error: null,
+});
+const reply = (id: string, text: string): BotFeedRow => ({
+  kind: "assistant",
+  key: `assistant:${id}`,
+  itemId: id,
+  runId: "r1",
+  text,
+  streaming: false,
+  attachments: [],
+  at: "2026-10-16T14:15:00.000Z",
+  header: null,
+  continues: false,
+});
+
+describe("message actions", () => {
+  const noop = async () => null;
+  const controller = {
+    chat: { history: { hasMore: false, loading: false, error: null }, sync: { status: "live", error: null } },
+    respond: noop,
+    answer: noop,
+    dismiss: noop,
+    answerSecret: noop,
+    toggleRun: () => {},
+    retryLocal: () => {},
+    sentAt: null,
+    sentHere: new Set<string>(),
+    fullFetch: new Map(),
+    retryFullInput: () => {},
+    stop: noop,
+    loadEarlier: async () => "noop",
+  };
+  const bot = { name: "Chief of Staff", shape: "squircle", color: null };
+  const feedActions = { onEditDraft: () => {}, onRetryRun: () => {} };
+  let root: ReturnType<typeof createRoot>;
+  let element: HTMLElement;
+  const calls = { quote: vi.fn(), again: vi.fn(), edit: vi.fn(), open: vi.fn(() => true) };
+  const messageActions = (overrides: Partial<MessageActions> = {}): MessageActions => ({
+    environmentId: "env",
+    threadId: "thread",
+    botName: "Chief of Staff",
+    phone: false,
+    canSend: true,
+    onQuote: calls.quote,
+    onSendAgain: calls.again,
+    onEdit: calls.edit,
+    onOpenQuote: calls.open,
+    ...overrides,
+  });
+  const render = (rows: ReadonlyArray<BotFeedRow>, actions: MessageActions = messageActions()) =>
+    act(async () =>
+      root.render(createElement(Feed, { actions: feedActions, bot, bottomInset: 100, controller: { ...controller, rows } as never, empty: null, environmentId: "env" as never, messageActions: actions })),
+    );
+  const within = (key: string) => element.querySelector<HTMLElement>(`[data-row-key="${key}"]`)!;
+  const click = (target: Element | null) => act(async () => (target as HTMLElement).click());
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    for (const call of Object.values(calls)) call.mockClear();
+    element = document.createElement("div");
+    document.body.append(element);
+    root = createRoot(element);
+  });
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    element.remove();
+  });
+
+  it("each message has a toolbar with its time; Send again on yours, Edit on your last only", async () => {
+    await render([user("1", "First"), reply("2", "Answer one"), user("3", "Second")]);
+    const first = within("user:1");
+    const last = within("user:3");
+    const answer = within("assistant:2");
+    expect(first.querySelector("[data-testid=message-time]")?.textContent).toMatch(/\d{1,2}:\d{2}/u);
+    expect(first.querySelector("[data-testid=message-send-again]")).not.toBeNull();
+    expect(first.querySelector("[data-testid=message-edit]")).toBeNull();
+    expect(last.querySelector("[data-testid=message-edit]")).not.toBeNull();
+    expect(answer.querySelector("[data-testid=message-send-again]")).toBeNull();
+    expect(answer.querySelector("[data-testid=message-quote]")).not.toBeNull();
+    await click(first.querySelector("[data-testid=message-send-again]"));
+    expect(calls.again).toHaveBeenCalledWith("First");
+    await click(last.querySelector("[data-testid=message-edit]"));
+    expect(calls.edit).toHaveBeenCalledWith({ text: "Second", quote: null });
+    await click(answer.querySelector("[data-testid=message-quote]"));
+    expect(calls.quote).toHaveBeenCalledWith({ text: "Answer one", author: "Chief of Staff" });
+  });
+
+  it("offers Send again and Edit only on your own messages without images", async () => {
+    const withImage = { ...user("1", "Look at this"), attachments: [{ id: "a", type: "image", name: "x.png", mimeType: "image/png", sizeBytes: 1 }] } as BotFeedRow;
+    const fromAgent = { ...user("2", "From elsewhere"), attribution: "Sent by another agent" } as BotFeedRow;
+    await render([withImage, fromAgent, user("3", "Mine")]);
+    expect(within("user:1").querySelector("[data-testid=message-send-again]")).toBeNull();
+    expect(within("user:2").querySelector("[data-testid=message-send-again]")).toBeNull();
+    expect(within("user:3").querySelector("[data-testid=message-send-again]")).not.toBeNull();
+    expect(within("user:3").querySelector("[data-testid=message-edit]")).not.toBeNull();
+  });
+
+  it("offers no Send again or Edit while the chat can't send", async () => {
+    await render([user("1", "First")], messageActions({ canSend: false }));
+    expect(within("user:1").querySelector("[data-testid=message-send-again]")).toBeNull();
+    expect(within("user:1").querySelector("[data-testid=message-edit]")).toBeNull();
+    expect(within("user:1").querySelector("[data-testid=message-quote]")).not.toBeNull();
+  });
+
+  it("keeps a reaction in this browser, one per message; a tap on it takes it back", async () => {
+    await render([reply("2", "Answer one")]);
+    const answer = within("assistant:2");
+    await click(answer.querySelector("[data-testid=message-react]"));
+    // The picker takes the focus (the first emoji, nothing picked yet), and gives it back to React.
+    expect(document.activeElement?.getAttribute("data-testid")).toBe("reaction-pick");
+    expect(document.activeElement?.textContent).toBe("👍");
+    const thumbs = [...answer.querySelectorAll<HTMLElement>("[data-testid=reaction-pick]")].find((button) => button.textContent === "👍");
+    await click(thumbs!);
+    expect(document.activeElement?.getAttribute("data-testid")).toBe("message-react");
+    expect(answer.querySelector("[data-testid=reaction-pill]")?.textContent).toBe("👍");
+    // It pops in because you just reacted; shown again later (a remount) it doesn't.
+    expect(answer.querySelector("[data-testid=reaction-pill]")?.hasAttribute("data-pop")).toBe(true);
+    await render([]);
+    await render([reply("2", "Answer one")]);
+    expect(within("assistant:2").querySelector("[data-testid=reaction-pill]")?.hasAttribute("data-pop")).toBe(false);
+    // Reopened, the picker focuses your reaction.
+    await click(within("assistant:2").querySelector("[data-testid=message-react]"));
+    expect(document.activeElement?.textContent).toBe("👍");
+    expect(document.activeElement?.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => {
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(document.activeElement?.getAttribute("data-testid")).toBe("message-react");
+    const stored = JSON.parse(window.localStorage.getItem(REACTIONS_KEY)!);
+    expect(Object.keys(stored.reactions)).toEqual(["env|thread|assistant:2"]);
+    await click(within("assistant:2").querySelector("[data-testid=reaction-pill]"));
+    expect(within("assistant:2").querySelector("[data-testid=reaction-pill]")).toBeNull();
+  });
+
+  it("shows a quote-reply's quote in the bubble (text only) and jumps to the quoted message", async () => {
+    await render([reply("2", "The offsite is in Lisbon."), user("3", "> The offsite is in **Lisbon**.\n\nBook flights?")]);
+    const bubble = within("user:3");
+    const quote = bubble.querySelector<HTMLElement>("[data-testid=bubble-quote]")!;
+    expect(quote.textContent).toBe("The offsite is in **Lisbon**.");
+    expect(bubble.querySelector("[data-find-text]")?.textContent).toContain("Book flights?");
+    expect(bubble.querySelector("strong")).toBeNull();
+    await click(quote);
+    expect(calls.open).toHaveBeenCalledWith("The offsite is in **Lisbon**.", "user:3");
+    // Edit puts the quote back above the composer and the text in the field.
+    await click(bubble.querySelector("[data-testid=message-edit]"));
+    expect(calls.edit).toHaveBeenCalledWith({ text: "Book flights?", quote: "The offsite is in **Lisbon**." });
+  });
+
+  it("on a phone there is no toolbar; every message is armed for a finger's long press", async () => {
+    await render([user("1", "First"), reply("2", "Answer")], messageActions({ phone: true }));
+    expect(element.querySelector("[data-testid=message-toolbar]")).toBeNull();
+    expect(within("user:1").querySelector("[data-hold]")).not.toBeNull();
+    expect(within("assistant:2").querySelector("[data-hold]")).not.toBeNull();
+  });
+
+  it("a desktop is armed for a pen or a finger too (a touch tablet), and keeps its toolbar", async () => {
+    await render([reply("2", "Answer")]);
+    expect(within("assistant:2").querySelector("[data-hold]")).not.toBeNull();
+    expect(within("assistant:2").querySelector("[data-testid=message-toolbar]")).not.toBeNull();
+  });
+
+  it("folds a long older reply with Show more, never the newest", async () => {
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(2000);
+    try {
+      await render([reply("1", "A very long older reply"), user("2", "ok"), reply("3", "The newest reply")]);
+      const older = within("assistant:1");
+      const newest = within("assistant:3");
+      expect(older.querySelector("[data-folded]")).not.toBeNull();
+      expect(older.querySelector("[data-testid=assistant-message-more]")?.textContent).toBe("Show more");
+      expect(newest.querySelector("[data-testid=assistant-message-more]")).toBeNull();
+      await click(older.querySelector("[data-testid=assistant-message-more]"));
+      expect(older.querySelector("[data-folded]")).toBeNull();
+      expect(older.querySelector("[data-testid=assistant-message-more]")?.textContent).toBe("Show less");
+      // Folded again, a focus inside (a link tabbed into) opens it.
+      await click(older.querySelector("[data-testid=assistant-message-more]"));
+      expect(older.querySelector("[data-folded]")).not.toBeNull();
+      await act(async () => {
+        older.querySelector("[data-folded]")!.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      });
+      expect(older.querySelector("[data-folded]")).toBeNull();
+      // A reply that was the newest when it came stays open after a new one arrives.
+      await render([reply("1", "A very long older reply"), user("2", "ok"), reply("3", "The newest reply"), user("4", "more"), reply("5", "Another")]);
+      expect(within("assistant:3").querySelector("[data-folded]")).toBeNull();
+    } finally {
+      tall.mockRestore();
+    }
+  });
+});

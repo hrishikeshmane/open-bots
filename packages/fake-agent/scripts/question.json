@@ -1,0 +1,48 @@
+{
+  "title": "Question card: single choice plus a free-text field",
+  "description": "An ACP form elicitation with an enum field (single choice; T3 still allows a custom answer) and a free-text field. The reply branches on the choice and quotes the answers.",
+  "steps": [
+    { "say": "Before I book anything for the offsite I need one decision." },
+    {
+      "question": "Which venue should I hold for the offsite?",
+      "fields": [
+        {
+          "id": "venue",
+          "title": "Offsite venue",
+          "description": "Which venue should I hold?",
+          "options": ["Lisbon", "Porto", "Remote"]
+        },
+        {
+          "id": "notes",
+          "title": "Anything else?",
+          "description": "Dietary needs, dates to avoid…",
+          "required": false
+        }
+      ],
+      "branch": "venue",
+      "on": {
+        "Lisbon": [{ "say": "Holding **Lisbon** for Nov 12–14. Notes: {{answers.notes}}" }],
+        "Porto": [{ "say": "Holding **Porto** for Nov 12–14. Notes: {{answers.notes}}" }],
+        "Remote": [{ "say": "Got it, a remote offsite. I'll set up the calls. Notes: {{answers.notes}}" }],
+        "*": [{ "say": "Got it: {{answers.venue}}. I'll look into it. Notes: {{answers.notes}}" }]
+      },
+      "onDecline": [{ "say": "No problem, I'll ask again later." }]
+    }
+  ],
+  "qa": [
+    {
+      "name": "lisbon",
+      "respond": { "answers": { "venue": "Lisbon", "notes": "Avoid Nov 13 mornings" } },
+      "expect": {
+        "items": ["user_input_request", "assistant_message"],
+        "questions": 1,
+        "text": ["Holding **Lisbon**", "Avoid Nov 13 mornings"]
+      }
+    },
+    {
+      "name": "custom",
+      "respond": { "answers": { "venue": "Somewhere sunny", "notes": "none" } },
+      "expect": { "questions": 1, "text": ["Got it: Somewhere sunny."] }
+    }
+  ]
+}

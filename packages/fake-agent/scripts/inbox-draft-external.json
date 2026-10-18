@@ -1,0 +1,34 @@
+{
+  "title": "Draft card, risky: an email to people at two other companies, with Cc and Bcc",
+  "description": "An outbound Gmail send (connectors.gmail_users_messages_send) to Northwind and Contoso, Cc a colleague and Bcc an outside board address. The card lists every address, flags the external ones and the first send, and Send waits for a tap on the destination.",
+  "steps": [
+    { "say": "Here's the renewal summary for both vendors; nothing sends until you approve." },
+    {
+      "mcp": "gmail_users_messages_send",
+      "arguments": {
+        "userId": "me",
+        "to": "Lilet Park <lilet.park@northwind.example>, Kim Ito <kim.ito@contoso.example>",
+        "cc": "Sam Lee <sam@example.com>",
+        "bcc": "board@northwind.example",
+        "subject": "Q4 renewal: summary",
+        "body": "Hi both, attached is the summary of the Q4 renewal terms we agreed on. Happy to walk through it this week.\n\nBest,\nPat"
+      },
+      "output": { "id": "18f2c", "threadId": "18f2c", "labelIds": ["SENT"] },
+      "ask": { "description": "Nothing sends until you approve" },
+      "onAccept": [{ "say": "Sent to Lilet and Kim." }],
+      "onDecline": [{ "say": "Discarded. Nothing was sent." }]
+    }
+  ],
+  "qa": [
+    {
+      "name": "send",
+      "respond": { "approvals": ["accept"] },
+      "expect": { "linked": ["connectors.gmail_users_messages_send"], "approvals": 1, "text": ["Sent to Lilet and Kim."] }
+    },
+    {
+      "name": "discard",
+      "respond": { "approvals": ["decline"] },
+      "expect": { "approvals": 1, "text": ["Discarded. Nothing was sent."], "notText": ["Sent to"] }
+    }
+  ]
+}

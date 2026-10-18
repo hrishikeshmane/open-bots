@@ -1,0 +1,173 @@
+/**
+ * Approval-card buttons and labels. Pure.
+ *
+ * Mapping (PLAN plan-gate decision 3, research 14 §3.6):
+ *   Allow once          → accept
+ *   Allow this session  → acceptForSession, only when the shared policy allows it
+ *                         (`sessionAllowRefusal`, an allowlist: a native-linked command, file edit,
+ *                         Claude built-in or T3 tool that says what it runs; never MCP tools)
+ *   Deny                → decline
+ * `acceptAlways` is never offered (Claude treats it as a deny) and `cancel` is left to Stop.
+ * "Allow this session" is T3's own wording: the grant ends with the provider session.
+ */
+import type { ApprovalToolLink } from "@open-bots/t3-adapter/policy";
+import type { ApprovalDecision, ChatApprovalOption, ChatPendingApproval } from "@open-bots/t3-adapter/types";
+
+export interface ApprovalAction {
+  readonly decision: ApprovalDecision;
+  readonly label: string;
+  /** primary = filled, secondary = outlined, ghost = text. */
+  readonly tone: "primary" | "secondary" | "ghost";
+  readonly warning: string | null;
+}
+
+const DEFAULT_LABELS: Readonly<Record<ApprovalDecision, string>> = {
+  accept: "Allow once",
+  acceptForSession: "Allow this session",
+  decline: "Deny",
+  cancel: "Cancel",
+};
+
+/** A Claude Bot's file-change card: the grant lasts the Claude session (RC3-08), and says it is about edits. */
+export const EDITS_SESSION_LABEL = "Allow edits this session";
+
+const TONE: Readonly<Record<ApprovalDecision, ApprovalAction["tone"]>> = {
+  accept: "primary",
+  acceptForSession: "secondary",
+  decline: "ghost",
+  cancel: "ghost",
+};
+
+const isSendable = (decision: string): decision is "accept" | "acceptForSession" | "decline" =>
+  decision === "accept" || decision === "acceptForSession" || decision === "decline";
+
+/**
+ * The buttons for an approval. Provider-advertised options are kept (labels and warnings), minus
+ * the decisions we never send; without options, Allow once / Allow this session / Deny. "Allow
+ * this session" only when `sessionAllowed` (fail closed: callers pass the shared policy's verdict).
+ */
+export function approvalActions(input: {
+  readonly options: ReadonlyArray<ChatApprovalOption> | null;
+  readonly sessionAllowed: boolean;
+  /** A Claude Bot's file change: "Allow edits this session" (the adapter keeps it for the Claude session, RC3-08). */
+  readonly editsForSession?: boolean;
+}): ReadonlyArray<ApprovalAction> {
+  const allowed = (decision: string) => isSendable(decision) && (decision !== "acceptForSession" || input.sessionAllowed);
+  const label = (decision: ApprovalDecision) => (decision === "acceptForSession" && input.editsForSession === true ? EDITS_SESSION_LABEL : DEFAULT_LABELS[decision]);
+  const fromOptions = (input.options ?? [])
+    .filter((option) => allowed(option.decision))
+    .map((option) => {
+      const decision = option.decision as ApprovalDecision;
+      // Our labels for the decisions we know; the provider's wording would mislabel "accept" as "Yes".
+      return { decision, label: label(decision), tone: TONE[decision], warning: option.warning };
+    });
+  const unique = fromOptions.filter((action, index) => fromOptions.findIndex((other) => other.decision === action.decision) === index);
+  const base: ReadonlyArray<ApprovalAction> =
+    unique.some((action) => action.decision === "accept") && unique.some((action) => action.decision === "decline")
+      ? unique
+      : (["accept", "acceptForSession", "decline"] as const)
+          .filter(allowed)
+          .map((decision) => ({ decision, label: label(decision), tone: TONE[decision], warning: null }));
+  const order: ReadonlyArray<ApprovalDecision> = ["accept", "acceptForSession", "decline"];
+  return [...base].sort((a, b) => order.indexOf(a.decision) - order.indexOf(b.decision));
+}
+
+/** What an approval is about, from T3's request kind (web ComposerPendingApprovalPanel labels). */
+export function approvalKindLabel(requestKind: string): string {
+  switch (requestKind) {
+    case "command":
+      return "Run a command?";
+    case "file-read":
+      return "Read a file?";
+    case "file-change":
+      return "Change files?";
+    case "mcp-elicitation":
+      return "Use an app?";
+    case "permission":
+      return "Allow this?";
+    default:
+      return "Allow this?";
+  }
+}
+
+/**
+ * A web call's card title (policy `webCallOf`: T3 files Claude's WebFetch and WebSearch as
+ * `command` requests, so `approvalKindLabel` would say "Run a command?").
+ */
+export function webCallTitle(kind: "fetch" | "search" | "web"): string {
+  return kind === "fetch" ? "Fetch a web page?" : kind === "search" ? "Search the web?" : "Use the web?";
+}
+
+/**
+ * A web call in a few safe words, for the roster's status line and pushes: never the URL or host
+ * (a push carries no arguments). Null when it isn't one.
+ */
+export function webCallLabel(kind: "fetch" | "search" | "web" | null | undefined): string | null {
+  return kind === "fetch" ? "Wants to fetch a web page" : kind === "search" ? "Wants to search the web" : kind === "web" ? "Wants to use the web" : null;
+}
+
+/** The past-tense outcome of a resolved approval: "Allowed", "Always allowed", "Denied", "Stopped". */
+export function approvalOutcomeLabel(decision: string | null, status: string): string {
+  switch (decision) {
+    case "accept":
+      return "Allowed";
+    case "acceptForSession":
+    case "acceptAlways":
+      return "Allowed for the session";
+    case "decline":
+      return "Denied";
+    case "cancel":
+      return "Stopped";
+    default:
+      return status === "expired" ? "Expired" : status === "cancelled" ? "Cancelled" : "Answered";
+  }
+}
+
+/**
+ * "View full request": everything the approval asks, so nothing is approved unseen (QA-001). The
+ * tool and every argument of the linked call (T3 trims inputs over 16 KB on the wire: then
+ * `inputTruncated` and the caller fetches the item with `thread.getItem`), the command line, or
+ * the files a change touches; plus the request's kind and the provider's prompt when it says more
+ * than the tool's name.
+ */
+export interface ApprovalRequestView {
+  readonly tool: string | null;
+  readonly kind: string;
+  readonly prompt: string | null;
+  /** "Arguments" (a tool call), "Command" or "Files". */
+  readonly inputLabel: string | null;
+  readonly input: string | null;
+  readonly inputTruncated: boolean;
+}
+
+export function approvalRequestView(approval: Pick<ChatPendingApproval, "requestKind" | "prompt">, link: ApprovalToolLink | null): ApprovalRequestView {
+  const tool = link?.tool ?? null;
+  const toolName = tool?.kind === "tool" ? (tool.toolName ?? tool.title ?? null) : null;
+  let inputLabel: string | null = null;
+  let input: string | null = null;
+  let inputTruncated = false;
+  if (tool?.kind === "tool") {
+    inputLabel = "Arguments";
+    if (tool.input.kind === "object") input = JSON.stringify(tool.input.value, null, 2);
+    else if (tool.input.kind === "truncated") {
+      input = tool.input.preview;
+      inputTruncated = true;
+    } else if (tool.input.kind === "other") input = tool.input.text;
+  } else if (tool?.kind === "command") {
+    inputLabel = "Command";
+    input = tool.command.trim() || null;
+  } else if (tool?.kind === "file_change") {
+    inputLabel = "Files";
+    input = tool.paths.join("\n") || null;
+  }
+  const prompt = approval.prompt?.trim() || null;
+  return {
+    tool: toolName,
+    kind: approval.requestKind,
+    // A prompt that only repeats the tool's name or the command adds nothing.
+    prompt: prompt !== null && prompt !== toolName && prompt !== input ? prompt : null,
+    inputLabel: input === null ? null : inputLabel,
+    input,
+    inputTruncated,
+  };
+}

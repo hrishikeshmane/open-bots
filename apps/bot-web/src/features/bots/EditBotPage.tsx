@@ -1,0 +1,734 @@
+/**
+ * `/bots/$slug/edit`: the same form as create, plus the Bot's lifecycle (hide, duplicate, export,
+ * delete). Saving writes the persona files through T3's `projects.writeFile` (the owner writes;
+ * the agent can't) and the placement through the control API.
+ *
+ *   /bots/$slug/duplicate, /bots/$slug/delete   the same page with that dialog open (the palette
+ *                                               commands land here; closing it goes back to /edit)
+ */
+import { useAtomValue } from "@effect/atom-react";
+import {
+  botsNamed,
+  draftFromBot,
+  driftedFiles,
+  findHiddenChars,
+  hiddenInDraft,
+  normalizeFolder,
+  overlongSection,
+  PlanError,
+  planEdit,
+  repairBotSpec,
+  restartNote,
+  restartState,
+  sectionsInUse,
+  specDrift,
+  specGate,
+  startOverSpec,
+  stripHiddenChars,
+  validateDraft,
+  withoutHiddenChars,
+  type BotDraft,
+  type BotRecord,
+} from "@open-bots/bot-kit/bots";
+import { SECTION_MAX } from "@open-bots/bot-kit/domain";
+import { Alert, AlertDescription, AlertTitle } from "@open-bots/bot-ui/components/alert";
+import type { BotFolderInfo } from "@open-bots/bot-kit/control";
+import { integrityOf } from "@open-bots/bot-kit/domain";
+import { Button } from "@open-bots/bot-ui/components/button";
+import { Checkbox } from "@open-bots/bot-ui/components/checkbox";
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
+import { Input } from "@open-bots/bot-ui/components/input";
+import { Spinner } from "@open-bots/bot-ui/components/spinner";
+import { showToast } from "@open-bots/bot-ui/components/toast";
+import { cn } from "@open-bots/bot-ui/lib/utils";
+import { CODEX_BOTS_INSTANCE_ID, type EnvironmentId } from "@open-bots/t3-adapter";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { CopyIcon, EyeIcon, EyeOffIcon, FileDownIcon, FileWarningIcon, MessageCircleIcon, ShieldAlertIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+
+import { PageBody, PageHeader } from "../../app/shell/PageHeader";
+import { CREATED_WITH } from "../../app/version";
+import { t3 } from "../../connection/client";
+import { launcherControlClient } from "../../connection/control";
+import { PHONE_DIALOG, PHONE_HIT, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
+import { useShellState } from "../../connection/hooks";
+import { runCommand } from "../../lib/commands";
+import { BotForm, Field, FormSection } from "./BotForm";
+import { deleteKeptLines, deleteLeftoversNotice, transcriptsLine } from "./deleteCopy";
+import {
+  botProviderProblem,
+  botsInstanceModel,
+  type BotDirectory,
+  deleteBot,
+  duplicateBot,
+  modelOf,
+  moveBotProvider,
+  placeBot,
+  saveBot,
+  type SessionRestartReport,
+  useBotRecord,
+} from "../../lib/bots";
+import { useServerInfo } from "../../connection/hooks";
+import { ActionBar, ChordHint, DirectoryGate, HiddenCharsAlert, isSubmitChord, Notice, sameNameHint } from "./parts";
+import { useBotProviderChoices } from "./providers";
+
+export type EditIntent = "duplicate" | "delete" | null;
+
+export function EditBotPage(props: { readonly intent?: EditIntent }) {
+  const { slug } = useParams({ strict: false }) as { slug: string };
+  const { directory, record } = useBotRecord(slug);
+  const name = record?.spec?.name ?? slug;
+  // A repaired bot.json, once saved, makes the record valid and this page swaps the repair view
+  // for the plain form: it opens saying "Saved" (B12).
+  const [repairSaved, setRepairSaved] = useState(false);
+  return (
+    <>
+      <PageHeader
+        actions={
+          record?.homeThread ? (
+            <Button className={PHONE_TAP} render={<Link params={{ slug }} to="/bots/$slug" />} size="sm" variant="ghost">
+              <MessageCircleIcon /> Chat
+            </Button>
+          ) : null
+        }
+        subtitle={record ? <span className="font-mono text-[11.5px]">{record.workspaceRoot}</span> : undefined}
+        title={record ? `Edit ${name}` : "Edit Bot"}
+      />
+      <PageBody className="max-w-3xl">
+        <DirectoryGate directory={directory}>
+          {record?.spec ? (
+            // A Bot deleted and made again elsewhere (a new project) is a new form.
+            <EditForm directory={directory} intent={props.intent ?? null} key={`${record.slug}:${record.project?.id ?? ""}`} record={record} startSaved={repairSaved} />
+          ) : record?.project && record.specProblem !== null ? (
+            <InvalidSpec directory={directory} intent={props.intent ?? null} key={`${record.slug}:${record.project.id}`} onSaved={() => setRepairSaved(true)} record={record} />
+          ) : directory.status === "loading" ? null : (
+            <Notice title={record ? "This Bot's bot.json can't be read" : `No Bot called “${slug}”`}>
+              {record?.specProblem ?? "It may have been deleted, or it lives on another server."}
+            </Notice>
+          )}
+        </DirectoryGate>
+      </PageBody>
+    </>
+  );
+}
+
+/**
+ * A Bot whose bot.json doesn't decode (B12): what is wrong, then the edit form on the smallest
+ * repair (`repairBotSpec`: over-long strings shortened, invalid optional fields dropped) or, when
+ * nothing can be salvaged, a fresh persona the owner opts into ("Start over"); Delete either way.
+ * Saving goes through the usual review gate: the file on disk isn't what open-bots wrote.
+ */
+function InvalidSpec(props: { readonly directory: BotDirectory; readonly record: BotRecord; readonly intent: EditIntent; readonly onSaved: () => void }) {
+  const { directory, record } = props;
+  const navigate = useNavigate();
+  const environmentId = directory.environmentId;
+  const workspaceRoot = record.project?.workspaceRoot ?? null;
+  const [raw, setRaw] = useState<string | null | undefined>(undefined);
+  const [startOver, setStartOver] = useState(false);
+  useEffect(() => {
+    if (environmentId === null || workspaceRoot === null) return;
+    let cancelled = false;
+    void runCommand(t3.files.read, { environmentId, workspaceRoot, path: "bot.json" }).then((result) => {
+      if (!cancelled) setRaw(result.ok ? result.value.contents : null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [environmentId, workspaceRoot, record.botJsonIntegrity]);
+  const repaired = useMemo(() => (typeof raw === "string" ? repairBotSpec(raw) : null), [raw]);
+  const fresh = useMemo(() => (startOver ? startOverSpec(record.slug, CREATED_WITH) : null), [startOver, record.slug]);
+  const spec = repaired?.spec ?? fresh;
+  const problem = (record.specProblem ?? "").replace(/^bot\.json is invalid: /, "");
+  return (
+    <>
+      <Alert className="mb-6" data-testid="spec-invalid" variant="error">
+        <FileWarningIcon />
+        <AlertTitle>This Bot's bot.json is invalid</AlertTitle>
+        <AlertDescription>
+          <p className="font-mono text-[12px] break-words max-md:text-[13px]" data-testid="spec-invalid-problem">
+            {problem}
+          </p>
+          {raw === undefined ? null : repaired ? (
+            <>
+              <p className="mt-1">Repaired in the fields below; nothing is written until you save:</p>
+              <ul className="list-disc ps-5" data-testid="spec-repairs">
+                {repaired.changes.map((change) => (
+                  <li key={change}>{change}</li>
+                ))}
+              </ul>
+            </>
+          ) : fresh ? (
+            <p className="mt-1">Starting over: the fields below are a blank persona. Saving replaces bot.json; its chat, routines and memory stay.</p>
+          ) : (
+            <>
+              <p className="mt-1">It can't be repaired field by field. Start over with a blank persona (its chat, routines and memory stay), or delete the Bot.</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button className={PHONE_TAP} data-testid="spec-start-over" onClick={() => setStartOver(true)} size="sm" type="button" variant="outline">
+                  Start over
+                </Button>
+                <Button className={PHONE_TAP} data-testid="spec-invalid-delete" onClick={() => void navigate({ to: `/bots/${record.slug}/delete`, replace: true })} size="sm" type="button" variant="destructive-outline">
+                  <Trash2Icon /> Delete…
+                </Button>
+              </div>
+            </>
+          )}
+        </AlertDescription>
+      </Alert>
+      {spec ? (
+        <EditForm directory={directory} intent={props.intent} key={repaired ? "repaired" : "fresh"} onSaved={props.onSaved} record={{ ...record, spec }} />
+      ) : (
+        <DeleteDialog
+          directory={directory}
+          onOpenChange={(open) => void navigate({ to: `/bots/${record.slug}/${open ? "delete" : "edit"}`, replace: true })}
+          open={props.intent === "delete"}
+          record={record}
+        />
+      )}
+    </>
+  );
+}
+
+const GENERATED = ["bot.json", "AGENTS.md", "SOUL.md", "IDENTITY.md", "CLAUDE.md"] as const;
+
+interface FolderCheck {
+  /** Generated files someone edited outside open-bots (saving rewrites them). */
+  readonly drifted: ReadonlyArray<string>;
+  /** Generated files that hold hidden characters (an install from before they were stripped, or a hand edit). */
+  readonly hidden: ReadonlyArray<string>;
+}
+
+const NO_FINDINGS: FolderCheck = { drifted: [], hidden: [] };
+
+/** What the generated files on disk hold now, against what open-bots wrote. */
+function useFolderCheck(environmentId: EnvironmentId | null, record: BotRecord): FolderCheck {
+  const [check, setCheck] = useState<FolderCheck>(NO_FINDINGS);
+  const generated = record.state?.generated;
+  useEffect(() => {
+    if (environmentId === null || !record.project) return;
+    let cancelled = false;
+    const workspaceRoot = record.project.workspaceRoot;
+    const paths: ReadonlyArray<string> = generated?.["BOOTSTRAP.md"] ? [...GENERATED, "BOOTSTRAP.md"] : GENERATED;
+    void Promise.all(paths.map((path) => runCommand(t3.files.read, { environmentId, workspaceRoot, path }))).then((results) => {
+      if (cancelled) return;
+      const current = Object.fromEntries(paths.map((path, index) => [path, results[index]?.ok ? results[index].value.contents : null]));
+      setCheck({
+        drifted: generated ? driftedFiles(current, generated) : [],
+        hidden: paths.filter((path) => {
+          const contents = current[path];
+          return typeof contents === "string" && findHiddenChars(contents).length > 0;
+        }),
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [environmentId, generated, record.project, record.botJsonIntegrity]);
+  return check;
+}
+
+function EditForm(props: {
+  readonly directory: BotDirectory;
+  readonly record: BotRecord;
+  readonly intent: EditIntent;
+  /** After a successful save (the repair view lifts it, see EditBotPage). */
+  readonly onSaved?: () => void;
+  /** Open showing "Saved" (a repaired bot.json was just saved). */
+  readonly startSaved?: boolean;
+}) {
+  const { directory, record } = props;
+  const spec = record.spec!;
+  const navigate = useNavigate();
+  const providers = useBotProviderChoices(directory.environmentId);
+  const fallbackModel = modelOf(record) ?? providers.defaultModel ?? { instanceId: "", model: "" };
+  const [draft, setDraft] = useState<BotDraft>(() => draftFromBot(spec, record.state, fallbackModel));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(props.startSaved === true);
+  // When the Bot sees what was saved (its sessions restart when a file they load changed).
+  const [savedRestart, setSavedRestart] = useState<SessionRestartReport | null>(null);
+  const savedNote = restartNote(savedRestart);
+  // saveBot refreshes the directory before it returns, so this form can mount before the repair
+  // view reports its save: follow the flag when it arrives.
+  useEffect(() => {
+    if (props.startSaved) setSaved(true);
+  }, [props.startSaved]);
+  // v1: Bots run only on the bots instance (the fake agent in dev); any other model can't be saved.
+  const providerProblem = botProviderProblem(draft.model.instanceId);
+  const issues = useMemo(() => ({ ...validateDraft(draft), ...(providerProblem === null ? {} : { model: providerProblem }) }), [draft, providerProblem]);
+  const hiddenFields = useMemo(() => hiddenInDraft(draft), [draft]);
+  const info = useServerInfo(directory.environmentId);
+  const storedModel = modelOf(record);
+  const storedProblem = botProviderProblem(storedModel?.instanceId);
+  const [moving, setMoving] = useState(false);
+  const moveProvider = async () => {
+    const control = launcherControlClient();
+    if (moving || directory.environmentId === null || control === null) return;
+    setMoving(true);
+    setError(null);
+    const target = botsInstanceModel(info?.providers ?? []);
+    const result = await moveBotProvider({ environmentId: directory.environmentId, control, record, model: target });
+    setMoving(false);
+    if (result.ok) setDraft((current) => ({ ...current, model: target }));
+    else setError(result.error);
+  };
+  const longSection = overlongSection(record.state);
+  const folder = useFolderCheck(directory.environmentId, record);
+  const drift = folder.drifted;
+  const hidden = record.state?.placement.hidden === true;
+  // bot.json changed outside open-bots (or was never written here): whatever wrote it could have
+  // copied memory into the persona, so saving it (which regenerates AGENTS.md and re-enables
+  // export) needs an explicit "I checked these fields".
+  const specChange = specDrift(record);
+  const [reviewed, setReviewed] = useState(false);
+  const needsReview = specGate(record, "save", { reviewed }) !== null;
+
+  // bot.json changed elsewhere while the form is open (a hand edit, another tab's save read on
+  // focus): the fields start over from it, so a save never puts an older copy back over it. This
+  // form's own save is recognised by its digest.
+  const ownWrite = useRef<string | null>(null);
+  const shownIntegrity = useRef(record.botJsonIntegrity);
+  useEffect(() => {
+    if (record.botJsonIntegrity === shownIntegrity.current) return;
+    shownIntegrity.current = record.botJsonIntegrity;
+    if (record.botJsonIntegrity === ownWrite.current || record.spec === null) return;
+    setDraft(draftFromBot(record.spec, record.state, fallbackModel));
+    setReviewed(false);
+    setSaved(false);
+    // Only a new bot.json resets the form.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [record.botJsonIntegrity]);
+
+  const setIntent = (intent: EditIntent) => navigate({ to: `/bots/${record.slug}/${intent ?? "edit"}`, replace: true });
+
+  const save = async (toSave: BotDraft = draft) => {
+    const control = launcherControlClient();
+    if (saving || needsReview || Object.values(validateDraft(toSave)).some(Boolean) || botProviderProblem(toSave.model.instanceId) !== null || directory.environmentId === null || control === null) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const plan = planEdit({ spec, state: record.state, draft: toSave, driver: providers.driverOf(toSave.model.instanceId) });
+      ownWrite.current = integrityOf(plan.files["bot.json"] ?? "");
+      const result = await saveBot({ environmentId: directory.environmentId, control, record, plan, reviewed, driftedFiles: drift });
+      if (result.ok) {
+        // What was saved has no hidden characters (planEdit strips them): the fields match it now.
+        setDraft((current) => (current === toSave ? withoutHiddenChars(current) : current));
+        setSaved(true);
+        setSavedRestart(result.value.sessions);
+        props.onSaved?.();
+      } else setError(result.error);
+    } catch (cause) {
+      setError(cause instanceof PlanError ? cause.message : String(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleHidden = async () => {
+    const control = launcherControlClient();
+    if (directory.environmentId === null || control === null) return;
+    const result = await placeBot({ environmentId: directory.environmentId, control, record, placement: { hidden: !hidden } });
+    if (!result.ok) setError(result.error);
+  };
+
+  return (
+    <>
+    <form
+      data-testid="edit-bot-form"
+      onKeyDown={(event) => {
+        if (isSubmitChord(event)) {
+          event.preventDefault();
+          void save();
+        }
+      }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      {specChange !== "ok" ? (
+        <Alert className="mb-6" data-testid="spec-drift" variant="error">
+          <ShieldAlertIcon />
+          <AlertTitle>{specChange === "changed" ? "bot.json was changed outside OpenBots" : "OpenBots didn't write this bot.json"}</AlertTitle>
+          <AlertDescription>
+            <p>
+              Its persona is in the fields below. Read every field before saving: a change made elsewhere could have copied the Bot's memory into
+              them. Saving makes them this Bot's persona again; until then it can't be exported.
+            </p>
+            <label className="mt-2 flex items-start gap-2.5 text-[13px] text-text max-md:min-h-11 max-md:text-[15px]">
+              <Checkbox checked={reviewed} className={cn("mt-0.5", PHONE_HIT)} data-testid="spec-reviewed" onCheckedChange={(checked) => setReviewed(checked === true)} />
+              <span>I've checked these fields; save them as this Bot's persona.</span>
+            </label>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {storedProblem !== null && storedModel !== null ? (
+        <Alert className="mb-6" data-testid="provider-not-allowed" variant="warning">
+          <ShieldAlertIcon />
+          <AlertTitle>This Bot's provider isn't allowed</AlertTitle>
+          <AlertDescription>
+            <p>
+              It runs on “{info?.providers.find((provider) => provider.instanceId === storedModel.instanceId)?.displayName ?? storedModel.instanceId}”. In this version
+              Bots run only on Bots (Claude) or Bots (Codex), whose apps, files and approvals OpenBots locks down. Moving it also moves its routines.
+            </p>
+            <Button className={cn("mt-2 w-fit", PHONE_TAP)} data-testid="provider-move" disabled={moving} onClick={() => void moveProvider()} size="sm" type="button">
+              {moving ? <Spinner className="size-4" /> : null}
+              Move to Bots (Claude)
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      <HiddenCharsAlert
+        busy={saving}
+        className="mb-6"
+        fields={hiddenFields}
+        files={folder.hidden}
+        onRemove={() => {
+          const clean = withoutHiddenChars(draft);
+          setSaved(false);
+          setDraft(clean);
+          void save(clean);
+        }}
+        saves
+      />
+      {drift.filter((path) => path !== "bot.json").length > 0 ? (
+        <Alert className="mb-6" variant="warning">
+          <TriangleAlertIcon />
+          <AlertTitle>Edited outside OpenBots: {drift.filter((path) => path !== "bot.json").join(", ")}</AlertTitle>
+          <AlertDescription>bot.json is the source of truth. Saving rewrites these files from the fields below.</AlertDescription>
+        </Alert>
+      ) : null}
+      <BotForm
+        draft={draft}
+        issues={issues}
+        nameHint={sameNameHint(botsNamed(draft.name, directory.records, record.slug))}
+        sectionHint={
+          longSection !== null && draft.section === longSection.shortened ? (
+            <span className="text-warning-foreground" data-testid="section-shortened">
+              Shortened: this Bot's section had {longSection.stored.length} characters, more than the {SECTION_MAX} a section can have (“{longSection.stored}”).
+              Saving moves it to the shorter name.
+            </span>
+          ) : undefined
+        }
+        onChange={(patch) => {
+          setSaved(false);
+          setDraft((current) => ({ ...current, ...patch }));
+        }}
+        comingLater={providers.comingLater}
+        modelNote={providers.unavailableNote(draft.model)}
+        provenModels={providers.proven}
+        providers={providers.choices}
+        sections={sectionsInUse(directory.records)}
+      />
+      <FormSection className="mt-6" testId="bot-lifecycle" title="Bot">
+        <LifecycleRow
+          action={
+            <Button className={PHONE_TAP} data-testid="toggle-hidden" onClick={() => void toggleHidden()} size="sm" type="button" variant="outline">
+              {hidden ? <EyeIcon /> : <EyeOffIcon />}
+              {hidden ? "Show" : "Hide"}
+            </Button>
+          }
+          description={hidden ? "Hidden from the roster; find it under Hidden Bots." : "Takes it off the roster. Its routines keep running."}
+          title={hidden ? "Hidden" : "Hide from the roster"}
+        />
+        <LifecycleRow
+          action={
+            <Button className={PHONE_TAP} data-testid="open-duplicate" onClick={() => void setIntent("duplicate")} size="sm" type="button" variant="outline">
+              <CopyIcon /> Duplicate…
+            </Button>
+          }
+          description="Same persona and starter routines (paused), new name, no memory."
+          title="Duplicate"
+        />
+        <LifecycleRow
+          action={
+            <Button className={PHONE_TAP} data-testid="open-export" render={<Link params={{ slug: record.slug }} to="/bots/$slug/export" />} size="sm" variant="outline">
+              <FileDownIcon /> Export…
+            </Button>
+          }
+          description="An .openbots.json with the persona and routines. Never memory, state or secrets."
+          title="Export"
+        />
+        <LifecycleRow
+          action={
+            <Button className={PHONE_TAP} data-testid="open-delete" onClick={() => void setIntent("delete")} size="sm" type="button" variant="destructive-outline">
+              <Trash2Icon /> Delete…
+            </Button>
+          }
+          description="Removes its chat and Claude's transcripts of it, its routines, folder and memory. This can't be undone."
+          title="Delete"
+        />
+      </FormSection>
+      <ActionBar
+        error={error}
+        start={
+          needsReview ? (
+            <span className="text-[13px] text-warning-foreground">Tick “I've checked these fields” at the top to save.</span>
+          ) : saved ? (
+            <span className="text-[13px] text-success-foreground" data-restart={restartState(savedRestart)} data-testid="saved">
+              {savedNote ? `Saved · ${savedNote}` : "Saved"}
+            </span>
+          ) : null
+        }
+      >
+        <Button className={PHONE_TAP} render={<Link params={{ slug: record.slug }} to="/bots/$slug" />} size="sm" variant="ghost">
+          Cancel
+        </Button>
+        <Button className={PHONE_TAP} data-testid="save-bot" disabled={saving || needsReview || providerProblem !== null} type="submit">
+          {saving ? <Spinner className="size-4" /> : null}
+          {saving ? "Saving…" : "Save"}
+          {saving ? null : <ChordHint chord="mod+enter" className="border-primary-foreground/20 bg-primary-foreground/12 text-primary-foreground" />}
+        </Button>
+      </ActionBar>
+    </form>
+    {/* Outside the form: React events bubble through portals, and ⌘↩ here must not save the form. */}
+    <DuplicateDialog directory={directory} onOpenChange={(open) => void setIntent(open ? "duplicate" : null)} open={props.intent === "duplicate"} record={record} />
+    <DeleteDialog directory={directory} onOpenChange={(open) => void setIntent(open ? "delete" : null)} open={props.intent === "delete"} record={record} />
+    </>
+  );
+}
+
+function LifecycleRow(props: { readonly title: string; readonly description: string; readonly action: ReactNode }) {
+  return (
+    <div className="flex items-center gap-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
+      <div className="min-w-0 flex-1">
+        <div className="text-[13px] font-medium text-strong max-md:text-[15px]">{props.title}</div>
+        <div className="text-xs text-muted-foreground max-md:text-[13px]">{props.description}</div>
+      </div>
+      {props.action}
+    </div>
+  );
+}
+
+function DuplicateDialog(props: { readonly directory: BotDirectory; readonly record: BotRecord; readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
+  const { directory, record } = props;
+  const navigate = useNavigate();
+  const providers = useBotProviderChoices(directory.environmentId);
+  const [name, setName] = useState(`${record.spec?.name ?? record.slug} copy`);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // A copy records this bot.json as its own clean baseline: only one open-bots wrote.
+  const blocked = specGate(record, "duplicate");
+  // Invisible characters are stripped from names: only what's visible counts.
+  const visibleName = stripHiddenChars(name).trim() !== "";
+  const duplicate = async () => {
+    const control = launcherControlClient();
+    const model = modelOf(record) ?? providers.defaultModel;
+    if (busy || blocked !== null || !model || directory.environmentId === null || directory.root === null || control === null || !visibleName) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await duplicateBot({
+        environmentId: directory.environmentId,
+        control,
+        record,
+        name,
+        model,
+        context: { root: directory.root, taken: directory.taken, now: new Date().toISOString(), createdWith: CREATED_WITH, driver: providers.driverOf(model.instanceId) },
+      });
+      if (result.ok) void navigate({ to: `/bots/${result.value.slug}` });
+      else setError(result.error);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog onOpenChange={props.onOpenChange} open={props.open}>
+      <DialogPopup className={PHONE_DIALOG} data-testid="duplicate-dialog">
+        <DialogHeader>
+          <DialogTitle className="text-lg">Duplicate {record.spec?.name}</DialogTitle>
+          <DialogDescription>The copy gets the persona and starter routines (paused). Memory, chats and connected apps stay with the original.</DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          {blocked !== null ? (
+            <Alert data-testid="duplicate-blocked" variant="error">
+              <ShieldAlertIcon />
+              <AlertTitle>Not duplicated: {specDrift(record) === "changed" ? "bot.json was changed outside OpenBots" : "OpenBots didn't write this bot.json"}</AlertTitle>
+              <AlertDescription>
+                A change made elsewhere could have copied the Bot's memory into its persona, and the copy would keep it as its own. Close this, check
+                the fields on this page and save them; then duplicate.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          <Field error={error ?? undefined} hint={sameNameHint(botsNamed(name, directory.records))} label="Name of the copy">
+            {(id) => (
+              <Input
+                autoFocus
+                className={PHONE_INPUT}
+                data-testid="duplicate-name"
+                id={id}
+                maxLength={80}
+                onChange={(event) => setName(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void duplicate();
+                  }
+                }}
+                value={name}
+              />
+            )}
+          </Field>
+        </DialogPanel>
+        <DialogFooter>
+          <Button className={PHONE_TAP} onClick={() => props.onOpenChange(false)} type="button" variant="ghost">
+            Cancel
+          </Button>
+          <Button className={PHONE_TAP} data-testid="confirm-duplicate" disabled={busy || blocked !== null || !visibleName} onClick={() => void duplicate()} type="button">
+            {busy ? <Spinner className="size-4" /> : null}
+            Duplicate
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+function DeleteDialog(props: { readonly directory: BotDirectory; readonly record: BotRecord; readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
+  const { directory, record } = props;
+  const navigate = useNavigate();
+  const shell = useShellState(directory.environmentId);
+  const routines = useAtomValue(t3.routines.listAtom(directory.environmentId));
+  const folder = useFolderInfo(record.slug, props.open);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const threads = record.project ? (shell?.threads ?? []).filter((thread) => thread.projectId === record.project?.id).length : 0;
+  const routineCount = record.project ? routines.routines.filter((routine) => routine.projectId === record.project?.id).length : 0;
+  const managed = directory.roots.some((root) => normalizeFolder(record.workspaceRoot) === `${normalizeFolder(root)}/${record.slug}`);
+  const checkouts = managed ? (folder?.checkouts ?? []) : [];
+  const unreadable = managed ? (folder?.unreadable ?? []) : [];
+  const confirmed = typed.trim() === record.slug && checkouts.length === 0 && unreadable.length === 0;
+
+  const remove = async () => {
+    const control = launcherControlClient();
+    if (busy || !confirmed || directory.environmentId === null || control === null) return;
+    setBusy(true);
+    setError(null);
+    const result = await deleteBot({ environmentId: directory.environmentId, control, record, roots: directory.roots });
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    const leftovers = deleteLeftoversNotice(result.value.transcripts);
+    if (leftovers !== null) showToast(leftovers, "error");
+    void navigate({ to: "/" });
+  };
+  const transcripts = managed ? transcriptsLine(folder?.transcripts) : null;
+  // Until the folder info answers, nothing is claimed either way about what stays.
+  const onCodex = record.state?.providerInstanceId === CODEX_BOTS_INSTANCE_ID || record.homeThread?.providerInstanceId === CODEX_BOTS_INSTANCE_ID;
+  const kept = folder === null && managed ? [] : deleteKeptLines({ managed, transcripts: folder?.transcripts, codex: onCodex });
+
+  return (
+    <Dialog onOpenChange={props.onOpenChange} open={props.open}>
+      <DialogPopup className={PHONE_DIALOG} data-testid="delete-dialog">
+        <DialogHeader>
+          <DialogTitle className="text-lg">Delete {record.spec?.name ?? record.slug}?</DialogTitle>
+          <DialogDescription>This can't be undone. Export it first if you may want it back.</DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <ul className="grid gap-1.5 text-[13px] text-text max-md:text-[15px]" data-testid="delete-summary">
+            <li>• Its home chat{threads > 1 ? ` and ${threads - 1} other chat${threads - 1 === 1 ? "" : "s"}` : ""}</li>
+            {routineCount > 0 ? <li>• {`${routineCount} routine${routineCount === 1 ? "" : "s"}`}</li> : null}
+            <li>
+              • {managed ? `Its folder${folder && folder.entries > 0 ? ` (${folder.entries} file${folder.entries === 1 ? "" : "s"})` : ""}, memory included: ` : "Not its folder (outside the Bots folder, left in place): "}
+              <code className="font-mono text-[11.5px] break-all text-muted-foreground">{record.workspaceRoot}</code>
+            </li>
+            {transcripts ? <li data-testid="delete-transcripts">• {transcripts}</li> : null}
+            <li>• Its local state: placement, tag, connector settings</li>
+          </ul>
+          {kept.length > 0 ? (
+            <div className="grid gap-1 text-[12.5px] text-muted-foreground max-md:text-sm" data-testid="delete-kept">
+              <p className="font-medium text-text">Kept</p>
+              <ul className="grid gap-1">
+                {kept.map((line) => (
+                  <li key={line}>• {line}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {checkouts.length > 0 ? (
+            <Alert data-testid="delete-checkouts" variant="warning">
+              <TriangleAlertIcon />
+              <AlertTitle>The folder holds a git checkout</AlertTitle>
+              <AlertDescription>
+                Move {checkouts.length === 1 ? "it" : "them"} out first; OpenBots never deletes a repository:{" "}
+                {checkouts.slice(0, 5).map((path) => (
+                  <code className="me-1 font-mono text-[11.5px]" key={path}>
+                    {path}
+                  </code>
+                ))}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {unreadable.length > 0 ? (
+            <Alert data-testid="delete-unreadable" variant="warning">
+              <TriangleAlertIcon />
+              <AlertTitle>Part of the folder can't be read</AlertTitle>
+              <AlertDescription>
+                OpenBots only deletes what it can check. Give it read access again (or move these out) first:{" "}
+                {unreadable.slice(0, 5).map((path) => (
+                  <code className="me-1 font-mono text-[11.5px]" key={path}>
+                    {path}
+                  </code>
+                ))}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          <Field error={error ?? undefined} label={`Type ${record.slug} to confirm`}>
+            {(id) => (
+              <Input
+                autoComplete="off"
+                autoFocus
+                className={PHONE_INPUT}
+                data-testid="delete-confirm-input"
+                font="mono"
+                id={id}
+                onChange={(event) => setTyped(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void remove();
+                  }
+                }}
+                spellCheck={false}
+                value={typed}
+              />
+            )}
+          </Field>
+        </DialogPanel>
+        <DialogFooter>
+          <Button className={PHONE_TAP} onClick={() => props.onOpenChange(false)} type="button" variant="ghost">
+            Cancel
+          </Button>
+          <Button className={PHONE_TAP} data-testid="confirm-delete" disabled={!confirmed || busy} onClick={() => void remove()} type="button" variant="destructive">
+            {busy ? <Spinner className="size-4" /> : <Trash2Icon />}
+            Delete Bot
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+/** `/bots/$slug/duplicate`: the edit page with the duplicate dialog open. */
+export const DuplicateBotPage = () => <EditBotPage intent="duplicate" />;
+/** `/bots/$slug/delete`: the edit page with the typed delete confirmation open. */
+export const DeleteBotPage = () => <EditBotPage intent="delete" />;
+
+/** What deleting a Bot's folder would remove (the control API walks it), while the dialog is open. */
+function useFolderInfo(slug: string, open: boolean): BotFolderInfo | null {
+  const [info, setInfo] = useState<BotFolderInfo | null>(null);
+  useEffect(() => {
+    const control = launcherControlClient();
+    if (!open || control === null) return;
+    let cancelled = false;
+    void control.botFolder(slug).then((result) => {
+      if (!cancelled) setInfo(result.ok ? result.value : null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [slug, open]);
+  return info;
+}

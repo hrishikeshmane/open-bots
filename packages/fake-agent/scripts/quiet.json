@@ -1,0 +1,10 @@
+{
+  "title": "Quiet run: a routine that finds nothing new (NO_REPLY)",
+  "description": "Looks at the inbox, then replies exactly NO_REPLY: bot-web folds the run into one quiet chip ('Morning scan: nothing new') and nothing pushes (bot-kit routines/outcome quietReply).",
+  "steps": [
+    { "think": "Checking the inbox for anything new since the last scan." },
+    { "read": "MEMORY.md", "output": "## Open loops\n- (none)" },
+    { "say": "NO_REPLY" }
+  ],
+  "qa": [{ "name": "default", "expect": { "items": ["assistant_message"], "text": ["NO_REPLY"] } }]
+}

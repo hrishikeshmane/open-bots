@@ -1,0 +1,576 @@
+#!/usr/bin/env node
+// Side chats (docs/hld/side-chats.md), end to end on a PRIVATE throwaway server (this checkout's
+// launcher, a scratch state dir, its own ports; the shared :4773 is never touched) with the fake
+// agent (no model call), in headless Chrome against the web app the launcher serves from this
+// checkout's build (`node scripts/ws.mjs build @open-bots/bot-web` first) on --web-port.
+//   - a routine that runs in a fresh chat each time: Run now makes a new chat of the Bot (its
+//     folder, its model), the home chat shows a chip for it that opens it, the routine dialog has
+//     the option on, and a push about it opens that chat (an allowed push path);
+//   - "+" in Chats starts a side chat (recorded in BotState before it exists), Rename names it,
+//     Archive puts it under Archived (its chat says so and takes no message), Unarchive brings it
+//     back; the chat's header leads back to the home chat; presence names the chat;
+//   - a new chat takes its title from its first message, typed in the composer (a short summary
+//     of its first line on a word boundary, no model call), and keeps it through later messages; a
+//     chat the owner renamed keeps the owner's name (before its first message and after);
+//   - Delete (asked first) deletes it in the server, its log outside the folder, and its id in
+//     BotState; the home chat can't be archived or deleted;
+//   - two more runs: Chats shows the routine as one row ("3 runs · last …") that unfolds its runs,
+//     (tapping it unfolds the runs, named by when they ran, with how they ended), and the home chat
+//     one chip ("ran 3 times, each in its own chat · Open latest");
+//   - phones: the Chats section in the details sheet, a side chat's header; on touch a long press on a
+//     chat's row opens its ⋯ menu (the shared hold) and opens no chat.
+// Screenshots at 1440x900 and 390x844, dark (the titled chat and the long press in light too).
+//
+//   node scripts/qa/side-chats-e2e.ts --web-port 5196 [--t3-port 4835 --control-port 4836] --out /tmp/side-chats-shots
+import { execFileSync, spawn } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
+import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
+import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
+import { chatPathSegment } from "../../packages/bot-kit/src/bots/chats.ts";
+import { composeWebPush, isPushPath } from "../../packages/bot-kit/src/notify/index.ts";
+import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const { values } = parseArgs({
+  options: {
+    "web-port": { type: "string", default: "5196" },
+    "t3-port": { type: "string", default: "4835" },
+    "control-port": { type: "string", default: "4836" },
+    out: { type: "string", default: path.join(os.tmpdir(), "side-chats-shots") },
+    keep: { type: "boolean", default: false },
+  },
+});
+for (const port of [values["web-port"], values["t3-port"], values["control-port"]]) {
+  if (["3773", "3774", "4773", "4779", "5174"].includes(port!)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's own; 4773/4779/5174 the shared stack)`);
+}
+if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
+
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "side-chats-e2e-state-"));
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
+const say = (text: string) => process.stdout.write(`${text}\n`);
+const checks: Array<{ readonly name: string; readonly ok: boolean }> = [];
+const check = (name: string, ok: boolean, detail?: unknown) => {
+  checks.push({ name, ok });
+  say(`${ok ? "ok  " : "FAIL"} ${name}${ok || detail === undefined ? "" : ` ${JSON.stringify(detail)}`}`);
+};
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const FAKE = { instanceId: "fake", model: "default" };
+const out = path.resolve(values.out!);
+fs.mkdirSync(out, { recursive: true });
+
+type Step = Record<string, unknown>;
+/** Base UI's menus open on pointer events, not a bare click(). */
+const press = (target: string): Step => ({
+  eval: `(() => { const el = ${target}; if (!el) return 'noop'; const o = { bubbles: true, cancelable: true, button: 0, pointerType: 'mouse', isPrimary: true }; for (const [C, t] of [[PointerEvent, 'pointerdown'], [MouseEvent, 'mousedown'], [PointerEvent, 'pointerup'], [MouseEvent, 'mouseup'], [MouseEvent, 'click']]) el.dispatchEvent(new C(t, o)); return 'noop'; })()`,
+});
+const until = (expression: string, ms = 20_000): Step => ({
+  eval: `new Promise((resolve) => { const t0 = Date.now(); const tick = () => { if (${expression} || Date.now() - t0 > ${ms}) resolve('noop'); else setTimeout(tick, 200); }; tick(); })`,
+});
+const json = (label: string, body: string): Step => ({ eval: `JSON.stringify({ label: ${JSON.stringify(label)}, value: (() => { ${body} })() })` });
+const rowOf = (title: string) => `[...document.querySelectorAll('[data-testid=chat-row]')].find((row) => row.querySelector('[data-testid=chat-open]')?.textContent.includes(${JSON.stringify(title)}))`;
+const dark = [{ dark: true }, { eval: "document.documentElement.classList.toggle('dark', true), 'noop'" }];
+const light = [{ dark: false }, { eval: "document.documentElement.classList.toggle('dark', false), 'noop'" }];
+/** Types a message into the chat's composer and sends it (Enter), as the owner does. */
+const compose = (text: string): Array<Step> => [{ waitFor: "[data-testid=composer-input]" }, { type: ["[data-testid=composer-input]", text] }, { press: "Enter" }];
+const sentMessage = (text: string) => `[...document.querySelectorAll('[data-testid=user-message]')].some((node) => node.textContent.includes(${JSON.stringify(text)}))`;
+/** The phone chat header: the Bot's name whole, the chat's title on its own line, the back button, inside the screen. */
+const headerJson = (label: string): Step =>
+  json(
+    label,
+    `const name = document.querySelector('[data-testid=chat-header-name]'); const title = document.querySelector('[data-testid=side-chat-title]'); const back = document.querySelector('[data-testid=chat-back]'); const access = document.querySelector('[data-testid=chat-access]'); const pill = document.querySelector('[data-testid=bot-pill]')?.parentElement; const box = (node) => node ? node.getBoundingClientRect() : null;
+     return { name: name?.textContent ?? null, nameWhole: name ? name.scrollWidth <= name.clientWidth + 1 : null, title: title?.textContent ?? null, titleShown: title?.hasAttribute('data-shown') ?? false, titleBelow: name && title && title.hasAttribute('data-shown') ? box(title).top >= box(name).bottom - 1 : null, back: back !== null && box(back).width >= 44, accessCompact: access?.hasAttribute('data-compact') ?? null, accessWords: access?.textContent ?? null, inside: pill ? box(pill).left >= 0 && box(pill).right <= window.innerWidth : null };`,
+  );
+// A new side chat's first message, and the title it takes from it (bot-kit chatTitleFromMessage).
+const FIRST_MESSAGE = "can you plan a long weekend in Lisbon for the team offsite in November?";
+const TITLED = "can you plan a long weekend in Lisbon…";
+const chatsState = json(
+  "chats",
+  `return [...document.querySelectorAll('[data-testid=chat-row]')].map((row) => ({ thread: row.getAttribute('data-thread'), home: row.hasAttribute('data-home'), archived: row.hasAttribute('data-archived'), text: row.querySelector('[data-testid=chat-open]')?.textContent ?? null, menu: Boolean(row.querySelector('[data-testid=chat-menu]')), current: Boolean(row.querySelector('[aria-current=page]')) }));`,
+);
+// Every presence report this page sends, for the check that a side chat names itself.
+const recordPresence: Step = {
+  initScript: `(() => { const real = window.fetch; window.__presence = []; window.fetch = function (input, init) { try { if (String(input).endsWith('/v1/presence') && init && init.body) window.__presence.push(JSON.parse(init.body)); } catch {} return real.apply(this, arguments); }; })()`,
+};
+
+async function browse(name: string, steps: ReadonlyArray<Step>): Promise<Map<string, unknown>> {
+  const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
+  if (!link) throw new Error("no pairing link");
+  const file = path.join(scratch, `steps-${name}.json`);
+  fs.writeFileSync(file, JSON.stringify([recordPresence, { goto: link }, { waitFor: "[data-testid=app-shell]" }, { sleep: 1_500 }, ...steps]), { mode: 0o600 });
+  const stdout = await new Promise<string>((resolve) => {
+    const child = spawn(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", file, "--timeout", "60000"], { stdio: ["ignore", "pipe", "inherit"] });
+    let text = "";
+    child.stdout.on("data", (chunk) => (text += chunk));
+    child.on("close", () => resolve(text));
+  });
+  let report: { readonly evals?: ReadonlyArray<string>; readonly error?: string; readonly pageErrors?: ReadonlyArray<string> } = {};
+  try {
+    report = JSON.parse(stdout);
+  } catch {
+    report = { error: `unreadable browser report: ${stdout.slice(0, 400)}` };
+  }
+  check(`browser session ${name} finished`, !report.error, report.error);
+  check(`browser session ${name}: no page errors`, (report.pageErrors ?? []).length === 0, report.pageErrors);
+  const seen = new Map(
+    (report.evals ?? [])
+      .filter((value) => value !== "noop")
+      .flatMap((value) => {
+        try {
+          const parsed = JSON.parse(value) as { label: string; value: unknown };
+          return [[parsed.label, parsed.value] as const];
+        } catch {
+          return [];
+        }
+      }),
+  );
+  fs.writeFileSync(path.join(out, `seen-${name}.json`), JSON.stringify(Object.fromEntries(seen), null, 2));
+  return seen;
+}
+
+let exitCode = 0;
+try {
+  openbots("start", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!);
+  const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
+  let cached: { readonly token: string; readonly at: number } | null = null;
+  const t3 = (...scopes: Array<string>) => {
+    if (scopes.length > 0) return { url: t3Url, token: (JSON.parse(openbots("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token };
+    if (cached === null || Date.now() - cached.at > 10 * 60_000) cached = { token: (JSON.parse(openbots("token", "--json")) as { token: string }).token, at: Date.now() };
+    return { url: t3Url, token: cached.token };
+  };
+  const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim() });
+  await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) =>
+    client.upsertLocalAcpInstance({ instanceId: "fake", displayName: "Fake agent", commandPath: process.execPath, commandArgs: [path.join(repo, "packages/fake-agent/src/main.ts")] }),
+  );
+  const environmentId = ((await (await fetch(`${t3Url}/.well-known/t3/environment`)).json()) as { environmentId: string }).environmentId;
+  const listing = await control.listBots();
+  if (!listing.ok) throw new Error(`private control API: ${listing.error}`);
+
+  // The Bot: folder, project, pinned home chat on the fake agent, stored state.
+  const slug = "chief";
+  const workspaceRoot = path.join(listing.value.root, slug);
+  await control.createBotFolder(slug);
+  const spec = { specVersion: 1, id: slug, version: "1.0.0", name: "Chief of Staff", description: "Keeps the week in order.", avatar: { shape: "squircle", color: "#7c6cf2" }, persona: { soul: "", rules: "Be brief." }, provenance: { createdWith: "open-bots qa side chats" } };
+  const botJson = `${JSON.stringify(spec, null, 2)}\n`;
+  const projectId = await withT3Script(t3(), (client) => client.ensureProject({ workspaceRoot, title: spec.name }));
+  await withT3Script(t3(), (client) => client.writeFile(workspaceRoot, "bot.json", botJson));
+  const homeId = await withT3Script(t3(), (client) => client.launchThread({ projectId, title: spec.name, model: FAKE, runtimeMode: "approval-required" }));
+  await withT3Script(t3(), (client) => client.pinThread(homeId));
+  const state = { ...(botStateJson(adoptBotState({ slug, environmentId, projectId, workspaceRoot, homeThreadId: homeId, spec: spec as never, model: FAKE, now: new Date().toISOString() })) as Record<string, unknown>), generated: { "bot.json": integrityOf(botJson) } };
+  const saved = await control.putBotState(slug, state as never, { create: true });
+  if (!saved.ok) throw new Error(`BotState: ${saved.error}`);
+
+  const idle = async (threadId: string, text: string) => {
+    const started = Date.now();
+    for (;;) {
+      const view = await withT3Script(t3(), (client) => client.thread(threadId));
+      const last = view.messages.findLast((message) => message.role === "user")?.text ?? null;
+      if (!view.running && last === text && view.messages.some((message) => message.role === "assistant")) return view;
+      if (Date.now() - started > 120_000) throw new Error(`${threadId} not idle after 2 min (newest user message ${JSON.stringify(last)})`);
+      await sleep(400);
+    }
+  };
+  await withT3Script(t3(), (client) => client.send(homeId, "Good morning"));
+  await idle(homeId, "Good morning");
+
+  // A routine that runs in a fresh chat each time (as the routine dialog saves it: no thread), run now.
+  const routine = await withT3Script(t3(), (client) => client.upsertScheduledTask({ title: "Morning brief", prompt: "Brief me on today.", enabled: false, schedule: { type: "daily", timeOfDay: "07:30" }, projectId: projectId as never, threadId: null, model: FAKE }));
+  check("a fresh-chat routine is a task without a thread", routine.threadId === null, routine);
+  await withT3Script(t3(), (client) => client.runScheduledTaskNow(routine.id));
+  let runId: string | null = null;
+  for (const started = Date.now(); Date.now() - started < 60_000 && runId === null; await sleep(500)) {
+    const threads = await withT3Script(t3(), (client) => client.listThreads);
+    runId = threads.find((thread) => thread.projectId === projectId && thread.id !== homeId && thread.title === "Morning brief")?.id ?? null;
+  }
+  if (runId === null) throw new Error("the routine's run made no chat");
+  await idle(runId, "Brief me on today.");
+  type Projected = { thread?: { projectId?: string; title?: string; archivedAt?: string | null; pinnedAt?: string | null; runtimeMode?: string; modelSelection?: { instanceId?: string } } };
+  const projected = async (threadId: string) => ((await withT3Script(t3("orchestration:read", "orchestration:operate"), (client) => client.threadProjectionJson(threadId))) as Projected).thread;
+  const homeMode = (await projected(homeId))?.runtimeMode;
+  const runThread = await projected(runId);
+  check("Run now made a new chat of the Bot, on its model, Supervised like the home chat", runThread?.projectId === projectId && runThread.modelSelection?.instanceId === "fake" && typeof homeMode === "string" && runThread.runtimeMode === homeMode, { runThread, homeMode });
+  const home = await withT3Script(t3(), (client) => client.thread(homeId));
+  check("…and its prompt never reached the home chat", !home.messages.some((message) => message.text === "Brief me on today."));
+
+  const web = `http://127.0.0.1:${values["web-port"]}`;
+  // 1. Desktop: the chip, a new side chat, rename, archive, unarchive.
+  const first = await browse("desktop", [
+    { viewport: [1440, 900] },
+    // The desktop Bot panel (its Chats) is closed at rest (simplify-v04 change 1); a stored open opens it.
+    { eval: "localStorage.setItem('openbots:details-open', 'true'), 'noop'" },
+    { goto: `${web}/bots/${slug}` },
+    { waitFor: "[data-testid=chat-link]" },
+    { waitFor: "[data-testid=details-chats]" },
+    ...dark,
+    { sleep: 1_000 },
+    json("chip", "const chip = document.querySelector('[data-testid=chat-link]'); return { text: chip?.textContent ?? null, href: chip?.getAttribute('href') ?? null, status: chip?.getAttribute('data-status') ?? null };"),
+    json("created-chips", "return [...document.querySelectorAll('[data-testid=event-chip][data-icon=routine-created]')].map((chip) => chip.textContent ?? '');"),
+    chatsState,
+    json("home-menu", "return Boolean(document.querySelector('[data-testid=chat-row][data-home] [data-testid=chat-menu]'));"),
+    { screenshot: path.join(out, "01-home-chip-and-chats-1440-dark.png") },
+    press("document.querySelector('[data-testid=chat-link]')"),
+    until("location.pathname.includes('/chats/')"),
+    { waitFor: "[data-testid=side-chat-title]" },
+    { sleep: 800 },
+    json("run-chat", "return { path: location.pathname, title: document.querySelector('[data-testid=side-chat-title]')?.textContent ?? null, home: document.querySelector('[data-testid=side-chat-home]')?.getAttribute('href') ?? null };"),
+    { sleep: 1_500 },
+    json("presence-run", "return (window.__presence ?? []).at(-1)?.view ?? null;"),
+    { screenshot: path.join(out, "02-routine-run-chat-1440-dark.png") },
+    // A new side chat from the Chats section: a "New chat…" row at once.
+    { eval: "(() => { window.__pending = false; new MutationObserver(() => { if (document.querySelector('[data-testid=chat-pending]')) window.__pending = true; }).observe(document.body, { childList: true, subtree: true }); return 'noop'; })()" },
+    press("document.querySelector('[data-testid=chat-new]')"),
+    until("location.pathname.includes('/chats/') && document.querySelector('[data-testid=side-chat-title]')?.textContent === 'New chat'"),
+    { sleep: 800 },
+    json("new-chat-focus", "return document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName ?? null;"),
+    json("new-chat", "return { path: location.pathname, title: document.querySelector('[data-testid=side-chat-title]')?.textContent ?? null, empty: Boolean(document.querySelector('[data-testid=chat-empty]')), hint: document.querySelector('[data-testid=side-chat-hint]')?.textContent ?? null, pending: window.__pending === true, current: document.querySelector('[data-testid=details-chats] [aria-current=page]')?.parentElement?.className ?? null };"),
+    { screenshot: path.join(out, "03-new-chat-1440-dark.png") },
+    // Rename it.
+    press(`${rowOf("New chat")}?.querySelector('[data-testid=chat-menu]')`),
+    { waitFor: "[data-testid=chat-rename]" },
+    press("document.querySelector('[data-testid=chat-rename]')"),
+    { waitFor: "[data-testid=chat-rename-input]" },
+    {
+      eval: "(() => { const input = document.querySelector('[data-testid=chat-rename-input]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Trip planning'); input.dispatchEvent(new Event('input', { bubbles: true })); return 'noop'; })()",
+    },
+    { click: "[data-testid=chat-rename-save]" },
+    until("document.querySelector('[data-testid=side-chat-title]')?.textContent === 'Trip planning'"),
+    { sleep: 600 },
+    chatsState,
+    { screenshot: path.join(out, "04-renamed-1440-dark.png") },
+    // Archive: the chat says so and takes no message; it moves under Archived.
+    press(`${rowOf("Trip planning")}?.querySelector('[data-testid=chat-menu]')`),
+    { waitFor: "[data-testid=chat-archive]" },
+    press("document.querySelector('[data-testid=chat-archive]')"),
+    { waitFor: "[data-testid=side-chat-archived]" },
+    { sleep: 800 },
+    json("archived", "return { banner: document.querySelector('[data-testid=side-chat-archived]')?.textContent ?? null, toggle: document.querySelector('[data-testid=chats-archived-toggle]')?.textContent ?? null, open: document.querySelector('[data-testid=chats-archived-toggle]')?.getAttribute('aria-expanded') ?? null, composer: document.querySelector('[data-testid=chat-view] textarea')?.disabled ?? null, placeholder: document.querySelector('[data-testid=chat-view] textarea')?.getAttribute('placeholder') ?? null, prompt: document.body.innerText.includes('Ask for anything'), toast: document.body.innerText.includes('Trip planning is archived.'), undo: [...document.querySelectorAll('button')].some((button) => button.textContent.trim() === 'Undo') };"),
+    chatsState,
+    { screenshot: path.join(out, "05-archived-1440-dark.png") },
+    press("document.querySelector('[data-testid=side-chat-archived] button')"),
+    until("!document.querySelector('[data-testid=side-chat-archived]')"),
+    { sleep: 800 },
+    json("unarchived", "return { banner: Boolean(document.querySelector('[data-testid=side-chat-archived]')), composer: document.querySelector('[data-testid=chat-view] textarea')?.disabled ?? null, path: location.pathname };"),
+    // Its first message goes through the composer: a chat the owner named keeps its name.
+    ...compose("Plan a weekend in Lisbon"),
+    until(sentMessage("Plan a weekend in Lisbon")),
+    { sleep: 2500 },
+    json("named-first", "return document.querySelector('[data-testid=side-chat-title]')?.textContent ?? null;"),
+    // A new chat takes its title from its first message: a short summary of its first line, no model call.
+    press("document.querySelector('[data-testid=chat-new]')"),
+    until("location.pathname.includes('/chats/') && document.querySelector('[data-testid=side-chat-title]')?.textContent === 'New chat'"),
+    { sleep: 800 },
+    ...compose(FIRST_MESSAGE),
+    until(`document.querySelector('[data-testid=side-chat-title]')?.textContent === ${JSON.stringify(TITLED)}`),
+    { sleep: 800 },
+    json("titled", `return { path: location.pathname, title: document.querySelector('[data-testid=side-chat-title]')?.textContent ?? null, row: Boolean(${rowOf(TITLED)}), current: ${rowOf(TITLED)}?.querySelector('[aria-current=page]') !== null };`),
+    { screenshot: path.join(out, "11-titled-from-first-message-1440-dark.png") },
+    ...light,
+    { sleep: 400 },
+    { screenshot: path.join(out, "11-titled-from-first-message-1440-light.png") },
+    ...dark,
+    // A second message changes nothing.
+    ...compose("And book the hotel near Chiado"),
+    until(sentMessage("And book the hotel near Chiado")),
+    { sleep: 2500 },
+    json("titled-again", "return document.querySelector('[data-testid=side-chat-title]')?.textContent ?? null;"),
+    // The owner renames it: their name stays.
+    press(`${rowOf(TITLED)}?.querySelector('[data-testid=chat-menu]')`),
+    { waitFor: "[data-testid=chat-rename]" },
+    press("document.querySelector('[data-testid=chat-rename]')"),
+    { waitFor: "[data-testid=chat-rename-input]" },
+    {
+      eval: "(() => { const input = document.querySelector('[data-testid=chat-rename-input]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Lisbon offsite'); input.dispatchEvent(new Event('input', { bubbles: true })); return 'noop'; })()",
+    },
+    { click: "[data-testid=chat-rename-save]" },
+    until("document.querySelector('[data-testid=side-chat-title]')?.textContent === 'Lisbon offsite'"),
+    ...compose("One more thing: dinner on Friday"),
+    until(sentMessage("One more thing: dinner on Friday")),
+    { sleep: 2500 },
+    json("renamed-kept", "return document.querySelector('[data-testid=side-chat-title]')?.textContent ?? null;"),
+    json("titled-path", "return location.pathname;"),
+    // Back to the home chat from the header.
+    { click: "[data-testid=side-chat-home]" },
+    until(`location.pathname === '/bots/${slug}'`),
+    { sleep: 600 },
+    json("back-home", "return location.pathname;"),
+  ]);
+  const chip = first.get("chip") as { text: string | null; href: string | null; status: string | null } | undefined;
+  check("the home chat shows a chip for the routine's run, that opens its chat", chip?.text?.includes("Morning brief ran in its own chat") === true && chip.href === `/bots/${slug}/chats/${chatPathSegment(runId)}` && chip.status === "done", chip);
+  const created = (first.get("created-chips") as Array<string> | undefined) ?? [];
+  check("…and the fresh-chat routine's \"Created routine\" chip (QA pass 2, shot 59)", created.some((text) => text.includes("Created routine") && text.includes("Morning brief")), created);
+  const chats0 = (first.get("chats") as Array<{ thread: string; home: boolean; text: string; menu: boolean }> | undefined) ?? [];
+  check("Chats lists the Home chat first and the routine's run, marked so; the home chat has no menu", chats0[0]?.home === true && chats0[0].text.startsWith("Home chat") && chats0[0].menu === false && chats0.some((chat) => chat.thread === runId && chat.text.includes("Routine run")) && first.get("home-menu") === false, chats0);
+  const runChat = first.get("run-chat") as { path: string; title: string; home: string } | undefined;
+  check("the run's chat opens at /bots/<slug>/chats/<thread>, named after the routine, with a way home", runChat?.path === `/bots/${slug}/chats/${chatPathSegment(runId)}` && runChat.title === "Morning brief" && runChat.home === `/bots/${slug}`, runChat);
+  check("…and its address says no thread (a clean id, QA pass 2 B8)", typeof runChat?.path === "string" && !/thread/i.test(runChat.path), runChat?.path);
+  check("presence names the side chat it shows", JSON.stringify(first.get("presence-run")) === JSON.stringify({ kind: "bot", slug, threadId: runId }), first.get("presence-run"));
+  const newChat = first.get("new-chat") as { path: string; title: string; empty: boolean; hint: string | null; pending: boolean; current: string | null } | undefined;
+  const sideId = newChat?.path.split("/").at(-1) ?? "";
+  check("+ shows a New chat… row at once, then starts a side chat named New chat and opens it", newChat?.title === "New chat" && newChat.empty === true && newChat.pending === true && sideId.length > 8, newChat);
+  check("…ready to type in: its composer has focus (QA pass 2, shot 52)", first.get("new-chat-focus") === "composer-input", first.get("new-chat-focus"));
+  check("a new side chat says it is separate, with the same persona, memory, apps and rules", newChat?.hint === "A separate chat. Same persona, memory, apps and rules; it doesn't see the home chat.", newChat?.hint);
+  check("the chat on screen is marked as the roster marks its Bot", newChat?.current?.includes("bg-row-active") === true && newChat.current.includes("shadow-row"), newChat?.current);
+  const archived = first.get("archived") as { banner: string | null; toggle: string | null; open: string | null; composer: boolean | null; placeholder: string | null; prompt: boolean; toast: boolean; undo: boolean } | undefined;
+  check("an archived chat says so, takes no message (\"Archived\"), has no prompt, and sits under Archived, opened", archived?.banner?.includes("This chat is archived") === true && archived.composer === true && archived.placeholder === "Archived" && archived.prompt === false && archived.toggle?.includes("Archived (1)") === true && archived.open === "true", archived);
+  check("Archive says so in a toast with Undo", archived?.toast === true && archived.undo === true, archived);
+  const unarchived = first.get("unarchived") as { banner: boolean; composer: boolean | null } | undefined;
+  check("Unarchive brings it back and it takes messages again", unarchived?.banner === false && unarchived.composer === false, unarchived);
+  check("the header leads back to the home chat", first.get("back-home") === `/bots/${slug}`, first.get("back-home"));
+  check("a chat the owner named keeps its name when its first message goes", first.get("named-first") === "Trip planning", first.get("named-first"));
+  const titled = first.get("titled") as { path: string; title: string | null; row: boolean; current: boolean } | undefined;
+  check(
+    `a new chat takes its title from its first message (its first line, cut on a word, no model call): "${TITLED}" in the header and the Chats list`,
+    titled?.title === TITLED && titled.row && titled.current,
+    titled,
+  );
+  check("…and a second message changes nothing", first.get("titled-again") === TITLED, first.get("titled-again"));
+  check("the owner can still rename it, and later messages keep that name", first.get("renamed-kept") === "Lisbon offsite", first.get("renamed-kept"));
+  const titledId = String(first.get("titled-path") ?? "").split("/").at(-1) ?? "";
+  const titledThread = await projected(titledId);
+  check("the server holds the owner's name for it", titledThread?.title === "Lisbon offsite" && titledThread.projectId === projectId, titledThread);
+
+  // The server and the launcher's records.
+  const stored = await control.botState(slug);
+  const storedIds = stored.ok ? ((stored.value as { chatThreadIds?: ReadonlyArray<string> }).chatThreadIds ?? []) : [];
+  check("BotState records the side chats (never the routine's run)", storedIds.length === 2 && storedIds.includes(sideId) && storedIds.includes(titledId), storedIds);
+  const sideThread = await projected(sideId);
+  check(
+    "the side chat is a thread of the Bot's project, renamed, unarchived, unpinned, Supervised, on the Bot's model",
+    sideThread?.projectId === projectId && sideThread.title === "Trip planning" && sideThread.archivedAt == null && sideThread.pinnedAt == null && sideThread.runtimeMode === homeMode && sideThread.modelSelection?.instanceId === "fake",
+    sideThread,
+  );
+  await withT3Script(t3(), (client) => client.send(sideId, "Plan a weekend in Lisbon"));
+  await idle(sideId, "Plan a weekend in Lisbon");
+  const logs = path.join(scratch, "t3", "userdata", "logs", "provider");
+  const sideLog = path.join(logs, `events.${sideId}.log`);
+  const homeLog = path.join(logs, `events.${homeId}.log`);
+  const hadLog = fs.existsSync(sideLog);
+  const hadHomeLog = fs.existsSync(homeLog);
+  say(`(the side chat's provider log ${hadLog ? "exists" : "isn't written by this server"}: ${sideLog})`);
+  const push = composeWebPush([{ slug, name: spec.name, chat: runId, event: { kind: "run-done", key: `run:${runId}`, threadId: runId, runId: "r1", at: Date.now() }, routine: { title: "Morning brief" } }], { privacy: "summary", badge: 0, at: new Date().toISOString() });
+  check("a push about the routine's run opens its chat (an allowed push path)", push.path === `/bots/${slug}/chats/${chatPathSegment(runId)}` && isPushPath(push.path), push.path);
+
+  // Two more runs of the routine, back to back.
+  const runIds = [runId];
+  for (let more = 0; more < 2; more += 1) {
+    await withT3Script(t3(), (client) => client.runScheduledTaskNow(routine.id));
+    let next: string | null = null;
+    for (const started = Date.now(); Date.now() - started < 60_000 && next === null; await sleep(500)) {
+      const threads = await withT3Script(t3(), (client) => client.listThreads);
+      next = threads.find((thread) => thread.projectId === projectId && thread.title === "Morning brief" && !runIds.includes(thread.id))?.id ?? null;
+    }
+    if (next === null) throw new Error("the routine's run made no chat");
+    await idle(next, "Brief me on today.");
+    runIds.push(next);
+  }
+  const latestRun = runIds.at(-1)!;
+
+  // 2. Desktop again: the grouped runs, the routine dialog, a deep link, and Delete.
+  const second = await browse("delete", [
+    { viewport: [1440, 900] },
+    { eval: "localStorage.setItem('openbots:details-open', 'true'), 'noop'" },
+    { goto: `${web}/bots/${slug}` },
+    { waitFor: "[data-testid=chat-link][data-count='3']" },
+    { waitFor: "[data-testid=chat-group-row]" },
+    ...dark,
+    { sleep: 800 },
+    json("chips", "return [...document.querySelectorAll('[data-testid=chat-link]')].map((chip) => ({ text: chip.textContent, count: chip.getAttribute('data-count'), href: chip.getAttribute('href') }));"),
+    json("group", "const group = document.querySelector('[data-testid=chat-group]'); return { runs: group?.getAttribute('data-runs') ?? null, text: group?.querySelector('[data-testid=chat-group-row] [data-testid=chat-open]')?.textContent ?? null, order: [...document.querySelectorAll('[data-testid=details-chats] [role=list] > [data-testid]')].map((node) => node.getAttribute('data-testid')) };"),
+    press("document.querySelector('[data-testid=chat-group-row] [data-testid=chat-open]')"),
+    { sleep: 600 },
+    json("unfolded", "return document.querySelectorAll('[data-testid=chat-group] [role=list] [data-testid=chat-row]').length;"),
+    json("runs", `return { path: location.pathname, expanded: document.querySelector('[data-testid=chat-group-row] [data-testid=chat-open]')?.getAttribute('aria-expanded') ?? null, rows: [...document.querySelectorAll('[data-testid=chat-group] [role=list] [data-testid=chat-row] [data-testid=chat-open]')].map((row) => row.textContent) };`),
+    { screenshot: path.join(out, "06-grouped-runs-and-merged-chip-1440-dark.png") },
+    { goto: `${web}${push.path}` },
+    { waitFor: "[data-testid=side-chat-title]" },
+    ...dark,
+    { sleep: 800 },
+    json("deep-link", "return document.querySelector('[data-testid=side-chat-title]')?.textContent ?? null;"),
+    { goto: `${web}/bots/${slug}` },
+    { waitFor: "[data-testid=routine-row]" },
+    ...dark,
+    { sleep: 600 },
+    json("routine-row", "return document.querySelector('[data-testid=routine-row]')?.textContent ?? null;"),
+    press("document.querySelector('[data-testid=routine-row]')"),
+    { waitFor: "[data-testid=routine-fresh-chat]" },
+    { sleep: 600 },
+    json("fresh-toggle", "const toggle = document.querySelector('[data-testid=routine-fresh-chat]'); return toggle?.getAttribute('aria-checked') ?? toggle?.getAttribute('data-checked') ?? null;"),
+    { screenshot: path.join(out, "06b-routine-fresh-chat-1440-dark.png") },
+    { press: "Escape" },
+    { sleep: 600 },
+    press(`${rowOf("Trip planning")}?.querySelector('[data-testid=chat-menu]')`),
+    { waitFor: "[data-testid=chat-delete]" },
+    press("document.querySelector('[data-testid=chat-delete]')"),
+    { waitFor: "[data-testid=chat-delete-confirm]" },
+    { sleep: 500 },
+    json("delete-copy", "return document.querySelector('[data-testid=chat-delete-copy]')?.textContent ?? null;"),
+    { screenshot: path.join(out, "07-delete-confirm-1440-dark.png") },
+    { click: "[data-testid=chat-delete-confirm]" },
+    until(`!${rowOf("Trip planning")}`),
+    { sleep: 800 },
+    chatsState,
+    json("note", "return document.querySelector('[data-testid=chats-note]')?.textContent ?? null;"),
+    { goto: `${web}/bots/${slug}/chats/${sideId}` },
+    { waitFor: "[data-testid=chat-missing]" },
+    json("deleted-page", "return document.querySelector('[data-testid=chat-missing]')?.textContent ?? null;"),
+    // The home chat's own id under /chats/ is the home chat.
+    { goto: `${web}/bots/${slug}/chats/${homeId}` },
+    until(`location.pathname === '/bots/${slug}'`),
+    json("home-under-chats", "return location.pathname;"),
+  ]);
+  const chips = (second.get("chips") as Array<{ text: string; count: string; href: string }> | undefined) ?? [];
+  check("back-to-back runs are one chip in the home chat that opens the latest", chips.length === 1 && chips[0]!.text.includes("Morning brief ran 3 times, each in its own chat") && chips[0]!.text.includes("Open latest") && chips[0]!.href === `/bots/${slug}/chats/${chatPathSegment(latestRun)}`, chips);
+  const group = second.get("group") as { runs: string | null; text: string | null; order: Array<string> } | undefined;
+  check("Chats shows the routine once (3 runs · last …), below the owner's own chats, and unfolds its runs", group?.runs === "3" && group.text?.includes("Morning brief") === true && group.text.includes("3 runs · last") && second.get("unfolded") === 3 && group.order.indexOf("chat-group") > group.order.lastIndexOf("chat-row"), { group, unfolded: second.get("unfolded") });
+  check("the push path opens the routine's chat", second.get("deep-link") === "Morning brief", second.get("deep-link"));
+  check("the delete asks plainly", second.get("delete-copy") === "The chat and its messages are deleted for good. What Chief of Staff saved to memory or files stays. Archive keeps it out of the way instead.", second.get("delete-copy"));
+  const runs = second.get("runs") as { path: string; expanded: string | null; rows: Array<string> } | undefined;
+  check(
+    "tapping the routine's row unfolds its runs (it opens none), each named by when it ran, with how it ended",
+    runs?.path === `/bots/${slug}` && runs.expanded === "true" && runs.rows.length === 3 && runs.rows.every((text) => /^Today \d{1,2}:\d{2}(:\d{2})?\s?[AP]M( · \d+(st|nd|rd|th) run)?(Done|Failed|Running)$/.test(text.trim())),
+    runs,
+  );
+  // Run now three times in a row: the runs share a minute, so their times show seconds (or which run they were).
+  const headings = (runs?.rows ?? []).map((text) => text.trim().replace(/(Done|Failed|Running)$/, ""));
+  const sameMinute = (text: string) => text.replace(/(\d{1,2}:\d{2}):\d{2}/, "$1").replace(/ · \d+(st|nd|rd|th) run$/, "");
+  check(
+    "runs in the same minute read apart in the unfolded row (seconds, or which run, only then)",
+    new Set(headings).size === headings.length && headings.every((text) => /:\d{2}:\d{2}/.test(text) === headings.some((other) => other !== text && sameMinute(other) === sameMinute(text))),
+    headings,
+  );
+  check("the routine's row says it runs in its own chat", String(second.get("routine-row") ?? "").includes("· own chat"), second.get("routine-row"));
+  check("the routine dialog shows Run in a fresh chat each time, on", ["true", ""].includes(String(second.get("fresh-toggle"))), second.get("fresh-toggle"));
+  const chats1 = (second.get("chats") as Array<{ thread: string }> | undefined) ?? [];
+  check("Delete (asked first) takes the chat off the list, and nothing stayed", !chats1.some((chat) => chat.thread === sideId) && second.get("note") === null, { chats1, note: second.get("note") });
+  check("a deleted chat's address says it isn't one of the Bot's", String(second.get("deleted-page") ?? "").includes("isn't one of Chief of Staff's"), second.get("deleted-page"));
+  check("the home chat's id under /chats/ opens the home chat", second.get("home-under-chats") === `/bots/${slug}`, second.get("home-under-chats"));
+  const threadsAfter = await withT3Script(t3(), (client) => client.listThreads);
+  check("the server deleted the side chat (the home chat and the routine's run stay)", !threadsAfter.some((thread) => thread.id === sideId) && threadsAfter.some((thread) => thread.id === homeId) && threadsAfter.some((thread) => thread.id === runId));
+  const storedAfter = await control.botState(slug);
+  check("its id left BotState (the other side chat's stays)", storedAfter.ok && ((storedAfter.value as { chatThreadIds?: ReadonlyArray<string> }).chatThreadIds ?? []).join() === titledId, storedAfter.ok ? storedAfter.value : storedAfter);
+  if (hadLog) check("its log outside the Bot folder is gone; the home chat's stays", !fs.existsSync(sideLog) && fs.existsSync(homeLog) === hadHomeLog, { sideLog: fs.existsSync(sideLog), homeLog: fs.existsSync(homeLog), hadHomeLog });
+  const captured = await control.captureBotChats(slug);
+  check("before a Bot's delete the launcher lists every chat of its project (home, the routine's runs, the other side chat)", captured.ok && captured.value.threads === 2 + runIds.length, captured);
+  const homeDelete = await control.deleteBotChat(slug, homeId);
+  check("the launcher refuses to delete the home chat", !homeDelete.ok && homeDelete.status === 409, homeDelete);
+
+  // 3. Phone: the Chats section in the details sheet; a side chat's header.
+  const phone = await browse("phone", [
+    { viewport: [390, 844] },
+    { goto: `${web}/bots/${slug}` },
+    { waitFor: "[data-testid=chat-link]" },
+    ...dark,
+    { sleep: 800 },
+    { screenshot: path.join(out, "08-home-chip-390-dark.png") },
+    press("document.querySelector('[data-testid=bot-pill]')"),
+    { waitFor: "[data-testid=details-chats]" },
+    { sleep: 700 },
+    { eval: "document.querySelector('[data-testid=details-chats]')?.scrollIntoView({ block: 'start' }), 'noop'" },
+    { sleep: 500 },
+    chatsState,
+    { screenshot: path.join(out, "09-chats-sheet-390-dark.png") },
+    press("document.querySelector('[data-testid=chat-group-row] [data-testid=chat-open]')"),
+    { sleep: 600 },
+    { eval: "document.querySelector('[data-testid=chat-group]')?.scrollIntoView({ block: 'center' }), 'noop'" },
+    { sleep: 400 },
+    { screenshot: path.join(out, "09b-chats-sheet-runs-unfolded-390-dark.png") },
+    press("document.querySelector('[data-testid=chat-group] [role=list] [data-testid=chat-row] [data-testid=chat-open]')"),
+    until("location.pathname.includes('/chats/')"),
+    { waitFor: "[data-testid=side-chat-title]" },
+    { sleep: 900 },
+    json("phone-side", "return { title: document.querySelector('[data-testid=side-chat-title]')?.textContent ?? null, back: document.querySelector('[data-testid=chat-back]')?.getAttribute('href') ?? null, sheet: Boolean(document.querySelector('[data-testid=details-chats]')) };"),
+    { screenshot: path.join(out, "10-side-chat-390-dark.png") },
+    // QA v0.2: the phone header cut names ("Research An…"). The Bot's name first, the chat's title under it.
+    { goto: `${web}/bots/${slug}/chats/${titledId}` },
+    { waitFor: "[data-testid=side-chat-title]" },
+    ...dark,
+    { sleep: 900 },
+    headerJson("header-side"),
+    { screenshot: path.join(out, "13-side-chat-header-390-dark.png") },
+    ...light,
+    { sleep: 400 },
+    { screenshot: path.join(out, "13-side-chat-header-390-light.png") },
+    ...dark,
+    { goto: `${web}/bots/${slug}` },
+    { waitFor: "[data-testid=bot-pill]" },
+    ...dark,
+    { sleep: 900 },
+    headerJson("header-home"),
+    { screenshot: path.join(out, "14-home-chat-header-390-dark.png") },
+    ...light,
+    { sleep: 400 },
+    { screenshot: path.join(out, "14-home-chat-header-390-light.png") },
+    ...dark,
+    // On touch, a long press on a chat's row opens its menu (the ⋯ button's), and opens no chat.
+    press("document.querySelector('[data-testid=bot-pill]')"),
+    { waitFor: "[data-testid=details-chats]" },
+    { sleep: 700 },
+    { eval: `document.querySelector('[data-testid=chat-row][data-thread="${titledId}"]')?.scrollIntoView({ block: 'center' }), 'noop'` },
+    { sleep: 400 },
+    json("before-hold", "return location.pathname;"),
+    { tap: `[data-testid=chat-row][data-thread="${titledId}"] [data-testid=chat-open]`, holdMs: 750 },
+    { sleep: 600 },
+    json(
+      "long-press",
+      `return { rename: Boolean(document.querySelector('[data-testid=chat-rename]')), archive: Boolean(document.querySelector('[data-testid=chat-archive]')), delete: Boolean(document.querySelector('[data-testid=chat-delete]')), path: location.pathname, sheet: Boolean(document.querySelector('[data-testid=details-chats]')), open: document.querySelector('[data-testid=chat-row][data-thread="${titledId}"] [data-testid=chat-menu]')?.hasAttribute('data-popup-open') ?? false };`,
+    ),
+    { screenshot: path.join(out, "12-chat-row-long-press-390-dark.png") },
+    ...light,
+    { sleep: 400 },
+    { screenshot: path.join(out, "12-chat-row-long-press-390-light.png") },
+    // A pen holds like a finger (the mouse keeps its click).
+    { touch: false },
+    { goto: `${web}/bots/${slug}` },
+    { waitFor: "[data-testid=bot-pill]" },
+    ...dark,
+    { sleep: 900 },
+    press("document.querySelector('[data-testid=bot-pill]')"),
+    { waitFor: "[data-testid=details-chats]" },
+    { sleep: 700 },
+    { eval: `document.querySelector('[data-testid=chat-row][data-thread="${titledId}"]')?.scrollIntoView({ block: 'center' }), 'noop'` },
+    { sleep: 400 },
+    { pen: `[data-testid=chat-row][data-thread="${titledId}"] [data-testid=chat-open]`, holdMs: 750 },
+    { sleep: 600 },
+    json("pen-hold", "return { rename: Boolean(document.querySelector('[data-testid=chat-rename]')), delete: Boolean(document.querySelector('[data-testid=chat-delete]')), path: location.pathname };"),
+    { screenshot: path.join(out, "12b-chat-row-pen-hold-390-dark.png") },
+  ]);
+  const phoneSide = phone.get("phone-side") as { title: string | null; back: string | null; sheet: boolean } | undefined;
+  check("on a phone, a chat opened from the sheet closes it; its header names the chat and goes back to the home chat", phoneSide?.title === "Morning brief" && phoneSide.back === `/bots/${slug}` && phoneSide.sheet === false, phoneSide);
+  type Header = { name: string | null; nameWhole: boolean | null; title: string | null; titleShown: boolean; titleBelow: boolean | null; back: boolean; accessCompact: boolean | null; inside: boolean | null };
+  const headerSide = phone.get("header-side") as Header | undefined;
+  check(
+    "at 390 a side chat's header shows the Bot's name whole, the chat's title on the line under it, and the back button, inside the screen",
+    headerSide?.name === "Chief of Staff" && headerSide.nameWhole === true && headerSide.title === "Lisbon offsite" && headerSide.titleShown && headerSide.titleBelow === true && headerSide.back && headerSide.inside === true,
+    headerSide,
+  );
+  const headerHome = phone.get("header-home") as Header | undefined;
+  check("…and the home chat's, the name whole beside the back button", headerHome?.name === "Chief of Staff" && headerHome.nameWhole === true && headerHome.back && headerHome.inside === true, headerHome);
+  const held = phone.get("long-press") as { rename: boolean; archive: boolean; delete: boolean; path: string; sheet: boolean; open: boolean } | undefined;
+  check(
+    "on touch, a long press on a chat's row opens its ⋯ menu (Rename, Archive, Delete), and the lift opens no chat",
+    held !== undefined && held.rename && held.archive && held.delete && held.open && held.sheet && held.path === phone.get("before-hold"),
+    { held, before: phone.get("before-hold") },
+  );
+  const penHold = phone.get("pen-hold") as { rename: boolean; delete: boolean; path: string } | undefined;
+  check("…and a pen's long press opens the same menu, and no chat", penHold !== undefined && penHold.rename && penHold.delete && penHold.path === `/bots/${slug}`, penHold);
+  say(`screenshots in ${out}`);
+} catch (error) {
+  exitCode = 1;
+  check("the run", false, String((error as Error)?.stack ?? error));
+} finally {
+  try {
+    openbots("stop");
+  } catch {
+    // already stopped
+  }
+  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+}
+const failed = checks.filter((entry) => !entry.ok).length;
+say(JSON.stringify({ checks: checks.length, failed }));
+process.exit(failed > 0 || exitCode !== 0 ? 1 : 0);

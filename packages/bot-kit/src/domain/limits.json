@@ -1,0 +1,5 @@
+{
+  "$comment": "Text limits shared by bot-kit (domain/limits.ts), bot-web and the launcher's BotState validator (apps/openbots/src/control/botState.mjs reads this file). Change them here only.",
+  "sectionMax": 40,
+  "tagMax": 24
+}

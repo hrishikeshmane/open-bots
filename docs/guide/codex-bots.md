@@ -1,0 +1,79 @@
+# Codex Bots
+
+A Bot can run on Codex instead of Claude. It runs on its own hardened instance, **Bots (Codex)**
+(`codex-bots`), with its own `CODEX_HOME` in `~/.openbots/codex-bots/`, never your `~/.codex`.
+Bots run only on **Bots (Claude)** (`claude-bots`) or **Bots (Codex)**: the launcher and the web
+app refuse any other provider.
+
+## Set it up
+
+1. Install the Codex CLI so `codex` is on your `PATH`, and restart OpenBots if it was running
+   (`openbots restart`).
+2. On the **Get ready** page, click **Set up** on the **Codex Bots instance** row. It writes the
+   instance's config, runs `codex sandbox` once (no model call) and registers the instance.
+3. Log in once for it, in a terminal on the server's computer:
+
+   ```sh
+   CODEX_HOME=~/.openbots/codex-bots codex login
+   ```
+
+   (If your `codex` already uses Amazon Bedrock, skip this.) Then click **Re-check**.
+
+   If the `codex` on your `PATH` is a launcher that wraps the real binary, set
+   `OPEN_BOTS_CODEX_NATIVE` to the real binary's absolute path before `openbots start`. OpenBots then
+   checks that binary and keeps the instance's config in place after the launcher runs.
+4. In the checkout, run the offline checks once (about a minute, no model call):
+
+   ```sh
+   npm run verify:codex-bots-offline
+   ```
+
+   Until they've passed on this machine's Codex, Codex cards offer **Allow once** only.
+5. Create a Bot and pick **Bots (Codex)** as its provider, or move an existing Bot in its settings
+   (its routines move with it).
+
+## What's different from a Claude Bot
+
+The limits, by design ([docs/hld/codex-bots.md](../hld/codex-bots.md)):
+
+- **No apps.** Apps through Executor are for Claude Bots only for now. ChatGPT's own apps and
+  plugins are off.
+- **A read-only shell.** Commands run in Codex's sandbox, which can't write files or reach the
+  network. Writes go through file changes (patches), each on a card. A command card whose command
+  would write says it will likely fail. A command that asks to leave the sandbox is Deny only.
+- **Every command and every file change asks.** Cards offer only **Allow once** until
+  `npm run verify:codex-bots-offline` has passed on this machine's Codex. Then **Allow this
+  session** appears for the calls that can have it. Get ready's **Codex approvals** row (and
+  **Settings › Bots runtime**) says which, with the command to copy.
+- **No saved rules.** "Always allow" isn't offered on Codex cards.
+- **Files:** a Codex Bot reads `inbox/` with commands and writes `out/` with file changes, so it
+  writes text files only.
+- **The same read denies** as Claude Bots, and only the Bot's own `AGENTS.md` (no host
+  instructions, no skills).
+- **Isolation:** an approved Codex command can read another Bot's folder.
+
+## Deleting a Codex Bot
+
+Deleting it removes its folder and Codex's session logs of it. Codex's own chat list
+(`state_5.sqlite` and `thread_history_1.sqlite` in `~/.openbots/codex-bots/`) keeps its chats'
+titles and history, because Codex can't delete one, just as the server's database keeps a hidden
+copy of any deleted chat. The delete dialog lists both under **Kept**, and removing `~/.openbots`
+removes them.
+
+## The offline checks
+
+`npm run verify:codex-bots-offline` runs the installed Codex binary against local stand-ins for
+the model API and the server, with the config the launcher generates, and checks each guarantee
+above with a control:
+
+- the read denies;
+- no network;
+- only the Bot's `AGENTS.md`;
+- no ChatGPT apps;
+- the escalation gate (a command that asks to leave the sandbox can only be denied);
+- the file-change paths.
+
+Run it once after you set up Codex Bots, and again after every Codex update: the cards go back to
+**Allow once** until the updated Codex passes (`npm run check` in a checkout tells you when the
+installed Codex changed). It builds its scratch host in `~/.openbots/scratch/` (not `/tmp`, where
+Codex won't run its sandbox helper) and removes it when it ends; `--keep` keeps it.

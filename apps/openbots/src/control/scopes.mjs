@@ -1,0 +1,125 @@
+// Every launcher API route's scope (docs/hld/phone-loop.md §7.6, Appendix B). The master token
+// holds every scope (on a local request only); a phone's device token holds DEVICE_SCOPES
+// (devices.mjs): all but `admin` and `device:mint`. test/devices.test.mjs fails when a route of the
+// running server has no entry here, or an entry names no route.
+//
+// The rule behind the table: a phone may use Bots and answer them; it may make pushes quieter or
+// say less; it may narrow (revoke or suspend a saved rule, sign itself out). It may never widen
+// what a Bot can do, where pushes go, or who else gets in. Three routes also check fields, in
+// their handlers: PUT /v1/bots/:bot/state (placement, the intro, chats, `knownDestinations`
+// appended only: stateScope.mjs; anything else needs `admin`), PUT /v1/notifications (quieter
+// only against the current config: server.mjs `assertQuieterOnly`), PUT /v1/bots/:bot/limits
+// (`{ acknowledge }` or `{ resume }` alone: limits/api.mjs). Web Push routes act only on the
+// phone's own subscription (notify/control.mjs `assertOwnSubscription`), and a renewal only when
+// it is due (server.mjs).
+import { CHAT_ROUTE_SCOPES } from "./chatsApi.mjs";
+import { FILE_ROUTE_SCOPES } from "./files.mjs";
+import { HANDOFF_ROUTE_SCOPES } from "./handoffsApi.mjs";
+
+export const ALL_SCOPES = Object.freeze(["read", "approve", "state", "memory", "limits", "push:self", "presence", "device:self", "files", "upload", "admin", "device:mint"]);
+
+export const ROUTE_SCOPES = Object.freeze({
+  // Files in and out of a Bot folder (files.mjs FILE_ROUTE_SCOPES): a phone reads what a Bot put in
+  // `out/` (`files`) and adds to `inbox/` (`upload`: what a message attachment would carry, under the
+  // inbox's quota); listing, reading or removing `inbox/` stays on the computer (`admin`).
+  ...FILE_ROUTE_SCOPES,
+  // Side chats (chatsApi.mjs CHAT_ROUTE_SCOPES): a phone starts, renames and archives one through
+  // its own server session; deleting one, and listing a Bot's chats for its delete, stay on the computer.
+  ...CHAT_ROUTE_SCOPES,
+  "GET /v1/health": "read",
+  "GET /v1/bots-provider": "read",
+  "POST /v1/bots-provider/ensure": "admin",
+  "PUT /v1/bots-provider/ask-rules": "admin",
+  "PUT /v1/bots-provider/options": "admin",
+  "GET /v1/codex-bots": "read",
+  "POST /v1/codex-bots/ensure": "admin",
+  "GET /v1/codex-bots/folder/:bot": "read",
+  "POST /v1/bots/edit-check": "approve",
+  "POST /v1/codex-bots/approval-check": "approve",
+  "GET /v1/executor": "admin",
+  "GET /v1/executor/catalog": "admin",
+  "POST /v1/executor/connections": "admin",
+  "GET /v1/executor/connections/:id": "admin",
+  "POST /v1/executor/connections/:id/cancel": "admin",
+  "POST /v1/executor/disconnect": "admin",
+  "POST /v1/executor/dashboard-link": "admin",
+  "GET /v1/connectors": "read",
+  "POST /v1/connectors/refresh": "admin",
+  "GET /v1/connectors/:bot": "read",
+  "DELETE /v1/connectors/:bot": "admin",
+  "PUT /v1/connectors/:bot/grants": "admin",
+  "GET /v1/connectors/:bot/audit": "read",
+  "GET /v1/connectors/:bot/allowlist": "read",
+  "PUT /v1/connectors/:bot/allowlist": "admin",
+  "GET /v1/connectors/:bot/manifest": "read",
+  "PUT /v1/connectors/:bot/manifest": "admin",
+  "GET /v1/connectors/:bot/bundle/:file": "admin",
+  "PUT /v1/connectors/:bot/bundle/:file": "admin",
+  "DELETE /v1/connectors/:bot/bundle/:file": "admin",
+  "GET /v1/notifications": "read",
+  "PUT /v1/notifications": "push:self",
+  "POST /v1/notifications/test": "admin",
+  "POST /v1/notifications/webpush/key": "push:self",
+  "PUT /v1/notifications/webpush/subscriptions": "push:self",
+  "DELETE /v1/notifications/webpush/subscriptions/:id": "push:self",
+  "POST /v1/notifications/webpush/subscriptions/:id/test": "push:self",
+  "PUT /v1/presence": "presence",
+  "GET /v1/bots": "read",
+  "GET /v1/bots/:bot/state": "read",
+  "PUT /v1/bots/:bot/state": "state",
+  "DELETE /v1/bots/:bot/state": "admin",
+  // What deleting the folder would remove (names of checkouts and unreadable paths, walked by
+  // path): the delete dialog's, on the computer (round 4: a phone has no use for it).
+  "GET /v1/bots/:bot/folder": "admin",
+  "POST /v1/bots/:bot/folder": "admin",
+  "DELETE /v1/bots/:bot/folder": "admin",
+  "GET /v1/bots/:bot/spec": "read",
+  "GET /v1/bots/:bot/memory": "read",
+  "GET /v1/bots/:bot/memory/*path": "read",
+  "PUT /v1/bots/:bot/memory/*path": "memory",
+  "GET /v1/limits": "read",
+  "PUT /v1/limits": "admin",
+  "GET /v1/bots/:bot/limits": "read",
+  "PUT /v1/bots/:bot/limits": "limits",
+  "DELETE /v1/bots/:bot/limits": "admin",
+  "GET /v1/bots/:bot/rules": "read",
+  "POST /v1/bots/:bot/rules/check": "read",
+  "POST /v1/bots/:bot/rules": "admin",
+  "DELETE /v1/bots/:bot/rules/:rule": "approve",
+  "POST /v1/bots/:bot/rules/:rule/suspend": "approve",
+  "POST /v1/bots/:bot/rules/:rule/resume": "admin",
+  "GET /v1/bots/:bot/rules/uses": "read",
+  "POST /v1/rules/claims": "approve",
+  "DELETE /v1/rules/claims": "approve",
+  // Routines' clock (../limits/clock.mjs): reading is `read`; making or changing a routine binds
+  // automatic work to a Bot, which stays on the computer.
+  "GET /v1/routines/clock": "read",
+  "PUT /v1/routines/clock": "admin",
+  "PUT /v1/routines/clock/:task": "admin",
+  "DELETE /v1/routines/clock/:task": "admin",
+  "POST /v1/routines/clock/claims": "admin",
+  "POST /v1/routines/clock/claims/release": "admin",
+  "POST /v1/devices/codes": "device:mint",
+  "GET /v1/devices": "admin",
+  "DELETE /v1/devices": "admin",
+  "GET /v1/devices/self": "device:self",
+  "DELETE /v1/devices/self": "device:self",
+  "POST /v1/devices/self/renew": "device:self",
+  "POST /v1/devices/self/renewed": "device:self",
+  "DELETE /v1/devices/:id": "admin",
+  "GET /v1/remote": "admin",
+  "POST /v1/remote/check": "admin",
+  "POST /v1/remote/off": "admin",
+  // Handoffs (handoffsApi.mjs): a phone reads the ledger (peer bubbles and cards come only from it);
+  // every tap, Always allow included, stays on the computer in phase 1.
+  ...HANDOFF_ROUTE_SCOPES,
+});
+
+/** The table key of a route: `METHOD /v1/a/:b/*c`. */
+export const routeKey = (method, pattern) => `${method} /${pattern.join("/")}`;
+
+/** A route's scope, or null (no entry: the server refuses the request, fail closed). */
+export const scopeOf = (method, pattern) => ROUTE_SCOPES[routeKey(method, pattern)] ?? null;
+
+/** The message a phone sees for a route it may not use. */
+export const LOCAL_ONLY_MESSAGE = "Change this on your computer.";

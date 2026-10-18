@@ -1,0 +1,62 @@
+/**
+ * @open-bots/t3-adapter: the one place that knows T3's client packages.
+ *
+ *   const t3 = makeT3Client(host, { bots: { allowAnyProvider: import.meta.env.DEV } });  // once per app
+ *   t3.servers.listAtom / connectionAtom(env) / infoAtom(env) / pair / remove / retry / setEnabled / refreshProviders
+ *   t3.shell.atom(env)                        // ShellView: ProjectSummary[] + ThreadSummary[]
+ *   t3.shell.archivedAtom(env) / archivedQuery(env)   // archived threads (T3 lists them apart)
+ *   t3.thread.summaryAtom(env, id) / viewAtom(env, id) / chatAtom(env, id)   // ThreadChatView
+ *   t3.thread.send / interrupt / resumeQueue / cancelQueued / steerQueued / respondToApproval /
+ *     answerQuestion / dismissQuestion / answerSecret / loadEarlier / getItem / setModel /
+ *     setRuntimeMode / markVisited
+ *   t3.files.read / write / search / list
+ *   t3.routines.listAtom(env) / upsert / setEnabled / remove / runNow
+ *   t3.search.messagesAtom(env, query)       // MessageSearchState: T3's cross-chat message search
+ *   t3.bots.createWorkspace (+ paused routines) / update / remove / ensureProviderInstance / supervise / providerStatusAtom(env) /
+ *     restartIdleSession (a quiet thread's next turn starts a new session: persona and memory reload)
+ *   t3.usage.planAtom(env) / summaryAtom(env, { sinceDay, untilDay, timeZone }) / threadAtom(env, thread) / historyAtom(env, thread, cursor, since)
+ *   t3.computer.computerAtom(env, thread) / streamAccessAtom(env) / connectStream / framePainter
+ *   runT3Command(registry, command, input)  → CommandResult
+ *
+ * Everything exported is our own plain type, an effect/reactivity atom of one,
+ * or a T3Command over them; T3's runtime and atoms stay internal. Feature
+ * slices add a file per area here; see AGENTS.md "The T3 adapter".
+ */
+export * from "./types.ts";
+export { makeT3Client, type BotsOptions, type T3Client, type T3ClientOptions } from "./client.ts";
+export { memoryStorage, type KeyValueStorage, type T3Host } from "./runtime.ts";
+export { describeError, runT3Command, sendFailure, type SendFailure, type T3Command } from "./commands.ts";
+export { serverCopy } from "./copy.ts";
+export {
+  CONTROL_LINK_PARAMS,
+  pairingRefusal,
+  pairingTargetAddresses,
+  RESERVED_LOCAL_PORTS,
+  reservedServerReason,
+  resolveVersionSkew,
+  stripPairingSecretsFromUrl,
+} from "./servers.ts";
+export { EMPTY_SHELL } from "./shell.ts";
+export { TERMINAL_RUN_STATUSES, type ThreadItemView, type ThreadQuestionView, type ThreadView } from "./threadView.ts";
+export { botRuntimeModeRefusal, checkApprovalDecision, checkCodexApproval, checkQuestionAnswers, type ApprovalResponseInput, type EditCheck } from "./thread.ts";
+export { EDIT_GRANT_INSTANCE_ID, EditGrants, editGrantCandidate, editGrantEnded, editGrantKey, editGrantStart, type EditGrant } from "./editGrant.ts";
+export {
+  CODEX_BOTS_INSTANCE_ID,
+  CODEX_LAUNCH_ARGS,
+  CODEX_SESSION_ALLOW_COMMANDS,
+  codexBotsInstanceProblem,
+  codexBotsProviderInstanceConfig,
+  codexDecisionRefusal,
+  type CodexApprovalCheck,
+  type CodexApprovalCheckResult,
+  type CodexApprovalVerdict,
+} from "./codexBots.ts";
+export { CONNECTORS_SERVER, connectorToolOf, isConnectorTool } from "./policy.ts";
+export { ROUTINE_RUNTIME_MODE } from "./routines.ts";
+export { MESSAGE_SEARCH_LIMIT, MESSAGE_SEARCH_MAX_LENGTH, MESSAGE_SEARCH_MIN_LENGTH, messageSearchQuery } from "./search.ts";
+export { BOT_RUNTIME_MODE, BOTS_PROVIDER_INSTANCE_ID, botProviderRefusal, botsProviderStatus, FAKE_PROVIDER_INSTANCE_ID, isSupervised, PROVIDER_NOT_ALLOWED } from "./bots.ts";
+export { planLabel, totalTokens } from "./usage.ts";
+export { firedAtOfMessageId, scheduledTaskIdOfMessageId, scheduledTriggerOfMessageId } from "./scheduledRuns.ts";
+export { toRoutineRuns } from "./routineRuns.ts";
+export { BOT_FOLDER_FILES } from "./botsFlow.ts";
+export { SESSION_RESTART_REASON, sessionRestartPlan, type SessionRestartPlan } from "./sessionRestart.ts";

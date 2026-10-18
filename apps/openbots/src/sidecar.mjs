@@ -1,0 +1,107 @@
+// A supervised sidecar process (the managed Executor): `node sidecar.mjs <config.json>`.
+// Detached, its own process group; restarts the child with backoff (1 s to 30 s) like the T3
+// supervisor, writes <pidFile> and <stateFile>, and stops the child on SIGTERM/SIGINT/SIGHUP.
+//
+// Config: { name, command, args, cwd, env, secretEnvFiles: { VAR: file }, logFile, pidFile, stateFile }.
+// Secrets never sit in the config: each `secretEnvFiles` entry is read (trimmed) from its file,
+// which must be a regular owner-only file, right before every launch.
+import { spawn } from "node:child_process";
+import * as fs from "node:fs";
+
+import { cleanEnv } from "./env.mjs";
+
+const config = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+const MIN_BACKOFF_MS = 1_000;
+const MAX_BACKOFF_MS = 30_000;
+const HEALTHY_AFTER_MS = 60_000;
+
+let child = null;
+let stopping = false;
+let backoffMs = MIN_BACKOFF_MS;
+let restarts = 0;
+let startedAt = null;
+
+function note(message) {
+  process.stdout.write(`[${new Date().toISOString()}] ${config.name}: ${message}\n`);
+}
+
+function writeState(extra = {}) {
+  const state = { name: config.name, sidecarPid: process.pid, childPid: child?.pid ?? null, startedAt, restarts, updatedAt: new Date().toISOString(), ...extra };
+  fs.writeFileSync(config.stateFile, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+}
+
+function secrets() {
+  const out = {};
+  for (const [name, file] of Object.entries(config.secretEnvFiles ?? {})) {
+    const stat = fs.lstatSync(file);
+    if (stat.isSymbolicLink() || !stat.isFile() || (stat.mode & 0o077) !== 0) throw new Error(`${file} must be a regular owner-only (0600) file`);
+    out[name] = fs.readFileSync(file, "utf8").trim();
+  }
+  return out;
+}
+
+function launch() {
+  let env;
+  try {
+    env = { ...cleanEnv(config.env ?? {}), ...secrets() };
+  } catch (error) {
+    note(`not started: ${error.message}`);
+    writeState({ lastError: error.message });
+    return scheduleRestart();
+  }
+  const log = fs.openSync(config.logFile, "a", 0o600);
+  fs.fchmodSync(log, 0o600);
+  fs.writeSync(log, `\n=== ${new Date().toISOString()} starting ${config.command} ${config.args.join(" ")}\n`);
+  const launchedAt = Date.now();
+  startedAt = new Date(launchedAt).toISOString();
+  child = spawn(config.command, config.args, { cwd: config.cwd, env, stdio: ["ignore", log, log] });
+  fs.closeSync(log);
+  writeState();
+  note(`started (pid ${child.pid})`);
+  child.on("exit", (code, signal) => {
+    note(`exited (code ${code}, signal ${signal})`);
+    child = null;
+    if (stopping) return;
+    if (Date.now() - launchedAt > HEALTHY_AFTER_MS) backoffMs = MIN_BACKOFF_MS;
+    writeState({ lastExit: { code, signal, at: new Date().toISOString() } });
+    scheduleRestart();
+  });
+  child.on("error", (error) => note(`could not start: ${error.message}`));
+}
+
+function scheduleRestart() {
+  restarts += 1;
+  note(`restarting in ${backoffMs}ms`);
+  setTimeout(launch, backoffMs);
+  backoffMs = Math.min(backoffMs * 2, MAX_BACKOFF_MS);
+}
+
+function shutdown(signal) {
+  if (stopping) return;
+  stopping = true;
+  note(`received ${signal}; stopping`);
+  const done = () => {
+    try {
+      fs.rmSync(config.stateFile, { force: true });
+      fs.rmSync(config.pidFile, { force: true });
+    } finally {
+      process.exit(0);
+    }
+  };
+  if (child === null) return done();
+  child.once("exit", done);
+  child.kill("SIGTERM");
+  setTimeout(() => {
+    child?.kill("SIGKILL");
+    done();
+  }, 10_000).unref();
+}
+
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGHUP", () => shutdown("SIGHUP"));
+process.on("exit", () => child?.kill("SIGKILL"));
+process.on("uncaughtException", (error) => note(`uncaught error (ignored): ${error?.stack ?? error}`));
+
+fs.writeFileSync(config.pidFile, `${process.pid}\n`);
+launch();

@@ -1,0 +1,177 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import type { MessageSearchMatch, ProjectId, ThreadId } from "@open-bots/t3-adapter/types";
+
+import { findOccurrences, highlightSegments, locateMatchRow, matchTime, messageResults, parsePaletteQuery, plainSnippet } from "./index.ts";
+
+const match = (threadId: string, projectId: string, extra: Partial<MessageSearchMatch> = {}): MessageSearchMatch => ({
+  threadId: threadId as ThreadId,
+  projectId: projectId as ProjectId,
+  source: "user",
+  snippet: "the quarterly report",
+  messageCreatedAt: "2026-10-16T08:00:00.000Z",
+  ...extra,
+});
+
+describe("the palette's query", () => {
+  it("searches messages only for a quoted query, closed or still being typed", () => {
+    expect(parsePaletteQuery("  report ")).toEqual({ text: "report", messagesOnly: false });
+    expect(parsePaletteQuery('"quarterly report"')).toEqual({ text: "quarterly report", messagesOnly: true });
+    expect(parsePaletteQuery('"quarter')).toEqual({ text: "quarter", messagesOnly: true });
+    expect(parsePaletteQuery("“invoice”")).toEqual({ text: "invoice", messagesOnly: true });
+    expect(parsePaletteQuery('"')).toEqual({ text: "", messagesOnly: true });
+    expect(parsePaletteQuery("")).toEqual({ text: "", messagesOnly: false });
+    // A quote inside the query is just text.
+    expect(parsePaletteQuery('say "hi"')).toEqual({ text: 'say "hi"', messagesOnly: false });
+  });
+});
+
+describe("message results", () => {
+  const bots = [
+    { slug: "chief", name: "Chief of Staff", projectId: "p-chief", homeThreadId: "t-chief" },
+    { slug: "inbox", name: "Inbox Triage", projectId: "p-inbox", homeThreadId: "t-inbox" },
+    { slug: "broken", name: "Broken", projectId: null, homeThreadId: null },
+  ];
+  const projects = [
+    { id: "p-chief", title: "Chief of Staff" },
+    { id: "p-raw", title: "scratch repo" },
+  ];
+
+  it("names each match's Bot, keeps T3's order, and leaves out other chats unless they are shown", () => {
+    const matches = [match("t-inbox", "p-inbox", { source: "assistant" }), match("t-raw", "p-raw"), match("t-chief", "p-chief"), match("t-side", "p-chief")];
+    const results = messageResults(matches, bots, projects, { otherChats: false });
+    expect(results.map((result) => [result.key, result.bot?.slug ?? null, result.home])).toEqual([
+      ["t-inbox", "inbox", true],
+      ["t-chief", "chief", true],
+      ["t-side", "chief", false],
+    ]);
+    expect(results[0]).toMatchObject({ source: "assistant", snippet: "the quarterly report", at: "2026-10-16T08:00:00.000Z", projectTitle: null });
+    const all = messageResults(matches, bots, projects, { otherChats: true });
+    expect(all.find((result) => result.key === "t-raw")).toMatchObject({ bot: null, home: false, projectTitle: "scratch repo" });
+  });
+
+  it("lists a thread once", () => {
+    expect(messageResults([match("t-chief", "p-chief"), match("t-chief", "p-chief", { snippet: "again" })], bots, projects, { otherChats: false })).toHaveLength(1);
+  });
+});
+
+describe("occurrences", () => {
+  it("are case-insensitive, non-overlapping, and offsets into the original text", () => {
+    expect(findOccurrences("Report, report and REPORTS", "report")).toEqual([
+      [0, 6],
+      [8, 14],
+      [19, 25],
+    ]);
+    expect(findOccurrences("aaaa", "aa")).toEqual([
+      [0, 2],
+      [2, 4],
+    ]);
+    expect(findOccurrences("Größe und GRÖSSE", "größe")).toEqual([[0, 5]]);
+    // A letter whose lowercase is longer keeps its place: offsets still match the text.
+    const text = "İstanbul trip, istanbul hotel";
+    expect(findOccurrences(text, "istanbul").map(([start, end]) => text.slice(start, end))).toEqual(["istanbul"]);
+    expect(findOccurrences("emoji 🎉 party 🎉", "🎉")).toEqual([
+      [6, 8],
+      [15, 17],
+    ]);
+    expect(findOccurrences("anything", "   ")).toEqual([]);
+    expect(findOccurrences("", "a")).toEqual([]);
+  });
+
+  it("cut a snippet into highlighted parts", () => {
+    expect(highlightSegments("…draft the Report for Q3…", "report")).toEqual([
+      { text: "…draft the ", match: false },
+      { text: "Report", match: true },
+      { text: " for Q3…", match: false },
+    ]);
+    expect(highlightSegments("no hit here", "zzz")).toEqual([{ text: "no hit here", match: false }]);
+    expect(highlightSegments("", "zzz")).toEqual([{ text: "", match: false }]);
+  });
+});
+
+describe("the row a match is", () => {
+  const rows = [
+    { kind: "caption", key: "c1", text: "Today" },
+    { kind: "user", key: "u1", text: "Draft the quarterly\n\nreport for Q3, please." },
+    { kind: "assistant", key: "a1", text: "Here is the quarterly report draft." },
+    { kind: "user", key: "u2", text: "And the quarterly report summary?" },
+  ];
+
+  it("is the newest row of the match's kind holding the snippet (T3 collapses whitespace and cuts with …)", () => {
+    expect(locateMatchRow(rows, { source: "user", snippet: "…the quarterly report…" })).toBe("u2");
+    expect(locateMatchRow(rows, { source: "user", snippet: "Draft the quarterly report for Q3" })).toBe("u1");
+    expect(locateMatchRow(rows, { source: "assistant", snippet: "the quarterly report draft." })).toBe("a1");
+    // The kind T3 named is not loaded: the other kind's row still finds it.
+    expect(locateMatchRow(rows.filter((row) => row.kind !== "assistant"), { source: "assistant", snippet: "quarterly report summary" })).toBe("u2");
+    expect(locateMatchRow(rows, { source: "user", snippet: "not in any message" })).toBeNull();
+    expect(locateMatchRow(rows, { source: "user", snippet: "…" })).toBeNull();
+  });
+});
+
+describe("a match's time", () => {
+  const now = Date.parse("2026-10-16T15:00:00.000Z");
+  it("is the clock today, else the day", () => {
+    expect(matchTime("2026-10-16T09:05:00.000Z", now, "en-US", "UTC")).toBe("9:05 AM");
+    expect(matchTime("2026-10-15T09:05:00.000Z", now, "en-US", "UTC")).toBe("Yesterday");
+    expect(matchTime("2026-10-12T09:05:00.000Z", now, "en-US", "UTC")).toBe("Monday");
+    expect(matchTime("2026-09-02T09:05:00.000Z", now, "en-US", "UTC")).toBe("Sep 2");
+    expect(matchTime("2025-09-02T09:05:00.000Z", now, "en-US", "UTC")).toBe("Sep 2, 2025");
+    expect(matchTime(null, now)).toBeNull();
+    expect(matchTime("not a time", now)).toBeNull();
+  });
+});
+
+describe("a snippet as plain text (QA RQ-05)", () => {
+  it("shows a link as its text, with the match still marked", () => {
+    const snippet = "…The summary is in [Q3 summary](out/q3-summary.md).";
+    expect(plainSnippet(snippet, "summary")).toBe("…The summary is in Q3 summary.");
+    expect(highlightSegments(plainSnippet(snippet, "Q3 sum"), "Q3 sum")).toEqual([
+      { text: "…The summary is in ", match: false },
+      { text: "Q3 sum", match: true },
+      { text: "mary.", match: false },
+    ]);
+    // Only the link's target holds the query: the target stays, in parentheses, so the match shows.
+    expect(plainSnippet(snippet, "q3-summary.md")).toBe("…The summary is in Q3 summary (out/q3-summary.md).");
+    expect(highlightSegments(plainSnippet(snippet, "q3-summary.md"), "q3-summary.md").filter((part) => part.match).map((part) => part.text)).toEqual(["q3-summary.md"]);
+    // A title, an angle-bracket target, an image, a reference link, an autolink.
+    expect(plainSnippet('See [the plan](https://x.example/p "Plan") and [docs](<docs/a.md>)')).toBe("See the plan and docs");
+    expect(plainSnippet("![revenue chart](out/chart.png) shows [growth][1] at <https://x.example/r>")).toBe("revenue chart shows growth at https://x.example/r");
+  });
+
+  it("drops a link's syntax that T3's cut left half of", () => {
+    expect(plainSnippet("…mary](out/q3-summary.md). Revenue grew")).toBe("…mary. Revenue grew");
+    expect(plainSnippet("The summary is in [Q3 summary](out/q3-su…")).toBe("The summary is in Q3 summary…");
+    expect(plainSnippet("The summary is in [Q3 summ…")).toBe("The summary is in Q3 summ…");
+  });
+
+  it("takes out emphasis, code and line markers, never a word's own underscores or stars", () => {
+    expect(plainSnippet("**Bold**, __strong__, *it*, _em_, `npm test`, ~~old~~")).toBe("Bold, strong, it, em, npm test, old");
+    expect(plainSnippet("# Weekly report\n- West +7.5%\n2. East\n> quoted")).toBe("Weekly report West +7.5% 2. East quoted");
+    expect(plainSnippet("run my_script_name with 2*3*4 and snake_case_too")).toBe("run my_script_name with 2*3*4 and snake_case_too");
+    // Inside a word, and a line's own text: as it is.
+    expect(plainSnippet("keep 2**3**4 and x__y__z")).toBe("keep 2**3**4 and x__y__z");
+    // A word on its own between them is Markdown's strong text (the bubble shows it so): its text.
+    expect(plainSnippet("call __init__ first")).toBe("call init first");
+    expect(plainSnippet(">= 3 items\n2024. Then it grew")).toBe(">= 3 items 2024. Then it grew");
+    expect(plainSnippet("```ts\nconst a = 1;\n```")).toBe("const a = 1;");
+    // Escaped punctuation is the character itself, never emphasis or a link.
+    expect(plainSnippet(String.raw`\*not italic\* and \[not a link\](x)`)).toBe("*not italic* and [not a link](x)");
+    // Plain text is left as it is, private-use characters included.
+    expect(plainSnippet("Plain words, 50% off (today) [sic]")).toBe("Plain words, 50% off (today) [sic]");
+    expect(plainSnippet("icon \uE02A here, **bold**")).toBe("icon \uE02A here, bold");
+  });
+
+  it("takes the markers out of a snippet T3 flattened to one line, and keeps the match (QA pass 2, shot 70)", () => {
+    const snippet = "\u2026 cancel. - Two people are out the week of the offsite; they asked for a recording of Day 1. ### Next week I will book the flights. ###\u2026";
+    const plain = plainSnippet(snippet, "recording");
+    expect(plain).toBe("\u2026 cancel. Two people are out the week of the offsite; they asked for a recording of Day 1. Next week I will book the flights. \u2026");
+    expect(highlightSegments(plain, "recording").filter((part) => part.match).map((part) => part.text)).toEqual(["recording"]);
+    expect(plainSnippet("\u2026- Lisbon fits 40 * Porto fits 35. + Remote")).toBe("\u2026Lisbon fits 40 * Porto fits 35. Remote");
+    // Not a marker: a word's own #, a number, a dash between words or numbers.
+    expect(plainSnippet("C# code, issue #1, 2 - 3 and this - that")).toBe("C# code, issue #1, 2 - 3 and this - that");
+    // A minus sign that isn't a list marker (review of fix/qa-2-ui).
+    expect(plainSnippet("(a) - (b)")).toBe("(a) - (b)");
+    expect(plainSnippet("Total: - 5")).toBe("Total: - 5");
+    expect(plainSnippet("It fell. - 5 points since Monday")).toBe("It fell. - 5 points since Monday");
+  });
+});

@@ -1,0 +1,27 @@
+{
+  "title": "Errors: a failed connector call, then a failed turn",
+  "description": "A connectors read that fails (dynamic_tool status failed, run continues), a short reply, then the turn itself fails with an ACP error (T3 error item, run failed).",
+  "steps": [
+    { "say": "Checking the inbox." },
+    {
+      "mcp": "gmail_users_messages_list",
+      "arguments": { "userId": "me", "q": "is:unread" },
+      "error": "Gmail API: 503 backend unavailable",
+      "ms": 600
+    },
+    { "say": "Gmail is not answering. Trying once more…" },
+    { "wait": 800 },
+    { "fail": "Gmail is unavailable (503). Try again in a few minutes." }
+  ],
+  "qa": [
+    {
+      "name": "default",
+      "expect": {
+        "run": "failed",
+        "items": ["dynamic_tool", "assistant_message", "error"],
+        "tools": ["connectors.gmail_users_messages_list"],
+        "text": ["Gmail is not answering"]
+      }
+    }
+  ]
+}

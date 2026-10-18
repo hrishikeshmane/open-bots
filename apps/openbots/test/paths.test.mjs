@@ -1,0 +1,232 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { describe, it } from "node:test";
+
+import { assertIsolated, canonicalPath, dedicatedHomeEnabled, ensureDirs, ensureServerHome, hardenStateTree, IsolationError, resetRefusal, resolveLayout } from "../src/paths.mjs";
+
+/** A fake machine: /real/home is the user's home and /link-home is a symlink to it. */
+function fakeHome() {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-paths-")));
+  const realHome = path.join(root, "real", "home");
+  fs.mkdirSync(path.join(realHome, ".t3", "userdata"), { recursive: true });
+  fs.mkdirSync(path.join(realHome, ".local", "state", "t3code-nightly"), { recursive: true });
+  const linkHome = path.join(root, "link-home");
+  fs.symlinkSync(realHome, linkHome);
+  return { root, realHome, linkHome, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
+}
+
+const layoutFor = (root, t3Home = path.join(root, "t3home")) => ({ ...resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: root } }), t3Home });
+
+describe("canonicalPath", () => {
+  it("resolves symlinks of the nearest existing ancestor", () => {
+    const home = fakeHome();
+    try {
+      assert.equal(canonicalPath(path.join(home.linkHome, ".t3", "nope", "deeper")), path.join(home.realHome, ".t3", "nope", "deeper"));
+      assert.equal(canonicalPath(path.join(home.linkHome, "x", "..", ".t3")), path.join(home.realHome, ".t3"));
+    } finally {
+      home.cleanup();
+    }
+  });
+});
+
+describe("assertIsolated", () => {
+  // Another live T3 build, named by $OPEN_BOTS_LIVE_T3_DIRS (paths.mjs liveT3Entries).
+  const options = (home) => ({ homes: [home.linkHome], skipGitCheck: true, env: { OPEN_BOTS_LIVE_T3_DIRS: path.join(".local", "state", "t3code-nightly") } });
+
+  it("refuses the live ports", () => {
+    const home = fakeHome();
+    try {
+      const layout = layoutFor(path.join(home.realHome, "opne-bots-dev"));
+      for (const port of [3773, 3774]) assert.throws(() => assertIsolated(layout, [port], options(home)), IsolationError);
+      assert.throws(() => assertIsolated(layout, [0], options(home)), IsolationError);
+      assert.doesNotThrow(() => assertIsolated(layout, [4773, 5174], options(home)));
+    } finally {
+      home.cleanup();
+    }
+  });
+
+  it("refuses ~/.t3 under every spelling, existing or not", () => {
+    const home = fakeHome();
+    try {
+      for (const root of [
+        path.join(home.linkHome, ".t3", "obtest"), // the reviewer's bypass: symlinked $HOME, missing dir
+        path.join(home.realHome, ".t3", "obtest"),
+        path.join(home.linkHome, ".t3"),
+        path.join(home.linkHome, "x", "..", ".t3", "scratch", "dev"),
+        path.join(home.linkHome, ".local", "state", "t3code-nightly", "dev"),
+      ]) {
+        assert.throws(() => assertIsolated(layoutFor(root), [4773], options(home)), IsolationError, root);
+        assert.equal(fs.existsSync(root) && root.endsWith("obtest"), false, "the guard must not create directories");
+      }
+    } finally {
+      home.cleanup();
+    }
+  });
+
+  it("refuses a state root that contains the live install", () => {
+    const home = fakeHome();
+    try {
+      assert.throws(() => assertIsolated(layoutFor(home.linkHome), [4773], options(home)), IsolationError);
+    } finally {
+      home.cleanup();
+    }
+  });
+
+  it("refuses a T3 home overridden into ~/.t3", () => {
+    const home = fakeHome();
+    try {
+      const layout = layoutFor(path.join(home.realHome, "opne-bots-dev"), path.join(home.linkHome, ".t3", "userdata"));
+      assert.throws(() => assertIsolated(layout, [4773], options(home)), IsolationError);
+    } finally {
+      home.cleanup();
+    }
+  });
+
+  it("accepts a sibling directory of ~/.t3", () => {
+    const home = fakeHome();
+    try {
+      assert.doesNotThrow(() => assertIsolated(layoutFor(path.join(home.linkHome, "opne-bots-dev")), [4773], options(home)));
+      assert.doesNotThrow(() => assertIsolated(layoutFor(path.join(home.linkHome, ".t3-not-really")), [4773], options(home)));
+    } finally {
+      home.cleanup();
+    }
+  });
+
+  it("refuses a T3 home inside a git checkout, even before it exists", () => {
+    const home = fakeHome();
+    try {
+      const repo = path.join(home.realHome, "repo");
+      fs.mkdirSync(repo);
+      spawnSync("git", ["init", "-q", repo]);
+      const layout = layoutFor(path.join(home.realHome, "outside"), path.join(repo, "not", "yet", "t3home"));
+      assert.throws(() => assertIsolated(layout, [4773], { homes: [home.linkHome] }), /git checkout/);
+      assert.equal(fs.existsSync(path.join(repo, "not")), false);
+    } finally {
+      home.cleanup();
+    }
+  });
+});
+
+describe("the server's data dir (fix/cli-polish)", () => {
+  it("is <root>/t3 (prod) or <root>/t3home (dev), else OPEN_BOTS_SERVER_HOME or its older name OPEN_BOTS_T3_HOME; the two disagreeing throw", () => {
+    const at = (dev, env) => resolveLayout({ dev, env: { OPEN_BOTS_HOME: "/s/prod", OPEN_BOTS_DEV_DIR: "/s/dev", ...env }, home: "/u", platform: "linux" }).t3Home;
+    assert.equal(at(false, {}), "/s/prod/t3");
+    assert.equal(at(true, {}), "/s/dev/t3home");
+    assert.equal(at(false, { OPEN_BOTS_SERVER_HOME: "/data/server" }), "/data/server");
+    assert.equal(at(true, { OPEN_BOTS_T3_HOME: "/data/old" }), "/data/old");
+    assert.equal(at(false, { OPEN_BOTS_SERVER_HOME: "/data/x/", OPEN_BOTS_T3_HOME: "/data/x" }), "/data/x", "the same path, spelled two ways");
+    assert.equal(at(false, { OPEN_BOTS_SERVER_HOME: "", OPEN_BOTS_T3_HOME: "" }), "/s/prod/t3", "empty is unset");
+    assert.throws(() => at(false, { OPEN_BOTS_SERVER_HOME: "/data/a", OPEN_BOTS_T3_HOME: "/data/b" }), /OPEN_BOTS_SERVER_HOME=\/data\/a and OPEN_BOTS_T3_HOME=\/data\/b disagree/);
+  });
+});
+
+describe("the dedicated $HOME OpenBots' T3 runs with (FOUNDATION §11h)", () => {
+  it("is <root>/home in dev and prod, except on macOS, unless OPEN_BOTS_DEDICATED_HOME says otherwise", () => {
+    const dev = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: "/s/dev" }, home: "/u", platform: "linux" });
+    assert.equal(dev.dedicatedHome, true);
+    assert.equal(dev.serverHome, "/s/dev/home");
+    assert.equal(dev.userHome, "/u");
+    const prod = resolveLayout({ dev: false, env: {}, home: "/u", platform: "linux" });
+    assert.equal(prod.serverHome, "/u/.openbots/home");
+    const mac = resolveLayout({ dev: false, env: {}, home: "/Users/u", platform: "darwin" });
+    assert.equal(mac.dedicatedHome, false);
+    assert.equal(mac.serverHome, "/Users/u");
+    assert.equal(dedicatedHomeEnabled({ OPEN_BOTS_DEDICATED_HOME: "1" }, "darwin"), true);
+    assert.equal(dedicatedHomeEnabled({ OPEN_BOTS_DEDICATED_HOME: "0" }, "linux"), false);
+    assert.equal(dedicatedHomeEnabled({}, "linux"), true);
+  });
+
+  it("is created owner-only with the other dirs, and never inside a live T3 install", () => {
+    const home = fakeHome();
+    try {
+      const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(home.realHome, "opne-bots-dev") }, home: home.realHome, platform: "linux" });
+      ensureDirs(layout);
+      assert.equal(fs.statSync(layout.serverHome).mode & 0o777, 0o700);
+      assert.deepEqual(fs.readdirSync(layout.serverHome), []);
+      assert.equal(ensureServerHome({ ...layout, dedicatedHome: false }), null);
+      // The home is an isolation candidate like the T3 home.
+      assert.throws(() => assertIsolated({ ...layout, serverHome: path.join(home.linkHome, ".t3", "home") }, [4773], options(home)), IsolationError);
+      assert.doesNotThrow(() => assertIsolated(layout, [4773], options(home)));
+    } finally {
+      home.cleanup();
+    }
+  });
+  // Another live T3 build, named by $OPEN_BOTS_LIVE_T3_DIRS (paths.mjs liveT3Entries).
+  const options = (home) => ({ homes: [home.linkHome], skipGitCheck: true, env: { OPEN_BOTS_LIVE_T3_DIRS: path.join(".local", "state", "t3code-nightly") } });
+});
+
+describe("the state tree is owner-only (fresh-install QA FI-15)", () => {
+  it("tightens an older install's root, T3 data, logs, run files and Bot folders, and leaves links and tighter modes alone", () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-harden-")));
+    try {
+      const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state") }, home: root, platform: "linux" });
+      const userdata = path.join(layout.t3Home, "userdata");
+      const made = (file, mode, text = "x") => {
+        fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o755 });
+        fs.writeFileSync(file, text);
+        fs.chmodSync(file, mode);
+        return file;
+      };
+      const db = made(path.join(userdata, "statev2.sqlite"), 0o644);
+      const trace = made(path.join(userdata, "logs", "server.trace.ndjson"), 0o644);
+      const log = made(path.join(layout.logDir, "t3.log"), 0o644);
+      const memory = made(path.join(layout.projectsDir, "chief", "MEMORY.md"), 0o644);
+      const tools = made(path.join(layout.toolsDir, "bin", "bwrap"), 0o555);
+      const outside = made(path.join(root, "elsewhere", "secret"), 0o644);
+      fs.symlinkSync(outside, path.join(userdata, "link"));
+      for (const dir of [layout.root, layout.t3Home, userdata, layout.projectsDir, path.join(layout.projectsDir, "chief"), layout.logDir]) fs.chmodSync(dir, 0o755);
+      const already = made(path.join(userdata, "settings.json"), 0o400);
+      const changed = hardenStateTree(layout);
+      const mode = (p) => fs.statSync(p).mode & 0o777;
+      assert.equal(mode(layout.root), 0o700);
+      for (const dir of [layout.t3Home, userdata, path.join(userdata, "logs"), layout.projectsDir, path.join(layout.projectsDir, "chief"), layout.logDir]) assert.equal(mode(dir), 0o700, dir);
+      for (const file of [db, trace, log]) assert.equal(mode(file), 0o600, file);
+      // A Bot's own files stay as they are (nobody else can reach them now); so do the 0555 tools and tighter modes.
+      assert.equal(mode(memory), 0o644);
+      assert.equal(mode(tools), 0o555);
+      assert.equal(mode(already), 0o400);
+      assert.equal(mode(outside), 0o644, "a symlink is never followed");
+      assert.ok(changed.includes(layout.root) && changed.includes(db) && !changed.includes(already));
+      assert.deepEqual(hardenStateTree(layout), [], "a second run has nothing to do");
+      // A fresh install is created that way.
+      const fresh = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "fresh") }, home: root, platform: "linux" });
+      ensureDirs(fresh);
+      for (const dir of [fresh.root, fresh.runDir, fresh.logDir, fresh.t3Home, fresh.serverHome]) assert.equal(mode(dir), 0o700, dir);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("reset deletes only a T3 home inside the state root (security review of FI-06)", () => {
+  it("refuses a T3 home outside the root, the root itself, a link, and one that is or holds the home, the Bot folders or the run dir", () => {
+    const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-reset-")));
+    const home = path.join(base, "home");
+    const root = path.join(home, ".openbots");
+    fs.mkdirSync(path.join(root, "t3"), { recursive: true });
+    const layout = (env = {}) => resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: root, ...env }, home });
+    const homes = [home];
+    assert.equal(resetRefusal(layout(), { homes }), null, "<root>/t3");
+    assert.equal(resetRefusal(layout({ OPEN_BOTS_T3_HOME: path.join(root, "t3-other") }), { homes }), null, "absent, inside the root");
+    assert.equal(resetRefusal(layout({ OPEN_BOTS_T3_HOME: "" }), { homes }), null, "an empty variable is unset");
+    assert.match(resetRefusal(layout({ OPEN_BOTS_T3_HOME: path.join(base, "elsewhere") }), { homes }), /not inside this install's state root/);
+    assert.match(resetRefusal(layout({ OPEN_BOTS_T3_HOME: root }), { homes }), /not inside this install's state root/);
+    assert.match(resetRefusal(layout({ OPEN_BOTS_T3_HOME: path.join(root, "t3", "..", "..") }), { homes }), /not inside/);
+    assert.match(resetRefusal(layout({ OPEN_BOTS_T3_HOME: path.join(root, "projects") }), { homes }), /is or contains .*projects/);
+    assert.match(resetRefusal(layout({ OPEN_BOTS_T3_HOME: path.join(root, "run") }), { homes }), /is or contains .*run/);
+    assert.match(resetRefusal(layout({ OPEN_BOTS_T3_HOME: path.join(root, "home") }), { homes }), /is or contains .*home/, "T3's dedicated $HOME");
+    // Another spelling of the user's home inside the T3 home.
+    assert.match(resetRefusal(layout(), { homes: [path.join(root, "t3", "me")] }), /is or contains .*t3\/me/);
+    // A link to inside the root, and a T3 home reached through a linked parent that leads outside it.
+    fs.mkdirSync(path.join(root, "real-t3"));
+    fs.symlinkSync(path.join(root, "real-t3"), path.join(root, "linked-t3"));
+    assert.match(resetRefusal(layout({ OPEN_BOTS_T3_HOME: path.join(root, "linked-t3") }), { homes }), /symbolic link/);
+    fs.mkdirSync(path.join(base, "outside", "t3"), { recursive: true });
+    fs.symlinkSync(path.join(base, "outside"), path.join(root, "via"));
+    assert.match(resetRefusal(layout({ OPEN_BOTS_T3_HOME: path.join(root, "via", "t3") }), { homes }), /not inside this install's state root/);
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+});

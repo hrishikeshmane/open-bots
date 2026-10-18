@@ -1,0 +1,9 @@
+{
+  "title": "Handoff result: what the sender says when another Bot's answer comes back",
+  "description": "Runs by itself for a delivered `<answer-…>` message (`{{from}}` is the Bot that answered, `{{input}}` its answer): a short note for the owner. It asks for nothing back and hands nothing on.",
+  "chunkMs": 15,
+  "steps": [
+    { "say": "{{from}} sent its draft back. It's ready for you to read and send when you're happy with it; I'll keep the venue shortlist up to date if anything changes." }
+  ],
+  "qa": [{ "name": "default", "expect": { "items": ["assistant_message"], "text": ["sent its draft back"] } }]
+}

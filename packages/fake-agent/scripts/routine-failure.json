@@ -1,0 +1,9 @@
+{
+  "title": "Routine failure: [ROUTINE_FAILURE] with a reason",
+  "description": "A routine that can't do its job says so on its first line: bot-web shows a failure card ('Morning scan failed: Gmail is disconnected') and marks the routine Failed, though T3 reports the run as succeeded (bot-kit routines/outcome failureReply).",
+  "steps": [
+    { "think": "The inbox read needs the Gmail connection." },
+    { "say": "[ROUTINE_FAILURE] Gmail is disconnected\n\nI couldn't read your inbox: the Gmail connection needs signing in again in Connect apps." }
+  ],
+  "qa": [{ "name": "default", "expect": { "items": ["assistant_message"], "text": ["[ROUTINE_FAILURE] Gmail is disconnected"] } }]
+}

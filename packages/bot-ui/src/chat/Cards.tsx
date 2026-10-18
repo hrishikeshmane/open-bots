@@ -1,0 +1,809 @@
+/**
+ * The chat's inline cards, props only: draft (outbound connector call), approval, question,
+ * secret, error and plan (docs/hld/mockup.html `.card`). bot-web passes the bot-kit row and the
+ * commands; every card disables itself while its command is in flight and shows the error inline.
+ */
+import {
+  assessDestination,
+  shortDigest,
+  buildAnswers,
+  isQuestionAnswered,
+  optionIndexForKey,
+  optionLetter,
+  questionTakesFocus,
+  seedDrafts,
+  setCustomAnswer,
+  toggleOption,
+  type ApprovalAction,
+  type BotFeedRow,
+  type DestinationView,
+  type FocusSite,
+  type QuestionDraft,
+} from "@open-bots/bot-kit/chat";
+import type { ApprovalDecision, ChatAnswers } from "@open-bots/t3-adapter/types";
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  EllipsisIcon,
+  FilePenIcon,
+  FileTextIcon,
+  GlobeIcon,
+  HashIcon,
+  KeyRoundIcon,
+  ListChecksIcon,
+  MailIcon,
+  MessageCircleQuestionIcon,
+  RotateCcwIcon,
+  PowerIcon,
+  SearchIcon,
+  ShieldCheckIcon,
+  TerminalIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
+import { memo, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+
+import { Input } from "../components/input";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/menu";
+import { cn } from "../lib/utils";
+import { BotMarkdown } from "../markdown/BotMarkdown";
+import { appIcon, AppChip } from "./AppTile";
+import { ChatCard, ChatCardBody, ChatCardButton, ChatCardFooter, ChatCardHeader, ChatCardMeta } from "./ChatCard";
+import { DraftDestinationPanel } from "./Destination";
+
+/** A command the card runs; resolves to an error message, or null on success. */
+export type CardCommand<A extends unknown[] = []> = (...args: A) => Promise<string | null>;
+
+function useRunner() {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (key: string, action: () => Promise<string | null>) => {
+    if (busy !== null) return;
+    setBusy(key);
+    setError(null);
+    try {
+      const failure = await action();
+      if (failure) setError(failure);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(null);
+    }
+  };
+  return { busy, error, run };
+}
+
+/**
+ * A card the server closed with nobody's answer ("Interrupted: the server restarted", B13): what it
+ * asked stays readable, the buttons go, and this line says nothing was decided.
+ */
+function EndedLine(props: { readonly text: string; readonly detail: string }) {
+  return (
+    <p className="flex items-center gap-2 px-3.5 pt-2.5 pb-3 text-[13px] text-muted-foreground max-md:text-sm" data-testid="card-ended" role="status">
+      <PowerIcon aria-hidden="true" className="size-3.5 shrink-0" />
+      <span>
+        <span className="font-medium text-foreground">{props.text}</span> · {props.detail}
+      </span>
+    </p>
+  );
+}
+
+function CardError(props: { readonly error: string | null }) {
+  if (!props.error) return null;
+  return (
+    <p className="px-3.5 pb-3 text-xs text-destructive-foreground max-md:text-[13px]" role="alert">
+      {props.error}
+    </p>
+  );
+}
+
+type DraftRow = Extract<BotFeedRow, { kind: "draft" }>;
+
+/**
+ * An outbound connector call as a draft (mockup "New email · Nothing sends until you approve").
+ * Send = accept, Discard (⋯) = decline, Edit = reply in chat with changes. Where it goes sits
+ * right under the header (DraftDestinationPanel): a risky destination needs a tap before Send
+ * works, one the app doesn't show needs the full request opened first.
+ */
+export const DraftCard = memo(function DraftCard(props: {
+  readonly row: DraftRow;
+  readonly onRespond: CardCommand<[ApprovalDecision]>;
+  readonly onEdit?: (() => void) | undefined;
+  /** True while the full tool input (over 16 KB) is being fetched. */
+  readonly loadingFull?: boolean | undefined;
+  /** The full input could not be fetched: offer Retry instead of a disabled Send. */
+  readonly fullFailed?: boolean | undefined;
+  readonly onRetryFull?: (() => void) | undefined;
+  /** Kept for callers; the destination's "As" row names the account a post goes out as. */
+  readonly botName?: string | undefined;
+  /**
+   * Where it goes with its flags (bot-kit `assessDestination` with the account and the Bot's
+   * known destinations). Without it, the draft's own destination with no context: every
+   * destination counts as new.
+   */
+  readonly destination?: DestinationView | undefined;
+  /** "Always allow" for a send to this destination (a destination rule), or "Allow next time" (AlwaysAllowOffer). */
+  readonly alwaysAllow?: AlwaysAllowOffer | null | undefined;
+  /** Why this send never gets "Always allow" (the launcher's: a channel, a DM, an outside address…). */
+  readonly ruleNote?: string | null | undefined;
+}) {
+  const { draft, approval } = props.row;
+  const { busy, error, run } = useRunner();
+  const titleId = useId();
+  const requestId = useId();
+  const AppIcon = draft.kind === "email" ? MailIcon : draft.kind === "message" ? HashIcon : appIcon(draft.app.icon);
+  const disabled = busy !== null || !approval.live;
+  const where = useMemo(() => props.destination ?? assessDestination(draft.destination, draft.app), [props.destination, draft.destination, draft.app]);
+  // A confirmation holds for the destination it was given to: a changed input asks again.
+  const whereKey = `${where.status}|${where.summary}|${where.keys.join(",")}`;
+  const [confirmedFor, setConfirmedFor] = useState<string | null>(null);
+  const confirmed = confirmedFor === whereKey;
+  const { request } = props.row;
+  const [open, setOpen] = useState(false);
+  // A review holds for the request it was given to (this destination, this input) and never for
+  // a preview: when the full input arrives, it needs a look of its own (Fable r1).
+  const reviewKey = request.inputTruncated ? null : `${whereKey}|${shortDigest(request.input ?? "")}`;
+  const [reviewedFor, setReviewedFor] = useState<string | null>(null);
+  const reviewed = reviewKey !== null && reviewedFor === reviewKey;
+  const showRequest = () => {
+    setOpen(true);
+    if (reviewKey !== null) setReviewedFor(reviewKey);
+  };
+  const blocked =
+    where.needsReview && !reviewed
+      ? where.status === "resolved"
+        ? "Read the full request first: the card can't account for all of it"
+        : "Open View full request first: this app doesn't show where it goes"
+      : where.needsConfirm && !confirmed
+        ? "Confirm the destination first"
+        : null;
+  return (
+    <ChatCard aria-labelledby={titleId} data-testid="draft-card">
+      <ChatCardHeader end={<AppChip app={draft.app} />} icon={<AppIcon />} subtitle={draft.subtitle} title={draft.title} titleId={titleId} />
+      <DraftDestinationPanel
+        confirmed={confirmed}
+        disabled={disabled || Boolean(props.row.ended)}
+        onConfirm={() => setConfirmedFor(confirmed ? null : whereKey)}
+        onReview={showRequest}
+        requestOpen={open}
+        reviewed={reviewed}
+        view={where}
+      />
+      <ChatCardBody>
+        {draft.subject ? <ChatCardMeta>{draft.subject}</ChatCardMeta> : null}
+        {draft.body ? (
+          <p className="line-clamp-[8] whitespace-pre-line" dir="auto">
+            {draft.body}
+          </p>
+        ) : props.fullFailed ? (
+          <p className="text-muted-foreground" role="alert">
+            Couldn't load the full draft.{" "}
+            {props.onRetryFull ? (
+              <button className="font-medium text-foreground underline underline-offset-2 max-md:min-h-11" onClick={props.onRetryFull} type="button">
+                Retry
+              </button>
+            ) : null}
+          </p>
+        ) : (
+          <p className="text-muted-foreground">{props.loadingFull ? "Loading the full draft…" : "The draft is too long to preview here."}</p>
+        )}
+      </ChatCardBody>
+      {open ? (
+        <ChatCardBody className="grid gap-1" data-testid="draft-request" id={requestId}>
+          <div className="text-[12px] text-muted-foreground">
+            {[request.tool, request.inputLabel].filter(Boolean).join(" · ")}
+            {request.inputTruncated ? (props.fullFailed ? " (preview: couldn't load the rest)" : " (preview, loading the rest…)") : null}
+          </div>
+          {request.input !== null ? (
+            <pre className="max-h-72 overflow-auto rounded-lg bg-control px-2.5 py-2 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-all text-foreground">{request.input}</pre>
+          ) : (
+            <p className="text-[12.5px] text-muted-foreground">The provider sent no arguments with this request.</p>
+          )}
+        </ChatCardBody>
+      ) : null}
+      {props.row.ended ? (
+        <EndedLine detail={`Nothing was ${draft.kind === "message" ? "posted" : "sent"}; ask ${props.botName ?? "the Bot"} again to send it.`} text={props.row.ended} />
+      ) : (
+      <ChatCardFooter end={approval.live ? null : "Asked in an earlier session"} stack>
+        <ChatCardButton
+          className="min-w-0"
+          data-testid="draft-send"
+          disabled={disabled || (props.row.needsFullInput && !draft.body) || blocked !== null}
+          onClick={() => void run("send", () => props.onRespond("accept"))}
+          title={blocked ?? (where.status === "resolved" ? where.sendTitle : undefined)}
+          tone="primary"
+        >
+          <span className="truncate">{busy === "send" ? `${where.sending}…` : where.sendLabel}</span>
+        </ChatCardButton>
+        {props.onEdit ? (
+          <ChatCardButton data-testid="draft-edit" disabled={disabled} onClick={props.onEdit}>
+            Edit
+          </ChatCardButton>
+        ) : null}
+        {props.alwaysAllow && !props.alwaysAllow.next ? (
+          <ChatCardButton
+            data-testid="draft-always-allow"
+            disabled={busy !== null || blocked !== null || !approval.live}
+            onClick={() => void run("always", props.alwaysAllow!.onAlwaysAllow)}
+            title={`Saves a rule for exactly: ${props.alwaysAllow.exact}`}
+            tone="secondary"
+          >
+            {busy === "always" ? "Always allow…" : "Always allow"}
+          </ChatCardButton>
+        ) : null}
+        <Menu>
+          <MenuTrigger
+            render={
+              <ChatCardButton aria-label="More actions" disabled={disabled} icon>
+                <EllipsisIcon className="size-4" />
+              </ChatCardButton>
+            }
+          />
+          <MenuPopup align="start">
+            <MenuItem data-testid="draft-discard" onClick={() => void run("discard", () => props.onRespond("decline"))} variant="destructive">
+              Discard {draft.kind === "email" ? "email" : draft.kind === "message" ? "post" : "draft"}
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+        {/* Every size (an approval card's toggle hides on phones): an unshown destination needs it. */}
+        <button
+          aria-controls={open ? requestId : undefined}
+          aria-expanded={open}
+          className="ms-auto text-xs text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-[13px]"
+          data-testid="draft-view-request"
+          onClick={() => (open ? setOpen(false) : showRequest())}
+          type="button"
+        >
+          {open ? "Hide request" : "View full request"}
+        </button>
+      </ChatCardFooter>
+      )}
+      {props.alwaysAllow && !props.alwaysAllow.next && !props.row.ended ? <AlwaysAllowLine offer={props.alwaysAllow} /> : null}
+      {/* It can't be answered any more (its session ended, or the server closed it): "Allow next time" can still save its rule. */}
+      {props.alwaysAllow?.next && !approval.live ? <NextTimeOffer disabled={blocked !== null} disabledReason={blocked} inCard offer={props.alwaysAllow} /> : null}
+      {!props.alwaysAllow && props.ruleNote && !props.row.ended ? (
+        <p className="px-3.5 pb-3 text-xs text-muted-foreground" data-testid="draft-rule-note">
+          No "Always allow" here. {props.ruleNote.charAt(0).toUpperCase()}{props.ruleNote.slice(1)}.
+        </p>
+      ) : null}
+      <CardError error={error} />
+    </ChatCard>
+  );
+});
+
+type ApprovalRow = Extract<BotFeedRow, { kind: "approval" }>;
+
+/**
+ * "Always allow" on a card (saved rules, docs/hld/saved-rules.md): offered by the launcher for
+ * this card, with the exact bytes the rule would match (shown verbatim, monospace, never
+ * summarized). `next`: the card can't be answered any more (its session ended, or the server
+ * closed it with nobody's answer), so it offers "Allow next time" (NextTimeOffer: the rule only;
+ * the card itself is not answered).
+ */
+export interface AlwaysAllowOffer {
+  readonly exact: string;
+  readonly note?: string | null;
+  readonly next?: boolean;
+  /** "Allow next time" whose rule is saved already: the card says so instead of offering it again. */
+  readonly saved?: boolean;
+  readonly onAlwaysAllow: CardCommand;
+}
+
+/** The line under a card that says what the rule is for, word for word. */
+function AlwaysAllowLine(props: { readonly offer: AlwaysAllowOffer }) {
+  const { offer } = props;
+  return (
+    <p className="px-3.5 pb-3 text-xs text-muted-foreground" data-testid="approval-always-exact">
+      Always allow saves a rule for exactly <span className="font-mono break-all text-foreground">{offer.exact}</span>, and nothing else.
+      {offer.note ? <> {offer.note}</> : null}
+    </p>
+  );
+}
+
+/**
+ * "Allow next time" on a card the server closed with nobody's answer (a restart's read-only card,
+ * or the line a Stop left where the card was): it saves the rule the card would have, for exactly
+ * the bytes shown, and answers nothing. Once saved, it says so. `inCard`: inside a card's frame.
+ */
+export function NextTimeOffer(props: { readonly offer: AlwaysAllowOffer; readonly inCard?: boolean; readonly disabled?: boolean; readonly disabledReason?: string | null }) {
+  const { offer } = props;
+  const { busy, error, run } = useRunner();
+  const frame = props.inCard ? "px-3.5 pb-3" : "mt-1.5";
+  if (offer.saved) {
+    return (
+      <p className={cn("flex items-start gap-1.5 text-xs text-muted-foreground max-md:text-[13px]", frame)} data-testid="next-time-saved" role="status">
+        <CheckIcon aria-hidden="true" className="mt-px size-3.5 shrink-0 text-success" />
+        <span>
+          Rule saved: next time, exactly <span className="font-mono break-all text-foreground">{offer.exact}</span> is allowed without asking.
+        </span>
+      </p>
+    );
+  }
+  return (
+    <div className={cn("grid gap-1.5", frame)} data-testid="next-time-offer">
+      <div className="flex items-center gap-2">
+        <ChatCardButton
+          className="max-md:flex-none"
+          data-decision="always"
+          data-testid="next-time-allow"
+          disabled={busy !== null || props.disabled === true}
+          onClick={() => void run("always", offer.onAlwaysAllow)}
+          title={props.disabledReason ?? `Saves a rule for exactly: ${offer.exact}`}
+          tone="secondary"
+        >
+          {busy === "always" ? "Allow next time…" : "Allow next time"}
+        </ChatCardButton>
+      </div>
+      <p className="text-xs text-muted-foreground max-md:text-[13px]" data-testid="approval-always-exact">
+        Saves a rule for exactly <span className="font-mono break-all text-foreground">{offer.exact}</span>, and nothing else: the next time the Bot asks for it, it's allowed. Nothing runs now.
+        {offer.note ? <> {offer.note}</> : null}
+      </p>
+      {error ? (
+        <p className="text-xs text-destructive-foreground max-md:text-[13px]" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+const KIND_ICON: Readonly<Record<string, typeof TerminalIcon>> = {
+  command: TerminalIcon,
+  "file-change": FilePenIcon,
+  "file-read": FileTextIcon,
+};
+
+/** Allow once / Always allow / Deny (Always allow never shows for connector tools). */
+export const ApprovalCard = memo(function ApprovalCard(props: {
+  readonly row: ApprovalRow;
+  readonly onRespond: CardCommand<[ApprovalDecision]>;
+  /** True while the call's full input (over 16 KB on the wire) is being fetched. */
+  readonly loadingFull?: boolean | undefined;
+  /** The full input could not be fetched: Allow stays off, with Retry. */
+  readonly fullFailed?: boolean | undefined;
+  readonly onRetryFull?: (() => void) | undefined;
+  /** "Always allow" or, for a card whose session ended, "Allow next time" (AlwaysAllowOffer). */
+  readonly alwaysAllow?: AlwaysAllowOffer | null | undefined;
+}) {
+  const { row } = props;
+  const { request } = row;
+  const { busy, error, run } = useRunner();
+  const [full, setFull] = useState(false);
+  const titleId = useId();
+  const requestId = useId();
+  const Icon = row.app ? appIcon(row.app.icon) : row.web === "search" ? SearchIcon : row.web !== null ? GlobeIcon : (KIND_ICON[row.approval.requestKind] ?? ShieldCheckIcon);
+  const disabled = busy !== null || !row.approval.live;
+  // Nothing is allowed unseen: while the arguments are only a preview, only Deny works.
+  const unseen = row.needsFullInput;
+  const label = (action: ApprovalAction) => (busy === action.decision ? `${action.label}…` : action.label);
+  return (
+    <ChatCard aria-labelledby={titleId} data-request-id={row.approval.requestId} data-testid="approval-card">
+      <ChatCardHeader end={row.app ? <AppChip app={row.app} /> : null} icon={<Icon />} subtitle={row.subtitle} title={row.title} titleId={titleId} />
+      {row.detail || row.meta ? (
+        <ChatCardBody>
+          {row.meta ? <ChatCardMeta>{row.meta}</ChatCardMeta> : null}
+          {row.detail ? (
+            row.detailIsCommand ? (
+              <pre className="overflow-x-auto rounded-lg bg-control px-2.5 py-2 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap break-words">{row.detail}</pre>
+            ) : (
+              <p className="line-clamp-[8] whitespace-pre-line" dir="auto">
+                {row.detail}
+              </p>
+            )
+          ) : null}
+        </ChatCardBody>
+      ) : null}
+      {row.note ? (
+        <p className="px-3.5 pt-1 pb-1 text-xs text-muted-foreground max-md:text-[13px]" data-testid="approval-note">
+          {row.note}
+        </p>
+      ) : null}
+      {full ? (
+        <ChatCardBody className="grid gap-2.5" data-testid="approval-request" id={requestId}>
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12.5px]">
+            {request.tool ? (
+              <>
+                <dt className="text-muted-foreground">Tool</dt>
+                <dd className="font-mono break-all text-foreground">{request.tool}</dd>
+              </>
+            ) : null}
+            <dt className="text-muted-foreground">Kind</dt>
+            <dd className="font-mono text-foreground">{request.kind}</dd>
+            {request.prompt ? (
+              <>
+                <dt className="text-muted-foreground">Prompt</dt>
+                <dd className="whitespace-pre-wrap break-words text-foreground" dir="auto">
+                  {request.prompt}
+                </dd>
+              </>
+            ) : null}
+          </dl>
+          {request.input !== null ? (
+            <div className="grid gap-1">
+              <div className="text-[12px] text-muted-foreground">
+                {request.inputLabel}
+                {request.inputTruncated ? (props.fullFailed ? " (preview: couldn't load the rest)" : props.loadingFull ? " (preview, loading the rest…)" : " (preview)") : null}
+              </div>
+              <pre className="max-h-72 overflow-auto rounded-lg bg-control px-2.5 py-2 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-all text-foreground" data-testid="approval-input">
+                {request.input}
+              </pre>
+            </div>
+          ) : (
+            <p className="text-[12.5px] text-muted-foreground">The provider sent no arguments with this request.</p>
+          )}
+        </ChatCardBody>
+      ) : null}
+      {unseen ? (
+        <p className="px-3.5 pb-1 text-xs text-muted-foreground" data-testid="approval-unseen" role={props.fullFailed ? "alert" : undefined}>
+          {props.fullFailed ? "Couldn't load the whole request, so it can't be allowed yet. " : "Loading the whole request before it can be allowed…"}
+          {props.fullFailed && props.onRetryFull ? (
+            <button className="font-medium text-foreground underline underline-offset-2 max-md:min-h-11" onClick={props.onRetryFull} type="button">
+              Retry
+            </button>
+          ) : null}
+        </p>
+      ) : null}
+      {row.ended ? <EndedLine detail="nothing was allowed or denied" text={row.ended} /> : null}
+      <ChatCardFooter stack>
+        {(row.ended ? [] : row.actions).map((action) => (
+          <ChatCardButton
+            data-decision={action.decision}
+            disabled={disabled || (unseen && action.decision !== "decline" && action.decision !== "cancel")}
+            key={action.decision}
+            onClick={() => void run(action.decision, () => props.onRespond(action.decision))}
+            title={action.warning ?? undefined}
+            tone={action.tone}
+          >
+            {label(action)}
+          </ChatCardButton>
+        ))}
+        {/* "Always allow" only on a live card; one that can't be answered gets "Allow next time" below. */}
+        {props.alwaysAllow && !props.alwaysAllow.next && !row.ended ? (
+          <ChatCardButton
+            data-decision="always"
+            data-testid="approval-always-allow"
+            disabled={busy !== null || unseen || !row.approval.live}
+            onClick={() => void run("always", props.alwaysAllow!.onAlwaysAllow)}
+            title={`Saves a rule for exactly: ${props.alwaysAllow.exact}`}
+            tone="secondary"
+          >
+            {busy === "always" ? "Always allow…" : "Always allow"}
+          </ChatCardButton>
+        ) : null}
+        {/* Every size (RC-15: the footer's `end` slot hides on phones); there, a 44px row of its own under the buttons. */}
+        <button
+          aria-controls={full ? requestId : undefined}
+          aria-expanded={full}
+          className="ms-auto text-xs text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:basis-full max-md:text-[13px]"
+          data-testid="approval-view-request"
+          onClick={() => setFull((value) => !value)}
+          type="button"
+        >
+          {full ? "Hide request" : "View full request"}
+        </button>
+      </ChatCardFooter>
+      {!row.approval.live && !row.ended ? <p className="px-3.5 pb-3 text-xs text-muted-foreground">This request belongs to a session that ended; it cannot be answered.</p> : null}
+      {props.alwaysAllow && !props.alwaysAllow.next && !row.ended ? <AlwaysAllowLine offer={props.alwaysAllow} /> : null}
+      {/* It can't be answered any more (its session ended, or the server closed it): "Allow next time" can still save its rule. */}
+      {props.alwaysAllow?.next && !row.approval.live ? <NextTimeOffer disabled={unseen} inCard offer={props.alwaysAllow} /> : null}
+      <CardError error={error} />
+    </ChatCard>
+  );
+});
+
+type QuestionRow = Extract<BotFeedRow, { kind: "question" }>;
+
+function focusSite(): FocusSite {
+  const active = document.activeElement;
+  if (active === null || active === document.body || active === document.documentElement) return { kind: "body" };
+  if (active instanceof HTMLTextAreaElement || (active instanceof HTMLInputElement && !["button", "checkbox", "radio", "submit", "reset"].includes(active.type))) {
+    return { kind: "text-field", empty: active.value.length === 0 };
+  }
+  if (active instanceof HTMLElement && active.isContentEditable) return { kind: "text-field", empty: (active.textContent ?? "").length === 0 };
+  return { kind: "other" };
+}
+
+/** Answerable question cards on screen, newest last: letters typed with nothing focused go to the newest. */
+const keyTargets: Array<symbol> = [];
+
+/** Lettered options (A, B, C…), free text when allowed, multi-select when the provider asks. */
+export const QuestionCard = memo(function QuestionCard(props: {
+  readonly row: QuestionRow;
+  readonly onAnswer: CardCommand<[ChatAnswers]>;
+  readonly onDismiss?: CardCommand | undefined;
+}) {
+  const { request } = props.row;
+  const [drafts, setDrafts] = useState<Readonly<Record<string, QuestionDraft>>>(() => seedDrafts(request.questions, {}));
+  const { busy, error, run } = useRunner();
+  const titleId = useId();
+  const answers = useMemo(() => buildAnswers(request.questions, drafts), [request.questions, drafts]);
+  const disabled = busy !== null || !props.row.answerable;
+  const single = request.questions.length === 1 ? request.questions[0]! : null;
+  const submit = () => {
+    if (answers) void run("answer", () => props.onAnswer(answers));
+  };
+  const cardRef = useRef<HTMLElement>(null);
+  const pick = (questionIndex: number, optionIndex: number) => {
+    const question = request.questions[questionIndex];
+    if (!question) return;
+    setDrafts((current) => ({ ...current, [question.id]: toggleOption(question, current[question.id], question.options[optionIndex]!.value) }));
+  };
+  // A card that appears while nothing is being typed takes focus, so A, B, C… pick at once and
+  // Enter answers (QA-008). No scroll: the feed already shows it above the composer.
+  const answerable = props.row.answerable && !disabled;
+  const hasOptions = request.questions.some((question) => question.options.length > 0);
+  useEffect(() => {
+    if (!props.row.answerable || !hasOptions || !questionTakesFocus(focusSite())) return;
+    cardRef.current?.querySelector<HTMLElement>("[data-testid=question-option]")?.focus({ preventScroll: true });
+    // Once per request: a re-render never pulls focus back.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request.requestId]);
+  // With nothing focused (Esc, a click on empty space), letters still go to the newest card.
+  const answerRef = useRef({ answerable, pick, questions: request.questions });
+  answerRef.current = { answerable, pick, questions: request.questions };
+  useEffect(() => {
+    if (!props.row.answerable || !hasOptions) return;
+    const token = Symbol("question-card");
+    keyTargets.push(token);
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (keyTargets.at(-1) !== token || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (focusSite().kind !== "body") return;
+      const current = answerRef.current;
+      if (!current.answerable) return;
+      const questionIndex = current.questions.findIndex((question) => question.options.length > 0);
+      const question = current.questions[questionIndex];
+      const index = question ? optionIndexForKey(event.key, question.options.length) : -1;
+      if (index < 0) return;
+      event.preventDefault();
+      current.pick(questionIndex, index);
+      // Focus the picked option, so Enter answers from here.
+      cardRef.current?.querySelectorAll<HTMLElement>(`fieldset:nth-of-type(${questionIndex + 1}) [data-testid=question-option]`)[index]?.focus({ preventScroll: true });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      keyTargets.splice(keyTargets.indexOf(token), 1);
+    };
+  }, [props.row.answerable, hasOptions]);
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>, questionId: string) => {
+    if (disabled || event.metaKey || event.ctrlKey || event.altKey) return;
+    if ((event.target as HTMLElement).tagName === "INPUT") {
+      if (event.key === "Enter" && answers) {
+        event.preventDefault();
+        submit();
+      }
+      return;
+    }
+    const question = request.questions.find((candidate) => candidate.id === questionId);
+    if (!question) return;
+    const index = optionIndexForKey(event.key, question.options.length);
+    if (index >= 0) {
+      event.preventDefault();
+      setDrafts((current) => ({ ...current, [question.id]: toggleOption(question, current[question.id], question.options[index]!.value) }));
+    } else if (event.key === "Enter" && answers) {
+      event.preventDefault();
+      submit();
+    }
+  };
+  return (
+    <ChatCard aria-labelledby={titleId} data-testid="question-card" ref={cardRef}>
+      <ChatCardHeader
+        icon={<MessageCircleQuestionIcon />}
+        subtitle={single ? single.question : "Answer to continue"}
+        title={single ? single.header : `${request.questions.length} questions`}
+        titleId={titleId}
+      />
+      <ChatCardBody className="grid gap-4">
+        {request.questions.map((question) => {
+          const draft = drafts[question.id];
+          const groupId = `${titleId}-${question.id}`;
+          return (
+            <fieldset className="grid gap-1.5" disabled={disabled} key={question.id} onKeyDown={(event) => onKeyDown(event, question.id)}>
+              {single ? null : (
+                <legend className="mb-1 text-[13px] text-foreground">
+                  <span className="font-medium text-strong">{question.header}</span>
+                  <span className="text-muted-foreground"> · {question.question}</span>
+                </legend>
+              )}
+              {question.options.length > 0 ? (
+                <div aria-label={question.question} className="grid gap-1" id={groupId} role={question.multiSelect ? "group" : "radiogroup"}>
+                  {question.options.map((option, index) => {
+                    const selected = draft?.selected.includes(option.value) === true;
+                    return (
+                      <button
+                        aria-checked={selected}
+                        className={cn(
+                          "group/option flex min-h-9 items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-start transition-colors max-md:min-h-11",
+                          selected ? "border-strong/40 bg-control text-strong" : "border-border-soft hover:bg-row-hover",
+                        )}
+                        data-testid="question-option"
+                        key={option.value}
+                        onClick={() => setDrafts((current) => ({ ...current, [question.id]: toggleOption(question, current[question.id], option.value) }))}
+                        role={question.multiSelect ? "checkbox" : "radio"}
+                        type="button"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "grid size-5 shrink-0 place-items-center border font-mono text-[11px] font-medium",
+                            question.multiSelect ? "rounded-[5px]" : "rounded-md",
+                            selected ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground",
+                          )}
+                        >
+                          {question.multiSelect && selected ? <CheckIcon className="size-3" strokeWidth={2.5} /> : optionLetter(index)}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-[13.5px] font-medium max-md:text-[15px]" dir="auto">
+                            {option.label}
+                          </span>
+                          {option.description && option.description !== option.label ? (
+                            <span className="block text-xs text-muted-foreground max-md:text-[13px]" dir="auto">
+                              {option.description}
+                            </span>
+                          ) : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {question.allowCustomAnswer ? (
+                <Input
+                  aria-label={question.options.length > 0 ? `${question.header}: something else` : question.question}
+                  className="max-md:[&_input]:h-11 max-md:[&_input]:text-base"
+                  data-testid="question-custom"
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    setDrafts((current) => ({ ...current, [question.id]: setCustomAnswer(question, current[question.id], value) }));
+                  }}
+                  placeholder={question.options.length > 0 ? "Something else…" : (single ? "Type your answer" : question.question)}
+                  value={draft?.custom ?? ""}
+                />
+              ) : null}
+              {!question.required && !isQuestionAnswered(question, draft) ? <span className="text-[11.5px] text-faint">Optional</span> : null}
+            </fieldset>
+          );
+        })}
+      </ChatCardBody>
+      <ChatCardFooter end={props.row.answerable ? (single && single.options.length > 0 ? `Press ${optionLetter(0)}–${optionLetter(single.options.length - 1)} to pick` : null) : "Answer it in the chat that asked"}>
+        <ChatCardButton data-testid="question-submit" disabled={disabled || answers === null} onClick={submit} tone="primary">
+          {busy === "answer" ? "Sending…" : "Answer"}
+        </ChatCardButton>
+        {request.dismissible && props.onDismiss ? (
+          <ChatCardButton disabled={disabled} onClick={() => void run("dismiss", props.onDismiss!)} tone="ghost">
+            Skip
+          </ChatCardButton>
+        ) : null}
+      </ChatCardFooter>
+      <CardError error={error} />
+    </ChatCard>
+  );
+});
+
+type SecretRow = Extract<BotFeedRow, { kind: "secret" }>;
+
+/** A secret the Bot asked for. The value goes to T3's secret store, never to the chat. */
+export const SecretCard = memo(function SecretCard(props: {
+  readonly row: SecretRow;
+  readonly onSave: CardCommand<[string]>;
+  readonly onDecline: CardCommand;
+}) {
+  const [value, setValue] = useState("");
+  const { busy, error, run } = useRunner();
+  const titleId = useId();
+  const disabled = busy !== null || !props.row.answerable;
+  const save = () => {
+    if (!value.trim()) return;
+    void run("save", async () => {
+      const failure = await props.onSave(value);
+      if (failure === null) setValue("");
+      return failure;
+    });
+  };
+  return (
+    <ChatCard aria-labelledby={titleId} data-testid="secret-card">
+      <ChatCardHeader icon={<KeyRoundIcon />} subtitle={props.row.reason || "The Bot asked for a secret"} title={props.row.label} titleId={titleId} />
+      <ChatCardBody>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            save();
+          }}
+        >
+          <Input
+            aria-label={props.row.label}
+            autoComplete="off"
+            className="max-md:[&_input]:h-11 max-md:[&_input]:text-base"
+            data-testid="secret-input"
+            disabled={disabled}
+            onChange={(event) => setValue(event.currentTarget.value)}
+            placeholder={props.row.placeholder ?? "Paste the secret"}
+            spellCheck={false}
+            type="password"
+            value={value}
+          />
+        </form>
+        <p className="mt-1.5 text-xs text-muted-foreground max-md:text-[13px]">
+          {props.row.answerable ? "Stored securely, never shown to the agent" : "Waiting for an answer in the chat that asked"}
+        </p>
+      </ChatCardBody>
+      <ChatCardFooter>
+        <ChatCardButton data-testid="secret-save" disabled={disabled || !value.trim()} onClick={save} tone="primary">
+          {busy === "save" ? "Saving…" : "Save"}
+        </ChatCardButton>
+        <ChatCardButton disabled={disabled} onClick={() => void run("decline", props.onDecline)} tone="ghost">
+          Decline
+        </ChatCardButton>
+      </ChatCardFooter>
+      <CardError error={error} />
+    </ChatCard>
+  );
+});
+
+type ErrorRow = Extract<BotFeedRow, { kind: "error" }>;
+
+/**
+ * A failed run (mockup: a red inline card under the run). The provider's own words (`row.details`:
+ * the raw API error) stay folded under "Details" (fresh-install QA FI-12). `actions` replaces the
+ * footer's Try again (the model switch, FI-02); `message` replaces the row's sentence.
+ */
+export const ErrorCard = memo(function ErrorCard(props: {
+  readonly row: ErrorRow;
+  readonly onRetry?: (() => void) | undefined;
+  readonly resetLabel?: string | null | undefined;
+  readonly message?: ReactNode;
+  readonly actions?: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const detailsId = useId();
+  const retry =
+    props.row.canRetry && props.onRetry ? (
+      <ChatCardButton onClick={props.onRetry}>
+        <RotateCcwIcon className="size-3.5" />
+        Try again
+      </ChatCardButton>
+    ) : null;
+  const footer = props.actions ?? retry;
+  return (
+    <ChatCard data-cause={props.row.cause ?? undefined} data-testid="error-card" role="alert" tone="error">
+      <ChatCardHeader icon={<TriangleAlertIcon />} subtitle={props.resetLabel ?? undefined} title={props.row.title} tone="error" />
+      <ChatCardBody>
+        <p className="text-muted-foreground">{props.message ?? props.row.message}</p>
+        {props.row.details ? (
+          <div className="mt-1.5">
+            <button
+              aria-controls={detailsId}
+              aria-expanded={open}
+              className="press inline-flex items-center gap-0.5 text-xs text-faint hover:text-muted-foreground max-md:min-h-11 max-md:text-[13px]"
+              data-testid="error-details-toggle"
+              onClick={() => setOpen((value) => !value)}
+              type="button"
+            >
+              {open ? "Hide details" : "Details"}
+              <ChevronRightIcon aria-hidden="true" className={cn("size-3 transition-transform motion-reduce:transition-none", open && "rotate-90")} strokeWidth={2} />
+            </button>
+            {open ? (
+              <p className="mt-1 font-mono text-xs break-words whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]" data-testid="error-details" dir="auto" id={detailsId}>
+                {props.row.details}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </ChatCardBody>
+      {/* Actions of their own (the model switch): on phones the primary takes the full row. */}
+      {footer ? <ChatCardFooter stack={props.actions !== undefined}>{footer}</ChatCardFooter> : <div className="h-3" />}
+    </ChatCard>
+  );
+});
+
+type PlanRow = Extract<BotFeedRow, { kind: "plan" }>;
+
+export const PlanCard = memo(function PlanCard(props: { readonly row: PlanRow }) {
+  return (
+    <ChatCard data-testid="plan-card">
+      <ChatCardHeader icon={<ListChecksIcon />} title="Plan" />
+      <ChatCardBody className="pb-3">
+        <BotMarkdown streaming={props.row.streaming} text={props.row.markdown} />
+      </ChatCardBody>
+    </ChatCard>
+  );
+});

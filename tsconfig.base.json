@@ -1,0 +1,6 @@
+{
+  // Editors open our packages from their real paths in this repo, where
+  // "../../tsconfig.base.json" resolves here. Inside vendor/t3code (the overlay)
+  // the same relative path resolves to T3's own base. Both end up identical.
+  "extends": "./vendor/t3code/tsconfig.base.json"
+}

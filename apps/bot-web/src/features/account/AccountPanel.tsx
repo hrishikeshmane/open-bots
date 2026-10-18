@@ -1,0 +1,221 @@
+import { appsNeedingAttention } from "@open-bots/bot-kit/connectors";
+import { safetyCheckNeedingLook } from "@open-bots/bot-kit/readiness";
+import { useTheme, type ThemePreference } from "@open-bots/bot-ui/hooks/useTheme";
+import { cn } from "@open-bots/bot-ui/lib/utils";
+import { Link } from "@tanstack/react-router";
+import { ChevronRightIcon, ClipboardCheckIcon, MonitorIcon, MoonIcon, PlugIcon, Settings2Icon, SunIcon } from "lucide-react";
+import type { ReactNode } from "react";
+
+import { ConnectionNotice } from "../connection/ConnectionNotice";
+import { hostInitials, hostOf, shortHostLabel, useActiveServer } from "../connection/health";
+import { HealthDot } from "../connection/ui";
+import { useReadiness } from "../onboarding/useReadiness";
+import { PlanCard } from "./PlanCard";
+import { useConnectorCatalog, useConnectorsOverview, useExecutor } from "../../lib/connectors";
+import { useIsPhoneCredential } from "../../connection/control";
+
+/**
+ * The mockup's `.me` circle: the server's initials, with the connection as a status dot.
+ * `dot: "problems"` (the desktop account row, simplify-v04 change 4): the dot only while the
+ * connection isn't healthy, so a green dot doesn't sit there saying nothing.
+ */
+export function HostAvatar(props: { readonly size: "row" | "bar" | "lg"; readonly dot?: "always" | "problems"; readonly className?: string }) {
+  const { environment, health } = useActiveServer();
+  const dot = props.dot !== "problems" || health.state !== "connected";
+  return (
+    <span
+      className={cn(
+        "relative grid shrink-0 place-items-center rounded-full font-semibold text-muted-foreground",
+        props.size === "row" && "size-6.5 border border-border bg-control text-[10.5px]",
+        props.size === "bar" && "size-11 bg-surface text-[13px] shadow-float",
+        props.size === "lg" && "size-10 border border-border bg-control text-[13px] max-md:size-13 max-md:text-[16px]",
+        props.className,
+      )}
+    >
+      {hostInitials(environment?.label)}
+      {dot ? (
+        <span className="contents" data-testid="health-dot">
+          <HealthDot className={cn("absolute end-[-1px] bottom-[-1px] ring-2 ring-canvas", props.size === "row" ? "size-2" : "size-2.5")} state={health.state} />
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/** Light / dark / system, persisted (bot-ui's `openbots:theme`). */
+export function AppearanceControl(props: { readonly className?: string }) {
+  const theme = useTheme();
+  const options: ReadonlyArray<[ThemePreference, string, ReactNode]> = [
+    ["light", "Light", <SunIcon key="light" />],
+    ["dark", "Dark", <MoonIcon key="dark" />],
+    ["system", "System", <MonitorIcon key="system" />],
+  ];
+  return (
+    <div aria-label="Appearance" className={cn("inline-flex shrink-0 rounded-lg bg-control p-0.5", props.className)} data-testid="appearance-control" role="group">
+      {options.map(([value, label, icon]) => (
+        <button
+          aria-label={label}
+          aria-pressed={theme.preference === value}
+          className={cn(
+            "grid h-6 w-7 place-items-center rounded-md text-muted-foreground transition-colors max-md:size-11 [&_svg]:size-3.5 max-md:[&_svg]:size-4",
+            theme.preference === value ? "bg-surface text-strong shadow-row" : "hover:text-foreground",
+          )}
+          key={value}
+          onClick={() => theme.setPreference(value)}
+          title={label}
+          type="button"
+        >
+          {icon}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const ROW =
+  "grid w-full grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-lg px-2 py-1.75 text-start max-md:min-h-14 max-md:py-2.5 [&_.ico]:grid [&_.ico]:place-items-center [&_.ico]:text-muted-foreground";
+
+function RowText(props: { readonly title: ReactNode; readonly detail: ReactNode }) {
+  return (
+    <span className="min-w-0">
+      <b className="block truncate text-[13px] font-medium text-strong max-md:text-[15.5px]">{props.title}</b>
+      <span className="block truncate text-[12px] text-muted-foreground max-md:text-[13.5px]">{props.detail}</span>
+    </span>
+  );
+}
+
+/**
+ * Readiness, only while it has something to say (simplify-v04 change 2): something keeps Bots from
+ * running, or a safety check warns although they can (Bash unsandboxed, apps unconfined: design
+ * review of M1; until Settings › Safety carries it, this row is that cue's place at rest).
+ */
+function ReadinessRow(props: { readonly onNavigate?: (() => void) | undefined }) {
+  const { report } = useReadiness();
+  const safety = safetyCheckNeedingLook(report);
+  // Set up is the computer's (a phone's token can't change the runtime).
+  if (useIsPhoneCredential() || (report.ready && safety === null)) return null;
+  const detail = report.ready && safety !== null ? `Bots can run · ${safety.title}: ${safety.summary}` : `${report.attention} need${report.attention === 1 ? "s" : ""} you`;
+  return (
+    <Link className={cn(ROW, "hover:bg-row-hover")} data-testid="account-readiness" onClick={props.onNavigate} to="/welcome">
+      <span className="ico">
+        <ClipboardCheckIcon className="size-3.5 text-warning max-md:size-4" />
+      </span>
+      <RowText detail={detail} title="Readiness" />
+      <ChevronRightIcon className="size-3 text-faint" />
+    </Link>
+  );
+}
+
+/** "Gmail, Calendar · 2 connected", "Set up Executor", … for the Connect apps row (`~/lib/connectors`). */
+function useConnectAppsDetail(): { readonly detail: string; readonly attention: ReadonlyArray<string> } {
+  const executor = useExecutor();
+  const catalog = useConnectorCatalog();
+  const overview = useConnectorsOverview();
+  const status = "value" in executor ? executor.value : null;
+  if (executor.status === "no-control") return { detail: "Gmail, Calendar, Slack", attention: [] };
+  if (status !== null && !status.configured) return { detail: "Set up Executor", attention: [] };
+  if (status !== null && !status.reachable) return { detail: "Executor not answering", attention: [] };
+  const apps = "value" in catalog ? (catalog.value?.apps ?? []) : [];
+  // Apps a Bot is granted that don't work now: flagged like the roster flags Bots that need you (C-007).
+  const attention = appsNeedingAttention(apps, "value" in overview ? (overview.value ?? null) : null);
+  if (attention.length > 0) return { detail: `${attention.join(", ")} ${attention.length === 1 ? "needs" : "need"} attention`, attention };
+  const connected = apps.filter((app) => app.state === "connected");
+  if (connected.length === 0) return { detail: apps.length > 0 ? `${apps.length} to connect` : "Gmail, Calendar, Slack", attention };
+  const names = connected.slice(0, 2).map((app) => app.name).join(", ");
+  return { detail: `${names}${connected.length > 2 ? ` +${connected.length - 2}` : ""} · ${connected.length} connected`, attention };
+}
+
+/** The "Connect apps" row (sidebar footer at order 120, and the account sheet's list): opens /apps. */
+export function ConnectAppsRow(props: { readonly variant: "footer" | "list"; readonly onNavigate?: (() => void) | undefined }) {
+  const { detail, attention } = useConnectAppsDetail();
+  // Apps are connected on the computer (a phone's token can't).
+  if (useIsPhoneCredential()) return null;
+  const flag =
+    attention.length > 0 ? (
+      <span className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-warning-foreground" data-testid="connect-apps-attention">
+        <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
+        {attention.length}
+        <span className="sr-only"> {attention.length === 1 ? "app needs" : "apps need"} attention</span>
+      </span>
+    ) : null;
+  if (props.variant === "footer") {
+    // A footer row only while an app needs attention (simplify-v04 change 4); the account menu and
+    // the Bot panel reach Connect apps the rest of the time.
+    if (attention.length === 0) return null;
+    return (
+      <Link
+        className="flex min-w-0 items-center gap-2.5 rounded-[10px] px-2.5 py-1.75 text-[13px] text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:min-h-11 max-md:text-[15px]"
+        data-testid="connect-apps"
+        title={detail}
+        to="/apps"
+      >
+        <PlugIcon className="size-4" />
+        <span className="min-w-0 flex-1 truncate">Connect apps</span>
+        {flag}
+        <ChevronRightIcon className="size-3 text-faint" />
+      </Link>
+    );
+  }
+  return (
+    <Link className={cn(ROW, "hover:bg-row-hover")} data-testid="connect-apps" onClick={props.onNavigate} to="/apps">
+      <span className="ico">
+        <PlugIcon className="size-3.5 max-md:size-4" />
+      </span>
+      <RowText detail={detail} title="Connect apps" />
+      {flag}
+      <ChevronRightIcon className="size-3 text-faint" />
+    </Link>
+  );
+}
+
+/**
+ * The account sheet's content (mockup `.acct-inner`): who and where, the plan meter, then
+ * Connect apps, `extraRows` (other features' footer rows on phones, e.g. Hidden Bots),
+ * Appearance, Readiness and Settings.
+ */
+export function AccountPanel(props: {
+  readonly onNavigate?: (() => void) | undefined;
+  readonly extraRows?: ReactNode;
+  readonly showRecent?: boolean | undefined;
+  readonly className?: string | undefined;
+}) {
+  const { environment, health } = useActiveServer();
+  const host = hostOf(environment?.httpBaseUrl);
+  return (
+    <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-4 max-md:gap-5.5", props.className)} data-testid="account-panel">
+      <div className="flex min-w-0 items-center gap-3" data-slot="account-identity">
+        <HostAvatar size="lg" />
+        <div className="min-w-0">
+          <b className="block truncate text-[15px] font-semibold text-strong max-md:text-[18px]" data-testid="account-host" title={environment?.label}>
+            {environment ? shortHostLabel(environment.label) : "No server"}
+          </b>
+          <span className="block truncate text-[12.5px] text-muted-foreground max-md:text-[14px]">
+            {/* No server version here: plumbing (Settings › About has it; simplify-v04 change 2). */}
+            {environment ? `${host ?? ""}${health.state === "connected" ? "" : ` · ${health.label}`}` : "Pair this browser with a server"}
+          </span>
+        </div>
+      </div>
+      <ConnectionNotice showNone />
+      <PlanCard environmentId={environment?.environmentId ?? null} showRecent={props.showRecent} />
+      <div className="-mx-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5">
+        <ConnectAppsRow onNavigate={props.onNavigate} variant="list" />
+        {props.extraRows}
+        <div className={ROW}>
+          <span className="ico">
+            <SunIcon className="size-3.5 max-md:size-4" />
+          </span>
+          <RowText detail="Light, dark or follow the system" title="Appearance" />
+          <AppearanceControl />
+        </div>
+        <ReadinessRow onNavigate={props.onNavigate} />
+        <Link className={cn(ROW, "hover:bg-row-hover")} data-testid="account-settings" onClick={props.onNavigate} to="/settings">
+          <span className="ico">
+            <Settings2Icon className="size-3.5 max-md:size-4" />
+          </span>
+          <RowText detail="Default model, notifications, sandbox, MCP, servers" title="Settings" />
+          <ChevronRightIcon className="size-3 text-faint" />
+        </Link>
+      </div>
+    </div>
+  );
+}

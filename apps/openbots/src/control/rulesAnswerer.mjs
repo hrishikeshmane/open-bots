@@ -1,0 +1,551 @@
+// Saved approval rules: the answerer (docs/hld/saved-rules.md §4 option C, Fable round 1). It runs
+// in the launcher and watches T3's shell over the launcher's own session (limits/t3.mjs,
+// `orchestration:read` + `orchestration:operate`: sr-scope). For a new pending card in a Claude
+// Bot's thread it reads the card, and when a rule of that Bot matches it exactly (ruleMatch.mjs)
+// it answers Allow once (`accept`). Never "Allow this session", never anything else: no Claude
+// mode, rule or directory changes, so every later card is checked again.
+//
+// It answers nothing for a Bot whose store is broken or whose audit is altered (rules.mjs
+// `usableRules`; `status().problems` names why), a card someone holds in the claim registry
+// (ruleClaims.mjs: the user has it on screen, or a tab's edit grant answers it), a card of another
+// provider session, instance or Bot folder, or a suspended rule. It answers `edit`, `command`,
+// `web-host` and `destination` rules (build order, Fable §d steps 2-4); Codex Bots have none. A
+// destination rule answers at most RULE_DAILY_CAP sends a day, a web-host rule at most
+// RULE_DAILY_CAP fetches a day in routine runs, and each use of either in a routine's run is
+// pushed (ruleEvents.mjs → the notifier; Fable round 1 change 8, step 4 review): what the body or
+// the URL carries is unmatched, so how often and whether you see it are the levers left.
+import * as path from "node:path";
+
+import { importKit } from "../kit.mjs";
+import { canonicalPath } from "../paths.mjs";
+import { loadScriptClient } from "../limits/kit.mjs";
+import * as Bots from "./bots.mjs";
+import * as fs from "node:fs";
+
+import { connectorSandboxPolicy, SETTINGS_FILE, shellStartupEnv } from "./botsSettings.mjs";
+import { findClaudeToolUse, rawInputProblem } from "./claudeToolUse.mjs";
+import { getAllowlist, getManifest } from "./connectors.mjs";
+import { RULE_DAILY_CAP, loadDestinationKit, matchDestination, qualifyDestination } from "./ruleDestination.mjs";
+import { emitRuleEvent } from "./ruleEvents.mjs";
+import { commandReady, EDIT_TOOLS, matchCommand, matchEdit, matchWebHost, qualifyEdit, qualifyWebHost } from "./ruleMatch.mjs";
+import { addRule, recordRuleUse, usableRules } from "./rules.mjs";
+import { ledgerAttribution } from "./handoffs.mjs";
+import { botsPath, sandboxToolsBin } from "./sandbox.mjs";
+
+/** The only provider instance whose cards a rule answers in this step. */
+export const RULES_INSTANCE_ID = "claude-bots";
+
+let policy = null;
+const loadPolicy = () => (policy ??= importKit("t3-adapter/policy"));
+
+/**
+ * A card T3 closed with nobody's yes or no (a Stop, a server restart, its session's end), as the
+ * chat still shows it: the approval rebuilt from T3's request and its turn item, or null. Null for
+ * a card someone answered (the user's Allow or Deny, a rule's Allow), one still open, or one whose
+ * item is not in the chat's window. A Stop's own `cancel` allowed and denied nothing, so it counts
+ * as nobody's answer (T3 drops these from `pending`, so "Allow next time" looks for them here).
+ */
+export function closedApproval(chat, requestId) {
+  const request = (chat.requests ?? []).find((candidate) => candidate.id === requestId) ?? null;
+  if (request === null) return null;
+  const decision = request.decision ?? null;
+  if (decision !== null && decision !== "cancel") return null;
+  if (request.status === "pending" && request.leftOpen !== true) return null;
+  const item = (chat.items ?? []).find((candidate) => candidate.kind === "approval" && candidate.requestId === requestId) ?? null;
+  if (item === null || typeof item.requestKind !== "string") return null;
+  return {
+    requestId,
+    requestKind: item.requestKind,
+    createdAt: item.startedAt ?? item.updatedAt ?? null,
+    prompt: item.prompt ?? null,
+    appName: item.appName ?? null,
+    options: item.options ?? null,
+    // The provider's id for the call, as a live card has it (T3's request ref), else its item's.
+    nativeId: request.nativeId ?? item.nativeId ?? null,
+    providerTurnId: item.providerTurnId ?? null,
+    runId: item.runId ?? null,
+    live: false,
+    providerSessionId: null,
+  };
+}
+
+/**
+ * The card `requestId` in `chat`, as a rule would see it: `{ ok: true, approval, kind, … }` or
+ * `{ ok: false, reason }`. A live card of a Claude Bot, asked by the thread's current provider
+ * session, linked by its native id: a file change naming one file (`edit`, `file`), a Bash command
+ * (`command`, `command`), a WebFetch (`web-host`) or a connector call (`destination`, `toolName`);
+ * the last two take their input from Claude's own record (withRawInput). `routineId`: the routine
+ * whose run asked (bot-kit `routineOfRun`, when given), else null. `closed`: a card that can't be
+ * answered any more ("Allow next time" saves its rule, nothing is answered): still listed with its
+ * session ended, or closed by T3 with nobody's answer (`closedApproval`: a Stop, a restart). Its
+ * run must be in the thread and have run on claude-bots (T3 keeps the instance per run).
+ */
+export function ruleCard(chat, requestId, { linkApprovalTool, linkIsConnector = () => false, routineOfRun = null, closed = false }) {
+  const no = (reason) => ({ ok: false, reason });
+  if (chat === null || typeof chat !== "object") return no("the chat isn't loaded");
+  if (chat.model?.instanceId !== RULES_INSTANCE_ID) return no("not a Claude Bot's chat");
+  const listed = (chat.pending?.approvals ?? []).find((candidate) => candidate.requestId === requestId) ?? null;
+  const approval = listed ?? (closed ? closedApproval(chat, requestId) : null);
+  if (approval === null) return no("the card is not open");
+  if (closed) {
+    if (approval.live) return no("the card can still be answered");
+    const run = (chat.runs ?? []).find((candidate) => candidate.id === approval.runId);
+    if (run === undefined) return no("its turn is not in this chat");
+    if (run.instanceId !== RULES_INSTANCE_ID) return no("another provider asked");
+  } else {
+    if (!approval.live || !approval.providerSessionId) return no("the card has no live session");
+    if (chat.providerSession?.id !== approval.providerSessionId) return no("another session asked");
+  }
+  if (approval.requestKind !== "file-change" && approval.requestKind !== "command") return no("only file edits and commands have rules yet");
+  const approvalItem = (chat.items ?? []).find((item) => item.kind === "approval" && item.requestId === requestId) ?? null;
+  const link = linkApprovalTool(approval, chat.items ?? [], approvalItem);
+  const routineId = routineOfRun === null || !Array.isArray(chat.runs) ? null : routineOfRun(chat, approval.runId ?? approvalItem?.runId ?? null);
+  // WebFetch: T3 asks with kind `command` and links a web_search item; its URL is taken from Claude's own record (withRawInput).
+  // (The policy linker knows only tool, command and file-change items: a web_search item is found by its native id here.)
+  const webItem = approval.requestKind === "command" && typeof approval.nativeId === "string" ? ((chat.items ?? []).findLast((item) => item.kind === "web_search" && item.nativeId === approval.nativeId) ?? null) : null;
+  if (webItem !== null) return { ok: true, approval, kind: "web-host", toolUseId: approval.nativeId, routineId };
+  // A connector call (an MCP tool of the Bot's `connectors` server): its input is taken from Claude's own record too.
+  if (link !== null && link.how === "native" && link.tool.kind === "tool" && linkIsConnector(link)) {
+    if (typeof link.tool.toolName !== "string" || link.tool.toolName === "") return no("it names no tool");
+    return { ok: true, approval, kind: "destination", toolName: link.tool.toolName, toolSourceKey: link.tool.toolSource?.key ?? null, toolUseId: approval.nativeId ?? link.tool.nativeId ?? null, routineId };
+  }
+  if (approval.requestKind === "command") {
+    // T3's command item carries the Bash tool's `command` field as it is (commandInputFromClaudeTool).
+    if (link === null || link.how !== "native" || link.tool.kind !== "command") return no("not linked to its command");
+    if (typeof link.tool.command !== "string" || link.tool.command === "") return no("it names no command");
+    return { ok: true, approval, kind: "command", command: link.tool.command, toolUseId: approval.nativeId ?? link.tool.nativeId ?? null };
+  }
+  if (link === null || link.how !== "native" || link.tool.kind !== "file_change") return no("not linked to its file change");
+  const files = (link.tool.paths ?? []).filter((file) => typeof file === "string" && file !== "");
+  if (files.length !== 1) return no(files.length === 0 ? "it names no file" : "it names more than one file");
+  return { ok: true, approval, kind: "edit", file: files[0], toolUseId: approval.nativeId ?? link.tool.nativeId ?? null };
+}
+
+/**
+ * What a rule of this Bot is matched against now: its folder, every Bot folder, and for commands
+ * the host's posture, read at answer time (Fable round 1 changes 2-4): the sandbox required and
+ * available with no escape (connectorSandboxPolicy, as for acting connector grants), every command
+ * starting in the Bot folder and the shell startup files pinned (both in the bots settings' env, as
+ * the last ensure wrote them), the session's PATH as the launcher gives the instance, and every
+ * Bot-writable folder a program must not resolve into.
+ */
+export function ruleContext(paths, bot, { env = process.env } = {}) {
+  let settings = null;
+  try {
+    settings = JSON.parse(fs.readFileSync(path.join(paths.claudeBotsDir, SETTINGS_FILE), "utf8"));
+  } catch {
+    settings = null;
+  }
+  const settingsEnv = settings !== null && typeof settings.env === "object" && settings.env !== null ? settings.env : {};
+  return {
+    folder: bot.folder,
+    botFolders: bot.botFolders,
+    sandboxed: connectorSandboxPolicy(paths, { env }).sandboxed === true,
+    cwdPinned: settingsEnv.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR === "1",
+    shellPinned: Object.entries(shellStartupEnv(paths)).every(([name, value]) => settingsEnv[name] === value),
+    pathValue: botsPath({ env, toolsBin: sandboxToolsBin(paths) }).value,
+    writable: [...bot.botFolders, paths.botTmpDir, Bots.projectsTempDir(paths)].filter((dir) => typeof dir === "string"),
+  };
+}
+
+/**
+ * How long a card's raw call is looked for in Claude's transcript before the card is left to the
+ * user (step 3 review). Measured offline (verify:bots-offline (sr-edit), (sr-cmd)): Claude's record
+ * reaches its transcript 65-85 ms after it asks, so a card the launcher sees at once is looked for
+ * again a few times, 1.5 s in all; a card T3 delivers later finds it at the first look.
+ */
+export const RAW_CALL_WAITS_MS = Object.freeze([0, 50, 100, 200, 400, 750]);
+
+/**
+ * Why the card's raw call (Claude's own record of it, by its tool_use id) does not stand for
+ * exactly what the rule allows, or null: claudeToolUse.mjs. Fails closed: no record, no answer.
+ */
+export async function rawCallProblem(paths, card, folders, options = {}) {
+  if (card.kind === "web-host" || card.kind === "destination") return null; // its input IS the raw record (withRawInput)
+  const raw = await rawCall(paths, card, folders, options);
+  return rawInputProblem(card.kind, raw, { command: card.command ?? null, cardFile: card.file ?? null, editTools: EDIT_TOOLS });
+}
+
+/** Claude's record of the card's call, looked for a few times (RAW_CALL_WAITS_MS). */
+export async function rawCall(paths, card, folders, { waits = RAW_CALL_WAITS_MS, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+  let raw = { found: false, reason: "not looked up" };
+  for (const waitMs of waits) {
+    if (waitMs > 0) await sleep(waitMs);
+    raw = findClaudeToolUse(paths.claudeBotsDir, { folders, toolUseId: card.toolUseId });
+    if (raw.found) break;
+  }
+  return raw;
+}
+
+/**
+ * A web-host or destination card with the call's input from Claude's own record (T3 keeps no
+ * input for a WebFetch, and a preview or a copy for a connector call): the card with `input`, or
+ * `{ ok: false, reason }` (no record, or another tool than the card's). A web card's result says
+ * which tool Claude recorded (`tool`: WebFetch or WebSearch), found or not: T3 shows both alike.
+ */
+export async function withRawInput(paths, card, folders, options = {}) {
+  if (!card.ok || (card.kind !== "web-host" && card.kind !== "destination")) return card;
+  const raw = await rawCall(paths, card, folders, options);
+  if (!raw.found) return { ok: false, reason: raw.reason };
+  if (card.kind === "web-host") {
+    if (raw.name !== "WebFetch") return { ok: false, reason: `the call is ${raw.name}, not WebFetch`, tool: typeof raw.name === "string" ? raw.name : null };
+    return { ...card, input: raw.input, tool: "WebFetch" };
+  }
+  // T3 may name a connector tool bare (`slack_chat_post_message`, its source `mcp:connectors`);
+  // Claude's record names it in full (`mcp__connectors__slack_chat_post_message`): the same tool of
+  // the connectors server, or nothing. The rule is matched against Claude's own name.
+  const { connectorToolOf, parseToolName } = await loadPolicy();
+  const recorded = parseToolName(raw.name);
+  const same = recorded?.server === "connectors" && connectorToolOf(raw.name)?.name === connectorToolOf(card.toolName, card.toolSourceKey ?? null)?.name;
+  if (!same) return { ok: false, reason: `the call is ${raw.name}, not ${card.toolName}` };
+  return { ...card, toolName: raw.name, input: raw.input };
+}
+
+/**
+ * What a destination rule of this Bot is matched against now (ruleDestination.mjs): bot-kit's
+ * helpers, the Bot's rules manifest and grant, the account its app sends as (Executor's catalog,
+ * `executorCatalog()`; none known: only channels and repositories can qualify), where it sent
+ * before (BotState `knownDestinations`) and the install's salt. Read at answer time.
+ */
+export async function destinationContext(paths, botId, toolName, { executorCatalog = async () => null } = {}) {
+  const k = await loadDestinationKit();
+  const manifest = getManifest(paths.connectorsDir, botId);
+  const catalog = k.connectorCatalogFromManifest(manifest);
+  const allowlist = getAllowlist(paths.connectorsDir, botId);
+  const tool = k.connectorTool(toolName, null, catalog);
+  let apps = null;
+  try {
+    apps = (await executorCatalog())?.apps ?? null;
+  } catch {
+    apps = null;
+  }
+  const { account, accounts } = tool === null ? { account: null, accounts: 0 } : k.grantAccount(allowlist, apps, tool.app.slug);
+  let knownIds = null;
+  try {
+    knownIds = Bots.storedBotState(paths, botId)?.knownDestinations ?? null;
+  } catch {
+    knownIds = null;
+  }
+  return { kit: k, catalog, allowlist, account, accounts, knownIds, salt: Bots.destinationSalt(paths) };
+}
+
+/** The edit tool input a file-change card stands for (T3 does not say which tool; any edit tool is the same rule). */
+const editInput = (file) => ["Write", { file_path: file }];
+
+/**
+ * The first active rule that answers the card: `{ rule }` or `{ reason }`. Pure but for the file
+ * checks (ruleMatch.mjs lstat's the target now).
+ */
+export function decideRule(rules, card, ctx) {
+  if (!card.ok) return { reason: card.reason };
+  let last = { command: "no rule for this command", "web-host": "no rule for this host", destination: "no rule for this destination" }[card.kind] ?? "no rule for this file";
+  for (const rule of rules) {
+    if (rule.kind !== card.kind || rule.suspended !== undefined) continue;
+    const match =
+      card.kind === "command"
+        ? matchCommand(rule, "Bash", { command: card.command }, ctx)
+        : card.kind === "web-host"
+          ? matchWebHost(rule, "WebFetch", card.input)
+          : card.kind === "destination"
+            ? ctx.destination
+              ? matchDestination(ctx.destination.kit, rule, card.toolName, card.input, ctx.destination)
+              : { ok: false, reason: "no destination context" }
+            : matchEdit(rule, ...editInput(card.file), ctx);
+    if (match.ok) return { rule };
+    last = match.reason;
+  }
+  return { reason: last };
+}
+
+/** Whether the card may become a rule now: `{ ok: true, kind, match, exact, summary }` (`exact`: the bytes it matches, shown verbatim) or `{ ok: false, reason }`. */
+export function qualifyCard(card, ctx) {
+  if (!card.ok) return card;
+  if (card.kind === "destination") {
+    if (!ctx.destination) return { ok: false, reason: "no destination context" };
+    const dest = qualifyDestination(ctx.destination.kit, card.toolName, card.input, ctx.destination);
+    if (!dest.ok) return dest;
+    return { ok: true, kind: "destination", match: { app: dest.app, tool: dest.tool, destinationId: dest.destinationId }, exact: dest.exact, summary: dest.summary };
+  }
+  if (card.kind === "web-host") {
+    const web = qualifyWebHost("WebFetch", card.input);
+    if (!web.ok) return web;
+    const exact = web.port === 443 || web.port === 80 ? web.host : `${web.host}:${web.port}`;
+    return { ok: true, kind: "web-host", match: { host: web.host, port: web.port }, exact, summary: `Fetch from ${exact}` };
+  }
+  if (card.kind === "command") {
+    const ready = commandReady("Bash", { command: card.command }, ctx);
+    if (!ready.ok) return ready;
+    return { ok: true, kind: "command", match: { command: ready.command, folder: canonicalPath(ctx.folder) }, exact: ready.command, summary: `Run ${ready.command}` };
+  }
+  const qualified = qualifyEdit(...editInput(card.file), ctx);
+  if (!qualified.ok) return qualified;
+  return { ok: true, kind: "edit", match: { path: qualified.path }, exact: qualified.path, summary: `Edit ${path.relative(canonicalPath(ctx.folder), qualified.path)}` };
+}
+
+/** The card helpers from the adapter's policy and bot-kit (loaded once). */
+async function cardHelpers() {
+  const [{ linkApprovalTool, linkIsConnector }, { routineOfRun }] = await Promise.all([loadPolicy(), loadDestinationKit()]);
+  return { linkApprovalTool, linkIsConnector, routineOfRun };
+}
+
+/** The match context for a card: ruleContext, plus the destination context for a connector card. */
+async function cardContext(paths, bot, card, { env, executorCatalog }) {
+  const ctx = ruleContext(paths, bot, { env });
+  if (!card.ok || card.kind !== "destination") return ctx;
+  return { ...ctx, destination: await destinationContext(paths, bot.botId, card.toolName, { executorCatalog }) };
+}
+
+/**
+ * The answerer. `session`: the launcher's cached T3 session (`token()`, `invalidate()`);
+ * `claims`: the shared registry. `watch` (tests): replaces the adapter's `watchShell`.
+ * `executorCatalog()`: Executor's catalog (executor.mjs, cached there), for the account a
+ * destination rule's app sends as.
+ */
+export function createRulesAnswerer({ paths, t3Url, session, claims, log = () => {}, watch = null, env = process.env, executorCatalog = async () => null, attribution = ledgerAttribution(paths) }) {
+  let stopping = false;
+  let controller = null;
+  let lookups = null;
+  const projects = new Map();
+  const threads = new Map();
+  /** Per Bot id: why its rules answer nothing right now (fail closed). */
+  const problems = new Map();
+  const seen = new Set();
+  let answered = 0;
+
+  /** The Bot a thread belongs to: `{ botId, folder, identity }` or null. */
+  const botOf = (thread) => {
+    const project = projects.get(thread.projectId);
+    if (project === undefined) return null;
+    const root = canonicalPath(project.workspaceRoot);
+    const folders = Bots.botFolderPaths(paths).map(canonicalPath);
+    if (!folders.includes(root)) return null;
+    const botId = path.basename(root);
+    let identity = null;
+    try {
+      identity = Bots.botIdentity(paths, botId);
+    } catch {
+      identity = null;
+    }
+    return { botId, folder: root, botFolders: folders, identity };
+  };
+
+  async function consider(threadId, requestId) {
+    const key = `${threadId} ${requestId}`;
+    if (seen.has(key) || lookups === null) return;
+    seen.add(key);
+    if (seen.size > 5000) seen.clear();
+    const thread = threads.get(threadId);
+    if (thread === undefined) return;
+    const bot = botOf(thread);
+    if (bot === null || bot.identity === null) return;
+    const usable = usableRules(paths, bot.botId, { identity: bot.identity });
+    if (!usable.ok) {
+      if (problems.get(bot.botId) !== usable.reason) log(`rules: ${bot.botId}: ${usable.reason}; answering nothing for it`);
+      problems.set(bot.botId, usable.reason);
+      return;
+    }
+    problems.delete(bot.botId);
+    if (!usable.rules.some((rule) => rule.suspended === undefined)) return;
+    const helpers = await cardHelpers();
+    // The shell can say a card is pending before the thread's projection holds it or its linked
+    // file change: read it again a few times before giving up (then the card is the user's).
+    let card = { ok: false, reason: "not read" };
+    let chat = null;
+    for (const waitMs of [0, 250, 750, 2000]) {
+      if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+      if (stopping || lookups === null) return;
+      chat = await lookups.threadChat(threadId);
+      card = ruleCard(chat, requestId, helpers);
+      if (card.ok || !/not open|not linked|no live session|names no file/.test(card.reason)) break;
+    }
+    if (card.ok && !usable.rules.some((rule) => rule.kind === card.kind && rule.suspended === undefined)) return;
+    // A handoff run (or one nobody can attribute: a broken ledger, a server-made message the
+    // ledger doesn't name) gets no saved rule: answered only when the ledger affirmatively says
+    // the run is the owner's or a routine's (docs/hld/handoffs-rooms.md §2.8, Fable r1 change 6).
+    if (card.ok) {
+      let attended = false;
+      try {
+        attended = (await attribution(chat, card.approval?.runId ?? null)).attended === true;
+      } catch (error) {
+        log(`rules: ${bot.botId}: couldn't attribute the run of ${requestId} (${error?.message ?? error}); left to the user`);
+        attended = false;
+      }
+      if (!attended) {
+        log(`rules: ${bot.botId}: ${requestId} is in a handoff run (or one OpenBots can't attribute); left to the user`);
+        return;
+      }
+    }
+    const folders = [bot.folder, projects.get(thread.projectId)?.workspaceRoot].filter(Boolean);
+    card = await withRawInput(paths, card, folders);
+    const ctx = await cardContext(paths, bot, card, { env, executorCatalog });
+    const decision = decideRule(usable.rules, card, ctx);
+    if (decision.rule === undefined) return;
+    // T3 keeps a trimmed copy of the call: the rule must match Claude's own record of it, byte for byte.
+    const project = projects.get(thread.projectId);
+    const rawProblem = await rawCallProblem(paths, card, [bot.folder, project?.workspaceRoot].filter(Boolean));
+    if (rawProblem !== null) {
+      log(`rules: ${bot.botId}: ${requestId} left to the user (${rawProblem})`);
+      return;
+    }
+    // Stopped (or the session closed) while it looked: nothing is answered on a stale session.
+    if (stopping || lookups === null) return;
+    if (!claims.claim(threadId, requestId, "rule")) return;
+    try {
+      const summary = qualifyCard(card, ctx).summary ?? null;
+      const unattended = card.routineId !== null && card.routineId !== undefined;
+      // Recorded first: an answer is never unaudited (an audit that cannot be written answers nothing).
+      // A rule past its daily cap is refused here, in the same step: the card asks. Destination
+      // rules count every send; web-host rules count (and are capped) only in routine runs.
+      const cap = card.kind === "destination" ? { dailyCap: RULE_DAILY_CAP } : card.kind === "web-host" && unattended ? { dailyCap: RULE_DAILY_CAP, capUnattendedOnly: true } : {};
+      recordRuleUse(paths, bot.botId, { identity: bot.identity, ruleId: decision.rule.id, threadId, requestId, summary, unattended, ...cap });
+      await lookups.respond(threadId, requestId, "accept");
+      answered += 1;
+      // A send or a fetch in a routine's run: pushed, every one (the notifier; nothing is sent while push is off).
+      if ((card.kind === "destination" || card.kind === "web-host") && unattended) {
+        emitRuleEvent({ type: "rule-sent", botId: bot.botId, ruleId: decision.rule.id, threadId, requestId, at: new Date().toISOString(), detail: summary }, log);
+      }
+    } catch (error) {
+      log(`rules: could not answer ${requestId} in ${threadId}: ${error?.message ?? error}`);
+    } finally {
+      claims.release(threadId, requestId, "rule");
+    }
+  }
+
+  function onItem(item) {
+    if (item.kind === "snapshot") {
+      projects.clear();
+      threads.clear();
+      for (const project of item.projects) projects.set(project.id, project);
+      for (const thread of item.threads) threads.set(thread.id, thread);
+    } else if (item.kind === "project") projects.set(item.project.id, item.project);
+    else if (item.kind === "project-removed") projects.delete(item.projectId);
+    else if (item.kind === "thread-removed") threads.delete(item.threadId);
+    else if (item.kind !== "thread") return;
+    const list = item.kind === "snapshot" ? item.threads : item.kind === "thread" ? [item.thread] : [];
+    for (const thread of list) {
+      threads.set(thread.id, thread);
+      const pending = thread.pendingRuntimeRequest;
+      if (pending && pending.kind !== "user_input") void consider(thread.id, pending.id).catch((error) => log(`rules: ${error?.message ?? error}`));
+    }
+  }
+
+  async function run() {
+    const watchShell = watch ?? (await loadScriptClient()).watchShell;
+    let backoff = 1000;
+    while (!stopping) {
+      controller = new AbortController();
+      try {
+        await watchShell(
+          { url: t3Url, token: session.token() },
+          {
+            signal: controller.signal,
+            onOpen: (open) => {
+              lookups = open;
+              backoff = 1000;
+            },
+            onItem,
+          },
+        );
+      } catch (error) {
+        if (stopping) break;
+        if (/\b401\b|unauthori[sz]ed|authenticat|missing required scope/i.test(String(error?.message ?? error))) session.invalidate?.();
+        log(`rules: shell watch failed: ${error?.message ?? error}`);
+      } finally {
+        lookups = null;
+      }
+      if (stopping) break;
+      await new Promise((resolve) => setTimeout(resolve, backoff).unref?.());
+      backoff = Math.min(backoff * 2, 30_000);
+    }
+  }
+
+  /** The card as the control API needs it (check, create): the Bot, the card, and whether it qualifies. */
+  async function inspect(botId, threadId, requestId) {
+    if (lookups === null) return { ok: false, status: 503, reason: "the launcher is not connected to the server yet" };
+    const thread = threads.get(threadId);
+    const bot = thread === undefined ? null : botOf(thread);
+    if (bot === null || bot.botId !== botId) return { ok: false, status: 404, reason: "not a chat of this Bot" };
+    if (bot.identity === null) return { ok: false, status: 409, reason: "this Bot has no stored state" };
+    const helpers = await cardHelpers();
+    const project = projects.get(thread.projectId);
+    const chat = await lookups.threadChat(threadId);
+    let read = ruleCard(chat, requestId, helpers);
+    // A card that can't be answered any more ("Allow next time"): its session ended while it was
+    // listed, or T3 closed it with nobody's answer (a Stop, a restart). The same card, read back
+    // from T3 and qualified the same way (and its raw call checked the same way, by its tool_use id).
+    let closed = false;
+    if (!read.ok && (read.reason === "the card has no live session" || read.reason === "the card is not open")) {
+      const ended = ruleCard(chat, requestId, { ...helpers, closed: true });
+      if (ended.ok || ended.reason !== "the card is not open") {
+        read = ended;
+        closed = true;
+      }
+    }
+    // No rule is made from a card of a handoff run, or of one OpenBots can't attribute (the card offers Allow once and Deny only).
+    if (read.ok) {
+      const runId = read.approval.runId ?? (chat?.items ?? []).find((item) => item.kind === "approval" && item.requestId === requestId)?.runId ?? null;
+      let attended = false;
+      try {
+        attended = (await attribution(chat, runId)).attended === true;
+      } catch {
+        attended = false;
+      }
+      if (!attended) return { ok: false, status: 409, reason: "this card was asked during a handoff: it is answered one at a time, never by a rule" };
+    }
+    const folders = [bot.folder, project?.workspaceRoot].filter(Boolean);
+    // A closed card's record is in Claude's transcript or it isn't: one look, no waiting for it.
+    const waits = closed ? [0] : RAW_CALL_WAITS_MS;
+    const card = await withRawInput(paths, read, folders, { waits });
+    let qualified = qualifyCard(card, await cardContext(paths, bot, card, { env, executorCatalog }));
+    // A closed card is offered only when Allow next time can save it: its raw call is checked now
+    // too (the create checks it again), so an old one whose transcript is out of reach says why.
+    if (closed && qualified.ok) {
+      const rawProblem = await rawCallProblem(paths, card, folders, { waits });
+      if (rawProblem !== null) qualified = { ok: false, reason: `the call Claude recorded is not what the card shows (${rawProblem})` };
+    }
+    return { ok: true, bot, card, closed, qualified };
+  }
+
+  return {
+    start() {
+      void run();
+    },
+    stop() {
+      stopping = true;
+      controller?.abort();
+    },
+    inspect,
+    /**
+     * "Always allow" on a card: the rule (from the card the launcher read itself), then Allow once
+     * for that card. `exact`: the bytes the user saw on the card; refused unless they are exactly
+     * what the rule would match now (the card changed, or a link moved the canonical path).
+     */
+    async createFromCard(botId, threadId, requestId, { exact, nextTime = false } = {}) {
+      const seen = await inspect(botId, threadId, requestId);
+      if (!seen.ok) return seen;
+      // "Allow next time" is for a card whose session ended, and only for it (nothing is answered then).
+      if (seen.closed !== nextTime) return { ok: false, status: 409, reason: seen.closed ? "this card's session ended: Allow next time saves its rule" : "this card can still be answered: Always allow" };
+      if (!seen.qualified.ok) return { ok: false, status: 409, reason: seen.qualified.reason };
+      const project = projects.get(threads.get(threadId)?.projectId);
+      const rawProblem = await rawCallProblem(paths, seen.card, [seen.bot.folder, project?.workspaceRoot].filter(Boolean), seen.closed ? { waits: [0] } : {});
+      if (rawProblem !== null) return { ok: false, status: 409, reason: `the call Claude recorded is not what the card shows (${rawProblem})` };
+      if (typeof exact !== "string" || exact !== seen.qualified.exact) return { ok: false, status: 409, reason: "the rule would not be for exactly what the card showed; look at the card again" };
+      const usable = usableRules(paths, botId, { identity: seen.bot.identity });
+      if (!usable.ok) return { ok: false, status: 409, reason: usable.reason };
+      // A destination rule keeps its card's line to show (its match is a salted id): the exact text the user approved.
+      const label = seen.qualified.kind === "destination" ? seen.qualified.exact : undefined;
+      const { rule, existing } = addRule(paths, botId, { identity: seen.bot.identity, kind: seen.qualified.kind, match: seen.qualified.match, origin: { threadId, requestId }, label, nextTime: seen.closed });
+      let answeredOrigin = false;
+      if (!seen.closed && claims.claim(threadId, requestId, "user")) {
+        try {
+          await lookups.respond(threadId, requestId, "accept");
+          answeredOrigin = true;
+        } catch (error) {
+          log(`rules: the card ${requestId} the rule came from was not answered: ${error?.message ?? error}`);
+        }
+      }
+      return { ok: true, rule, existing, answered: answeredOrigin, summary: seen.qualified.summary };
+    },
+    status: () => ({ connected: lookups !== null, answered, problems: Object.fromEntries(problems) }),
+  };
+}
