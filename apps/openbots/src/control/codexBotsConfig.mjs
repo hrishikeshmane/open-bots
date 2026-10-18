@@ -20,7 +20,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { canonicalPath } from "../paths.mjs";
+import { canonicalPath, isShebangScript, wrappedNativeBinary } from "../paths.mjs";
 import { botFolderPaths, projectsTempDir } from "./bots.mjs";
 import { PERSONA_FILES, PROTECTED_DIRS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS } from "./botsSettings.mjs";
 import { joinEntries, renderToml, splitToml } from "./codexToml.mjs";
@@ -172,19 +172,28 @@ const within = (child, parent) => child === parent || child.startsWith(parent.en
 
 /**
  * The `codex` T3 will run for the instance: found on the built PATH. `wrapper`: it is not the
- * native binary `$OPEN_BOTS_CODEX_NATIVE` names (the binary a wrapper around `codex` runs; unset,
- * `codex` is taken as native).
+ * native binary `$OPEN_BOTS_CODEX_NATIVE` names (the binary a wrapper around `codex` runs). Unset,
+ * a wrapper is one whose native binary can be seen without running it (paths.mjs
+ * wrappedNativeBinary: a script's last `exec`, a tool manager's version dirs), and any `#!` script
+ * (with no native binary when it can't be followed); anything else is taken as native. `native`: that binary, when found.
  */
-export function resolveCodex(pathValue, { env = process.env } = {}) {
+export function resolveCodex(pathValue, { env = process.env, home = os.homedir() } = {}) {
   const file = findOnPath("codex", pathValue);
   if (file === null) return null;
   let real = file;
   try {
     real = fs.realpathSync(file);
   } catch {}
-  // Named but not trusted (nativeBinaryProblem): still a wrapper, so the verify gate finds no native binary.
-  const native = codexNativeOverride(env);
-  return { path: file, realpath: real, wrapper: codexNativeNamed(env) && native !== real };
+  if (codexNativeNamed(env)) {
+    // Named but not trusted (nativeBinaryProblem): still a wrapper, so the verify gate finds no native binary.
+    const native = codexNativeOverride(env);
+    return { path: file, realpath: real, wrapper: native !== real, ...(native !== null && native !== real ? { native } : {}) };
+  }
+  // `$HOME` in a wrapper script is the instance's (the dedicated one), as T3 runs it (review L3).
+  const native = wrappedNativeBinary(file, "codex", { home });
+  // A `#!` script is a wrapper even when what it runs can't be seen: no native binary, so the
+  // verify gate reads unverified (set $OPEN_BOTS_CODEX_NATIVE), never the script's own bytes.
+  return { path: file, realpath: real, wrapper: native !== null || isShebangScript(file), home, ...(native !== null ? { native } : {}) };
 }
 
 
@@ -579,7 +588,7 @@ export function ensureCodexBotsConfig(paths, { env = process.env, trial = true, 
   const built = codexBotsPath({ env, toolsBin: sandboxToolsBin(paths) });
   problems.push(...built.problems.map((problem) => problem.replace("cannot start Bot sessions", "cannot start Codex Bot sessions")));
   problems.push(...built.toolsProblems.map((problem) => `sandbox tools changed: ${problem}`));
-  const codex = resolveCodex(built.value, { env });
+  const codex = resolveCodex(built.value, { env, ...(typeof paths.serverHome === "string" ? { home: paths.serverHome } : {}) });
   const codexDir = codex === null ? null : path.dirname(codex.realpath);
 
   const executorPaths = executorDenyPaths(paths, { dev: paths.dev === true });

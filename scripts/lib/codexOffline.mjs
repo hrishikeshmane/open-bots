@@ -11,7 +11,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createInterface } from "node:readline";
 
-import { nativeBinaryProblem } from "../../apps/openbots/src/paths.mjs";
+import { isShebangScript, nativeBinaryProblem, wrappedNativeBinary } from "../../apps/openbots/src/paths.mjs";
 import { hostSetting } from "./hostSettings.mjs";
 
 /**
@@ -64,7 +64,8 @@ export function codexVersion(bin) {
 
 /**
  * The native Codex binary: `--codex <path>`, else `$OPEN_BOTS_CODEX_NATIVE` (or host.env's: hostSettings.mjs; the binary a wrapper
- * around `codex` runs, what the launcher pins: codexVerify.mjs), else the first `codex` on PATH
+ * around `codex` runs, what the launcher pins: codexVerify.mjs), else the one a wrapper `codex` first
+ * on PATH is seen to run (paths.mjs wrappedNativeBinary), else the first `codex` on PATH
  * that reports itself as `codex-cli`. `{ bin, version, wrapper }`: `wrapper` is the `codex` on
  * PATH when it is not that binary (a wrapper in front of it), else null.
  */
@@ -74,14 +75,27 @@ export function findNativeCodex({ explicit, env = process.env, pathValue = proce
   const named = hostSetting("OPEN_BOTS_CODEX_NATIVE", env);
   if (typeof named === "string" && nativeBinaryProblem(named) === null) candidates.push(named);
   const onPath = pathValue.split(path.delimiter).filter(Boolean).map((dir) => path.join(dir, "codex"));
+  // Unnamed: the binary a wrapper `codex` first on PATH is seen to run, as the launcher finds it (resolveCodex).
+  // The first executable file, as the launcher's findOnPath takes it (review L4).
+  const executable = (file) => {
+    try {
+      fs.accessSync(file, fs.constants.X_OK);
+      return fs.statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  };
+  const first = onPath.find(executable);
+  const seen = typeof named === "string" && named.trim() !== "" ? null : first === undefined ? null : wrappedNativeBinary(first, "codex");
+  if (seen !== null) candidates.push(seen);
   candidates.push(...onPath);
   for (const bin of candidates) {
-    if (!fs.existsSync(bin)) continue;
+    // A `#!` script is a wrapper, never the binary to stamp (the launcher reads it as one with no native binary).
+    if (!executable(bin) || isShebangScript(bin)) continue;
     const version = codexVersion(bin);
     if (version === null) continue;
     const real = fs.realpathSync(bin);
-    const front = onPath.find((file) => fs.existsSync(file));
-    return { bin: real, version, wrapper: front !== undefined && fs.realpathSync(front) !== real ? front : null };
+    return { bin: real, version, wrapper: first !== undefined && fs.realpathSync(first) !== real ? first : null };
   }
   return null;
 }

@@ -1,7 +1,7 @@
 import type { ReadinessCheck } from "@open-bots/bot-kit/readiness";
 import { describe, expect, it } from "vite-plus/test";
 
-import { itemTail, readinessSummary, readinessVerdict } from "./readinessText";
+import { itemTail, readinessSummary, readinessVerdict, setupNextLine } from "./readinessText";
 
 const check = (id: string, title: string, status: ReadinessCheck["status"]): ReadinessCheck => ({
   id,
@@ -44,5 +44,23 @@ describe("itemTail", () => {
   it("leaves names and 'x in /file' items alone", () => {
     expect(itemTail("home-mcp in /home/u/.mcp.json")).toBe("home-mcp in /home/u/.mcp.json");
     expect(itemTail("agent-mcp")).toBe("agent-mcp");
+  });
+});
+
+describe("setupNextLine (QA v0.4 B8)", () => {
+  const report = (checks: ReadonlyArray<ReadinessCheck>) => ({
+    checks,
+    blocked: checks.filter((item) => item.blocking && (item.status === "error" || item.status === "todo")),
+    unverified: checks.filter((item) => item.blocking && (item.status === "pending" || item.status === "unknown")),
+  });
+
+  it("names the first thing to do as the setup wizard titles it", () => {
+    expect(setupNextLine(report([check("server", "Server", "ok"), check("bots-instance", "Bots provider instance", "todo"), check("bots-login", "Bots login", "unknown")]))).toBe("Next: Set up your Bots' own Claude");
+    expect(setupNextLine(report([check("bots-instance", "Bots provider instance", "ok"), check("bots-login", "Bots login", "todo")]))).toBe("Next: Sign your Bots in to Claude");
+    expect(setupNextLine(report([check("bots-instance", "Bots provider instance", "todo"), check("sandbox", "Bash sandbox", "error")]))).toBe("Next: Bash sandbox");
+  });
+
+  it("says Checking… while the step is only waiting on an answer", () => {
+    expect(setupNextLine(report([check("bots-instance", "Bots provider instance", "ok"), check("bots-login", "Bots login", "pending")]))).toBe("Checking…");
   });
 });

@@ -39,7 +39,7 @@ import { useBotAccess } from "../../lib/connectors";
 import { useLongPress } from "../../lib/hold";
 import { useOnline } from "../connection/health";
 import { StatusGlyph } from "../connection/ui";
-import { readinessSummary, readinessVerdict } from "../onboarding/readinessText";
+import { setupNextLine } from "../onboarding/readinessText";
 import { useReadiness } from "../onboarding/useReadiness";
 import { moveSectionBy, setPinned } from "./actions";
 import { HandoffsPausedNote } from "./HandoffsPausedNote";
@@ -401,7 +401,7 @@ function useUnready(): boolean {
 
 /**
  * Whether Bots can run here yet, on the phone home (phones show the roster at "/", not the desktop
- * Home's banner): the readiness summary, to /welcome; with Bots too (QA v0.4 B9: a red sandbox
+ * Home's banner): the setup wizard's next step, to /welcome; with Bots too (QA v0.4 B9: a red sandbox
  * showed nothing there). Nothing while all is well.
  */
 function PhoneReadiness() {
@@ -416,9 +416,9 @@ function PhoneReadiness() {
       <StatusGlyph status={report.blocked.some((item) => item.status === "error") ? "error" : "todo"} />
       <span className="min-w-0">
         <span className="block text-[15px] font-medium text-strong">
-          Finish setting up <span className="font-normal text-muted-foreground">· {readinessSummary(report)}</span>
+          Finish setting up
         </span>
-        <span className="block text-[13.5px] text-muted-foreground">{readinessVerdict(report)}</span>
+        <span className="block text-[13.5px] text-muted-foreground">{setupNextLine(report)}</span>
       </span>
       <ChevronRightIcon className="size-4 text-faint" />
     </Link>
@@ -427,7 +427,7 @@ function PhoneReadiness() {
 
 /**
  * The phone home with no Bots (QA-013): phones show the roster at "/", not the desktop Home, so
- * this carries what Home says: whether Bots can run here yet (the readiness summary, to
+ * this carries what Home says: whether Bots can run here yet (the wizard's next step, to
  * /welcome), and a full-size "Create a Bot".
  */
 function PhoneEmpty() {

@@ -62,12 +62,21 @@ export function hostGlibc() {
   return typeof version === "string" && /^\d+\.\d+/.test(version) ? version : null;
 }
 
+/** Whether this process runs on musl (Alpine and the like): Linux, no glibc, and musl's loader among its libraries. */
+export function hostMusl() {
+  if (process.platform !== "linux" || hostGlibc() !== null) return false;
+  const objects = process.report?.getReport?.().sharedObjects;
+  return Array.isArray(objects) && objects.some((file) => typeof file === "string" && /(?:^|\/)(?:ld-musl-[^/]*\.so|libc\.musl-[^/]*\.so)/.test(file));
+}
+
 /**
  * Why a managed Executor can't run on this computer, in the words setup, `status` and the web
- * app's Turn on apps show, or null. Only a glibc it can read and that is older counts: an external
- * Executor (another machine, a container) and the fake are never refused.
+ * app's Turn on apps show, or null. Only a glibc it can read and that is older counts, and musl,
+ * where its app runtime (a glibc build) was never tried: an external Executor (another machine, a
+ * container) and the fake are never refused.
  */
-export function executorHostProblem({ glibc = hostGlibc() } = {}) {
+export function executorHostProblem({ glibc = hostGlibc(), musl = glibc === null && hostMusl() } = {}) {
+  if (musl) return "Connected apps are untested on musl systems (such as Alpine), so OpenBots doesn't start them here";
   if (glibc === null) return null;
   const [major, minor] = glibc.split(".").map(Number);
   const [needMajor, needMinor] = EXECUTOR_MIN_GLIBC;

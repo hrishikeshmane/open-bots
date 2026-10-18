@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS } from "../src/control/botsSettings.mjs";
-import { nativeCodexBinary } from "../src/control/codexVerify.mjs";
+import { codexVerifyStatus, nativeCodexBinary, writeCodexVerifyStamp } from "../src/control/codexVerify.mjs";
 import {
   codexProviderEnvironment,
   resolveCodex,
@@ -378,6 +378,79 @@ describe("resolveCodex", () => {
       fs.chmodSync(path.join(version, "codex"), 0o777);
       assert.equal(resolveCodex(path.join(version, "bin"), { env })?.wrapper, true);
       assert.equal(nativeCodexBinary(resolveCodex(path.join(version, "bin"), { env }), { env }), null);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("unnamed, a #! wrapper it can't follow is a wrapper with no native binary: unverified, never the script's own bytes (review M1)", () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-resolve-")));
+    try {
+      const control = path.join(root, "control");
+      fs.mkdirSync(control);
+      const cases = {
+        variable: '#!/bin/sh\nexec "$CODEX_BIN" "$@"\n',
+        substitution: '#!/bin/sh\nexec "$(command -v codex-real)" "$@"\n',
+        backticks: "#!/bin/sh\nexec `which codex-real` \"$@\"\n",
+        env: '#!/bin/sh\nexec env CODEX_X=1 /opt/codex "$@"\n',
+      };
+      for (const [name, text] of Object.entries(cases)) {
+        const dir = path.join(root, name);
+        fs.mkdirSync(dir);
+        fs.writeFileSync(path.join(dir, "codex"), text, { mode: 0o755 });
+        const codex = resolveCodex(dir, { env: {} });
+        assert.equal(codex.wrapper, true, name);
+        assert.equal(codex.native, undefined, name);
+        assert.equal(nativeCodexBinary(codex, { env: {} }), null, name);
+        // Even a stamp of the script itself doesn't verify it.
+        writeCodexVerifyStamp(control, { binary: path.join(dir, "codex"), codexVersion: "0.162.1", checks: 1 });
+        const status = codexVerifyStatus(control, codex, { env: {} });
+        assert.equal(status.state, "unverified", name);
+        assert.match(status.reason, /set \$OPEN_BOTS_CODEX_NATIVE/, name);
+      }
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("unnamed, sees the native binary a wrapper runs: a script's exec, a dispatcher's version dirs", () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-resolve-")));
+    try {
+      const native = path.join(root, "opt", "codex");
+      fs.mkdirSync(path.dirname(native), { recursive: true });
+      fs.writeFileSync(native, "native", { mode: 0o755 });
+      fs.mkdirSync(path.join(root, "wrap"));
+      fs.writeFileSync(path.join(root, "wrap", "codex"), `#!/bin/sh\nexport CODEX_WRAPPED=1\nexec ${native} "$@"\n`, { mode: 0o755 });
+      const seen = resolveCodex(path.join(root, "wrap"), { env: {} });
+      assert.deepEqual(seen, { path: path.join(root, "wrap", "codex"), realpath: path.join(root, "wrap", "codex"), wrapper: true, home: os.homedir(), native });
+      assert.equal(nativeCodexBinary(seen, { env: {} }), native);
+      // `$HOME` in the script is the instance's (the dedicated one), here and when the gate looks again (review L3).
+      fs.mkdirSync(path.join(root, "home-wrap"));
+      fs.writeFileSync(path.join(root, "home-wrap", "codex"), '#!/bin/sh\nexec "$HOME/codex" "$@"\n', { mode: 0o755 });
+      const viaHome = resolveCodex(path.join(root, "home-wrap"), { env: {}, home: path.join(root, "opt") });
+      assert.equal(viaHome.native, native);
+      assert.equal(nativeCodexBinary(viaHome, { env: {} }), native);
+      assert.equal(resolveCodex(path.join(root, "home-wrap"), { env: {}, home: path.join(root, "elsewhere") }).native, undefined);
+      // A dispatcher by name in front of version dirs; the newest is followed after an update.
+      const prefix = path.join(root, ".tools");
+      for (const v of ["1.0.1", "1.0.2"]) {
+        fs.mkdirSync(path.join(prefix, "tools", "codex", v), { recursive: true });
+        fs.writeFileSync(path.join(prefix, "tools", "codex", v, "codex"), v, { mode: 0o755 });
+      }
+      fs.mkdirSync(path.join(prefix, "bin"));
+      fs.writeFileSync(path.join(root, "dispatch"), "dispatcher", { mode: 0o755 });
+      fs.symlinkSync(path.join(root, "dispatch"), path.join(prefix, "bin", "codex"));
+      const dispatched = resolveCodex(path.join(prefix, "bin"), { env: {} });
+      assert.equal(dispatched.wrapper, true);
+      assert.equal(dispatched.native, path.join(prefix, "tools", "codex", "1.0.2", "codex"));
+      fs.mkdirSync(path.join(prefix, "tools", "codex", "1.0.3"));
+      fs.writeFileSync(path.join(prefix, "tools", "codex", "1.0.3", "codex"), "1.0.3", { mode: 0o755 });
+      assert.equal(nativeCodexBinary(dispatched, { env: {} }), path.join(prefix, "tools", "codex", "1.0.3", "codex"));
+      // $OPEN_BOTS_CODEX_NATIVE still overrides what is seen.
+      const env = { OPEN_BOTS_CODEX_NATIVE: native };
+      assert.equal(resolveCodex(path.join(prefix, "bin"), { env }).native, native);
+      assert.equal(nativeCodexBinary(dispatched, { env }), native);
+      assert.equal(nativeCodexBinary(dispatched, { env: { OPEN_BOTS_CODEX_NATIVE: "relative/codex" } }), null, "a refused name is not replaced by what is seen");
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

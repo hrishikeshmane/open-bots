@@ -24,7 +24,8 @@ describe("Executor on an older system", () => {
     assert.equal(executorHostProblem({ glibc: "2.35" }), null);
     assert.equal(executorHostProblem({ glibc: "2.39" }), null);
     assert.equal(executorHostProblem({ glibc: "3.0" }), null);
-    assert.equal(executorHostProblem({ glibc: null }), null, "macOS, musl: not refused");
+    assert.equal(executorHostProblem({ glibc: null, musl: false }), null, "macOS: not refused");
+    assert.match(executorHostProblem({ glibc: null, musl: true }), /^Connected apps are untested on musl systems \(such as Alpine\), so OpenBots doesn't start them here$/, "musl: untested, never tried");
   });
 
   it("Turn on apps sets nothing up and starts nothing there", async () => {

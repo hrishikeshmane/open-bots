@@ -147,6 +147,9 @@ describe("prebuilt sandbox tools: when setup and `tools install` use them (ensur
   it("needs a source only without a copy in the package and a download host, and has none for an unpinned architecture", async () => {
     assert.equal((await ensure({ bundled: null })).action, "needs-source");
     assert.equal((await ensure({ arch: "s390x" })).action, "unsupported");
+    // An Intel Mac is x64 too: the build guide ("Linux x64 only"), never "no copy in the package".
+    assert.equal((await ensure({ platform: "darwin", bundled: null })).action, "unsupported");
+    assert.equal((await ensure({ platform: "darwin", from: bundle })).action, "unsupported");
     assert.equal(PREBUILT_SANDBOX_TOOLS.x64.url, null, "no public download host yet");
     assert.match(UNSUPPORTED("arm64", "linux"), /Linux x64 only, and this computer is linux arm64: build bubblewrap and socat once \(docs\/guide\/sandbox-without-root\.md\)/);
   });

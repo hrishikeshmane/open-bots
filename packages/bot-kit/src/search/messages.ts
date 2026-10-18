@@ -12,6 +12,7 @@
  */
 import type { MessageSearchMatch } from "@open-bots/t3-adapter/types";
 
+import { HANDOFF_FENCE } from "../chat/fenced.ts";
 import { dayCaption, epochOf, formatClock } from "../chat/format.ts";
 
 /** What the palette searches: a query in quotes (straight or curly, closed or still typing) is messages only. */
@@ -238,6 +239,64 @@ export function envelopeSnippet(snippet: string): { readonly nonce: string | nul
   for (const line of ENVELOPE_LINES) text = text.replace(line, " ");
   text = text.replace(/\s+/g, " ").replace(/^…\s+/, "…").replace(/\s+…$/, "…").replace(/^(?:…\s*)+/, "…").replace(/(?:\s*…)+$/, "…").trim();
   return { nonce: first.nonce, text };
+}
+
+/** A fence marker in a flattened snippet (T3 joins a message's lines with spaces). */
+const FENCE_MARK = /`{3,}|~{3,}/g;
+/** A handoff block's key, as the JSON body names it ("to", "task", …). */
+const HANDOFF_KEY = /"(?:to|task|context|files|reply)"\s*:/;
+/** A string value of `key` in a (maybe cut) JSON body: closed, or running to the cut. */
+const jsonValue = (body: string, key: string): string | null => {
+  const found = new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)("|$)`).exec(body);
+  if (found === null) return null;
+  let value = found[1]!;
+  try {
+    value = JSON.parse(`"${value.replace(/\\$/, "")}"`) as string;
+  } catch {}
+  value = value.replace(/…$/, "").trim();
+  return value === "" ? null : found[2] === "" ? `${value}…` : value;
+};
+
+/**
+ * A Bot reply's snippet with each handoff block (`openbots-handoff`, chat/fenced.ts) as the
+ * sender's chat shows it, a card titled "Hand off to <Bot>" with the task: "Hand off to Inbox
+ * Concierge: Draft it", never the raw JSON. `nameOf` turns the block's `to` into a Bot's name
+ * (as written when it names none). A block T3's "…" cut keeps what is left of it. Null for a
+ * snippet with no handoff block in it.
+ */
+export function handoffBlockSnippet(snippet: string, nameOf: (to: string) => string): string | null {
+  const marks = [...snippet.matchAll(FENCE_MARK)].map((found) => ({ at: found.index, end: found.index + found[0].length }));
+  const blocks: Array<{ readonly at: number; readonly end: number; readonly body: string; readonly cut: boolean }> = [];
+  let index = 0;
+  // Cut at the start: the snippet opens inside a block, which closes before any fence opens.
+  const first = marks[0];
+  if (first !== undefined && snippet.startsWith("…") && !snippet.startsWith(HANDOFF_FENCE, first.end) && HANDOFF_KEY.test(snippet.slice(0, first.at))) {
+    blocks.push({ at: 0, end: first.end, body: snippet.slice(1, first.at), cut: true });
+    index = 1;
+  }
+  for (; index < marks.length; index += 1) {
+    const open = marks[index]!;
+    if (!snippet.startsWith(HANDOFF_FENCE, open.end)) continue;
+    const close = marks[index + 1];
+    const bodyStart = open.end + HANDOFF_FENCE.length;
+    blocks.push({ at: open.at, end: close?.end ?? snippet.length, body: snippet.slice(bodyStart, close?.at ?? snippet.length), cut: close === undefined });
+    index += 1;
+  }
+  if (blocks.length === 0) return null;
+  let out = "";
+  let from = 0;
+  for (const block of blocks) {
+    const to = jsonValue(block.body, "to");
+    const words = [jsonValue(block.body, "task"), jsonValue(block.body, "context")].filter((value) => value !== null);
+    const title = to === null || to.endsWith("…") ? "Hand off" : `Hand off to ${nameOf(to)}`;
+    const card = `${title}${words.length > 0 ? `: ${words.join(" · ")}` : ""}`;
+    const lead = block.at === 0 && block.cut && snippet.startsWith("…") ? "…" : "";
+    const tail = block.cut && block.end === snippet.length && !card.endsWith("…") ? "…" : "";
+    out += `${snippet.slice(from, block.at)} ${lead}${card}${tail} `;
+    from = block.end;
+  }
+  out += snippet.slice(from);
+  return out.replace(/\s+/g, " ").trim();
 }
 
 /** When a match was written, short: "2:14 PM" today, else "Yesterday", "Monday", "Oct 12", "Oct 12, 2025". */

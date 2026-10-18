@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { MessageSearchMatch, ProjectId, ThreadId } from "@open-bots/t3-adapter/types";
 
 import { handoffEnvelope } from "../handoffs/index.ts";
-import { envelopeSnippet, findOccurrences, highlightSegments, locateMatchRow, matchTime, messageResults, parsePaletteQuery, plainSnippet } from "./index.ts";
+import { envelopeSnippet, findOccurrences, handoffBlockSnippet, highlightSegments, locateMatchRow, matchTime, messageResults, parsePaletteQuery, plainSnippet } from "./index.ts";
 
 const match = (threadId: string, projectId: string, extra: Partial<MessageSearchMatch> = {}): MessageSearchMatch => ({
   threadId: threadId as ThreadId,
@@ -202,5 +202,28 @@ describe("a handed-over message's snippet (QA v0.4 bug 9)", () => {
   it("drops nested quote marks T3 flattened into the text", () => {
     expect(plainSnippet("> > Lisbon works best. > Book it?")).toBe("Lisbon works best. Book it?");
     expect(plainSnippet("if a > b then")).toBe("if a > b then");
+  });
+});
+
+describe("a sender's handoff block in its own chat's snippet (v0.4 backlog)", () => {
+  const nameOf = (to: string) => ({ "inbox-concierge": "Inbox Concierge" })[to] ?? to;
+  const reply = 'Here is the plan. ```openbots-handoff {"to": "inbox-concierge", "task": "Draft an email to Ana", "context": "She prefers \\"short\\" notes", "reply": true} ``` I asked Inbox Concierge.';
+
+  it("shows the block as the chat's card does, never its JSON", () => {
+    expect(handoffBlockSnippet(reply, nameOf)).toBe('Here is the plan. Hand off to Inbox Concierge: Draft an email to Ana · She prefers "short" notes I asked Inbox Concierge.');
+    expect(handoffBlockSnippet('```openbots-handoff {"to": "Inbox Concierge", "task": "Draft it"} ```', nameOf)).toBe("Hand off to Inbox Concierge: Draft it");
+  });
+
+  it("keeps what T3's cut left of a block", () => {
+    expect(handoffBlockSnippet('…the plan. ```openbots-handoff {"to": "inbox-concierge", "task": "Draft an em…', nameOf)).toBe("…the plan. Hand off to Inbox Concierge: Draft an em…");
+    expect(handoffBlockSnippet('…ft an email to Ana", "reply": true} ``` I asked Inbox Concierge.', nameOf)).toBe("…Hand off I asked Inbox Concierge.");
+    expect(handoffBlockSnippet('…"to": "inbox-concierge", "task": "Draft an email to Ana"} ``` I asked.', nameOf)).toBe("…Hand off to Inbox Concierge: Draft an email to Ana I asked.");
+    expect(handoffBlockSnippet('Over to you. ```openbots-handoff {"to": "inbox-con…', nameOf)).toBe("Over to you. Hand off…");
+  });
+
+  it("leaves every other snippet alone", () => {
+    expect(handoffBlockSnippet("the quarterly report", nameOf)).toBeNull();
+    expect(handoffBlockSnippet("```ts const a = 1 ``` and more", nameOf)).toBeNull();
+    expect(handoffBlockSnippet('…a code block ``` then text', nameOf)).toBeNull();
   });
 });

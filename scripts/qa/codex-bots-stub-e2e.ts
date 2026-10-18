@@ -105,8 +105,12 @@ const rowAction = (row: string, button: string) =>
   `(async () => { const r = document.querySelector('[data-testid=check-${row}]'); if (!r) return 'no row'; let b = r.querySelector('[data-testid=${button}]'); if (!b) { r.querySelector('[data-check-toggle]')?.click(); await new Promise((s) => setTimeout(s, 400)); b = r.querySelector('[data-testid=${button}]'); } if (!b) return 'no button (' + r.dataset.status + ')'; b.click(); return 'clicked'; })()`;
 const rowStatus = (row: string) => `document.querySelector('[data-testid=check-${row}]')?.dataset.status`;
 const cardOf = (requestId: string) => `document.querySelector('[data-testid=approval-card][data-request-id=${JSON.stringify(requestId)}]')`;
+// The card's buttons and, once ⋯ is open, its menu's (v0.4: "Allow this session" sits in ⋯, a portal).
 const cardState = (requestId: string) =>
-  `(() => { const c = ${cardOf(requestId)}; if (!c) return null; return { actions: [...c.querySelectorAll('[data-decision]')].map((b) => b.dataset.decision), note: c.querySelector('[data-testid=approval-note]')?.textContent ?? null }; })()`;
+  `(() => { const c = ${cardOf(requestId)}; if (!c) return null; const menu = c.querySelector('[data-testid=approval-more]') ? [...document.querySelectorAll('[role=menu] [data-decision]')] : []; return { actions: [...c.querySelectorAll('[data-decision]'), ...menu].map((b) => b.dataset.decision), note: c.querySelector('[data-testid=approval-note]')?.textContent ?? null }; })()`;
+/** A decision on the card, else in its open ⋯ menu. */
+const decisionOf = (requestId: string, decision: string) =>
+  `(${cardOf(requestId)}?.querySelector('[data-decision=${decision}]') ?? document.querySelector('[role=menu] [data-decision=${decision}]'))`;
 
 interface Report {
   readonly evals: ReadonlyArray<unknown>;
@@ -235,7 +239,8 @@ try {
     "setup",
     [
       ...pairing(),
-      { goto: `${web}/welcome` },
+      // Every check is Settings › Advanced › Diagnostics (the setup wizard shows only what blocks).
+      { goto: `${web}/settings#diagnostics` },
       { waitFor: "[data-testid=readiness]" },
       { sleep: 2000 },
       probe("s.codexSetup", rowAction("codex-bots-instance", "readiness-setup-codex-bots")),
@@ -262,6 +267,10 @@ try {
       { sleep: 900 },
       { type: ["[data-testid=bot-name]", "Stub QA"] },
       { type: ["[data-testid=bot-description]", "Checks the Codex approval gate through T3."] },
+      // The provider and Skip intro sit under More options (simplify-v04 change 8).
+      { click: "[data-testid=more-options-toggle]" },
+      { waitFor: "[data-testid=bot-provider]" },
+      { sleep: 300 },
       { eval: pointer(q("[data-testid=bot-provider]")) },
       { sleep: 500 },
       { eval: pointer(`[...document.querySelectorAll('[role=option]')].find((o) => o.textContent.startsWith('Bots (Codex)'))`) },
@@ -321,16 +330,21 @@ try {
       { goto: `${web}/bots/${slug}` },
       { waitFor: "[data-testid=approval-card]" },
       until("c.ready", `(() => { const s = ${cardState(requestId)}; return s !== null && s.actions.length > 0 && !/Checking/i.test(s.note ?? '') ? s : false; })()`, 25_000),
+      // Open ⋯ (when the card has one) so its decisions are read too.
+      { eval: `(() => { const more = ${cardOf(requestId)}?.querySelector('[data-testid=approval-more]'); if (more) more.click(); return !!more; })()` },
+      { sleep: 400 },
       probe("c.state", cardState(requestId)),
       ...shot(label.replace(/[^a-z0-9]+/gi, "-")),
       ...(click === null
         ? []
         : [
-            { eval: pointer(`${cardOf(requestId)}?.querySelector('[data-decision=${click}]')`) },
-            until("c.answered", `(() => { const c = ${cardOf(requestId)}; return !c || !c.querySelector('[data-decision=${click}]') || !!c.querySelector('[data-testid=card-ended]'); })()`, 20_000),
+            { eval: pointer(decisionOf(requestId, click)) },
+            until("c.answered", `(() => { const c = ${cardOf(requestId)}; return !c || !!c.querySelector('[data-testid=card-ended]'); })()`, 20_000),
+            ...shot(`${label.replace(/[^a-z0-9]+/gi, "-")}-answered`),
           ]),
     ]);
-    return (seen.get("c.state") as { actions: Array<string>; note: string | null } | null | undefined) ?? null;
+    const state = (seen.get("c.state") as { actions: Array<string>; note: string | null } | null | undefined) ?? null;
+    return state === null ? null : { ...state, answered: click === null ? null : seen.get("c.answered") === true };
   };
   /** The adapter's gate on an injected accept (what any client calling respondToApproval gets). */
   const injectedAccept = async (chat: ThreadChatView, requestId: string) => checkCodexApproval({ decision: "accept", requestId }, chat, gateCheck, new Set(), folder);
@@ -360,8 +374,10 @@ try {
   const stampOk = fs.existsSync(stamp) && (JSON.parse(fs.readFileSync(stamp, "utf8")) as { path?: string }).path === native.bin;
   if (stampOk) fs.copyFileSync(stamp, path.join(scratch, "control", "codex-verified.json"));
   check("A1: the dev root holds the offline suite's stamp for this binary (npm run verify:codex-bots-offline)", stampOk, stamp);
+  const stamped = await control.codexBots();
+  info("A1: the launcher's verdict once stamped", { check: await verdictOf("call_a1", "command"), verified: stamped.ok ? stamped.value.verified : stamped.error });
   const after = await card("A1 card, stamped", a1.pending.requestId, "acceptForSession");
-  check("A1: with the stamp bot-web offers Allow this session, and it was sent", after !== null && after.actions.includes("acceptForSession"), after);
+  check("A1: with the stamp bot-web offers Allow this session, and it was sent", after !== null && after.actions.includes("acceptForSession") && after.answered === true, after);
   const a2 = await nextPending(seen);
   if (a2 === null) throw new Error("A: no second request for the escalated line (e2 through T3)");
   check("A2: the same line escalated raises a new request (e2 through T3), nativeId = call_id", a2.pending.nativeId === "call_a2", { nativeId: a2.pending.nativeId });

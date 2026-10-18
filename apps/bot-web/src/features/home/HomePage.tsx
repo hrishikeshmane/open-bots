@@ -9,7 +9,7 @@ import { useBotCount } from "../../lib/bots";
 import { usePlanNotice } from "../../lib/limits";
 import { ConnectionNotice } from "../connection/ConnectionNotice";
 import { StatusGlyph } from "../connection/ui";
-import { readinessSummary, readinessVerdict } from "../onboarding/readinessText";
+import { setupNextLine } from "../onboarding/readinessText";
 import { useReadiness } from "../onboarding/useReadiness";
 import { TemplateTiles } from "../bots/TemplateTiles";
 import { homeEmptyCopy } from "./homeCopy";
@@ -61,9 +61,9 @@ export function HomePage() {
               <StatusGlyph status={report.blocked.some((item) => item.status === "error") ? "error" : "todo"} />
               <span className="min-w-0">
                 <span className="block text-[13.5px] font-medium text-strong">
-                  Finish setting up <span className="font-normal text-muted-foreground">· {readinessSummary(report)}</span>
+                  Finish setting up
                 </span>
-                <span className="block truncate text-[12.5px] text-muted-foreground">{readinessVerdict(report)}</span>
+                <span className="block truncate text-[12.5px] text-muted-foreground">{setupNextLine(report)}</span>
               </span>
               <ChevronRightIcon className="size-3.5 text-faint" />
             </Link>

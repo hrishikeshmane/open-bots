@@ -9,7 +9,7 @@
 //   dist/kit/           each kit bundled on its own (scripts/lib/bundleKit.mjs), with manifest.json
 //                       (names, sources, sha256); its presence is what makes the launcher packaged
 //   sandbox-tools/      the pinned prebuilt bwrap and socat (apps/openbots/sandbox-tools/linux-x64:
-//                       scripts/sandbox-tools/build.mjs's output, its manifest and SHA256SUMS), checked
+//                       scripts/sandbox-tools/build.mjs's output, its manifest and SHA256SUMS, nothing else), checked
 //                       against prebuiltTools.mjs's pin here, so `openbots tools install` and setup
 //                       work offline
 //   web/                the built web app (apps/bot-web/dist) without source maps
@@ -70,6 +70,10 @@ fs.mkdirSync(stage, { recursive: true });
 for (const dir of ["bin", "src", "sandbox-tools"]) fs.cpSync(path.join(launcherDir, dir), path.join(stage, dir), { recursive: true });
 {
   const { PREBUILT_SANDBOX_TOOLS, BUILD_MANIFEST, checkBuildManifest } = await import(new URL("../apps/openbots/src/prebuiltTools.mjs", import.meta.url).href);
+  // Exactly the pinned builds, their manifests and sums: nothing else rides along in the package.
+  const expected = new Set(Object.entries(PREBUILT_SANDBOX_TOOLS).flatMap(([arch, pin]) => [...Object.keys(pin.tools), BUILD_MANIFEST, "SHA256SUMS"].map((name) => `linux-${arch}/${name}`)));
+  const stray = filesUnder(path.join(stage, "sandbox-tools")).filter((file) => !expected.has(file));
+  if (stray.length > 0) fail(`apps/openbots/sandbox-tools holds files that aren't the pinned tools: ${stray.join(", ")} (remove them)`);
   for (const [arch, pin] of Object.entries(PREBUILT_SANDBOX_TOOLS)) {
     const dir = path.join(stage, "sandbox-tools", `linux-${arch}`);
     for (const [name, want] of Object.entries(pin.tools)) {

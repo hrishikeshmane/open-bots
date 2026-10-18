@@ -26,10 +26,22 @@ describe("status blockers", () => {
     assert.equal(blockers()[0].text, `the Bots aren't signed in: \`CLAUDE_CONFIG_DIR=${paths.claudeBotsDir} claude auth login\``);
   });
 
-  it("counts a login file, or a cloud or API-key sign-in the service keeps, as signed in", () => {
+  it("counts a login file, a cloud, API-key or token sign-in the service keeps, or the bots settings' apiKeyHelper, as signed in", () => {
     fs.mkdirSync(paths.claudeBotsDir, { recursive: true });
     assert.deepEqual(blockers({ serviceEnv: { CLAUDE_CODE_USE_BEDROCK: "1" } }), []);
     assert.deepEqual(blockers({ env: { ANTHROPIC_API_KEY: "x" } }), []);
+    assert.deepEqual(blockers({ serviceEnv: { CLAUDE_CODE_OAUTH_TOKEN: "t" } }), []);
+    // The bots settings.json: an apiKeyHelper, or its env, signs the Bots in too.
+    const settings = path.join(paths.claudeBotsDir, "settings.json");
+    fs.writeFileSync(settings, JSON.stringify({ apiKeyHelper: "/usr/local/bin/key-helper" }));
+    assert.deepEqual(blockers(), []);
+    fs.writeFileSync(settings, JSON.stringify({ env: { CLAUDE_CODE_OAUTH_TOKEN: "t" } }));
+    assert.deepEqual(blockers(), []);
+    fs.writeFileSync(settings, JSON.stringify({ apiKeyHelper: "", env: { OTHER: "1" } }));
+    assert.equal(blockers()[0]?.id, "sign-in");
+    fs.writeFileSync(settings, "not json");
+    assert.equal(blockers()[0]?.id, "sign-in");
+    fs.rmSync(settings);
     fs.writeFileSync(path.join(paths.claudeBotsDir, ".credentials.json"), "{}");
     assert.deepEqual(blockers(), []);
   });

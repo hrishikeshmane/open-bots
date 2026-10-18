@@ -291,6 +291,25 @@ describe("the user's own Claude temp, and node in the hidden home (RC2-06, RC2-0
     }
   });
 
+  it("unnamed, write-denies a seen wrapper's whole tools/codex/ dir, every version included (review L2)", () => {
+    const host = machine();
+    try {
+      const prefix = path.join(host.realHome, ".tools");
+      for (const version of ["1.0.1", "1.0.2"]) {
+        fs.mkdirSync(path.join(prefix, "tools", "codex", version), { recursive: true });
+        fs.writeFileSync(path.join(prefix, "tools", "codex", version, "codex"), "native", { mode: 0o755 });
+      }
+      fs.mkdirSync(path.join(prefix, "bin"));
+      fs.writeFileSync(path.join(host.realHome, "dispatch"), "dispatcher", { mode: 0o755 });
+      fs.symlinkSync(path.join(host.realHome, "dispatch"), path.join(prefix, "bin", "codex"));
+      const paths = controlPaths(host.layout, { home: host.linkHome, env: { PATH: path.join(prefix, "bin") } });
+      assert.deepEqual(paths.nativeBinaryDirs, [fs.realpathSync(path.join(prefix, "tools", "codex"))]);
+      assert.ok(managedRules(paths).sandboxDenyWrite.includes(fs.realpathSync(path.join(prefix, "tools", "codex"))));
+    } finally {
+      host.cleanup();
+    }
+  });
+
   it("re-allows node's install prefix read-only in the hidden home, and never one that is or holds something denied (a wrapper's install, a home, ~/.local)", () => {
     const host = machine();
     try {

@@ -6,7 +6,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { APP_DIR, canonicalPath, coversHomeOrRoot, envPairs, envPathList, liveInstallDirs, liveT3Entries, nativeBinaryProblem, REPO_ROOT } from "../paths.mjs";
+import { APP_DIR, canonicalPath, coversHomeOrRoot, envPairs, envPathList, liveInstallDirs, liveT3Entries, nativeBinaryProblem, REPO_ROOT, wrappedNativeBinary } from "../paths.mjs";
 
 export const DEFAULT_CONTROL_PORT = 4779;
 /** The T3 provider instance Bots run on (adapter: BOTS_PROVIDER_INSTANCE_ID). */
@@ -173,6 +173,28 @@ export function hostClaudeTemps(env = process.env, { platform = process.platform
   return { roots, dirs: roots.map((root) => path.join(root, `claude-${uid}`)) };
 }
 
+/**
+ * The dirs to write-deny for the native binary a wrapper `codex` on `pathValue` runs (paths.mjs
+ * wrappedNativeBinary): its own dir, or for a tool manager's layout the whole `tools/codex/`, so
+ * no version dir (the next update's included) can be planted or swapped (review L2). None or one.
+ */
+function wrappedCodexOnPath(pathValue, home) {
+  for (const dir of String(pathValue ?? "").split(path.delimiter).filter(Boolean)) {
+    const file = path.join(dir, "codex");
+    try {
+      fs.accessSync(file, fs.constants.X_OK);
+    } catch {
+      continue;
+    }
+    const native = wrappedNativeBinary(file, "codex", { home });
+    if (native === null) return [];
+    const versionDir = path.dirname(native);
+    const toolDir = path.dirname(versionDir);
+    return [path.basename(toolDir) === "codex" && path.basename(path.dirname(toolDir)) === "tools" ? toolDir : versionDir];
+  }
+  return [];
+}
+
 /** Every path the control API writes to, or names in the bots' deny rules. */
 export function controlPaths(layout, { home = os.homedir(), env = process.env } = {}) {
   const codexHome = codexHomeSecretDir(env, { home, root: layout.root, projectsDir: layout.projectsDir });
@@ -295,15 +317,17 @@ export function controlPaths(layout, { home = os.homedir(), env = process.env } 
     wrapperDirs: [...new Set(envPairs("OPEN_BOTS_HOME_POINTERS", env).filter(([, target]) => !coversHomeOrRoot(home, target)).map(([, target]) => path.resolve(home, target)))],
     /**
      * The dirs of the native binaries the host names (`$OPEN_BOTS_CODEX_NATIVE`,
-     * `$OPEN_BOTS_CLAUDE_NATIVE`, trusted ones only): write-denied to Bots, so none can swap the
-     * binary a wrapper runs (review L3).
+     * `$OPEN_BOTS_CLAUDE_NATIVE`, trusted ones only), or, unnamed, the one a wrapper `codex` on
+     * PATH is seen to run (its whole `tools/codex/` in a tool manager's layout): write-denied to
+     * Bots, so none can swap the binary a wrapper runs (review L3).
      */
     nativeBinaryDirs: [
       ...new Set(
         ["OPEN_BOTS_CODEX_NATIVE", "OPEN_BOTS_CLAUDE_NATIVE"]
           .map((name) => (typeof env[name] === "string" ? env[name].trim() : ""))
           .filter((file) => file !== "" && nativeBinaryProblem(file) === null)
-          .map((file) => path.dirname(fs.realpathSync(file))),
+          .map((file) => path.dirname(fs.realpathSync(file)))
+          .concat(typeof env.OPEN_BOTS_CODEX_NATIVE === "string" && env.OPEN_BOTS_CODEX_NATIVE.trim() !== "" ? [] : wrappedCodexOnPath(env.PATH, serverHome)),
       ),
     ],
     hostSecretFiles: homes.flatMap((base) => HOST_SECRET_FILES.map((file) => path.join(base, file))),

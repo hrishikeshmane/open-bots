@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { assertIsolated, canonicalPath, dedicatedHomeEnabled, ensureDirs, ensureServerHome, hardenStateTree, IsolationError, resetRefusal, resolveLayout } from "../src/paths.mjs";
+import { assertIsolated, canonicalPath, dedicatedHomeEnabled, ensureDirs, ensureServerHome, hardenStateTree, IsolationError, resetRefusal, resolveLayout, wrappedNativeBinary } from "../src/paths.mjs";
 
 /** A fake machine: /real/home is the user's home and /link-home is a symlink to it. */
 function fakeHome() {
@@ -247,6 +247,94 @@ describe("host path lists and pointers never name the whole home or / (review L4
       assert.deepEqual(names, ["TOOL"]);
     } finally {
       fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("wrappedNativeBinary", () => {
+  const scratch = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-wrapped-")));
+  const native = (file) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "\x7fELF native", { mode: 0o755 });
+    return file;
+  };
+  const script = (file, text) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text, { mode: 0o755 });
+    return file;
+  };
+
+  it("follows a wrapper script's last exec: a literal path, $HOME, the script's own folder", () => {
+    const root = scratch();
+    try {
+      const real = native(path.join(root, "opt", "codex-native", "codex"));
+      const literal = script(path.join(root, "bin1", "codex"), `#!/bin/sh\n# exec /nowhere\nexport X=1\nexec /nowhere "$@"\nexec "${real}" "$@"\n`);
+      assert.equal(wrappedNativeBinary(literal, "codex"), real);
+      const fromHome = script(path.join(root, "bin2", "codex"), '#!/bin/sh\nexec -a codex "$HOME/opt/codex-native/codex" "$@"\n');
+      assert.equal(wrappedNativeBinary(fromHome, "codex", { home: root }), real);
+      native(path.join(root, "bin3", "libexec-codex"));
+      const ownDir = script(path.join(root, "bin3", "codex"), '#!/usr/bin/env bash\nset -e\nexec "$(dirname "$0")/libexec-codex" "$@" # the real one\n');
+      assert.equal(wrappedNativeBinary(ownDir, "codex"), path.join(root, "bin3", "libexec-codex"));
+      // $0 is the link on PATH, not the script it resolves to.
+      fs.mkdirSync(path.join(root, "onpath"));
+      native(path.join(root, "onpath", "libexec-codex"));
+      fs.symlinkSync(ownDir, path.join(root, "onpath", "codex"));
+      assert.equal(wrappedNativeBinary(path.join(root, "onpath", "codex"), "codex"), path.join(root, "onpath", "libexec-codex"));
+      // Through a second script.
+      const outer = script(path.join(root, "bin4", "codex"), `#!/bin/sh\nexec ${literal} "$@"\n`);
+      assert.equal(wrappedNativeBinary(outer, "codex"), real);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("names nothing it can't read without running: a variable, a missing or untrusted target, a native binary", () => {
+    const root = scratch();
+    try {
+      const real = native(path.join(root, "opt", "codex"));
+      assert.equal(wrappedNativeBinary(script(path.join(root, "a", "codex"), '#!/bin/sh\nexec "$CODEX_BIN" "$@"\n'), "codex"), null);
+      assert.equal(wrappedNativeBinary(script(path.join(root, "b", "codex"), `#!/bin/sh\nexec ${root}/missing "$@"\n`), "codex"), null);
+      assert.equal(wrappedNativeBinary(script(path.join(root, "c", "codex"), "#!/bin/sh\ncodex-real \"$@\"\n"), "codex"), null);
+      fs.chmodSync(real, 0o777);
+      assert.equal(wrappedNativeBinary(script(path.join(root, "d", "codex"), `#!/bin/sh\nexec ${real} "$@"\n`), "codex"), null, "writable by others");
+      fs.chmodSync(real, 0o755);
+      assert.equal(wrappedNativeBinary(real, "codex"), null, "a native binary is no wrapper");
+      const loop = path.join(root, "e", "codex");
+      script(loop, `#!/bin/sh\nexec ${loop} "$@"\n`);
+      assert.equal(wrappedNativeBinary(loop, "codex"), null);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("finds a tool manager's newest version dir behind a dispatcher in <prefix>/bin", () => {
+    const root = scratch();
+    try {
+      const prefix = path.join(root, ".tools");
+      const dispatcher = native(path.join(prefix, "tools", "manager", "1.0", "dispatch"));
+      native(path.join(prefix, "tools", "codex", "0.162.1.654", "codex"));
+      const newest = native(path.join(prefix, "tools", "codex", "0.162.1.656", "codex"));
+      native(path.join(prefix, "tools", "codex", "0.99.0", "codex"));
+      fs.mkdirSync(path.join(prefix, "tools", "codex", "notes"));
+      fs.mkdirSync(path.join(prefix, "bin"));
+      fs.symlinkSync(dispatcher, path.join(prefix, "bin", "codex"));
+      assert.equal(wrappedNativeBinary(path.join(prefix, "bin", "codex"), "codex"), newest);
+      // A newest dir without a trusted binary gives nothing, never an older version (review L1).
+      script(path.join(prefix, "tools", "codex", "0.163.0", "codex"), "#!/bin/sh\n");
+      assert.equal(wrappedNativeBinary(path.join(prefix, "bin", "codex"), "codex"), null);
+      fs.rmSync(path.join(prefix, "tools", "codex", "0.163.0", "codex"));
+      native(path.join(prefix, "tools", "codex", "0.163.0", "codex"));
+      fs.chmodSync(path.join(prefix, "tools", "codex", "0.163.0", "codex"), 0o777);
+      assert.equal(wrappedNativeBinary(path.join(prefix, "bin", "codex"), "codex"), null, "writable by others");
+      fs.rmSync(path.join(prefix, "tools", "codex", "0.163.0"), { recursive: true });
+      // bin/codex linked straight to a version is that binary itself.
+      fs.symlinkSync(path.join(prefix, "tools", "codex", "0.162.1.654", "codex"), path.join(prefix, "bin", "codex-direct"));
+      fs.renameSync(path.join(prefix, "bin", "codex-direct"), path.join(prefix, "bin", "codex"));
+      assert.equal(wrappedNativeBinary(path.join(prefix, "bin", "codex"), "codex"), null);
+      // No such layout: nothing.
+      assert.equal(wrappedNativeBinary(dispatcher, "codex"), null);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 });

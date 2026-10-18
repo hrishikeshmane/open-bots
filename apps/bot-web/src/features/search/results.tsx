@@ -4,7 +4,7 @@
  * the message with the chat's find bar on the query (chat/find/intent.ts).
  */
 import { withoutQuoteMarks } from "@open-bots/bot-kit/chat";
-import { envelopeSnippet, highlightSegments, matchTime, plainSnippet, type MessageResult } from "@open-bots/bot-kit/search";
+import { envelopeSnippet, handoffBlockSnippet, highlightSegments, matchTime, plainSnippet, type MessageResult } from "@open-bots/bot-kit/search";
 import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { MessagesSquareIcon } from "lucide-react";
@@ -48,16 +48,19 @@ export interface ResultText {
  * Who wrote each result, and its words (QA v0.4 bug 9). A handoff or an answer OpenBots delivered
  * is the person's message to T3, so it shows without its envelope (bot-kit `envelopeSnippet`) and
  * is never "You:": the sending Bot by the ledger's delivery (the only source of who spoke), else
- * no name at all. Reads the ledger only of Bots whose results look handed over.
+ * no name at all. Reads the ledger only of Bots whose results look handed over. A Bot's reply
+ * shows its handoff block as the card it is in the chat (bot-kit `handoffBlockSnippet`).
  */
 export function useResultTexts(results: ReadonlyArray<MessageResult<SearchBotEntry>>): (result: MessageResult<SearchBotEntry>) => ResultText {
   const bots = useSearchBots();
   const envelopes = useMemo(() => new Map(results.flatMap((result) => (result.source === "user" ? [[result.key, envelopeSnippet(result.snippet)] as const] : [])).filter(([, envelope]) => envelope !== null)), [results]);
   const slugs = useMemo(() => results.filter((result) => envelopes.has(result.key) && result.bot !== null).map((result) => result.bot!.slug), [results, envelopes]);
   const ledgers = useHandoffsOf(slugs);
+  const nameOf = useCallback((to: string) => bots.find((bot) => bot.slug === to || bot.name.toLowerCase() === to.toLowerCase())?.name ?? to, [bots]);
   return useCallback(
     (result) => {
-      if (result.source !== "user") return { speaker: "", text: result.snippet };
+      // A Bot's own reply: its handoff block as the chat's card says it, never the JSON.
+      if (result.source !== "user") return { speaker: "", text: handoffBlockSnippet(result.snippet, nameOf) ?? result.snippet };
       const envelope = envelopes.get(result.key);
       if (!envelope) return { speaker: "You: ", text: result.snippet };
       const records = result.bot === null ? [] : (ledgers.get(result.bot.slug)?.records ?? []);
@@ -67,7 +70,7 @@ export function useResultTexts(results: ReadonlyArray<MessageResult<SearchBotEnt
       const name = from === null ? null : (bots.find((bot) => bot.slug === from)?.name ?? from);
       return { speaker: name === null ? "" : `${name}: `, text: envelope.text };
     },
-    [envelopes, ledgers, bots],
+    [envelopes, ledgers, bots, nameOf],
   );
 }
 

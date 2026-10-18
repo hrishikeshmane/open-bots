@@ -312,7 +312,7 @@ try {
     { goto: `${web}/bots/chief` },
     { waitFor: "[data-testid=details-notifications-switch]" },
     { sleep: 900 },
-    json("details-before", "const row = document.querySelector('[data-testid=details-notifications]'); return { text: row?.textContent ?? null, on: row?.getAttribute('data-push') ?? null };"),
+    json("details-before", "const row = document.querySelector('[data-testid=details-notifications]'); const link = row?.querySelector('[data-testid=details-notifications-settings]'); return { text: row?.textContent ?? null, on: row?.getAttribute('data-push') ?? null, link: link?.getAttribute('href') ?? null };"),
     { click: "[data-testid=details-notifications-switch]" },
     { sleep: 1_500 },
     json("details-after", "const row = document.querySelector('[data-testid=details-notifications]'); return { text: row?.textContent ?? null, on: row?.getAttribute('data-push') ?? null };"),
@@ -389,9 +389,9 @@ try {
   check("…and a result opens that Bot's chat on the message", phone?.path === "/bots/inbox" && (phone.activeText ?? "").toLowerCase() === WORD && phone.inView === true, phone);
   const settingsSeen = seen.get("settings") as { browserSection: boolean; switches: Array<string>; text: string } | undefined;
   check("Settings has no In this browser switches any more", settingsSeen?.browserSection === false && settingsSeen.switches.length === 0 && !/In this browser/.test(settingsSeen.text), settingsSeen && { ...settingsSeen, text: undefined });
-  const before = seen.get("details-before") as { text: string | null; on: string | null } | undefined;
+  const before = seen.get("details-before") as { text: string | null; on: string | null; link: string | null } | undefined;
   const after = seen.get("details-after") as { text: string | null; on: string | null } | undefined;
-  check("the details pane's switch says push isn't set up and links to Settings", before?.on === "on" && /push isn't set up yet, set up push in Settings/.test(before.text ?? ""), before);
+  check("the details pane's switch says push isn't set up and links to Settings", before?.on === "on" && /Push isn't set up/.test(before.text ?? "") && /^\/settings#notifications$/.test(before.link ?? ""), before);
   const muted = await control.notifications();
   check("…and mutes the Bot in the launcher (mutedBots), even before push is set up", after?.on === "off" && /Muted for this Bot/.test(after.text ?? "") && muted.ok && muted.value.config.mutedBots.includes("chief"), { after, mutedBots: muted.ok ? muted.value.config.mutedBots : muted.error });
   const made = (seen.get("notes") as Array<unknown> | undefined) ?? null;

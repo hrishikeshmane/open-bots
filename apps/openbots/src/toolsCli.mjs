@@ -180,12 +180,13 @@ function ownToolsArePinned(report, pin) {
  * problem? }`, `action`: `system` | `own` (tools you recorded) | `own-prebuilt` (these prebuilt
  * ones, installed already) | `installed` | `trial-failed` (they don't run here; nothing changed) |
  * `needs-source` (no `from`, no copy in the package and no download host) | `unsupported` (no
- * prebuilt tools for this architecture). A source that fails the pin throws, naming the file and both hashes.
+ * prebuilt tools for this OS and architecture: they are Linux x64 builds). A source that fails the pin throws, naming the file and both hashes.
  */
-export async function ensureSandboxTools(layout, { from = null, force = false, keepOwn = true, arch = process.arch, pins = PREBUILT_SANDBOX_TOOLS, bundled = bundledToolsDir({ arch }), trials = DEFAULT_TRIALS, versionOf, fetchImpl, cache, log = () => {}, cwd = process.cwd(), now, tmpdir } = {}) {
+export async function ensureSandboxTools(layout, { from = null, force = false, keepOwn = true, arch = process.arch, platform = process.platform, pins = PREBUILT_SANDBOX_TOOLS, bundled = bundledToolsDir({ arch, platform }), trials = DEFAULT_TRIALS, versionOf, fetchImpl, cache, log = () => {}, cwd = process.cwd(), now, tmpdir } = {}) {
   const reportOptions = { trials, ...(versionOf ? { versionOf } : {}) };
   const before = toolsReport(layout, reportOptions);
-  const pin = pins[arch] ?? null;
+  // The pins are Linux builds: an Intel Mac is x64 too, but gets the build guide, not "no copy in the package".
+  const pin = platform === "linux" ? (pins[arch] ?? null) : null;
   const recorded = before.own.dir !== null || before.own.problems.length > 0;
   if (!force && !recorded && systemToolsWork(before, trials)) return { action: "system", report: before };
   const ownWorks = before.own.dir !== null && before.trial === null && before.relay === null;

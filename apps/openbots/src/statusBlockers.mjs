@@ -3,22 +3,35 @@
 // status stays fast and needs no server session:
 //   sandbox  the same trial the Bots' readiness runs (bwrap sandboxes, socat relays), unless the
 //            owner made the sandbox optional; macOS: Claude Code's own, not checked here
-//   sign-in  the Bots' config dir has no login file and no cloud or API-key sign-in is set for the
-//            service (Bedrock, Vertex, ANTHROPIC_API_KEY); the server's own probe is what the web
+//   sign-in  the Bots' config dir has no login file and no cloud, API-key or token sign-in is set for
+//            the service (Bedrock, Vertex, ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN) or in the bots
+//            settings.json (`apiKeyHelper`, or its `env`); the server's own probe is what the web
 //            app shows, this is the hint. macOS keeps the login in the keychain: not judged there;
 //            nor on a dev stack (the fake agent)
 //   apps     a managed Executor this computer can't run, or one that keeps crashing (executorCli.mjs)
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { readOptions } from "./control/botsSettings.mjs";
+import { readOptions, SETTINGS_FILE } from "./control/botsSettings.mjs";
 import { controlPaths } from "./control/config.mjs";
 import { botsSandboxSupport } from "./control/sandbox.mjs";
 import { managedExecutorTrouble } from "./executorCli.mjs";
 import { readServiceEnv } from "./serviceEnv.mjs";
 
-/** A cloud or API-key sign-in the Bots inherit: no login file is needed for it. */
-const INHERITED_SIGN_IN = Object.freeze(["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_API_KEY"]);
+/** A cloud, API-key or token sign-in the Bots inherit: no login file is needed for it. */
+const INHERITED_SIGN_IN = Object.freeze(["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]);
+
+/** The bots settings.json signs the Bots in itself: an `apiKeyHelper`, or its `env` sets one of the above. */
+function settingsSignIn(claudeBotsDir) {
+  try {
+    const settings = JSON.parse(fs.readFileSync(path.join(claudeBotsDir, SETTINGS_FILE), "utf8"));
+    if (typeof settings?.apiKeyHelper === "string" && settings.apiKeyHelper.trim() !== "") return true;
+    const env = settings?.env !== null && typeof settings?.env === "object" ? settings.env : {};
+    return INHERITED_SIGN_IN.some((name) => typeof env[name] === "string" && env[name] !== "");
+  } catch {
+    return false;
+  }
+}
 
 /**
  * `[{ id: "sandbox" | "sign-in" | "apps", text }]`, most basic first; empty when nothing local blocks.
@@ -49,7 +62,7 @@ export function statusBlockers(layout, { env = process.env, platform = process.p
     })();
     const inherited = INHERITED_SIGN_IN.some((name) => Boolean(env[name]) || Boolean(saved[name]));
     if (!fs.existsSync(paths.claudeBotsDir)) blockers.push({ id: "sign-in", text: "the Bots aren't set up yet: `openbots setup`" });
-    else if (!inherited && !fs.existsSync(path.join(paths.claudeBotsDir, ".credentials.json"))) {
+    else if (!inherited && !fs.existsSync(path.join(paths.claudeBotsDir, ".credentials.json")) && !settingsSignIn(paths.claudeBotsDir)) {
       blockers.push({ id: "sign-in", text: `the Bots aren't signed in: \`CLAUDE_CONFIG_DIR=${paths.claudeBotsDir} claude auth login\`` });
     }
   }

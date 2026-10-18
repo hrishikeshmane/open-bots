@@ -163,6 +163,157 @@ export function nativeBinaryProblem(file, { uid = process.getuid?.() } = {}) {
   return null;
 }
 
+const SCRIPT_LIMIT = 64 * 1024;
+
+/** A `#!` script's text (the first 64 KB), or null for anything else (a native binary). */
+function scriptText(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, "r");
+    const buffer = Buffer.alloc(SCRIPT_LIMIT);
+    const read = fs.readSync(fd, buffer, 0, SCRIPT_LIMIT, 0);
+    if (read < 2 || buffer[0] !== 0x23 || buffer[1] !== 0x21) return null;
+    return buffer.subarray(0, read).toString("utf8");
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+/** Whether `file` (links resolved) is a `#!` script: a wrapper, never the native binary itself. */
+export function isShebangScript(file) {
+  try {
+    return scriptText(fs.realpathSync(file)) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Shell words of one line, quotes kept out, `$( … )` kept whole. Stops at an unquoted `#`, `;`, `&` or `|`. */
+function shellWords(line) {
+  const words = [];
+  let word = null;
+  let quote = null;
+  let depth = 0;
+  for (let i = 0; i < line.length; i += 1) {
+    const c = line[i];
+    if (quote !== null) {
+      if (c === quote && depth === 0) quote = null;
+      else word += c;
+      if (c === "(" && line[i - 1] === "$") depth += 1;
+      else if (c === ")" && depth > 0) depth -= 1;
+      continue;
+    }
+    if (depth > 0) {
+      word += c;
+      if (c === "(" && line[i - 1] === "$") depth += 1;
+      else if (c === ")") depth -= 1;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      quote = c;
+      word ??= "";
+    } else if (c === "$" && line[i + 1] === "(") {
+      word = `${word ?? ""}$(`;
+      depth = 1;
+      i += 1;
+    } else if (/\s/.test(c)) {
+      if (word !== null) words.push(word);
+      word = null;
+    } else if ((c === "#" && word === null) || c === ";" || c === "&" || c === "|") {
+      break;
+    } else {
+      word = `${word ?? ""}${c}`;
+    }
+  }
+  if (word !== null) words.push(word);
+  return words;
+}
+
+/**
+ * The program a wrapper script's last `exec` line runs, as an absolute path, or null. Only what
+ * can be read without running anything: a literal path, `$HOME`, or the script's own folder
+ * (`$(dirname "$0")`, `${0%/*}`); any other variable is not followed.
+ */
+function scriptExecTarget(file, text, home) {
+  const lines = text.split("\n").map((line) => line.trim()).filter((line) => /^exec\s/.test(line));
+  const words = lines.length === 0 ? [] : shellWords(lines.at(-1)).slice(1);
+  while (words.length > 0 && words[0].startsWith("-")) words.splice(0, words[0] === "-a" ? 2 : 1);
+  if (words.length === 0) return null;
+  const dir = path.dirname(file);
+  const target = words[0]
+    .replace(/^\$\(dirname (?:-- )?"?\$0"?\)|^\$\{0%\/\*\}/, dir)
+    .replace(/^\$\{HOME\}|^\$HOME(?=\/|$)/, home)
+    .replace(/^~(?=\/)/, home);
+  return path.isAbsolute(target) && !/[$`*?]/.test(target) ? target : null;
+}
+
+const versionParts = (name) => name.split(".").map(Number);
+const newerFirst = (a, b) => {
+  const [x, y] = [versionParts(a), versionParts(b)];
+  for (let i = 0; i < Math.max(x.length, y.length); i += 1) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (y[i] ?? 0) - (x[i] ?? 0);
+  return 0;
+};
+
+/** A trusted native binary (nativeBinaryProblem, and no `#!` script), resolved; else null. */
+function trustedNative(file) {
+  if (nativeBinaryProblem(file) !== null) return null;
+  const real = fs.realpathSync(file);
+  return scriptText(real) === null ? real : null;
+}
+
+/**
+ * The native binary a wrapper `name` on PATH runs, found without running it, or null (`file` is
+ * the native binary itself, or the wrapper can't be read). Two shapes, both generic:
+ *   - a `#!` script whose last `exec` names it (followed through up to three scripts);
+ *   - a tool manager's layout: `<prefix>/bin/<name>` (often a link to one dispatcher for every
+ *     tool) in front of `<prefix>/tools/<name>/<version>/<name>`; the newest version is taken (an
+ *     untrusted one gives null, never an older one), and
+ *     the verify gate still checks it is the version the wrapper reports (codexVerify.mjs).
+ * `$OPEN_BOTS_CODEX_NATIVE` / `$OPEN_BOTS_CLAUDE_NATIVE` override this where callers read them.
+ */
+export function wrappedNativeBinary(file, name, { home = os.homedir() } = {}) {
+  let real;
+  try {
+    real = fs.realpathSync(file);
+  } catch {
+    return null;
+  }
+  let current = real;
+  // `$0` is the path the script was run by (a link on PATH), not its resolved one.
+  let invoked = file;
+  for (let hops = 0; hops < 3; hops += 1) {
+    const text = scriptText(current);
+    if (text === null) break;
+    const target = scriptExecTarget(invoked, text, home);
+    if (target === null || !fs.existsSync(target)) return null;
+    const next = fs.realpathSync(target);
+    if (next === current) return null;
+    const native = trustedNative(next);
+    if (native !== null) return native === real ? null : native;
+    current = next;
+    invoked = target;
+  }
+  if (current !== real) return null;
+  const binDir = path.dirname(file);
+  if (path.basename(binDir) !== "bin") return null;
+  const toolDir = path.join(path.dirname(binDir), "tools", name);
+  let versions;
+  try {
+    versions = fs.readdirSync(toolDir).filter((entry) => /^\d+(?:\.\d+)+$/.test(entry)).sort(newerFirst);
+  } catch {
+    return null;
+  }
+  const toolReal = fs.realpathSync(toolDir);
+  // `bin/<name>` linked straight into the layout is that version's binary itself.
+  if (real.startsWith(`${toolReal}${path.sep}`)) return null;
+  // The newest version only: when it isn't a trusted binary, nothing (never quietly an older one).
+  if (versions.length === 0) return null;
+  const native = trustedNative(path.join(toolDir, versions[0], name));
+  return native === null || native === real ? null : native;
+}
+
 /**
  * The user's live T3 installs, relative to $HOME (or absolute): `~/.t3`, plus every entry of
  * `$OPEN_BOTS_LIVE_T3_DIRS` (another T3 build's state dir, e.g. `.local/state/t3code-nightly`).

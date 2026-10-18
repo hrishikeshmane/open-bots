@@ -10,15 +10,17 @@ import { resolveCodex } from "../apps/openbots/src/control/codexBotsConfig.mjs";
 import { codexVerifyStatus } from "../apps/openbots/src/control/codexVerify.mjs";
 
 const strict = process.argv.includes("--strict");
-const codex = resolveCodex(process.env.PATH ?? "");
-if (codex === null) {
+if (resolveCodex(process.env.PATH ?? "") === null) {
   console.log("[openbots] codex: not installed (Codex Bots need it; nothing to pin)");
   process.exit(0);
 }
 let worst = "verified";
 for (const dev of [true, false]) {
   const layout = resolveLayout({ dev });
-  const status = codexVerifyStatus(controlPaths(layout).controlDir, codex);
+  const paths = controlPaths(layout);
+  // With the `$HOME` the instance runs with (the dedicated one), as the launcher resolves it.
+  const codex = resolveCodex(process.env.PATH ?? "", { home: paths.serverHome });
+  const status = codexVerifyStatus(paths.controlDir, codex);
   if (status.stamp === null && status.state === "unverified" && dev === false) continue; // no prod install here
   const where = dev ? "dev" : "prod";
   if (status.state === "verified") console.log(`[openbots] codex (${where}): ${status.binary} passed the offline suite (${status.stamp?.codexVersion ?? "?"}, ${status.stamp?.passedAt ?? "?"})`);
