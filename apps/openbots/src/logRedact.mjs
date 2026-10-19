@@ -49,9 +49,16 @@ const KEPT = /\{[^\n]*\}|"[^"\n]*"|(?<!\w)'[^'\n]*'(?!\w)|`[^`\n]*`|\S+=\S*|\S*[
 /** At the start of the line (after a timestamp or a level, too). */
 const lineStart = (before) => /^(?:\W*|\[[^\]]*\]\s*(?:\w+(?: \(#\d+\))?:\s*)?)$/.test(before);
 
+/**
+ * The server's own binary in a stack frame or a message: the runtime copy's path
+ * (`file:///…/runtime/t3-<version>-linux-x64-glibc-compat/t3.bin`, `…/t3`, `…\\t3.exe`), said as
+ * "the server" (QA v0.5 bug 11); the line and column after it stay.
+ */
+const SERVER_BINARY = /(?:file:\/\/)?[^\s'"`()]*[\\/]runtime[\\/]t3-[^\s'"`()\\/]+[\\/]t3(?:\.bin|\.exe)?(?![\w.-])/g;
+
 /** One line of the server's log in OpenBots' words ("T3 Code server is ready." → "The server is ready."). */
 export function serverLogLine(line) {
-  const text = String(line);
+  const text = String(line).replace(SERVER_BINARY, "the server");
   if (!/T3/.test(text)) return text;
   const free = (part, offset) =>
     part

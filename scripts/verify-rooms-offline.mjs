@@ -37,9 +37,10 @@ import { controlPaths } from "../apps/openbots/src/control/config.mjs";
 import { listTranscripts } from "../apps/openbots/src/control/mcpPolicy.mjs";
 import { seatFolder, writeSeatFolder } from "../apps/openbots/src/control/roomSeats.mjs";
 import { claudeProjectKey } from "../apps/openbots/src/control/transcripts.mjs";
-import { botsPath, botsProviderEnvironment, usableToolsBin } from "../apps/openbots/src/control/sandbox.mjs";
+import { botsPath, botsProviderEnvironment, botTmpTooLong, usableToolsBin } from "../apps/openbots/src/control/sandbox.mjs";
 import { importKit } from "../apps/openbots/src/kit.mjs";
 import { resolveLayout } from "../apps/openbots/src/paths.mjs";
+import { reapProcessesUnder } from "./lib/codexOffline.mjs";
 import { fail, log } from "./lib/common.mjs";
 import { findNativeClaude, offlineEnv } from "./lib/nativeClaude.mjs";
 
@@ -70,6 +71,12 @@ const write = (file, text) => {
 };
 const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(linkHome, "opne-bots-dev") } });
 const paths = controlPaths(layout, { home: linkHome, env: { TMPDIR: path.join(root, "user-tmp") } });
+// A long $TMPDIR makes the Bots temp root too long for the sandbox's sockets: every check would fail on it.
+const tooLong = botTmpTooLong(paths.botTmpDir, { dev: true });
+if (tooLong !== null) {
+  fs.rmSync(root, { recursive: true, force: true });
+  fail(`${tooLong.replace(/: give OpenBots.*$/, "")}: run with a shorter TMPDIR (this scratch host lives in it)`, 2);
+}
 fs.mkdirSync(paths.botTmpDir, { recursive: true, mode: 0o700 });
 fs.mkdirSync(paths.serverHome, { recursive: true, mode: 0o700 });
 for (const binary of ["bwrap", "socat"]) {
@@ -421,6 +428,10 @@ try {
   check("p-read", "(p) the Read tool is denied another process's folder and environment through /proc, with no card", procRead === "denied" && procEnviron === "denied", `cwd/MEMORY.md: ${procRead}; environ: ${procEnviron}`);
 } finally {
   for (const child of live) child.kill("SIGKILL");
+  // What Claude started and left running: the sandbox's socat bridges outlive a session whose
+  // sandbox failed to start (QA v0.5 bug 12: ten of them, an hour later). Only this run's, by environment.
+  const reaped = reapProcessesUnder(root);
+  if (reaped.length > 0) log(`stopped ${reaped.length} leftover process(es) of this run (the sandbox's socat bridges): ${reaped.join(", ")}`);
   api.close();
   if (!values.keep) fs.rmSync(root, { recursive: true, force: true });
   else log(`kept the scratch host: ${root}`);

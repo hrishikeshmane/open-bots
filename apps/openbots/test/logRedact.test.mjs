@@ -56,6 +56,17 @@ describe("openbots logs says the server's names the way OpenBots does (QA pass 2
     assert.equal(serverLogLine(`Failed to start the stored ${NAME} Connect tunnel`), `Failed to start the stored ${connect} tunnel`);
   });
 
+  it("says the server's runtime binary in a stack frame as the server, line and column kept (QA v0.5 bug 11)", () => {
+    const dir = "/home/me/.openbots/runtime/t3-0.0.46-nightly.20261012.3021-linux-x64-glibc-compat";
+    assert.equal(serverLogLine(`    at server.startup (file://${dir}/t3.bin:362827:7) {`), "    at server.startup (the server:362827:7) {");
+    assert.equal(serverLogLine(`      at file://${dir}/t3.bin:4673:91`), "      at the server:4673:91");
+    assert.equal(serverLogLine(`'    at Object.<anonymous> (file://${dir}/t3.bin:256048:15)\\n' +`), "'    at Object.<anonymous> (the server:256048:15)\\n' +");
+    assert.equal(serverLogLine("spawned /home/me/.openbots/runtime/t3-0.0.46-linux-x64/t3 serve"), "spawned the server serve");
+    assert.doesNotMatch(serverLogText(`boom\n    at file://${dir}/t3.bin:1:2`), /t3\.bin|runtime/);
+    // Not the server's binary: kept.
+    assert.equal(serverLogLine("read /home/me/runtime/t3-notes/t3.txt"), "read /home/me/runtime/t3-notes/t3.txt");
+  });
+
   it("never touches a bare T3, a T3: token, a key=value field, JSON, quotes, a path or an id (review of fix/v02-copy)", () => {
     for (const line of [
       `command: ls ${NAME}`,

@@ -9,6 +9,7 @@ import {
   chatTitleFromMessage,
   chatTitleProblem,
   firstMessageTitle,
+  cardWaitsIn,
   chatRunStatus,
   groupChats,
   handoffChatLinks,
@@ -137,6 +138,10 @@ describe("botChats (docs/hld/side-chats.md)", () => {
     const asking = { lastError: null, activityRunStatus: "running", status: "running", pendingRuntimeRequest: { id: "r", kind: "approval" }, activeRunId: "run-1" };
     expect(chatRunStatus(asking)).toBe("waiting");
     expect(chatRunStatus({ ...asking, activeRunId: null, activityRunStatus: null, status: "idle" })).toBe("done");
+    // The roster's needs-you from a handoff chat uses the same guard: a card an ended run left is dead (v0.5 review).
+    expect(cardWaitsIn(asking)).toBe(true);
+    expect(cardWaitsIn({ ...asking, activeRunId: null })).toBe(false);
+    expect(cardWaitsIn({ ...asking, pendingRuntimeRequest: null })).toBe(false);
   });
 
   it("draws a title without hidden characters, on one line, and names an empty one", () => {

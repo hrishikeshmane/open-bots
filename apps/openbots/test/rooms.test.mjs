@@ -267,7 +267,8 @@ async function hostOn(m, t3, options = {}) {
     ensure: async () => ensureBotsSettings(m.paths, { env: { PATH: "/usr/bin:/bin" } }),
     watch: t3.watch,
     tickMs: 1e9,
-    timeZone: "UTC",
+    timeZone: options.timeZone ?? "UTC",
+    ...(options.now ? { now: options.now } : {}),
     reservationTimeoutMs: 2000,
     usageWaitMs: options.usageWaitMs ?? 0,
     resweepMs: [],
@@ -458,6 +459,60 @@ describe("rooms: the budget (I12; Fable rooms r1 change 3)", () => {
     await host.resume("crew");
     await host.tick();
     assert.equal(t3.threads.get(writer).runs.length, 1, "the raise resumed the exchange");
+    host.stop();
+  });
+
+  it("a budget pause lifts at midnight in the owner's zone, not before (v0.5 review must-fix)", async () => {
+    const m = machine();
+    const t3 = fakeT3(m);
+    // 23:50 on Oct 19 in Los Angeles is 06:50 UTC on Oct 20: the room's day is the owner's.
+    let clock = Date.parse("2026-10-20T06:50:00.000Z");
+    const host = await hostOn(m, t3, { timeZone: "America/Los_Angeles", now: () => clock });
+    await host.create({ name: "Crew", bots: ["chief", "writer"], lead: "chief", budget: 10_000 });
+    const lead = await seatThread(m, "crew", "chief");
+    await say(host, "crew", "go");
+    await host.tick();
+    t3.reply(lead, "Done.", { tokens: 10_000 });
+    await host.tick();
+    let view = await host.view("crew");
+    assert.deepEqual([view.router.state, view.router.pausedReason, view.budget.day, view.budget.spent], ["paused", "budget", "2026-10-19", 10_000], "the turn that reached the budget paused it");
+    clock = Date.parse("2026-10-20T06:59:00.000Z");
+    await host.tick();
+    assert.equal((await host.view("crew")).router.state, "paused", "23:59 there: still today");
+    clock = Date.parse("2026-10-20T07:01:00.000Z");
+    await host.tick();
+    view = await host.view("crew");
+    assert.deepEqual([view.router.state, view.router.pausedReason ?? null, view.budget.day, view.budget.spent], ["active", null, "2026-10-20", 0], "00:01 there: a new day, the server's state active");
+    await say(host, "crew", "morning");
+    await host.tick();
+    assert.equal((await host.view("crew")).working?.slug, "chief", "the next message goes: the lead works");
+    host.stop();
+  });
+
+  it("a message sent on the new day before the tick doesn't resume yesterday's held turn: only it goes (v0.5 review r2)", async () => {
+    const m = machine();
+    const t3 = fakeT3(m);
+    let clock = Date.parse("2026-10-20T06:50:00.000Z");
+    const host = await hostOn(m, t3, { timeZone: "America/Los_Angeles", now: () => clock });
+    await host.create({ name: "Crew", bots: ["chief", "writer"], lead: "chief", budget: 10_000 });
+    const lead = await seatThread(m, "crew", "chief");
+    await say(host, "crew", "@ChiefOfStaff @Writer go");
+    await host.tick();
+    t3.reply(lead, "Done.", { tokens: 12_000 });
+    await host.tick();
+    let view = await host.view("crew");
+    assert.deepEqual([view.router.state, view.router.pausedReason, view.pending], ["paused", "budget", ["writer"]], "the writer's turn is held by the pause");
+    // Midnight there; the owner writes before any tick.
+    clock = Date.parse("2026-10-20T07:01:00.000Z");
+    await say(host, "crew", "@ChiefOfStaff new day");
+    await host.tick();
+    view = await host.view("crew");
+    assert.equal(view.working?.slug, "chief", "the new message wakes the lead");
+    assert.deepEqual(view.pending, [], "yesterday's turn for the writer is gone");
+    const writer = await seatThread(m, "crew", "writer");
+    assert.equal(writer === null ? 0 : (t3.threads.get(writer)?.runs.length ?? 0), 0, "the writer never ran");
+    const log = await lines(m, "crew");
+    assert.match(log.find((line) => line.event?.code === "resumed")?.text ?? "", /^A new day: this room's budget starts again\. What waited didn't go/);
     host.stop();
   });
 

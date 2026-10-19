@@ -16,6 +16,7 @@ import {
   findServerPackage,
   installVersion,
   isReleaseVersion,
+  missingPlatformMessage,
   pruneVersions,
   serverPackageDirs,
   readInstall,
@@ -30,7 +31,7 @@ import {
 import { STATE_MARKER, hasStateMarker } from "../src/paths.mjs";
 import { purgeRefusal, runUninstall, uninstallPlan } from "../src/uninstall.mjs";
 import { fetchRelease, provideServer, runUpdate, supervisorVersion } from "../src/update.mjs";
-import { newerVersion, osRelease, sandboxPackagesCommand } from "../src/setup.mjs";
+import { handOffArgs, newerVersion, osRelease, sandboxPackagesCommand } from "../src/setup.mjs";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-install-test-"));
 after(() => {
@@ -185,6 +186,9 @@ describe("install.mjs: what an install trusts", () => {
     plant(path.join(npx, "t3"));
     assert.equal(findServerPackage(path.join(npx, "openbots")), path.join(npx, "t3"));
     assert.throws(() => serverPackageDirs(path.join(npx, "openbots"), { platform: "linux", arch: "x64" }), /the chat server for this platform \(linux-x64\) is missing/);
+    // npm 11 drops it from a reused npx dir (QA v0.5 bug 4): the line says which dir to remove.
+    // npx's layout above is a plain prefix (<base>/npx): no dir is named for removal there.
+    assert.throws(() => serverPackageDirs(path.join(npx, "openbots"), { platform: "linux", arch: "x64" }), (error) => !/Remove /.test(error.message) && /reinstall OpenBots in /.test(error.message));
   });
 
   it("accepts only strict release versions, and refuses links: in the package, at versions/<v>, or as versions/", () => {
@@ -385,6 +389,33 @@ describe("uninstall.mjs", () => {
     fs.mkdirSync(copied.root, { recursive: true });
     fs.copyFileSync(path.join(marked.root, STATE_MARKER), path.join(copied.root, STATE_MARKER));
     assert.equal(hasStateMarker(copied.root), false);
+  });
+
+  it("names a dir to remove only for npx's own cache dir; npm i -g, nvm and a project get the reinstall that fits (QA v0.5 bug 4, review High)", () => {
+    const linux = { platform: "linux", arch: "x64" };
+    const npx = missingPlatformMessage("/home/u/.npm/_npx/e8a4b9a87e8ba087/node_modules/openbots", linux);
+    assert.match(npx, /Remove \/home\/u\/\.npm\/_npx\/e8a4b9a87e8ba087 and run the same npx command again$/);
+    for (const [appDir, command] of [
+      ["/usr/lib/node_modules/openbots", "`npm uninstall -g openbots`, then `npm install -g openbots`"],
+      ["/home/u/.nvm/versions/node/v24.13.1/lib/node_modules/openbots", "`npm uninstall -g openbots`, then `npm install -g openbots`"],
+      ["/home/u/proj/node_modules/openbots", "in /home/u/proj: `npm uninstall openbots`, then `npm install openbots`"],
+    ]) {
+      const text = missingPlatformMessage(appDir, linux);
+      assert.doesNotMatch(text, /Remove /, appDir);
+      assert.ok(text.includes(`reinstall OpenBots ${command}`), text);
+      assert.match(text, /without --omit=optional$/);
+      assert.doesNotMatch(text, /\n/);
+    }
+    // An installed version (or a checkout): the caller's own line.
+    assert.equal(missingPlatformMessage("/home/u/.openbots/app/versions/0.5.0", linux), "the chat server for this platform (linux-x64) is missing next to /home/u/.openbots/app/versions/0.5.0; reinstall OpenBots");
+  });
+
+  it("hands a bare npx openbots to the install as setup, never as an empty argv the install reads as status (QA v0.5 bug 3)", () => {
+    assert.deepEqual(handOffArgs([], "setup", undefined), ["setup"]);
+    assert.deepEqual(handOffArgs(["--yes", "--no-service"], "setup", undefined), ["setup", "--yes", "--no-service"]);
+    // A typed command goes as typed, wherever it sits among the flags.
+    assert.deepEqual(handOffArgs(["--yes", "setup"], "setup", "setup"), ["--yes", "setup"]);
+    assert.deepEqual(handOffArgs(["logs", "20"], "logs", "logs"), ["logs", "20"]);
   });
 
   it("after an uninstall without --purge nothing counts as installed (the next npx openbots offers setup)", async () => {

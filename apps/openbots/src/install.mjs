@@ -134,12 +134,38 @@ export const findServerPackage = (appDir) => packageDirIn(serverSearchDirs(appDi
 export const findPlatformPackage = (appDir, serverDir, { platform = process.platform, arch = process.arch } = {}) =>
   packageDirIn([path.join(serverDir, "node_modules"), ...serverSearchDirs(appDir)], `@t3code/t3-${platform}-${arch}`);
 
+/** The dir npm installed a launcher at `appDir` into (npx's `_npx/<hash>`, an `npm i` prefix), or null. */
+export const npmInstallRoot = (appDir) => (path.basename(path.dirname(appDir)) === "node_modules" ? path.dirname(path.dirname(appDir)) : null);
+
+/**
+ * Why the server's platform package is missing, in one line. Inside npm's layout it is almost
+ * always npm 11 itself (QA v0.5 bug 4): the linux platform package bundles both the glibc and the
+ * musl build of a binary (`@ff-labs/fff-bin-linux-x64-gnu`, `-musl`) as plain dependencies. A fresh
+ * install never checks bundled packages; installing over an existing tree (a second `npx` of the
+ * same package reuses its `_npx/<hash>` dir) npm checks their os, cpu and libc, one of the two
+ * fails, and npm drops the optional package that depends on it, platform package and all. Another
+ * `npm install` there keeps it dropped; a fresh dir doesn't.
+ */
+export function missingPlatformMessage(appDir, { platform = process.platform, arch = process.arch, otherwise = "reinstall OpenBots" } = {}) {
+  const missing = `the chat server for this platform (${platform}-${arch}) is missing next to ${appDir}`;
+  const root = npmInstallRoot(appDir);
+  if (root === null) return `${missing}; ${otherwise}`;
+  // Only npx's own cache dir is ours to name for removal: it holds nothing but this package. Any
+  // other npm root (a global prefix's lib, an nvm version, a project) holds other things too.
+  if (path.basename(path.dirname(root)) === "_npx") {
+    return `${missing}: npm removes it when it installs over an earlier copy (a second npx run does). Remove ${root} and run the same npx command again`;
+  }
+  const global = path.basename(root) === "lib";
+  const reinstall = global ? "`npm uninstall -g openbots`, then `npm install -g openbots` (or the tarball you installed)" : `in ${root}: \`npm uninstall openbots\`, then \`npm install openbots\` (or the tarball you installed)`;
+  return `${missing} (npm skips it with --omit=optional, and may drop it when it installs over an earlier copy); reinstall OpenBots ${reinstall}, without --omit=optional`;
+}
+
 /** Both, or an error that says what is missing in OpenBots' words. */
 export function serverPackageDirs(appDir, { platform = process.platform, arch = process.arch } = {}) {
   const t3 = findServerPackage(appDir);
   if (t3 === null) throw new Error(`the chat server package is missing next to ${appDir}; reinstall OpenBots`);
   const platformDir = findPlatformPackage(appDir, t3, { platform, arch });
-  if (platformDir === null) throw new Error(`the chat server for this platform (${platform}-${arch}) is missing next to ${appDir} (npm may have skipped it); reinstall OpenBots`);
+  if (platformDir === null) throw new Error(missingPlatformMessage(appDir, { platform, arch }));
   return { t3, platformDir, platformName: `@t3code/t3-${platform}-${arch}` };
 }
 

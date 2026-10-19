@@ -211,7 +211,7 @@ try {
   const cards = (await page.evaluate(`[...document.querySelectorAll('[data-testid^=template-create-]')].map((tile) => ({ id: tile.getAttribute('data-testid'), does: tile.querySelector('[data-testid=template-does]')?.innerText, runs: tile.querySelector('[data-testid=template-runs]')?.innerText, apps: tile.querySelector('[data-testid=template-apps]')?.innerText, waits: tile.querySelector('[data-testid=template-waits]')?.innerText }))`)) as Array<Record<string, string | undefined>>;
   check("c: every template card says what it does, when it runs and which apps", cards.length === BOT_TEMPLATES.length && cards.every((card) => card.does && card.runs && card.apps), cards);
   check("c: and that nothing sends until you approve it", cards.every((card) => card.waits?.trim() === "Nothing sends until you approve it."), cards.map((card) => card.waits));
-  check("c: the chief of staff card", cards[0]?.runs === "Weekdays at 07:30 · 2 more" && cards[0]?.apps === "Gmail, Google Calendar, Slack", cards[0]);
+  check("c: the chief of staff card", cards[0]?.runs === "Weekdays at 7:30 AM · 2 more" && cards[0]?.apps === "Gmail, Google Calendar, Slack", cards[0]);
   await shot(page, "templates-1440");
 
   // ---- b: unsigned, unproven and tampered files ------------------------------------------------
@@ -270,7 +270,7 @@ try {
   const rows = (await page.evaluate(`[...document.querySelectorAll('[data-testid=import-team-member]')].map((row) => ({ routines: row.querySelector('[data-testid=import-team-member-routines]')?.innerText, apps: row.querySelector('[data-testid=import-team-member-apps]')?.innerText }))`)) as Array<{ routines?: string; apps?: string }>;
   check(
     "d: every member's routines and apps show before consent",
-    rows[0]?.routines === "Weekday follow-up review (Weekdays at 08:30), paused" && rows[0]?.apps === "Asks for Gmail, HubSpot (optional); nothing granted" && rows[1]?.routines === "No routines" && rows[1]?.apps === "Asks for no apps",
+    rows[0]?.routines === "Weekday follow-up review (Weekdays at 8:30 AM), paused" && rows[0]?.apps === "Asks for Gmail, HubSpot (optional); nothing granted" && rows[1]?.routines === "No routines" && rows[1]?.apps === "Asks for no apps",
     rows,
   );
   check("d: what isn't imported is said plainly", /Markdown body/.test(teamView.notImported) && /Follow-up Desk/.test(teamView.notImported) && /Listing details/.test(teamView.notImported), teamView.notImported);

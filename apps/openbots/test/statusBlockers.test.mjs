@@ -46,6 +46,25 @@ describe("status blockers", () => {
     assert.deepEqual(blockers(), []);
   });
 
+  it("says in one line when the server has the Bots turned off, and what turns them on; on, nothing (QA v0.5)", () => {
+    fs.mkdirSync(paths.claudeBotsDir, { recursive: true });
+    fs.writeFileSync(path.join(paths.claudeBotsDir, ".credentials.json"), "{}");
+    const settings = path.join(layout.t3Home, "userdata", "settings.json");
+    fs.mkdirSync(path.dirname(settings), { recursive: true });
+    const write = (enabled) => fs.writeFileSync(settings, JSON.stringify({ providerInstances: { "claude-bots": { driver: "claudeAgent", enabled, config: { homePath: paths.claudeBotsDir } } } }));
+    write(false);
+    assert.deepEqual(blockers(), [{ id: "bots-off", text: "the Bots are turned off on the server: `openbots setup` turns them on" }]);
+    assert.deepEqual(blockers({ platform: "darwin" }).map((blocker) => blocker.id), ["bots-off"]);
+    write(true);
+    assert.deepEqual(blockers(), []);
+    fs.rmSync(settings);
+    assert.deepEqual(blockers(), []);
+    // A dev stack keeps them off by design.
+    const dev = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(root, "dev") } });
+    assert.deepEqual(statusBlockers(dev, { env: {}, platform: "linux", sandbox: ok, executorTrouble: () => null, serviceEnv: {} }), []);
+    fs.rmSync(path.join(paths.claudeBotsDir, ".credentials.json"));
+  });
+
   it("leaves out what it can't judge: macOS (Claude's sandbox, the keychain login), a dev stack's sign-in", () => {
     assert.deepEqual(blockers({ platform: "darwin", sandbox: { available: false, missing: ["x"] } }), []);
     const dev = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(root, "dev") } });

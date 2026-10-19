@@ -535,6 +535,10 @@ The field has converged on our product shape, so we compete on DEFAULTS AND POST
   - **Decided (data):** every run in a chat the ledger names is handoff-class whoever types (T14 narrowed, not closed); prune archives, never deletes, a chat the owner typed in; a seat's earlier tool results stay readable (only what that seat saw); rooms take Claude Bots only (ACP turns carry no tokens, so the budget can't be read).
   - **Follow-up (Low):** the ledger's named-chats list has no write-side cap; warn before the reader's limit.
   - Next: README and shots for v0.5, the v0.5 QA pass, then tag.
+- **v0.5.0 shipped** (tag v0.5.0 on b2c42f63, local only; QA recheck SHIP, 527/527 offline e2e, real Claude room and handoff smoke).
+  - QA's first pass was NO-SHIP: version still 0.4.0, a bare `npx openbots` ran `status` (since v0.4), real Claude rooms paused every two turns (the adapter dropped T3's token object). All fixed and reviewed, with the P2 UI items (room card docked at 390, exact-budget pause lifting on the new day, needs-you from a handoff chat, inert tiles).
+  - Decided (data): room budget 1M tokens a day by default (a real one-line reply is ~19k); New room lives on the New Bot page (2+ Bots); npm 11's emptied npx copy is detected and named, not prevented (T3's platform package).
+  - Open, P3 (v0.5.1): copy ("Settings › Bots runtime" paths, a disabled-instance line, the Bedrock hint, server "thread" lines in `logs`), "shell watch failed" logged at start, room row lag from Home, Stop all toast vs banner, same-version update notice, docs (sandbox-without-root path, commands, rooms needs 2 Bots, shots at 1M), the named-chats list cap, verify:rooms-offline scratch on interrupt.
 - **Handoffs and Rooms: design approved with changes** (`docs/hld/handoffs-rooms.md`, Fable r1 in `design-review/handoffs-rooms-r1.md`).
   - **Phase 1 scope:**
     - depth 1 only, and every answer waits for the owner's tap;

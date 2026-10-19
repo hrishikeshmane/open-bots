@@ -110,10 +110,10 @@ function DefaultModelRow(props: { readonly providers: ReadonlyArray<ProviderView
         ) : missingRecommended !== null && props.prefs.defaultModel === null ? (
           <span data-testid="default-model-note">{missingRecommended}</span>
         ) : resolved.stale
-          ? "The saved model is not offered here any more; new Bots use the instance default."
+          ? "The saved model is not offered here any more; new Bots use Claude's default."
           : anyProvider
-            ? `Bots run on "${BOTS_PROVIDER_INSTANCE_ID}"; this dev build also lists the fake agent.`
-            : `Models of the bots instance "${BOTS_PROVIDER_INSTANCE_ID}"; a Bot's routines run on its model too. Each Bot can change it later.`
+            ? "Bots run on Claude; this dev build also lists the fake agent."
+            : "The model new Bots start on; a Bot's routines run on its model too. Each Bot can change it later."
       }
       title="Default model"
     />

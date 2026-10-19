@@ -10,7 +10,7 @@ import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { showToast } from "@open-bots/bot-ui/components/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ShieldCheckIcon } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 
@@ -82,7 +82,9 @@ export function useOneTapCreate() {
     void navigate({ to: "/" });
     showToast(`Removed ${name}`);
   };
-  return { create, busy, error, ready, noProvider: providers.choices.length === 0, instanceId: providers.defaultModel?.instanceId ?? null };
+  // Loaded, with a provider for Bots but none that can run one now: the Bots aren't signed in (v0.5 QA bug 9).
+  const signedOut = providers.loaded && providers.choices.length > 0 && providers.defaultModel === null;
+  return { create, busy, error, ready, signedOut, noProvider: providers.loaded && providers.choices.length === 0, instanceId: providers.defaultModel?.instanceId ?? null };
 }
 
 /**
@@ -123,6 +125,9 @@ export function TemplateTiles(props: { readonly keys?: boolean; readonly compact
     refs.current[Math.min(BOT_TEMPLATES.length - 1, Math.max(0, index + step))]?.focus();
   };
   const disabled = oneTap.busy !== null || !oneTap.ready;
+  // A tap can't create yet: the tiles say so by looking it, and one line says what to do.
+  const unavailable = oneTap.signedOut || oneTap.noProvider;
+  const onSetup = useRouterState({ select: (state) => state.location.pathname === "/welcome" });
   // Creating is the computer's (the New Bot pages are computer-only, LocalOnly.tsx).
   if (useIsPhoneCredential()) {
     return (
@@ -133,21 +138,39 @@ export function TemplateTiles(props: { readonly keys?: boolean; readonly compact
   }
 
   return (
-    <div className="grid gap-2.5" data-instance={oneTap.instanceId ?? undefined} data-testid="template-tiles">
+    <div className="grid gap-2.5" data-instance={oneTap.instanceId ?? undefined} data-testid="template-tiles" data-unavailable={unavailable || undefined}>
+      {/* Above the tiles, so it is read before a tap (at 390 the tiles fill the screen). */}
+      {unavailable ? (
+        <p className="px-1 text-[13px] text-muted-foreground max-md:text-[14px]" data-testid="no-provider">
+          {oneTap.noProvider ? "No provider can run Bots here yet: sign your Bots in to Claude first." : "Your Bots aren't signed in yet, so a tap can't make one."}
+          {onSetup ? null : (
+            <>
+              {" "}
+              {/* Inline in the line; on a phone its padding makes a 44px tap without a taller line. */}
+              <Link className="font-medium text-foreground underline underline-offset-2 max-md:-mx-1.5 max-md:-my-3.5 max-md:px-1.5 max-md:py-3.5" data-testid="no-provider-sign-in" to="/welcome">
+                Sign in
+              </Link>
+            </>
+          )}
+        </p>
+      ) : null}
       <div className={cn("grid gap-2.5", !props.compact && "sm:grid-cols-2")}>
         {BOT_TEMPLATES.map((template, index) => {
           const busy = oneTap.busy === template.id;
           const outcome = templateOutcome(template);
           return (
             <div
-              className="flex items-center gap-1 rounded-xl border border-border-soft bg-surface pe-2 shadow-card transition-colors has-[button[data-tile]:hover]:bg-row-hover has-[button[data-tile]:focus-visible]:ring-2 has-[button[data-tile]:focus-visible]:ring-ring"
+              className={cn(
+                "flex items-center gap-1 rounded-xl border border-border-soft bg-surface pe-2 shadow-card transition-colors has-[button[data-tile]:focus-visible]:ring-2 has-[button[data-tile]:focus-visible]:ring-ring",
+                unavailable ? "shadow-none" : "has-[button[data-tile]:hover]:bg-row-hover",
+              )}
               data-busy={busy || undefined}
               data-testid={`template-${template.id}`}
               key={template.id}
             >
               <button
                 aria-label={`Create ${template.name}: ${outcome.does} When: ${outcome.runs}. Apps: ${outcome.apps}. ${outcome.waits}`}
-                className="grid min-w-0 flex-1 grid-cols-[44px_minmax(0,1fr)] items-center gap-3 rounded-xl p-3 text-left outline-none disabled:cursor-default max-md:p-3.5"
+                className={cn("grid min-w-0 flex-1 grid-cols-[44px_minmax(0,1fr)] items-center gap-3 rounded-xl p-3 text-left outline-none disabled:cursor-default max-md:p-3.5", unavailable && "opacity-50")}
                 data-testid={`template-create-${template.id}`}
                 data-tile=""
                 disabled={disabled}
@@ -197,11 +220,7 @@ export function TemplateTiles(props: { readonly keys?: boolean; readonly compact
           {oneTap.error}
         </p>
       ) : null}
-      {oneTap.noProvider ? (
-        <p className="px-1 text-[13px] text-warning-foreground" data-testid="no-provider">
-          No provider can run Bots here yet: sign your Bots in to Claude first.
-        </p>
-      ) : (
+      {unavailable ? null : (
         <p className="px-1 text-xs text-muted-foreground max-md:text-[13px]">Routines start paused, and a Bot has no apps until you give it some.</p>
       )}
     </div>

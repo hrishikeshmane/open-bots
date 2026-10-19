@@ -15,6 +15,7 @@
 //      of its Bot planted (the room host and the rules answerer leave seats alone);
 //   6. a message typed straight into a seat is logged as outside the room, never routed;
 //   7. the budget pauses the room (a card in the feed, the composer refuses), Raise and resume continues;
+//      a message whose last turn reaches the budget exactly pauses it then, with the card;
 //   8. Stop room while a member works: its run is interrupted, the rest dropped, the next message resumes;
 //   9. isolation as generated: every seat's settings deny the projects dir, its siblings and other
 //      rooms in both layers; no .mcp.json; the room log is in the control dir;
@@ -212,7 +213,24 @@ try {
         handoffs: [...document.querySelectorAll('[data-testid=room-handoff]')].map((node) => node.textContent),
         events: [...document.querySelectorAll('[data-testid=room-event]')].map((node) => ({ code: node.getAttribute('data-code'), text: node.textContent })),
         pending: document.querySelector('[data-testid=room-pending] [data-member]')?.getAttribute('data-member') ?? null,
-        cards: [...document.querySelectorAll('[data-testid=room-card] [data-testid=approval-card]')].map((card) => ({ actions: [...card.querySelectorAll('button')].map((button) => button.textContent?.trim()), note: card.querySelector('[data-testid=approval-note]')?.textContent ?? null })),
+        cards: [...document.querySelectorAll('[data-testid=room-card]')].filter((card) => card.querySelector('[data-testid=approval-card]')).map((card) => {
+          const box = card.getBoundingClientRect();
+          const field = document.querySelector('[data-testid=composer]')?.getBoundingClientRect() ?? null;
+          return {
+            actions: [...card.querySelectorAll('[data-testid=approval-card] [data-decision]')].map((button) => button.textContent?.trim()),
+            tones: [...card.querySelectorAll('[data-testid=approval-card] [data-decision]')].map((button) => button.getAttribute('data-tone')),
+            note: card.querySelector('[data-testid=approval-note]')?.textContent ?? null,
+            asker: card.querySelector('[data-testid=room-card-asker]')?.textContent ?? null,
+            docked: card.closest('[data-testid=room-dock]') !== null && card.closest('[data-testid=room-feed]') === null,
+            // In view without scrolling: inside the window and above the composer's field.
+            inView: box.top >= 0 && box.bottom <= window.innerHeight && (field === null || box.bottom <= field.top + 24),
+          };
+        }),
+        queued: (() => {
+          const queue = document.querySelector('[data-testid=room-queued]');
+          const card = document.querySelector('[data-testid=room-dock] [data-testid=approval-card]');
+          return queue ? { inDock: queue.closest('[data-testid=room-dock]') !== null, belowCard: card !== null && (card.compareDocumentPosition(queue) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, messages: [...queue.querySelectorAll('[data-testid=room-queued-message]')].map((node) => node.textContent) } : null;
+        })(),
         budgetCard: document.querySelector('[data-testid=room-budget-card]') !== null,
         budgetSubtitle: document.querySelector('[data-testid=room-budget-card] h3 + p')?.textContent ?? null,
         composer: document.querySelectorAll('[data-testid=composer]').length,
@@ -232,7 +250,8 @@ try {
     handoffs: Array<string>;
     events: Array<{ code: string; text: string }>;
     pending: string | null;
-    cards: Array<{ actions: Array<string>; note: string | null }>;
+    cards: Array<{ actions: Array<string>; tones: Array<string | null>; note: string | null; asker: string | null; docked: boolean; inView: boolean }>;
+    queued: { inDock: boolean; belowCard: boolean; messages: Array<string> } | null;
     budgetCard: boolean;
     budgetSubtitle: string | null;
     composer: number;
@@ -276,8 +295,21 @@ try {
     { waitFor: "[data-testid=roster-row]" },
     { sleep: 2500 },
     sidebarJson("sidebar"),
-    { goto: `${web}/rooms/new` },
+    // New room's quiet way in besides ⌘K: the New Bot page, below the templates (v0.5 QA design note).
+    { click: "[data-testid=toolbar-new-bot]" },
+    { waitFor: "[data-testid=template-new-room]" },
+    ...both("00a-new-bot-with-new-room-1440"),
+    { viewport: [390, 844] },
+    { goto: `${web}/bots/new` },
+    { waitFor: "[data-testid=template-new-room]" },
+    { eval: "document.querySelector('[data-testid=template-new-room]')?.scrollIntoView({ block: 'center' }), 'noop'" },
+    ...both("00b-new-bot-with-new-room-390"),
+    { viewport: [1440, 900] },
+    { goto: `${web}/bots/new` },
+    { waitFor: "[data-testid=template-new-room]" },
+    { click: "[data-testid=template-new-room]" },
     { waitFor: "[data-testid=new-room]" },
+    json("new-room-from-new-bot", "return location.pathname;"),
     { type: ["[data-testid=new-room-name]", "Launch crew"] },
     { type: ["[data-testid=new-room-purpose]", "Plan and write the launch post"] },
     { click: "[data-testid=new-room-bot][data-slug=chief] [data-testid=new-room-pick]" },
@@ -293,6 +325,7 @@ try {
   ]);
   const atRest = rest.get("sidebar") as Sidebar | undefined;
   check("0: at rest there is no rooms row and no rooms section in the sidebar (the quiet-UI counts unchanged)", atRest?.rooms === 0 && atRest.section === false && atRest.bots === 3, atRest);
+  check("0: New Bot offers New room below the templates, and it opens the form (one quiet way in besides ⌘K)", rest.get("new-room-from-new-bot") === "/rooms/new", rest.get("new-room-from-new-bot"));
   const after = rest.get("sidebar-after") as Sidebar | undefined;
   check("0: New room (a computer's) makes the room, which opens, and it is a row after the Bots", after?.rooms === 1 && after.section === true, after);
   const empty = rest.get("empty") as Feed | undefined;
@@ -398,26 +431,39 @@ try {
   check("5: the member's card is pushed (needs-you), naming the member and the room, never a thread or run", cardPush !== null && !/\bthreads?\b|\b(?:a|the|this) run\b|\bruns\b|T3/i.test(`${cardPush.title} ${cardPush.message}`), pushes.map((push) => [push.title, push.message, push.click]));
   const cardRoom = await view(slug);
   check("5: while the card waits the room says it needs you, not that the member works", cardRoom.working?.slug === "chief" && cardRoom.working.needsYou === true, cardRoom.working);
+  // A message sent while the card waits goes after it: shown under the card, not in the feed above it (v0.5 QA bug 10).
+  await post(slug, "And a note for later.");
+  await waitFor("the message to queue", async () => ((await view(slug)).queued.length > 0 ? true : null));
   const cardView = browse("card", [
     ...openRoom(slug, "[data-testid=room-card]"),
-    { eval: "document.querySelector('[data-testid=room-card]')?.scrollIntoView({ block: 'center' }), 'noop'" },
     { sleep: 600 },
     feedJson("card"),
     sidebarJson("card-sidebar"),
     ...both("05-member-card-1440"),
     { viewport: [390, 844] },
     ...openRoom(slug, "[data-testid=room-card]"),
-    { eval: "document.querySelector('[data-testid=room-card]')?.scrollIntoView({ block: 'center' }), 'noop'" },
+    { sleep: 600 },
+    feedJson("card-390"),
     ...both("05b-member-card-390"),
     { viewport: [1440, 900] },
     ...openRoom(slug, "[data-testid=room-card]"),
-    { click: "[data-testid=room-card] [data-testid=approval-card] button" },
+    { click: "[data-testid=room-card] [data-decision=accept]" },
+    // The sidebar's row follows the room live, as a chat does (v0.5 QA bug 10: it lagged ~15 s).
+    {
+      eval: `new Promise((resolve) => { const started = Date.now(); const tick = () => { const text = document.querySelector('[data-testid=room-row-status]')?.textContent ?? null; if (text !== 'Needs you' || Date.now() - started > 20000) resolve(JSON.stringify({ label: 'sidebar-lag', value: { ms: Date.now() - started, text } })); else setTimeout(tick, 100); }; tick(); })`,
+    },
     waitUntil("document.querySelectorAll('[data-testid=room-card]').length === 0", 20_000),
   ]);
   const cardFeed = cardView.get("card") as Feed | undefined;
   // Its answers (the card's own "View full request" is a link to the call, not an answer).
-  const actions = (cardFeed?.cards[0]?.actions ?? []).filter((label) => !/full request/i.test(label ?? ""));
+  const actions = cardFeed?.cards[0]?.actions ?? [];
   check("5: in the room the card offers Allow once and Deny only, and says which room asked", actions.length === 2 && actions.some((label) => /Allow once/.test(label ?? "")) && actions.some((label) => /Deny/.test(label ?? "")) && /^Asked in Launch crew/.test(cardFeed?.cards[0]?.note ?? ""), cardFeed?.cards);
+  check("5: the card is docked above the composer like a chat's, Deny first and both outlined (v0.5 QA bugs 5, 10)", cardFeed?.cards[0]?.docked === true && cardFeed.cards[0].actions.join() === "Deny,Allow once" && !cardFeed.cards[0].tones.includes("ghost"), cardFeed?.cards);
+  const lag = cardView.get("sidebar-lag") as { ms: number; text: string | null } | undefined;
+  check("5: after Allow once the sidebar's row stops saying Needs you within 3 s (v0.5 QA bug 10)", lag !== undefined && lag.ms <= 3000 && lag.text !== "Needs you", lag);
+  check("5: the message sent while the card waits sits under the card in the dock, not in the feed (v0.5 QA bug 10)", cardFeed?.queued?.inDock === true && cardFeed.queued.belowCard && cardFeed.queued.messages.includes("And a note for later.") && !(cardFeed.owners ?? []).includes("And a note for later."), { queued: cardFeed?.queued, owners: cardFeed?.owners });
+  const phoneCard = (cardView.get("card-390") as Feed | undefined)?.cards[0];
+  check("5: at 390 the card is in view without scrolling, names the Bot that asks, and its note is just where it was asked (v0.5 QA bug 5, review)", phoneCard?.inView === true && phoneCard.docked && phoneCard.asker === "Chief of Staff" && phoneCard.note === "Asked in Launch crew.", phoneCard);
   check("5: no Bot's @mention renders as a link in the feed", (cardFeed?.links ?? 1) === 0, cardFeed?.links);
   check("5: with a card waiting there's no Working row, and the sidebar says Needs you (design review 3)", cardFeed?.pending === null && ((cardView.get("card-sidebar") as Sidebar | undefined)?.status ?? []).includes("Needs you"), { pending: cardFeed?.pending, sidebar: cardView.get("card-sidebar") });
   const answered = await waitFor("the card's reply", async () => (await exchange(slug, m5b.id)).find((line) => line.kind === "reply"));
@@ -468,6 +514,24 @@ try {
   check("7: the pause is said once: the card (\"… used. The budget is …\") and the subtitle; no chip, no cost line, the placeholder is the room's (design review 1, 2)", budgetFeed?.budgetCard === true && budgetFeed.disabled === true && budgetFeed.input === "Message Launch crew" && budgetFeed.footer === null && !budgetFeed.events.some((event) => event.code === "budget") && /^\S+ used\. The budget is \S+\.$/.test(budgetFeed.budgetSubtitle ?? ""), budgetFeed);
   const resumedReply = await waitFor("the exchange to go on after the raise", async () => (await exchange(slug, m7.id)).find((line) => line.kind === "reply" && line.author.kind === "bot" && line.author.slug === "writer"));
   check("7: Raise and resume (clicks) goes on with the member still to answer", resumedReply !== null, await exchange(slug, m7.id));
+
+  // A message whose last turn reaches the budget exactly pauses the room right then, card and all (v0.5 QA bug 6).
+  await idleRoom(slug);
+  room = await view(slug);
+  // The fake agent reports no tokens: its one turn counts at the estimate, 20k.
+  const exact = room.budget.spent + 20_000;
+  check("7: a budget exactly one turn above today's spend is saved", (await settled(() => control.rooms.update(slug, { budget: exact }))).ok, exact);
+  const m7b = await post(slug, "One line from the lead, please.");
+  const atBudget = await waitFor("the pause at the budget", async () => {
+    const current = await view(slug);
+    return current.state === "paused" && current.pausedReason === "budget" ? current : null;
+  });
+  const ex7b = await exchange(slug, m7b.id);
+  const exactView = browse("budget-exact", [...openRoom(slug, "[data-testid=room-budget-card]"), feedJson("exact"), ...both("07d-budget-exact-1440"), { viewport: [390, 844] }, ...openRoom(slug, "[data-testid=room-budget-card]"), ...both("07e-budget-exact-390")]);
+  const exactFeed = exactView.get("exact") as Feed | undefined;
+  check("7: the turn that reaches the budget exactly pauses the room then, and its card shows before any send (v0.5 QA bug 6)", atBudget !== null && atBudget.budget.spent === exact && ex7b.some((line) => line.kind === "reply") && exactFeed?.budgetCard === true && exactFeed.state === "paused", { room: atBudget, ex7b, exactFeed });
+  await settled(() => control.rooms.update(slug, { budget: 2_000_000 }));
+  check("7: raised, the room resumes", (await settled(() => control.rooms.resume(slug))).ok, await view(slug));
 
   // ---- 8. Stop room -------------------------------------------------------------------------------------------
   await idleRoom(slug);

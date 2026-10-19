@@ -42,7 +42,7 @@ export function dockRoom(viewportHeight: number, phone: boolean): number {
   return Math.round(Math.max(96, Math.min(384, viewportHeight - (phone ? 230 : 300))));
 }
 
-function useVisualViewportHeight(): number {
+export function useVisualViewportHeight(): number {
   const read = () => (typeof window === "undefined" ? 900 : (window.visualViewport?.height ?? window.innerHeight));
   const [height, setHeight] = useState(read);
   useEffect(() => {
@@ -55,6 +55,37 @@ function useVisualViewportHeight(): number {
     };
   }, []);
   return height;
+}
+
+/**
+ * The card in front that can't be answered yet (DOCK_SETTLE_MS), set before paint so no tap reaches
+ * it live. Only a card that comes while the dock is on screen settles: the one there when the dock
+ * mounts (the chat opened, the layout changed) replaced nothing under a finger, and a guard there
+ * ate the first tap on it (QA v0.4 bug 1).
+ */
+export function useSettlingFront(frontKey: string | null): string | null {
+  const shownFront = useRef<string | null | undefined>(undefined);
+  const [settling, setSettling] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (frontKey === shownFront.current) return;
+    const mounting = shownFront.current === undefined;
+    shownFront.current = frontKey;
+    if (frontKey === null || mounting) return;
+    setSettling(frontKey);
+    const timer = window.setTimeout(() => setSettling(null), DOCK_SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [frontKey]);
+  return settling;
+}
+
+/** The copied stack names its parts "notices": here they are decisions (review r1 SHOULD 8), set over the copy after each render. */
+export function useDecisionLabels(root: React.RefObject<HTMLElement | null>, behind: number): void {
+  useLayoutEffect(() => {
+    const element = root.current;
+    if (element === null) return;
+    element.querySelector("[data-slot=composer-banner-peek]")?.setAttribute("aria-label", behind === 1 ? "Show 1 more decision" : `Show ${behind} more decisions`);
+    element.querySelector("[data-composer-banner-stack-expanded-items]")?.setAttribute("aria-label", "Other decisions");
+  });
 }
 
 export function DecisionDock(props: {
@@ -111,22 +142,8 @@ export function DecisionDock(props: {
     const first = rows.find((row) => row.key === front);
     return first === undefined ? rows : [first, ...rows.filter((row) => row !== first)];
   }, [rows, front]);
-  // A new card in front: its buttons wait DOCK_SETTLE_MS (set before paint, so no tap reaches them
-  // live), and the live region says what came. Only a card that comes while the dock is on screen
-  // settles: the one there when the dock mounts (the chat opened, the layout changed) replaced
-  // nothing under a finger, and a guard there ate the first tap on it (QA v0.4 bug 1).
-  const frontKey = ordered[0]?.key ?? null;
-  const shownFront = useRef<string | null | undefined>(undefined);
-  const [settling, setSettling] = useState<string | null>(null);
-  useLayoutEffect(() => {
-    if (frontKey === shownFront.current) return;
-    const mounting = shownFront.current === undefined;
-    shownFront.current = frontKey;
-    if (frontKey === null || mounting) return;
-    setSettling(frontKey);
-    const timer = window.setTimeout(() => setSettling(null), DOCK_SETTLE_MS);
-    return () => window.clearTimeout(timer);
-  }, [frontKey]);
+  // A new card in front: its buttons wait DOCK_SETTLE_MS, and the live region says what came.
+  const settling = useSettlingFront(ordered[0]?.key ?? null);
   const announcement = decisionAnnouncement(ordered);
   // Each card's number is its place in the order they came (oldest first), whichever is in front.
   const arrival = (row: DockedRow) => rows.indexOf(row);
@@ -174,15 +191,7 @@ export function DecisionDock(props: {
   // front (T3's stack would open them all above it, which a phone's height can't hold). A pointer
   // hovering a desktop still opens the stack, capped at the room.
   const next = ordered[1]?.key ?? null;
-  // The copied stack names its parts "notices": here they are decisions (review r1 SHOULD 8). Its
-  // labels are set over the copy after each render, the copy stays verbatim.
-  const behind = ordered.length - 1;
-  useLayoutEffect(() => {
-    const element = root.current;
-    if (element === null) return;
-    element.querySelector("[data-slot=composer-banner-peek]")?.setAttribute("aria-label", behind === 1 ? "Show 1 more decision" : `Show ${behind} more decisions`);
-    element.querySelector("[data-composer-banner-stack-expanded-items]")?.setAttribute("aria-label", "Other decisions");
-  });
+  useDecisionLabels(root, ordered.length - 1);
   if (rows.length === 0) return null;
   return (
     <div

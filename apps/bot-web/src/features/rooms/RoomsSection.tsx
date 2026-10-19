@@ -8,7 +8,8 @@ import { Link, useRouterState } from "@tanstack/react-router";
 
 import { useShell } from "../../app/shell/ShellContext";
 import { useBotDirectory } from "../../lib/bots";
-import { useRooms, type RoomView } from "../../lib/rooms";
+import { useRooms, useRoomsLive, type RoomView } from "../../lib/rooms";
+import { BADGE, WORD_TONE } from "../roster/parts";
 
 function statusLine(room: RoomView, nameOf: (slug: string) => string): string {
   if (room.problem !== null) return "Can't be read right now";
@@ -20,6 +21,8 @@ function statusLine(room: RoomView, nameOf: (slug: string) => string): string {
 export function RoomsSection() {
   const { rooms } = useRooms();
   const directory = useBotDirectory();
+  // Each row keeps up with its members' seats, as a chat does (T3's live shell).
+  useRoomsLive(directory.environmentId, rooms);
   const path = useRouterState({ select: (state) => state.location.pathname });
   // The phone home's rows are the Bots' phone rows (46 px faces, 16 px names), not the sidebar's.
   const phone = useShell().mode === "phone";
@@ -30,6 +33,8 @@ export function RoomsSection() {
     <div className={cn("flex flex-col gap-px", phone ? "" : "px-2 pt-1")} data-testid="rooms-section">
       {rooms.map((room) => {
         const active = path === `/rooms/${room.slug}`;
+        // "Needs you" in the amber a Bot's row uses for it (v0.5 QA: it was grey).
+        const needsYou = room.problem === null && room.working?.needsYou === true;
         return (
           <Link
             aria-current={active ? "page" : undefined}
@@ -44,7 +49,7 @@ export function RoomsSection() {
             params={{ slug: room.slug }}
             to="/rooms/$slug"
           >
-            <span className={cn("relative", phone ? "size-[46px]" : "size-[26px]")}>
+            <span className={cn("relative", phone ? "size-[46px]" : "size-[26px]")} data-needs-you={needsYou || undefined}>
               {room.members.slice(0, 2).map((member, index) => {
                 const spec = specOf(member.slug);
                 return (
@@ -53,12 +58,14 @@ export function RoomsSection() {
                   </span>
                 );
               })}
+              {/* A phone row badges its faces as a Bot's does (RosterAvatar's list badge). */}
+              {phone && needsYou ? <span aria-hidden="true" className={cn("absolute -end-px -bottom-px block size-3 rounded-full shadow-[0_0_0_2.5px_var(--canvas)]", BADGE["needs-you"])} data-badge="needs-you" /> : null}
             </span>
             <span className="min-w-0">
               <span className={cn("block min-w-0 truncate leading-normal text-strong", phone ? "text-[16px] font-semibold" : "text-[13.5px] font-medium")} dir="auto">
                 {room.name}
               </span>
-              <span className={cn("block min-h-[1.5em] min-w-0 truncate leading-normal text-muted-foreground", phone ? "mt-px text-[14.5px]" : "text-[12.5px]")} data-testid="room-row-status" dir="auto">
+              <span className={cn("block min-h-[1.5em] min-w-0 truncate leading-normal", needsYou ? WORD_TONE["needs-you"] : "text-muted-foreground", phone ? "mt-px text-[14.5px]" : "text-[12.5px]")} data-status={needsYou ? "needs-you" : undefined} data-testid="room-row-status" dir="auto">
                 {statusLine(room, nameOf)}
               </span>
             </span>

@@ -471,7 +471,10 @@ try {
     waitUntil("document.querySelector('[data-testid=approval-card]')"),
     // While Inbox Concierge works on it, Research Analyst waits for its answer (not idle).
     waitUntil(rowSays(A, "Waiting for Inbox Concierge's answer"), 25_000),
+    // …and Inbox Concierge's own row needs you: its handoff chat has a card waiting (v0.5 QA bug 7).
+    waitUntil(rowSays(B, "Waits for you · From Research Analyst"), 25_000),
     rosterJson("roster-working"),
+    ...shot("02c-receiver-row-needs-you-1440-dark"),
     peersJson("peers"),
     // ⌘K finds the handed-over text: without the envelope's markup, and never as "You:" (QA v0.4 bug 9).
     { press: "k", modifiers: ["Control"] },
@@ -500,6 +503,7 @@ try {
   check("1 (as built): B's home chat shows a chip, Handoff from Research Analyst … in its own chat · Open, to that chat, and no peer bubble", homeChip.some((chip) => chip.text.includes("Handoff from Research Analyst") && /its own chat/.test(chip.text) && (chip.href ?? "").endsWith(chatPathSegment(chat1))) && receiver.get("home-peers") === 0, { homeChip, peers: receiver.get("home-peers") });
   const rosterWorking = receiver.get("roster-working") as Roster | undefined;
   check("1r: while Inbox Concierge works on it, Research Analyst's row says it waits for Inbox Concierge's answer, instead of idle", rosterWorking?.rows[A]?.line === "Waiting for Inbox Concierge's answer" && rosterWorking.rows[A]?.status === "idle", rosterWorking);
+  check("1r: while its handoff chat has a card waiting, Inbox Concierge's row needs you, as a Bot's does when a card waits (v0.5 QA bug 7)", rosterWorking?.rows[B]?.status === "needs-you" && rosterWorking.rows[B]?.line === "Waits for you · From Research Analyst" && rosterWorking.rows[B]?.word === "Handoff", rosterWorking?.rows[B]);
   const peers = (receiver.get("peers") as Array<Peer> | undefined) ?? [];
   check("1: B's chat shows the delivery as a peer bubble from Research Analyst, the task as approved", peers.length === 1 && peers[0]!.label === "handed this over" && peers[0]!.text === r1.task && (peers[0]!.consent ?? "").startsWith("Allowed by you"), peers);
   const found = ((receiver.get("search") as Array<string> | undefined) ?? []).filter((option) => option.startsWith("Inbox Concierge"));

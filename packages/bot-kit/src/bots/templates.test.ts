@@ -6,7 +6,7 @@ describe("template cards", () => {
   it("say what it does, when it runs, which apps, and that nothing sends without approval", () => {
     expect(templateOutcome(findTemplate("chief-of-staff")!)).toEqual({
       does: "Runs your mornings: calendar, inbox and follow-ups.",
-      runs: "Weekdays at 07:30 · 2 more",
+      runs: "Weekdays at 7:30 AM · 2 more",
       apps: "Gmail, Google Calendar, Slack",
       waits: APPROVAL_PROMISE,
     });

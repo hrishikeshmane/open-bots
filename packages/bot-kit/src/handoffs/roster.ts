@@ -3,8 +3,9 @@
  * "should": roster status lines), from the ledger only (`GET /v1/handoffs?bot=`), never from
  * message text:
  *
- *   rosterHandoffs(records, botId, nameOf)   the row's lines: a tap the owner owes in this Bot's
- *                                            chat (needs-you), else an answer it still waits for
+ *   rosterHandoffs(records, botId, nameOf, cardIn)  the row's lines: a tap the owner owes in this
+ *                                            Bot's chat, or a card waiting in a handoff's own chat
+ *                                            (needs-you), else an answer it still waits for
  *   botsWaitingOnOwner(records)              every Bot that has such a tap (the needs-you badge)
  *
  * A tap is owed where the push sends the owner (handoffEvents.mjs): a handoff waits in its
@@ -36,21 +37,43 @@ const byCreated = (a: HandoffRecord, b: HandoffRecord) => (a.createdAt < b.creat
  *             only the name (review of v0.3 polish: "Handoff to Inbox Concier…")
  *   awaiting  "Waiting for Inbox Concierge's answer" (its oldest one; the others follow it)
  */
-export function rosterHandoffs(records: ReadonlyArray<HandoffRecord>, botId: string, nameOf: (botId: string) => string): RosterHandoffs | null {
+export function rosterHandoffs(
+  records: ReadonlyArray<HandoffRecord>,
+  botId: string,
+  nameOf: (botId: string) => string,
+  /**
+   * Whether a chat has a card waiting on the owner (T3's shell: a pending request). A handoff's own
+   * chat (or an answer's) with one makes its Bot's row need you, as its home chat would (v0.5 QA bug 7).
+   */
+  cardIn: (threadId: string) => boolean = () => false,
+): RosterHandoffs | null {
   const mine = records.filter((record) => record.source.botId === botId || record.target.botId === botId).toSorted(byCreated);
   const owed = mine.flatMap((record) => {
     const tap = owedIn(record);
     return tap !== null && tap.botId === botId ? [tap] : [];
   });
+  const cards = mine.flatMap((record): ReadonlyArray<{ readonly kind: "handoff" | "answer"; readonly other: string }> => {
+    const delivered = record.delivery?.threadId;
+    if (record.target.botId === botId && typeof delivered === "string" && cardIn(delivered)) return [{ kind: "handoff", other: record.source.botId }];
+    const answered = record.answer?.delivery?.threadId;
+    if (record.source.botId === botId && typeof answered === "string" && answered !== record.source.threadId && cardIn(answered)) return [{ kind: "answer", other: record.target.botId }];
+    return [];
+  });
   const name = (id: string) => nameOf(id).trim() || id;
+  // A card in a handoff's own chat says who it came from; the row's word already says "Handoff" (v0.5 review).
+  const count = owed.length + cards.length;
   const waiting =
-    owed.length === 0
+    count === 0
       ? null
-      : owed.length > 1
-        ? `${WAITS_FOR_YOU} · ${owed.length} handoffs`
-        : owed[0]!.kind === "handoff"
-          ? `${WAITS_FOR_YOU} · Handoff to ${name(owed[0]!.other)}`
-          : `${WAITS_FOR_YOU} · Answer for ${name(owed[0]!.other)}`;
+      : count > 1
+        ? `${WAITS_FOR_YOU} · ${count} handoffs`
+        : owed[0] !== undefined
+          ? owed[0].kind === "handoff"
+            ? `${WAITS_FOR_YOU} · Handoff to ${name(owed[0].other)}`
+            : `${WAITS_FOR_YOU} · Answer for ${name(owed[0].other)}`
+          : cards[0]!.kind === "handoff"
+            ? `${WAITS_FOR_YOU} · From ${name(cards[0]!.other)}`
+            : `${WAITS_FOR_YOU} · Answer from ${name(cards[0]!.other)}`;
   const from = mine.find((record) => record.source.botId === botId && record.target.botId !== botId && record.reply && ANSWER_PENDING.has(record.state));
   const awaiting = from === undefined ? null : `Waiting for ${name(from.target.botId)}'s answer`;
   return waiting === null && awaiting === null ? null : { waiting, awaiting };

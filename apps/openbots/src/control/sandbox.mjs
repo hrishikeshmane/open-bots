@@ -638,12 +638,36 @@ export function sandboxSupport({ platform = process.platform, env = process.env,
 }
 
 /**
- * `sandboxSupport` for the launcher's paths (its tools dir on the bots PATH). `paths.sandboxTrials`
+ * The longest Bots temp root the sandbox works in, in bytes. Claude binds its sandbox's proxy
+ * bridges as Unix sockets in its temp dir (`<TMPDIR>/claude-socks-<16 hex>.sock`, 35 bytes with the
+ * slash), and a socket path has at most 107 (Linux `sun_path`, 108 with its NUL). Past it every
+ * sandboxed command fails "Failed to create bridge sockets" (QA v0.5 bug 12: a home path over ~50
+ * characters).
+ */
+export const BOT_TMP_MAX_BYTES = 107 - "/claude-socks-0123456789abcdef.sock".length;
+
+/**
+ * Why the Bots temp root `dir` is too long for the sandbox's sockets (one line), or null. `dev`: a
+ * dev layout, whose root is OPEN_BOTS_DEV_DIR, not OPEN_BOTS_HOME.
+ */
+export function botTmpTooLong(dir, { dev = false } = {}) {
+  if (typeof dir !== "string" || dir === "") return null;
+  const resolved = canonicalPath(dir);
+  const bytes = Buffer.byteLength(resolved);
+  if (bytes <= BOT_TMP_MAX_BYTES) return null;
+  return `the Bots' temp folder ${resolved} is too long for the sandbox's sockets (${bytes} bytes, at most ${BOT_TMP_MAX_BYTES}): give OpenBots a shorter folder (${dev ? "OPEN_BOTS_DEV_DIR" : "OPEN_BOTS_HOME"})`;
+}
+
+/**
+ * `sandboxSupport` for the launcher's paths (its tools dir on the bots PATH), unavailable when the
+ * Bots temp root is too long for the sandbox's sockets (`botTmpTooLong`). `paths.sandboxTrials`
  * (`{ trial, relayTrial }`) is for in-process tests that need the sandbox "available" without
  * namespaces (the connectors tests); `controlPaths` never sets it.
  */
 export function botsSandboxSupport(paths, options = {}) {
-  return sandboxSupport({ ...(paths?.sandboxTrials ?? {}), ...options, toolsBin: sandboxToolsBin(paths) });
+  const support = sandboxSupport({ ...(paths?.sandboxTrials ?? {}), ...options, toolsBin: sandboxToolsBin(paths) });
+  const tooLong = (options.platform ?? process.platform) === "linux" ? botTmpTooLong(paths?.botTmpDir, { dev: paths?.dev === true }) : null;
+  return tooLong === null ? support : { ...support, available: false, missing: [...support.missing, tooLong] };
 }
 
 // ------------------------------------------------- verify: did a Bash command run in bwrap?

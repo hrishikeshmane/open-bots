@@ -385,7 +385,7 @@ function fromTeamManifest(json: Json): NormalTeam {
     playbooks: new Map(),
     apps: [],
     examples: [],
-    notImported: [`The room "${text(room["name"], "team.room.name", 100)}": OpenBots has no shared rooms yet, so each member is its own Bot and the room's bulletin is in each one's rules`],
+    notImported: [`The room "${text(room["name"], "team.room.name", 100)}": importing makes each member its own Bot, with the room's bulletin in its rules; to bring them together, make a room from them with New room`],
   };
 }
 
@@ -512,7 +512,7 @@ function leftOut(pkg: Json, rooms: ReadonlyArray<string>): ReadonlyArray<string>
   if (skills > 0) out.push(`${skills === 1 ? "1 bundled skill" : `${skills} bundled skills`}: OpenBots doesn't install bundled skills`);
   const presets = Array.isArray(pkg["presets"]) ? pkg["presets"].length : 0;
   if (presets > 0) out.push(`${presets === 1 ? "1 preset Bot" : `${presets} preset Bots`}`);
-  for (const room of rooms) out.push(`The room "${room}": OpenBots has no shared rooms yet, so each member is its own Bot and the room's bulletin is in its members' rules`);
+  for (const room of rooms) out.push(`The room "${room}": importing makes each member its own Bot, with the room's bulletin in its members' rules; to bring them together, make a room from them with New room`);
   if (agents.some((agent) => isObject(agent["appearance"]) && agent["appearance"]["avatar"] !== undefined)) out.push("Avatar pictures: each Bot gets the nearest OpenBots color");
   const routines = Array.isArray(pkg["routines"]) ? pkg["routines"].filter(isObject) : [];
   if (routines.some((routine) => ["durationMinutes", "timeoutMinutes", "overlap", "continuity", "runOnStartup"].some((field) => routine[field] !== undefined))) {

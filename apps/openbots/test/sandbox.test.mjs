@@ -7,7 +7,10 @@ import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
 import {
+  BOT_TMP_MAX_BYTES,
   botsPath,
+  botsSandboxSupport,
+  botTmpTooLong,
   bwrapBelowFloor,
   BWRAP_FLAW_MESSAGE,
   BWRAP_MIN_VERSION,
@@ -541,6 +544,35 @@ describe("sandbox tools on the bots PATH", () => {
     const { bwrap, socat } = realTools();
     assert.equal(bwrapTrial(bwrap), null, bwrap);
     assert.equal(socatTrial(socat), null, socat);
+  });
+});
+
+describe("the Bots temp root fits the sandbox's sockets (QA v0.5 bug 12)", () => {
+  it("is fine up to 72 bytes, too long past it, in one line that says what to do", () => {
+    assert.equal(BOT_TMP_MAX_BYTES, 72);
+    const base = fs.realpathSync(os.tmpdir());
+    const fits = path.join(base, "x".repeat(BOT_TMP_MAX_BYTES - base.length - 1));
+    assert.equal(botTmpTooLong(fits), null);
+    const long = `${fits}y`;
+    const problem = botTmpTooLong(long);
+    assert.match(problem, /is too long for the sandbox's sockets \(73 bytes, at most 72\): give OpenBots a shorter folder \(OPEN_BOTS_HOME\)$/);
+    assert.match(botTmpTooLong(long, { dev: true }), /\(OPEN_BOTS_DEV_DIR\)$/);
+    // Bytes, not characters: two 2-byte letters in a 70-character name fit; three in 70 don't.
+    const pad = BOT_TMP_MAX_BYTES - base.length - 1;
+    assert.equal(botTmpTooLong(path.join(base, `éé${"x".repeat(pad - 4)}`)), null);
+    assert.match(botTmpTooLong(path.join(base, `ééé${"x".repeat(pad - 5)}`)), /\(73 bytes, at most 72\)/);
+    assert.doesNotMatch(problem, /\n/);
+    assert.equal(botTmpTooLong(""), null);
+  });
+
+  it("makes the Bots' sandbox unavailable on Linux, whatever the tools say", () => {
+    const tools = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-tmp-len-"));
+    const paths = { toolsDir: tools, botTmpDir: path.join(tools, "z".repeat(80)), sandboxTrials: { trial: () => null, relayTrial: () => null } };
+    const support = botsSandboxSupport(paths, { platform: "linux" });
+    assert.equal(support.available, false);
+    assert.match(support.missing.at(-1), /too long for the sandbox's sockets/);
+    assert.equal(botsSandboxSupport(paths, { platform: "darwin" }).available, true);
+    fs.rmSync(tools, { recursive: true, force: true });
   });
 });
 

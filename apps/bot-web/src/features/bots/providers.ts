@@ -81,6 +81,8 @@ export interface BotProviderChoices {
    * while unknown: the pickers' hints say "on your plan" only for these (fresh-install QA FI-02).
    */
   readonly proven: ReadonlySet<string> | null;
+  /** The server has said which providers it has (false while that is still loading). */
+  readonly loaded: boolean;
 }
 
 export function useBotProviderChoices(environmentId: EnvironmentId | null): BotProviderChoices {
@@ -124,6 +126,7 @@ export function useBotProviderChoices(environmentId: EnvironmentId | null): BotP
       driverOf: (instanceId: string) => choices.find((choice) => choice.instanceId === instanceId)?.driver ?? null,
       unavailableNote: (model: ModelRef) => unavailableModelNote(model, BOTS_PROVIDER_INSTANCE_ID, hostModels),
       proven,
+      loaded: info !== null,
     };
   }, [info, status, prefs, hostModels, proven]);
 }

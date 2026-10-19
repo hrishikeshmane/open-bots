@@ -8,15 +8,19 @@
 //            settings.json (`apiKeyHelper`, or its `env`); the server's own probe is what the web
 //            app shows, this is the hint. macOS keeps the login in the keychain: not judged there;
 //            nor on a dev stack (the fake agent)
+//   bots-off the server's settings have the Bots' instance turned off (`enabled: false`): set up,
+//            but nothing runs; `openbots setup` turns it back on; not on a dev stack (off unless
+//            --with-claude, by design)
 //   apps     a managed Executor this computer can't run, or one that keeps crashing (executorCli.mjs)
 import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { readOptions, SETTINGS_FILE } from "./control/botsSettings.mjs";
 import { controlPaths } from "./control/config.mjs";
-import { botsSandboxSupport } from "./control/sandbox.mjs";
+import { botsSandboxSupport, botTmpTooLong } from "./control/sandbox.mjs";
 import { managedExecutorTrouble } from "./executorCli.mjs";
 import { readServiceEnv } from "./serviceEnv.mjs";
+import { readT3Settings } from "./t3Settings.mjs";
 
 /** A cloud, API-key or token sign-in the Bots inherit: no login file is needed for it. */
 const INHERITED_SIGN_IN = Object.freeze(["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]);
@@ -33,8 +37,14 @@ function settingsSignIn(claudeBotsDir) {
   }
 }
 
+/** The server's settings have the Bots' instance (`claude-bots`) and it is turned off. */
+export function botsTurnedOff(layout) {
+  const instance = readT3Settings(path.join(layout.t3Home, "userdata", "settings.json"))?.providerInstances?.["claude-bots"];
+  return instance !== null && typeof instance === "object" && instance.enabled === false;
+}
+
 /**
- * `[{ id: "sandbox" | "sign-in" | "apps", text }]`, most basic first; empty when nothing local blocks.
+ * `[{ id: "sandbox" | "sign-in" | "bots-off" | "apps", text }]`, most basic first; empty when nothing local blocks.
  * `sandbox`, `executorTrouble` and `serviceEnv` are for tests.
  */
 export function statusBlockers(layout, { env = process.env, platform = process.platform, sandbox, executorTrouble = managedExecutorTrouble, serviceEnv } = {}) {
@@ -49,7 +59,9 @@ export function statusBlockers(layout, { env = process.env, platform = process.p
   })();
   if (platform !== "darwin" && !optional) {
     const support = sandbox ?? botsSandboxSupport(paths, { env });
-    if (!support.available) blockers.push({ id: "sandbox", text: `the sandbox isn't ready (${support.missing.join(", ")}): \`openbots tools install\` or \`openbots setup\`` });
+    const tooLong = sandbox === undefined && platform === "linux" ? botTmpTooLong(paths.botTmpDir, { dev: paths.dev === true }) : null;
+    if (tooLong !== null) blockers.push({ id: "sandbox", text: `the sandbox isn't ready: ${tooLong}` });
+    else if (!support.available) blockers.push({ id: "sandbox", text: `the sandbox isn't ready (${support.missing.join(", ")}): \`openbots tools install\` or \`openbots setup\`` });
   }
   // A dev stack runs the fake agent unless asked: no sign-in to need.
   if (platform !== "darwin" && !layout.dev) {
@@ -66,6 +78,8 @@ export function statusBlockers(layout, { env = process.env, platform = process.p
       blockers.push({ id: "sign-in", text: `the Bots aren't signed in: \`CLAUDE_CONFIG_DIR=${paths.claudeBotsDir} claude auth login\`` });
     }
   }
+  // Set up, but the server has them off: nothing runs (QA v0.5). A dev stack keeps them off unless --with-claude.
+  if (!layout.dev && fs.existsSync(paths.claudeBotsDir) && botsTurnedOff(layout)) blockers.push({ id: "bots-off", text: "the Bots are turned off on the server: `openbots setup` turns them on" });
   const apps = executorTrouble(layout);
   if (apps) blockers.push({ id: "apps", text: apps });
   return blockers;

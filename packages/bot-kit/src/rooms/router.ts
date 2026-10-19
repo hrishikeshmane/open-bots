@@ -139,20 +139,31 @@ function startChain(rootId: string, mentions: ReadonlyArray<string>, ctx: Router
   };
 }
 
-/** Wakes the next member when nothing runs, the room isn't paused and the budget allows. */
+/**
+ * Wakes the next member when nothing runs, the room isn't paused and the budget allows. A message
+ * whose last turn reached the budget pauses the room right then (v0.5 QA bug 6), not on the next send.
+ */
 function advance(router: RouterState, ctx: RouterContext, log: Array<LogDraft>): { router: RouterState; wake: RoomTurn | null } {
   let state = router;
+  let ended: RoomChain | null = null;
   for (;;) {
     if (state.state !== "active") return { router: state, wake: null };
     const chain = state.chain;
     if (chain !== null && chain.current !== null) return { router: state, wake: null };
     if (chain !== null && chain.pending.length === 0) {
+      ended = chain;
       state = { ...state, chain: null };
       continue;
     }
     if (chain === null) {
       const [next, ...rest] = state.queue;
-      if (next === undefined) return { router: state, wake: null };
+      if (next === undefined) {
+        if (ended !== null && overBudget(state, ctx)) {
+          log.push(event("budget", `This room used its ${Math.round(ctx.budget / 1000)}k tokens for today.`, { rootId: ended.rootId, round: 0 }));
+          return { router: { ...state, state: "paused", pausedReason: "budget" }, wake: null };
+        }
+        return { router: state, wake: null };
+      }
       state = { ...state, queue: rest, chain: startChain(next.id, next.mentions, ctx) };
       continue;
     }
@@ -330,6 +341,23 @@ export function onResume(router: RouterState, ctx: RouterContext): RouterStep {
   if (rootId !== null) log.push(event("resumed", "The room is going again.", { rootId, round: 0 }));
   const step = advance({ ...rest, state: "active" }, ctx, log);
   return { router: step.router, log, wake: step.wake, interrupt: null };
+}
+
+/**
+ * A new day in the owner's zone lifts a budget pause (the card's "It starts again tomorrow"): the
+ * room is active with today's budget, ready for the next message. What the pause held (a turn still
+ * to come, a queued message) is dropped and said once: nothing runs unattended on yesterday's ask.
+ * Anything else, or the same day: unchanged.
+ */
+export function onNewDay(router: RouterState, ctx: RouterContext): RouterStep {
+  const none = { router, log: [], wake: null, interrupt: null };
+  if (router.state !== "paused" || router.pausedReason !== "budget" || router.budget === undefined || router.budget.day === ctx.today) return none;
+  const { pausedReason: _reason, ...paused } = router;
+  const rootId = router.chain?.rootId ?? router.queue[0]?.id ?? null;
+  const held = (router.chain?.pending.length ?? 0) > 0 || router.queue.length > 0;
+  const log: Array<LogDraft> =
+    rootId === null ? [] : [event("resumed", held ? "A new day: this room's budget starts again. What waited didn't go: write again to go on." : "A new day: this room's budget starts again.", { rootId, round: 0 })];
+  return { router: { ...paused, state: "active", chain: null, queue: [], budget: budgetToday(router.budget, ctx.today) }, log, wake: null, interrupt: null };
 }
 
 /** Pauses for a reason that isn't the owner's (the store can't be read, a Bot left): nothing new wakes. */

@@ -322,11 +322,18 @@ export interface ChatLink {
   readonly status: "running" | "waiting" | "failed" | "done";
 }
 
+/**
+ * Whether a card in this chat still waits for the owner: one of a run still going (a request an
+ * ended run left behind is dead: nobody can answer it). The guard roomHost's needs-you uses too.
+ */
+export const cardWaitsIn = (thread: { readonly pendingRuntimeRequest?: ThreadSummary["pendingRuntimeRequest"] | null; readonly activeRunId?: string | null }): boolean =>
+  thread.pendingRuntimeRequest != null && thread.activeRunId != null;
+
 /** How a chat's latest run ended: "failed", "waiting" (a card waits for the owner), "running" or "done". */
 export function chatRunStatus(thread: Pick<ThreadSummary, "lastError" | "activityRunStatus" | "status"> & { readonly pendingRuntimeRequest?: ThreadSummary["pendingRuntimeRequest"]; readonly activeRunId?: string | null }): ChatLink["status"] {
   if (thread.lastError) return "failed";
   // A card of its run still going (a request left by an ended run is no wait).
-  if (thread.pendingRuntimeRequest != null && thread.activeRunId != null) return "waiting";
+  if (cardWaitsIn(thread)) return "waiting";
   return thread.activityRunStatus === "running" || thread.status === "running" ? "running" : "done";
 }
 

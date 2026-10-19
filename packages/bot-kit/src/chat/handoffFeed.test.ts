@@ -9,7 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { deliveredMessages, type HandoffRecord } from "../handoffs/record.ts";
 import type { RunOrigin } from "../handoffs/origin.ts";
-import { createBotFeedDeriver, type BotFeedRow, type FeedOptions } from "./feed.ts";
+import { createBotFeedDeriver, withoutOnceOnly, type BotFeedRow, type FeedOptions } from "./feed.ts";
 
 const T0 = "2026-10-16T10:00:00.000Z";
 const at = (seconds: number) => `2026-10-16T10:${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}.000Z`;
@@ -124,6 +124,7 @@ describe("cards in a handoff run", () => {
     const card = only(derive(view(), { handoffs: { ...handoffs([], () => "room"), roomName: "Launch crew" } }), "approval")[0]!;
     expect(card.actions.map((action) => action.decision)).toEqual(["accept", "decline"]);
     expect(card.note).toBe("Asked in Launch crew. Allow once or Deny: nothing here is kept for later.");
+    expect(withoutOnceOnly(card.note)).toBe("Asked in Launch crew.");
   });
 
   it("fails closed when nobody can tell who started the run (the ledger can't be read)", () => {

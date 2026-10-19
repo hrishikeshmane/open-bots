@@ -5,6 +5,8 @@
  */
 import type { RoutineInput, RoutineView } from "@open-bots/t3-adapter/types";
 
+import { scheduleClock } from "../chat/schedule.ts";
+
 import {
   isoToT3Weekdays,
   MIN_SPEC_ROUTINE_INTERVAL_MS,
@@ -138,8 +140,12 @@ function every(ms: number): string {
   return `Every ${minutes} minutes`;
 }
 
-/** "Weekdays at 07:30", "Mondays at 09:00", "Every 2 hours", "On a webhook". */
-export function describeSchedule(schedule: RoutineSpec["schedule"]): string {
+/**
+ * "Weekdays at 7:30 AM", "Mondays at 9:00 AM", "Every 2 hours", "On a webhook": the time as the
+ * routines pane and the week write it (chat `scheduleClock`), never the file's 24-hour "07:30"
+ * (v0.5 QA: the sharing screens said 24-hour while everything else said 12-hour).
+ */
+export function describeSchedule(schedule: RoutineSpec["schedule"], locale?: string): string {
   switch (schedule.type) {
     case "interval":
       return every(schedule.everyMs);
@@ -147,7 +153,7 @@ export function describeSchedule(schedule: RoutineSpec["schedule"]): string {
       return "On a webhook";
     case "fixed_time": {
       const days = schedule.weekdays === undefined ? [] : [...new Set(schedule.weekdays)].toSorted((a, b) => a - b);
-      const when = `at ${schedule.timeOfDay}`;
+      const when = `at ${scheduleClock(schedule.timeOfDay, locale) ?? schedule.timeOfDay}`;
       if (days.length === 0 || days.length === 7) return `Daily ${when}`;
       if (days.join(",") === "1,2,3,4,5") return `Weekdays ${when}`;
       if (days.join(",") === "6,7") return `Weekends ${when}`;

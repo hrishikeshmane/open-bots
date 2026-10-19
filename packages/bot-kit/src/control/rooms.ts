@@ -33,6 +33,16 @@ export interface RoomView {
   readonly updatedAt: string | null;
 }
 
+/**
+ * The room as the page shows it: a budget pause only while today's spend is at the limit. The room
+ * host lifts the pause on the owner's next day; until its next tick reads that, the view's budget
+ * (today's) already says 0 used, so the page shows the room going, as the card promised ("It starts
+ * again tomorrow"), and the owner's next message is taken (the router takes it on a new day).
+ */
+export function roomAsShown(view: RoomView): RoomView {
+  return view.state === "paused" && view.pausedReason === "budget" && view.budget.spent < view.budget.limit ? { ...view, state: "active", pausedReason: null } : view;
+}
+
 export type RoomLineKind = "owner" | "reply" | "handoff" | "event";
 
 export interface RoomLine {

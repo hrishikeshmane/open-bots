@@ -17,7 +17,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { PATCHELF_VERSION } from "./compatFetch.mjs";
-import { findPlatformPackage, findServerPackage, setTreeWritable } from "./install.mjs";
+import { findPlatformPackage, findServerPackage, missingPlatformMessage, setTreeWritable } from "./install.mjs";
 import { APP_DIR, ensureServerHome } from "./paths.mjs";
 
 // The server is found only beside this launcher (install.mjs serverSearchDirs), never through
@@ -38,8 +38,9 @@ function platformPackageDir() {
   const dir = findPlatformPackage(APP_DIR, serverDir());
   if (dir === null) {
     throw new Error(
-      `the chat server for this platform (${process.platform}-${process.arch}) is missing next to ${APP_DIR}. In a checkout run \`npm run setup\`, ` +
-        "otherwise reinstall OpenBots (it is published for darwin-arm64, linux-x64, linux-arm64, win32-x64 and win32-arm64).",
+      missingPlatformMessage(APP_DIR, {
+        otherwise: "in a checkout run `npm run setup`, otherwise reinstall OpenBots (it is published for darwin-arm64, linux-x64, linux-arm64, win32-x64 and win32-arm64)",
+      }),
     );
   }
   return dir;

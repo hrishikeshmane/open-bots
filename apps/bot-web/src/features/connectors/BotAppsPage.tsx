@@ -94,7 +94,7 @@ export function BotAppsPage() {
             title={support.reason}
           >
             Codex's sandbox restricts writes but not reads, so a Codex Bot could read the key that opens every connected account. Apps work with Bots that
-            run on the Claude bots instance.
+            run on Claude.
           </Notice>
         ) : (
           <ExecutorGate executor={executor} notConfigured={(off) => <AppsStart current="turn-on" status={off} steps={appsSetupSteps({ status: off, apps: null, overview: null }).steps} />}>

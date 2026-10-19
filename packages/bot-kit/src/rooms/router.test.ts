@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { decodeRoomState } from "../domain/room.ts";
-import { addTurn, budgetLabel, budgetToday, DEFAULT_ROOM_BUDGET, MAX_ROOM_BUDGET, MIN_TURN_ESTIMATE, newRouter, onAdvance, onOwnerMessage, onResume, onStop, onTurnFinished, type RouterContext, type RouterState, type RouterStep } from "./router.ts";
+import { addTurn, budgetLabel, budgetToday, DEFAULT_ROOM_BUDGET, MAX_ROOM_BUDGET, MIN_TURN_ESTIMATE, newRouter, onAdvance, onNewDay, onOwnerMessage, onResume, onStop, onTurnFinished, type RouterContext, type RouterState, type RouterStep } from "./router.ts";
 
 const id = (n: number) => `rm_${String(n).padStart(26, "0")}`;
 const members = [
@@ -174,6 +174,44 @@ describe("RoomRouter", () => {
     expect(raised.wake?.slug).toBe("editor");
     const tomorrow = onOwnerMessage(step.router, { id: id(4), text: "more", mentions: [] }, { ...small, today: "2026-10-19" });
     expect(tomorrow.refused).toBeUndefined();
+  });
+
+  it("pauses as soon as a message's last turn reaches the budget, not on the next send (v0.5 QA bug 6)", () => {
+    const small = { ...ctx, budget: 3000 };
+    let step = onOwnerMessage(newRouter(ctx.today), { id: id(1), text: "x", mentions: ["researcher", "writer"] }, small);
+    step = reply(step.router, "a", 2, { tokens: 1500 }, small);
+    expect(step.wake?.slug).toBe("writer");
+    step = reply(step.router, "b", 3, { tokens: 1500 }, small);
+    expect(step.wake).toBeNull();
+    expect(step.router).toMatchObject({ state: "paused", pausedReason: "budget", chain: null });
+    expect(step.log.at(-1)).toMatchObject({ event: { code: "budget" }, causation: { rootId: id(1) } });
+    // Under the budget, the room rests active.
+    const roomy = { ...ctx, budget: 3001 };
+    let under = onOwnerMessage(newRouter(ctx.today), { id: id(1), text: "x", mentions: ["researcher", "writer"] }, roomy);
+    under = reply(under.router, "a", 2, { tokens: 1500 }, roomy);
+    under = reply(under.router, "b", 3, { tokens: 1500 }, roomy);
+    expect(under.router.state).toBe("active");
+    expect(under.log.some((line) => line.event?.code === "budget")).toBe(false);
+    // Raised, it resumes with nothing to run; tomorrow a message goes.
+    expect(onResume(step.router, { ...small, budget: 10_000 }).router.state).toBe("active");
+    expect(onOwnerMessage(step.router, { id: id(4), text: "more", mentions: [] }, { ...small, today: "2026-10-19" }).refused).toBeUndefined();
+  });
+
+  it("a new day lifts a budget pause: active on today's budget, what it held dropped and said once; the same day nothing changes (v0.5 review)", () => {
+    const small = { ...ctx, budget: 2500 };
+    let step = onOwnerMessage(newRouter(ctx.today), { id: id(1), text: "x", mentions: ["researcher", "writer"] }, small);
+    step = reply(step.router, "a", 2, { tokens: 3000 }, small);
+    expect(step.router).toMatchObject({ state: "paused", pausedReason: "budget" });
+    expect(step.router.chain?.pending.length).toBe(1);
+    expect(onNewDay(step.router, small).router).toBe(step.router);
+    const next = onNewDay(step.router, { ...small, today: "2026-10-19" });
+    expect(next.router).toMatchObject({ state: "active", chain: null, queue: [], budget: { day: "2026-10-19", spent: 0 } });
+    expect(next.router.pausedReason).toBeUndefined();
+    expect(next.wake).toBeNull();
+    expect(next.log).toEqual([expect.objectContaining({ event: { code: "resumed" }, text: "A new day: this room's budget starts again. What waited didn't go: write again to go on." })]);
+    // A stop isn't lifted by the day.
+    const stopped = { ...step.router, pausedReason: "stopped" as const };
+    expect(onNewDay(stopped, { ...small, today: "2026-10-19" }).router).toBe(stopped);
   });
 
   it("budget fails closed: an unreadable turn counts at the estimate, a run counts once", () => {

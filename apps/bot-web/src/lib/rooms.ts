@@ -2,14 +2,18 @@
  * Rooms (docs/hld/handoffs-rooms.md "Rooms phase 1 (v0.5)") as bot-web sees them: the launcher's
  * room host is the only writer of a room's log, so the feed, who works now, the budget and every
  * author come from `GET /v1/rooms…` (bot-kit control `rooms`), never from a chat's text. A room's
- * page reads its room and new log lines often while it is open; the sidebar reads the list now and
- * then. Fail closed: no launcher, no rooms (the routes are the launcher's).
+ * page reads its room and new log lines often while it is open, and what it reads updates the
+ * sidebar's row too; the sidebar reads the list again whenever a member's seat chat changes in T3's
+ * live shell (the chat's own updates: a run starting or ending, a card), else now and then. Fail
+ * closed: no launcher, no rooms (the routes are the launcher's).
  */
 import type { RoomLine, RoomView } from "@open-bots/bot-kit/control";
-import { newRoomMessageId } from "@open-bots/bot-kit/control";
-import { useSyncExternalStore } from "react";
+import { newRoomMessageId, roomAsShown } from "@open-bots/bot-kit/control";
+import type { EnvironmentId } from "@open-bots/t3-adapter";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
 import { launcherControlClient } from "~/connection/control";
+import { useShellState } from "~/connection/hooks";
 
 export type { RoomLine, RoomMemberView, RoomView } from "@open-bots/bot-kit/control";
 
@@ -62,7 +66,7 @@ export function refreshRooms(): Promise<void> {
   }
   listInflight = control.rooms
     .list()
-    .then((result) => publishList(result.ok ? { status: "ready", rooms: result.value.rooms, max: result.value.max, problem: null } : { ...list, status: list.status === "ready" ? "ready" : "error", problem: result.error }))
+    .then((result) => publishList(result.ok ? { status: "ready", rooms: result.value.rooms.map(roomAsShown), max: result.value.max, problem: null } : { ...list, status: list.status === "ready" ? "ready" : "error", problem: result.error }))
     .finally(() => {
       listInflight = null;
     });
@@ -135,7 +139,11 @@ export function refreshRoom(slug: string): Promise<void> {
         return;
       }
       const lines = log.ok ? [...before.lines, ...log.value.filter((line) => !before.lines.some((seen) => seen.id === line.id))].slice(-2000) : before.lines;
-      publishPage(slug, { status: "ready", room: room.value, lines, problem: log.ok ? null : log.error });
+      // A budget pause shows only while today's spend is at the limit (the host lifts it on a new day).
+      const shown = roomAsShown(room.value);
+      publishPage(slug, { status: "ready", room: shown, lines, problem: log.ok ? null : log.error });
+      // The sidebar's row says what the open room says, at once (v0.5 QA bug 10: it lagged ~15 s).
+      if (list.status === "ready" && list.rooms.some((known) => known.slug === slug)) publishList({ ...list, rooms: list.rooms.map((known) => (known.slug === slug ? shown : known)) });
     })
     .finally(() => pageInflight.delete(slug));
   pageInflight.set(slug, task);
@@ -178,6 +186,45 @@ export function useRoom(slug: string): RoomPage {
     (listener) => subscribePage(slug, listener),
     () => pages.get(slug) ?? PAGE_LOADING,
   );
+}
+
+// ---- live: a member's seat chat changed ------------------------------------------------------------
+
+/** After a seat changes, the room host logs it a moment later: read again then too. */
+const SEAT_FOLLOW_UPS_MS = [1_200, 4_000];
+
+/**
+ * Reads the rooms again the moment a member's seat chat changes in T3's live shell (a run starts or
+ * ends, a card comes or goes): the same pushed updates a chat's own view follows, so a room's row
+ * keeps up with it instead of the list's slow read (v0.5 QA bug 10). The open room reads again too.
+ */
+export function useRoomsLive(environmentId: EnvironmentId | null, rooms: ReadonlyArray<RoomView>): void {
+  const shell = useShellState(environmentId);
+  const seats = useMemo(() => new Set(rooms.flatMap((room) => room.members.flatMap((member) => (member.threadId === null ? [] : [member.threadId])))), [rooms]);
+  const signature = useMemo(
+    () =>
+      (shell?.threads ?? [])
+        .filter((thread) => seats.has(thread.id))
+        .map((thread) => `${thread.id}:${thread.status}:${thread.activeRunId ?? ""}:${thread.latestRunId ?? ""}:${thread.pendingRuntimeRequest?.id ?? ""}:${thread.latestRunCompletedAt ?? ""}`)
+        .toSorted()
+        .join("|"),
+    [shell?.threads, seats],
+  );
+  const seen = useRef<string | null>(null);
+  useEffect(() => {
+    const first = seen.current === null;
+    seen.current = signature;
+    if (first || signature === "") return;
+    const read = () => {
+      void refreshRooms();
+      for (const [slug, listeners] of pageListeners) if (listeners.size > 0) void refreshRoom(slug);
+    };
+    read();
+    const timers = SEAT_FOLLOW_UPS_MS.map((delay) => window.setTimeout(read, delay));
+    return () => {
+      for (const timer of timers) window.clearTimeout(timer);
+    };
+  }, [signature]);
 }
 
 // ---- what the owner does ---------------------------------------------------------------------------

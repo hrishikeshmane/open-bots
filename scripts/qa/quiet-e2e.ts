@@ -41,6 +41,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { chatPathSegment } from "../../packages/bot-kit/src/bots/chats.ts";
 import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
@@ -356,16 +357,31 @@ try {
       await sleep(400);
     }
   };
+  /**
+   * A Bot's chats: its home chat, and the chats deliveries went into (newest last), from every Bot's
+   * ledger. Since v0.5 a delivered handoff (and an answer sent back) runs in a new chat of its own,
+   * "Handoff from <Bot>", never the home chat (as handoffs-e2e.ts finds them).
+   */
+  const chatsOf = async (slug: string) => {
+    const all = [...(await records(CHIEF)), ...(await records(INBOX)), ...(await records(SCOUT))];
+    const made = all.flatMap((record) => [record.target.botId === slug ? record.delivery?.threadId : undefined, record.source.botId === slug ? record.answer?.delivery?.threadId : undefined]).filter((id): id is string => typeof id === "string");
+    return [homes[slug]!, ...new Set(made)];
+  };
+  /** A Bot's open card, in any of its chats (newest first), with the chat it is in. */
   const pendingCard = async (slug: string, ms = 30_000) => {
     const deadline = Date.now() + ms;
     for (;;) {
-      const chat = await withT3Script(t3(), (client) => client.threadChat(homes[slug]!));
-      const card = chat.pending.approvals.find((approval) => approval.live);
-      if (card) return card;
+      for (const threadId of (await chatsOf(slug)).reverse()) {
+        const chat = await withT3Script(t3(), (client) => client.threadChat(threadId));
+        const card = chat.pending.approvals.find((approval) => approval.live);
+        if (card) return { ...card, threadId };
+      }
       if (Date.now() > deadline) return null;
       await sleep(300);
     }
   };
+  /** One of a Bot's side chats (a handoff's own chat), by its URL. */
+  const chatUrl = (slug: string, threadId: string) => `${web}/bots/${slug}/chats/${chatPathSegment(threadId)}`;
 
   await ownerSend(INBOX, "Sorted 14 newsletters into Later.");
   await ownerSend(CHIEF, "/script handoff inbox");
@@ -719,10 +735,12 @@ try {
   // ---- S6: the pair's rule sends the next one; rule-driven and provenance lines never fold -----
   // Inbox Triage's handoff run asks first; a run nobody attended offers Allow once and Deny only.
   const delivered = r1 === null ? null : await waitRecord(CHIEF, (record) => record.id === r1.id && ["working", "answer-awaiting-owner"].includes(record.state), 60_000);
-  check("the handoff was delivered into Inbox Triage's chat", delivered !== null, (await records(CHIEF)).map((record) => record.state));
+  // Since v0.5 it runs in a new chat of Inbox Triage's own ("Handoff from Chief of Staff"), not its home chat.
+  const handoffChat = delivered?.delivery?.threadId ?? null;
+  check("the handoff was delivered into Inbox Triage's chat (its own new chat)", delivered !== null && handoffChat !== null && handoffChat !== homes[INBOX], { states: (await records(CHIEF)).map((record) => record.state), chat: handoffChat });
   const receiverCard = await pendingCard(INBOX, 60_000);
   const receiver = browse("receiver", [
-    { goto: `${web}/bots/${INBOX}` },
+    { goto: handoffChat === null ? `${web}/bots/${INBOX}` : chatUrl(INBOX, handoffChat) },
     ...settle("[data-testid=approval-card]"),
     state("receiver-card"),
     { click: "[data-testid=approval-card] [data-decision=accept]" },
@@ -744,7 +762,9 @@ try {
   await ownerSend(CHIEF, "/script handoff inbox");
   const r2 = await waitRecord(CHIEF, (record) => record.id !== r1?.id && record.consent?.by === "rule" && record.state !== "awaiting-owner", 60_000);
   check("the second handoff went by the pair's rule, nobody tapping", r2 !== null, (await records(CHIEF)).map((record) => [record.state, record.consent?.by]));
-  if (r2 !== null) await waitRecord(CHIEF, (record) => record.id === r2.id && ["working", "answer-awaiting-owner", "done"].includes(record.state), 60_000);
+  const r2Sent = r2 === null ? null : await waitRecord(CHIEF, (record) => record.id === r2.id && ["working", "answer-awaiting-owner", "done"].includes(record.state), 60_000);
+  // Each delivery has its own chat since v0.5: the handed-over messages are one in each.
+  const peerChats = [delivered?.delivery?.threadId, r2Sent?.delivery?.threadId].filter((id): id is string => typeof id === "string");
   const rules = browse("rules", [
     { goto: `${web}/bots/${CHIEF}` },
     ...settle("[data-testid=handoff-card]"),
@@ -760,10 +780,7 @@ try {
     state("rule-chief-opened"),
     ...shots("16-rules-from-line-1440"),
     { eval: "localStorage.setItem('openbots:details-open', 'false'), 'noop'" },
-    { goto: `${web}/bots/${INBOX}` },
-    ...settle("[data-testid=peer-message]"),
-    state("rule-inbox"),
-    ...shots("17-peer-1440"),
+    ...peerChats.flatMap((threadId, index) => [{ goto: chatUrl(INBOX, threadId) }, ...settle("[data-testid=peer-message]"), state(`rule-inbox-${index}`), ...shots(`17-peer-${index + 1}-1440`)]),
     // A phone, scrolled: the feed runs under the header, "Asks first" stays on solid ground.
     { viewport: [390, 844] },
     { goto: `${web}/bots/${CHIEF}` },
@@ -777,8 +794,9 @@ try {
   const ruleChief = (rules.get("rule-chief") ?? null) as State | null;
   const ruleNote = ruleChief?.notes.find((note) => note.text.startsWith("Sent by your rule")) ?? null;
   check("S6: 'Sent by your rule (Chief of Staff → Inbox Triage)' shows on the card, never folded", ruleNote !== null && ruleNote.text.startsWith("Sent by your rule (Chief of Staff → Inbox Triage)") && ruleNote.visible && !ruleNote.folded, ruleChief?.notes);
-  const ruleInbox = (rules.get("rule-inbox") ?? null) as State | null;
-  check("S6: provenance: Inbox Triage's chat labels each handed-over message, visible, never folded", (ruleInbox?.peers.length ?? 0) >= 2 && ruleInbox!.peers.every((peer) => peer.labelVisible && peer.label !== "" && !peer.folded), ruleInbox?.peers);
+  // Inbox Triage's handoff chats, together: every handed-over message, in whichever chat it landed.
+  const inboxPeers = peerChats.flatMap((_, index) => ((rules.get(`rule-inbox-${index}`) ?? null) as State | null)?.peers ?? []);
+  check("S6: provenance: Inbox Triage's chats label each handed-over message, visible, never folded", peerChats.length === 2 && inboxPeers.length >= 2 && inboxPeers.every((peer) => peer.labelVisible && peer.label !== "" && !peer.folded), { chats: peerChats.length, peers: inboxPeers });
   const chiefLine = (rules.get("rule-chief-line") ?? null) as State | null;
   check(
     "S3/S4: 'Asks first' never overclaims: Chief's line counts its saved rule ('Asks first · 1 rule · No apps') and its tap opens Rules",
@@ -795,7 +813,7 @@ try {
     scrolled?.phoneHeader !== null && scrolled?.phoneHeader !== undefined && scrolled.phoneHeader.rowBottom <= scrolled.phoneHeader.solidBottom + 0.5 && /calc\(100% - 18px\)/.test(scrolled.phoneHeader.background) && scrolled.safety[0]?.inView === true && (scrolledFeed?.scrollable !== true || (scrolledFeed.scrollTop ?? 0) > 0),
     { header: scrolled?.phoneHeader, feed: scrolledFeed, safety: scrolled?.safety },
   );
-  check("S6: …the one the rule sent says so: 'Allowed by your rule (Chief of Staff → Inbox Triage)'", ruleInbox?.peers.some((peer) => (peer.consent ?? "").startsWith("Allowed by your rule (Chief of Staff → Inbox Triage)")) === true, ruleInbox?.peers.map((peer) => peer.consent));
+  check("S6: …the one the rule sent says so: 'Allowed by your rule (Chief of Staff → Inbox Triage)'", inboxPeers.some((peer) => (peer.consent ?? "").startsWith("Allowed by your rule (Chief of Staff → Inbox Triage)")), inboxPeers.map((peer) => peer.consent));
 
   // ---- M5 part B: the setup wizard, New Bot in one tap, Settings in six sections ------------------
   const sstate = (label: string) => json(label, `return (${settingsState.toString()})();`);
@@ -902,7 +920,7 @@ try {
     const phoneWizard = (m5b.get("wizard-390") ?? null) as WizardState | null;
     check("7: at 390 the wizard fits the screen", phoneWizard?.shown === true && phoneWizard.fits === true, phoneWizard);
   }
-  check(`8: New Bot at 1440 has ${m5bCounts["new-bot-1440"]?.total} elements (four tiles, Customize each, Start blank)`, (m5bCounts["new-bot-1440"]?.total ?? 99) <= 16, m5bCounts["new-bot-1440"]?.items);
+  check(`8: New Bot at 1440 has ${m5bCounts["new-bot-1440"]?.total} elements (four tiles, Customize each, Start blank, and New room once there are two Bots: v0.5)`, (m5bCounts["new-bot-1440"]?.total ?? 99) <= 16, m5bCounts["new-bot-1440"]?.items);
   check(`8: the short form has ${m5bCounts["customize-1440"]?.total} elements (the full form was ~60 by hand)`, (m5bCounts["customize-1440"]?.total ?? 99) <= 24, m5bCounts["customize-1440"]?.items);
   const gallery = m5b.get("new-bot") as { tiles: number; customize: number; form: boolean; kbd: number } | undefined;
   check("8: New Bot shows four one-tap tiles with Customize, no form, no key hints", gallery?.tiles === 4 && gallery.customize === 4 && !gallery.form && gallery.kbd === 0, gallery);

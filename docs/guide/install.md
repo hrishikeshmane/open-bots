@@ -19,7 +19,9 @@ hosts, other ports, other state dirs, paired browsers, and a full removal.
 ## What you install
 
 `npx openbots` (or `npm i -g openbots`, then `openbots`) runs `openbots setup` when nothing is
-installed yet. With an install present, any copy of the command runs that install's.
+installed yet and it runs in a terminal; without one (a script, CI) a bare command is `status`, so
+run `openbots setup --yes` there. With an install present, any copy of the command runs that
+install's (a bare one is `status`).
 
 - **One package.** It holds the launcher, the web app and the exact chat server it was tested
   with, as an npm dependency pinned to one version. There is no server to install by hand, and an
@@ -28,7 +30,15 @@ installed yet. With an install present, any copy of the command runs that instal
   3774), OpenBots never changes it, reads from it or connects to it. The launcher refuses those
   ports on every command, and its service has its own name (`openbots`), never that server's.
 - **The npm package isn't published yet.** Build the same package from a checkout with
-  `npm run pack` (it prints the tarball's path and sha256), then `npx --yes --package=./.cache/pack/openbots-<version>.tgz openbots` (npm 11 runs a bare tarball path as a file).
+  `npm run setup && npm run build`, then `npm run pack` (it prints the tarball's path and sha256,
+  e.g. `.cache/pack/openbots-0.5.0.tgz`), then
+  `npx --yes --package=./.cache/pack/openbots-<version>.tgz openbots` (npm 11 runs a bare tarball
+  path as a file). That installs OpenBots into `~/.openbots/app` and runs setup; from then on use
+  `openbots`.
+- **npx a second time.** npm 11 reuses its npx folder for the same package and, installing over
+  it, drops the chat server's platform package (it checks the libc of packages bundled inside it).
+  An install is already safe in `~/.openbots/app`; a fresh one from that folder stops with one line
+  naming the folder (`~/.npm/_npx/<hash>`): remove it and run the same `npx` command again.
 - **Disk:** about 1 GB for an install: each version is about 350 MB, setup keeps two, and the
   server's runtime copy in `~/.openbots/runtime` is about 300 MB. Chats grow from there.
 

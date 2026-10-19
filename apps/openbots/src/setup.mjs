@@ -24,7 +24,7 @@ import * as path from "node:path";
 
 import { controlPaths, controlUrl, credentialHint, credentialLookingDirs } from "./control/config.mjs";
 import { executorHostProblem, readExecutorConfig } from "./control/executor.mjs";
-import { botsSandboxSupport, findOnPath } from "./control/sandbox.mjs";
+import { botsSandboxSupport, botTmpTooLong, findOnPath } from "./control/sandbox.mjs";
 import { readControlToken } from "./control/token.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion, onPath, pruneVersions, readInstall, switchCurrent, writeInstall, writeShim } from "./install.mjs";
 import { importKit, PACKAGED } from "./kit.mjs";
@@ -174,8 +174,13 @@ export async function runSetup(ctx) {
   out();
   out("Sandbox: Bots run their commands inside bubblewrap.");
   const paths = controlPaths(layout);
+  const tooLong = process.platform === "linux" ? botTmpTooLong(paths.botTmpDir, { dev: paths.dev === true }) : null;
   if (process.platform === "darwin") {
     ok("Sandbox", "Claude Code's own sandbox on macOS (OpenBots doesn't check it yet)");
+  } else if (tooLong !== null) {
+    // No tool fixes a path that is too long: say so first, offer nothing.
+    warn("Sandbox", `not ready: ${tooLong}`);
+    nexts.push("the sandbox: set OPEN_BOTS_HOME to a shorter folder, then run `openbots setup` again");
   } else {
     let support = botsSandboxSupport(paths);
     if (support.available) ok("Sandbox", `bubblewrap and socat passed the sandbox check (${short(path.dirname(support.binaries.bwrap ?? ""))})`);
@@ -431,7 +436,10 @@ function firstBotStep(ctx, paths) {
 /** --check: what the server's settings say about the Bots' instance, without starting or writing anything. */
 function botsReport(ctx, paths) {
   const instance = readT3Settings(paths.t3SettingsFile ?? path.join(ctx.layout.t3Home, "userdata", "settings.json"))?.providerInstances?.["claude-bots"];
-  return instance?.config?.homePath ? { configDir: instance.config.homePath, authenticated: false } : { configDir: null, problem: "not yet (setup does it)" };
+  if (!instance?.config?.homePath) return { configDir: null, problem: "not yet (setup does it)" };
+  // Set up only while the server has them on (QA v0.5): off, nothing runs.
+  if (instance.enabled === false) return { configDir: null, problem: "turned off on the server; `openbots setup` turns them on" };
+  return { configDir: instance.config.homePath, authenticated: false };
 }
 
 /** A POST to this install's launcher API with its token (verifyTargets ran first). */
@@ -529,6 +537,14 @@ export async function installSelf({ layout, version, pin, binDir, decide }) {
 }
 
 /** This launcher runs from an installed version (not npx's cache, an `npm i -g`, or a checkout). */
+/**
+ * The arguments that hand a command to another copy of the launcher (the install, from npx's):
+ * this copy's own, with the command it chose first when none was typed. A bare `npx openbots` is
+ * `setup` only while nothing is installed, and the copy it hands to runs once it is, so it would
+ * read the same empty argv as `status` (QA v0.5 bug 3).
+ */
+export const handOffArgs = (argv, command, typed) => (typed === undefined ? [command, ...argv] : [...argv]);
+
 export function runningFromInstall(layout) {
   const versions = canonicalPath(appPaths(layout).versionsDir);
   const here = canonicalPath(APP_DIR);

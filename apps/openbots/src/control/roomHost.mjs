@@ -451,9 +451,12 @@ export function createRoomHost({
       const recent = await readRoomLog(paths, slug, { limit: 200, days: 2 });
       if (recent.lines.some((line) => line.id === id) || state.router.queue.some((queued) => queued.id === id) || state.router.chain?.rootId === id) return { result: { id, repeated: true } };
       const scan = kit.scanMentions(text, botMembers(spec).map((member) => ({ slug: member.slug, mentionName: member.mentionName })));
-      const step = kit.onOwnerMessage(state.router, { id, text: text.trim(), mentions: scan.mentions }, ctx);
+      // A new day lifts a budget pause first (as the tick would), so a message sent before the tick
+      // never resumes yesterday's held turn: only this message goes.
+      const day = kit.onNewDay(state.router, ctx);
+      const step = kit.onOwnerMessage(day.router, { id, text: text.trim(), mentions: scan.mentions }, ctx);
       if (step.refused) throw conflict(step.refused);
-      return { state: { ...state, router: step.router }, log: step.log, result: { id, mentions: scan.mentions, unknown: scan.unknown } };
+      return { state: { ...state, router: step.router }, log: [...day.log, ...step.log], result: { id, mentions: scan.mentions, unknown: scan.unknown } };
     });
     kick();
     return result;
@@ -781,7 +784,17 @@ export function createRoomHost({
       return;
     }
     problems.delete(slug);
-    const { spec, state } = read;
+    let { spec, state } = read;
+    // A budget pause lifts on the owner's next day (the card says it starts again tomorrow).
+    if (state.router.state === "paused" && state.router.pausedReason === "budget") {
+      const lifted = await update(slug, async ({ state: current, ctx }) => {
+        const kit = await loadRoomsKit();
+        const step = kit.onNewDay(current.router, ctx);
+        return step.router === current.router ? null : { state: { ...current, router: step.router }, log: step.log, result: true };
+      });
+      if (lifted.result === true) log(`rooms: ${slug}: a new day lifted its budget pause`);
+      state = lifted.state;
+    }
     await outsiders(slug, state);
     const turn = state.router.chain?.current ?? null;
     if (turn === null) {

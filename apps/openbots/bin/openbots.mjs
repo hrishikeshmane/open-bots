@@ -30,7 +30,7 @@ import { DEFAULT_WEB_ROOT, PACKAGED } from "../src/kit.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion, readInstall } from "../src/install.mjs";
 import { runUninstall, uninstallPlan } from "../src/uninstall.mjs";
 import { fetchRelease, provideServer, runUpdate, supervisorVersion, versionLauncher } from "../src/update.mjs";
-import { installSelf, runSetup, runningFromInstall } from "../src/setup.mjs";
+import { handOffArgs, installSelf, runSetup, runningFromInstall } from "../src/setup.mjs";
 import { markStopped, serviceProblemText, serviceWords, stopMarked } from "../src/service.mjs";
 import { createServiceCli } from "../src/serviceCli.mjs";
 import { applyHostEnv, applyServiceEnv, HOST_LAYOUT_VARIABLES, hostEnvFile } from "../src/serviceEnv.mjs";
@@ -294,6 +294,8 @@ try {
 // `npx openbots` with nothing installed sets it up (install-v04 §3.1); otherwise a bare command is `status`.
 // "Nothing installed" is no installed launcher (an uninstall keeps the data, not the install).
 const command = positionals[0] ?? (PACKAGED && !layout.dev && !fs.existsSync(appPaths(layout).launcher) && process.stdin.isTTY && process.stdout.isTTY ? "setup" : "status");
+// Another copy this one hands the command to gets it spelled out: it decides nothing again.
+const handedArgs = handOffArgs(process.argv.slice(2), command, positionals[0]);
 // A service doesn't inherit a shell: `run` and the cron lines' `--from-service` apply the PATH and
 // the provider variables setup saved (serviceEnv.mjs), before anything resolves a program.
 // This host's own settings (config/host.env) follow, on every command and both layouts, last so they win.
@@ -311,7 +313,7 @@ try {
 if (PACKAGED && !layout.dev && !["setup", "update", "uninstall"].includes(command)) {
   const installed = appPaths(layout).launcher;
   if (fs.existsSync(installed) && canonicalPath(installed) !== canonicalPath(path.join(APP_DIR, "bin", "openbots.mjs"))) {
-    const delegated = spawnSync(process.execPath, [installed, ...process.argv.slice(2)], { stdio: "inherit", env: process.env });
+    const delegated = spawnSync(process.execPath, [installed, ...handedArgs], { stdio: "inherit", env: process.env });
     process.exit(delegated.status ?? 1);
   }
 }
@@ -1354,8 +1356,14 @@ switch (command) {
     // here on (the server, the service) is the install's, never a cache that can go away.
     if (PACKAGED && !values.check && !runningFromInstall(layout)) {
       say(`installing OpenBots ${VERSION} into ${appPaths(layout).appRoot} …`);
-      const installed = await installSelf({ layout, version: VERSION, pin, binDir, decide });
-      const handed = spawnSync(process.execPath, [appPaths(layout).launcher, ...process.argv.slice(2)], {
+      let installed;
+      try {
+        installed = await installSelf({ layout, version: VERSION, pin, binDir, decide });
+      } catch (error) {
+        // One plain line, never a stack: what is wrong and what to do (QA v0.5 bug 4).
+        die(error.message);
+      }
+      const handed = spawnSync(process.execPath, [appPaths(layout).launcher, ...handedArgs], {
         stdio: "inherit",
         env: { ...process.env, OPEN_BOTS_SETUP_CHANGES: JSON.stringify(installed.changes) },
       });

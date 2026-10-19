@@ -26,6 +26,24 @@ const portOf = (value) => {
   return Number.isInteger(port) && port > 0 && port < 65536 ? port : null;
 };
 
+/**
+ * The ports browsers (and Node's fetch) refuse to connect to: the Fetch standard's "bad port" list.
+ * The web app, the server and the launcher API are all opened from a browser, so a start on one of
+ * them would come up and never answer (QA v0.5 bug 12: 6000 hung).
+ */
+export const BROWSER_BLOCKED_PORTS = new Set([
+  1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139,
+  143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659,
+  4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
+]);
+
+/** A port to suggest instead of `port`: ten above it, or the next one up from there that browsers open. */
+const openablePortAbove = (port) => {
+  let next = port + 10;
+  while (BROWSER_BLOCKED_PORTS.has(next)) next += 1;
+  return next;
+};
+
 export const portsFile = (layout) => path.join(layout.runDir, "ports.json");
 
 /** `{ t3, web, control }` as the last `start` recorded them, or null (never started, unreadable). */
@@ -69,6 +87,7 @@ export function resolvePorts({ flags = {}, env = {}, recorded = null } = {}) {
             : { raw: DEFAULT_PORTS[key], source: "default" };
     const port = portOf(pick.raw);
     if (port === null) throw new Error(`${pick.source} is not a port: ${JSON.stringify(String(pick.raw)).slice(0, 40)}`);
+    if (BROWSER_BLOCKED_PORTS.has(port)) throw new Error(`${pick.source} ${port} is a port browsers refuse to open; pick another, such as ${openablePortAbove(port)}`);
     out[key] = { port, source: pick.source };
   }
   return out;

@@ -10,7 +10,8 @@ Each one still works in its own folder and asks before it acts.
 
 ## Make one
 
-1. Press Ctrl+K (⌘K on a Mac) and pick **New room…**.
+1. Open **New Bot** (the pencil at the top of the sidebar) and pick **New room**, below the
+   templates. Or press Ctrl+K (⌘K on a Mac) and pick **New room…**.
 2. Give it a name and, if you like, what it's for.
 3. Pick 2 to 4 Bots, and mark one as the **Lead**.
 4. Set a daily budget, then make the room.

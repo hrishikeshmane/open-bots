@@ -49,6 +49,20 @@ describe("rosterHandoffs", () => {
     expect(rosterHandoffs(records, A, nameOf)).toEqual({ waiting: null, awaiting: "Waiting for Inbox Concierge's answer" });
   });
 
+  it("a card waiting in a handoff's own chat makes the receiver's row need you (v0.5 QA bug 7), and an answer's chat the sender's", () => {
+    const delivery = { messageId: "m", attempt: 1, nonce: "n", runId: "r", reservedAt: null, startedAt: null, files: [], withdrawn: [], threadId: "side-b" };
+    const working = record("working", { delivery });
+    const waits = (id: string) => id === "side-b" || id === "answer-a";
+    expect(rosterHandoffs([working], B, nameOf)).toBeNull();
+    expect(rosterHandoffs([working], B, nameOf, waits)).toEqual({ waiting: "Waits for you · From Research Analyst", awaiting: null });
+    // The sender only waits for the answer: the card is the receiver's.
+    expect(rosterHandoffs([working], A, nameOf, waits)).toEqual({ waiting: null, awaiting: "Waiting for Inbox Concierge's answer" });
+    const answered = record("answer-delivered", { delivery, answer: { text: "Done", truncated: false, itemId: "i", runId: "r2", usedApps: [], at: "2026-10-17T10:00:00.000Z", consent: null, delivery: { ...delivery, threadId: "answer-a" } } });
+    expect(rosterHandoffs([answered], A, nameOf, waits)?.waiting).toBe("Waits for you · Answer from Inbox Concierge");
+    // A tap owed and a card waiting count together.
+    expect(rosterHandoffs([working, record("awaiting-owner", { from: B, to: C })], B, nameOf, waits)?.waiting).toBe("Waits for you · 2 handoffs");
+  });
+
   it("waits for an answer only while one is still to come, and only when the handoff asked for one", () => {
     for (const state of ["queued", "working", "answer-awaiting-owner", "answer-queued"] as const) {
       expect(rosterHandoffs([record(state)], A, nameOf)?.awaiting).toBe("Waiting for Inbox Concierge's answer");

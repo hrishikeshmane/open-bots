@@ -480,11 +480,17 @@ export interface FeedOptions {
   } | null;
 }
 
+/** The second sentence of a handoff or room card's note: a phone's room card leaves it out (its two buttons say it). */
+export const ONCE_ONLY_NOTE = "Allow once or Deny: nothing here is kept for later.";
+
+/** A card note without ONCE_ONLY_NOTE ("Asked in Launch crew."): a room's card at 390, kept short. */
+export const withoutOnceOnly = (note: string | null): string | null => (note === null ? null : note.replace(` ${ONCE_ONLY_NOTE}`, "") || null);
+
 /** On a card asked during a handoff run: who handed it over (or that nobody can tell). */
 export function handoffCardNote(origin: RunOrigin, fromName: string | null): string | null {
   // A room seat's card: `fromName` is the room's name.
-  if (origin === "room") return `Asked in ${fromName ?? "a room"}. Allow once or Deny: nothing here is kept for later.`;
-  if (origin === "handoff") return `Asked during a handoff${fromName ? ` from ${fromName}` : ""}. Allow once or Deny: nothing here is kept for later.`;
+  if (origin === "room") return `Asked in ${fromName ?? "a room"}. ${ONCE_ONLY_NOTE}`;
+  if (origin === "handoff") return `Asked during a handoff${fromName ? ` from ${fromName}` : ""}. ${ONCE_ONLY_NOTE}`;
   if (origin === "unknown") return "OpenBots can't tell what started this, so each card is answered on its own.";
   return null;
 }

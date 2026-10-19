@@ -387,7 +387,7 @@ function controlCheck(input: ReadinessInput): ReadinessCheck {
       return check({
         ...base,
         status: "warning",
-        summary: "This browser has no launcher token, so it cannot manage the bots instance, sandbox or MCP policy.",
+        summary: "This browser has no launcher token, so it cannot manage the Bots' Claude, the sandbox or the MCP policy.",
         hint: "Pair with a link from the pair command: it carries the launcher's URL and token.",
         commands: [input.pairCommand],
         action: "pair-control",
@@ -479,8 +479,8 @@ function botsLoginCheck(input: ReadinessInput, info: BotsProviderInfo | null): R
     return check({
       ...base,
       status: "error",
-      summary: "The server reports no login for the bots instance.",
-      hint: "Log in once inside the bots config dir (not your ~/.claude). An API key or inherited Amazon Bedrock count too.",
+      summary: "Your Bots aren't signed in to Claude.",
+      hint: "Sign in once in the Bots' own Claude folder (not your ~/.claude). An API key or inherited Amazon Bedrock count too.",
       commands: login,
       action: "refresh-bots",
     });

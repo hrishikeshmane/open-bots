@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { FAKE_EXECUTOR_LOCK, holdFakeExecutor } from "../src/control/executor.mjs";
+import { PACKAGED } from "../src/kit.mjs";
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "openbots.mjs");
 const CHALLENGE_MODULE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "control", "challenge.mjs");
@@ -148,6 +149,13 @@ describe("openbots --help, errors and reset (fresh-install QA FI-06, FI-08)", ()
     const web = path.join(path.dirname(BIN), "..", "..", "bot-web", "package.json");
     // The packed launcher (package-e2e's suite) has no web app sources beside it.
     if (fs.existsSync(web)) assert.equal(JSON.parse(fs.readFileSync(web, "utf8")).version, launcher);
+  });
+
+  it("is one release: the README's Status line says the launcher's version (QA v0.5 bug 1)", () => {
+    const launcher = JSON.parse(fs.readFileSync(path.join(path.dirname(BIN), "..", "package.json"), "utf8")).version;
+    const readme = path.join(path.dirname(BIN), "..", "..", "..", "README.md");
+    // The packed launcher (package-e2e's suite) has no checkout above it; a checkout always has its README.
+    if (!PACKAGED) assert.match(fs.readFileSync(readme, "utf8"), new RegExp(`^Status: ${launcher.replaceAll(".", "\\.")},`, "m"));
   });
 
   it("reset deletes this install's T3 home only after its path is typed back, in prod too", () => {

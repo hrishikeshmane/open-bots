@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { makeControlClient, memoryApiMissing, MISSING_MEMORY_FILE, normalizeBotsProviderInfo, visibleRuleBytes } from "./index.ts";
+import { makeControlClient, memoryApiMissing, MISSING_MEMORY_FILE, normalizeBotsProviderInfo, roomAsShown, visibleRuleBytes } from "./index.ts";
 
 function fakeFetch(respond: (url: string, init: RequestInit) => Response) {
   const calls: Array<{ url: string; init: RequestInit }> = [];
@@ -280,5 +280,15 @@ describe("saved rules: what bot-web shows and sends", () => {
     expect(offer.ok && offer.value.tool).toBeNull();
     const listed = await client.rules.list("scout");
     expect(listed.ok && listed.value.rules[0]!.label).toBe("mcp__connectors__slack_chat_post_message → #team-ops");
+  });
+});
+
+describe("roomAsShown (v0.5 review must-fix)", () => {
+  const paused = { slug: "crew", problem: null, name: "Crew", purpose: null, members: [], state: "paused", pausedReason: "budget", queued: [], working: null, pending: [], budget: { day: "2026-10-19", spent: 280_000, estimated: 0, limit: 280_000 }, updatedAt: null } as const;
+  it("shows a budget pause only while today's spend is at the limit", () => {
+    expect(roomAsShown(paused)).toBe(paused);
+    expect(roomAsShown({ ...paused, budget: { ...paused.budget, day: "2026-10-20", spent: 0 } })).toMatchObject({ state: "active", pausedReason: null });
+    const stopped = { ...paused, pausedReason: "stopped" as const, budget: { ...paused.budget, spent: 0 } };
+    expect(roomAsShown(stopped)).toBe(stopped);
   });
 });

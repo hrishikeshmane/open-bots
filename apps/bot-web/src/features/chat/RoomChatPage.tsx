@@ -2,17 +2,16 @@
  * `/rooms/:slug`: a room (rooms phase 1, docs/hld/handoffs-rooms.md R10). One feed, the chat's own
  * parts: the owner's messages on the right, members on the left with face, name and time, their
  * replies in PeerMarkdown's safe subset (a Bot's `@Name` is plain text, never a link), the room's
- * events as chips, a pending row for the member working, and that member's cards in place (from its
- * seat's chat, Allow once and Deny only: every seat run is handoff-class, R6). The composer is the
- * chat's, with `@` mentions and a cost line. Everything shown comes from the launcher's room log
+ * events as chips, a pending row for the member working, and the members' cards docked above the
+ * composer as a chat docks its own (RoomDock: from each seat's chat, Allow once and Deny only, every
+ * seat run is handoff-class, R6). The composer is the chat's, with `@` mentions and a cost line. Everything shown comes from the launcher's room log
  * (its author is the seat the room host read); nothing is read from a message's text.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { createBotFeedDeriver, replyBlocks, type BotFeedRow } from "@open-bots/bot-kit/chat";
+import { createBotFeedDeriver, replyBlocks } from "@open-bots/bot-kit/chat";
 import { budgetLabel, MAX_ROOM_BUDGET, MIN_ROOM_BUDGET, scanMentions } from "@open-bots/bot-kit/rooms";
 import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import { ChatCard, ChatCardBody, ChatCardFooter, ChatCardHeader } from "@open-bots/bot-ui/chat/ChatCard";
-import { ApprovalCard, QuestionCard } from "@open-bots/bot-ui/chat/Cards";
 import { BotRow, EventChip, UserBubble } from "@open-bots/bot-ui/chat/FeedRows";
 import { PeerMarkdown } from "@open-bots/bot-ui/markdown/PeerMarkdown";
 import { Button } from "@open-bots/bot-ui/components/button";
@@ -37,6 +36,7 @@ import { runCommand } from "../../lib/commands";
 import { deleteRoom, postToRoom, resumeRoom, roomMessageId, setRoomBudget, shortTokens, stopRoom, useRoom, type RoomLine, type RoomMemberView, type RoomView } from "../../lib/rooms";
 import { PHONE_DIALOG, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
 import { Composer, type ComposerHandle } from "./Composer";
+import { RoomDock, type RoomDecision, type SeatCardRow } from "./RoomDock";
 import { identityOf, type ChatIdentity } from "./useBot";
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
@@ -86,10 +86,14 @@ function eventChip(line: RoomLine): { readonly icon: Parameters<typeof EventChip
   }
 }
 
-/** A member's cards (its seat's pending approvals and questions), Allow once and Deny only. `onWaiting`: whether one waits on you. */
-function SeatCards(props: { readonly environmentId: EnvironmentId; readonly member: RoomMemberView; readonly roomName: string; readonly bot: ChatIdentity; readonly onWaiting: (slug: string, waiting: boolean) => void }) {
+/**
+ * Reads a member's seat chat for the cards that wait on you (its pending approvals and questions)
+ * and hands them up to the room's dock, each with what answers it. Renders nothing.
+ */
+function SeatWatcher(props: { readonly environmentId: EnvironmentId; readonly member: RoomMemberView; readonly roomName: string; readonly bot: ChatIdentity; readonly onDecisions: (slug: string, decisions: ReadonlyArray<RoomDecision>) => void }) {
   const threadId = props.member.threadId as ThreadId;
-  const chat = useAtomValue(t3.thread.chatAtom(props.environmentId, threadId));
+  const environmentId = props.environmentId;
+  const chat = useAtomValue(t3.thread.chatAtom(environmentId, threadId));
   const derive = useMemo(() => createBotFeedDeriver(), []);
   const rows = useMemo(() => {
     if (chat === null) return [];
@@ -98,40 +102,34 @@ function SeatCards(props: { readonly environmentId: EnvironmentId; readonly memb
       now: Date.now(),
       handoffs: { delivered: new Map(), origin: () => "room", nameOf: (id) => id, answers: new Map(), roomName: props.roomName },
     });
-    return feed.filter((row): row is Extract<BotFeedRow, { kind: "approval" | "question" }> => (row.kind === "approval" && row.ended === null && row.approval.live) || (row.kind === "question" && row.answerable && row.request.live));
+    return feed.filter((row): row is SeatCardRow => (row.kind === "approval" && row.ended === null && row.approval.live) || (row.kind === "question" && row.answerable && row.request.live));
   }, [chat, derive, props.roomName]);
-  const { onWaiting } = props;
+  const { onDecisions } = props;
+  const { name, shape, color, description } = props.bot;
   const slug = props.member.slug;
-  const waiting = rows.length > 0;
-  useEffect(() => onWaiting(slug, waiting), [onWaiting, slug, waiting]);
-  const respond = useCallback(
-    async (requestId: string, decision: "accept" | "decline" | "cancel", tool: { readonly toolName: string | null; readonly connector: boolean }) => {
-      // Never "Allow this session" in a room: the card offers Allow once and Deny only, and the adapter refuses the rest (attended: false).
-      const result = await runCommand(t3.thread.respondToApproval, { environmentId: props.environmentId, threadId, requestId, decision, toolName: tool.toolName, connector: tool.connector, attended: false });
-      return result.ok ? null : result.error;
-    },
-    [props.environmentId, threadId],
+  const decisions = useMemo(
+    (): ReadonlyArray<RoomDecision> =>
+      rows.map((row) => ({
+        slug,
+        bot: { name, shape, color, description },
+        row,
+        respond: async (decision) => {
+          if (row.kind !== "approval") return null;
+          // Never "Allow this session" in a room: the card offers Allow once and Deny only, and the adapter refuses the rest (attended: false).
+          const result = await runCommand(t3.thread.respondToApproval, { environmentId, threadId, requestId: row.approval.requestId, decision, toolName: row.toolName, connector: row.connector, attended: false });
+          return result.ok ? null : result.error;
+        },
+        answer: async (answers) => {
+          if (row.kind !== "question") return null;
+          const result = await runCommand(t3.thread.answerQuestion, { environmentId, threadId, requestId: row.request.requestId, answers });
+          return result.ok ? null : result.error;
+        },
+      })),
+    [rows, slug, name, shape, color, description, environmentId, threadId],
   );
-  if (rows.length === 0) return null;
-  return (
-    <>
-      {rows.map((row) => (
-        <BotRow bot={props.bot} header={{ at: null }} key={row.key} testId="room-card">
-          {row.kind === "approval" ? (
-            <ApprovalCard onRespond={(decision) => respond(row.approval.requestId, decision === "acceptForSession" ? "accept" : decision, { toolName: row.toolName, connector: row.connector })} row={{ ...row, actions: row.actions.filter((action) => action.decision === "accept" || action.decision === "decline") }} />
-          ) : (
-            <QuestionCard
-              onAnswer={async (answers) => {
-                const result = await runCommand(t3.thread.answerQuestion, { environmentId: props.environmentId, threadId, requestId: row.request.requestId, answers });
-                return result.ok ? null : result.error;
-              }}
-              row={row}
-            />
-          )}
-        </BotRow>
-      ))}
-    </>
-  );
+  useEffect(() => onDecisions(slug, decisions), [onDecisions, slug, decisions]);
+  useEffect(() => () => onDecisions(slug, []), [onDecisions, slug]);
+  return null;
 }
 
 /** The card a budget pause leaves in the feed: Raise and resume (the computer's), or Keep paused. */
@@ -315,6 +313,29 @@ function RoomMenu(props: { readonly room: RoomView; readonly faces: ReadonlyMap<
   );
 }
 
+/**
+ * The owner's messages waiting for the member working (v0.5 QA bug 10): out of the feed, so a card
+ * never reads as the answer to them; under the card in the dock when one waits (they go after it
+ * is answered), else just above the composer, as a chat's queue sits. The newest three, one line each.
+ */
+function RoomQueue(props: { readonly texts: ReadonlyArray<string>; readonly after: string; readonly framed: boolean }) {
+  const shown = props.texts.slice(-3);
+  const more = props.texts.length - shown.length;
+  return (
+    <div className={cn("grid gap-1 text-[13px] max-md:text-[14px]", props.framed ? "rounded-2xl border border-border-soft bg-surface px-3 py-2 shadow-float" : "px-1.5 pt-2")} data-testid="room-queued">
+      <p className="text-xs text-muted-foreground max-md:text-[13px]">
+        {props.texts.length === 1 ? "Your next message goes" : `${props.texts.length} messages go`} after {props.after} answers.
+      </p>
+      {more > 0 ? <p className="text-xs text-faint">+{more} more</p> : null}
+      {shown.map((text, index) => (
+        <p className="truncate text-foreground" data-testid="room-queued-message" dir="auto" key={index}>
+          {text}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 /** "Goes to Writer and Editor": who this message would wake (the lead when nobody is mentioned). */
 function wakesLine(room: RoomView, text: string, faces: ReadonlyMap<string, ChatIdentity>): string {
   const scan = scanMentions(text, room.members.map((member) => ({ slug: member.slug, mentionName: member.mentionName })));
@@ -337,20 +358,34 @@ export function RoomChatPage() {
   const [draft, setDraft] = useState("");
   const [budgetOpen, setBudgetOpen] = useState<null | "change" | "resume">(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  // Members whose seat has a card waiting on you (their "Working" row gives way to the card).
-  const [waitingOn, setWaitingOn] = useState<ReadonlySet<string>>(new Set());
-  const onWaiting = useCallback((member: string, waiting: boolean) => {
-    setWaitingOn((current) => {
-      if (current.has(member) === waiting) return current;
-      const next = new Set(current);
-      if (waiting) next.add(member);
-      else next.delete(member);
+  // The cards each member's seat waits on (the dock shows them; their "Working" row gives way to them).
+  const [seatCards, setSeatCards] = useState<ReadonlyMap<string, ReadonlyArray<RoomDecision>>>(new Map());
+  const onDecisions = useCallback((member: string, decisions: ReadonlyArray<RoomDecision>) => {
+    setSeatCards((current) => {
+      if ((current.get(member) ?? []).length === 0 && decisions.length === 0) return current;
+      const next = new Map(current);
+      next.set(member, decisions);
       return next;
     });
   }, []);
+  const decisions = useMemo(() => (room?.members ?? []).flatMap((member) => seatCards.get(member.slug) ?? []), [room?.members, seatCards]);
+  // The feed leaves room for the composer and its dock (the chat's way: measured, not guessed).
+  const composerBox = useRef<HTMLDivElement>(null);
+  const [composerHeight, setComposerHeight] = useState(120);
+  useEffect(() => {
+    const element = composerBox.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setComposerHeight(Math.round(entry.contentRect.height));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [page.status]);
   // A pause is said once, in the subtitle and its card (design review 1): its own chip gives way to the card.
   const pauseCard = room?.state === "paused" && (room.pausedReason === "budget" || room.pausedReason === "usage") ? room.pausedReason : null;
-  const shown = useMemo(() => page.lines.filter((line) => line.kind !== "event" || (eventChip(line) !== null && line.event?.code !== pauseCard)), [page.lines, pauseCard]);
+  // The owner's queued messages wait under the card (RoomQueue), not in the feed above it.
+  const queuedIds = useMemo(() => new Set<string>(room?.queued ?? []), [room?.queued]);
+  const shown = useMemo(() => page.lines.filter((line) => (line.kind === "owner" ? !queuedIds.has(line.id) : line.kind !== "event" || (eventChip(line) !== null && line.event?.code !== pauseCard))), [page.lines, pauseCard, queuedIds]);
 
   // Stays at the newest line while it was there (a new reply, a member starting).
   const pinned = useRef(true);
@@ -411,11 +446,13 @@ export function RoomChatPage() {
           ? "Add a Bot to keep this room going"
           : null;
   const workingName = working ? faces.get(working.slug)?.name || working.slug : null;
-  const needsYou = working !== null && (working.needsYou || waitingOn.has(working.slug));
+  const needsYou = working !== null && (working.needsYou || (seatCards.get(working.slug) ?? []).length > 0);
   // Where the message goes (design review 5, 9): after the member working, else to who it mentions or the lead; the cost while it runs.
   const goes = working ? `Goes after ${workingName}` : wakesLine(room, draft.trim() ? draft : "", faces);
   const footer = pauseCard !== null ? null : `${goes} · ${shortTokens(room.budget.spent)} of ${shortTokens(room.budget.limit)} today`;
   const owners = page.lines.filter((line) => line.kind === "owner").map((line) => line.text);
+  const queuedTexts = page.lines.filter((line) => line.kind === "owner" && queuedIds.has(line.id)).map((line) => line.text);
+  const queue = queuedTexts.length > 0 ? <RoomQueue after={workingName ?? "this one"} framed={decisions.length === 0} texts={queuedTexts} /> : null;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col" data-room={room.slug} data-room-state={room.state} data-testid="room-view">
@@ -442,7 +479,7 @@ export function RoomChatPage() {
         }}
         ref={feed}
       >
-        <div className={cn("mx-auto flex w-full max-w-(--chat-max-width) flex-col gap-5 px-4 sm:px-6", phone ? "pt-3 pb-40" : "pt-6 pb-48")}>
+        <div className={cn("mx-auto flex w-full max-w-(--chat-max-width) flex-col gap-5 px-4 sm:px-6", phone ? "pt-3" : "pt-6")} style={{ paddingBottom: composerHeight + (phone ? 40 : 68) }}>
           {shown.length === 0 ? (
             <div className="flex flex-col items-center gap-3 py-16 text-center" data-testid="room-empty">
               <span className="flex gap-1">
@@ -506,7 +543,7 @@ export function RoomChatPage() {
           {environmentId !== null
             ? room.members
                 .filter((member) => member.threadId !== null)
-                .map((member) => <SeatCards bot={faces.get(member.slug) ?? { ...FALLBACK, name: member.name }} environmentId={environmentId} key={member.slug} member={member} onWaiting={onWaiting} roomName={room.name} />)
+                .map((member) => <SeatWatcher bot={faces.get(member.slug) ?? { ...FALLBACK, name: member.name }} environmentId={environmentId} key={member.slug} member={member} onDecisions={onDecisions} roomName={room.name} />)
             : null}
           {working && !needsYou ? (
             <BotRow bot={faces.get(working.slug) ?? { ...FALLBACK, name: working.slug }} header={{ at: null }} testId="room-pending">
@@ -515,17 +552,14 @@ export function RoomChatPage() {
               </p>
             </BotRow>
           ) : null}
-          {room.queued.length > 0 ? (
-            <p className="self-end text-xs text-muted-foreground" data-testid="room-queued">
-              {room.queued.length === 1 ? "Your next message goes" : `${room.queued.length} messages go`} after {workingName ?? "this one"} answers.
-            </p>
-          ) : null}
         </div>
       </div>
       <div className={cn("pointer-events-none absolute inset-x-0 bottom-0 z-10", phone ? "bg-gradient-to-b from-transparent to-canvas to-30% px-3 pt-4 pb-[calc(env(safe-area-inset-bottom)+10px)]" : "bg-gradient-to-b from-transparent to-canvas to-40% px-6 pt-7 pb-5")}>
-        <div className="pointer-events-auto mx-auto max-w-(--chat-max-width)">
+        <div className="pointer-events-auto mx-auto max-w-(--chat-max-width)" ref={composerBox}>
           <Composer
             botName={room.name}
+            above={decisions.length === 0 ? queue : null}
+            dock={<RoomDock after={queue} decisions={decisions} phone={phone} roomSlug={room.slug} />}
             canAttachImages={false}
             canSteer={false}
             disabled={disabledReason !== null}

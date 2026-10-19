@@ -39,6 +39,13 @@ describe("the ports an install runs on (fresh-install QA FI-03)", () => {
     }
   });
 
+  it("refuses a port browsers won't open, up front, in one line (QA v0.5 bug 12: 6000 hung)", () => {
+    assert.throws(() => resolvePorts({ flags: { port: "6000" } }), /^Error: --port 6000 is a port browsers refuse to open; pick another, such as 6010$/);
+    assert.throws(() => resolvePorts({ env: { OPEN_BOTS_WEB_PORT: "6669" } }), /OPEN_BOTS_WEB_PORT 6669 is a port browsers refuse to open; pick another, such as 6680/);
+    assert.throws(() => resolvePorts({ flags: { "control-port": "10080" } }), /--control-port 10080/);
+    assert.equal(resolvePorts({ flags: { port: "6010" } }).t3.port, 6010);
+  });
+
   it("resolve as a flag, else OPEN_BOTS_*_PORT, else the recorded start, else the defaults", () => {
     const recorded = { t3: 4873, web: 5274, control: 4879 };
     assert.deepEqual(resolvePorts({}), { t3: { port: DEFAULT_PORTS.t3, source: "default" }, web: { port: 5174, source: "default" }, control: { port: 4779, source: "default" } });

@@ -1,7 +1,8 @@
 /**
  * `/bots/new`: one tap on a template creates the Bot (simplify-v04 change 8); Customize opens the form.
  *
- *   /bots/new              the gallery (a tile or 1–4 creates, B starts blank, I imports)
+ *   /bots/new              the gallery (a tile or 1–4 creates, B starts blank, I imports; New room once
+ *                          there are two Bots)
  *   /bots/new/<template>   the form, from a template (chief-of-staff, inbox-triage…): short, the rest under More options
  *   /bots/new/blank        the form, blank (power users go straight here)
  */
@@ -25,7 +26,8 @@ import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { Switch } from "@open-bots/bot-ui/components/switch";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { ArrowLeftIcon, FileUpIcon, PlusIcon } from "lucide-react";
+import { MIN_ROOM_BOTS } from "@open-bots/bot-kit/rooms";
+import { ArrowLeftIcon, FileUpIcon, PlusIcon, UsersIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
@@ -68,6 +70,7 @@ export function NewBotPage() {
 /** The four templates, one tap each, and "Start blank" (B); I imports. */
 function TemplateGallery() {
   const navigate = useNavigate();
+  const visibleBots = useBotDirectory().records.filter((record) => record.state?.placement.hidden !== true).length;
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
@@ -107,6 +110,23 @@ function TemplateGallery() {
           <span className="text-[13px] text-muted-foreground max-md:text-[14px]">Name, persona and model; nothing else.</span>
         </span>
       </Link>
+      {/* The quiet way into New room besides ⌘K (v0.5 QA design note): where you go to make
+          something, and only once there are Bots enough for one. Nothing on the resting screens. */}
+      {visibleBots >= MIN_ROOM_BOTS ? (
+        <Link
+          className="grid grid-cols-[44px_minmax(0,1fr)] items-center gap-3 rounded-xl border border-dashed border-border p-3 text-left outline-none transition-colors hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring max-md:p-3.5"
+          data-testid="template-new-room"
+          to="/rooms/new"
+        >
+          <span className="grid size-11 place-items-center rounded-xl bg-control text-muted-foreground">
+            <UsersIcon className="size-5" />
+          </span>
+          <span className="grid min-w-0">
+            <span className="text-[14px] font-semibold text-strong max-md:text-[16px]">New room</span>
+            <span className="text-[13px] text-muted-foreground max-md:text-[14px]">Two to four of your Bots in one conversation.</span>
+          </span>
+        </Link>
+      ) : null}
     </div>
   );
 }
@@ -227,7 +247,7 @@ function NewBotForm(props: { readonly template: BotTemplate | undefined }) {
       ) : null}
       {providers.choices.length === 0 ? (
         <p className="mt-4 text-[13px] text-warning-foreground" data-testid="no-provider">
-          No provider can run Bots on this server yet: log in to the bots instance (claude-bots) and reload.
+          No provider can run Bots here yet: sign your Bots in to Claude, then reload.
         </p>
       ) : null}
       <ActionBar
