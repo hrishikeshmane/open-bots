@@ -13,8 +13,10 @@
 //                       against prebuiltTools.mjs's pin here, so `openbots tools install` and setup
 //                       work offline
 //   web/                the built web app (apps/bot-web/dist) without source maps
+//   t3-pin.json         the server pin: T3's release archive per platform, by sha256 (setup and
+//                       update download and check it; no server bytes ride in the package)
 //   SHA256SUMS          every file above, which `openbots setup` checks when it installs a version
-//   package.json        `openbots`, the pinned server package `t3` as its only dependency
+//   package.json        `openbots`, no dependencies
 // Left out: the fake agent and the other dev-only paths (they live in the checkout only).
 //
 // `--build` builds the web app first; `--publishable` drops `"private": true` (kept by default so
@@ -43,8 +45,14 @@ const webDist = path.join(repoRoot, "apps", "bot-web", "dist");
 const outDir = path.resolve(values.out ?? path.join(repoRoot, ".cache", "pack"));
 const stage = path.join(outDir, "stage");
 const launcher = readJson(path.join(launcherDir, "package.json"));
-const pin = launcher.dependencies?.t3;
-if (typeof pin !== "string" || !/^\d+\.\d+\.\d+/.test(pin)) fail("apps/openbots/package.json pins no exact server package (t3)");
+const serverPin = readJson(path.join(repoRoot, "t3-pin.json"));
+{
+  const { serverArchivePin } = await import(new URL("../apps/openbots/src/serverFetch.mjs", import.meta.url).href);
+  if (serverPin.server === undefined) fail("t3-pin.json has no server block (npm run t3:bump writes it)");
+  for (const key of Object.keys(serverPin.server.archives ?? {})) serverArchivePin(serverPin, key);
+  if (launcher.dependencies !== undefined) fail("apps/openbots/package.json has dependencies; the package carries none (the server is t3-pin.json's release archive)");
+}
+const pin = serverPin.tag.replace(/^v/, "");
 
 if (values.build) await runOrFail(process.execPath, [path.join(repoRoot, "scripts", "ws.mjs"), "build", "@open-bots/bot-web"], { gentle: true });
 if (!fs.existsSync(path.join(webDist, "index.html"))) fail(`no built web app at ${webDist}; run \`npm run build\` first (or pass --build)`);
@@ -100,8 +108,9 @@ for (const [name, source] of Object.entries(KIT_ASSETS)) {
   fs.copyFileSync(path.join(repoRoot, ...source.split("/")), target);
 }
 
-// 3. The web app, without source maps.
+// 3. The web app, without source maps; the server pin.
 fs.cpSync(webDist, path.join(stage, "web"), { recursive: true, filter: (source) => !source.endsWith(".map") });
+fs.copyFileSync(path.join(repoRoot, "t3-pin.json"), path.join(stage, "t3-pin.json"));
 
 // 4. package.json, README, the kit manifest (last of the payload: it marks the launcher packaged).
 const commit = capture("git", ["rev-parse", "HEAD"], { allowFailure: true }) || null;
@@ -115,8 +124,7 @@ const manifest = {
   license: launcher.license ?? "MIT",
   bin: { openbots: "./bin/openbots.mjs" },
   engines: launcher.engines,
-  dependencies: { t3: pin },
-  files: ["bin", "src", "sandbox-tools", "dist", "web", "SHA256SUMS"],
+  files: ["bin", "src", "sandbox-tools", "dist", "web", "t3-pin.json", "SHA256SUMS"],
   openBots: { packaged: { commit, dirty, server: pin, kits: Object.keys(KIT_ENTRIES).length } },
 };
 fs.writeFileSync(path.join(stage, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
@@ -155,6 +163,6 @@ if (packed.status !== 0) fail(`npm pack failed:\n${packed.stderr || packed.stdou
 const [info] = JSON.parse(packed.stdout.slice(packed.stdout.indexOf("[")));
 const tarball = path.join(outDir, info.filename);
 log(`packed ${tarball}: ${(fs.statSync(tarball).size / 1048576).toFixed(1)} MB, ${info.entryCount} files, sha256 ${sha256(tarball)}`);
-log(`server pinned at t3@${pin}${dirty ? "; built from a checkout with uncommitted changes" : ""}${values.publishable ? "" : "; private (pass --publishable to drop that)"}`);
+log(`server pinned at ${serverPin.tag} (release archives: ${Object.keys(serverPin.server.archives).join(", ")})${dirty ? "; built from a checkout with uncommitted changes" : ""}${values.publishable ? "" : "; private (pass --publishable to drop that)"}`);
 // npm 11 runs `npx <path>.tgz` as a file (Permission denied): name the package, then its command.
 log(`try it: npx --yes --package=${tarball} openbots --version   (setup: npx --yes --package=${tarball} openbots setup)`);

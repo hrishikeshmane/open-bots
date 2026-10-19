@@ -2,12 +2,16 @@
 // The release package end to end, on a throwaway state dir and private ports (never 3773/3774,
 // never the dev stack's 4773/4779/5174, never ~/.openbots):
 //
-//   node scripts/qa/package-e2e.mjs [--tarball T] [--scratch DIR] [--ports 4961,5361,4962] [--only a,b] [--keep]
+//   node scripts/qa/package-e2e.mjs [--tarball T] [--server-archive F] [--scratch DIR] [--ports 4961,5361,4962] [--only a,b] [--keep]
 //
 // Stages (all by default; `--only` picks some):
 //   sums      the tarball's files match its SHA256SUMS, and its kits their manifest
 //   suite     the launcher's own `node --test` suite against the PACKED launcher (its src/ and
 //             bundled kits), in a layout that mirrors the checkout so the tests' own fixtures resolve
+//   server    the pinned chat server from a local --server-archive (default: the copy `npm run setup`
+//             cached), with every download blocked: `start` before setup refuses and names setup,
+//             a truncated archive installs nothing, `setup --server-archive` installs the runtime
+//             (any stage after it needs it, so it runs whenever they do)
 //   lifecycle the packed launcher installed like `npm i` would: --version, start, status, stop, and
 //             `tools install` taking the package's own prebuilt sandbox tools (Linux x64)
 //   setup     `openbots setup --yes` twice (no service, no sign-in): the second run changes nothing
@@ -16,8 +20,9 @@
 //   cron      the cron fallback for real: a crontab entry tagged with a throwaway name, the
 //             supervisor killed by its pid, back within 5 minutes, a stop that sticks, and the
 //             entry removed again (slow: up to ~3 minutes)
-//   update    a second release (the same build packed as <v>-qa.1) installed beside, switched to,
-//             restarted on, the previous one kept
+//   update    a second release (the same build packed as <v>-qa.1): a damaged --server-archive
+//             refuses it and changes nothing; then installed beside, switched to, restarted on, the
+//             previous one kept
 //   uninstall removes the command and the versions, keeps the state dir
 // A stand-in `claude` is first on PATH: no real provider is ever run.
 // Without --tarball it packs first (`node scripts/pack.mjs`). The scratch dir is removed at the
@@ -34,15 +39,19 @@ import { repoRoot } from "../lib/common.mjs";
 const { values } = parseArgs({
   options: {
     tarball: { type: "string" },
+    "server-archive": { type: "string" },
     scratch: { type: "string" },
     ports: { type: "string", default: "4961,5361,4962" },
     only: { type: "string" },
     keep: { type: "boolean", default: false },
   },
 });
-const STAGES = ["sums", "suite", "lifecycle", "setup", "run", "cron", "update", "uninstall"];
+const STAGES = ["sums", "suite", "server", "lifecycle", "setup", "run", "cron", "update", "uninstall"];
 const only = values.only ? new Set(values.only.split(",")) : new Set(STAGES);
 for (const stage of only) if (!STAGES.includes(stage)) throw new Error(`unknown stage ${stage}; one of ${STAGES.join(", ")}`);
+// The pinned server (docs/hld/t3-runtime-fetch.md): every stage that runs the install needs its runtime.
+const repoPin = JSON.parse(fs.readFileSync(path.join(repoRoot, "t3-pin.json"), "utf8"));
+if (["lifecycle", "setup", "run", "cron", "update", "uninstall"].some((stage) => only.has(stage))) only.add("server");
 const [serverPort, webPort, controlPort] = values.ports.split(",").map(Number);
 for (const port of [serverPort, webPort, controlPort]) {
   if (!Number.isInteger(port) || [3773, 3774, 4773, 4779, 5174].includes(port)) throw new Error(`refusing port ${port}: pick private ports`);
@@ -90,8 +99,9 @@ if (only.has("sums")) {
   const kitBad = Object.entries(kitManifest.kits).filter(([, kit]) => sha256(path.join(pkg, "dist", "kit", kit.file)) !== kit.sha256);
   check("kit manifest matches the bundles", kitBad.length === 0, `${Object.keys(kitManifest.kits).length} kits`);
   const manifest = JSON.parse(fs.readFileSync(path.join(pkg, "package.json"), "utf8"));
-  const pinned = JSON.parse(fs.readFileSync(path.join(repoRoot, "apps", "openbots", "package.json"), "utf8")).dependencies.t3;
-  check("the server is pinned exactly", manifest.dependencies?.t3 === pinned && Object.keys(manifest.dependencies).length === 1, `t3@${manifest.dependencies?.t3}`);
+  const carriedPin = fs.readFileSync(path.join(pkg, "t3-pin.json"), "utf8");
+  check("the server is pinned exactly: the repo's t3-pin.json, in SHA256SUMS, and no npm dependency", carriedPin === fs.readFileSync(path.join(repoRoot, "t3-pin.json"), "utf8") && lines.some((line) => line.endsWith("  t3-pin.json")) && manifest.dependencies === undefined, repoPin.tag);
+  check("no server bytes in the package", !lines.some((line) => /node_modules|\.tar\.gz$|(^|\s)t3$/.test(line)), `${lines.length} files`);
   check("no fake agent, tests or source maps in the package", !lines.some((line) => /fake-agent|\/test\/|\.map$|\.ts$/.test(line)));
   const { PREBUILT_SANDBOX_TOOLS } = await import(new URL(`file://${path.join(pkg, "src", "prebuiltTools.mjs")}`).href);
   const carried = Object.entries(PREBUILT_SANDBOX_TOOLS.x64.tools).every(([name, pin]) => lines.includes(`${pin.sha256}  sandbox-tools/linux-x64/${name}`));
@@ -121,10 +131,20 @@ const bin = path.join(scratch, "bin");
 const stubBin = path.join(scratch, "stub-bin");
 fs.mkdirSync(stubBin, { recursive: true });
 fs.writeFileSync(path.join(stubBin, "claude"), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "2.1.296 (Claude Code)"; exit 0; fi\necho "stand-in claude: no provider in this test" >&2\nexit 1\n', { mode: 0o755 });
+// A download cache of this run's own: the server archive is what the server stage puts in it. On an
+// old glibc it is seeded with the pinned Debian glibc and patchelf the checkout's cache holds (every
+// download is blocked here; compatFetch checks them by sha256).
+const cache = path.join(scratch, "cache");
+fs.mkdirSync(cache, { recursive: true, mode: 0o700 }); // a cache open to others is refused
+const checkoutCache = process.env.OPEN_BOTS_CACHE_DIR || path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "openbots");
+for (const dir of ["debs", "patchelf"]) {
+  if (fs.existsSync(path.join(checkoutCache, dir))) fs.cpSync(path.join(checkoutCache, dir), path.join(cache, dir), { recursive: true });
+}
 const env = {
   ...process.env,
   PATH: [stubBin, path.dirname(process.execPath), "/usr/bin", "/bin"].join(":"),
   OPEN_BOTS_HOME: home,
+  OPEN_BOTS_CACHE_DIR: cache,
   OPEN_BOTS_SERVER_PORT: String(serverPort),
   OPEN_BOTS_WEB_PORT: String(webPort),
   OPEN_BOTS_CONTROL_PORT: String(controlPort),
@@ -132,8 +152,10 @@ const env = {
   OPEN_BOTS_DEV: "0",
 };
 for (const name of Object.keys(env)) {
-  if (/^(OPEN_BOTS_DEV_DIR|OPEN_BOTS_SERVER_HOME|OPEN_BOTS_T3_HOME|CLAUDE_|ANTHROPIC_|AWS_|CLOUD_ML_)/.test(name)) delete env[name];
+  if (/^(OPEN_BOTS_DEV_DIR|OPEN_BOTS_SERVER_HOME|OPEN_BOTS_T3_HOME|OPEN_BOTS_SERVER_ARCHIVE|CLAUDE_|ANTHROPIC_|AWS_|CLOUD_ML_)/.test(name)) delete env[name];
 }
+/** Every download refused (Node's fetch through a proxy that isn't there), loopback still direct. */
+const NO_NETWORK = { NODE_USE_ENV_PROXY: "1", HTTPS_PROXY: "http://127.0.0.1:9", HTTP_PROXY: "http://127.0.0.1:9", NO_PROXY: "127.0.0.1,localhost,::1" };
 const openbotsFrom = (launcher) => (args, options = {}) =>
   spawnSync(process.execPath, [launcher, ...args], { encoding: "utf8", env: { ...env, ...options.env }, timeout: options.timeout ?? 240_000, input: options.input ?? "" });
 let openbots = null;
@@ -160,6 +182,58 @@ const alive = (pid) => {
   }
 };
 
+const runtimes = () => {
+  try {
+    return fs.readdirSync(path.join(home, "runtime")).filter((name) => name.startsWith("t3-") && !/\.(tmp|stale)-/.test(name));
+  } catch {
+    return [];
+  }
+};
+const cachedServer = () => {
+  try {
+    return fs.readdirSync(path.join(cache, "server"));
+  } catch {
+    return [];
+  }
+};
+let serverArchive = null;
+let damagedArchive = null;
+if (only.has("server") && openbots) {
+  const { cachedArchive, serverArchivePin } = await import(new URL(`file://${path.join(pkg, "src", "serverFetch.mjs")}`).href);
+  const want = serverArchivePin(repoPin);
+  // A local file, as a person would pass it: the given one, else the checkout's cached copy.
+  const source = values["server-archive"] ? path.resolve(values["server-archive"]) : cachedArchive(want, checkoutCache);
+  const sourceOk = fs.existsSync(source) && sha256(source) === want.sha256;
+  check(`a local copy of the pinned ${want.name}`, sourceOk, sourceOk ? `${fs.statSync(source).size} bytes` : `${source} is missing or not the pinned file (npm run setup caches it; or pass --server-archive)`);
+  if (sourceOk) {
+    serverArchive = path.join(scratch, "archives", want.name);
+    fs.mkdirSync(path.dirname(serverArchive), { recursive: true });
+    fs.copyFileSync(source, serverArchive);
+    damagedArchive = path.join(scratch, "archives", `damaged-${want.name}`);
+    fs.writeFileSync(damagedArchive, fs.readFileSync(serverArchive).subarray(0, 1_000_000));
+    const early = openbots(["start"], { env: NO_NETWORK });
+    check("start before setup refuses and names setup (it never downloads)", early.status !== 0 && /isn't installed for this OpenBots yet: run `openbots setup`/.test(early.stderr) && runtimes().length === 0 && cachedServer().length === 0, `${early.stderr}`.trim().split("\n").at(-1));
+    const flags = ["setup", "--yes", "--no-service", "--no-sign-in", "--url", "none", "--no-apps", "--no-first-bot"];
+    const damaged = openbots([...flags, "--server-archive", damagedArchive], { env: NO_NETWORK });
+    check("setup with a truncated archive installs no server", damaged.status !== 0 && /Chat server\s+not installed: .*a truncated download/.test(damaged.stdout) && runtimes().length === 0 && cachedServer().length === 0, damaged.stdout.split("\n").find((line) => /Chat server/.test(line))?.trim() ?? `${damaged.stdout}${damaged.stderr}`.slice(-300));
+    const installed = openbots([...flags, "--server-archive", serverArchive], { env: NO_NETWORK });
+    fs.writeFileSync(path.join(scratch, "server-setup.log"), `${installed.stdout}\n${installed.stderr}`);
+    const stamp = (() => {
+      try {
+        return JSON.parse(fs.readFileSync(path.join(home, "runtime", runtimes()[0], ".openbots-runtime.json"), "utf8"));
+      } catch {
+        return null;
+      }
+    })();
+    check("setup --server-archive installs the pinned server with no download", installed.status === 0 && /✓ Chat server\s+\S+/.test(installed.stdout) && stamp?.sha256 === want.sha256, installed.status === 0 ? `${runtimes().join(", ")}` : `${installed.stdout}${installed.stderr}`.slice(-600));
+    check("the archive is in the cache by its sha256", cachedServer().includes(`${want.sha256}.tar.gz`));
+    const checkOnly = openbots(["setup", "--check"], { env: NO_NETWORK });
+    check("setup --check sees the chat server", /✓ Chat server/.test(checkOnly.stdout));
+    openbots(["stop"]);
+  }
+  if (!sourceOk || runtimes().length === 0) for (const stage of ["lifecycle", "setup", "run", "cron", "update", "uninstall"]) only.delete(stage);
+}
+
 if (only.has("lifecycle") && openbots) {
   const version = openbots(["--version"]);
   check("--version", version.status === 0 && /^openbots \d+\.\d+\.\d+/.test(version.stdout), version.stdout.trim());
@@ -177,6 +251,16 @@ if (only.has("lifecycle") && openbots) {
     }
   })();
   check("status says running", status.status === 0 && parsed?.running === true && parsed.ports.t3 === serverPort, status.stdout.slice(0, 200));
+  // T3's telemetry switch (runtime.mjs SERVER_ENV), read from the running server's own environment.
+  const serverEnv = (() => {
+    try {
+      const pid = JSON.parse(fs.readFileSync(path.join(home, "run", "state.json"), "utf8")).t3Pid;
+      return fs.readFileSync(`/proc/${pid}/environ`, "utf8").split("\0");
+    } catch {
+      return null;
+    }
+  })();
+  if (process.platform === "linux") check("the server runs with telemetry off (T3CODE_TELEMETRY_ENABLED=false)", serverEnv?.includes("T3CODE_TELEMETRY_ENABLED=false") === true, serverEnv === null ? "no server environment" : "");
   const stopped = openbots(["stop"]);
   check("stop", stopped.status === 0 && /stopped/.test(stopped.stdout));
   const after = openbots(["status"]);
@@ -329,6 +413,10 @@ if (only.has("update") && openbots) {
     check("update with no release refuses npm until the package is published", fromNpm.status !== 0 && /Updates from npm will be enabled once the package is published/.test(fromNpm.stderr));
     const wrongSum = cli(["update", next, "--sha256", "0".repeat(64), "--yes"]);
     check("update refuses a release whose sha256 isn't the one given", wrongSum.status !== 0 && /not the --sha256 given/.test(wrongSum.stderr));
+    if (damagedArchive !== null) {
+      const badServer = cli(["update", next, "--sha256", sha256(next), "--server-archive", damagedArchive, "--yes"], { env: NO_NETWORK });
+      check("update refuses a release whose server archive fails its checksum, and nothing changes", badServer.status !== 0 && /a truncated download/.test(badServer.stderr) && fs.readlinkSync(path.join(home, "app", "current")).endsWith(from) && !fs.existsSync(path.join(home, "app", "versions", to)) && cli(["status"]).status === 0, badServer.stderr.trim().split("\n").at(-1));
+    }
     const updated = cli(["update", next, "--sha256", sha256(next), "--yes"], { timeout: 600_000 });
     fs.writeFileSync(path.join(scratch, "update.log"), `${updated.stdout}\n${updated.stderr}`);
     check("update installs, switches and restarts", updated.status === 0 && /is up/.test(updated.stdout), updated.stdout.trim().split("\n").slice(-2).join(" | "));

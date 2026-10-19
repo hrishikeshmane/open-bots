@@ -15,9 +15,6 @@
   "engines": {
     "node": ">=24.13.1"
   },
-  "dependencies": {
-    "t3": "0.1.1-nightly.20261016.3190"
-  },
   "scripts": {
     "test": "node --test \"test/*.test.mjs\""
   }

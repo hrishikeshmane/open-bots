@@ -33,7 +33,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
  * The repo scripts a person runs from the README (`npm run setup`, `install-cli`, `dev`) and the
  * helpers whose messages they print: their output is CLI output too.
  */
-export const CLI_SCRIPTS = ["scripts/setup.mjs", "scripts/install-cli.mjs", "scripts/dev.mjs", "scripts/check-lockstep.mjs", "scripts/lib/launcher.mjs"];
+export const CLI_SCRIPTS = ["scripts/setup.mjs", "scripts/install-cli.mjs", "scripts/dev.mjs", "scripts/check-lockstep.mjs"];
 
 /** Where user-facing strings live (folders, or single files). */
 export const SCANNED = ["apps/bot-web/src", "packages/bot-ui/src", "packages/bot-kit/src", "packages/t3-adapter/src", "packages/connectors-mcp/src", "apps/openbots/src", "apps/openbots/bin", ...CLI_SCRIPTS];

@@ -129,8 +129,9 @@ export const PendingApproval = memo(function PendingApproval(props: {
               >
                 <Detail
                   className={cn(
-                    "block max-h-20 w-full min-w-0 overflow-auto text-[13px] text-foreground [scrollbar-width:thin] max-md:text-[14px]",
-                    row.detailIsCommand ? "font-mono text-[12.5px] whitespace-pre-wrap break-all" : "whitespace-pre-line [overflow-wrap:anywhere]",
+                    "block w-full min-w-0 overflow-auto text-[13px] text-foreground [scrollbar-width:thin] max-md:text-[14px]",
+                    // A wrapped command gets twice the room of a plain target (T3 at .3348).
+                    row.detailIsCommand ? "max-h-40 font-mono text-[12.5px] whitespace-pre-wrap break-all" : "max-h-20 whitespace-pre-line [overflow-wrap:anywhere]",
                   )}
                   data-testid="approval-target"
                   dir="auto"

@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/components/ui/alert-dialog.tsx @ 9b150f791b by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/alert-dialog.tsx @ 88d104a35f by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 "use client";
 
@@ -117,9 +117,6 @@ function AlertDialogDescription({ className, ...props }: AlertDialogPrimitive.De
   return (
     <AlertDialogPrimitive.Description
       className={cn(
-        // A long description (say, the arguments of a tool call awaiting
-        // approval) scrolls in place instead of pushing the actions out of
-        // the popup, which the viewport already caps.
         "wrap-anywhere max-h-[min(24rem,60dvh)] min-h-0 overflow-y-auto overscroll-contain text-muted-foreground text-sm select-text",
         className,
       )}

@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/markdown-incremental.ts @ 9b150f791b by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/markdown-incremental.ts @ 88d104a35f by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import type { Root, RootContent } from "mdast";
 import type { Parser as UnifiedParser, Plugin } from "unified";

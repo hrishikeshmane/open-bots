@@ -1,50 +1,42 @@
-// Resolves the T3 Code executable from the npm `t3` package (pinned in
-// package.json) and, on hosts whose glibc is too old for it, prepares a
-// patched copy that loads a newer glibc.
-//
-// The npm package `t3` only holds a launcher (bin/t3.js) that runs the
-// single-executable app from `@t3code/t3-<os>-<arch>` with spawnSync. We run
-// that executable directly so the supervisor can signal it, from a copy under
-// <state>/runtime/ (see installRuntime).
+// Resolves the T3 Code executable and, on hosts whose glibc is too old for it, prepares a patched
+// copy that loads a newer glibc. The server runs from a copy under <state>/runtime/ (see
+// installRuntime), made from T3's own release archive (docs/hld/t3-runtime-fetch.md), pinned by
+// sha256 in t3-pin.json and cached by serverFetch.mjs. `openbots setup`, `openbots update` and `npm run setup` download it
+// (installServerRuntime); resolveT3 never downloads anything: it installs from the cached archive at
+// most, else names the command to run. We run its executable directly so the supervisor can signal it.
 //
 // Old glibc (Amazon Linux 2 ships 2.26; the SEA needs 2.28): the copy's ELF
 // interpreter and RPATH are patched to a Debian bookworm glibc in
 // <state>/compat/, fetched by the launcher (compatFetch.mjs, pinned by sha256).
-// Nothing in node_modules is modified, and nothing is read from ~/.t3.
+// Nothing is read from ~/.t3.
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { PATCHELF_VERSION } from "./compatFetch.mjs";
-import { findPlatformPackage, findServerPackage, missingPlatformMessage, setTreeWritable } from "./install.mjs";
+import { cacheDir, PATCHELF_VERSION } from "./compatFetch.mjs";
+import { setTreeWritable } from "./install.mjs";
 import { APP_DIR, ensureServerHome } from "./paths.mjs";
+import { cachedArchive, ensureServerArchive, privateServerCache, extractArchive, PIN_FILE, platformKey, readPin, serverArchivePin, serverVersion } from "./serverFetch.mjs";
 
-// The server is found only beside this launcher (install.mjs serverSearchDirs), never through
-// NODE_PATH or a node_modules further up.
-const MISSING = `the chat server package is missing next to ${APP_DIR}. In a checkout run \`npm run setup\`; otherwise reinstall OpenBots`;
+/**
+ * What every server process OpenBots starts runs with, on top of its runtime's env. T3's own
+ * switch (apps/server/src/telemetry/AnalyticsService.ts `T3CODE_TELEMETRY_ENABLED`, default on)
+ * turned off: on, it batches usage events to PostHog at ingest.t3.codes (the commands and MCP tools
+ * used, provider and feature dimensions, OS, arch and version, under an id read from
+ * ~/.codex/auth.json or ~/.claude.json, else anonymous). OpenBots says "no telemetry". The
+ * inherited T3CODE_* (an OTLP exporter, another PostHog host) never reach it: env.mjs scrubs them.
+ */
+export const SERVER_ENV = Object.freeze({ T3CODE_TELEMETRY_ENABLED: "false" });
 
-function serverDir() {
-  const dir = findServerPackage(APP_DIR);
-  if (dir === null) throw new Error(MISSING);
-  return dir;
+/** The pinned server's version (t3-pin.json's tag without its `v`). */
+export function t3Version(pin = readPin()) {
+  return serverVersion(pin.tag);
 }
 
-export function t3Version() {
-  return JSON.parse(fs.readFileSync(path.join(serverDir(), "package.json"), "utf8")).version;
-}
-
-function platformPackageDir() {
-  const dir = findPlatformPackage(APP_DIR, serverDir());
-  if (dir === null) {
-    throw new Error(
-      missingPlatformMessage(APP_DIR, {
-        otherwise: "in a checkout run `npm run setup`, otherwise reinstall OpenBots (it is published for darwin-arm64, linux-x64, linux-arm64, win32-x64 and win32-arm64)",
-      }),
-    );
-  }
-  return dir;
-}
+/** What to run when this launcher's pinned server isn't installed here. */
+export const setupHint = (appDir = APP_DIR) =>
+  fs.existsSync(path.join(appDir, PIN_FILE)) ? "run `openbots setup` (it downloads the pinned server once, or takes --server-archive <file>)" : "in a checkout run `npm run setup`";
 
 function glibcTooOld() {
   if (process.platform !== "linux") return false;
@@ -60,9 +52,9 @@ const COMPAT_FETCH = path.join(APP_DIR, "src", "compatFetch.mjs");
 const LOADERS = Object.freeze({ x64: "ld-linux-x86-64.so.2", arm64: "ld-linux-aarch64.so.1" });
 const loaderName = () => LOADERS[process.arch] ?? LOADERS.x64;
 
-/** Runs compatFetch.mjs (async downloads) from this synchronous code; its progress goes to stderr. */
-function runCompatFetch(what, target) {
-  const result = spawnSync(process.execPath, [COMPAT_FETCH, what, target], { stdio: ["ignore", "inherit", "inherit"] });
+/** Runs compatFetch.mjs (async downloads; `offline`: the cache only) from this synchronous code; its progress goes to stderr. */
+function runCompatFetch(what, target, offline) {
+  const result = spawnSync(process.execPath, [COMPAT_FETCH, what, target, ...(offline ? ["--offline"] : [])], { stdio: ["ignore", "inherit", "inherit"] });
   return result.status === 0;
 }
 
@@ -71,7 +63,7 @@ function runCompatFetch(what, target) {
  * <state>/compat/glibc-bookworm-<arch> (made once by compatFetch.mjs from pinned Debian bookworm
  * packages; fresh-install QA FI-07). Never read from anywhere else, ~/.t3 included.
  */
-function ensureGlibc(layout, log) {
+function ensureGlibc(layout, log, { offline = false } = {}) {
   const loader = loaderName();
   const given = process.env.OPEN_BOTS_GLIBC_DIR;
   if (given) {
@@ -80,8 +72,9 @@ function ensureGlibc(layout, log) {
   }
   const target = path.join(layout.compatDir, `glibc-bookworm-${process.arch}`);
   if (fs.existsSync(path.join(target, loader))) return target;
-  log(`this host's glibc is older than 2.28: fetching glibc 2.36 from Debian bookworm into ${target} (one-time, pinned by sha256)`);
-  if (runCompatFetch("glibc", target) && fs.existsSync(path.join(target, loader))) return target;
+  log(`this host's glibc is older than 2.28: ${offline ? "unpacking" : "fetching"} glibc 2.36 from Debian bookworm into ${target} (one-time, pinned by sha256)`);
+  if (runCompatFetch("glibc", target, offline) && fs.existsSync(path.join(target, loader))) return target;
+  if (offline) throw new Error(`this host's glibc is older than 2.28 and the Debian bookworm glibc isn't in ${target} or the download cache: ${setupHint()}`);
   throw new Error(
     `this host's glibc is older than 2.28 and the Debian bookworm glibc could not be fetched into ${target} (see above). ` +
       `Offline: put a Debian bookworm (glibc 2.36) lib directory with ${loader}, libc.so.6, libm.so.6, libdl.so.2, ` +
@@ -90,13 +83,14 @@ function ensureGlibc(layout, log) {
 }
 
 /** patchelf: OPEN_BOTS_PATCHELF, else <state>/tools/patchelf-<v>/bin/patchelf (the static binary from its pinned PyPI wheel). */
-function ensurePatchelf(layout, log) {
+function ensurePatchelf(layout, log, { offline = false } = {}) {
   if (process.env.OPEN_BOTS_PATCHELF) return process.env.OPEN_BOTS_PATCHELF;
   const dir = path.join(layout.toolsDir, `patchelf-${PATCHELF_VERSION}`);
   const bin = path.join(dir, "bin", "patchelf");
   if (fs.existsSync(bin)) return bin;
-  log(`fetching patchelf ${PATCHELF_VERSION} into ${dir} (one-time, PyPI's wheel, pinned by sha256)`);
-  if (runCompatFetch("patchelf", dir) && fs.existsSync(bin)) return bin;
+  log(`${offline ? "unpacking" : "fetching"} patchelf ${PATCHELF_VERSION} into ${dir} (one-time, PyPI's wheel, pinned by sha256)`);
+  if (runCompatFetch("patchelf", dir, offline) && fs.existsSync(bin)) return bin;
+  if (offline) throw new Error(`patchelf isn't in ${dir} or the download cache: ${setupHint()}`);
   throw new Error("could not fetch patchelf (see above); install it and set OPEN_BOTS_PATCHELF=/path/to/patchelf");
 }
 
@@ -122,24 +116,50 @@ function patchElf(patchelf, glibc, target) {
   }
 }
 
+const runtimeKey = (version, compat) => `t3-${version}-${process.platform}-${process.arch}${compat ? "-glibc-compat" : ""}`;
+const SERVER_VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)*$/;
+/** <state>/runtime/<key>, and only ever a direct child of it (a version can't name a path: security review LOW 1). */
+function runtimeDirFor(layout, version, compat) {
+  const root = path.resolve(layout.runtimeDir);
+  const dir = path.resolve(root, runtimeKey(version, compat));
+  if (typeof version !== "string" || !SERVER_VERSION.test(version) || version.includes("..") || path.dirname(dir) !== root) {
+    throw new Error(`${JSON.stringify(version)} isn't a server version`);
+  }
+  return dir;
+}
+const runtimeStamp = ({ version, compat, glibc, size, sha256 }) =>
+  JSON.stringify({ version, platform: process.platform, arch: process.arch, ...(sha256 ? { sha256 } : { size }), glibc: compat ? glibc : null });
+
+/**
+ * The runtime installed for this version from the archive with `sha256` (its stamp says so), or
+ * null. Reads only: what resolveT3 checks before it unpacks anything.
+ */
+export function installedRuntime({ layout, version, compat, glibc, sha256 }) {
+  const dir = runtimeDirFor(layout, version, compat);
+  const binary = compat ? "t3.bin" : process.platform === "win32" ? "t3.exe" : "t3";
+  return readStamp(dir) === runtimeStamp({ version, compat, glibc, sha256 }) && fs.existsSync(path.join(dir, binary)) ? { dir, binary } : null;
+}
+
 /**
  * Installs the runtime for one T3 version under <state>/runtime/<key>/ and
- * returns that directory. The directory is a self-contained copy of the npm
- * platform package (executable, client/, node_modules/, resource-monitor/),
- * so the shared dev server never depends on any one checkout or worktree.
+ * returns that directory. The directory is a self-contained copy of the
+ * server's files (executable, client/, node_modules/, resource-monitor/): the
+ * unpacked release archive (`sha256` names it in the stamp; `move` renames that
+ * disposable staging dir in instead of copying it), so the shared dev server
+ * never depends on any one checkout or worktree.
  *
- * Keyed by version, platform and source size, never by checkout path. A
- * runtime that is already installed is never written to again (a running
- * server may be executing it; overwriting fails with ETXTBSY). New runtimes
- * are built in a temporary sibling directory and renamed into place, which is
- * atomic and safe while another process runs the old one.
+ * Keyed by version and platform, never by checkout path; the stamp adds the
+ * archive's sha256 (without one, the executable's size). A runtime that is already
+ * installed is never written to again (a running server may be executing it;
+ * overwriting fails with ETXTBSY). New runtimes are built in a temporary
+ * sibling directory and renamed into place, which is atomic and safe while
+ * another process runs the old one.
  */
-export function installRuntime({ layout, pkgDir, version, compat, glibc, patchelf, log = () => {} }) {
+export function installRuntime({ layout, pkgDir, version, compat, glibc, patchelf, sha256 = null, move = false, log = () => {} }) {
   const exe = process.platform === "win32" ? "t3.exe" : "t3";
   const size = fs.statSync(path.join(pkgDir, exe)).size;
-  const key = `t3-${version}-${process.platform}-${process.arch}${compat ? "-glibc-compat" : ""}`;
-  const dir = path.join(layout.runtimeDir, key);
-  const stamp = JSON.stringify({ version, platform: process.platform, arch: process.arch, size, glibc: compat ? glibc : null });
+  const dir = runtimeDirFor(layout, version, compat);
+  const stamp = runtimeStamp({ version, compat, glibc, size, sha256 });
   const binary = compat ? "t3.bin" : exe;
   if (readStamp(dir) === stamp && fs.existsSync(path.join(dir, binary))) return { dir, binary };
 
@@ -148,7 +168,8 @@ export function installRuntime({ layout, pkgDir, version, compat, glibc, patchel
   fs.mkdirSync(layout.runtimeDir, { recursive: true });
   const tmp = `${dir}.tmp-${process.pid}-${Date.now()}`;
   try {
-    fs.cpSync(pkgDir, tmp, { recursive: true, verbatimSymlinks: true });
+    if (move) fs.renameSync(pkgDir, tmp);
+    else fs.cpSync(pkgDir, tmp, { recursive: true, verbatimSymlinks: true });
     // An installed release is read-only (install.mjs), and the copy keeps its modes: the runtime is
     // this install's own, so make it owner-writable (patchelf writes the binary; a stale copy is removed).
     setTreeWritable(tmp, true);
@@ -182,36 +203,112 @@ export function installRuntime({ layout, pkgDir, version, compat, glibc, patchel
   return { dir, binary };
 }
 
-/** Removes leftover .tmp-* / .stale-* runtimes. Call only while no server runs. */
+/** Removes leftover .tmp-* / .stale-* runtimes and unpacked archives. Call only while no server runs. */
 export function pruneRuntimes(layout) {
   if (!fs.existsSync(layout.runtimeDir)) return [];
   const removed = [];
   for (const name of fs.readdirSync(layout.runtimeDir)) {
-    if (!/\.(tmp|stale)-/.test(name)) continue;
+    if (!/\.(tmp|stale)-|^\.server-staging-/.test(name)) continue;
     fs.rmSync(path.join(layout.runtimeDir, name), { recursive: true, force: true });
     removed.push(name);
   }
   return removed;
 }
 
-/** The command that runs T3 Code here, plus the environment it needs. */
-export function resolveT3(layout, log = () => {}) {
-  const version = t3Version();
-  const pkgDir = platformPackageDir();
+/**
+ * Removes the installed runtimes of every server version but `keep` (the versions the installed
+ * OpenBots versions pin). Only update calls it, after the switch, so no server runs from one.
+ */
+export function pruneUnpinnedRuntimes(layout, keep) {
+  if (!fs.existsSync(layout.runtimeDir)) return [];
+  const keys = new Set(keep.flatMap((version) => [runtimeKey(version, false), runtimeKey(version, true)]));
+  const removed = [];
+  for (const name of fs.readdirSync(layout.runtimeDir)) {
+    if (!name.startsWith("t3-") || keys.has(name) || /\.(tmp|stale)-/.test(name)) continue;
+    const dir = path.join(layout.runtimeDir, name);
+    setTreeWritable(dir, true);
+    fs.rmSync(dir, { recursive: true, force: true });
+    removed.push(name);
+  }
+  return removed;
+}
+
+/** This platform's pinned archive; a pin without one (T3 up to .3190, the npm package) is no longer installable. */
+function requireArchivePin(pin) {
+  const want = serverArchivePin(pin, platformKey());
+  if (want === null) throw new Error(`t3-pin.json (${pin.tag}) pins no server release archive: this OpenBots needs one (npm run t3:bump writes it)`);
+  return want;
+}
+
+/**
+ * The runtime of the pinned archive `want` from the archive at `file` (already checked by the
+ * caller or checked here again by extractArchive): unpacked next to the runtimes, moved into place.
+ */
+function installFromArchive(layout, file, want, { compat, glibc, patchelf, log }) {
+  const staging = extractArchive(file, want, layout.runtimeDir);
+  try {
+    return installRuntime({ layout, pkgDir: staging, version: serverVersion(want.tag), compat, glibc, patchelf, sha256: want.sha256, move: true, log });
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
+  }
+}
+
+/**
+ * `openbots setup`, `openbots update` and `npm run setup`: the pinned server's runtime installed
+ * under `layout` (downloaded once into the shared cache unless `offline`, a file a person supplied,
+ * is given; glibc and patchelf fetched on an old glibc), checked by its `--version` trial.
+ * `{ dir, binary, version, installed }`; `installed` false when it was there already.
+ */
+export async function installServerRuntime(layout, { pin = readPin(), offline = null, cache = cacheDir(), log = () => {}, fetchImpl = fetch } = {}) {
+  const want = requireArchivePin(pin);
   const compat = glibcTooOld();
-  const { dir, binary } = installRuntime({
-    layout,
-    pkgDir,
-    version,
-    compat,
-    glibc: compat ? ensureGlibc(layout, log) : null,
-    patchelf: () => ensurePatchelf(layout, log),
-    log,
-  });
+  const glibc = compat ? ensureGlibc(layout, log) : null;
+  const version = serverVersion(want.tag);
+  const present = installedRuntime({ layout, version, compat, glibc, sha256: want.sha256 });
+  if (present !== null && offline === null) return { ...present, version, installed: false };
+  const file = await ensureServerArchive(want, { offline, cache, fetchImpl, log });
+  if (present !== null) return { ...present, version, installed: false };
+  return { ...installFromArchive(layout, file, want, { compat, glibc, patchelf: () => ensurePatchelf(layout, log), log }), version, installed: true };
+}
+
+/**
+ * Whether the pinned server's runtime is installed under `layout`, for `setup --check` (reads only:
+ * the glibc copy's expected place, nothing fetched). `{ version, installed, dir }`.
+ */
+export function serverRuntimeStatus(layout, { pin = readPin() } = {}) {
+  const want = requireArchivePin(pin);
+  const version = t3Version(pin);
+  const compat = glibcTooOld();
+  const glibc = compat ? (process.env.OPEN_BOTS_GLIBC_DIR ? path.resolve(process.env.OPEN_BOTS_GLIBC_DIR) : path.join(layout.compatDir, `glibc-bookworm-${process.arch}`)) : null;
+  const present = installedRuntime({ layout, version, compat, glibc, sha256: want.sha256 });
+  return { version, installed: present !== null, dir: present?.dir ?? null };
+}
+
+/**
+ * The command that runs T3 Code here, plus the environment it needs. Never downloads: a pinned
+ * archive's runtime is installed from the download cache at most (a new state dir, a pruned
+ * runtime), and a missing one is an error naming the command that downloads it.
+ */
+export function resolveT3(layout, log = () => {}, { pin = readPin(), cache = cacheDir() } = {}) {
+  const version = t3Version(pin);
+  const want = requireArchivePin(pin);
+  const compat = glibcTooOld();
+  const glibc = compat ? ensureGlibc(layout, log, { offline: true }) : null;
+  let runtime = installedRuntime({ layout, version, compat, glibc, sha256: want.sha256 });
+  if (runtime === null) {
+    privateServerCache(cache, { create: false });
+    const file = cachedArchive(want, cache);
+    if (!fs.existsSync(file)) throw new Error(`the chat server ${version} isn't installed for this OpenBots yet: ${setupHint()}`);
+    try {
+      runtime = installFromArchive(layout, file, want, { compat, glibc, patchelf: () => ensurePatchelf(layout, log, { offline: true }), log });
+    } catch (error) {
+      throw new Error(`${error.message}; ${setupHint()}`);
+    }
+  }
   // T3's own runtime launcher sets NODE_PATH to the bundled node_modules. Every T3 process (the
   // server, its CLI) runs with the dedicated $HOME, so every provider process it starts does too
   // (FOUNDATION.md §11h): their wrappers' state, caches, telemetry and first-run setup land there,
   // and T3's own reads of ~/.claude.json and ~/.codex/auth.json find nothing.
   const home = ensureServerHome(layout);
-  return { command: path.join(dir, binary), version, env: { NODE_PATH: path.join(dir, "node_modules"), ...(home === null ? {} : { HOME: home }) } };
+  return { command: path.join(runtime.dir, runtime.binary), version, env: { NODE_PATH: path.join(runtime.dir, "node_modules"), ...(home === null ? {} : { HOME: home }), ...SERVER_ENV } };
 }

@@ -17,7 +17,7 @@ import { unmountedPackages, vendorDirt } from "./overlay.mjs";
 
 const args = new Set(process.argv.slice(2));
 // Explicit file lists: no shell globs.
-const SCRIPT_TESTS = ["scripts/test/check-t3-imports.test.mjs", "scripts/test/check-no-t3-copy.test.mjs", "scripts/test/homeCanary.test.mjs", "scripts/test/install-cli.test.mjs", "scripts/test/sandbox-tools.test.mjs"];
+const SCRIPT_TESTS = ["scripts/test/check-t3-imports.test.mjs", "scripts/test/check-no-t3-copy.test.mjs", "scripts/test/homeCanary.test.mjs", "scripts/test/install-cli.test.mjs", "scripts/test/sandbox-tools.test.mjs", "scripts/test/codexRetry.test.mjs"];
 const node = (script, ...rest) => {
   if (script === "--test-launcher") {
     return run(process.execPath, ["--test", "test/*.test.mjs"], { gentle: true, cwd: path.join(repoRoot, "apps", "openbots") });

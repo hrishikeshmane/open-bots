@@ -1,15 +1,10 @@
-// Copied from T3 Code apps/web/src/components/Sidebar.motion.ts @ 9b150f791b by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/Sidebar.motion.ts @ 88d104a35f by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 const motionTiming = { duration: 150, easing: "ease-out" };
-// Rows normally ride their displaced neighbour's travel. Absent a moving
-// neighbour, a row still travels on its own, clamped so a tall card does not
-// slide its full height.
 const rowTravel = (height: number) => Math.min(height, 40);
-// A project filter change or a bulk snooze swaps a large part of the list at
-// once. Fades are the expensive part: every removed row gets a deep clone and
-// every clone and entering row gets its own animation, and the layout reads
-// in between force synchronous reflows. Translating displaced rows is cheap,
-// so only the fade count decides whether an update animates.
+// Fades are the expensive part: every removed row gets a deep clone and every
+// clone and entering row gets its own animation, and the layout reads in
+// between force synchronous reflows.
 const MAX_FADED_ROWS_PER_UPDATE = 40;
 
 type RowPosition = { top: number; left: number; width: number; height: number };
@@ -20,7 +15,7 @@ function progress(animation: Animation) {
     : (animation.effect?.getComputedTiming().progress ?? 0);
 }
 
-/** Animate rows between their layout positions. The list must be
+/** The list must be
  * positioned so every direct child's offsetTop has the same origin. */
 export function createSidebarListMotion(parent: HTMLUListElement) {
   let positions: Map<HTMLElement, RowPosition> | null = null;
@@ -31,8 +26,6 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
   const running = new Map<HTMLElement, { animation: Animation; offset: number }>();
   const entering = new Map<HTMLElement, { animation: Animation; travel: number }>();
   const exiting = new Map<HTMLElement, Animation>();
-  // Visual tops at drag release, relative to the list, so the release
-  // commit can glide every row from where dnd-kit left it into its slot.
   let released: Map<HTMLElement, number> | null = null;
 
   const remainingOffset = (node: HTMLElement) => {
@@ -51,7 +44,6 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
   };
   const fadeOut = (node: HTMLElement, position: RowPosition, travel: number) => {
     if (position.height === 0) return;
-    // React owns the removed row; only a noninteractive copy stays for the fade.
     const clone = node.cloneNode(true) as HTMLElement;
     for (const element of [clone, ...clone.querySelectorAll("*")]) {
       for (const attribute of Array.from(element.attributes)) {
@@ -114,7 +106,6 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
   const move = (node: HTMLElement, offset: number) => {
     cancel(node);
     const entry = entering.get(node);
-    // The newer transform supersedes entry travel; its original opacity keeps fading.
     if (entry) entry.travel = 0;
     if (offset === 0 && !entry) return;
     const animation = node.animate(
@@ -179,10 +170,6 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
       };
       if (!shouldAnimate) clearFades();
       else {
-        // A shelf that opens above its collapsed anchor shifts every retained
-        // row by the same amount. Entering rows take that same displacement so
-        // the shelf arrives as one moving block instead of rows popping into
-        // their final slots; exiting rows leave by it.
         for (const [node, position] of next) {
           const previousTop = positions!.get(node)?.top;
           if (previousTop === undefined || previousTop === position.top) continue;
@@ -246,10 +233,6 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
       }
       positions = next;
     },
-    /** Called on drag release, before the commit that clears dnd-kit's
-     * transforms. Takes every row's visual top, including the lifted row
-     * under the pointer and the peers holding the label gaps open, so the
-     * next update glides each of them into its committed slot. */
     release() {
       suspend();
       const origin = parent.getBoundingClientRect().top;

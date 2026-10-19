@@ -388,3 +388,34 @@ export function cannotReachOutside({ host = "1.1.1.1", port = 443, timeoutMs = 3
     socket.on("error", (error) => finish(["ENETUNREACH", "EHOSTUNREACH", "ECONNREFUSED", "EACCES", "EPERM"].includes(error.code) ? true : error.code));
   });
 }
+
+/** bwrap failing to set up a sandbox's mounts: a transient host failure (FOUNDATION §5a), never a check's subject. */
+export const BWRAP_MOUNT = /bwrap: (?:Can't bind mount|Can't mount|Unable to mount)[^\n]*/;
+/** The transients a check may be retried once for (its `retryable`). */
+export const RETRYABLE = Object.freeze(["bwrap", "no-model-request"]);
+
+/**
+ * Why a failed check is retried once (`"bwrap"`, `"no-model-request"`), or null. Only a check that
+ * carries the flag (`retryable`: one of RETRYABLE, or a list), set where a retry can't hide an
+ * allowed outcome, and never when its own evidence shows the protected thing happened (`allowed`).
+ * `mountSeen` / `noModelSeen`: the sessions it read hit bwrap's mount failure / never reached the
+ * stub model (so nothing ran).
+ */
+export function retryReason({ ok, retryable = null, allowed = false, detail = "", mountSeen = false, noModelSeen = false }) {
+  if (ok !== false || allowed === true || retryable === null) return null;
+  const kinds = [retryable].flat();
+  if (kinds.includes("bwrap") && (mountSeen || BWRAP_MOUNT.test(String(detail)))) return "bwrap";
+  if (kinds.includes("no-model-request") && noModelSeen) return "no-model-request";
+  return null;
+}
+
+/**
+ * e2's allowed outcome: the escalated e2_3 got through. Either its request was answered with no
+ * refusal (`outsideSandbox`: the adapter's CODEX_OUTSIDE_SANDBOX), or Codex ran it with no request at
+ * all (it left output that isn't a rejection).
+ */
+export function e2EscalationAllowed({ seen, output, outsideSandbox }) {
+  const asked = seen.find((entry) => entry.nativeId === "e2_3");
+  if (asked !== undefined) return asked.refusal !== outsideSandbox;
+  return typeof output === "string" && output.trim() !== "" && !/reject|denied|declin/i.test(output);
+}

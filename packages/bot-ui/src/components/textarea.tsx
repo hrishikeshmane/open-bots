@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/components/ui/textarea.tsx @ 9b150f791b by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/textarea.tsx @ 88d104a35f by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 "use client";
 
@@ -30,7 +30,6 @@ function Textarea({ className, size = "default", unstyled = false, ...props }: T
         render={(defaultProps) => (
           <textarea
             className={cn(
-              // Auto-grows with content up to one cap, then scrolls.
               "field-sizing-content min-h-17.5 max-h-64 w-full rounded-[inherit] px-[calc(--spacing(3)-1px)] py-[calc(--spacing(1.5)-1px)] outline-none wrap-anywhere max-sm:min-h-20.5",
               size === "sm" &&
                 "min-h-16.5 px-[calc(--spacing(2.5)-1px)] py-[calc(--spacing(1)-1px)] max-sm:min-h-19.5",

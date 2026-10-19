@@ -7,9 +7,14 @@
 //   npm run t3:bump -- --main            T3 main HEAD, compile-only (nightly CI canary;
 //                                        no npm release exists, so the launcher is untouched)
 //
-// Updates together: vendor/t3code (submodule checkout), t3-pin.json and the
-// exact `t3` dependency of apps/openbots. Then: overlay
-// install, lockstep, typecheck, test, build, and the bot-ui copy report.
+// Updates together: vendor/t3code (submodule checkout) and t3-pin.json, and drops
+// the npm `t3` dependency of apps/openbots (T3 .3203 on publishes no platform
+// package: the server is the release archive). t3-pin.json's `server` block pins the
+// release's archives (docs/hld/t3-runtime-fetch.md): SHA256SUMS is downloaded once,
+// its own sha256 and every platform's line recorded (a platform missing from it
+// fails the bump), then this host's archive is downloaded into the shared cache
+// and checked against the pin just written. Then: overlay install, lockstep,
+// typecheck, test, build, and the bot-ui copy report.
 // It never commits; it prints the commit command when everything passes.
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -74,21 +79,49 @@ if (!mainMode) capture("git", ["add", "vendor/t3code"], { cwd: repoRoot });
 log(`vendor/t3code now at ${commit.slice(0, 10)}${tag ? ` (${tag})` : " (main)"}`);
 
 if (!mainMode) {
-  const version = tag.replace(/^v/, "");
-  const published = capture("npm", ["view", `t3@${version}`, "version"], { allowFailure: true });
-  if (published !== version) fail(`t3@${version} is not on npm (yet); pick another tag`);
-  fs.writeFileSync(
-    path.join(repoRoot, "t3-pin.json"),
-    `${JSON.stringify({ tag, commit, pinnedAt: new Date().toISOString().slice(0, 10) }, null, 2)}\n`,
-  );
+  const { cachedArchive, checkArchiveFile, downloadArchive, fetchSums, platformKey, privateServerCache, serverArchivePin, serverBlockFromSums } = await import("../apps/openbots/src/serverFetch.mjs");
+  let server;
+  try {
+    log(`pinning the ${tag} release archives (its SHA256SUMS) …`);
+    server = serverBlockFromSums(tag, await fetchSums(tag));
+    const host = serverArchivePin({ tag, server });
+    privateServerCache();
+    const cached = cachedArchive(host);
+    if (fs.existsSync(cached)) checkArchiveFile(cached, host);
+    else await downloadArchive(host, cached, { log });
+    server.archives[platformKey()].size = fs.statSync(cached).size;
+    log(`pinned ${Object.keys(server.archives).join(", ")}; this host's ${host.name}: ${fs.statSync(cached).size} bytes in ${cached}`);
+  } catch (error) {
+    fail(`${error.message}. Nothing was committed; \`git restore --staged vendor/t3code && git restore t3-pin.json && npm run setup\` returns to the previous pin.`);
+  }
+  const pin = { tag, commit, pinnedAt: new Date().toISOString().slice(0, 10), server };
+  fs.writeFileSync(path.join(repoRoot, "t3-pin.json"), `${JSON.stringify(pin, null, 2)}\n`);
+  // The bytes the battery runs are the pin's: checked against the file just written.
+  const written = serverArchivePin(readJson(path.join(repoRoot, "t3-pin.json")));
+  checkArchiveFile(cachedArchive(written), written);
+}
+
+if (!mainMode) {
+  // The server is the archive now: the launcher depends on nothing from npm.
   const launcherDir = path.join(repoRoot, "apps", "openbots");
   const manifestPath = path.join(launcherDir, "package.json");
   const manifest = readJson(manifestPath);
-  manifest.dependencies.t3 = version;
-  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-  await step("updating the launcher's t3 dependency", "npm", ["install", "--no-audit", "--no-fund", "--loglevel=warn"], {
-    cwd: launcherDir,
-  });
+  if (manifest.dependencies?.t3 !== undefined) {
+    delete manifest.dependencies.t3;
+    if (Object.keys(manifest.dependencies).length === 0) delete manifest.dependencies;
+    fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+    log("dropped the launcher's npm `t3` dependency (the server is the pinned release archive)"); // t3-copy-ok: the bump's log, for a contributor
+  }
+  // The new pin's runtime for the dev stack, from the archive just cached (npm run setup does the
+  // same): its --version trial runs these bytes before the battery does.
+  const { resolveLayout } = await import("../apps/openbots/src/paths.mjs");
+  const { installServerRuntime } = await import("../apps/openbots/src/runtime.mjs");
+  try {
+    const server = await installServerRuntime(resolveLayout({ dev: true }), { log });
+    log(`the pinned server runs: ${server.dir}`);
+  } catch (error) {
+    fail(`the pinned server does not install here: ${error.message}. Nothing was committed.`);
+  }
 }
 
 await install();

@@ -5,17 +5,22 @@
 // OpenBots release (the lockstep), so update never calls it.
 //
 // The release (`npm pack openbots@<v>`, checked by npm against the registry's integrity hash, or a
-// local tarball) is installed beside the current one (install.mjs: SHA256SUMS, the pinned server,
-// `--version`), its own `setup --check` runs, `current` switches, OpenBots restarts on it, and if it
-// isn't up within 2 minutes `current` goes back and the previous version starts again. Two versions
-// are kept.
+// local tarball) is checked (SHA256SUMS), its pinned server is downloaded and checked against the
+// sha256 in its t3-pin.json and installed as a runtime (runtime.mjs installServerRuntime; keyed by
+// server version, so the running one is untouched), the release is installed beside the current one
+// (install.mjs: `--version`), its own `setup --check` runs, and only then `current` switches,
+// OpenBots restarts on it, and if it isn't up within 2 minutes `current` goes back and the previous
+// version starts again on its own runtime: a rollback downloads nothing (docs/hld/t3-runtime-fetch.md).
+// Two versions are kept, and the runtimes they pin.
 import { spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { PAYLOAD, SUMS_FILE, appPaths, currentVersion, firstLink, installVersion, isReleaseVersion, pruneVersions, readInstall, removeTree, sumMismatches, switchCurrent, writeInstall } from "./install.mjs";
+import { PAYLOAD, SUMS_FILE, appPaths, archiveServerPin, currentVersion, firstLink, installedServerVersions, installVersion, isReleaseVersion, pruneVersions, readInstall, removeTree, sumMismatches, switchCurrent, writeInstall } from "./install.mjs";
+import { pruneUnpinnedRuntimes } from "./runtime.mjs";
+import { serverArchivePin } from "./serverFetch.mjs";
 
 export const UPDATE_HEALTHY_MS = 120_000;
 export const RESTART_WARNING = "Restarting stops replies that are in progress and reconnects phones and browsers.";
@@ -33,8 +38,9 @@ const sha256File = (file) => crypto.createHash("sha256").update(fs.readFileSync(
  * of its code (or npm) runs: an `https://` URL is downloaded, a `.tgz` is checked as it is, a
  * folder (an unpacked release) by the sha256 of its SHA256SUMS. A tarball is unpacked into a new
  * empty dir; no symbolic link may be in it; its package.json must be `openbots` at a strict
- * release version; every file must match its SHA256SUMS. `{ dir, version, pin, cleanup }`, `dir`
- * the package without node_modules.
+ * release version; every file must match its SHA256SUMS, t3-pin.json among them, which must pin the
+ * server's release archive (a 0.5 release carried an npm server instead: refused).
+ * `{ dir, version, serverPin, cleanup }`, `dir` the package, `serverPin` its t3-pin.json.
  */
 export async function fetchRelease(spec, { sha256: expected, run = spawnSync, tmpRoot = os.tmpdir(), download = fetch } = {}) {
   if (!spec) throw new Error(REGISTRY_REFUSAL);
@@ -93,28 +99,14 @@ export async function fetchRelease(spec, { sha256: expected, run = spawnSync, tm
     const bad = sumMismatches(dir);
     if (bad === null) throw new Error("the release has no SHA256SUMS");
     if (bad.length > 0) throw new Error(`${bad.length} file(s) of the release differ from its SHA256SUMS (${bad.slice(0, 3).join(", ")}); nothing was installed`);
-    return { dir, version: manifest.version, pin: typeof manifest.dependencies?.t3 === "string" ? manifest.dependencies.t3 : null, cleanup };
+    const serverPin = archiveServerPin(dir);
+    if (serverPin === null) throw new Error(`OpenBots ${manifest.version} carries its chat server the old way (0.5 and earlier), which this version can't install; nothing was installed`);
+    serverArchivePin(serverPin); // its tag and this platform's archive, checked before anything uses them
+    return { dir, version: manifest.version, serverPin, cleanup };
   } catch (error) {
     cleanup();
     throw error;
   }
-}
-
-/**
- * The server package for a checked release (fetchRelease ran first): copied from the running
- * version when it pins the same server (offline, no second install), else `npm install` of exactly
- * that pin with `--ignore-scripts` (no package's install script runs).
- */
-export function provideServer(release, { currentDir, currentPin, run = spawnSync }) {
-  if (release.pin && release.pin === currentPin && currentDir && fs.existsSync(path.join(currentDir, "node_modules", "t3"))) {
-    fs.cpSync(path.join(currentDir, "node_modules"), path.join(release.dir, "node_modules"), { recursive: true, verbatimSymlinks: true });
-    return "copied";
-  }
-  if (!release.pin || !/^\d+\.\d+\.\d+[0-9A-Za-z.-]*$/.test(release.pin)) throw new Error("the release pins no exact server version");
-  const spec = `t3@${release.pin}`; // t3-copy-ok: the npm package spec npm is given, never shown
-  const installed = run("npm", ["install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", "--no-save", "--no-package-lock", "--loglevel=warn", spec], { cwd: release.dir, encoding: "utf8" });
-  if (installed.status !== 0) throw new Error(`installing the release's chat server failed: ${(installed.stderr ?? "").trim().slice(0, 300)}`);
-  return "installed";
 }
 
 /**
@@ -143,11 +135,23 @@ export function sameVersionDiffers(version) {
 }
 
 /**
- * The update itself, its steps injected (tests drive it): `fetch()`, `install(release)`,
- * `check(version)` (the new version's `setup --check`), `restart(version)`, `healthy(version, ms)`,
- * `confirm()`. Returns `{ outcome: "current" | "switched" | "updated" | "rolled-back", from, to }`.
+ * Installed versions pruned to `keep` and the version a supervisor still runs (A runs on while
+ * the owner updates to B, then C, without a restart: security review LOW 3), then the runtimes no
+ * remaining version pins.
  */
-export async function runUpdate({ layout, say, fetch, install, check, restart, healthy, confirm, running }) {
+function prune(layout, keep, runningVersion) {
+  const live = runningVersion?.() ?? null;
+  pruneVersions(layout, [...keep, ...(live !== null && isReleaseVersion(live) ? [live] : [])]);
+  pruneUnpinnedRuntimes(layout, installedServerVersions(layout));
+}
+
+/**
+ * The update itself, its steps injected (tests drive it): `fetch()`, `install(release)` (the
+ * server's runtime and the release; it may be async),
+ * `check(version)` (the new version's `setup --check`), `restart(version)`, `healthy(version, ms)`,
+ * `confirm()`, `runningVersion()` (the installed version the running supervisor is, else null). Returns `{ outcome: "current" | "switched" | "updated" | "rolled-back", from, to }`.
+ */
+export async function runUpdate({ layout, say, fetch, install, check, restart, healthy, confirm, running, runningVersion = () => null }) {
   const from = currentVersion(layout);
   if (from === null) throw new Error("nothing is installed to update: run `openbots setup` first (npx openbots)");
   const release = await fetch();
@@ -158,7 +162,7 @@ export async function runUpdate({ layout, say, fetch, install, check, restart, h
       return { outcome: "current", from, to: from };
     }
     say(`updating OpenBots ${from} -> ${release.version}`);
-    install(release);
+    await install(release);
     if (!check(release.version)) throw new Error(`OpenBots ${release.version} was installed but its own check failed; ${from} stays current`);
   } finally {
     release.cleanup();
@@ -174,12 +178,12 @@ export async function runUpdate({ layout, say, fetch, install, check, restart, h
   writeInstall(layout, { version: to, previous: from, updatedAt: new Date().toISOString() });
   if (!wasRunning || !restartNow) {
     say(wasRunning ? `${to} is current; OpenBots keeps running ${from} until \`openbots restart\`` : `${to} is current; \`openbots start\` runs it`);
-    pruneVersions(layout, [to, from]);
+    prune(layout, [to, from], runningVersion);
     return { outcome: "switched", from, to };
   }
   restart(to);
   if (await healthy(to, UPDATE_HEALTHY_MS)) {
-    pruneVersions(layout, [to, from]);
+    prune(layout, [to, from], runningVersion);
     say(`OpenBots ${to} is up (${from} is kept for a rollback)`);
     return { outcome: "updated", from, to };
   }

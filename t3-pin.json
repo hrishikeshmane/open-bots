@@ -1,5 +1,20 @@
 {
-  "tag": "v0.1.1-nightly.20261016.3190",
-  "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45",
-  "pinnedAt": "2026-10-19"
+  "tag": "v0.1.1-nightly.20261019.3348",
+  "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+  "pinnedAt": "2026-10-19",
+  "server": {
+    "sumsSha256": "006775198c765db13e72057f8c34cb85a53f723187835d5b9dc1457fb4017fa2",
+    "archives": {
+      "linux-x64": {
+        "sha256": "abba4b769be538230ffd9d00ad11148b7e39614a94785922afab0ae79b18923e",
+        "size": 93670293
+      },
+      "linux-arm64": {
+        "sha256": "a8ed4aad532513630e2224cf65adc1eabb12f48d504493599ec7c82d8c3eb01a"
+      },
+      "darwin-arm64": {
+        "sha256": "2b48399fa6e767a18ffde7d3e7796939f395c6429adf482e22a5c12c9174fd4f"
+      }
+    }
+  }
 }

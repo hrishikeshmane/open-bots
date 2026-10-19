@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/components/ui/toggle-group.tsx @ 9b150f791b by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/toggle-group.tsx @ 88d104a35f by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 "use client";
 
@@ -18,12 +18,14 @@ const ToggleGroupContext = React.createContext<VariantProps<typeof toggleVariant
 function ToggleGroup({
   className,
   variant = "segmented",
-  size = variant === "segmented" ? "segmented" : "default",
+  size: sizeProp,
   orientation = "horizontal",
   children,
   ...props
 }: ToggleGroupPrimitive.Props & VariantProps<typeof toggleVariants>) {
-  const value = React.useMemo(() => ({ size, variant }), [size, variant]);
+  const size =
+    sizeProp === undefined ? (variant === "segmented" ? "segmented" : "default") : sizeProp;
+  const value = { size, variant };
   return (
     <ToggleGroupPrimitive
       className={cn(

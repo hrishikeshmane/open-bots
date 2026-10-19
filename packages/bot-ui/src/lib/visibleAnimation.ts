@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/lib/visibleAnimation.ts @ 9b150f791b by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/lib/visibleAnimation.ts @ 88d104a35f by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 interface ObservedAnimation {
   element: HTMLElement | SVGElement;
@@ -23,7 +23,7 @@ function updateAnimations() {
   for (const animation of animations.values()) updateAnimation(animation);
 }
 
-/** Attach to a stable animation container. All refs share visibility and motion listeners. */
+/** Attach to a stable animation container. */
 export function observeVisibleAnimation(element: HTMLElement | SVGElement | null) {
   if (element === null) return;
   element.style.setProperty("--visible-animation-state", "paused");

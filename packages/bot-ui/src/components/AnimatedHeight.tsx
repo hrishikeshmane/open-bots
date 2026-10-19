@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/components/AnimatedHeight.tsx @ 9b150f791b by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/AnimatedHeight.tsx @ 88d104a35f by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 "use client";
 
@@ -12,7 +12,6 @@ export function AnimatedHeight({
   holdHeight = false,
 }: {
   readonly children: ReactNode;
-  /** Retain the previous content height while a replacement is loading. */
   readonly holdHeight?: boolean;
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
@@ -29,7 +28,11 @@ export function AnimatedHeight({
       );
     }, HEIGHT_TRANSITION_FALLBACK_MS);
     return () => window.clearTimeout(timeoutId);
-  }, [heightState.height, heightState.isClipping]);
+  }, [
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- A height change mid-transition starts a new transition, so the fallback timer restarts.
+    heightState.height,
+    heightState.isClipping,
+  ]);
 
   useLayoutEffect(() => {
     if (holdHeight) return;
@@ -86,7 +89,10 @@ export function AnimatedHeight({
       style={
         heightState.height === null
           ? undefined
-          : { height: heightState.height, overflow: heightState.isClipping ? "clip" : "visible" }
+          : {
+              height: heightState.height,
+              overflow: holdHeight || heightState.isClipping ? "clip" : "visible",
+            }
       }
       onTransitionEnd={(event) => {
         if (event.target !== event.currentTarget || event.propertyName !== "height") return;

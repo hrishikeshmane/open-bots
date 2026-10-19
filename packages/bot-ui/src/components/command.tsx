@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/components/ui/command.tsx @ 9b150f791b by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/command.tsx @ 88d104a35f by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 "use client";
 
@@ -127,14 +127,13 @@ function CommandList({ className, ...props }: React.ComponentProps<typeof Autoco
   );
 }
 
-// Pair with a LegendList child; the list owns scrolling and spacing.
 function CommandListVirtualized({
   className,
   ...props
 }: React.ComponentProps<typeof AutocompleteListVirtualized>) {
   return (
     <AutocompleteListVirtualized
-      className={cn("flex max-h-[inherit] flex-col", className)}
+      className={cn("flex max-h-[inherit] min-h-0 flex-col", className)}
       data-slot="command-list"
       {...props}
     />

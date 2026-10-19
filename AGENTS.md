@@ -1,7 +1,8 @@
 # OpenBots: agent guide
 
 OpenBots is a self-hosted "AI teammates" web app (Grok Bot style) built on top of an
-**unmodified, pinned T3 Code**. T3 is the backend (the npm `t3` server); we build the UI
+**unmodified, pinned T3 Code**. T3 is the backend (its server, from T3's own release archive pinned
+by sha256 in `t3-pin.json`); we build the UI
 (`apps/bot-web`) and small pure-TS packages. T3's own client packages are imported in exactly
 one place, `packages/t3-adapter` (see "The T3 adapter").
 Design: `docs/hld/open-bots-hld.html`, `docs/hld/mockup.html`. Build plan: `docs/build/PLAN.md`.
@@ -30,8 +31,8 @@ The user runs two live T3 servers on this machine and is working in them (they a
    T3's home and scratch area. Never write to any of them, and never read from them either: on an old glibc the launcher
    fetches its own pinned Debian glibc and patchelf (`src/compatFetch.mjs`; FOUNDATION.md).
 3. **Never run the user's installed `t3`** (`~/.local/bin/t3`) for anything stateful: no
-   `update`, `service`, `auth`, `pair`. Only the `t3` our launcher runs from
-   `apps/openbots/node_modules`, pointed at the isolated home and port.
+   `update`, `service`, `auth`, `pair`. Only the `t3` our launcher runs from its own runtime copy
+   (`<state>/runtime/`, from the pinned release archive), pointed at the isolated home and port.
 4. **Leave T3's git data in this repo alone.** The live T3 keeps checkpoint refs here
    (`refs/t3/*`). Never delete or rewrite `refs/t3/*`; never `git gc`/`git prune`;
    never `git clean -fdx` at the repo root; never `reset --hard` on `build/v1`; no force
@@ -53,7 +54,7 @@ apps/bot-web/          our web app (React 19, TanStack Router, Tailwind 4, Effec
   src/connection/      client.ts (the one adapter instance `t3`), hooks, control.ts (launcher API)
   src/features/<id>/   one folder per feature; register.ts plugs it in (see below)
   src/lib/             tiny app helpers (atom registry, runCommand)
-apps/openbots/         the launcher (bin `openbots`): runs the pinned npm `t3`, serves bot-web
+apps/openbots/         the launcher (bin `openbots`): runs the pinned T3 server (serverFetch.mjs, runtime.mjs), serves bot-web
   src/control/         the launcher control API (loopback, bearer): handoffs between Bots (handoffs.mjs the
                        ledger, handoffWorker.mjs, handoffsApi.mjs; freshDelivery.mjs the delivery both use), rooms
                        (roomHost.mjs, roomStore.mjs, roomSeats.mjs, roomsApi.mjs), bots config dir, connector state,
@@ -89,14 +90,14 @@ All from the repo root. They need only Node 24 (pnpm 11.10.0 comes via corepack)
 
 | Command | What it does |
 | --- | --- |
-| `npm run setup` | Submodule checkout + overlay mount + filtered pnpm install + launcher install + lockstep. Fresh clone or worktree: ~30 s. |
+| `npm run setup` | Submodule checkout + overlay mount + filtered pnpm install + the pinned server (its release archive into the shared cache, once per machine; installed for the dev stack) + lockstep. Fresh clone or worktree: ~30 s. |
 | `npm run dev` | Starts the isolated T3 (if needed) and bot-web Vite on http://127.0.0.1:5174 |
 | `npm run dev:web` | bot-web Vite only (`OPEN_BOTS_WEB_PORT=5175 npm run dev:web` for a second one) |
 | `npm run preview:web` | bot-web's production build (`apps/bot-web/dist`; build it first) on `OPEN_BOTS_WEB_PORT`, `/openbots.json` as a dev launcher answers it (any provider, no service worker). What e2e runs use (see "Testing and QA") |
 | `npm run openbots -- executor setup [--external --url U --key-file F \| --fake] \| start \| stop \| status \| off` | Executor, the connector vault (see "Connectors"). Managed by default: the launcher mints its keys and supervises `executor serve` beside T3 (`start`/`stop` include it). |
 | `npm run openbots -- start \| stop \| restart \| status \| logs \| pair \| token \| reset` | The isolated T3 server (dev mode) and its control API (:4779). `npm run t3 --` is its older name and still works; README, the CLI's dev hints and bot-web's dev copy say `npm run openbots --` (no "t3" in anything a person reads), and Bots are denied both. The server's log is `logs/server.log` (`t3.log` before 0.2.0; `start` renames it). `pair [--web-port N]` prints a one-time bot-web pairing link (15 min) with the control API's URL and token (`--no-origins`: bearer only, the origin is already allowed; `pair --forget-origin N` removes a bot-web origin a QA run left in `control/origins.json`); `token [--json]` prints a scoped bearer for scripts (one cached 15-min session per state root, reused; `--ttl`, `--fresh`, `--revoke <id>`, `--prune` revokes stale `openbots-scripts` sessions only; `--scope S`... issues a fresh, uncached session with exactly those scopes). |
 | `npm run install-cli [-- --dir DIR] [--force] [--uninstall]` | Puts `openbots` (a sh shim running this checkout's launcher) in `~/.local/bin`; never replaces a file it did not write. Normal use (README); `npm run openbots --` stays the dev path. `openbots --help` lists the launcher's commands: `tools status \| install [--from <dir \| file:// \| https:// URL>] [--force] \| record --bwrap F --socat F` (no-root sandbox tools: `install` takes OpenBots' prebuilt static bwrap and socat only when they hash to `prebuiltTools.mjs` `PREBUILT_SANDBOX_TOOLS` (the trust root) and pass their trials where they were downloaded, replacing recorded tools that don't work, and counts the system's own pair only with nothing recorded; without `--from` its source is the copy the package carries, `apps/openbots/sandbox-tools/linux-x64/` (committed: build.mjs's output with its manifest and SHA256SUMS; `npm run pack` refuses a copy that misses the pin; other architectures get the build guide, `UNSUPPORTED`), so it works offline; `toolsCli.mjs` `ensureSandboxTools` is that decision as a function, which `openbots setup` calls too; a recorded bwrap older than 0.12.0 (CVE-2026-87766, `sandbox.mjs` `BWRAP_MIN_VERSION`) keeps Bots from starting unless the system's own bwrap is 0.12.0 or newer, and an older system bwrap is a readiness warning; `node scripts/sandbox-tools/build.mjs --out DIR [--twice]` builds them in an Alpine container pinned by digest from `scripts/sandbox-tools/sources.json` (sources by sha256, packages by name), writing a SELF-REPORTED `sandbox-tools-build.json`; when its bytes stop matching the pin: rebuild with `--twice`, compare the manifests, update the pin, `prebuiltTools.test.mjs` checks the pin and `sources.json` agree), `reset` (asks for the T3 home's path, `--confirm <path>`), and every command uses the ports the last `start` recorded (`run/ports.json`; a disagreeing flag is refused while it runs, except dev's web and control ports, which `pair` checks). `start` binds-tests every port it needs first (ports.mjs `busyPorts`; dev lets this checkout's bot-web Vite hold the web port) and dies naming one another program holds; one taken while it starts (the server's log, the supervisor's `state.json` `listeners`) stops everything it started and restores `ports.json`. |
-| `npm run pack [-- --build] [--publishable] [--version V]` | The installable npm package (`.cache/pack/openbots-<v>.tgz`; private unless `--publishable`; never publish from an agent). The launcher loads bot-kit/adapter/connectors-mcp only through `apps/openbots/src/kit.mjs` (sources in a checkout, `dist/kit` bundles in the package): a new launcher import of those packages goes into its `KIT_ENTRIES` (`test/kit.test.mjs` fails otherwise). `node scripts/qa/package-e2e.mjs [--only sums,suite,lifecycle,setup,run,cron,update,uninstall]` checks the tarball end to end on a throwaway home and private ports 4961/5361/4962 (a stand-in `claude`; its cron stage adds two crontab lines tagged `# openbots-e2e-<pid> state=<id>` and removes them: check `crontab -l` if a run was killed). The installed release's commands (`setup`, `run`, `service`, `update`, `uninstall`) refuse the dev stack. Crontab changes go only through service.mjs `updateCrontab` (lock, strict read, 0600 backup, line-exact merge, read back); `openbots update` takes only a file, folder or https URL with `--sha256` until the npm name is published. |
+| `npm run pack [-- --build] [--publishable] [--version V]` | The installable npm package (`.cache/pack/openbots-<v>.tgz`; private unless `--publishable`; never publish from an agent). The launcher loads bot-kit/adapter/connectors-mcp only through `apps/openbots/src/kit.mjs` (sources in a checkout, `dist/kit` bundles in the package): a new launcher import of those packages goes into its `KIT_ENTRIES` (`test/kit.test.mjs` fails otherwise). `node scripts/qa/package-e2e.mjs [--only sums,suite,server,lifecycle,setup,run,cron,update,uninstall] [--server-archive F]` checks the tarball end to end on a throwaway home, its own download cache and private ports 4961/5361/4962 (the server stage installs the pinned chat server from a local archive, by default the one `npm run setup` cached, with downloads blocked) (a stand-in `claude`; its cron stage adds two crontab lines tagged `# openbots-e2e-<pid> state=<id>` and removes them: check `crontab -l` if a run was killed). The installed release's commands (`setup`, `run`, `service`, `update`, `uninstall`) refuse the dev stack. Crontab changes go only through service.mjs `updateCrontab` (lock, strict read, 0600 backup, line-exact merge, read back); `openbots update` takes only a file, folder or https URL with `--sha256` until the npm name is published. |
 | `npm run typecheck` / `npm test` / `npm run build` | Per package, all `@open-bots/*` (`node scripts/ws.mjs <script> @open-bots/bot-kit` for one); `npm test` also runs the launcher's `node --test` suite |
 | `npm run check` | The pre-handoff gate: vendor clean, every package mounted, lockstep, the T3 import boundary, bot-ui copies, typecheck, tests (`-- --build --smoke` for more) |
 | `npm run smoke:fake` | One fake-agent turn end to end against :4773 (`-- --prompt "/approve send it"`; `-- --script demo` or `-- --all` asserts the scripted runs, `--record` rewrites fixtures) |
@@ -1552,12 +1553,13 @@ into the shared `<state>/control/origins.json` too. QA scripts against a sidecar
 tests use a temp state dir: never add origins to the shared file.
 
 Footprint per worktree: ~500 MB checkout + ~850 MB `vendor/t3code/node_modules` (hard links
-into the pnpm store) + 300 MB launcher `node_modules`.
+into the pnpm store); the server's archive (~94 MB) is one shared cache entry per machine.
 
 ## Bumping T3
 
-`npm run t3:bump` (newest nightly) or `npm run t3:bump -- <tag>`: moves the submodule,
-`t3-pin.json` and the launcher's exact `t3` dependency together, reinstalls, runs lockstep,
+`npm run t3:bump` (newest nightly) or `npm run t3:bump -- <tag>`: moves the submodule and
+`t3-pin.json` together, pins the release's server archives (below), installs this host's as the dev
+stack's runtime, reinstalls, runs lockstep,
 typecheck, tests, build and `verify:codex-bots-offline`, and lists changed bot-ui copies. Then
 `npm run sync-ui -- update`, re-run `npm run check -- --build --smoke`, run the two Codex e2es it
 prints against a fresh `preview:web` (`scripts/qa/codex-bots-stub-e2e.ts`: the approval gate;
@@ -1565,11 +1567,19 @@ prints against a fresh `preview:web` (`scripts/qa/codex-bots-stub-e2e.ts`: the a
 on a stub model, private ports), and commit what it prints. Weekly by default; CI runs
 a daily compile canary against T3 main (`.github/workflows/t3-canary.yml`). The bump stages the
 `vendor/t3code` gitlink (lockstep and setup read the index) and runs the launcher's suite too
-(`t3Tools.test.mjs`). **Ceiling: v0.1.1-nightly.20261016.3190.** From `.3203` on, npm `t3` has no
-`@t3code/t3-<os>-<arch>` package: its 6 KB `bin/t3.mjs` downloads the server from the GitHub
-Release at first run, checked only against that release's own SHA256SUMS, into
-`$T3CODE_HOME/runtime/versions/`. `runtime.mjs`/`install.mjs` need a design (a pinned archive
-hash in `t3-pin.json`, offline installs, the glibc copy) before the pin can pass it (v0.6 V6).
+(`t3Tools.test.mjs`).
+
+**The server is T3's release archive, pinned in `t3-pin.json`** (from `.3203` npm `t3` ships no
+platform package; docs/hld/t3-runtime-fetch.md). The bump downloads the release's SHA256SUMS once,
+records its sha256 and the linux-x64, linux-arm64 and darwin-arm64 archive lines in a `server`
+block (darwin-x64 when the release has one; a missing required platform fails the bump), downloads
+this host's archive into the shared cache (`~/.cache/openbots/server/<sha256>.tar.gz`), records its
+size and checks it against the pin it wrote. `apps/openbots` has no npm dependency. Only
+`npm run setup`, `openbots setup` and `openbots update` download it (`serverFetch.mjs`
+`ensureServerArchive`; `OPEN_BOTS_SERVER_ARCHIVE` / `--server-archive <file>` instead, checked
+against the same pin); `resolveT3` never downloads: it installs a missing runtime from the cached
+archive (a private QA stack's scratch state dir does this, offline) or names `npm run setup`.
+`package-e2e`'s `server` stage installs from a local `--server-archive` with downloads blocked.
 
 ## Commits
 

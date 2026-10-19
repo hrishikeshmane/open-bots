@@ -1,19 +1,9 @@
-// Copied from T3 Code apps/web/src/components/ui/middle-truncate.tsx @ 9b150f791b by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/middle-truncate.tsx @ 88d104a35f by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import type { ComponentProps } from "react";
 
 import { cn } from "../lib/utils";
 
-/**
- * Truncates in the middle, the way Finder does, for strings that carry meaning at both ends:
- * branch names, paths, worktree names, shas. A tail-cut `fix/cache-main-20260918-180825` loses
- * the date that tells two branches apart; a path loses its file name.
- *
- * CSS has no middle ellipsis, so the string is split into a head that truncates and a tail
- * that does not. No measuring and no observers, so it costs the same as `truncate` in a long
- * list and works inside `content-visibility` skipping. Both halves are real text: selection
- * and copy give the whole string, and a screen reader reads it through.
- */
 export function MiddleTruncate({
   value,
   tail,
@@ -23,11 +13,8 @@ export function MiddleTruncate({
   ...props
 }: Omit<ComponentProps<"span">, "children"> & {
   value: string;
-  /** Characters kept at the end. Defaults to the last path segment, capped, or 10. */
   tail?: number;
-  /** The full value on hover. Off where a tooltip already carries it. */
   showTitle?: boolean;
-  /** Align capital letters with adjacent icons while preserving accents and descenders. */
   variant?: "default" | "cap-aligned";
 }) {
   const split = splitForMiddleTruncate(value, tail);
@@ -57,11 +44,6 @@ export function MiddleTruncate({
 const DEFAULT_TAIL = 10;
 const MAX_SEGMENT_TAIL = 16;
 
-/**
- * Where to cut. A path keeps its last segment when that is short enough to be the useful
- * part; anything else keeps a fixed count. Nothing is split when the tail would be most of
- * the string, since then the head could never show enough to be worth an ellipsis.
- */
 export function splitForMiddleTruncate(
   value: string,
   tail?: number,

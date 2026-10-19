@@ -29,7 +29,7 @@ import { cleanEnv } from "../src/env.mjs";
 import { DEFAULT_WEB_ROOT, PACKAGED } from "../src/kit.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion, readInstall } from "../src/install.mjs";
 import { runUninstall, uninstallPlan } from "../src/uninstall.mjs";
-import { fetchRelease, provideServer, runUpdate, supervisorVersion, versionLauncher } from "../src/update.mjs";
+import { fetchRelease, runUpdate, supervisorVersion, versionLauncher } from "../src/update.mjs";
 import { handOffArgs, installSelf, runSetup, runningFromInstall } from "../src/setup.mjs";
 import { markStopped, serviceProblemText, serviceWords, stopMarked } from "../src/service.mjs";
 import { createServiceCli } from "../src/serviceCli.mjs";
@@ -39,7 +39,8 @@ import { withLock } from "../src/lock.mjs";
 import { redactLog, serverLogText } from "../src/logRedact.mjs";
 import { APP_DIR, REPO_ROOT, assertIsolated, canonicalPath, ensureDirs, hardenStateTree, resetRefusal, resolveLayout } from "../src/paths.mjs";
 import { busyPorts, busyPortsMessage, describeConflicts, listenersSettled, portConflicts, portHolder, readRecordedPorts, resolvePorts, sharedPorts, sharedPortsMessage, startupProblem, writeRecordedPorts } from "../src/ports.mjs";
-import { pruneRuntimes, resolveT3 } from "../src/runtime.mjs";
+import { installServerRuntime, pruneRuntimes, resolveT3 } from "../src/runtime.mjs";
+import { offlineArchive } from "../src/serverFetch.mjs";
 import { createServerGuard } from "../src/serverGuard.mjs";
 import { builtInInstanceHomes, launcherT3Settings, readT3Settings } from "../src/t3Settings.mjs";
 import { toolsCommand } from "../src/toolsCli.mjs";
@@ -73,14 +74,16 @@ Usage: openbots <command> [options]
 
 Commands:
   setup [--yes] [--check] [--no-service] [--cron] [--no-sign-in] [--url none|tailscale] [--no-apps] [--no-first-bot]
-        [--bin-dir DIR] [--tools-from DIR|URL] [--forget-env NAME]...
+        [--bin-dir DIR] [--tools-from DIR|URL] [--forget-env NAME]... [--server-archive FILE]
                         install this copy and set it up, asking before anything that needs sudo or
-                        signs in: the sandbox, the Bots' sign-in, always on, your phone, and end on
+                        signs in: the chat server (downloaded once, checked against this release's
+                        sha256), the sandbox, the Bots' sign-in, always on, your phone, and end on
                         its URL and QR code (no browser needed; run it again to repair; --check only
                         reports; --cron keeps it running with your crontab; --url tailscale turns
                         the phone URL on without a terminal; --tools-from: another copy of
                         OpenBots' prebuilt sandbox tools than the one this package carries;
-                        --forget-env drops a variable the service kept)
+                        --forget-env drops a variable the service kept; --server-archive: the chat
+                        server's release archive from a file instead of a download)
   start                 start the server, the web app and the launcher API, then print a pairing link
                         (through the service when one is installed)
   stop                  stop them (and a managed Executor); with a service, it stays stopped
@@ -91,10 +94,10 @@ Commands:
   service install [--cron] | status [--json] | show | restart | uninstall
                         keep OpenBots running across logouts and restarts (a systemd user service,
                         a macOS login item, or cron where there is neither)
-  update <release .tgz, folder or https URL> --sha256 <its sha256> [--yes]
-                        install another release beside this one, switch to it, and go back to this
-                        one if it doesn't come up within 2 minutes (updates from npm come once the
-                        package is published)
+  update <release .tgz, folder or https URL> --sha256 <its sha256> [--yes] [--server-archive FILE]
+                        install another release beside this one (and the chat server it pins,
+                        checked by sha256), switch to it, and go back to this one if it doesn't come
+                        up within 2 minutes (updates from npm come once the package is published)
   uninstall [--yes] [--purge]
                         remove the service, the command and the installed copies; your Bots, chats
                         and logins stay unless --purge
@@ -146,6 +149,7 @@ Environment: OPEN_BOTS_HOME (state, default ~/.openbots), OPEN_BOTS_DEV_DIR (dev
 OPEN_BOTS_SERVER_PORT, OPEN_BOTS_WEB_PORT, OPEN_BOTS_CONTROL_PORT (the ports, as the flags),
 OPEN_BOTS_SERVER_HOME (the server's data, default inside the state dir),
 OPEN_BOTS_DEDICATED_HOME (1|0), OPEN_BOTS_GLIBC_DIR, OPEN_BOTS_PATCHELF, OPEN_BOTS_CACHE_DIR,
+OPEN_BOTS_SERVER_ARCHIVE (the chat server's archive file, as --server-archive),
 OPEN_BOTS_TAILSCALE (the tailscale command, when it isn't on PATH), OPEN_BOTS_BIN_DIR (where setup
 puts the openbots command, default ~/.local/bin).
 After a start, later commands use the ports it recorded; a flag that disagrees with a running
@@ -266,6 +270,8 @@ try {
       "forget-env": { type: "string", multiple: true },
       // setup: where OpenBots' prebuilt sandbox tools come from (a dir or https URL, as `tools install --from`)
       "tools-from": { type: "string" },
+      // setup, update: the chat server's release archive from a file (checked against the pin), not downloaded
+      "server-archive": { type: "string" },
       // logs --service: the service manager's log too
       service: { type: "boolean", default: false },
     },
@@ -581,8 +587,17 @@ function writeT3Settings() {
   if (models.restricted) say(`chat titles run on ${next.textGenerationModelSelection.instanceId} / ${next.textGenerationModelSelection.model}`);
 }
 
+/** The pinned server's command (runtime.mjs resolveT3), or one line saying what to run: never a stack. */
+function serverCommand() {
+  try {
+    return resolveT3(layout, say);
+  } catch (error) {
+    die(error.message);
+  }
+}
+
 function t3Cli(args) {
-  const t3 = resolveT3(layout, say);
+  const t3 = serverCommand();
   const result = spawnSync(t3.command, [...args, "--base-dir", layout.t3Home], {
     cwd: layout.t3Home,
     encoding: "utf8",
@@ -813,8 +828,8 @@ async function startUnlocked({ justStopped = false, foreground = false } = {}) {
   if (tightened.length > 0) say(`made ${tightened.length} state path(s) owner-only (0700 dirs, 0600 files) under ${layout.root}`);
   const removed = pruneRuntimes(layout);
   if (removed.length > 0) say(`removed ${removed.length} leftover server runtime cop${removed.length === 1 ? "y" : "ies"}`);
-  // A first start copies (and on an old glibc, patches) the server runtime: this can take a while.
-  const t3 = resolveT3(layout, say);
+  // A first start in a new state dir unpacks (and on an old glibc, patches) the cached server: this can take a while.
+  const t3 = serverCommand();
   writeT3Settings();
   // A port another program holds is checked again as late as can be, right before the spawn (copying
   // the runtime above can take a while; the early check spared that copy when a port was already taken).
@@ -1349,7 +1364,6 @@ switch (command) {
     if (layout.dev) die("setup is for an install; contributors use `npm run setup` and `npm run dev`");
     refuseConflictingPorts({ keys: ["t3", "web", "control"] });
     const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
-    const pin = JSON.parse(fs.readFileSync(path.join(APP_DIR, "package.json"), "utf8")).dependencies?.t3 ?? null;
     const binDir = path.resolve(values["bin-dir"] ?? defaultBinDir());
     const decide = async (question, yes) => (interactive && !values.yes ? askYes(`  ${question} ${yes ? "[Y/n]" : "[y/N]"} `, yes) : yes);
     // npx's (or npm's) copy installs itself, then the installed one runs the rest: what runs from
@@ -1358,7 +1372,7 @@ switch (command) {
       say(`installing OpenBots ${VERSION} into ${appPaths(layout).appRoot} …`);
       let installed;
       try {
-        installed = await installSelf({ layout, version: VERSION, pin, binDir, decide });
+        installed = await installSelf({ layout, version: VERSION, binDir, decide });
       } catch (error) {
         // One plain line, never a stack: what is wrong and what to do (QA v0.5 bug 4).
         die(error.message);
@@ -1378,7 +1392,6 @@ switch (command) {
     const result = await runSetup({
       layout,
       version: VERSION,
-      pin,
       values,
       interactive,
       askYes,
@@ -1471,25 +1484,24 @@ switch (command) {
   case "update": {
     if (layout.dev || !PACKAGED) die("update is for an installed release; a checkout updates with `git pull && npm run setup && npm run build`, then `openbots restart`");
     const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
-    const currentDir = path.join(appPaths(layout).versionsDir, currentVersion(layout) ?? VERSION);
-    const currentPin = (() => {
-      try {
-        return JSON.parse(fs.readFileSync(path.join(currentDir, "package.json"), "utf8")).dependencies?.t3 ?? null;
-      } catch {
-        return null;
-      }
-    })();
     const launcherOf = (version) => versionLauncher(layout, version);
     try {
       const result = await runUpdate({
         layout,
         say,
         running: () => supervisorAlive(readPid()),
+        // What runs, whatever `current` says: its version and runtime are never pruned from under it.
+        runningVersion: () => {
+          const pid = readPid();
+          return supervisorAlive(pid) ? supervisorVersion(layout, pid) : null;
+        },
         // Checked (sha256, links, version, SHA256SUMS) before any of it or npm runs.
         fetch: () => fetchRelease(positionals[1] ?? null, { sha256: values.sha256 }),
-        install: (release) => {
-          provideServer(release, { currentDir, currentPin });
-          installVersion(layout, { sourceDir: release.dir, version: release.version, pin: release.pin, log: say });
+        // The release's pinned server first (downloaded, or --server-archive, and checked by its
+        // sha256; a failure leaves nothing installed), then the release beside the current one.
+        install: async (release) => {
+          await installServerRuntime(layout, { pin: release.serverPin, offline: offlineArchive(values["server-archive"]), log: say });
+          installVersion(layout, { sourceDir: release.dir, version: release.version, log: say });
         },
         check: (version) => spawnSync(process.execPath, [launcherOf(version), "setup", "--check"], { encoding: "utf8", env: { ...process.env, OPEN_BOTS_HOME: layout.root } }).status === 0,
         confirm: async () => {

@@ -1,7 +1,7 @@
 # The server runtime past T3 .3203: fetch the release archive, pin it ourselves
 
-Status: decided (Fable, 2026-10-19). Unblocks the pin past `v0.1.1-nightly.20261016.3190`
-(V6 bump report "Needs you" 1).
+Status: decided (Fable, 2026-10-19); built on `feat/v06-runtime-fetch` (2026-10-19, "As built"
+at the end). Unblocks the pin past `v0.1.1-nightly.20261016.3190` (V6 bump report "Needs you" 1).
 
 ## The problem
 
@@ -163,3 +163,28 @@ immutability. We do not depend on the answer.
 6. Tests: a pin/fixture unit suite (bad sums, truncated archive, wrong size, offline path), and
    a `package-e2e` stage that installs from a local `--server-archive`.
 7. Then move the pin past `.3190` with the normal bump battery, and send the upstream ask.
+
+## As built (2026-10-19)
+
+Decisions the build made from what it found, each a narrowing of the above:
+
+- **darwin-x64 is optional.** `.3348`'s SHA256SUMS lists linux-x64, linux-arm64, darwin-arm64 and
+  two win32 zips, no darwin-x64. The bump requires the first three and pins darwin-x64 when listed.
+  Only this host's archive gets a `size` (the others would need a download each).
+- **`resolveT3` installs from the cache, never from the network.** A runtime missing at start
+  (a QA script's scratch state dir, a pruned runtime) is installed from the cached archive,
+  checked whole again, with glibc and patchelf from the cache only (`compatFetch.mjs --offline`);
+  with nothing cached it is the error naming `openbots setup` / `npm run setup`. Every private QA
+  stack keeps working offline, and no start can reach the network.
+- **`update` installs the server before the release.** Both come before the switch; the release's
+  t3-pin.json is read from its checked unpacked copy (SHA256SUMS must list it), so an archive that
+  fails its check leaves nothing installed at all ("nothing changed"), not a version without a
+  server.
+- **From 0.5.x, run the new release's own updater.** 0.5's `update` requires an npm `t3` pin and
+  refuses an archive-pinned release before changing anything; `npx --package=<release> openbots
+  update <release> --sha256 <sum>` runs the new code against the 0.5 install (setup, update and
+  uninstall are never handed to the installed copy). A rollback restarts 0.5 on its embedded server.
+- **The npm path is gone** once the first archive pin landed (`.3348`), as planned: no
+  `serverPackageDirs`, `findPlatformPackage`, `missingPlatformMessage` or `provideServer`.
+- **Sizes at `.3348`:** linux-x64 archive 93,670,293 bytes (89 MB), 302.6 MB unpacked, no links.
+

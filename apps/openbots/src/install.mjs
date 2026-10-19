@@ -4,8 +4,9 @@
 // OpenBots' own state dir: T3's script installs into ~/.t3, the user's T3 home, so it is copied as
 // a pattern, never run.
 //
-//   <root>/app/versions/<v>/   the package (bin, src, dist, web) with node_modules/t3 and its
-//                              platform package, the exact pinned server; read-only once complete
+//   <root>/app/versions/<v>/   the package (bin, src, dist, web, t3-pin.json); read-only once complete.
+//                              Its server is the release archive t3-pin.json pins, installed under
+//                              <root>/runtime/ by setup and update (runtime.mjs installServerRuntime)
 //   <root>/app/current         -> versions/<v> (what the command and the service run)
 //   <bin dir>/openbots         a small sh shim: this Node, current/bin/openbots.mjs, this state dir
 //   <root>/config/install.json { version, previous, installedAt, nodePath, binFile, service, url }
@@ -20,8 +21,9 @@ import { ensureStateMarker } from "./paths.mjs";
 export const INSTALL_FILE = "install.json";
 export const COMPLETE_FILE = ".install-complete";
 export const SUMS_FILE = "SHA256SUMS";
+export const SERVER_PIN_FILE = "t3-pin.json";
 /** What a package carries besides node_modules (scripts/pack.mjs `files`, plus npm's own two). */
-export const PAYLOAD = Object.freeze(["bin", "src", "sandbox-tools", "dist", "web", "package.json", "README.md", SUMS_FILE]);
+export const PAYLOAD = Object.freeze(["bin", "src", "sandbox-tools", "dist", "web", SERVER_PIN_FILE, "package.json", "README.md", SUMS_FILE]);
 /** The first lines of the command setup writes; any other file there is the user's (or install-cli's). */
 export const SHIM_MARKER = "# openbots command, written by `openbots setup`";
 /** The checkout's `npm run install-cli` shim (scripts/install-cli.mjs): a contributor's, left alone. */
@@ -98,75 +100,59 @@ export function sumMismatches(dir) {
   return bad;
 }
 
-const readVersion = (file) => {
+/**
+ * The server pin a package at `dir` carries (its t3-pin.json with a `server` block, listed in its
+ * SHA256SUMS): the parsed pin, else null (a release from before the archives, which carried the
+ * npm server package, or a checkout). The block itself is checked by serverFetch.mjs serverArchivePin.
+ */
+export function archiveServerPin(dir) {
+  let pin;
   try {
-    return JSON.parse(fs.readFileSync(file, "utf8")).version ?? null;
+    pin = JSON.parse(fs.readFileSync(path.join(dir, SERVER_PIN_FILE), "utf8"));
   } catch {
     return null;
   }
-};
-
-/**
- * Where a launcher at `appDir` takes the pinned server from: its own node_modules, and the
- * node_modules it sits in (npx's and npm's flat layout). Never Node's wider search path: not
- * NODE_PATH (inside another app's terminal it can point at that app's own runtime), not a
- * node_modules further up (/tmp/node_modules).
- */
-export function serverSearchDirs(appDir) {
-  const dirs = [path.join(appDir, "node_modules")];
-  if (path.basename(path.dirname(appDir)) === "node_modules") dirs.push(path.dirname(appDir));
-  return dirs;
-}
-
-const packageDirIn = (dirs, name) =>
-  dirs.map((dir) => path.join(dir, ...name.split("/"))).find((dir) => {
+  if (pin === null || typeof pin !== "object" || pin.server === undefined) return null;
+  const listed = (() => {
     try {
-      return fs.statSync(dir).isDirectory() && fs.statSync(path.join(dir, "package.json")).isFile();
+      return fs.readFileSync(path.join(dir, SUMS_FILE), "utf8").split("\n").some((line) => line.endsWith(`  ${SERVER_PIN_FILE}`));
     } catch {
       return false;
     }
-  }) ?? null;
-
-/** The pinned server package's dir for a launcher at `appDir` (serverSearchDirs only), or null. */
-export const findServerPackage = (appDir) => packageDirIn(serverSearchDirs(appDir), "t3");
-
-/** The server's platform package (its optional dependency: inside it, else beside it), or null. */
-export const findPlatformPackage = (appDir, serverDir, { platform = process.platform, arch = process.arch } = {}) =>
-  packageDirIn([path.join(serverDir, "node_modules"), ...serverSearchDirs(appDir)], `@t3code/t3-${platform}-${arch}`);
-
-/** The dir npm installed a launcher at `appDir` into (npx's `_npx/<hash>`, an `npm i` prefix), or null. */
-export const npmInstallRoot = (appDir) => (path.basename(path.dirname(appDir)) === "node_modules" ? path.dirname(path.dirname(appDir)) : null);
-
-/**
- * Why the server's platform package is missing, in one line. Inside npm's layout it is almost
- * always npm 11 itself (QA v0.5 bug 4): the linux platform package bundles both the glibc and the
- * musl build of a binary (`@ff-labs/fff-bin-linux-x64-gnu`, `-musl`) as plain dependencies. A fresh
- * install never checks bundled packages; installing over an existing tree (a second `npx` of the
- * same package reuses its `_npx/<hash>` dir) npm checks their os, cpu and libc, one of the two
- * fails, and npm drops the optional package that depends on it, platform package and all. Another
- * `npm install` there keeps it dropped; a fresh dir doesn't.
- */
-export function missingPlatformMessage(appDir, { platform = process.platform, arch = process.arch, otherwise = "reinstall OpenBots" } = {}) {
-  const missing = `the chat server for this platform (${platform}-${arch}) is missing next to ${appDir}`;
-  const root = npmInstallRoot(appDir);
-  if (root === null) return `${missing}; ${otherwise}`;
-  // Only npx's own cache dir is ours to name for removal: it holds nothing but this package. Any
-  // other npm root (a global prefix's lib, an nvm version, a project) holds other things too.
-  if (path.basename(path.dirname(root)) === "_npx") {
-    return `${missing}: npm removes it when it installs over an earlier copy (a second npx run does). Remove ${root} and run the same npx command again`;
-  }
-  const global = path.basename(root) === "lib";
-  const reinstall = global ? "`npm uninstall -g openbots`, then `npm install -g openbots` (or the tarball you installed)" : `in ${root}: \`npm uninstall openbots\`, then \`npm install openbots\` (or the tarball you installed)`;
-  return `${missing} (npm skips it with --omit=optional, and may drop it when it installs over an earlier copy); reinstall OpenBots ${reinstall}, without --omit=optional`;
+  })();
+  if (!listed) throw new Error(`the package's ${SERVER_PIN_FILE} isn't in its ${SUMS_FILE}; nothing was installed`);
+  return pin;
 }
 
-/** Both, or an error that says what is missing in OpenBots' words. */
-export function serverPackageDirs(appDir, { platform = process.platform, arch = process.arch } = {}) {
-  const t3 = findServerPackage(appDir);
-  if (t3 === null) throw new Error(`the chat server package is missing next to ${appDir}; reinstall OpenBots`);
-  const platformDir = findPlatformPackage(appDir, t3, { platform, arch });
-  if (platformDir === null) throw new Error(missingPlatformMessage(appDir, { platform, arch }));
-  return { t3, platformDir, platformName: `@t3code/t3-${platform}-${arch}` };
+/**
+ * The server versions the installed versions pin (their t3-pin.json tag, else their npm `t3`
+ * dependency): the runtimes update keeps.
+ */
+export function installedServerVersions(layout) {
+  const { versionsDir } = appPaths(layout);
+  let names = [];
+  try {
+    names = fs.readdirSync(versionsDir).filter(isReleaseVersion);
+  } catch {
+    return [];
+  }
+  const versions = new Set();
+  for (const name of names) {
+    const dir = path.join(versionsDir, name);
+    try {
+      versions.add(String(JSON.parse(fs.readFileSync(path.join(dir, SERVER_PIN_FILE), "utf8")).tag).replace(/^v/, ""));
+      continue;
+    } catch {
+      // an npm-pinned release
+    }
+    try {
+      const pin = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")).dependencies?.t3;
+      if (typeof pin === "string") versions.add(pin);
+    } catch {
+      // not a package
+    }
+  }
+  return [...versions];
 }
 
 /** Makes a finished version read-only (Bots never write the launcher's code; uninstall makes it writable again). */
@@ -200,12 +186,12 @@ export function removeTree(dir) {
 /**
  * Installs the package at `sourceDir` (the running launcher: npx's copy, npm's, or a version
  * already installed) as `<versions>/<version>`. Skips when that version is complete. Otherwise, in
- * a staging dir beside it: the payload, SHA256SUMS checked, the exact server package and its
- * platform package copied from where the launcher found them (no second `npm install` on top of a
- * tree: FOUNDATION §4), `--version` run, `.install-complete` written, made read-only, renamed into
- * place. Returns `{ changed, dir, version }`.
+ * a staging dir beside it: the payload, SHA256SUMS checked, `--version` run, `.install-complete`
+ * written, made read-only, renamed into place. No server bytes: its t3-pin.json pins the release
+ * archive, whose runtime is installed apart (runtime.mjs installServerRuntime); a release from
+ * before the archives (0.5 and earlier) is refused. Returns `{ changed, dir, version }`.
  */
-export function installVersion(layout, { sourceDir, version, pin, log = () => {}, platform = process.platform, arch = process.arch }) {
+export function installVersion(layout, { sourceDir, version, log = () => {} }) {
   if (!isReleaseVersion(version)) throw new Error(`${JSON.stringify(version)} isn't a release version (like 0.4.1 or 0.4.1-rc.1)`);
   const { appRoot, versionsDir } = appPaths(layout);
   for (const dir of [appRoot, versionsDir]) refuseLink(dir);
@@ -228,14 +214,7 @@ export function installVersion(layout, { sourceDir, version, pin, log = () => {}
     const bad = sumMismatches(staging);
     if (bad === null) throw new Error(`${sourceDir} has no ${SUMS_FILE}: not a release package (a checkout runs from the checkout)`);
     if (bad.length > 0) throw new Error(`${bad.length} file(s) of the package differ from its ${SUMS_FILE} (${bad.slice(0, 3).join(", ")}): the download is damaged; nothing was installed`);
-    const server = serverPackageDirs(sourceDir, { platform, arch });
-    for (const [from, name] of [[server.t3, "t3"], [server.platformDir, server.platformName]]) {
-      const to = path.join(staging, "node_modules", ...name.split("/"));
-      fs.mkdirSync(path.dirname(to), { recursive: true });
-      fs.cpSync(from, to, { recursive: true, verbatimSymlinks: true });
-      const found = readVersion(path.join(to, "package.json"));
-      if (pin && found !== pin) throw new Error(`the chat server package next to it is ${found ?? "missing"}, this release pins ${pin}; reinstall OpenBots`);
-    }
+    if (archiveServerPin(staging) === null) throw new Error(`${sourceDir} pins no chat server release archive (t3-pin.json): a release from OpenBots 0.5 or earlier, which this version can't install`);
     const check = spawnSync(process.execPath, [path.join(staging, "bin", "openbots.mjs"), "--version"], { encoding: "utf8", env: { ...process.env, OPEN_BOTS_DEV: "0" } });
     if (check.status !== 0 || !check.stdout.includes(version)) throw new Error(`the installed launcher does not run: ${(check.stderr || check.stdout).trim().slice(0, 300)}`);
     fs.writeFileSync(path.join(staging, COMPLETE_FILE), `${version}\n`);

@@ -8,7 +8,8 @@
 // upsert T3 validates), Claude's own installer command (T3's NATIVE_INSTALL_COMMANDS in
 // providerReadiness.logic.ts) and `claude auth login`.
 //
-//   1. This computer, the installed copy (install.mjs) and the command, the ports
+//   1. This computer, the installed copy (install.mjs) and the command, the chat server (the
+//      pinned release archive: downloaded once or --server-archive, runtime.mjs installServerRuntime), the ports
 //   2. Sandbox: the existing bwrap/socat trial; the distro's packages after a yes (sudo)
 //   3. Claude for your Bots: Claude Code, the provider variables the service keeps (service.env),
 //      the server started, the Bots' config dir and instance set up, the sign-in
@@ -30,6 +31,8 @@ import { appPaths, currentVersion, defaultBinDir, installVersion, onPath, pruneV
 import { importKit, PACKAGED } from "./kit.mjs";
 import { loadScriptClient } from "./limits/kit.mjs";
 import { APP_DIR, REPO_ROOT, canonicalPath } from "./paths.mjs";
+import { installServerRuntime, serverRuntimeStatus } from "./runtime.mjs";
+import { offlineArchive } from "./serverFetch.mjs";
 import { parseIssuedSession } from "./scriptToken.mjs";
 import { readRemote, remoteState, remoteUrls } from "./remote/config.mjs";
 import { ensureSandboxTools, UNSUPPORTED } from "./toolsCli.mjs";
@@ -156,11 +159,27 @@ export async function runSetup(ctx) {
   } else {
     // npx's copy installed itself and handed over to the installed one (the launcher's CLI): its changes come along.
     changes.push(...(ctx.inheritedChanges ?? []));
-    const { changes: installed, active, shim } = await installSelf({ layout, version, pin: ctx.pin, binDir, decide });
+    const { changes: installed, active, shim } = await installSelf({ layout, version, binDir, decide });
     changes.push(...installed);
     if (shim.conflict) warn("Command", `${short(shim.file)} is ${shim.conflict === "checkout" ? "a checkout's (npm run install-cli)" : "not OpenBots'"}: left as it is. \`${process.execPath} ${appPaths(layout).launcher}\` runs this install.`);
     ok("Installed", `${short(path.join(appPaths(layout).versionsDir, active))}, command: ${short(shim.file)}`);
     if (!onPath(binDir)) nexts.push(`add ${short(binDir)} to your PATH: export PATH="${binDir}:$PATH" (in ~/.bashrc or ~/.zshrc), then open a new shell`);
+  }
+  // The chat server: what start runs, so the steps below (and every start) never download it.
+  if (check) {
+    const server = serverRuntimeStatus(layout);
+    if (server.installed) ok("Chat server", `${server.version}, ${short(server.dir)}`);
+    else warn("Chat server", `${server.version} isn't installed yet (\`openbots setup\` downloads it once)`);
+  } else {
+    try {
+      const server = await (ctx.installServer ?? ((options) => installServerRuntime(layout, options)))({ offline: offlineArchive(values["server-archive"]), log: (line) => out(`    ${line}`) });
+      if (server.installed) changes.push(`chat server ${server.version}`);
+      ok("Chat server", `${server.version}, ${short(server.dir)}`);
+    } catch (error) {
+      warn("Chat server", `not installed: ${error.message}`);
+      out("  Offline: openbots setup --server-archive <the release archive> (it is checked against this release's sha256).");
+      return { changes, ok: false };
+    }
   }
   const portsProblem = await ctx.portsProblem();
   if (portsProblem) {
@@ -513,9 +532,9 @@ const issueSession = (ctx) => parseIssuedSession(ctx.t3Cli(["auth", "session", "
  * it (a newer one is switched to; an older one only after a yes), old versions pruned to two, and
  * the command. `decide(question, yes)` asks. `{ changes, active, shim, binDir }`.
  */
-export async function installSelf({ layout, version, pin, binDir, decide }) {
+export async function installSelf({ layout, version, binDir, decide }) {
   const changes = [];
-  const result = installVersion(layout, { sourceDir: APP_DIR, version, pin });
+  const result = installVersion(layout, { sourceDir: APP_DIR, version });
   if (result.changed) changes.push(`installed ${version}`);
   const before = currentVersion(layout);
   let active = before ?? version;

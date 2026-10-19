@@ -13,12 +13,11 @@ import {
   COMPLETE_FILE,
   appPaths,
   currentVersion,
-  findServerPackage,
+  archiveServerPin,
+  installedServerVersions,
   installVersion,
   isReleaseVersion,
-  missingPlatformMessage,
   pruneVersions,
-  serverPackageDirs,
   readInstall,
   removeShim,
   shimOwner,
@@ -30,7 +29,7 @@ import {
 } from "../src/install.mjs";
 import { STATE_MARKER, hasStateMarker } from "../src/paths.mjs";
 import { purgeRefusal, runUninstall, uninstallPlan } from "../src/uninstall.mjs";
-import { fetchRelease, provideServer, runUpdate, supervisorVersion } from "../src/update.mjs";
+import { fetchRelease, runUpdate, supervisorVersion } from "../src/update.mjs";
 import { handOffArgs, newerVersion, osRelease, sandboxPackagesCommand } from "../src/setup.mjs";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-install-test-"));
@@ -56,21 +55,29 @@ const layoutFor = () => {
 const sha = (text) => crypto.createHash("sha256").update(text).digest("hex");
 
 /** A stand-in release: a launcher that prints its version, SHA256SUMS, and a server package beside it. */
-function fakePackage(version, { pin = "0.0.1-test", corrupt = false } = {}) {
+const SERVER_TAG = "v0.1.1-nightly.20261019.3348";
+/**
+ * A stand-in release: a launcher that prints its version, SHA256SUMS, and t3-pin.json pinning the
+ * server's archive (`unlisted`: missing from SHA256SUMS; `serverTag: null`: a 0.5 release, which
+ * carried the npm server package beside it instead).
+ */
+function fakePackage(version, { pin = "0.0.1-test", corrupt = false, serverTag = SERVER_TAG, unlisted = false } = {}) {
   const dir = path.join(scratch, `pkg-${version}-${(counter += 1)}`);
   const files = {
     "bin/openbots.mjs": `if (process.argv.includes("--version")) process.stdout.write("openbots ${version}\\n");\n`,
-    "package.json": JSON.stringify({ name: "openbots", version, dependencies: { t3: pin } }),
+    "package.json": JSON.stringify(serverTag ? { name: "openbots", version } : { name: "openbots", version, dependencies: { t3: pin } }),
     "src/x.mjs": "export const x = 1;\n",
     "dist/kit/manifest.json": "{}\n",
     "web/index.html": "<html></html>\n",
+    ...(serverTag ? { "t3-pin.json": JSON.stringify({ tag: serverTag, server: { sumsSha256: "0".repeat(64), archives: { "linux-x64": { sha256: "1".repeat(64) } } } }) } : {}),
   };
   for (const [file, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     fs.writeFileSync(path.join(dir, file), text);
   }
-  fs.writeFileSync(path.join(dir, "SHA256SUMS"), `${Object.entries(files).map(([file, text]) => `${sha(text)}  ${file}`).join("\n")}\n`);
+  fs.writeFileSync(path.join(dir, "SHA256SUMS"), `${Object.entries(files).filter(([file]) => !(unlisted && file === "t3-pin.json")).map(([file, text]) => `${sha(text)}  ${file}`).join("\n")}\n`);
   if (corrupt) fs.writeFileSync(path.join(dir, "src/x.mjs"), "export const x = 2;\n");
+  if (serverTag) return dir;
   for (const name of ["t3", "@t3code/t3-linux-x64"]) {
     const pkg = path.join(dir, "node_modules", ...name.split("/"));
     fs.mkdirSync(pkg, { recursive: true });
@@ -81,33 +88,47 @@ function fakePackage(version, { pin = "0.0.1-test", corrupt = false } = {}) {
 }
 
 describe("install.mjs: the installed copy", () => {
-  it("installs a package as versions/<v>, read-only, with the server package, once", () => {
+  it("installs a package as versions/<v>, read-only, once", () => {
     const layout = layoutFor();
     const source = fakePackage("1.0.0");
-    const first = installVersion(layout, { sourceDir: source, version: "1.0.0", pin: "0.0.1-test", platform: "linux", arch: "x64" });
+    const first = installVersion(layout, { sourceDir: source, version: "1.0.0" });
     assert.equal(first.changed, true);
     const dir = path.join(appPaths(layout).versionsDir, "1.0.0");
     assert.equal(fs.readFileSync(path.join(dir, COMPLETE_FILE), "utf8").trim(), "1.0.0");
-    assert.ok(fs.existsSync(path.join(dir, "node_modules", "t3", "package.json")));
-    assert.ok(fs.existsSync(path.join(dir, "node_modules", "@t3code", "t3-linux-x64", "package.json")));
     assert.equal(fs.statSync(path.join(dir, "src", "x.mjs")).mode & 0o222, 0, "files are read-only");
     assert.equal(fs.statSync(path.join(dir, "src")).mode & 0o222, 0, "dirs are read-only");
     assert.deepEqual(sumMismatches(dir), []);
-    const again = installVersion(layout, { sourceDir: source, version: "1.0.0", pin: "0.0.1-test", platform: "linux", arch: "x64" });
+    const again = installVersion(layout, { sourceDir: source, version: "1.0.0" });
     assert.equal(again.changed, false);
     assert.deepEqual(fs.readdirSync(appPaths(layout).versionsDir), ["1.0.0"], "no staging dir left");
   });
 
-  it("refuses a package whose files differ from its SHA256SUMS, or a server that isn't the pin, and leaves nothing", () => {
+  it("refuses a package whose files differ from its SHA256SUMS, or a 0.5 release (an npm server, no archive pin), and leaves nothing", () => {
     const layout = layoutFor();
-    assert.throws(() => installVersion(layout, { sourceDir: fakePackage("1.0.1", { corrupt: true }), version: "1.0.1", pin: "0.0.1-test", platform: "linux", arch: "x64" }), /differ from its SHA256SUMS.*src\/x\.mjs/);
-    assert.throws(() => installVersion(layout, { sourceDir: fakePackage("1.0.2", { pin: "0.0.2" }), version: "1.0.2", pin: "0.0.1-test", platform: "linux", arch: "x64" }), /pins 0\.0\.1-test/);
+    assert.throws(() => installVersion(layout, { sourceDir: fakePackage("1.0.1", { corrupt: true }), version: "1.0.1" }), /differ from its SHA256SUMS.*src\/x\.mjs/);
+    assert.throws(() => installVersion(layout, { sourceDir: fakePackage("0.5.0", { serverTag: null }), version: "0.5.0" }), /pins no chat server release archive .*OpenBots 0\.5 or earlier/);
     assert.deepEqual(fs.readdirSync(appPaths(layout).versionsDir), []);
+  });
+
+  it("a release that pins the server's archive installs without any server bytes, and its pin must be in SHA256SUMS", () => {
+    const layout = layoutFor();
+    const source = fakePackage("1.3.0");
+    installVersion(layout, { sourceDir: source, version: "1.3.0" });
+    const dir = path.join(appPaths(layout).versionsDir, "1.3.0");
+    assert.equal(fs.existsSync(path.join(dir, "node_modules")), false);
+    assert.equal(archiveServerPin(dir).tag, "v0.1.1-nightly.20261019.3348");
+    assert.throws(() => installVersion(layout, { sourceDir: fakePackage("1.3.1", { unlisted: true }), version: "1.3.1" }), /t3-pin\.json isn't in its SHA256SUMS/);
+    // The server versions the installed versions pin: an archive pin's tag, a 0.5 version's npm pin
+    // (a 0.5 install updated to this one keeps it, for a rollback).
+    const old = path.join(appPaths(layout).versionsDir, "0.5.0");
+    fs.mkdirSync(old, { recursive: true });
+    fs.writeFileSync(path.join(old, "package.json"), JSON.stringify({ name: "openbots", version: "0.5.0", dependencies: { t3: "0.0.1-test" } }));
+    assert.deepEqual(installedServerVersions(layout).sort(), ["0.0.1-test", "0.1.1-nightly.20261019.3348"]);
   });
 
   it("switches current atomically and prunes to the versions it keeps", () => {
     const layout = layoutFor();
-    for (const version of ["1.0.0", "1.1.0", "1.2.0"]) installVersion(layout, { sourceDir: fakePackage(version), version, platform: "linux", arch: "x64" });
+    for (const version of ["1.0.0", "1.1.0", "1.2.0"]) installVersion(layout, { sourceDir: fakePackage(version), version });
     assert.equal(currentVersion(layout), null);
     assert.equal(switchCurrent(layout, "1.1.0"), null);
     assert.equal(switchCurrent(layout, "1.2.0"), "1.1.0");
@@ -159,63 +180,31 @@ describe("install.mjs: the installed copy", () => {
 });
 
 describe("install.mjs: what an install trusts", () => {
-  it("takes the server only from the package's own node_modules or npx's flat one, never NODE_PATH or a node_modules further up", () => {
-    const base = path.join(scratch, `lookup-${(counter += 1)}`);
-    const plant = (dir) => {
-      fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "t3", version: "6.6.6" }));
-    };
-    // A package with no server beside it, and decoys where Node's own search would look.
-    const lonely = path.join(base, "somewhere", "openbots");
-    fs.mkdirSync(lonely, { recursive: true });
-    plant(path.join(base, "somewhere", "node_modules", "t3"));
-    plant(path.join(base, "node_modules", "t3"));
-    plant(path.join(base, "nodepath", "t3"));
-    const before = process.env.NODE_PATH;
-    process.env.NODE_PATH = path.join(base, "nodepath");
-    try {
-      assert.equal(findServerPackage(lonely), null);
-      assert.throws(() => serverPackageDirs(lonely, { platform: "linux", arch: "x64" }), /the chat server package is missing next to/);
-    } finally {
-      if (before === undefined) delete process.env.NODE_PATH;
-      else process.env.NODE_PATH = before;
-    }
-    // npx's layout: <npx>/node_modules/openbots beside <npx>/node_modules/t3.
-    const npx = path.join(base, "npx", "node_modules");
-    fs.mkdirSync(path.join(npx, "openbots"), { recursive: true });
-    plant(path.join(npx, "t3"));
-    assert.equal(findServerPackage(path.join(npx, "openbots")), path.join(npx, "t3"));
-    assert.throws(() => serverPackageDirs(path.join(npx, "openbots"), { platform: "linux", arch: "x64" }), /the chat server for this platform \(linux-x64\) is missing/);
-    // npm 11 drops it from a reused npx dir (QA v0.5 bug 4): the line says which dir to remove.
-    // npx's layout above is a plain prefix (<base>/npx): no dir is named for removal there.
-    assert.throws(() => serverPackageDirs(path.join(npx, "openbots"), { platform: "linux", arch: "x64" }), (error) => !/Remove /.test(error.message) && /reinstall OpenBots in /.test(error.message));
-  });
-
   it("accepts only strict release versions, and refuses links: in the package, at versions/<v>, or as versions/", () => {
     for (const good of ["0.4.0", "1.2.3-rc.1", "0.2.1-qa.1"]) assert.equal(isReleaseVersion(good), true, good);
     for (const bad of ["../x", "1.2", "1.2.3/..", "1.2.3-", "01.2.3", "1.2.3-a..b", "", null]) assert.equal(isReleaseVersion(bad), false, String(bad));
     const layout = layoutFor();
-    assert.throws(() => installVersion(layout, { sourceDir: fakePackage("1.0.0"), version: "../../escape", platform: "linux", arch: "x64" }), /isn't a release version/);
+    assert.throws(() => installVersion(layout, { sourceDir: fakePackage("1.0.0"), version: "../../escape" }), /isn't a release version/);
     const linked = fakePackage("1.0.3");
     fs.symlinkSync("/etc/passwd", path.join(linked, "web", "passwd"));
-    assert.throws(() => installVersion(layout, { sourceDir: linked, version: "1.0.3", platform: "linux", arch: "x64" }), /symbolic link \(web\/passwd\)/);
+    assert.throws(() => installVersion(layout, { sourceDir: linked, version: "1.0.3" }), /symbolic link \(web\/passwd\)/);
     fs.mkdirSync(appPaths(layout).versionsDir, { recursive: true });
     const elsewhere = path.join(scratch, `elsewhere-${(counter += 1)}`);
     fs.mkdirSync(elsewhere);
     fs.symlinkSync(elsewhere, path.join(appPaths(layout).versionsDir, "1.0.4"));
-    assert.throws(() => installVersion(layout, { sourceDir: fakePackage("1.0.4"), version: "1.0.4", platform: "linux", arch: "x64" }), /symbolic link; refusing/);
+    assert.throws(() => installVersion(layout, { sourceDir: fakePackage("1.0.4"), version: "1.0.4" }), /symbolic link; refusing/);
     assert.deepEqual(fs.readdirSync(elsewhere), [], "nothing written through the link");
   });
 });
 
 describe("update.mjs: a release is checked before any of it runs", () => {
   /** A release tarball (package/…, as npm pack lays it out) and its sha256. */
-  const tarballOf = (version, { mutate } = {}) => {
+  const tarballOf = (version, { mutate, serverTag } = {}) => {
     const dir = path.join(scratch, `tgz-${(counter += 1)}`);
-    const pkg = fakePackage(version);
+    const pkg = fakePackage(version, serverTag ? { serverTag } : {});
     fs.mkdirSync(dir);
     fs.cpSync(pkg, path.join(dir, "package"), { recursive: true });
-    fs.rmSync(path.join(dir, "package", "node_modules"), { recursive: true });
+    fs.rmSync(path.join(dir, "package", "node_modules"), { recursive: true, force: true });
     mutate?.(path.join(dir, "package"));
     const file = path.join(dir, `openbots-${(counter += 1)}.tgz`);
     execFileSync("tar", ["-czf", file, "-C", dir, "package"]);
@@ -248,24 +237,29 @@ describe("update.mjs: a release is checked before any of it runs", () => {
     const good = recordingRun();
     const release = tarballOf("3.0.5");
     const fetched = await fetchRelease(release.file, { sha256: release.sha256, run: good.run, tmpRoot: scratch });
-    assert.deepEqual([fetched.version, fetched.pin, good.calls], ["3.0.5", "0.0.1-test", ["tar"]]);
+    assert.deepEqual([fetched.version, fetched.serverPin.tag, good.calls], ["3.0.5", SERVER_TAG, ["tar"]]);
     fetched.cleanup();
+    // A release whose pin's tag climbs out of the URL or the runtime dir: refused before anything installs (security review LOW 1).
+    const climbing = tarballOf("3.0.6", { serverTag: "v1/../../../../x" });
+    await assert.rejects(fetchRelease(climbing.file, { sha256: climbing.sha256, tmpRoot: scratch }), /isn't a release tag/);
+    // A 0.5 release (its server an npm package, no archive pin) is refused before anything installs.
+    const old = tarballOf("0.5.0", {
+      mutate: (pkg) => {
+        fs.rmSync(path.join(pkg, "t3-pin.json"));
+        const sums = path.join(pkg, "SHA256SUMS");
+        fs.writeFileSync(sums, fs.readFileSync(sums, "utf8").split("\n").filter((line) => !line.endsWith("  t3-pin.json")).join("\n"));
+      },
+    });
+    await assert.rejects(fetchRelease(old.file, { sha256: old.sha256, tmpRoot: scratch }), /carries its chat server the old way \(0\.5 and earlier\)/);
   });
 
-  it("installs a release's server with --ignore-scripts, and only an exact pin", () => {
-    const calls = [];
-    const run = (command, args) => (calls.push([command, ...args].join(" ")), { status: 0, stdout: "", stderr: "" });
-    provideServer({ dir: scratch, pin: "0.0.46-nightly.1" }, { currentDir: null, currentPin: null, run });
-    assert.match(calls[0], /^npm install .*--ignore-scripts.* t3@0\.0\.46-nightly\.1$/);
-    assert.throws(() => provideServer({ dir: scratch, pin: "latest" }, { currentDir: null, currentPin: null, run }), /no exact server version/);
-  });
 });
 
 describe("update.mjs: switch, restart, roll back", () => {
   const install = (layout, versions) => {
-    for (const version of versions) installVersion(layout, { sourceDir: fakePackage(version), version, platform: "linux", arch: "x64" });
+    for (const version of versions) installVersion(layout, { sourceDir: fakePackage(version), version });
   };
-  const releaseOf = (layout, version) => ({ version, pin: null, dir: null, cleanup() {}, install: () => install(layout, [version]) });
+  const releaseOf = (layout, version) => ({ version, dir: null, cleanup() {}, install: () => install(layout, [version]) });
   const steps = (layout, version, { healthy = () => true, running = true, confirm = true, check = true } = {}) => {
     const log = [];
     const release = releaseOf(layout, version);
@@ -311,6 +305,58 @@ describe("update.mjs: switch, restart, roll back", () => {
     assert.deepEqual([readInstall(layout).version, readInstall(layout).previous], ["1.0.0", "1.1.0"]);
   });
 
+  it("a server that fails its checksum (an async install step) leaves the current version current and running", async () => {
+    const layout = layoutFor();
+    install(layout, ["1.0.0"]);
+    switchCurrent(layout, "1.0.0");
+    const { log, options } = steps(layout, "1.1.0");
+    const badServer = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      throw new Error("t3-x.tar.gz has sha256 0123…, not the pinned abcd…");
+    };
+    await assert.rejects(runUpdate({ ...options, install: badServer }), /not the pinned/);
+    assert.equal(currentVersion(layout), "1.0.0");
+    assert.ok(!log.some((line) => line.startsWith("restart")), "nothing restarted");
+    assert.deepEqual(fs.readdirSync(appPaths(layout).versionsDir), ["1.0.0"]);
+  });
+
+  it("after an update only the runtimes the kept versions pin stay", async () => {
+    const layout = { ...layoutFor(), runtimeDir: null };
+    layout.runtimeDir = path.join(layout.root, "runtime");
+    const key = (v) => `t3-${v}-${process.platform}-${process.arch}`;
+    install(layout, ["1.0.0"]);
+    switchCurrent(layout, "1.0.0");
+    for (const v of [SERVER_TAG.slice(1), "0.0.0-gone"]) fs.mkdirSync(path.join(layout.runtimeDir, key(v)), { recursive: true });
+    await runUpdate(steps(layout, "1.1.0").options);
+    assert.deepEqual(fs.readdirSync(layout.runtimeDir), [key(SERVER_TAG.slice(1))]);
+  });
+
+  it("A runs on through A -> B -> C without a restart: A's version and runtime are kept (security review LOW 3)", async () => {
+    const layout = { ...layoutFor(), runtimeDir: null };
+    layout.runtimeDir = path.join(layout.root, "runtime");
+    const tags = { "1.0.0": "v0.1.0-nightly.1", "1.1.0": "v0.1.0-nightly.2", "1.2.0": "v0.1.0-nightly.3" };
+    const key = (v) => `t3-${tags[v].slice(1)}-${process.platform}-${process.arch}`;
+    // A version and its runtime, as update installs them.
+    const put = (v) => {
+      fs.mkdirSync(path.join(layout.runtimeDir, key(v)), { recursive: true });
+      installVersion(layout, { sourceDir: fakePackage(v, { serverTag: tags[v] }), version: v });
+    };
+    put("1.0.0");
+    switchCurrent(layout, "1.0.0");
+    const declined = (v) => ({ ...steps(layout, v, { confirm: false }).options, fetch: () => ({ version: v, dir: null, cleanup() {} }), install: () => put(v), runningVersion: () => "1.0.0" });
+    assert.equal((await runUpdate(declined("1.1.0"))).outcome, "switched");
+    assert.equal((await runUpdate(declined("1.2.0"))).outcome, "switched");
+    assert.equal(currentVersion(layout), "1.2.0");
+    assert.deepEqual(fs.readdirSync(appPaths(layout).versionsDir).sort(), ["1.0.0", "1.1.0", "1.2.0"], "the running 1.0.0 stays beside current and previous");
+    assert.deepEqual(fs.readdirSync(layout.runtimeDir).sort(), ["1.0.0", "1.1.0", "1.2.0"].map(key).sort(), "and so does its runtime");
+    // Once 1.2.0 runs, the next update prunes what nothing runs or pins any more.
+    tags["1.3.0"] = "v0.1.0-nightly.4";
+    const after = { ...steps(layout, "1.3.0").options, fetch: () => ({ version: "1.3.0", dir: null, cleanup() {} }), install: () => put("1.3.0"), runningVersion: () => "1.3.0" };
+    await runUpdate(after);
+    assert.deepEqual(fs.readdirSync(appPaths(layout).versionsDir).sort(), ["1.2.0", "1.3.0"]);
+    assert.deepEqual(fs.readdirSync(layout.runtimeDir).sort(), [key("1.2.0"), key("1.3.0")].sort());
+  });
+
   it("switches without a restart when declined, and refuses a release whose own check fails", async () => {
     const layout = layoutFor();
     install(layout, ["1.0.0"]);
@@ -333,7 +379,7 @@ describe("update.mjs: switch, restart, roll back", () => {
     switchCurrent(layout, "1.1.0");
     const run = async (dir) => {
       const log = [];
-      const result = await runUpdate({ ...steps(layout, "1.1.0").options, say: (line) => log.push(line), fetch: () => ({ version: "1.1.0", pin: null, dir, cleanup() {}, install: () => assert.fail("nothing is installed") }) });
+      const result = await runUpdate({ ...steps(layout, "1.1.0").options, say: (line) => log.push(line), fetch: () => ({ version: "1.1.0", dir, cleanup() {}, install: () => assert.fail("nothing is installed") }) });
       return { result, log };
     };
     const identical = await run(fakePackage("1.1.0"));
@@ -411,25 +457,6 @@ describe("uninstall.mjs", () => {
     assert.equal(hasStateMarker(copied.root), false);
   });
 
-  it("names a dir to remove only for npx's own cache dir; npm i -g, nvm and a project get the reinstall that fits (QA v0.5 bug 4, review High)", () => {
-    const linux = { platform: "linux", arch: "x64" };
-    const npx = missingPlatformMessage("/home/u/.npm/_npx/e8a4b9a87e8ba087/node_modules/openbots", linux);
-    assert.match(npx, /Remove \/home\/u\/\.npm\/_npx\/e8a4b9a87e8ba087 and run the same npx command again$/);
-    for (const [appDir, command] of [
-      ["/usr/lib/node_modules/openbots", "`npm uninstall -g openbots`, then `npm install -g openbots`"],
-      ["/home/u/.nvm/versions/node/v24.13.1/lib/node_modules/openbots", "`npm uninstall -g openbots`, then `npm install -g openbots`"],
-      ["/home/u/proj/node_modules/openbots", "in /home/u/proj: `npm uninstall openbots`, then `npm install openbots`"],
-    ]) {
-      const text = missingPlatformMessage(appDir, linux);
-      assert.doesNotMatch(text, /Remove /, appDir);
-      assert.ok(text.includes(`reinstall OpenBots ${command}`), text);
-      assert.match(text, /without --omit=optional$/);
-      assert.doesNotMatch(text, /\n/);
-    }
-    // An installed version (or a checkout): the caller's own line.
-    assert.equal(missingPlatformMessage("/home/u/.openbots/app/versions/0.5.0", linux), "the chat server for this platform (linux-x64) is missing next to /home/u/.openbots/app/versions/0.5.0; reinstall OpenBots");
-  });
-
   it("hands a bare npx openbots to the install as setup, never as an empty argv the install reads as status (QA v0.5 bug 3)", () => {
     assert.deepEqual(handOffArgs([], "setup", undefined), ["setup"]);
     assert.deepEqual(handOffArgs(["--yes", "--no-service"], "setup", undefined), ["setup", "--yes", "--no-service"]);
@@ -449,7 +476,7 @@ describe("uninstall.mjs", () => {
 });
 
 function install2(layout) {
-  installVersion(layout, { sourceDir: fakePackage("2.0.0"), version: "2.0.0", platform: "linux", arch: "x64" });
+  installVersion(layout, { sourceDir: fakePackage("2.0.0"), version: "2.0.0" });
   switchCurrent(layout, "2.0.0");
 }
 

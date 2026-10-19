@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/components/ui/collapsible.tsx @ 9b150f791b by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/collapsible.tsx @ 88d104a35f by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 "use client";
 
@@ -25,8 +25,6 @@ function CollapsiblePanel({
   animate = true,
   ...props
 }: CollapsiblePrimitive.Panel.Props & { animate?: boolean }) {
-  // Reuses the local shadcn/Base UI panel; skip height travel for reduced motion.
-  // https://ui.shadcn.com/docs/components/base/collapsible
   return (
     <CollapsiblePrimitive.Panel
       className={cn(

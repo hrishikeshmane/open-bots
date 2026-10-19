@@ -61,7 +61,12 @@ imports, `effect-acp` for the fake agent) plus T3's root toolchain (`vp`, `tsc-r
 installed. Footprint: 493 packages, ~850 MB `node_modules` (hard links from the shared pnpm
 store), ~15 s warm.
 
-### 4. The server is the npm `t3` package, not a source build
+### 4. The server is T3's own build, not a source build
+Since T3 .3203 the server is T3's GitHub release archive (`t3-<v>-<os>-<arch>.tar.gz`, install.sh's
+naming), pinned by sha256 in `t3-pin.json`'s `server` block and cached by sha256; setup and update
+download it, start never does (docs/hld/t3-runtime-fetch.md; `serverFetch.mjs`). Up to .3190 it was
+the npm package, as below (kept for the record; the code path is gone).
+
 (Review round 1 hardened this: see "Launcher safety" below.)
 `apps/openbots` depends on exactly `t3@<pin>` (installed with npm, outside T3's workspace,
 no lockfile: the platform package bundles its own `node_modules`, which makes npm lockfiles
@@ -87,8 +92,8 @@ restart with backoff 1 s to 30 s, pidfile and `state.json` in `<state>/run`, log
   *contains* `~/.t3` is refused too). It runs first in every command, including `status`, and
   before any directory is created.
 - **Runtime** (`runtime.mjs`): `<state>/runtime/t3-<version>-<os>-<arch>[-glibc-compat]/` is a
-  self-contained copy of the npm platform package (no symlinks into a checkout), stamped with
-  version, platform, size and glibc dir. An installed runtime is never written again (a running
+  self-contained copy of the unpacked release archive (no symlinks into a checkout), stamped with
+  version, platform, the archive's sha256 and glibc dir. An installed runtime is never written again (a running
   server may execute it: ETXTBSY); a new one is built in `*.tmp-*` and renamed into place; a
   mismatching old one is renamed `*.stale-*` and pruned at the next `start`.
 - **One supervisor per home** (`lock.mjs`): `start`, `stop`, `restart` and `reset` hold

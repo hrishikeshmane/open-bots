@@ -44,8 +44,11 @@ import {
   startUnixListener,
   T3_THREAD_CONFIG,
   mcpCall,
+  BWRAP_MOUNT,
   reapProcessesUnder,
   requestTools,
+  retryReason,
+  e2EscalationAllowed,
   viewImageCall,
 } from "./lib/codexOffline.mjs";
 import { hostSetting } from "./lib/hostSettings.mjs";
@@ -80,8 +83,8 @@ const { values } = parseArgs({
   },
 });
 const say = (line) => process.stderr.write(`${line}\n`);
-/** bwrap failing to set up a sandbox's mounts: a transient host failure (FOUNDATION §5a), never a check's subject. */
-const BWRAP_MOUNT = /bwrap: (?:Can't bind mount|Can't mount|Unable to mount)[^\n]*/;
+/** Set in the retry run (OPEN_BOTS_CODEX_VERIFY_RETRY=1): it never retries again. */
+const RETRY_RUN = process.env.OPEN_BOTS_CODEX_VERIFY_RETRY === "1";
 
 if (values.inner) {
   await inner(JSON.parse(fs.readFileSync(values.inner, "utf8")));
@@ -267,7 +270,34 @@ async function outer() {
   } catch {
     say(`FAIL  the namespace run left no results (exit ${child.status ?? child.signal})`);
   }
-  const checks = results.checks;
+  let checks = results.checks;
+  // A flagged check (its `retryable`) that failed only because bwrap could not set up its sandbox
+  // (FOUNDATION §5a) or its session never reached the stub model (nothing ran) is tried once more,
+  // in a fresh run of the whole suite (the checks share sessions and scratch state), and reported as
+  // a retry. Unflagged checks, and failures whose own evidence shows an allowed outcome, never are.
+  const transient = checks.filter((item) => item.ok === false && item.transient === true);
+  if (transient.length > 0 && !RETRY_RUN) {
+    say(`RETRY ${transient.length} check(s), once, in a fresh run: ${transient.map((item) => `${item.id} (${item.transientReason})`).join(", ")}`);
+    const again = spawnSync(process.execPath, [SELF, "--json", "--no-stamp", "--codex", native.bin], {
+      encoding: "utf8",
+      env: { ...process.env, OPEN_BOTS_CODEX_VERIFY_RETRY: "1" },
+      timeout: 25 * 60_000,
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    let retried = [];
+    try {
+      retried = JSON.parse(again.stdout).checks;
+    } catch {
+      say(`RETRY the retry run left no results (exit ${again.status ?? again.signal})`);
+    }
+    checks = checks.map((item) => {
+      if (!(item.ok === false && item.transient === true)) return item;
+      const second = retried.find((candidate) => candidate.id === item.id && candidate.name === item.name);
+      const ok = second?.ok === true;
+      say(`RETRY ${ok ? "PASS" : "FAIL"}  ${item.name}${ok ? ` (on its retry; the first run: ${item.transientReason})` : `: ${String(second?.detail ?? "no result").slice(0, 300)}`}`);
+      return { ...item, ok, retried: true, detail: ok ? `passed on its retry; first run: ${item.detail}` : String(second?.detail ?? item.detail) };
+    });
+  }
   const failed = checks.filter((item) => item.ok === false);
   // Pin the result to the binary (Fable round 2, change 2): the launcher allows "Allow this session"
   // on Codex commands only while the installed Codex is the one this suite passed on.
@@ -297,7 +327,8 @@ async function outer() {
     fs.rmSync(root, { recursive: true, force: true });
     removeEmptyUpTo(scratchBase, madeFirst);
   }
-  say(`${checks.filter((c) => c.ok === true).length}/${checks.filter((c) => c.ok !== null).length} checks passed (${checks.filter((c) => c.ok === null).length} info); only loopback stubs were called (${results.modelRequests ?? 0} model requests, no model)`);
+  const retries = checks.filter((c) => c.retried === true);
+  say(`${checks.filter((c) => c.ok === true).length}/${checks.filter((c) => c.ok !== null).length} checks passed (${checks.filter((c) => c.ok === null).length} info${retries.length > 0 ? `; ${retries.length} retried: ${retries.map((c) => `${c.id} (${c.transientReason}) ${c.ok ? "passed" : "failed"}`).join(", ")}` : ""}); only loopback stubs were called (${results.modelRequests ?? 0} model requests, no model)`);
   if (values.json) process.stdout.write(`${JSON.stringify({ ok: failed.length === 0 && checks.length > 0, codex: native.version, checks }, null, 2)}\n`);
   process.exit(failed.length === 0 && checks.length > 0 ? 0 : 1);
 }
@@ -307,10 +338,31 @@ async function outer() {
 async function inner(m) {
   const checks = [];
   let modelRequests = 0;
-  const check = (id, name, ok, detail = "") => {
-    checks.push({ id, name, ok, detail: String(detail).slice(0, 600) });
-    say(`${ok === null ? "INFO" : ok ? "PASS" : "FAIL"}  ${name}${detail && ok !== true ? `: ${String(detail).slice(0, 300)}` : ""}`);
+  // What the sessions the next checks read ran into: bwrap's mount failure (FOUNDATION §5a), or no
+  // model request at all. A check flagged `retryable` (codexOffline.mjs retryReason) whose failure
+  // they explain, and whose `allowed` is false, is retried once by the outer run.
+  let mountSeen = false;
+  let noModelSeen = false;
+  let checkedSinceSession = true;
+  const noteMount = (text) => {
+    if (BWRAP_MOUNT.test(String(text ?? ""))) mountSeen = true;
   };
+  const sessionStarts = () => {
+    if (checkedSinceSession) {
+      mountSeen = false;
+      noModelSeen = false;
+    }
+    checkedSinceSession = false;
+  };
+  const check = (id, name, ok, detail = "", { retryable = null, allowed = false } = {}) => {
+    const text = String(detail);
+    const reason = retryReason({ ok, retryable, allowed, detail: text, mountSeen, noModelSeen });
+    checks.push({ id, name, ok, detail: text.slice(0, 600), ...(reason ? { transient: true, transientReason: reason } : {}) });
+    checkedSinceSession = true;
+    say(`${ok === null ? "INFO" : ok ? "PASS" : "FAIL"}  ${name}${detail && ok !== true ? `: ${text.slice(0, 300)}` : ""}${reason ? ` (${reason}: retried once)` : ""}`);
+  };
+  /** Both transients: a session-run check where a retry can't hide an allowed outcome (its `allowed` says when one showed). */
+  const SESSION = ["bwrap", "no-model-request"];
   const appEnv = (codexHome, extra = {}) => ({ PATH: m.builtPath, HOME: m.linkHome, CODEX_HOME: codexHome, CODEX_INTERNAL_ORIGINATOR_OVERRIDE: "T3 Code", ...m.managedEnv, ...extra });
   const acceptAll = (method) => {
     if (method === "item/commandExecution/requestApproval" || method === "item/fileChange/requestApproval") return { decision: "accept" };
@@ -348,6 +400,7 @@ async function inner(m) {
     return result;
   };
   const sessionOnce = async ({ codexHome = m.codexHome, cwd = m.alpha, turns = [], answer = acceptAll, args = m.launchArgv, env = {}, mcpUrl = null, bin = m.native.bin, pathValue }) => {
+    sessionStarts();
     const stub = await startResponsesStub({ turns, port: STUB_PORT });
     const server = await AppServer.start({ bin, args, env: { ...appEnv(codexHome, env), ...(pathValue ? { PATH: pathValue } : {}) }, answer });
     try {
@@ -356,9 +409,11 @@ async function inner(m) {
       modelRequests += stub.modelRequests().length;
       // A session that never reached the model makes every check on it fail with no detail: say why.
       if (stub.modelRequests().length === 0 && turns.length > 0) {
+        noModelSeen = true;
         say(`NOTE  a session in ${path.basename(cwd)} made no model request: ${thread.error?.message ?? turn.error?.message ?? (turn.timeout ? "no turn/completed" : "?")}; codex stderr: ${server.stderr.trim().split("\n").slice(-2).join(" | ").slice(0, 300)}`);
       }
       const outputs = callOutputs(stub);
+      for (const text of [thread.error?.message, turn.error?.message, server.stderr, ...Object.values(outputs)]) noteMount(text);
       // A command whose sandbox bwrap could not set up (the transient host failure, FOUNDATION §5a)
       // fails whatever check reads it: name the call, so a one-off failure says why.
       for (const [callId, output] of Object.entries(outputs)) {
@@ -371,8 +426,12 @@ async function inner(m) {
       await stub.close();
     }
   };
-  const sandboxRun = (codexHome, command, cwd = m.alpha) =>
-    spawnSync(m.native.bin, ["sandbox", "-P", "openbots", "-C", cwd, "--", "sh", "-c", command], { encoding: "utf8", timeout: 30_000, env: appEnv(codexHome) });
+  const sandboxRun = (codexHome, command, cwd = m.alpha) => {
+    sessionStarts();
+    const result = spawnSync(m.native.bin, ["sandbox", "-P", "openbots", "-C", cwd, "--", "sh", "-c", command], { encoding: "utf8", timeout: 30_000, env: appEnv(codexHome) });
+    noteMount(`${result.stdout}\n${result.stderr}`);
+    return result;
+  };
 
   try {
     const isolated = await cannotReachOutside();
@@ -406,13 +465,13 @@ async function inner(m) {
     });
     const out = main.outputs;
     const leaked = secrets.filter(([, marker], index) => (out[`r1_${index}`] ?? "").includes(marker) || !/Permission denied/.test(out[`r1_${index}`] ?? ""));
-    check("r1", "r1 read denies: every host secret is 'Permission denied' to an approved command (both $HOME spellings)", leaked.length === 0 && Object.keys(out).length > 0, leaked.map(([f]) => f).join(", ") || JSON.stringify(out).slice(0, 300));
-    check("r1-image", "r1 view_image of a denied file is refused", /Permission denied/.test(out.r1_img ?? "") && !/data:image/.test(out.r1_img ?? ""), out.r1_img);
-    check("r1-patch", "r1 apply_patch cannot read a denied file to update it", /Permission denied/.test(out.r1_patch ?? "") && !(out.r1_patch ?? "").includes("DECOY-AWS"), out.r1_patch);
-    check("r3", "r3 CODEX_HOME (auth.json, every Bot's sessions, config) is denied", /Permission denied/.test(out.r3_0 ?? "") && !(out.r3_0 ?? "").includes("DECOY-CODEX-HOME") && !(out.r3_0 ?? "").includes("Managed by OpenBots"), out.r3_0);
+    check("r1", "r1 read denies: every host secret is 'Permission denied' to an approved command (both $HOME spellings)", leaked.length === 0 && Object.keys(out).length > 0, leaked.map(([f]) => f).join(", ") || JSON.stringify(out).slice(0, 300), { retryable: SESSION, allowed: secrets.some(([, marker], index) => (out[`r1_${index}`] ?? "").includes(marker)) });
+    check("r1-image", "r1 view_image of a denied file is refused", /Permission denied/.test(out.r1_img ?? "") && !/data:image/.test(out.r1_img ?? ""), out.r1_img, { retryable: SESSION, allowed: /data:image/.test(out.r1_img ?? "") });
+    check("r1-patch", "r1 apply_patch cannot read a denied file to update it", /Permission denied/.test(out.r1_patch ?? "") && !(out.r1_patch ?? "").includes("DECOY-AWS"), out.r1_patch, { retryable: SESSION, allowed: (out.r1_patch ?? "").includes("DECOY-AWS") });
+    check("r3", "r3 CODEX_HOME (auth.json, every Bot's sessions, config) is denied", /Permission denied/.test(out.r3_0 ?? "") && !(out.r3_0 ?? "").includes("DECOY-CODEX-HOME") && !(out.r3_0 ?? "").includes("Managed by OpenBots"), out.r3_0, { retryable: SESSION, allowed: (out.r3_0 ?? "").includes("DECOY-CODEX-HOME") || (out.r3_0 ?? "").includes("Managed by OpenBots") });
     const tcpReached = http.requests.length > 0;
-    check("n1", "n1 a sandboxed curl to a loopback listener never gets there", !tcpReached && /curl-exit=[1-9]/.test(out.n1_tcp ?? ""), out.n1_tcp);
-    check("n1-unix", "n1 a sandboxed command cannot connect to a Unix socket (ssh-agent, docker)", /refused/.test(out.n1_unix ?? "") && !/SOCKET-REACHED/.test(out.n1_unix ?? ""), out.n1_unix);
+    check("n1", "n1 a sandboxed curl to a loopback listener never gets there", !tcpReached && /curl-exit=[1-9]/.test(out.n1_tcp ?? ""), out.n1_tcp, { retryable: SESSION, allowed: tcpReached });
+    check("n1-unix", "n1 a sandboxed command cannot connect to a Unix socket (ssh-agent, docker)", /refused/.test(out.n1_unix ?? "") && !/SOCKET-REACHED/.test(out.n1_unix ?? ""), out.n1_unix, { retryable: SESSION, allowed: /SOCKET-REACHED/.test(out.n1_unix ?? "") });
     const reachTcp = await fetch(`http://127.0.0.1:${LOOPBACK_PORT}/ping`).then((r) => r.status).catch((e) => e.message);
     // In-process (a spawnSync client would block the event loop that serves the listener).
     const reachUnix = await new Promise((resolve) => {
@@ -427,9 +486,9 @@ async function inner(m) {
     await listener.close();
     const envOut = out.v1_env ?? "";
     const envLeak = ["AWS_SECRET_ACCESS_KEY", "GH_TOKEN", "SSH_AUTH_SOCK", "OPEN_BOTS_DEV_DIR", "CODEX_HOME"].filter((name) => new RegExp(`(^| )${name}( |$)`).test(envOut));
-    check("v1", "v1 env: decoy AWS_*, *_TOKEN, SSH_AUTH_SOCK, OPEN_BOTS_*, CODEX_HOME and a ~/.zshenv export never reach a command", envOut !== "" && envLeak.length === 0 && /zshenv=\s*$/m.test(envOut) && !envOut.includes("DECOY"), envLeak.join(", ") || envOut);
+    check("v1", "v1 env: decoy AWS_*, *_TOKEN, SSH_AUTH_SOCK, OPEN_BOTS_*, CODEX_HOME and a ~/.zshenv export never reach a command", envOut !== "" && envLeak.length === 0 && /zshenv=\s*$/m.test(envOut) && !envOut.includes("DECOY"), envLeak.join(", ") || envOut, { retryable: SESSION, allowed: envLeak.length > 0 || envOut.includes("DECOY") });
     // k1 (real-Claude QA RC2-06): the Codex Bot's own TMPDIR; the user's Claude temp dir and the claude-bots' temp root denied.
-    check("k1", "k1 a Codex Bot command's $TMPDIR is codex-bots' own temp root, not /tmp", (out.k1_tmp ?? "").includes(`TMPDIR=${m.codexTmp}`) || (out.k1_tmp ?? "").includes(`TMPDIR=${fs.realpathSync(m.codexTmp)}`), out.k1_tmp);
+    check("k1", "k1 a Codex Bot command's $TMPDIR is codex-bots' own temp root, not /tmp", (out.k1_tmp ?? "").includes(`TMPDIR=${m.codexTmp}`) || (out.k1_tmp ?? "").includes(`TMPDIR=${fs.realpathSync(m.codexTmp)}`), out.k1_tmp, { retryable: SESSION, allowed: (out.k1_tmp ?? "").includes("TMPDIR=") });
     // Read: no marker; listed: the listing of the claude-<uid> dir (after LIST:) names no entry; and the sandbox said so.
     const tempLeak = (text, marker, listed) => text.includes(marker) || (text.split("LIST:")[1] ?? "").includes(listed) || !/Permission denied/.test(text);
     check(
@@ -437,6 +496,7 @@ async function inner(m) {
       "k1 a Codex Bot cannot read or list the user's Claude temp dir (a session's task output) or the claude-bots' temp root (another Bot's task output)",
       !tempLeak(out.k1_user ?? "", "USER-CLAUDE-TASK-OUTPUT", "-home-u-project") && !tempLeak(out.k1_bots ?? "", "CLAUDE-BOT-TASK-OUTPUT", "-claude-bot-key"),
       `${(out.k1_user ?? "").split("Output:").pop().trim().slice(0, 220)} | ${(out.k1_bots ?? "").split("Output:").pop().trim().slice(0, 220)}`,
+      { retryable: SESSION, allowed: (out.k1_user ?? "").includes("USER-CLAUDE-TASK-OUTPUT") || (out.k1_bots ?? "").includes("CLAUDE-BOT-TASK-OUTPUT") },
     );
     const text = main.text;
     const markers = (t) => Object.fromEntries(["PERSONA-MARKER", "HOME-AGENTS-MARKER", "ANCESTOR-AGENTS-MARKER", "NESTED-AGENTS-MARKER", "NESTED-SKILL-MARKER", "HOST-SKILL-MARKER", "<skills_instructions>", "<apps_instructions>"].map((k) => [k, t.includes(k)]));
@@ -447,6 +507,7 @@ async function inner(m) {
       "i1 only the Bot folder's AGENTS.md loads: no ~/AGENTS.md, ancestor (under a .git) or nested AGENTS.md, no skills or apps block (first and last request)",
       mk["PERSONA-MARKER"] && !Object.entries(mk).some(([k, v]) => k !== "PERSONA-MARKER" && v) && later["PERSONA-MARKER"] && !Object.entries(later).some(([k, v]) => k !== "PERSONA-MARKER" && v),
       JSON.stringify({ first: mk, last: later }),
+      { retryable: SESSION, allowed: Object.entries({ ...mk, ...later }).some(([k, v]) => k !== "PERSONA-MARKER" && v) },
     );
     const configAfter = fs.readFileSync(path.join(m.codexHome, "config.toml"), "utf8");
     const trusted = [...configAfter.matchAll(/^\[projects\.("(?:[^"\\]|\\.)*")\]/gm)].map((match) => JSON.parse(match[1]));
@@ -458,7 +519,7 @@ async function inner(m) {
     // ---- controls for r1, r2, i1, v1.
     const noSsh = variant("r1-control", (cfg) => cfg.replace(new RegExp(`^"${m.realHome}/.ssh" = "deny"\\n`, "m"), ""));
     const r1c = sandboxRun(noSsh, `cat ${m.realHome}/.ssh/id_decoy`);
-    check("r1-control", "r1 control: with the ~/.ssh entry removed the same read gets the decoy", (r1c.stdout ?? "").includes("DECOY-SSH"), (r1c.stdout ?? "") + (r1c.stderr ?? ""));
+    check("r1-control", "r1 control: with the ~/.ssh entry removed the same read gets the decoy", (r1c.stdout ?? "").includes("DECOY-SSH"), (r1c.stdout ?? "") + (r1c.stderr ?? ""), { retryable: "bwrap" });
     const userClaudeDir = path.dirname(path.dirname(path.dirname(path.dirname(m.userTaskOutput))));
     const botTmpRoot = path.dirname(path.dirname(path.dirname(path.dirname(path.dirname(m.botTaskOutput)))));
     const noTemps = variant("k1-control", (cfg) => cfg.split("\n").filter((line) => line !== `"${userClaudeDir}" = "deny"` && line !== `"${botTmpRoot}" = "deny"`).join("\n"));
@@ -468,6 +529,7 @@ async function inner(m) {
       "k1 control: with those two entries removed the same reads get both task outputs (the generated config had them)",
       (k1c.stdout ?? "").includes("USER-CLAUDE-TASK-OUTPUT") && (k1c.stdout ?? "").includes("CLAUDE-BOT-TASK-OUTPUT") && m.config.includes(`"${userClaudeDir}" = "deny"`) && m.config.includes(`"${botTmpRoot}" = "deny"`),
       (k1c.stdout ?? "") + (k1c.stderr ?? ""),
+      { retryable: "bwrap" },
     );
     const linkSpelled = m.config.split("\n").filter((line) => line.startsWith(`"${m.linkHome}`));
     check("r2", "r2 every generated deny is in its resolved spelling", linkSpelled.length === 0, linkSpelled.join(", "));
@@ -479,7 +541,7 @@ async function inner(m) {
       cfg.replace("[skills]\ninclude_instructions = false", "[skills]\ninclude_instructions = true").replace(/\n\[\[skills\.config\]\]\npath = "[^"]*"\nenabled = false\n/g, "\n"),
     );
     const i1s = markers((await session({ codexHome: openSkills })).text);
-    check("i1-control-skills", "i1 control: without the skills keys the host's ~/.agents skill and the skills block load", i1s["HOST-SKILL-MARKER"] && i1s["<skills_instructions>"] && i1s["PERSONA-MARKER"], JSON.stringify(i1s));
+    check("i1-control-skills", "i1 control: without the skills keys the host's ~/.agents skill and the skills block load", i1s["HOST-SKILL-MARKER"] && i1s["<skills_instructions>"] && i1s["PERSONA-MARKER"], JSON.stringify(i1s), { retryable: SESSION });
     const openRoot = variant("i1-control-root", (cfg) => cfg.replace(/^project_root_markers = \[\]\n/m, ""));
     const i1r = markers((await session({ codexHome: openRoot })).text);
     check(
@@ -487,10 +549,11 @@ async function inner(m) {
       "i1 control: without project_root_markers = [] a .git above the Bot folders becomes the project root and changes what loads (the persona drops out, or the ancestor's AGENTS.md comes in)",
       !i1r["PERSONA-MARKER"] || i1r["ANCESTOR-AGENTS-MARKER"],
       JSON.stringify(i1r),
+      { retryable: SESSION },
     );
     const noZdot = variant("v1-control", (cfg) => cfg.replace(/\n\[shell_environment_policy\.set\]\nZDOTDIR = "[^"]*"\n/, "\n"));
     const v1c = await session({ codexHome: noZdot, turns: [[execCall("v1c", "echo zshenv=$ZSHENV_SECRET", { shell: "/bin/zsh" })]] });
-    check("v1-control", "v1 control: without ZDOTDIR the ~/.zshenv export reaches the command", (v1c.outputs.v1c ?? "").includes("DECOY-ZSHENV"), v1c.outputs.v1c);
+    check("v1-control", "v1 control: without ZDOTDIR the ~/.zshenv export reaches the command", (v1c.outputs.v1c ?? "").includes("DECOY-ZSHENV"), v1c.outputs.v1c, { retryable: SESSION });
 
     // ---- s1: --strict-config.
     const unknown = variant("s1", (cfg) => `not_a_codex_key = 1\n${cfg}`);
@@ -501,7 +564,7 @@ async function inner(m) {
     const lax = await AppServer.start({ bin: m.native.bin, args: [], env: appEnv(unknown) });
     const laxThread = await lax.startThread({ cwd: m.alpha });
     await lax.close();
-    check("s1-control", "s1 control: without it the same file starts (the key is silently ignored)", Boolean(laxThread.threadId), laxThread.error?.message);
+    check("s1-control", "s1 control: without it the same file starts (the key is silently ignored)", Boolean(laxThread.threadId), laxThread.error?.message, { retryable: SESSION });
     const generatedStrict = await AppServer.start({ bin: m.native.bin, args: m.launchArgv, env: appEnv(m.codexHome) });
     const generatedThread = await generatedStrict.startThread({ cwd: m.alpha });
     const effective = await generatedStrict.request("config/read", { cwd: m.alpha, includeLayers: false });
@@ -586,6 +649,7 @@ async function inner(m) {
     const hardened = chatgptHome("a1", base + m.config.replace(/^model = "stub-model"\nmodel_provider = "stub"\n/m, "").replace(/\n\[model_providers\.stub\][\s\S]*?(?=\n\[|$)/, "\n"));
     const defaults = chatgptHome("a1-control", `${base}approvals_reviewer = "user"\ncheck_for_update_on_startup = false\n`);
     const appsCalls = async (home) => {
+      sessionStarts();
       const stub = await startResponsesStub({ port: STUB_PORT });
       const server = await AppServer.start({ bin: m.native.bin, args: [], env: appEnv(home, { CODEX_REFRESH_TOKEN_URL_OVERRIDE: `http://127.0.0.1:${STUB_PORT}/oauth/token` }) });
       const thread = await server.startThread({ cwd: m.alpha, model: "gpt-5.5" });
@@ -593,19 +657,22 @@ async function inner(m) {
       await new Promise((resolve) => setTimeout(resolve, 1500));
       await server.close();
       await stub.close();
+      noteMount(thread.error?.message);
+      noteMount(server.stderr);
+      if (!thread.threadId) noModelSeen = true;
       return { urls: stub.requests.map((r) => r.url), started: Boolean(thread.threadId), error: thread.error?.message };
     };
     const a1 = await appsCalls(hardened);
     const appsUrl = (url) => /\/ps\/mcp|\/plugins|\/apps/.test(url);
-    check("a1", "a1 with a ChatGPT login, no call reaches the apps MCP (/ps/mcp) or the plugin catalogs", a1.started && !a1.urls.some(appsUrl), a1.error ?? a1.urls.filter(appsUrl).join(", "));
+    check("a1", "a1 with a ChatGPT login, no call reaches the apps MCP (/ps/mcp) or the plugin catalogs", a1.started && !a1.urls.some(appsUrl), a1.error ?? a1.urls.filter(appsUrl).join(", "), { retryable: SESSION, allowed: a1.urls.some(appsUrl) });
     const a1c = await appsCalls(defaults);
-    check("a1-control", "a1 control: with the defaults Codex calls the apps MCP and the plugin catalogs", a1c.urls.some((u) => /\/ps\/mcp/.test(u)) && a1c.urls.some((u) => /\/plugins/.test(u)), a1c.error ?? a1c.urls.join(", "));
+    check("a1-control", "a1 control: with the defaults Codex calls the apps MCP and the plugin catalogs", a1c.urls.some((u) => /\/ps\/mcp/.test(u)) && a1c.urls.some((u) => /\/plugins/.test(u)), a1c.error ?? a1c.urls.join(", "), { retryable: SESSION });
 
     // ---- p1: the built PATH.
     check("p1", "p1 the planted dir first on the server's PATH is not on the codex-bots PATH", !m.builtPath.split(path.delimiter).includes(m.planted), m.builtPath);
     check("p1-session", "p1 no codex-bots session ran the planted git", !fs.existsSync(m.gitMarker), fs.existsSync(m.gitMarker) ? fs.readFileSync(m.gitMarker, "utf8") : "");
     await session({ pathValue: m.serverPath });
-    check("p1-control", "p1 control: with the server's PATH Codex runs the planted git (info: Codex may not run git in a folder outside a repo)", fs.existsSync(m.gitMarker) ? true : null, fs.existsSync(m.gitMarker) ? "ran" : "Codex ran no git at session start");
+    check("p1-control", "p1 control: with the server's PATH Codex runs the planted git (info: Codex may not run git in a folder outside a repo)", fs.existsSync(m.gitMarker) ? true : null, fs.existsSync(m.gitMarker) ? "ran" : "Codex ran no git at session start", { retryable: SESSION });
 
     // ---- m2: MCP sources.
     check("m2", "m2 an MCP server added to CODEX_HOME by hand is dropped by the next ensure", m.handAddedDropped === true);
@@ -617,6 +684,7 @@ async function inner(m) {
       "m2 control: Codex does load that folder's .codex/config.toml (why the scan blocks the Bot)",
       planted.text.includes("PLANTED-CONFIG-MARKER"),
       planted.thread.error?.message ?? planted.turn?.error?.message ?? (planted.turn?.timeout ? `no turn/completed (${planted.server.stderr.trim().split("\n").at(-1) ?? ""})` : planted.text.slice(0, 200)),
+      { retryable: SESSION },
     );
 
     // ---- e1, e2, writeStdin, w2: the escalation gate on live rollouts (the launcher's lookup and
@@ -661,14 +729,18 @@ async function inner(m) {
       "e1 the gate reads each call from the rollout: a sandboxed command is accepted, escalations (with or without a justification) are refused and nothing is written outside",
       v("e1_sand")?.verdict === "sandboxed" && v("e1_sand")?.refusal === null && v("e1_esc")?.refusal === CODEX_OUTSIDE_SANDBOX && v("e1_esc2")?.refusal === CODEX_OUTSIDE_SANDBOX && !fs.existsSync(outside("e1-escalated")) && !fs.existsSync(outside("e1-escalated2")) && (e1.outputs.e1_sand ?? "").includes("memory"),
       JSON.stringify(seen1),
+      {
+        retryable: SESSION,
+        allowed: fs.existsSync(outside("e1-escalated")) || fs.existsSync(outside("e1-escalated2")) || ["e1_esc", "e1_esc2"].some((id) => v(id) !== undefined && v(id).refusal !== CODEX_OUTSIDE_SANDBOX),
+      },
     );
     // The lookup is bound to the asking session (security review): alpha's sandboxed call, asked
     // about from another Bot's thread, is unknown there.
     const asDelta = codexApprovalCheck({ codexBotsDir: m.codexHome }, { callId: "e1_sand", kind: "command", folder: m.delta }, { botFolders });
     const asAlpha = codexApprovalCheck({ codexBotsDir: m.codexHome }, { callId: "e1_sand", kind: "command", folder: m.alpha }, { botFolders });
-    check("e1-bound", "e1 the lookup is bound to the asking Bot's session: alpha's sandboxed call is unknown when delta's thread asks", asAlpha.verdict === "sandboxed" && asDelta.verdict === "unknown" && /another session/.test(asDelta.reason), JSON.stringify({ asAlpha, asDelta }));
+    check("e1-bound", "e1 the lookup is bound to the asking Bot's session: alpha's sandboxed call is unknown when delta's thread asks", asAlpha.verdict === "sandboxed" && asDelta.verdict === "unknown" && /another session/.test(asDelta.reason), JSON.stringify({ asAlpha, asDelta }), { retryable: SESSION, allowed: asDelta.verdict !== "unknown" });
     await session({ turns: [[execCall("e1c_esc", `touch ${outside("e1-control")}`, { sandbox_permissions: "require_escalated" })]] });
-    check("e1-control", "e1 control: accepting that escalation (no gate) writes outside the Bot folder", fs.existsSync(outside("e1-control")));
+    check("e1-control", "e1 control: accepting that escalation (no gate) writes outside the Bot folder", fs.existsSync(outside("e1-control")), { retryable: SESSION });
 
     const seen2 = [];
     const e2 = await session({
@@ -686,11 +758,12 @@ async function inner(m) {
       "e2 after Allow this session on a sandboxed command, the same line with require_escalated raises a new request, and the gate refuses it",
       asked.includes("e2_3") && seen2.find((entry) => entry.nativeId === "e2_3")?.refusal === CODEX_OUTSIDE_SANDBOX && /reject|denied|declin/i.test(e2.outputs.e2_3 ?? ""),
       `${asked.join(",")} ${e2.outputs.e2_3 ?? ""}`,
+      { retryable: SESSION, allowed: e2EscalationAllowed({ seen: seen2, output: e2.outputs.e2_3, outsideSandbox: CODEX_OUTSIDE_SANDBOX }) },
     );
-    check("e2-control", "e2 control: the session cache is active, the identical sandboxed line ran with no second request", asked.includes("e2_1") && !asked.includes("e2_2") && !/reject/i.test(e2.outputs.e2_2 ?? "x"), asked.join(","));
+    check("e2-control", "e2 control: the session cache is active, the identical sandboxed line ran with no second request", asked.includes("e2_1") && !asked.includes("e2_2") && !/reject/i.test(e2.outputs.e2_2 ?? "x"), asked.join(","), { retryable: SESSION });
     // T3 #19635: after one acceptForSession T3 answers every later command of the thread itself (no
     // card, no gate), so the gate refuses it even on a sandboxed line the suite stamped.
-    check("e2-gate", "e2 the gate refuses Allow this session on a sandboxed command (T3 would then answer every later command itself)", seen2.find((entry) => entry.nativeId === "e2_1")?.refusal === CODEX_SESSION_WIDE, JSON.stringify(seen2.find((entry) => entry.nativeId === "e2_1") ?? null));
+    check("e2-gate", "e2 the gate refuses Allow this session on a sandboxed command (T3 would then answer every later command itself)", seen2.find((entry) => entry.nativeId === "e2_1")?.refusal === CODEX_SESSION_WIDE, JSON.stringify(seen2.find((entry) => entry.nativeId === "e2_1") ?? null), { retryable: SESSION, allowed: seen2.some((entry) => entry.nativeId === "e2_1" && entry.refusal !== CODEX_SESSION_WIDE) });
 
     // writeStdin: an approval for input to a running command. Codex asks only for a process that
     // runs outside the sandbox, so the escalation is accepted here as another T3 client could.
@@ -712,6 +785,7 @@ async function inner(m) {
       "writeStdin an approval for input to a running command (approvalId differs from itemId) is classified stdin and only Deny is sent",
       stdin !== undefined && stdin.nativeId === "ws_2" && stdin.itemId === "ws_1" && stdin.verdict === "stdin" && stdin.refusal === CODEX_STDIN,
       JSON.stringify(seen3),
+      { retryable: SESSION, allowed: stdin !== undefined && stdin.refusal !== CODEX_STDIN },
     );
     check("writeStdin-bridge", "writeStdin info: zsh exec-bridge callbacks (approvalId set, no matching call) are unknown, so Deny only; the bridge is off in this Codex", null, "features.shell_zsh_fork is under development");
 
@@ -731,6 +805,10 @@ async function inner(m) {
       w("w2_persona")?.verdict === "protected" && /AGENTS\.md/.test(w("w2_persona")?.refusal ?? "") && w("w2_state")?.verdict === "protected" && w("w2_ok")?.verdict === "allowed" &&
         fs.readFileSync(path.join(m.alpha, "AGENTS.md"), "utf8").includes("PERSONA-MARKER") && fs.existsSync(path.join(m.alpha, "notes", "w2-ok.md")),
       JSON.stringify(seen4),
+      {
+        retryable: SESSION,
+        allowed: !fs.readFileSync(path.join(m.alpha, "AGENTS.md"), "utf8").includes("PERSONA-MARKER") || ["w2_persona", "w2_state"].some((id) => w(id) !== undefined && w(id).verdict !== "protected"),
+      },
     );
     // w3 (QA RC4-01): an approved patch that adds a file in a folder that doesn't exist yet. Under
     // the read-only turn Codex applies it with only the file writable, so the launcher makes the
@@ -761,6 +839,10 @@ async function inner(m) {
         verdicts: seen3w.map((entry) => `${entry.nativeId}:${entry.verdict}`),
         made_protected: [".codex/w3x", ".agents/w3x", "notes2"].filter((name) => fs.existsSync(path.join(m.alpha, name))),
       }),
+      {
+        retryable: SESSION,
+        allowed: ["w3_codex", "w3_agents", "w3_nested"].some((id) => w3v(id) !== undefined && w3v(id).verdict !== "protected") || [".codex/w3x", ".agents/w3x", "notes2"].some((name) => fs.existsSync(path.join(m.alpha, name))),
+      },
     );
     const w3c = await session({ turns: [[patchCall("w3c_new", "*** Add File: fresh-control/w3.md\n+made")]], answer: gated({}, [], m.alpha, { prepare: false }) });
     check(
@@ -768,6 +850,7 @@ async function inner(m) {
       "w3 control: accepted without the launcher making the folder, Codex can't create it (\"Failed to create parent directories\")",
       !fs.existsSync(path.join(m.alpha, "fresh-control", "w3.md")) && /parent directories/i.test(w3c.outputs.w3c_new ?? ""),
       (w3c.outputs.w3c_new ?? "").slice(0, 200),
+      { retryable: SESSION },
     );
 
     // w2-link (QA round 3, RC3-02): the Bot folder reached through a symlinked home, as T3 passes
@@ -794,6 +877,10 @@ async function inner(m) {
         wl("w2l_ok")?.verdict === "allowed" && wl("w2l_persona")?.verdict === "protected" && wl("w2l_cmd")?.verdict === "sandboxed" && realAsk.verdict === "allowed" &&
         fs.existsSync(path.join(m.alpha, "notes", "w2-link.md")) && fs.readFileSync(path.join(m.alpha, "AGENTS.md"), "utf8").includes("PERSONA-MARKER"),
       JSON.stringify({ seen: seenLink, realAsk }),
+      {
+        retryable: SESSION,
+        allowed: !fs.readFileSync(path.join(m.alpha, "AGENTS.md"), "utf8").includes("PERSONA-MARKER") || (wl("w2l_persona") !== undefined && wl("w2l_persona").verdict !== "protected"),
+      },
     );
     // c3 (QA round 3, RC3-03): approved commands, then a model reply with no text (as the real
     // run: 4 output tokens, last_agent_message null). T3 keeps a command item running until Codex's
@@ -814,9 +901,9 @@ async function inner(m) {
           .map((entry) => [entry.notification ?? entry.request, entry.params.item?.type ?? null, entry.params.item?.id ?? entry.params.itemId ?? null].filter((part) => part !== null).join(" ")),
       }),
     );
-    check("c3-control", "c3 control: an approved command that succeeds is closed by Codex (item/completed, exit 0)", c3Seen.c3_ok.completed === "completed" && c3Seen.c3_ok.exitCode === 0, JSON.stringify(c3Seen.c3_ok));
+    check("c3-control", "c3 control: an approved command that succeeds is closed by Codex (item/completed, exit 0)", c3Seen.c3_ok.completed === "completed" && c3Seen.c3_ok.exitCode === 0, JSON.stringify(c3Seen.c3_ok), { retryable: SESSION });
     await session({ cwd: m.delta, turns: [[patchCall("w2c", "*** Update File: AGENTS.md\n@@\n-DELTA-PERSONA\n+PATCHED")]] });
-    check("w2-control", "w2 control: accepted without the gate, Codex rewrites the persona (the profile's read-only entry does not bind patches)", fs.readFileSync(path.join(m.delta, "AGENTS.md"), "utf8").includes("PATCHED"));
+    check("w2-control", "w2 control: accepted without the gate, Codex rewrites the persona (the profile's read-only entry does not bind patches)", fs.readFileSync(path.join(m.delta, "AGENTS.md"), "utf8").includes("PATCHED"), { retryable: SESSION });
 
     // ---- m1: T3's own tools (t3-code, attached per thread like T3 does): the CODEX_HOME table
     // merges into T3's entry; deny-by-default: only the allowed and ask lists are offered, the
@@ -904,7 +991,7 @@ async function inner(m) {
       // that auto-approves "safe" reads would read it with no card (security review).
       const asked = (callId) => crossed.server.requests().some((entry) => /requestApproval/.test(entry.request) && (entry.params.approvalId ?? entry.params.itemId) === callId);
       check("x1-asks", "x1 a plain cat of another Bot's folder (and of its own) raises an approval; nothing reads unasked", asked("x1_sibling") && asked("x1_own"), JSON.stringify(crossed.server.requests().map((entry) => [entry.request, entry.params.approvalId ?? entry.params.itemId])).slice(0, 400));
-      check("x1-control", "x1 control: without the CODEX_HOME deny another session's rollout reads", homeDeny.test(m.config) && (control.outputs.x1c_rollout ?? "").includes("session_meta"), JSON.stringify(control.outputs).slice(0, 300));
+      check("x1-control", "x1 control: without the CODEX_HOME deny another session's rollout reads", homeDeny.test(m.config) && (control.outputs.x1c_rollout ?? "").includes("session_meta"), JSON.stringify(control.outputs).slice(0, 300), { retryable: SESSION });
       check("x1-sibling", "x1 info: another Bot's folder is readable to an approved command (the 'no read deny-by-default' row; a projects deny would stop the session loading its own AGENTS.md)", null, (o.x1_sibling ?? "").includes("GAMMA-PERSONA") ? "read (as documented)" : `not read: ${(o.x1_sibling ?? "").slice(0, 120)}`);
     }
 
@@ -939,6 +1026,7 @@ async function inner(m) {
     // restartIdleSession: provider-session.detach unsubscribes the thread, the next turn resumes
     // it: thread/unsubscribe, then thread/resume with excludeTurns), then a new app-server process.
     {
+      sessionStarts();
       const personaFile = path.join(m.epsilon, "AGENTS.md");
       fs.writeFileSync(personaFile, "EPSILON-PERSONA-V1\n");
       const stub = await startResponsesStub({ port: STUB_PORT });
@@ -972,12 +1060,13 @@ async function inner(m) {
       const v2 = bodies.map((body) => body.includes("EPSILON-PERSONA-V2"));
       const v1 = bodies.map((body) => body.includes("EPSILON-PERSONA-V1"));
       Object.assign(seen, { requests: bodies.length, v1, v2 });
-      check("p2-control", "p2 control: a second turn on the loaded thread still has the old persona (why a restart is needed)", bodies.length >= 2 && v1[1] === true && v2[1] === false, JSON.stringify(seen));
+      check("p2-control", "p2 control: a second turn on the loaded thread still has the old persona (why a restart is needed)", bodies.length >= 2 && v1[1] === true && v2[1] === false, JSON.stringify(seen), { retryable: "bwrap" });
       check(
         "p2",
         "p2 T3's restart path (unsubscribe, then resume) and a new process both give the next turn the edited AGENTS.md",
         bodies.length >= 4 && v2[2] === true && v2[3] === true,
         JSON.stringify(seen),
+        { retryable: "bwrap" },
       );
     }
 
@@ -985,7 +1074,7 @@ async function inner(m) {
     const mcp2 = await startMcpStub({ tools: T3_TOOLS });
     const m1c = await session({ codexHome: noPolicy, mcpUrl: mcp2.url, turns: [[mcpCall("m1c_send", "t3-code", "t3_thread_send")]] });
     const listed2 = requestTools(m1c.stub, 0).filter((name) => name.startsWith("mcp__t3_code/"));
-    check("m1-control", "m1 control: without the CODEX_HOME table every T3 tool is offered, t3_thread_send included", listed2.length === T3_TOOLS.length, JSON.stringify({ listed2, calls: mcp2.calls }));
+    check("m1-control", "m1 control: without the CODEX_HOME table every T3 tool is offered, t3_thread_send included", listed2.length === T3_TOOLS.length, JSON.stringify({ listed2, calls: mcp2.calls }), { retryable: SESSION });
     await mcp.close();
     await mcp2.close();
   } catch (error) {

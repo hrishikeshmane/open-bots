@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/components/ui/wizard.tsx @ 9b150f791b by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/wizard.tsx @ 88d104a35f by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import { CheckIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
@@ -8,7 +8,6 @@ import { AnimatedHeight } from "./AnimatedHeight";
 import { DialogPopup, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "./dialog";
 import { ScrollArea } from "./scroll-area";
 
-/** Compose a wizard from its header, panel, and footer; flow logic stays with the caller. */
 export function WizardPopup({
   children,
   size = "default",
@@ -33,7 +32,6 @@ export function WizardHeader({
 }: {
   readonly title: ReactNode;
   readonly description?: ReactNode;
-  /** Optional branding shown in place of the visible title. The title remains accessible. */
   readonly identity?: ReactNode;
   readonly children?: ReactNode;
 }) {

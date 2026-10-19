@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/components/ui/select.tsx @ 9b150f791b by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/select.tsx @ 88d104a35f by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 "use client";
 import { mergeProps } from "@base-ui/react/merge-props";
@@ -61,10 +61,6 @@ function SelectTrigger({
   );
 }
 
-/**
- * The select-field look for a picker that is not a Select, such as a Menu or
- * Combobox trigger. Render it as that trigger: `<MenuTrigger render={<SelectButton />}>`.
- */
 function SelectButton({
   className,
   size = "default",

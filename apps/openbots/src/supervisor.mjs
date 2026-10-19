@@ -90,6 +90,11 @@ function writeState(extra = {}) {
 let t3StartedAtIso = null;
 
 function launch() {
+  // OpenBots runs T3 with telemetry off (runtime.mjs SERVER_ENV); a config without it never starts one.
+  if (cleanEnv(config.extraEnv ?? {}).T3CODE_TELEMETRY_ENABLED !== "false") {
+    note("refusing to start the server: its environment does not turn telemetry off");
+    process.exit(1);
+  }
   // T3 prints an admin token and pairing URLs to this log: owner-only.
   const log = fs.openSync(config.logFile, "a", 0o600);
   fs.fchmodSync(log, 0o600);

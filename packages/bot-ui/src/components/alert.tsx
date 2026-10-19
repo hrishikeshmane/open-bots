@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/components/ui/alert.tsx @ 9b150f791b by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/alert.tsx @ 88d104a35f by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import { cva, type VariantProps } from "class-variance-authority";
 import { Children, isValidElement } from "react";
@@ -12,7 +12,6 @@ const alertVariants = cva("relative rounded-xl border px-3.5 py-3 text-card-fore
     variant: "default",
   },
   variants: {
-    // "glass" floats the alert over content; alert-glass tints from data-variant.
     surface: {
       default: "",
       glass: "alert-glass",

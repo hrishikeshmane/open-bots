@@ -58,6 +58,22 @@ import {
 import { failure, newId, wrapCommand, type T3Command } from "./commands.ts";
 import { toT3ProviderInstance, toT3RuntimeMode } from "./modes.ts";
 import { createBotFlow, removeBotFlow, updateBotFlow, type BotFlowSteps } from "./botsFlow.ts";
+import { isSameCreatedThread, isThreadAlreadyExists } from "./threadCreate.ts";
+
+/**
+ * createThread that a retry can repeat (threadCreate.ts): T3 refuses an existing thread id, and
+ * "it exists and it is ours" (same project and title) is success, anything else still an error.
+ */
+const createThreadOnce = (input: Parameters<typeof createThread>[0]) =>
+  createThread(input).pipe(
+    Effect.catchIf(
+      (error) => isThreadAlreadyExists(error, input.threadId),
+      (error) =>
+        request(ORCHESTRATION_V2_WS_METHODS.getThreadProjection, { threadId: input.threadId }).pipe(
+          Effect.flatMap((projection) => (isSameCreatedThread(projection.thread, input) ? Effect.void : Effect.fail(error))),
+        ),
+    ),
+  );
 import { toUpsertInput, withModel } from "./routineMapping.ts";
 import { scheduledTaskIdOfMessageId } from "./scheduledRuns.ts";
 import { isoOrNull } from "./time.ts";
@@ -165,7 +181,7 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
             yield* request(WS_METHODS.projectsWriteFile, { cwd: input.workspaceRoot, relativePath, contents });
           }
           // No titleSeed: it would spend a provider call on generating a title (research 14).
-          yield* createThread({
+          yield* createThreadOnce({
             commandId: CommandId.make(newId()),
             threadId: homeThreadId,
             projectId,
@@ -294,7 +310,7 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
         const refused = refusal(input.model.instanceId);
         if (refused !== null) return yield* new BotWorkspaceError({ message: refused });
         const threadId = ThreadId.make(input.threadId ?? newId());
-        yield* createThread({
+        yield* createThreadOnce({
           commandId: CommandId.make(newId()),
           threadId,
           projectId: ProjectId.make(input.projectId),

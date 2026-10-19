@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/components/ui/collapsible-section-header.tsx @ 9b150f791b by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/collapsible-section-header.tsx @ 88d104a35f by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import type { ComponentProps, ReactNode } from "react";
 import { ChevronDownIcon } from "lucide-react";
@@ -11,7 +11,6 @@ const tones = {
   accent: { label: "text-primary", line: "bg-primary/50" },
 } as const;
 
-/** Callers own the section state and content; this owns all header geometry. */
 export function CollapsibleSectionHeader({
   children,
   expanded,

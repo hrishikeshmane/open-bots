@@ -11,6 +11,7 @@
 // OPEN_BOTS_PATCHELF name copies you provide.
 //
 // Run as a script by runtime.mjs (which is synchronous): node compatFetch.mjs glibc <dir> | patchelf <dir>
+// [--offline]. `--offline` (the server's start, which never downloads) takes the cache only.
 import { spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -96,10 +97,10 @@ async function readCapped(response, max, url) {
 }
 
 /**
- * GET `url` over https only, every redirect included (one to http, or to anything else, is
- * refused), at most `maxBytes`: `{ status, buffer }`, `buffer` null unless the status is 2xx.
+ * The response to a GET of `url` over https only, every redirect followed and checked (one to
+ * http, or to anything else, is refused): `{ response, url }`, `url` the one that answered.
  */
-export async function fetchHttps(url, { fetchImpl = fetch, maxBytes = MAX_DOWNLOAD_BYTES, timeoutMs = 120_000 } = {}) {
+export async function openHttps(url, { fetchImpl = fetch, timeoutMs = 120_000 } = {}) {
   let current = new URL(url);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     if (current.protocol !== "https:") throw new Error(hop === 0 ? `${current.href}: https only` : `${url} redirects to ${current.protocol} (https only)`);
@@ -110,23 +111,33 @@ export async function fetchHttps(url, { fetchImpl = fetch, maxBytes = MAX_DOWNLO
       current = new URL(location, current);
       continue;
     }
-    if (!response.ok) return { status: response.status, buffer: null };
-    return { status: response.status, buffer: await readCapped(response, maxBytes, current.href) };
+    return { response, url: current.href };
   }
   throw new Error(`${url}: more than ${MAX_REDIRECTS} redirects`);
+}
+
+/**
+ * GET `url` over https only (openHttps), at most `maxBytes`: `{ status, buffer }`, `buffer` null
+ * unless the status is 2xx.
+ */
+export async function fetchHttps(url, { fetchImpl = fetch, maxBytes = MAX_DOWNLOAD_BYTES, timeoutMs = 120_000 } = {}) {
+  const { response, url: answered } = await openHttps(url, { fetchImpl, timeoutMs });
+  if (!response.ok) return { status: response.status, buffer: null };
+  return { status: response.status, buffer: await readCapped(response, maxBytes, answered) };
 }
 
 /**
  * The file at `cached` when its sha256 is `sha256`, else downloaded from the first of `urls` that
  * serves those bytes (https only, also after redirects; at most `maxBytes`).
  */
-export async function fetchPinned(urls, sha256, cached, { fetchImpl = fetch, log = () => {}, maxBytes = MAX_DOWNLOAD_BYTES } = {}) {
+export async function fetchPinned(urls, sha256, cached, { fetchImpl = fetch, log = () => {}, maxBytes = MAX_DOWNLOAD_BYTES, offline = false } = {}) {
   try {
     const buffer = fs.readFileSync(cached);
     if (sha256Of(buffer) === sha256) return buffer;
   } catch {
     // not cached
   }
+  if (offline) throw new Error(`${path.basename(cached)} is not in ${path.dirname(cached)}, and this step downloads nothing`);
   const failures = [];
   for (const url of urls) {
     try {
@@ -201,7 +212,7 @@ function runtimeFor(arch = process.arch) {
  * Fetches the pinned packages and puts their shared libraries, flattened, in `target` (made
  * whole in a temp dir, then renamed), with `openbots-compat.json` naming what is in it.
  */
-export async function fetchGlibcRuntime(target, { arch = process.arch, cache = cacheDir(), log = () => {}, fetchImpl = fetch, runtime = runtimeFor(arch) } = {}) {
+export async function fetchGlibcRuntime(target, { arch = process.arch, cache = cacheDir(), log = () => {}, fetchImpl = fetch, runtime = runtimeFor(arch), offline = false } = {}) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-glibc-"));
   const staging = `${target}.tmp-${process.pid}-${Date.now()}`;
   try {
@@ -211,7 +222,7 @@ export async function fetchGlibcRuntime(target, { arch = process.arch, cache = c
         [`https://deb.debian.org/debian/${pkg.path}`, `https://snapshot.debian.org/file/${pkg.sha1}`],
         pkg.sha256,
         path.join(cache, "debs", path.basename(pkg.path)),
-        { fetchImpl, log },
+        { fetchImpl, log, offline },
       );
       const data = parseAr(deb).find((member) => /^data\.tar\.(xz|gz|zst)$/.test(member.name));
       if (!data) throw new Error(`${path.basename(pkg.path)} has no data.tar`);
@@ -256,9 +267,9 @@ export async function fetchGlibcRuntime(target, { arch = process.arch, cache = c
 }
 
 /** Fetches the pinned patchelf wheel and puts its static binary at `<dir>/bin/patchelf` (0755). */
-export async function fetchPatchelf(dir, { arch = process.arch, cache = cacheDir(), log = () => {}, fetchImpl = fetch, wheel = PATCHELF_WHEELS[arch], entry = PATCHELF_ENTRY } = {}) {
+export async function fetchPatchelf(dir, { arch = process.arch, cache = cacheDir(), log = () => {}, fetchImpl = fetch, wheel = PATCHELF_WHEELS[arch], entry = PATCHELF_ENTRY, offline = false } = {}) {
   if (!wheel) throw new Error(`no pinned patchelf for ${arch}; set OPEN_BOTS_PATCHELF`);
-  const archive = await fetchPinned([wheel.url], wheel.sha256, path.join(cache, "patchelf", path.basename(wheel.url)), { fetchImpl, log });
+  const archive = await fetchPinned([wheel.url], wheel.sha256, path.join(cache, "patchelf", path.basename(wheel.url)), { fetchImpl, log, offline });
   const binary = zipEntry(archive, entry);
   const staging = `${dir}.tmp-${process.pid}-${Date.now()}`;
   fs.mkdirSync(path.join(staging, "bin"), { recursive: true });
@@ -273,12 +284,13 @@ export async function fetchPatchelf(dir, { arch = process.arch, cache = cacheDir
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  const [what, target] = process.argv.slice(2);
+  const [what, target, flag] = process.argv.slice(2);
+  const offline = flag === "--offline";
   const log = (message) => process.stderr.write(`[openbots] ${message}\n`);
   try {
-    if (what === "glibc") await fetchGlibcRuntime(target, { log });
-    else if (what === "patchelf") await fetchPatchelf(target, { log });
-    else throw new Error("usage: compatFetch.mjs glibc <dir> | patchelf <dir>");
+    if (what === "glibc") await fetchGlibcRuntime(target, { log, offline });
+    else if (what === "patchelf") await fetchPatchelf(target, { log, offline });
+    else throw new Error("usage: compatFetch.mjs glibc <dir> | patchelf <dir> [--offline]");
   } catch (error) {
     log(error.message);
     process.exit(1);

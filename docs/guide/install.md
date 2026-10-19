@@ -23,9 +23,14 @@ installed yet and it runs in a terminal; without one (a script, CI) a bare comma
 run `openbots setup --yes` there. With an install present, any copy of the command runs that
 install's (a bare one is `status`).
 
-- **One package.** It holds the launcher, the web app and the exact chat server it was tested
-  with, as an npm dependency pinned to one version. There is no server to install by hand, and an
-  update never moves the server on its own: it moves only with an OpenBots release.
+- **One package, one pinned server.** The package holds the launcher and the web app, and pins the
+  exact chat server it was tested with: the server's own release archive for your platform, by
+  sha256. Setup downloads it once from GitHub (about 94 MB for Linux x64), checks it against that
+  sha256 before anything unpacks it, and keeps it in `~/.cache/openbots`; nothing downloads it
+  again when OpenBots starts or restarts. There is no server to install by hand, and an update
+  never moves the server on its own: it moves only with an OpenBots release. Offline, pass
+  `openbots setup --server-archive <file>` (or set `OPEN_BOTS_SERVER_ARCHIVE`): the file is checked
+  against the same sha256.
 - **If you already run that open-source server** for your own coding (`~/.t3`, ports 3773 and
   3774), OpenBots never changes it, reads from it or connects to it. The launcher refuses those
   ports on every command, and its service has its own name (`openbots`), never that server's.
@@ -35,18 +40,17 @@ install's (a bare one is `status`).
   `npx --yes --package=./.cache/pack/openbots-<version>.tgz openbots` (npm 11 runs a bare tarball
   path as a file). That installs OpenBots into `~/.openbots/app` and runs setup; from then on use
   `openbots`.
-- **npx a second time.** npm 11 reuses its npx folder for the same package and, installing over
-  it, drops the chat server's platform package (it checks the libc of packages bundled inside it).
-  An install is already safe in `~/.openbots/app`; a fresh one from that folder stops with one line
-  naming the folder (`~/.npm/_npx/<hash>`): remove it and run the same `npx` command again.
-- **Disk:** about 1 GB for an install: each version is about 350 MB, setup keeps two, and the
-  server's runtime copy in `~/.openbots/runtime` is about 300 MB. Chats grow from there.
+- **Disk:** about 500 MB for an install: each version is about 35 MB, setup keeps two, the
+  server's runtime in `~/.openbots/runtime` is about 300 MB, and its archive in the cache about
+  100 MB. An update keeps the runtimes the two kept versions pin. Chats grow from there.
 
 ### Files setup writes
 
 | Path | What |
 | --- | --- |
-| `~/.openbots/app/versions/<version>/` | The package, its checksums checked (`SHA256SUMS`), with the pinned server. Read-only once installed. |
+| `~/.openbots/app/versions/<version>/` | The package, its checksums checked (`SHA256SUMS`), with the server's pin (`t3-pin.json`). Read-only once installed. |
+| `~/.openbots/runtime/` | The pinned chat server, unpacked from its release archive (on an old glibc, a patched copy). |
+| `~/.cache/openbots/server/<sha256>.tar.gz` | The server's release archive, named by its sha256, so a reinstall needs no download. `OPEN_BOTS_CACHE_DIR` moves it. |
 | `~/.openbots/app/current` | A link to the version that runs. |
 | `~/.local/bin/openbots` | A small `sh` command that runs `current` with the Node that installed it. Setup never replaces a file it didn't write (a checkout's `npm run install-cli` command stays). `--bin-dir DIR` or `OPEN_BOTS_BIN_DIR` puts it elsewhere. |
 | `~/.openbots/config/install.json` | The installed versions, the command, the service. Owner-only. |
@@ -231,21 +235,29 @@ Updates from npm will be enabled once the package is published. Until then,
 `openbots update <release> --sha256 <sha256>` takes a release tarball (`.tgz`), its unpacked
 folder (the sha256 is then its `SHA256SUMS` file's) or an `https` URL, with the sha256 you expect;
 `npm run pack` prints a tarball's. Before any of the release runs, it checks that sha256, that the
-release holds no symbolic links, its version, and every file against its `SHA256SUMS`; the pinned
-server comes from the version you run when it's the same one, else from npm with install scripts
-off. Then it installs it beside the running one, runs its own `setup --check`, and asks before the
-restart, since a restart stops replies in progress and reconnects phones and browsers. `--yes`
+release holds no symbolic links, its version, and every file against its `SHA256SUMS`. Then it
+downloads the chat server the release pins (or takes `--server-archive <file>`), checks it against
+the release's sha256 and installs it beside the running one's, so a server that fails its check
+changes nothing. Then it installs the release beside the running one, runs its own `setup --check`,
+and asks before the restart, since a restart stops replies in progress and reconnects phones and browsers. `--yes`
 skips the question; without a terminal and without `--yes` it switches to the new version but
 keeps the running one until `openbots restart`. If the new version doesn't come up within 2
-minutes (or you press Ctrl-C while it waits) it goes back to the previous one by itself. Two
-versions are kept.
+minutes (or you press Ctrl-C while it waits) it goes back to the previous one by itself, on its
+own server, with nothing to download. Two versions are kept, and the servers they pin.
+
+**From 0.5.x:** 0.5's `openbots update` expects the server inside the package and refuses a newer
+release ("the release pins no exact server version"), changing nothing. Run the new release's own
+update instead:
+`npx --yes --package=<release .tgz> openbots update <release .tgz> --sha256 <its sha256>`. It does
+everything above, and goes back to 0.5 if the new version doesn't come up.
 
 A checkout updates with `git pull && npm run setup && npm run build && openbots restart`.
 
 ## From a checkout
 
-Contributors run OpenBots from a clone: `npm run setup` installs the pinned server into
-`apps/openbots`, `npm run build` builds the web app, and `npm run install-cli` puts a small
+Contributors run OpenBots from a clone: `npm run setup` downloads the pinned server's archive
+into the shared cache once (every other worktree reuses it) and installs it for the dev stack,
+`npm run build` builds the web app, and `npm run install-cli` puts a small
 `openbots` shim in `~/.local/bin` that runs that checkout's launcher (`--dir DIR` for another
 folder; run it again after moving the checkout). It never replaces a file it didn't write, and
 setup never replaces it either. `openbots setup` works from a checkout too: it skips the install
@@ -253,8 +265,8 @@ step and runs the rest. The checkout with its installs is about 1.8 GB.
 
 ## Older Linux (glibc older than 2.28)
 
-An old glibc (Amazon Linux 2 ships 2.26; the server needs 2.28) needs nothing from you. The first
-`openbots start` does this:
+An old glibc (Amazon Linux 2 ships 2.26; the server needs 2.28) needs nothing from you. Setup does
+this (and `openbots start` does the same from the cache only, never downloading):
 
 1. It downloads glibc 2.36 and the GCC 12 runtime from Debian bookworm: 4 packages, about 3.5 MB,
    pinned by sha256. They come from deb.debian.org, else the same files from snapshot.debian.org.

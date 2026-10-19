@@ -1,11 +1,9 @@
-// Copied from T3 Code apps/web/src/components/ui/empty.tsx @ 9b150f791b by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/empty.tsx @ 88d104a35f by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "../lib/utils";
 
-// Size sets how much room the state claims and how large its title reads:
-// "compact" is a card-sized notice, "hero" fills a whole route.
 const emptySizeClassName = {
   compact:
     "min-h-64 gap-4 p-6 md:p-10 [&_[data-slot=empty-media]]:mb-0 [&_[data-slot=empty-title]]:text-[1.0625rem] [&_[data-slot=empty-title]]:leading-6 [&_[data-slot=empty-description]]:text-[0.8125rem] [&_[data-slot=empty-description]]:leading-[1.125rem]",
