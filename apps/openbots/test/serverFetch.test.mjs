@@ -8,7 +8,7 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { cleanEnv } from "../src/env.mjs";
-import { installServerRuntime, installedRuntime, pruneUnpinnedRuntimes, resolveT3, serverRuntimeStatus } from "../src/runtime.mjs";
+import { installServerRuntime, installedRuntime, probeEnv, pruneUnpinnedRuntimes, resolveT3, SERVER_ENV, serverRuntimeStatus } from "../src/runtime.mjs";
 import {
   cachedArchive,
   checkArchiveFile,
@@ -251,6 +251,22 @@ describe("ensureServerArchive", () => {
     assert.equal(calls.length, 2, "the cached copy is used, not downloaded again");
   });
 
+  it("offline: one plain line, never Node's bare \"fetch failed\" (QA v0.6)", async () => {
+    const cache = freshCache();
+    const offline = async () => {
+      throw Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("getaddrinfo ENOTFOUND github.com"), { code: "ENOTFOUND" }) });
+    };
+    await assert.rejects(ensureServerArchive(want, { cache, fetchImpl: offline }), (error) => {
+      assert.equal(error.message, `couldn't reach ${new URL(want.url).host} (no network? ENOTFOUND)`);
+      return true;
+    });
+    const slow = async () => {
+      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    };
+    await assert.rejects(ensureServerArchive(want, { cache, fetchImpl: slow }), /didn't answer in \d+ s$/);
+    assert.equal(fs.existsSync(cachedArchive(want, cache)), false);
+  });
+
   it("wrong sha, truncated, oversized or a redirect to http: refused, and nothing is left in the cache", async () => {
     const cases = [
       [{ [want.url]: { body: Buffer.alloc(archive.size, 1) } }, /not the pinned/],
@@ -329,10 +345,18 @@ describe("the runtime from the archive", () => {
     const { result, calls } = withoutNetwork(() => resolveT3(layout, () => {}, { pin, cache }));
     assert.deepEqual(calls, []);
     assert.equal(result.version, version);
-    // Every server OpenBots starts runs with T3's telemetry off, whatever the shell exports.
+    // Every server OpenBots starts runs with T3's telemetry, its relay traces (a built-in Axiom
+    // exporter, QA v0.6 P1) and OTLP off, whatever the shell exports.
     assert.equal(result.env.T3CODE_TELEMETRY_ENABLED, "false");
-    const spawned = cleanEnv(result.env, { PATH: "/usr/bin", T3CODE_TELEMETRY_ENABLED: "true", T3CODE_POSTHOG_HOST: "https://elsewhere", T3CODE_OTLP_TRACES_URL: "http://127.0.0.1:4318" });
+    assert.equal(result.env.T3CODE_RELAY_CLIENT_OTLP_TRACES_URL, "off", "not blank: a blank one falls back to the built-in exporter");
+    assert.equal(result.env.T3CODE_OTEL_SDK_DISABLED, "true");
+    const spawned = cleanEnv(result.env, { PATH: "/usr/bin", T3CODE_TELEMETRY_ENABLED: "true", T3CODE_POSTHOG_HOST: "https://elsewhere", T3CODE_OTLP_TRACES_URL: "http://127.0.0.1:4318", T3CODE_RELAY_CLIENT_OTLP_TRACES_URL: "https://elsewhere/v1/traces", T3CODE_OTEL_SDK_DISABLED: "false" });
     assert.equal(spawned.T3CODE_TELEMETRY_ENABLED, "false");
+    assert.equal(spawned.T3CODE_RELAY_CLIENT_OTLP_TRACES_URL, "off");
+    assert.equal(spawned.T3CODE_OTEL_SDK_DISABLED, "true");
+    // The install probe (`t3 --version` on the new copy) runs with every switch too (privacy review L2).
+    const probe = probeEnv("/x/runtime", { PATH: "/usr/bin", T3CODE_TELEMETRY_ENABLED: "true" }, "/home/u");
+    assert.deepEqual(probe, { PATH: "/usr/bin", HOME: "/home/u", NODE_PATH: "/x/runtime/node_modules", ...SERVER_ENV });
     assert.equal(spawned.T3CODE_POSTHOG_HOST, undefined);
     assert.equal(spawned.T3CODE_OTLP_TRACES_URL, undefined);
     assert.equal(result.command, path.join(layout.runtimeDir, `t3-${version}-${process.platform}-${process.arch}`, "t3"));

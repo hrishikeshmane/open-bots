@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 
 import { activeRemote, parseRemote, readRemote, remoteState, remoteUrls, STALE_AFTER_MS, turnRemoteOff, updateRemote } from "../src/remote/config.mjs";
 import { checkServe, ownerAclRule, proxyPort, readTailnet, serveCommands, serveExpectations, serveMappings, serveOffCommands, stderrLabel, verifyRemote } from "../src/remote/tailscale.mjs";
+import { scratchDir } from "./scratch.mjs";
 
 const HOST = "box.tail1234.ts.net";
 const PORTS = { web: 443, server: 8443, launcher: 9443 };
@@ -55,7 +56,7 @@ describe("remote.json", () => {
   });
 
   it("is written 0600 under a lock, and turning off keeps the host and owner", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-remote-"));
+    const dir = scratchDir("openbots-remote-");
     updateRemote(dir, () => record());
     assert.equal(fs.statSync(path.join(dir, "remote.json")).mode & 0o777, 0o600);
     assert.equal(activeRemote(dir, NOW).state, "on");

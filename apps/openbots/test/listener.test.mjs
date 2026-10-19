@@ -7,6 +7,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 
 import { checkListener, loopbackListeners, processesHolding, processGroup, processInfo, socketHolders } from "../src/listener.mjs";
+import { scratchDir } from "./scratch.mjs";
 
 /** An address as /proc/net/tcp{,6} prints it: 32-bit words in host byte order. */
 function procHex(bytes) {
@@ -26,7 +27,7 @@ const HEADER = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->wh
 
 /** A fake /proc: net/tcp{,6} rows, and per pid its socket fds and process group. */
 function fakeProc({ tcp = [], tcp6 = null, pids = {} }) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-proc-"));
+  const root = scratchDir("openbots-proc-");
   fs.mkdirSync(path.join(root, "net"));
   fs.writeFileSync(path.join(root, "net", "tcp"), [HEADER, ...tcp].join("\n") + "\n");
   if (tcp6 !== null) fs.writeFileSync(path.join(root, "net", "tcp6"), [HEADER, ...tcp6].join("\n") + "\n");

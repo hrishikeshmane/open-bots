@@ -173,12 +173,15 @@ try {
     { sleep: 1200 },
     { eval: "(() => { const f = document.querySelector('[data-testid=bot-name]'); f.select(); return 'ok'; })()" },
     { type: ["[data-testid=bot-name]", botName] },
-    // The fake agent, checked: never Create on another instance (a real model).
-    { eval: pointer("document.querySelector('[data-testid=bot-provider]')") },
+    // The fake agent, checked: never Create on another instance (a real model). The provider folds
+    // under More options (simplify-v04 change 8) and shows only when more than one is ready.
+    { click: "[data-testid=more-options-toggle]" },
     { sleep: 500 },
-    { eval: pointer(`[...document.querySelectorAll('[role=option]')].find((o) => o.textContent.startsWith('Fake agent'))`) },
+    { eval: `(() => { const select = document.querySelector('[data-testid=bot-provider]'); if (select) ${pointer("select")}; return !!select; })()` },
+    { sleep: 500 },
+    { eval: `(() => { if (!document.querySelector('[data-testid=bot-provider]')) return 'one provider'; ${pointer(`[...document.querySelectorAll('[role=option]')].find((o) => o.textContent.startsWith('Fake agent'))`)}; return 'picked'; })()` },
     { sleep: 700 },
-    { eval: "(() => { const t = document.querySelector('[data-testid=bot-provider]').textContent; if (!t.startsWith('Fake agent')) throw new Error('refusing to create a Bot on ' + t); return t; })()" },
+    { eval: "(() => { const t = document.querySelector('[data-testid=bot-model]')?.dataset.instance; if (t !== 'fake') throw new Error('refusing to create a Bot on ' + t); return t; })()" },
     { click: "[data-testid=create-bot]" },
     until("location.pathname.endsWith('/apps') && document.querySelector('[data-testid=suggested-apps]')"),
     { sleep: 1500 },

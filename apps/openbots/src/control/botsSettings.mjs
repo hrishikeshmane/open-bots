@@ -142,6 +142,12 @@ export const MANAGED_ENV = Object.freeze({
   // wrote to notes/ (measured, verify:bots-offline (sr-cwd)); a saved command rule's relative
   // paths must mean the folder they were approved in.
   CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR: "1",
+  // "No telemetry" (privacy review of fix/v06-qa): Claude Code's essential-traffic mode. Off: its
+  // telemetry and error reports, the auto-updater and version lookups, /bug and /feedback, claude.ai
+  // plugin downloads and Projects, design sync, the live-preview tunnel, trusted-device enrollment
+  // and first-party model discovery (read from 2.1.282's own checks). Model calls and WebFetch's
+  // domain check (its own `skipWebFetchPreflight`) are untouched; verify:bots-offline runs with it.
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
 });
 /**
  * The shell startup files a Bot command's shells read, pinned (Fable review of the saved-rules

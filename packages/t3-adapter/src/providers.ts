@@ -27,6 +27,7 @@ export function toProviderView(provider: ServerProvider): ProviderView {
     authType: provider.auth.type ?? null,
     // T3 writes these (an install hint, a login problem): in OpenBots' words (copy.ts).
     message: serverCopy(provider.message ?? null),
+    checkedAt: provider.checkedAt ?? null,
     homePath: provider.runtimePaths?.homePath ?? null,
     models: provider.models.map((model) => ({ slug: model.slug, name: model.name, isDefault: model.isDefault === true })),
     imageAttachments: IMAGE_DRIVERS.has(provider.driver),

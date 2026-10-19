@@ -114,8 +114,10 @@ export const PendingApproval = memo(function PendingApproval(props: {
             </span>
             {row.meta ? <span className="text-[12.5px] text-muted-foreground">{row.meta}</span> : null}
             {row.detail ? (
-              // Phones: "⋯" sits beside the target's View full request line, not on a row of its own.
-              <span className="flex w-full min-w-0 items-end gap-2">
+              // Phones: "⋯" sits beside the target's View full request line, not on a row of its own,
+              // and over it only: the target keeps the card's full width (QA v0.6: a long command wrapped
+              // at ~28 characters beside a column kept clear for it).
+              <span className="relative flex w-full min-w-0 items-end gap-2" data-testid="approval-target-row">
                 {/* The exact target, never cut without a way to see all of it: it scrolls in place, and a
                     tap on it shows everything asked, as View full request does (§6 row 3). */}
               <button
@@ -140,12 +142,16 @@ export const PendingApproval = memo(function PendingApproval(props: {
                 </Detail>
                 {/* Phones: the target and View full request are one 44px tap, not two controls (simplify §0's phone count). */}
                 {phone ? (
-                  <span className="flex min-h-11 items-center text-[13px] text-muted-foreground" data-testid="approval-view-request">
+                  <span className={cn("flex min-h-11 items-center text-[13px] text-muted-foreground", options !== null && "pe-12")} data-testid="approval-view-request">
                     {full ? "Hide request" : "View full request"}
                   </span>
                 ) : null}
               </button>
-                {phone && options !== null ? <span className="shrink-0">{options}</span> : null}
+                {phone && options !== null ? (
+                  <span className="absolute end-0 bottom-0" data-testid="approval-more-slot">
+                    {options}
+                  </span>
+                ) : null}
               </span>
             ) : null}
           </span>

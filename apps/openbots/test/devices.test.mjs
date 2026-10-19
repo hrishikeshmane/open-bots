@@ -20,6 +20,7 @@ import { addAllowedOrigins, ensureControlToken } from "../src/control/token.mjs"
 import { createPresence } from "../src/notify/presence.mjs";
 import { updateRemote } from "../src/remote/config.mjs";
 import { resolveLayout } from "../src/paths.mjs";
+import { scratchDir } from "./scratch.mjs";
 
 const HOST = "box.tail1234.ts.net";
 const OWNER = "you@example.com";
@@ -27,7 +28,7 @@ const WEB = `https://${HOST}`;
 const LAUNCHER_HOST = `${HOST}:9443`;
 
 function machine() {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-devices-")));
+  const root = fs.realpathSync(scratchDir("openbots-devices-"));
   const state = path.join(root, "opne-bots-dev");
   fs.mkdirSync(state, { recursive: true });
   const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: state } });
@@ -77,7 +78,7 @@ describe("device registry", () => {
   let clock;
   let devices;
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-registry-"));
+    dir = scratchDir("openbots-registry-");
     clock = Date.parse("2026-10-16T12:00:00Z");
     devices = createDevices({ controlDir: dir, now: () => clock });
   });

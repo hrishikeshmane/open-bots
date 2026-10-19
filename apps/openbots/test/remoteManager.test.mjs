@@ -11,6 +11,7 @@ import * as net from "node:net";
 import { activeRemote, readRemote, STALE_AFTER_MS, updateRemote, VERIFY_EVERY_MS } from "../src/remote/config.mjs";
 import { createDeviceSessions, devicePairingArgs, DEVICE_SERVER_SCOPES } from "../src/remote/deviceSessions.mjs";
 import { createRemoteManager, STOPPED_AT } from "../src/remote/manager.mjs";
+import { scratchDir } from "./scratch.mjs";
 
 const HOST = "box.tail1234.ts.net";
 const PORTS = { web: 443, server: 8443, launcher: 9443 };
@@ -23,7 +24,7 @@ const serveOf = (extra = {}) => ({
 });
 
 function setup({ verifiedAt } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-manager-"));
+  const dir = scratchDir("openbots-manager-");
   let clock = Date.parse("2026-10-16T12:00:00Z");
   updateRemote(dir, () => ({ version: 1, provider: "tailscale-serve", state: "on", host: HOST, ports: PORTS, targets: TARGETS, owner: { login: "you@example.com" }, hostHeader: "preserved", verifiedAt: new Date(verifiedAt ?? clock).toISOString() }));
   const tailscale = { status, serve: serveOf(), fail: false };
@@ -122,7 +123,7 @@ describe("remote manager", () => {
     await new Promise((resolve) => squatter.listen(0, "127.0.0.1", resolve));
     const port = squatter.address().port;
     try {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-squat-"));
+      const dir = scratchDir("openbots-squat-");
       const verifiedAt = new Date(Date.now() - 11 * 60_000).toISOString();
       updateRemote(dir, () => ({ version: 1, provider: "tailscale-serve", state: "on", host: HOST, ports: PORTS, targets: { ...TARGETS, server: port }, owner: { login: "you@example.com" }, hostHeader: "preserved", verifiedAt }));
       const serve = serveOf([[443, 5174], [8443, port], [9443, 4779]]);
@@ -144,7 +145,7 @@ describe("remote manager", () => {
   });
 
   it("holds the gate's port while off (503), and a stop marks an on record unverified", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-hold-"));
+    const dir = scratchDir("openbots-hold-");
     const probe = net.createServer();
     await new Promise((resolve) => probe.listen(0, "127.0.0.1", resolve));
     const port = probe.address().port;
@@ -170,7 +171,7 @@ describe("remote manager, one origin (v0.4 M4)", () => {
   const ONE = { ports: { web: 443, server: 443, launcher: 443 }, targets: { ...TARGETS, router: 4778 } };
   const routerServe = (extra = {}) => ({ TCP: { 443: { HTTPS: true } }, Web: { [`${HOST}:443`]: { Handlers: { "/": { Proxy: "http://127.0.0.1:4778" } } } }, ...extra });
   function oneOrigin({ startRouterImpl } = {}) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-one-"));
+    const dir = scratchDir("openbots-one-");
     let clock = Date.parse("2026-10-16T12:00:00Z");
     updateRemote(dir, () => ({ version: 1, provider: "tailscale-serve", layout: "one-origin", state: "on", host: HOST, ...ONE, owner: { login: "you@example.com" }, hostHeader: "preserved", verifiedAt: new Date(clock - 60_000).toISOString() }));
     const tailscale = { serve: routerServe() };

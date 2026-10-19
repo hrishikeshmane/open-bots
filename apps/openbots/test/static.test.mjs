@@ -7,6 +7,7 @@ import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
 import { guard, inlineScriptHashes, KILL_SWITCH_WORKER, remoteCsp, startStaticServer } from "../src/static.mjs";
+import { scratchDir } from "./scratch.mjs";
 
 function request(port, rawPath, method = "GET") {
   return new Promise((resolve, reject) => {
@@ -25,7 +26,7 @@ describe("static server", () => {
   let server;
   let port;
   const errors = [];
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-static-"));
+  const root = scratchDir("openbots-static-");
   fs.mkdirSync(path.join(root, "assets"));
   fs.writeFileSync(path.join(root, "index.html"), "<p>app</p>");
   fs.writeFileSync(path.join(root, "assets", "a.js"), "export {}");
@@ -59,7 +60,7 @@ describe("static server", () => {
 });
 
 describe("static server: the installable app's flag and kill switch", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-static-sw-"));
+  const root = scratchDir("openbots-static-sw-");
   fs.writeFileSync(path.join(root, "index.html"), "<p>app</p>");
   fs.writeFileSync(path.join(root, "sw.js"), "/* the real worker */");
   fs.writeFileSync(path.join(root, "manifest.webmanifest"), "{}");
@@ -119,7 +120,7 @@ function get(port, rawPath, headers = {}) {
 }
 
 describe("static server: Host and remote access (phone-loop §7.5, Fable change 7)", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-static-remote-"));
+  const root = scratchDir("openbots-static-remote-");
   fs.writeFileSync(path.join(root, "index.html"), "<html><head><script>document.title='x'</script></head><body></body></html>");
   const HOST = "box.tail1234.ts.net";
   const record = { host: HOST, ports: { web: 443, server: 8443, launcher: 9443 }, owner: { login: "you@example.com" }, hostHeader: "preserved" };

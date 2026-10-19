@@ -1535,7 +1535,7 @@ switch (command) {
           }
         },
       });
-      if (result.outcome === "rolled-back") process.exitCode = 1;
+      if (result.outcome === "rolled-back" || result.outcome === "refused") process.exitCode = 1;
     } catch (error) {
       die(error.message);
     }

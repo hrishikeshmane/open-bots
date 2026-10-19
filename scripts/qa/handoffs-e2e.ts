@@ -607,9 +607,18 @@ try {
   check("design r2: A's card says just Answered (the chip under it says where)", answeredCard?.status === "Answered", backChat.get("answered"));
   const aPeers = (backChat.get("peers") as Array<Peer> | undefined) ?? [];
   check("2: A's chat shows it as Inbox Concierge's peer bubble, labelled as the answer", aPeers.some((peer) => peer.role === "answer" && peer.label === "answered your handoff"), aPeers);
+  // QA v0.6 P2: the answer chat, open while it goes into the archive, never says "may have been deleted".
+  const throughArchive = browse("answer-chat-archive", [
+    ...openChat(A, answerChat, "[data-testid=peer-message]"),
+    { eval: "window.__sawMissing = document.querySelector('[data-testid=chat-missing]') !== null; new MutationObserver(() => { if (document.querySelector('[data-testid=chat-missing]')) window.__sawMissing = true; }).observe(document.body, { subtree: true, childList: true }), 'noop'" },
+    { sleep: 25_000 },
+    json("missing", "return { saw: window.__sawMissing === true, now: document.querySelector('[data-testid=chat-missing]') !== null, feed: document.querySelector('[data-testid=chat-feed]') !== null };"),
+  ]);
   await idle(A);
   // Fable 3: once closed (and its run done), the handoff's chats are archived; their chips stay.
   const archivedBack = await waitRecord(A, (record) => record.id === r1.id && Boolean(record.answer?.delivery?.archivedAt) && Boolean(record.delivery?.archivedAt), 45_000);
+  const missing = throughArchive.get("missing") as { saw: boolean; now: boolean; feed: boolean } | undefined;
+  check("QA v0.6 P2: the answer chat stays on screen while the server archives it, never \"may have been deleted\"", missing?.saw === false && missing.now === false && missing.feed === true, { missing, archivedAt: archivedBack?.answer?.delivery?.archivedAt ?? null });
   const chipsAfter = browse("archived-chips", [
     ...open(A, "[data-testid=chat-link]"),
     json("chips", "return [...document.querySelectorAll('[data-testid=chat-link]')].map((node) => ({ text: node.textContent, href: node.getAttribute('href') }));"),

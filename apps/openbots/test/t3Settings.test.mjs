@@ -48,7 +48,7 @@ describe("the T3 settings the launcher writes", () => {
     assert.equal(user.providerInstances.codex.enabled, true);
     // A missing or odd file starts from nothing but the launcher's keys.
     for (const empty of [undefined, null, [], "x"]) {
-      assert.deepEqual(launcherT3Settings(empty, { builtInHomes: homes }), { providerInstances: offBuiltIns, textGenerationModelSelection: { ...BOTS_TEXT_GENERATION }, enableAgentBrowserAccess: false });
+      assert.deepEqual(launcherT3Settings(empty, { builtInHomes: homes }), { providerInstances: offBuiltIns, textGenerationModelSelection: { ...BOTS_TEXT_GENERATION }, enableAgentBrowserAccess: false, enableProviderUpdateChecks: false });
     }
   });
 
@@ -333,6 +333,14 @@ describe("the host's own default Haiku (botsModelsInfo hostHaiku)", () => {
     // And the title model follows it.
     assert.equal(botsTextGenerationModel(botsModelsInfo({ modelOverrides: overrides }, { env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: "claude-haiku-4-5" } })), "claude-haiku-4-5");
     assert.equal(botsTextGenerationModel(botsModelsInfo({ modelOverrides: overrides }, { env: {} })), "claude-haiku-5-5");
+  });
+});
+
+describe("T3's provider update checks (QA v0.6 P1: nothing leaves the computer by itself)", () => {
+  it("are off in every T3 settings file the launcher writes, prod and dev, whatever they were", () => {
+    for (const dev of [null, { withClaude: false, fakeAgent }, { withClaude: true, fakeAgent }]) {
+      for (const before of [{}, { enableProviderUpdateChecks: true }]) assert.equal(launcherT3Settings(before, { dev }).enableProviderUpdateChecks, false, JSON.stringify({ dev, before }));
+    }
   });
 });
 

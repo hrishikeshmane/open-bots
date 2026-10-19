@@ -97,6 +97,16 @@ async function readCapped(response, max, url) {
 }
 
 /**
+ * One plain line for a request that got no answer (Node's own is "fetch failed", its reason in
+ * `cause`; QA v0.6): "couldn't reach github.com (no network?)".
+ */
+export function unreachable(host, error, timeoutMs) {
+  if (error?.name === "TimeoutError") return `${host} didn't answer in ${Math.round(timeoutMs / 1000)} s`;
+  const code = error?.cause?.code ?? error?.code;
+  return `couldn't reach ${host} (no network?${typeof code === "string" ? ` ${code}` : ""})`;
+}
+
+/**
  * The response to a GET of `url` over https only, every redirect followed and checked (one to
  * http, or to anything else, is refused): `{ response, url }`, `url` the one that answered.
  */
@@ -104,7 +114,9 @@ export async function openHttps(url, { fetchImpl = fetch, timeoutMs = 120_000 } 
   let current = new URL(url);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     if (current.protocol !== "https:") throw new Error(hop === 0 ? `${current.href}: https only` : `${url} redirects to ${current.protocol} (https only)`);
-    const response = await fetchImpl(current.href, { signal: AbortSignal.timeout(timeoutMs), redirect: "manual" });
+    const response = await fetchImpl(current.href, { signal: AbortSignal.timeout(timeoutMs), redirect: "manual" }).catch((error) => {
+      throw new Error(unreachable(current.host, error, timeoutMs));
+    });
     if (REDIRECTS.has(response.status)) {
       const location = response.headers?.get?.("location");
       if (!location) throw new Error(`${current.href}: HTTP ${response.status} without a Location`);
@@ -206,6 +218,25 @@ function runtimeFor(arch = process.arch) {
   const runtime = GLIBC_RUNTIMES[arch];
   if (!runtime) throw new Error(`no pinned glibc runtime for ${arch}; set OPEN_BOTS_GLIBC_DIR to a Debian bookworm lib dir`);
   return runtime;
+}
+
+/** The file at `cached` holds the pinned bytes (what fetchPinned would take without a download). */
+function inCache(cached, sha256) {
+  try {
+    return sha256Of(fs.readFileSync(cached)) === sha256;
+  } catch {
+    return false;
+  }
+}
+
+/** Every pinned glibc package is in the download cache: fetchGlibcRuntime downloads nothing. */
+export function glibcInCache({ arch = process.arch, cache = cacheDir(), runtime = GLIBC_RUNTIMES[arch] } = {}) {
+  return runtime !== undefined && runtime.packages.every((pkg) => inCache(path.join(cache, "debs", path.basename(pkg.path)), pkg.sha256));
+}
+
+/** The pinned patchelf wheel is in the download cache: fetchPatchelf downloads nothing. */
+export function patchelfInCache({ arch = process.arch, cache = cacheDir(), wheel = PATCHELF_WHEELS[arch] } = {}) {
+  return wheel !== undefined && inCache(path.join(cache, "patchelf", path.basename(wheel.url)), wheel.sha256);
 }
 
 /**

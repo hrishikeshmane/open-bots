@@ -43,6 +43,7 @@ import type { ProviderView } from "../../packages/t3-adapter/src/types.ts";
 // @ts-ignore: plain JS modules
 import { diffHomeCanary, plantHomeCanary, snapshotHomeCanary } from "../lib/homeCanary.mjs";
 // @ts-ignore
+import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -104,6 +105,9 @@ Object.assign(env, {
   OPEN_BOTS_DEV_DIR: state,
   OPEN_BOTS_T3_PORT: values["t3-port"]!,
   OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
+  // The download cache of the real $HOME (read only: the pinned server archive `npm run setup`
+  // cached), which the launcher would look for under the scratch one (QA v0.6).
+  OPEN_BOTS_CACHE_DIR: cacheDir(),
   ...(fs.existsSync(path.join(glibc, "ld-linux-x86-64.so.2")) ? { OPEN_BOTS_GLIBC_DIR: glibc } : {}),
   ...(patchelf !== null && fs.existsSync(patchelf) ? { OPEN_BOTS_PATCHELF: patchelf } : {}),
 });

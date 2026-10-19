@@ -159,6 +159,12 @@ run `npm run overlay` (or `npm run setup`) so it gets mounted. New dependencies:
   (`blockReadsOutsideWorkingDirectories` only hides `$HOME`) and re-allow node's install folder
   read-only. `node scripts/qa/t3-dedicated-home-e2e.ts` checks it against the REAL home (size and
   mtime only, no model call).
+- **A started, idle OpenBots sends nothing.** Every server the launcher starts runs with
+  `runtime.mjs` `SERVER_ENV` (T3's telemetry, its built-in relay trace exporter and OTLP off; the
+  supervisor refuses a config without every one), and `t3Settings.mjs` writes
+  `enableProviderUpdateChecks: false`. What T3 can't switch off is in docs/guide/safety.md "What leaves
+  your computer". `node scripts/qa/server-offline-e2e.ts` proves it in a network namespace of its own
+  (a logging proxy and a socket sampler, with controls); rerun it after a T3 bump.
 - **Bot sessions keep their temp files under `<state>/bot-tmp`, never the user's `/tmp/claude-<uid>`**
   (the instance's `TMPDIR` and `CLAUDE_CODE_TMPDIR`, always the resolved path: through a symlinked home
   spelling every Bash command ends "Exit code 1 … cwd-<id>", FOUNDATION.md §11j): Claude puts every session's

@@ -8,9 +8,10 @@ import { fileURLToPath } from "node:url";
 
 import { FAKE_EXECUTOR_LOCK, holdFakeExecutor } from "../src/control/executor.mjs";
 import { tryAcquireLock } from "../src/lock.mjs";
+import { scratchDir } from "./scratch.mjs";
 
 const CHILD = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "lock-child.mjs");
-const tmpDir = () => fs.mkdtempSync(path.join(os.tmpdir(), "openbots-lock-"));
+const tmpDir = () => scratchDir("openbots-lock-");
 const age = (file, ms) => {
   const then = new Date(Date.now() - ms);
   fs.utimesSync(file, then, then);

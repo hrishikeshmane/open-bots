@@ -38,6 +38,14 @@ describe("serverNote (a restart row's detail)", () => {
     expect(serverNote("Continue where you left off.")).toBe("Continue where you left off.");
     expect(serverNote(lines)).toBe(lines);
   });
+
+  it("matches the line's stable start, so a reworded line is rewritten too (.3348, QA v0.6)", () => {
+    const lines = "- command: npm test";
+    const detail = `Note: the ${NAME} server restarted, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:\n${lines}\n\nContinue where you left off.`;
+    expect(serverNote(detail)).toBe(`Note: the server restarted, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:\n${lines}\n\nContinue where you left off.`);
+    expect(serverNote(`Note: the ${NAME} server restarted, and this background work was cancelled.`)).toBe("Note: the server restarted, and this background work was cancelled.");
+    expect(serverNote(`- command: echo "Note: the ${NAME} server restarted,"`)).toBe(`- command: echo "Note: the ${NAME} server restarted,"`);
+  });
 });
 
 describe("serverCopy (T3's own fixed strings: errors, provider messages, tool labels)", () => {

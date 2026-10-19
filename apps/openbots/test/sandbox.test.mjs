@@ -37,6 +37,7 @@ import {
 } from "../src/control/sandbox.mjs";
 import { childrenOf, compareNamespaces, fdLink, namespaceLinks, pickAnswering, processTree, TRIAL_HOLD, TRIAL_READY, trialPipeHolders } from "../src/control/bwrapTrialRunner.mjs";
 import { BWRAP_PRINTING_STAND_IN, BWRAP_UNSHARE_STAND_IN, SOCAT_STAND_IN, unshareWorks } from "./sandboxStandIns.mjs";
+import { scratchDir } from "./scratch.mjs";
 
 const SCRIPT = "#!/bin/sh\nexit 0\n";
 function executable(file, text = SCRIPT) {
@@ -67,7 +68,7 @@ describe("sandbox tools on the bots PATH", () => {
   // A system dir root owns on every Linux host this runs on.
   const SYSTEM = ["/usr/bin"];
   before(() => {
-    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-sandbox-")));
+    root = fs.realpathSync(scratchDir("openbots-sandbox-"));
     tools = path.join(root, "state", "tools", "bin");
     manifest = path.join(root, "state", "tools", "sandbox-tools.json");
     nodeBin = path.join(root, "node", "bin");
@@ -162,7 +163,7 @@ describe("sandbox tools on the bots PATH", () => {
     ]);
     for (const entry of withTmp) assert.ok(MANAGED_BOTS_ENVIRONMENT.includes(entry.name), entry.name);
     // Resolved, never through a symlinked spelling (a sandboxed command's cwd file could not be made there: verify:bots-offline (a)).
-    const realTmp = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-tmp-real-"));
+    const realTmp = scratchDir("openbots-tmp-real-");
     const linkTmp = `${realTmp}-link`;
     fs.symlinkSync(realTmp, linkTmp);
     try {
@@ -316,7 +317,7 @@ describe("sandbox tools on the bots PATH", () => {
       };
     };
     const waits = [];
-    assert.equal(bwrapTrial(file, { runTrial, tmpdir: fs.mkdtempSync("/tmp/obt-"), sleep: (ms) => waits.push(ms) }), null);
+    assert.equal(bwrapTrial(file, { runTrial, tmpdir: scratchDir("/tmp/obt-"), sleep: (ms) => waits.push(ms) }), null);
     assert.deepEqual([calls, waits], [2, [TRIAL_RETRY.backoffMs[0]]], "one retry, after a short wait");
     assert.equal(bwrapTrial(file, { runTrial }), null);
     assert.equal(calls, 2, "the success is cached");
@@ -333,7 +334,7 @@ describe("sandbox tools on the bots PATH", () => {
       effect({ outside, tmpfsFile });
       return { status: 0, stderr: "", ns, stdout: `${change([`openbots-sandbox-trial ${nonce}`, "pid 2", "hidden-path-hidden", "bound-path-visible", "outside-write-refused", "tmpfs-write-allowed", "openbots-sandbox-ready"]).join("\n")}\n` };
     };
-    const tmpdir = fs.mkdtempSync("/tmp/obt-");
+    const tmpdir = scratchDir("/tmp/obt-");
     let n = 0;
     const fresh = () => {
       const file = path.join(root, "judge", `bwrap-${(n += 1)}`);
@@ -466,7 +467,7 @@ describe("sandbox tools on the bots PATH", () => {
   });
 
   it("walks every process under bwrap, from /proc/<pid>/task/*/children or else every process's ppid", () => {
-    const proc = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-proc-"));
+    const proc = scratchDir("openbots-proc-");
     const stat = (pid, ppid) => {
       fs.mkdirSync(path.join(proc, String(pid), "task", String(pid)), { recursive: true });
       fs.writeFileSync(path.join(proc, String(pid), "stat"), `${pid} (sh) S ${ppid} ${pid} ${pid} 0 -1 0`);
@@ -505,7 +506,7 @@ describe("sandbox tools on the bots PATH", () => {
   });
 
   it("passes only a socat that relays the nonce through a Unix socket, quickly either way", () => {
-    const tmpdir = fs.mkdtempSync("/tmp/obt-");
+    const tmpdir = scratchDir("/tmp/obt-");
     const standIn = path.join(root, "fakes", "socat");
     executable(standIn, SOCAT_STAND_IN);
     assert.equal(socatTrial(standIn, { tmpdir }), null, "a relay that works");
@@ -566,7 +567,7 @@ describe("the Bots temp root fits the sandbox's sockets (QA v0.5 bug 12)", () =>
   });
 
   it("makes the Bots' sandbox unavailable on Linux, whatever the tools say", () => {
-    const tools = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-tmp-len-"));
+    const tools = scratchDir("openbots-tmp-len-");
     const paths = { toolsDir: tools, botTmpDir: path.join(tools, "z".repeat(80)), sandboxTrials: { trial: () => null, relayTrial: () => null } };
     const support = botsSandboxSupport(paths, { platform: "linux" });
     assert.equal(support.available, false);
@@ -579,7 +580,7 @@ describe("the Bots temp root fits the sandbox's sockets (QA v0.5 bug 12)", () =>
 describe("verify check (e): the probe ran in bwrap", () => {
   let dir;
   before(() => {
-    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-probe-")));
+    dir = fs.realpathSync(scratchDir("openbots-probe-"));
   });
   after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const transcript = (name, output, { isError = false, command = SANDBOX_PROBE_COMMAND } = {}) => {
@@ -623,7 +624,7 @@ describe("verify check (e): the probe ran in bwrap", () => {
 });
 
 describe("the bots instance's home pointers (dedicated $HOME, FOUNDATION §11h)", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pointers-"));
+  const root = scratchDir("openbots-pointers-");
   after(() => fs.rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, "user");
   const serverHome = path.join(root, "state", "home");

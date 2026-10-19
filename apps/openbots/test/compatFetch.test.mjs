@@ -7,7 +7,8 @@ import * as path from "node:path";
 import * as zlib from "node:zlib";
 import { after, describe, it } from "node:test";
 
-import { cacheDir, fetchGlibcRuntime, fetchHttps, fetchPatchelf, fetchPinned, GLIBC_RUNTIMES, PATCHELF_WHEELS, parseAr, zipEntry } from "../src/compatFetch.mjs";
+import { cacheDir, fetchGlibcRuntime, fetchHttps, fetchPatchelf, fetchPinned, GLIBC_RUNTIMES, glibcInCache, PATCHELF_WHEELS, patchelfInCache, parseAr, zipEntry } from "../src/compatFetch.mjs";
+import { compatStep } from "../src/runtime.mjs";
 
 const sha256 = (buffer) => crypto.createHash("sha256").update(buffer).digest("hex");
 
@@ -156,5 +157,26 @@ describe("the old-glibc runtime and patchelf, fetched by the launcher (fresh-ins
     const bin = await fetchPatchelf(path.join(root, "state", "tools", "patchelf-0.19.1.0"), { cache: path.join(root, "cache4"), fetchImpl: serve(new Map([[url, wheel]])), wheel: { url, sha256: sha256(wheel) } });
     assert.deepEqual(fs.readFileSync(bin), binary);
     assert.equal(fs.statSync(bin).mode & 0o777, 0o755);
+  });
+
+  it("knows when the download cache already holds every pinned file, so the step says it installs from it (QA v0.6)", () => {
+    const cache = path.join(root, "cache5");
+    const deb = Buffer.from("deb bytes");
+    const runtime = { packages: [{ path: "pool/main/g/glibc/libc6_2.36_amd64.deb", sha256: sha256(deb) }] };
+    const wheelBytes = Buffer.from("wheel bytes");
+    const wheel = { url: "https://files.pythonhosted.org/x/patchelf.whl", sha256: sha256(wheelBytes) };
+    assert.equal(glibcInCache({ cache, runtime }), false);
+    assert.equal(patchelfInCache({ cache, wheel }), false);
+    fs.mkdirSync(path.join(cache, "debs"), { recursive: true });
+    fs.mkdirSync(path.join(cache, "patchelf"), { recursive: true });
+    fs.writeFileSync(path.join(cache, "debs", "libc6_2.36_amd64.deb"), "other bytes");
+    fs.writeFileSync(path.join(cache, "patchelf", "patchelf.whl"), wheelBytes);
+    assert.equal(glibcInCache({ cache, runtime }), false, "bytes that don't match the pin are no cached copy");
+    assert.equal(patchelfInCache({ cache, wheel }), true);
+    fs.writeFileSync(path.join(cache, "debs", "libc6_2.36_amd64.deb"), deb);
+    assert.equal(glibcInCache({ cache, runtime }), true);
+    assert.equal(compatStep("glibc 2.36 into /x", { cached: true, offline: false }), "installing glibc 2.36 into /x from the download cache (one-time, pinned by sha256)");
+    assert.equal(compatStep("glibc 2.36 into /x", { cached: true, offline: true }), "installing glibc 2.36 into /x from the download cache (one-time, pinned by sha256)");
+    assert.equal(compatStep("patchelf into /y", { cached: false, offline: false }), "fetching patchelf into /y (one-time, pinned by sha256)");
   });
 });

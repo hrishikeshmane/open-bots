@@ -61,6 +61,28 @@ async function render(props: Partial<Parameters<typeof PendingApproval>[0]> = {}
   return { host: host!, onRespond, onAlwaysAllow };
 }
 
+describe("the docked approval on a phone (QA v0.6: a long command keeps the card's width)", () => {
+  it("puts ⋯ over the View full request line only, so the target has the row's full width", async () => {
+    const before = globalThis.matchMedia;
+    globalThis.matchMedia = ((query: string) => ({ matches: query.includes("max-width"), media: query, addEventListener() {}, removeEventListener() {} })) as never;
+    try {
+      const { host } = await render({ row: { ...ROW, detail: "rsync -av --delete ./drafts/offsite-0/ backup:/srv/offsite/very/long/path/segment/0/", detailIsCommand: true } as ApprovalRow });
+      const row = host.querySelector("[data-testid=approval-target-row]")!;
+      const slot = host.querySelector("[data-testid=approval-more-slot]")!;
+      expect(slot).not.toBeNull();
+      expect(slot.className).toContain("absolute");
+      expect(slot.parentElement).toBe(row);
+      // The target's button takes the row; only its View full request line keeps clear of ⋯.
+      const toggle = host.querySelector("[data-testid=approval-target-toggle]")!;
+      expect(toggle.className).toContain("flex-1");
+      expect(toggle.querySelector("[data-testid=approval-view-request]")!.className).toContain("pe-12");
+      expect(row.querySelector("[data-testid=approval-more]")).not.toBeNull();
+    } finally {
+      globalThis.matchMedia = before;
+    }
+  });
+});
+
 describe("the docked approval", () => {
   it("shows the target, Deny and Allow once as buttons (Deny first), and 1/N", async () => {
     const { host } = await render();

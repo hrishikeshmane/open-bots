@@ -5,7 +5,7 @@
  *   serverSentence(text)  only a whole sentence of T3's own (SENTENCES), else the text as it is:
  *                         for rows that may carry the Bot's words (an activity row's summary, a
  *                         notice, an error's message), which are never rewritten inside
- *   serverNote(detail)    a restart row's detail: only T3's fixed first line; the work it lists
+ *   serverNote(detail)    a restart row's detail: only T3's own first line; the work it lists
  *                         ("- command: <label>") stays as the Bot wrote it
  *   serverCopy(text)      T3's own fixed strings (its errors, provider messages, tool labels): the
  *                         sentences, then "T3 Code" / "the T3 server" as "the server" and its
@@ -23,10 +23,14 @@ const SENTENCES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^T3 Code restarted and stopped background work\.?$/, "The server restarted and stopped its background work"],
 ];
 
-/** RestartBackgroundNote.ts: the first line of a restart row's detail (the list of cancelled work follows). */
-// t3-copy-ok: T3's own line, only matched so it is replaced, never shown.
-const RESTART_NOTE = "Note: the T3 server restarted, and this background work was cancelled before it finished. It will not report back:";
-const RESTART_NOTE_COPY = "Note: the server restarted, and this background work was cancelled before it finished. It will not report back:";
+/**
+ * RestartBackgroundNote.ts: the stable start of a restart row's detail's first line (the list of
+ * cancelled work follows). T3 rewords the rest ("It will not report back:", .3348's "It will not
+ * report back on its own, so resume or restart what you still need…"), so only this is matched and
+ * the whole line, T3's own, goes through serverCopy.
+ */
+// t3-copy-ok: T3's own words, only matched so they are replaced, never shown.
+const RESTART_NOTE_START = "Note: the T3 server restarted,";
 
 /** "T3 Code", "T3 Code server", "the T3 server", "a T3 Code …"; never a bare "T3", never "T3 Connect" (T3's relay). */
 const PRODUCT = /\b(?:([Tt]he|[Aa]n?)\s+)?T3(?:\s+Code(?:\s+[Ss]erver)?|\s+[Ss]erver)\b(?!\s+Connect)/g;
@@ -61,7 +65,7 @@ export function serverNote(detail: string | null): string | null {
   if (detail === null) return null;
   const end = detail.indexOf("\n");
   const first = end === -1 ? detail : detail.slice(0, end);
-  return first === RESTART_NOTE ? `${RESTART_NOTE_COPY}${end === -1 ? "" : detail.slice(end)}` : detail;
+  return first.startsWith(RESTART_NOTE_START) ? `${serverCopy(first)}${end === -1 ? "" : detail.slice(end)}` : detail;
 }
 
 /** T3's own fixed text with its names and its "thread" in OpenBots' words (never inside quotes, paths or file names). */

@@ -215,6 +215,11 @@ export function launcherT3Settings(settings, { dev = null, models = null, builtI
   // whatever the provider's own rules say (ProviderSessionManager.ts:363-398, :491-496). The user's
   // own browser panel is unaffected. Bots also deny the tools by name (botsSettings T3_BROWSER_TOOLS).
   next.enableAgentBrowserAccess = false;
+  // No provider update checks (QA v0.6 P1): on, every server start and every provider refresh
+  // fetches T3's model manifest from raw.githubusercontent.com and each provider CLI's latest
+  // version from registry.npmjs.org (ModelManifest.ts, provider-core maintenanceResolver.ts).
+  // OpenBots pins its provider CLIs' behaviour and says nothing leaves the computer by itself.
+  next.enableProviderUpdateChecks = false;
   return next;
 }
 

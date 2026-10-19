@@ -29,6 +29,7 @@ import { activeRemote } from "./remote/config.mjs";
 import { createDeviceSessions } from "./remote/deviceSessions.mjs";
 import { createRemoteManager } from "./remote/manager.mjs";
 import { runTailscale } from "./remote/tailscale.mjs";
+import { SERVER_ENV } from "./runtime.mjs";
 import { createServerGuard, guardedSession } from "./serverGuard.mjs";
 
 // T3, Executor and everything they start create owner-only files (fresh-install QA FI-15).
@@ -90,9 +91,12 @@ function writeState(extra = {}) {
 let t3StartedAtIso = null;
 
 function launch() {
-  // OpenBots runs T3 with telemetry off (runtime.mjs SERVER_ENV); a config without it never starts one.
-  if (cleanEnv(config.extraEnv ?? {}).T3CODE_TELEMETRY_ENABLED !== "false") {
-    note("refusing to start the server: its environment does not turn telemetry off");
+  // OpenBots runs T3 with everything it sends by itself off (runtime.mjs SERVER_ENV); a config
+  // without every one of those switches never starts one.
+  const launchEnv = cleanEnv(config.extraEnv ?? {});
+  const missing = Object.entries(SERVER_ENV).filter(([name, value]) => launchEnv[name] !== value).map(([name]) => name);
+  if (missing.length > 0) {
+    note(`refusing to start the server: its environment does not turn telemetry off (${missing.join(", ")})`);
     process.exit(1);
   }
   // T3 prints an admin token and pairing URLs to this log: owner-only.

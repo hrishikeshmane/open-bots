@@ -14,20 +14,37 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { cacheDir, PATCHELF_VERSION } from "./compatFetch.mjs";
+import { cacheDir, glibcInCache, PATCHELF_VERSION, patchelfInCache } from "./compatFetch.mjs";
 import { setTreeWritable } from "./install.mjs";
 import { APP_DIR, ensureServerHome } from "./paths.mjs";
 import { cachedArchive, ensureServerArchive, privateServerCache, extractArchive, PIN_FILE, platformKey, readPin, serverArchivePin, serverVersion } from "./serverFetch.mjs";
 
 /**
- * What every server process OpenBots starts runs with, on top of its runtime's env. T3's own
- * switch (apps/server/src/telemetry/AnalyticsService.ts `T3CODE_TELEMETRY_ENABLED`, default on)
- * turned off: on, it batches usage events to PostHog at ingest.t3.codes (the commands and MCP tools
- * used, provider and feature dimensions, OS, arch and version, under an id read from
- * ~/.codex/auth.json or ~/.claude.json, else anonymous). OpenBots says "no telemetry". The
- * inherited T3CODE_* (an OTLP exporter, another PostHog host) never reach it: env.mjs scrubs them.
+ * What every server process OpenBots starts runs with, on top of its runtime's env: T3's own
+ * switches for everything it would send by itself (QA v0.6 P1; docs/guide/safety.md "What leaves
+ * your computer"). The inherited T3CODE_* (an OTLP exporter, another PostHog host) never reach it:
+ * env.mjs scrubs them, so these are the only ones it sees.
+ *
+ * - `T3CODE_TELEMETRY_ENABLED=false` (apps/server/src/telemetry/AnalyticsService.ts, default on):
+ *   on, it batches usage events to PostHog at ingest.t3.codes (the commands and MCP tools used,
+ *   provider and feature dimensions, OS, arch and version, under an id read from ~/.codex/auth.json
+ *   or ~/.claude.json, else anonymous).
+ * - `T3CODE_RELAY_CLIENT_OTLP_TRACES_URL=off` (cloud/publicConfig.ts `resolveRelayClientTracingConfig`):
+ *   the release build carries a default relay trace exporter (Axiom, with a built-in token) that
+ *   sends spans of every `/.well-known/t3/environment` read and auth token request, linked to T3
+ *   Connect or not, every 5 s while there are any. A blank value falls back to that default; a
+ *   value that isn't an https URL ("off") leaves no exporter.
+ * - `T3CODE_OTEL_SDK_DISABLED=true` (cli/config.ts): no OTLP traces, metrics or logs, even when the
+ *   shell exports the standard `OTEL_EXPORTER_OTLP_*` (those are not scrubbed: a provider CLI's
+ *   own telemetry settings may use them).
+ *
+ * T3's provider update checks (its model manifest from GitHub, the provider CLIs' latest versions
+ * from npm) are a setting, not env: t3Settings.mjs writes `enableProviderUpdateChecks: false`.
  */
-export const SERVER_ENV = Object.freeze({ T3CODE_TELEMETRY_ENABLED: "false" });
+export const SERVER_ENV = Object.freeze({ T3CODE_TELEMETRY_ENABLED: "false", T3CODE_RELAY_CLIENT_OTLP_TRACES_URL: "off", T3CODE_OTEL_SDK_DISABLED: "true" });
+
+/** The install probe's environment (`t3 --version` on a new runtime copy): every SERVER_ENV switch too (privacy review L2). */
+export const probeEnv = (runtimeDir, env = process.env, home = os.homedir()) => ({ PATH: env.PATH ?? "", HOME: home, NODE_PATH: path.join(runtimeDir, "node_modules"), ...SERVER_ENV });
 
 /** The pinned server's version (t3-pin.json's tag without its `v`). */
 export function t3Version(pin = readPin()) {
@@ -58,6 +75,11 @@ function runCompatFetch(what, target, offline) {
   return result.status === 0;
 }
 
+/** What a one-time compat step says it does: "installing … from the download cache" when nothing is fetched (QA v0.6). */
+export function compatStep(what, { cached, offline }) {
+  return cached ? `installing ${what} from the download cache (one-time, pinned by sha256)` : `${offline ? "unpacking" : "fetching"} ${what} (one-time, pinned by sha256)`;
+}
+
 /**
  * The glibc 2.36 runtime T3 loads on a host with an older glibc: OPEN_BOTS_GLIBC_DIR, else
  * <state>/compat/glibc-bookworm-<arch> (made once by compatFetch.mjs from pinned Debian bookworm
@@ -72,7 +94,7 @@ function ensureGlibc(layout, log, { offline = false } = {}) {
   }
   const target = path.join(layout.compatDir, `glibc-bookworm-${process.arch}`);
   if (fs.existsSync(path.join(target, loader))) return target;
-  log(`this host's glibc is older than 2.28: ${offline ? "unpacking" : "fetching"} glibc 2.36 from Debian bookworm into ${target} (one-time, pinned by sha256)`);
+  log(`this host's glibc is older than 2.28: ${compatStep(`glibc 2.36 from Debian bookworm into ${target}`, { cached: glibcInCache(), offline })}`);
   if (runCompatFetch("glibc", target, offline) && fs.existsSync(path.join(target, loader))) return target;
   if (offline) throw new Error(`this host's glibc is older than 2.28 and the Debian bookworm glibc isn't in ${target} or the download cache: ${setupHint()}`);
   throw new Error(
@@ -88,7 +110,7 @@ function ensurePatchelf(layout, log, { offline = false } = {}) {
   const dir = path.join(layout.toolsDir, `patchelf-${PATCHELF_VERSION}`);
   const bin = path.join(dir, "bin", "patchelf");
   if (fs.existsSync(bin)) return bin;
-  log(`${offline ? "unpacking" : "fetching"} patchelf ${PATCHELF_VERSION} into ${dir} (one-time, PyPI's wheel, pinned by sha256)`);
+  log(compatStep(`patchelf ${PATCHELF_VERSION} (PyPI's wheel) into ${dir}`, { cached: patchelfInCache(), offline }));
   if (runCompatFetch("patchelf", dir, offline) && fs.existsSync(bin)) return bin;
   if (offline) throw new Error(`patchelf isn't in ${dir} or the download cache: ${setupHint()}`);
   throw new Error("could not fetch patchelf (see above); install it and set OPEN_BOTS_PATCHELF=/path/to/patchelf");
@@ -178,10 +200,7 @@ export function installRuntime({ layout, pkgDir, version, compat, glibc, patchel
       patchElf(patchelf(), glibc, path.join(tmp, binary));
     }
     fs.chmodSync(path.join(tmp, binary), 0o755);
-    const check = spawnSync(path.join(tmp, binary), ["--version"], {
-      encoding: "utf8",
-      env: { PATH: process.env.PATH ?? "", HOME: os.homedir(), NODE_PATH: path.join(tmp, "node_modules") },
-    });
+    const check = spawnSync(path.join(tmp, binary), ["--version"], { encoding: "utf8", env: probeEnv(tmp) });
     if (check.status !== 0) throw new Error(`the server runtime does not start: ${check.stderr || check.status}`);
     fs.writeFileSync(path.join(tmp, STAMP_FILE), stamp);
     try {

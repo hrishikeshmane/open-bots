@@ -102,7 +102,12 @@ export function RoomDock(props: {
       style={{ "--dock-room": `${dockRoom(viewportHeight, props.phone)}px` } as React.CSSProperties}
     >
       <ComposerBannerStack items={items} key={props.roomSlug} />
-      {props.after ? <div className="mt-2">{props.after}</div> : null}
+      {/* Over the card's tucked edge, as the composer is (the attachment's -mb), then a gap to the composer (QA v0.6). */}
+      {props.after ? (
+        <div className="relative z-20 mb-2" data-testid="room-dock-after">
+          {props.after}
+        </div>
+      ) : null}
     </div>
   );
 }

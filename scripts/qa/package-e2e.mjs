@@ -34,6 +34,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 
+import { SERVER_ENV } from "../../apps/openbots/src/runtime.mjs";
 import { repoRoot } from "../lib/common.mjs";
 
 const { values } = parseArgs({
@@ -251,7 +252,8 @@ if (only.has("lifecycle") && openbots) {
     }
   })();
   check("status says running", status.status === 0 && parsed?.running === true && parsed.ports.t3 === serverPort, status.stdout.slice(0, 200));
-  // T3's telemetry switch (runtime.mjs SERVER_ENV), read from the running server's own environment.
+  // T3's switches for what it would send by itself (runtime.mjs SERVER_ENV: telemetry, relay traces,
+  // OTLP), read from the running server's own environment.
   const serverEnv = (() => {
     try {
       const pid = JSON.parse(fs.readFileSync(path.join(home, "run", "state.json"), "utf8")).t3Pid;
@@ -260,7 +262,8 @@ if (only.has("lifecycle") && openbots) {
       return null;
     }
   })();
-  if (process.platform === "linux") check("the server runs with telemetry off (T3CODE_TELEMETRY_ENABLED=false)", serverEnv?.includes("T3CODE_TELEMETRY_ENABLED=false") === true, serverEnv === null ? "no server environment" : "");
+  const switchesOff = Object.entries(SERVER_ENV).map(([name, value]) => `${name}=${value}`);
+  if (process.platform === "linux") check(`the server runs with telemetry off (${switchesOff.join(", ")})`, serverEnv !== null && switchesOff.every((entry) => serverEnv.includes(entry)), serverEnv === null ? "no server environment" : switchesOff.filter((entry) => !serverEnv.includes(entry)));
   const stopped = openbots(["stop"]);
   check("stop", stopped.status === 0 && /stopped/.test(stopped.stdout));
   const after = openbots(["status"]);

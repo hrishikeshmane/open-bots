@@ -548,7 +548,7 @@ describe("host context kept out of Bot sessions", () => {
     const file = path.join(machine.paths.claudeBotsDir, "settings.json");
     ensureBotsSettings(machine.paths, { env: { PATH: "/usr/bin:/bin" } });
     const settings = JSON.parse(fs.readFileSync(file, "utf8"));
-    assert.deepEqual(MANAGED_ENV, { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1", CLAUDE_CODE_DISABLE_WORKFLOWS: "1", CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR: "1" });
+    assert.deepEqual(MANAGED_ENV, { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1", CLAUDE_CODE_DISABLE_WORKFLOWS: "1", CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" });
     for (const [name, value] of Object.entries(MANAGED_ENV)) assert.equal(settings.env[name], value, name);
     assert.ok(settings.permissions.deny.includes("Workflow"));
     // A wrapper's AWS_REGION stays; a hand edit that turns them back on does not survive the next ensure.

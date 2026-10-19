@@ -8,8 +8,9 @@ import { describe, it } from "node:test";
 import { importKit } from "../src/kit.mjs";
 import { REPO_ROOT } from "../src/paths.mjs";
 import { signCommand, signingKey } from "../src/signCli.mjs";
+import { scratchDir } from "./scratch.mjs";
 
-const scratch = () => fs.mkdtempSync(path.join(os.tmpdir(), "openbots-sign-test-"));
+const scratch = () => scratchDir("openbots-sign-test-");
 
 /** An ssh-keygen that answers `-Y sign … -f <key> <file>` the way OpenSSH does (bot-kit's test signer). */
 function standIn(dir, { old = false } = {}) {

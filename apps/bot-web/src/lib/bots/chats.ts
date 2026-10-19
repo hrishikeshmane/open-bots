@@ -188,14 +188,14 @@ export async function titleChatFromFirstMessage(
   return done.ok ? title : null;
 }
 
-/** The archived list again, after a chat went in or out of it. */
-const refreshArchive = (environmentId: EnvironmentId) => appAtomRegistry.refresh(t3.shell.archivedQuery(environmentId));
+/** The archived list again, after a chat went in or out of it (or a side chat's page missed one). */
+export const refreshBotChatArchive = (environmentId: EnvironmentId) => appAtomRegistry.refresh(t3.shell.archivedQuery(environmentId));
 
 export async function archiveBotChat(slug: string, threadId: string, archived: boolean): Promise<ActionResult> {
   const known = botFor(slug);
   if (known === null) return { ok: false, error: `No Bot called “${slug}” on this server.` };
   const done = await actions.archiveChat({ environmentId: known.environmentId, record: known.record, threadId, archived });
-  if (done.ok) refreshArchive(known.environmentId);
+  if (done.ok) refreshBotChatArchive(known.environmentId);
   return done;
 }
 
@@ -206,6 +206,6 @@ export async function deleteBotChat(slug: string, threadId: string): Promise<Act
   const known = botFor(slug);
   if (known === null) return { ok: false, error: `No Bot called “${slug}” on this server.` };
   const result = await actions.deleteChat({ control, record: known.record, threadId });
-  if (result.ok) refreshArchive(known.environmentId);
+  if (result.ok) refreshBotChatArchive(known.environmentId);
   return result.ok ? { ok: true, value: { kept: result.value.kept } } : result;
 }

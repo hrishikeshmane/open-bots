@@ -16,8 +16,9 @@ import {
   scriptSessionsToPrune,
   writeCachedSession,
 } from "../src/scriptToken.mjs";
+import { scratchDir } from "./scratch.mjs";
 
-const file = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-token-")), "script-token.json");
+const file = () => path.join(scratchDir("openbots-token-"), "script-token.json");
 const session = (expiresInMs, extra = {}) => ({
   token: "t",
   sessionId: "s1",

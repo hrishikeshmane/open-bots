@@ -30,6 +30,9 @@
 //   main-thread tasks over 50 ms; add "disabled-by-default-v8.cpu_profiler" for JS samples)
 //   {"initScript": source} (runs before any page script on every later navigation, e.g. a React
 //   DevTools hook that records commits: install it, then goto)
+// --record-requests adds every URL the page asked for (Network.requestWillBeSent and every
+// WebSocket opened, once each) as `requests`, and the failed ones with their URL as `failedRequestUrls`
+// (server-offline-e2e checks each host is this machine's).
 // Prints a JSON report (eval results, console errors, failed requests).
 //
 // Chrome runs without a session bus (DBUS_SESSION_BUS_ADDRESS=disabled:, --password-store=basic):
@@ -57,6 +60,7 @@ const { values } = parseArgs({
     eval: { type: "string", multiple: true },
     screenshot: { type: "string" },
     steps: { type: "string" },
+    "record-requests": { type: "boolean", default: false },
     timeout: { type: "string", default: "20000" },
   },
 });
@@ -78,6 +82,17 @@ function findChrome() {
   throw new Error("no Chrome found; set OPEN_BOTS_CHROME=/path/to/chrome");
 }
 
+/** In server-offline-e2e's user namespace: its flag, root, and a uid map that isn't the host's identity map. */
+function insideQaUserNamespace() {
+  if (process.env.OPEN_BOTS_QA_USERNS !== "1" || process.getuid?.() !== 0) return false;
+  try {
+    const map = fs.readFileSync("/proc/self/uid_map", "utf8").trim().split(/\s+/);
+    return !(map[0] === "0" && map[1] === "0" && map[2] === "4294967295");
+  } catch {
+    return false;
+  }
+}
+
 const timeoutMs = Number(values.timeout);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "open-bots-qa-"));
 const launchMarker = randomUUID();
@@ -95,13 +110,21 @@ const chrome = spawn(
     ...(values["fine-pointer"] ? ["--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"] : []),
     // No keyring (Secret Service over the session bus) for cookie encryption.
     "--password-store=basic",
+    // Root in server-offline-e2e's own user namespace (`unshare -Urnm`, which says so in
+    // OPEN_BOTS_QA_USERNS=1): Chrome refuses its sandbox there; the namespace is the boundary, and
+    // the page is this machine's own. Never for plain root.
+    ...(insideQaUserNamespace() ? ["--no-sandbox"] : []),
     "about:blank",
   ],
   // Its own process group, so cleanup can stop every Chrome process at once.
   { stdio: ["ignore", "ignore", "pipe"], env: chromeEnv(launchMarker), detached: true },
 );
 
-const report = { console: [], pageErrors: [], failedRequests: [], evals: [], screenshots: [] };
+const report = { console: [], pageErrors: [], failedRequests: [], evals: [], screenshots: [], ...(values["record-requests"] ? { requests: [], failedRequestUrls: [] } : {}) };
+const requestUrls = new Map();
+const recordRequest = (url) => {
+  if (report.requests && typeof url === "string" && !report.requests.includes(url)) report.requests.push(url);
+};
 let socket;
 let nextId = 0;
 const pending = new Map();
@@ -165,8 +188,14 @@ socket.addEventListener("message", (event) => {
   if (message.method === "Runtime.exceptionThrown") {
     report.pageErrors.push(message.params.exceptionDetails.exception?.description?.slice(0, 500) ?? "exception");
   }
+  if (message.method === "Network.requestWillBeSent") {
+    requestUrls.set(message.params.requestId, message.params.request.url);
+    recordRequest(message.params.request.url);
+  }
+  if (message.method === "Network.webSocketCreated") recordRequest(message.params.url);
   if (message.method === "Network.loadingFailed" && !message.params.canceled) {
     report.failedRequests.push(message.params.errorText);
+    report.failedRequestUrls?.push({ url: requestUrls.get(message.params.requestId) ?? null, error: message.params.errorText });
   }
   if (message.method === "Network.webSocketFrameReceived") {
     ws.framesReceived += 1;

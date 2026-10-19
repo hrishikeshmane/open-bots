@@ -149,7 +149,7 @@ function prune(layout, keep, runningVersion) {
  * The update itself, its steps injected (tests drive it): `fetch()`, `install(release)` (the
  * server's runtime and the release; it may be async),
  * `check(version)` (the new version's `setup --check`), `restart(version)`, `healthy(version, ms)`,
- * `confirm()`, `runningVersion()` (the installed version the running supervisor is, else null). Returns `{ outcome: "current" | "switched" | "updated" | "rolled-back", from, to }`.
+ * `confirm()`, `runningVersion()` (the installed version the running supervisor is, else null). Returns `{ outcome: "current" | "refused" | "switched" | "updated" | "rolled-back", from, to }` (`refused`: the same version with other files).
  */
 export async function runUpdate({ layout, say, fetch, install, check, restart, healthy, confirm, running, runningVersion = () => null }) {
   const from = currentVersion(layout);
@@ -157,9 +157,13 @@ export async function runUpdate({ layout, say, fetch, install, check, restart, h
   const release = await fetch();
   try {
     if (release.version === from) {
-      if (sameFiles(layout, release)) say(`OpenBots ${from} is already the current version`);
-      else say(sameVersionDiffers(from));
-      return { outcome: "current", from, to: from };
+      if (sameFiles(layout, release)) {
+        say(`OpenBots ${from} is already the current version`);
+        return { outcome: "current", from, to: from };
+      }
+      // Refused, not a no-op: the CLI exits 1 so a script can tell (QA v0.6).
+      say(sameVersionDiffers(from));
+      return { outcome: "refused", from, to: from };
     }
     say(`updating OpenBots ${from} -> ${release.version}`);
     await install(release);

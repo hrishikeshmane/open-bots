@@ -67,4 +67,4 @@ export {
   type SessionRestartReport,
 } from "./lifecycle";
 export { pendingSessionRestarts, restartBotSessions, restartSessionsForEdit, SessionRestarter } from "./sessions";
-export { archiveBotChat, deleteBotChat, renameBotChat, startBotChat, titleChatFromFirstMessage, useBotChats, type BotChats } from "./chats";
+export { archiveBotChat, deleteBotChat, refreshBotChatArchive, renameBotChat, startBotChat, titleChatFromFirstMessage, useBotChats, type BotChats } from "./chats";

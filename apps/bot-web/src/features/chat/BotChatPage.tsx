@@ -1,16 +1,18 @@
-import { chatIdOfSegment } from "@open-bots/bot-kit/bots";
+import { chatIdOfSegment, type BotChat } from "@open-bots/bot-kit/bots";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import type { EnvironmentId, ThreadId } from "@open-bots/t3-adapter";
 import { Link, Navigate, useParams } from "@tanstack/react-router";
 import { FileWarningIcon, Trash2Icon, WrenchIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
-import { useBotChats, useBotRecord } from "../../lib/bots";
+import { refreshBotChatArchive, useBotChats, useBotRecord } from "../../lib/bots";
 import { useRooms } from "../../lib/rooms";
 import { useActiveServer } from "../connection/health";
 import { CodeText, launcherCli, PHONE_TAP } from "../connection/ui";
 import { ChatView } from "./ChatView";
+import { SIDE_CHAT_GRACE_MS, SIDE_CHAT_RETRY_MS, sideChatLookup, type SideChatLookup } from "./sideChatHold";
 import { useBotBySlug, useThreadIdentity } from "./useBot";
 
 /**
@@ -126,9 +128,13 @@ export function BotSideChatPage() {
   const chats = useBotChats(resolution.status === "ready" ? slug : null, { archived: true });
   // A room seat's chat (a push for one of its cards opens it here): its room.
   const seatRoom = useRooms().rooms.find((room) => room.members.some((member) => member.threadId === threadId)) ?? null;
+  const found = chats.chats.find((entry) => entry.threadId === threadId) ?? chats.archived.find((entry) => entry.threadId === threadId) ?? null;
+  // Ready, but not one of its chats (deleted, another Bot's), or no launcher token to tell.
+  const settled = resolution.status === "ready" ? (record === null || chats.loaded) : resolution.status !== "loading";
+  const lookup = useSideChatHold({ threadId, found, settled, holds: resolution.status === "ready" && record !== null, environmentId: chats.environmentId });
   if (seatRoom !== null) return <Navigate params={{ slug: seatRoom.slug }} replace to="/rooms/$slug" />;
   if (resolution.status === "ready" && resolution.bot.homeThread?.id === threadId) return <Navigate params={{ slug }} replace to="/bots/$slug" />;
-  const chat = chats.chats.find((entry) => entry.threadId === threadId) ?? chats.archived.find((entry) => entry.threadId === threadId) ?? null;
+  const chat = lookup.kind === "chat" ? lookup.chat : null;
   if (resolution.status === "ready" && chat !== null) {
     return (
       <ChatView
@@ -142,9 +148,7 @@ export function BotSideChatPage() {
       />
     );
   }
-  // Ready, but not one of its chats (deleted, another Bot's), or no launcher token to tell.
-  const settled = resolution.status === "ready" ? (record === null || chats.loaded) : resolution.status !== "loading";
-  if (!settled) {
+  if (!settled || lookup.kind === "waiting") {
     return (
       <>
         <PageHeader title={slug} />
@@ -176,6 +180,48 @@ export function BotSideChatPage() {
       </PageBody>
     </>
   );
+}
+
+/**
+ * A side chat while the server catches up (sideChatHold.ts): the chat this page showed, or a quiet
+ * wait, while the archive is read again; "missing" only once the grace is over. `holds` false (no
+ * Bot, no launcher token) answers at once, as before.
+ */
+function useSideChatHold(input: { readonly threadId: string; readonly found: BotChat | null; readonly settled: boolean; readonly holds: boolean; readonly environmentId: EnvironmentId | null }): SideChatLookup<BotChat> {
+  const { threadId, found, settled, holds, environmentId } = input;
+  const seen = useRef<{ readonly threadId: string; readonly chat: BotChat } | null>(null);
+  if (found !== null) seen.current = { threadId, chat: found };
+  const lastSeen = seen.current?.threadId === threadId ? seen.current.chat : null;
+  const missing = holds && settled && found === null;
+  const [missingSince, setMissingSince] = useState<{ readonly threadId: string; readonly at: number } | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!missing) {
+      setMissingSince(null);
+      return;
+    }
+    const at = Date.now();
+    setMissingSince({ threadId, at });
+    setNowMs(at);
+    // Read the archive again until the chat shows (the lists re-render) or the grace is over.
+    if (environmentId !== null) refreshBotChatArchive(environmentId);
+    const retry = setInterval(() => {
+      setNowMs(Date.now());
+      if (environmentId !== null) refreshBotChatArchive(environmentId);
+    }, SIDE_CHAT_RETRY_MS);
+    const done = setTimeout(() => {
+      clearInterval(retry);
+      setNowMs(Date.now());
+    }, SIDE_CHAT_GRACE_MS);
+    return () => {
+      clearInterval(retry);
+      clearTimeout(done);
+    };
+  }, [missing, threadId, environmentId]);
+  if (!holds) return found !== null ? { kind: "chat", chat: found, held: false } : settled ? { kind: "missing" } : { kind: "waiting" };
+  // The first render of a miss, before the effect records it, counts as just now.
+  const since = missingSince?.threadId === threadId ? missingSince.at : missing ? nowMs : null;
+  return sideChatLookup({ found, lastSeen, settled, missingSinceMs: since, nowMs });
 }
 
 /**

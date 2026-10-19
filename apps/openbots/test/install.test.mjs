@@ -387,7 +387,7 @@ describe("update.mjs: switch, restart, roll back", () => {
     const rebuilt = fakePackage("1.1.0");
     fs.writeFileSync(path.join(rebuilt, "SHA256SUMS"), `${fs.readFileSync(path.join(rebuilt, "SHA256SUMS"), "utf8")}${sha("more")}  src/more.mjs\n`);
     const differs = await run(rebuilt);
-    assert.equal(differs.result.outcome, "current");
+    assert.equal(differs.result.outcome, "refused", "a refusal, which the CLI exits 1 on, never the no-op's \"current\" (QA v0.6)");
     assert.deepEqual(differs.log, ["This release says OpenBots 1.1.0, the installed version, but its files differ: nothing changed. To install it, pack it under a version of its own (`npm run pack -- --version 1.1.1-dev.1`) and update to that."]);
     assert.equal(currentVersion(layout), "1.1.0");
   });

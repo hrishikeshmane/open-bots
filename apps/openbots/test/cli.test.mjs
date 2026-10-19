@@ -8,18 +8,25 @@ import { fileURLToPath } from "node:url";
 
 import { FAKE_EXECUTOR_LOCK, holdFakeExecutor } from "../src/control/executor.mjs";
 import { PACKAGED } from "../src/kit.mjs";
+import { scratchDir } from "./scratch.mjs";
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "openbots.mjs");
 const CHALLENGE_MODULE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "control", "challenge.mjs");
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
+/** The shell's env without OPEN_BOTS_DEV (a QA shell's OPEN_BOTS_DEV=1 makes every command a dev one). */
+function shellEnv() {
+  const { OPEN_BOTS_DEV: _dev, ...shell } = process.env;
+  return shell;
+}
+
 function cli(args, env = {}) {
-  return spawnSync(process.execPath, [BIN, ...args], { encoding: "utf8", env: { ...process.env, ...env } });
+  return spawnSync(process.execPath, [BIN, ...args], { encoding: "utf8", env: { ...shellEnv(), ...env } });
 }
 
 describe("openbots executor setup --fake and off, over a QA run that holds the fake Executor", () => {
   it("waits for the run's lock, then writes; off waits the same way", async () => {
-    const state = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-cli-")), "dev");
+    const state = path.join(scratchDir("openbots-cli-"), "dev");
     const env = { ...process.env, OPEN_BOTS_DEV_DIR: state };
     const runDir = path.join(state, "run");
     const run = (args) => {
@@ -53,7 +60,7 @@ describe("openbots executor setup --fake and off, over a QA run that holds the f
 
 describe("openbots CLI on a fresh state directory", () => {
   it("stop and status work before anything was ever started (first clone, CI)", () => {
-    const state = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-cli-")), "never-used");
+    const state = path.join(scratchDir("openbots-cli-"), "never-used");
     const env = { OPEN_BOTS_DEV_DIR: state };
     const stop = cli(["stop", "--dev", "--port", "4799"], env);
     assert.equal(stop.status, 0, stop.stderr);
@@ -67,7 +74,7 @@ describe("openbots CLI on a fresh state directory", () => {
   });
 
   it("pair --forget-origin removes leftover bot-web origins without minting a pairing code", () => {
-    const state = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-cli-")), "dev");
+    const state = path.join(scratchDir("openbots-cli-"), "dev");
     const control = path.join(state, "control");
     fs.mkdirSync(control, { recursive: true, mode: 0o700 });
     const origins = ["http://127.0.0.1:5174", "http://localhost:5174", "http://127.0.0.1:5187", "http://localhost:5187"];
@@ -102,7 +109,7 @@ describe("openbots CLI on a fresh state directory", () => {
 });
 
 describe("openbots --help, errors and reset (fresh-install QA FI-06, FI-08)", () => {
-  const prod = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-cli-")), "state");
+  const prod = () => path.join(scratchDir("openbots-cli-"), "state");
 
   it("prints usage for --help, -h and help, and a one-line error (no stack) for an unknown option or command", () => {
     for (const args of [["--help"], ["-h"], ["help"], ["start", "--help"]]) {
@@ -257,7 +264,7 @@ setInterval(() => {}, 1000);
 /** The CLI without blocking this process (whose own fake listeners must answer meanwhile). */
 function cliAsync(args, env) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [BIN, ...args], { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [BIN, ...args], { env: { ...shellEnv(), ...env }, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk) => (stdout += chunk));
@@ -293,7 +300,7 @@ describe("pair, status and token never hand a secret to a listener that isn't th
   const SESSION = "cached-script-bearer-0123456789";
 
   async function install(serve, { control = "accept", dev = false } = {}) {
-    const state = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-cli-")), "state");
+    const state = path.join(scratchDir("openbots-cli-"), "state");
     const runDir = path.join(state, "run");
     const userdata = path.join(state, dev ? "t3home" : "t3", "userdata");
     for (const dir of [runDir, path.join(state, "control"), userdata]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -468,7 +475,7 @@ describe("pair, status and token never hand a secret to a listener that isn't th
 
 describe("openbots restart on an install that was never started (fresh-install re-check NEW-5)", () => {
   it("refuses and says to use start, instead of starting on the default ports", () => {
-    const state = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-cli-")), "state");
+    const state = path.join(scratchDir("openbots-cli-"), "state");
     const env = { OPEN_BOTS_HOME: state, OPEN_BOTS_DEV: "", OPEN_BOTS_SERVER_PORT: "", OPEN_BOTS_T3_PORT: "", OPEN_BOTS_WEB_PORT: "", OPEN_BOTS_CONTROL_PORT: "" };
     for (const args of [["restart"], ["restart", "--port", "4893", "--web-port", "5293", "--control-port", "4894"]]) {
       const result = cli(args, env);
@@ -483,7 +490,7 @@ describe("openbots restart on an install that was never started (fresh-install r
 
 describe("openbots uses the ports its last start recorded (fresh-install QA FI-03)", () => {
   it("status reports them, and a running install refuses a flag that disagrees", async () => {
-    const state = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-cli-")), "state");
+    const state = path.join(scratchDir("openbots-cli-"), "state");
     const runDir = path.join(state, "run");
     fs.mkdirSync(runDir, { recursive: true });
     fs.writeFileSync(path.join(runDir, "ports.json"), JSON.stringify({ t3: 4891, web: 5291, control: 4892 }));
@@ -539,7 +546,7 @@ describe("openbots start with a port another program holds (fix/cli-polish)", ()
   const CHOICES = "Pick free ports with --port, --web-port and --control-port \\(or OPEN_BOTS_SERVER_PORT, OPEN_BOTS_WEB_PORT and OPEN_BOTS_CONTROL_PORT\\)\\.";
 
   it("fails in seconds, naming the port and who holds it, and records, starts and leaves nothing", async () => {
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-cli-"));
+    const base = scratchDir("openbots-cli-");
     const state = path.join(base, "state");
     const web = path.join(base, "web");
     fs.mkdirSync(web);
@@ -573,7 +580,7 @@ describe("openbots start with a port another program holds (fix/cli-polish)", ()
   });
 
   it("a restart that can't start again says the install is stopped now, and keeps the ports it had", async () => {
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-cli-"));
+    const base = scratchDir("openbots-cli-");
     const state = path.join(base, "state");
     const runDir = path.join(state, "run");
     fs.mkdirSync(runDir, { recursive: true });
@@ -597,7 +604,7 @@ describe("openbots start with a port another program holds (fix/cli-polish)", ()
   });
 
   it("refuses two of its ports set to the same one, and a holder on every address", async () => {
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-cli-"));
+    const base = scratchDir("openbots-cli-");
     const env = { ...clear, OPEN_BOTS_HOME: path.join(base, "state") };
     const held = await holdPort("0.0.0.0");
     try {
@@ -690,7 +697,7 @@ describe("a squatter on the server's port gets no credential (e2e, review of fix
   const envFor = (state) => ({ OPEN_BOTS_DEV: "", OPEN_BOTS_SERVER_PORT: "", OPEN_BOTS_T3_PORT: "", OPEN_BOTS_WEB_PORT: "", OPEN_BOTS_CONTROL_PORT: "", OPEN_BOTS_SERVER_HOME: "", OPEN_BOTS_T3_HOME: "", OPEN_BOTS_HOME: state });
 
   it("start: a squatter that takes the port mid-start and answers like a server is a taken port; everything stops, nothing reaches it", async () => {
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-e2e-"));
+    const base = scratchDir("openbots-e2e-");
     const state = path.join(base, "state");
     const env = envFor(state);
     const t3Port = await freePort();
@@ -719,13 +726,13 @@ describe("a squatter on the server's port gets no credential (e2e, review of fix
       assert.equal(fs.existsSync(path.join(state, "logs", "t3.log")), false, "the old log is gone");
     } finally {
       await squatter.stop();
-      spawnSync(process.execPath, [BIN, "stop", "--port", String(t3Port), "--control-port", String(controlPort)], { env: { ...process.env, ...env } });
+      spawnSync(process.execPath, [BIN, "stop", "--port", String(t3Port), "--control-port", String(controlPort)], { env: { ...shellEnv(), ...env } });
       fs.rmSync(base, { recursive: true, force: true });
     }
   });
 
   it("running: the server dies and a squatter takes its port; no worker sends it a bearer, the launcher's session is revoked, and a new one comes once the server is back", async () => {
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-e2e-"));
+    const base = scratchDir("openbots-e2e-");
     const state = path.join(base, "state");
     const env = envFor(state);
     const t3Port = await freePort();
@@ -771,7 +778,7 @@ describe("a squatter on the server's port gets no credential (e2e, review of fix
       assert.equal(JSON.parse(status.stdout).running, true, status.stdout);
     } finally {
       await squatter.stop();
-      spawnSync(process.execPath, [BIN, "stop", "--port", String(t3Port), "--control-port", String(controlPort)], { env: { ...process.env, ...env } });
+      spawnSync(process.execPath, [BIN, "stop", "--port", String(t3Port), "--control-port", String(controlPort)], { env: { ...shellEnv(), ...env } });
       fs.rmSync(base, { recursive: true, force: true });
     }
   });
@@ -782,7 +789,7 @@ describe("the CLI's output says the server, never its engine's name (fix/cli-pol
   const clear = { OPEN_BOTS_DEV: "", OPEN_BOTS_SERVER_PORT: "", OPEN_BOTS_T3_PORT: "", OPEN_BOTS_WEB_PORT: "", OPEN_BOTS_CONTROL_PORT: "", OPEN_BOTS_SERVER_HOME: "", OPEN_BOTS_T3_HOME: "" };
 
   it("help names OPEN_BOTS_SERVER_PORT and OPEN_BOTS_SERVER_HOME; help, status and logs name no engine", () => {
-    const state = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-cli-")), "state");
+    const state = path.join(scratchDir("openbots-cli-"), "state");
     const env = { ...clear, OPEN_BOTS_HOME: state };
     const help = cli(["--help"], env);
     assert.match(help.stdout, /OPEN_BOTS_SERVER_PORT/);
@@ -803,7 +810,7 @@ describe("the CLI's output says the server, never its engine's name (fix/cli-pol
   });
 
   it("logs still shows an older install's server log (logs/t3.log) until a start renames it, and the newer one when both exist", () => {
-    const state = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-cli-")), "state");
+    const state = path.join(scratchDir("openbots-cli-"), "state");
     const env = { ...clear, OPEN_BOTS_HOME: state };
     const logDir = path.join(state, "logs");
     fs.mkdirSync(logDir, { recursive: true });
@@ -819,7 +826,7 @@ describe("the CLI's output says the server, never its engine's name (fix/cli-pol
   });
 
   it("refuses OPEN_BOTS_SERVER_HOME and OPEN_BOTS_T3_HOME set to different paths, in one line", () => {
-    const state = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-cli-")), "state");
+    const state = path.join(scratchDir("openbots-cli-"), "state");
     const result = cli(["status"], { ...clear, OPEN_BOTS_HOME: state, OPEN_BOTS_SERVER_HOME: path.join(state, "a"), OPEN_BOTS_T3_HOME: path.join(state, "b") });
     assert.equal(result.status, 1);
     assert.match(result.stderr, /^\[openbots\] error: OPEN_BOTS_SERVER_HOME=.*\/a and OPEN_BOTS_T3_HOME=.*\/b disagree; OPEN_BOTS_T3_HOME is its older name: unset one of them\n$/);

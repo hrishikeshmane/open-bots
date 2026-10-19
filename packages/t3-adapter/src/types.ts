@@ -157,6 +157,8 @@ export interface ProviderView {
   /** How it is logged in, when T3 says: "bedrock", "apiKey", a subscription type ("max"), "oauth-personal"… */
   readonly authType?: string | null;
   readonly message: string | null;
+  /** When the server last checked this provider (ISO; its refresh moves it). */
+  readonly checkedAt?: string | null;
   /** CLAUDE_CONFIG_DIR / CODEX_HOME the server resolved for this instance, if reported. */
   readonly homePath: string | null;
   readonly models: ReadonlyArray<ProviderModelView>;

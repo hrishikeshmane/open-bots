@@ -163,8 +163,32 @@ When you import a signed Bot file that names a GitHub account: one request to Gi
 account's public SSH signing keys. It tells GitHub your IP address and the name. The answer is kept
 for 5 minutes.
 
-OpenBots has no telemetry, and the launcher starts the server and Executor with theirs off. Claude
-Code's own telemetry follows your Claude Code settings.
+OpenBots has no telemetry. A started OpenBots sends nothing by itself except the provider checks
+below: the launcher starts the chat server with its usage telemetry, its built-in trace exporter,
+OpenTelemetry export and its provider update checks (a model list from GitHub, the CLIs' latest
+versions from npm) off, and Executor with its telemetry off. Bots' Claude Code runs with its
+non-essential traffic off (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`): no telemetry, error
+reports or update checks; model requests and web fetches work as before.
+`node scripts/qa/server-offline-e2e.ts` checks all of this offline, with OpenBots open in a browser.
+
+What the chat server still sends, with no switch for it:
+
+- **Provider checks**: to show whether Claude and Codex are ready, the server starts each provider
+  you set up briefly (no prompt) when it starts, when you set one up, sign Bots in or press
+  Re-check, and when its provider settings change (with its own web UI open, also every 5 minutes;
+  the OpenBots app doesn't ask for that). Each check sends exactly this: Codex asks OpenAI for its model list and for your
+  ChatGPT plan's rate limits; with a Claude subscription sign-in, the server asks Anthropic for the
+  account's usage credits. Both use your own sign-in, refreshed first when it is due; nothing
+  else goes out from a check (Bots' Codex runs with its analytics and OpenTelemetry export off).
+- **Usage prices**: when you open Usage, one plain download of LiteLLM's public model price list
+  from GitHub, at most once a day.
+- **Pull requests**: for a chat on a git branch of a GitHub repository, the server looks up its pull
+  request with your GitHub sign-in (`GH_TOKEN`, `GITHUB_TOKEN` or `gh`) every minute or two until
+  the chat is archived. Bot folders aren't git repositories, so Bots' chats never do this.
+- **A settings file it can't read**: the server's provider update checks are switched off in its
+  settings file. If that file stops being valid while the server runs (a hand edit gone wrong), the
+  server downloads its model list from GitHub at its next check. OpenBots won't start the server on
+  such a file (fix or remove it); a dev stack starts over with a fresh one.
 
 ## The server's own web UI
 
@@ -172,3 +196,9 @@ The chat server OpenBots runs has a raw web UI of its own, at its port (`http://
 It isn't part of OpenBots, and nothing in OpenBots links to it. Answering a Bot's approval there
 skips OpenBots' checks (a Codex command card there can't show whether the command leaves the
 sandbox), so answer approvals in OpenBots.
+
+Opening it also contacts other sites, and it has no switch for that: every page loads its sign-in
+service (Clerk, at clerk.t3.codes), and viewing a chat there loads site icons (through Google's icon
+service and the sites themselves), images a message links to, and GitHub profile pictures. The
+OpenBots app doesn't: it loads nothing from other sites, and shows a linked image only when you
+click it.
