@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/components/settings/SettingsGroup.tsx @ 7b6d907574 by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/settings/SettingsGroup.tsx @ 9b150f791b by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import type { ComponentProps } from "react";
 

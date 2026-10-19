@@ -45,6 +45,7 @@ export {
   CODEX_BOTS_INSTANCE_ID,
   CODEX_LAUNCH_ARGS,
   CODEX_SESSION_ALLOW_COMMANDS,
+  CODEX_SESSION_WIDE,
   codexBotsInstanceProblem,
   codexBotsProviderInstanceConfig,
   codexDecisionRefusal,

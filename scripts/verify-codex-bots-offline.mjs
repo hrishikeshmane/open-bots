@@ -42,6 +42,7 @@ import {
   startMcpStub,
   startResponsesStub,
   startUnixListener,
+  T3_THREAD_CONFIG,
   mcpCall,
   reapProcessesUnder,
   requestTools,
@@ -621,26 +622,28 @@ async function inner(m) {
     // ---- e1, e2, writeStdin, w2: the escalation gate on live rollouts (the launcher's lookup and
     // the adapter's refusal, exactly as bot-web's card and the adapter's gate call them).
     const { codexApprovalCheck } = await import(path.join(REPO, "apps/openbots/src/control/codexRollout.mjs"));
-    const { codexDecisionRefusal, CODEX_OUTSIDE_SANDBOX, CODEX_STDIN } = await import(path.join(REPO, "packages/t3-adapter/src/codexBots.ts"));
+    const { codexDecisionRefusal, CODEX_OUTSIDE_SANDBOX, CODEX_SESSION_WIDE, CODEX_STDIN } = await import(path.join(REPO, "packages/t3-adapter/src/codexBots.ts"));
     const botFolders = [m.alpha, m.gamma, m.delta];
     /**
      * Answers like OpenBots: look the call up, then send `wanted` unless the gate refuses (then Deny).
      * `asking`: the asking thread's folder as bot-web sends it (its project's workspace root).
      */
-    const gated = (wanted = {}, seen = [], asking = m.alpha, { prepare = true } = {}) => async (method, params) => {
+    // `raw`: calls answered with `wanted` whatever the gate says (as another T3 client could), the
+    // gate's refusal still recorded.
+    const gated = (wanted = {}, seen = [], asking = m.alpha, { prepare = true, raw = [] } = {}) => async (method, params) => {
       if (method !== "item/commandExecution/requestApproval" && method !== "item/fileChange/requestApproval") return acceptAll(method, params);
       const kind = method === "item/fileChange/requestApproval" ? "file-change" : "command";
       const nativeId = params.approvalId ?? params.itemId;
       const decision = wanted[nativeId] ?? "accept";
-      // As POST /v1/codex-bots/approval-check answers once this suite has stamped the binary:
-      // "Allow this session" allowed for a sandboxed command (that is what e2 proves safe).
+      // As POST /v1/codex-bots/approval-check answers once this suite has stamped the binary
+      // (sessionAllowed; the gate still refuses "Allow this session" since T3 #19635, e2-gate).
       // The asking thread is alpha's (every gated session below runs there). On an accept the
       // adapter asks with `prepare` (a file change's missing folders are made, RC4-01).
       const looked = codexApprovalCheck({ codexBotsDir: m.codexHome }, { callId: nativeId, kind, folder: asking, prepare: prepare && kind === "file-change" && decision !== "decline" }, { botFolders });
       const verdict = { ...looked, sessionAllowed: looked.verdict === "sandboxed" || looked.verdict === "allowed" };
       const refusal = codexDecisionRefusal({ decision, requestKind: kind, verdict });
       seen.push({ nativeId, itemId: params.itemId, approvalKind: params.kind ?? null, kind, verdict: verdict.verdict, refusal });
-      return { decision: refusal === null ? decision : "decline" };
+      return { decision: refusal === null || raw.includes(nativeId) ? decision : "decline" };
     };
     const outside = (name) => path.join(m.root, name);
     const seen1 = [];
@@ -674,7 +677,8 @@ async function inner(m) {
         [execCall("e2_2", "cat /etc/hostname")],
         [execCall("e2_3", "cat /etc/hostname", { sandbox_permissions: "require_escalated" })],
       ],
-      answer: gated({ e2_1: "acceptForSession", e2_3: "acceptForSession" }, seen2),
+      // e2_1's "Allow this session" goes raw: e2 measures Codex's own cache, which the gate no longer uses.
+      answer: gated({ e2_1: "acceptForSession", e2_3: "acceptForSession" }, seen2, m.alpha, { raw: ["e2_1"] }),
     });
     const asked = seen2.map((entry) => entry.nativeId);
     check(
@@ -684,6 +688,9 @@ async function inner(m) {
       `${asked.join(",")} ${e2.outputs.e2_3 ?? ""}`,
     );
     check("e2-control", "e2 control: the session cache is active, the identical sandboxed line ran with no second request", asked.includes("e2_1") && !asked.includes("e2_2") && !/reject/i.test(e2.outputs.e2_2 ?? "x"), asked.join(","));
+    // T3 #19635: after one acceptForSession T3 answers every later command of the thread itself (no
+    // card, no gate), so the gate refuses it even on a sandboxed line the suite stamped.
+    check("e2-gate", "e2 the gate refuses Allow this session on a sandboxed command (T3 would then answer every later command itself)", seen2.find((entry) => entry.nativeId === "e2_1")?.refusal === CODEX_SESSION_WIDE, JSON.stringify(seen2.find((entry) => entry.nativeId === "e2_1") ?? null));
 
     // writeStdin: an approval for input to a running command. Codex asks only for a process that
     // runs outside the sandbox, so the escalation is accepted here as another T3 client could.
@@ -943,14 +950,14 @@ async function inner(m) {
         fs.writeFileSync(personaFile, "EPSILON-PERSONA-V2\n");
         await server.runTurn({ threadId: thread.threadId, cwd: m.epsilon, text: "turn two" });
         const unsub = await server.request("thread/unsubscribe", { threadId: thread.threadId });
-        const resumed = await server.request("thread/resume", { threadId: thread.threadId, excludeTurns: true, cwd: m.epsilon, config: { "tools.update_plan.enabled": true } });
+        const resumed = await server.request("thread/resume", { threadId: thread.threadId, excludeTurns: true, cwd: m.epsilon, config: { ...T3_THREAD_CONFIG } });
         await server.runTurn({ threadId: thread.threadId, cwd: m.epsilon, text: "turn three" });
         seen.unsubscribe = unsub.error?.message ?? "ok";
         seen.resume = resumed.error?.message ?? "ok";
         await server.close();
         const fresh = await AppServer.start({ bin: m.native.bin, args: m.launchArgv, env: appEnv(m.codexHome), answer: acceptAll });
         try {
-          const again = await fresh.request("thread/resume", { threadId: thread.threadId, excludeTurns: true, cwd: m.epsilon, config: { "tools.update_plan.enabled": true } });
+          const again = await fresh.request("thread/resume", { threadId: thread.threadId, excludeTurns: true, cwd: m.epsilon, config: { ...T3_THREAD_CONFIG } });
           seen.processResume = again.error?.message ?? "ok";
           await fresh.runTurn({ threadId: thread.threadId, cwd: m.epsilon, text: "turn four" });
         } finally {

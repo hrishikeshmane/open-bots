@@ -1,0 +1,733 @@
+{
+ "note": "Real Codex 0.162.1 on Amazon Bedrock through T3 0.0.46-nightly.20261012.3021 (scripts/qa/codex-honesty-e2e.ts --real, 2026-10-19): a reply on openai.gpt-5.6-luna, then a run on openai.gpt-6-luna that Bedrock refuses (404). The thread projection at the end, as one snapshot item; paths and the request id rewritten.",
+ "stream": [
+  {
+   "kind": "snapshot",
+   "snapshotSequence": 1,
+   "projection": {
+    "thread": {
+     "createdBy": "user",
+     "creationSource": "web",
+     "id": "8916b619-9aae-4927-b8b9-749f259b6d85",
+     "projectId": "5c52fe0e-fe63-453e-a78d-290ff8e41ada",
+     "title": "Honest Codex",
+     "providerInstanceId": "codex-bots",
+     "modelSelection": {
+      "instanceId": "codex-bots",
+      "model": "openai.gpt-6-luna"
+     },
+     "runtimeMode": "approval-required",
+     "interactionMode": "default",
+     "branch": null,
+     "worktreePath": null,
+     "activeProviderThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+     "lineage": {
+      "parentThreadId": null,
+      "relationshipToParent": null,
+      "rootThreadId": "8916b619-9aae-4927-b8b9-749f259b6d85"
+     },
+     "forkedFrom": null,
+     "createdAt": "2026-10-19T06:46:18.559Z",
+     "updatedAt": "2026-10-19T06:46:53.701Z",
+     "archivedAt": null,
+     "settledOverride": null,
+     "settledAt": null,
+     "snoozedUntil": null,
+     "snoozedAt": null,
+     "pinnedAt": "2026-10-19T06:46:18.597Z",
+     "autoSettleDisabledAt": "2026-10-19T06:46:18.610Z",
+     "lastVisitedAt": "2026-10-19T06:46:35.984Z",
+     "deletedAt": null
+    },
+    "runs": [
+     {
+      "id": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:1",
+      "threadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "ordinal": 1,
+      "providerInstanceId": "codex-bots",
+      "modelSelection": {
+       "instanceId": "codex-bots",
+       "model": "openai.gpt-5.6-luna"
+      },
+      "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+      "userMessageId": "561ad0a3-86bc-4ab1-98a9-7eb09892ddfd",
+      "rootNodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1:root",
+      "activeAttemptId": "run-attempt:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1:attempt:1",
+      "status": "completed",
+      "queuePosition": null,
+      "requestedAt": "2026-10-19T06:46:19.337Z",
+      "startedAt": "2026-10-19T06:46:19.777Z",
+      "completedAt": "2026-10-19T06:46:35.984Z",
+      "checkpointId": "checkpoint:scope:checkpoint-scope%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aname%3Aroot:name:1",
+      "contextHandoffId": null
+     },
+     {
+      "id": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:2",
+      "threadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "ordinal": 2,
+      "providerInstanceId": "codex-bots",
+      "modelSelection": {
+       "instanceId": "codex-bots",
+       "model": "openai.gpt-6-luna"
+      },
+      "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+      "userMessageId": "ada32357-7187-4be9-b5c5-f936423f18d1",
+      "rootNodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A2:root",
+      "activeAttemptId": "run-attempt:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A2:attempt:1",
+      "status": "failed",
+      "queuePosition": null,
+      "requestedAt": "2026-10-19T06:46:45.454Z",
+      "startedAt": "2026-10-19T06:46:45.501Z",
+      "completedAt": "2026-10-19T06:46:53.701Z",
+      "checkpointId": null,
+      "contextHandoffId": null
+     }
+    ],
+    "attempts": [
+     {
+      "id": "run-attempt:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1:attempt:1",
+      "nativeThreadId": "01a152e9-3c61-7930-aecf-391bd43cc732",
+      "runId": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:1",
+      "attemptOrdinal": 1,
+      "rootNodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1:root",
+      "providerInstanceId": "codex-bots",
+      "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+      "providerTurnId": null,
+      "reason": "initial",
+      "status": "completed",
+      "startedAt": "2026-10-19T06:46:19.777Z",
+      "completedAt": "2026-10-19T06:46:35.951Z"
+     },
+     {
+      "id": "run-attempt:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A2:attempt:1",
+      "nativeThreadId": "01a152e9-3c61-7930-aecf-391bd43cc732",
+      "runId": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:2",
+      "attemptOrdinal": 1,
+      "rootNodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A2:root",
+      "providerInstanceId": "codex-bots",
+      "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+      "providerTurnId": null,
+      "reason": "initial",
+      "status": "failed",
+      "startedAt": "2026-10-19T06:46:45.501Z",
+      "completedAt": "2026-10-19T06:46:53.701Z"
+     }
+    ],
+    "nodes": [
+     {
+      "id": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1:root",
+      "threadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "runId": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:1",
+      "parentNodeId": null,
+      "rootNodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1:root",
+      "kind": "root_turn",
+      "status": "completed",
+      "countsForRun": true,
+      "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+      "providerTurnId": null,
+      "nativeItemRef": null,
+      "runtimeRequestId": null,
+      "checkpointScopeId": "checkpoint-scope:thread:8916b619-9aae-4927-b8b9-749f259b6d85:name:root",
+      "startedAt": "2026-10-19T06:46:19.777Z",
+      "completedAt": "2026-10-19T06:46:35.984Z"
+     },
+     {
+      "id": "node:provider:codex:native-item:msg_83ec4a3df502512a8fec3c43563d0745",
+      "threadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "runId": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:1",
+      "parentNodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1:root",
+      "rootNodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1:root",
+      "kind": "assistant_message",
+      "status": "completed",
+      "countsForRun": false,
+      "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+      "providerTurnId": "provider-turn:provider:codex:native-turn:01a152e9-3db0-7642-9d4b-d0250f423790",
+      "nativeItemRef": {
+       "driver": "codex",
+       "nativeId": "msg_83ec4a3df502512a8fec3c43563d0745",
+       "strength": "strong"
+      },
+      "runtimeRequestId": null,
+      "checkpointScopeId": null,
+      "startedAt": "2026-10-19T06:46:35.895Z",
+      "completedAt": "2026-10-19T06:46:35.916Z"
+     },
+     {
+      "id": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A2:root",
+      "threadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "runId": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:2",
+      "parentNodeId": null,
+      "rootNodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A2:root",
+      "kind": "root_turn",
+      "status": "failed",
+      "countsForRun": true,
+      "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+      "providerTurnId": null,
+      "nativeItemRef": null,
+      "runtimeRequestId": null,
+      "checkpointScopeId": "checkpoint-scope:thread:8916b619-9aae-4927-b8b9-749f259b6d85:name:root",
+      "startedAt": "2026-10-19T06:46:45.501Z",
+      "completedAt": "2026-10-19T06:46:53.701Z"
+     }
+    ],
+    "subagents": [],
+    "providerSessions": [
+     {
+      "id": "provider-session:provider-instance:codex-bots:shared",
+      "driver": "codex",
+      "providerInstanceId": "codex-bots",
+      "status": "ready",
+      "cwd": "/home/owner/.openbots/projects/honest-codex",
+      "model": "openai.gpt-5.6-luna",
+      "capabilities": {
+       "sessions": {
+        "supportsMultipleProviderThreadsPerSession": true,
+        "supportsModelSwitchInSession": true,
+        "supportsProviderSwitchingViaHandoff": true,
+        "supportsRuntimeModeSwitchInSession": true,
+        "pendingRequestsSurviveRestart": false
+       },
+       "threads": {
+        "canCreateEmptyThread": true,
+        "canReadThreadSnapshot": true,
+        "canRollbackThread": true,
+        "canForkThread": true,
+        "canForkFromTurn": true,
+        "canForkFromSubagentThread": true,
+        "exposesNativeThreadId": true
+       },
+       "turns": {
+        "exposesNativeTurnId": true,
+        "emitsTurnStarted": true,
+        "emitsTurnCompleted": true,
+        "supportsInterrupt": true,
+        "supportsActiveSteering": true,
+        "supportsSteeringByInterruptRestart": true,
+        "supportsQueuedMessages": true,
+        "terminalStatusQuality": "strong"
+       },
+       "streaming": {
+        "streamsAssistantText": true,
+        "streamsReasoning": true,
+        "streamsToolOutput": true,
+        "streamsPlanText": true,
+        "emitsMessageCompleted": true
+       },
+       "tools": {
+        "exposesToolItemIds": true,
+        "emitsToolStarted": true,
+        "emitsToolCompleted": true,
+        "emitsToolOutput": true,
+        "supportsMcpTools": true,
+        "supportsDynamicToolCallbacks": true
+       },
+       "approvals": {
+        "supportsCommandApproval": true,
+        "supportsFileReadApproval": true,
+        "supportsFileChangeApproval": true,
+        "supportsApplyPatchApproval": true,
+        "approvalsHaveNativeRequestIds": true,
+        "approvalCallbacksAreLiveOnly": true,
+        "approvalsCanOriginateFromSubagents": true
+       },
+       "planning": {
+        "emitsPlanUpdated": true,
+        "emitsTodoList": true,
+        "emitsProposedPlan": true,
+        "supportsStructuredQuestions": true,
+        "planDeltasHaveItemIds": true
+       },
+       "subagents": {
+        "supportsSubagents": true,
+        "exposesSubagentThreadIds": true,
+        "emitsSubagentLifecycle": true,
+        "canWaitForSubagents": true,
+        "canCloseSubagents": true,
+        "canForkSubagentThread": true
+       },
+       "context": {
+        "acceptsSystemContext": true,
+        "acceptsDeveloperContext": true,
+        "acceptsSyntheticUserContext": true,
+        "canGenerateSummaries": true,
+        "canConsumeHandoffSummaries": true,
+        "supportsDeltaHandoff": true,
+        "supportsFullThreadHandoff": true,
+        "maxRecommendedHandoffChars": null
+       },
+       "checkpointing": {
+        "appCanCheckpointFilesystem": true,
+        "supportsNestedCheckpointScopes": true,
+        "providerCanRollbackConversation": true,
+        "providerRollbackReturnsSnapshot": true,
+        "providerCanReadConversationSnapshot": true
+       },
+       "identity": {
+        "nativeThreadIds": "strong",
+        "nativeTurnIds": "strong",
+        "nativeItemIds": "strong",
+        "nativeRequestIds": "strong"
+       },
+       "runtimePolicy": {
+        "enforcement": "native"
+       }
+      },
+      "createdAt": "2026-10-19T06:46:19.398Z",
+      "updatedAt": "2026-10-19T06:46:19.398Z",
+      "lastError": null
+     }
+    ],
+    "providerThreads": [
+     {
+      "id": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+      "driver": "codex",
+      "providerInstanceId": "codex-bots",
+      "providerSessionId": "provider-session:provider-instance:codex-bots:shared",
+      "appThreadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "ownerNodeId": null,
+      "nativeThreadRef": {
+       "driver": "codex",
+       "nativeId": "01a152e9-3c61-7930-aecf-391bd43cc732",
+       "strength": "strong"
+      },
+      "nativeConversationHeadRef": null,
+      "status": "idle",
+      "firstRunOrdinal": 1,
+      "lastRunOrdinal": 2,
+      "handoffIds": [],
+      "forkedFrom": null,
+      "pendingBackgroundTasks": [],
+      "contextUsage": {
+       "usedTokens": 10288,
+       "maxTokens": 258400
+      },
+      "nativeMetadata": null,
+      "goal": null,
+      "createdAt": "2026-10-19T06:46:19.337Z",
+      "updatedAt": "2026-10-19T06:46:53.701Z"
+     }
+    ],
+    "providerTurns": [
+     {
+      "id": "provider-turn:provider:codex:native-turn:01a152e9-3db0-7642-9d4b-d0250f423790",
+      "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+      "nodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1:root",
+      "runAttemptId": "run-attempt:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1:attempt:1",
+      "nativeTurnRef": {
+       "driver": "codex",
+       "nativeId": "01a152e9-3db0-7642-9d4b-d0250f423790",
+       "strength": "strong"
+      },
+      "ordinal": 1,
+      "status": "completed",
+      "startedAt": "2026-10-19T06:46:19.850Z",
+      "completedAt": "2026-10-19T06:46:35.000Z",
+      "tokenUsage": {
+       "usedTokens": 10288,
+       "maxTokens": 258400,
+       "inputTokens": 10283,
+       "cachedInputTokens": 0,
+       "outputTokens": 5,
+       "reasoningOutputTokens": 0,
+       "updatedAt": "2026-10-19T06:46:35.935Z"
+      },
+      "turnTokenUsage": {
+       "usageScope": "main_agent",
+       "cachedInputTokens": 0,
+       "cacheCreationTokens": 10281,
+       "reasoningTokens": 0,
+       "hasSubagents": false,
+       "usageStatus": "complete",
+       "inputTokens": 10283,
+       "outputTokens": 5
+      }
+     },
+     {
+      "id": "provider-turn:provider:codex:native-turn:01a152e9-a219-7fb0-8f70-9fcdb5c19559",
+      "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+      "nodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A2:root",
+      "runAttemptId": "run-attempt:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A2:attempt:1",
+      "nativeTurnRef": {
+       "driver": "codex",
+       "nativeId": "01a152e9-a219-7fb0-8f70-9fcdb5c19559",
+       "strength": "strong"
+      },
+      "ordinal": 2,
+      "status": "failed",
+      "startedAt": "2026-10-19T06:46:45.535Z",
+      "completedAt": "2026-10-19T06:46:53.000Z",
+      "turnTokenUsage": {
+       "usageScope": "main_agent",
+       "hasSubagents": false,
+       "usageStatus": "unavailable"
+      }
+     }
+    ],
+    "runtimeRequests": [],
+    "messages": [
+     {
+      "createdBy": "user",
+      "creationSource": "web",
+      "id": "561ad0a3-86bc-4ab1-98a9-7eb09892ddfd",
+      "threadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "runId": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:1",
+      "nodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1:root",
+      "role": "user",
+      "text": "Reply with the single word: hello",
+      "attachments": [],
+      "streaming": false,
+      "createdAt": "2026-10-19T06:46:19.337Z",
+      "updatedAt": "2026-10-19T06:46:19.337Z"
+     },
+     {
+      "createdBy": "agent",
+      "creationSource": "provider",
+      "id": "message:provider:codex:native-item:msg_83ec4a3df502512a8fec3c43563d0745",
+      "threadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "runId": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:1",
+      "nodeId": "node:provider:codex:native-item:msg_83ec4a3df502512a8fec3c43563d0745",
+      "role": "assistant",
+      "text": "hello",
+      "attachments": [],
+      "streaming": false,
+      "createdAt": "2026-10-19T06:46:35.895Z",
+      "updatedAt": "2026-10-19T06:46:35.916Z"
+     },
+     {
+      "createdBy": "user",
+      "creationSource": "web",
+      "id": "ada32357-7187-4be9-b5c5-f936423f18d1",
+      "threadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "runId": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:2",
+      "nodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A2:root",
+      "role": "user",
+      "text": "Reply with the single word: again",
+      "attachments": [],
+      "streaming": false,
+      "createdAt": "2026-10-19T06:46:45.454Z",
+      "updatedAt": "2026-10-19T06:46:45.454Z"
+     }
+    ],
+    "plans": [],
+    "turnItems": [
+     {
+      "id": "turn-item:message:561ad0a3-86bc-4ab1-98a9-7eb09892ddfd",
+      "threadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "runId": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:1",
+      "nodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1:root",
+      "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+      "providerTurnId": null,
+      "nativeItemRef": null,
+      "parentItemId": null,
+      "ordinal": 1000001,
+      "status": "completed",
+      "title": null,
+      "startedAt": "2026-10-19T06:46:19.337Z",
+      "completedAt": "2026-10-19T06:46:19.337Z",
+      "updatedAt": "2026-10-19T06:46:19.337Z",
+      "createdBy": "user",
+      "creationSource": "web",
+      "type": "user_message",
+      "messageId": "561ad0a3-86bc-4ab1-98a9-7eb09892ddfd",
+      "inputIntent": "turn_start",
+      "text": "Reply with the single word: hello",
+      "attachments": []
+     },
+     {
+      "id": "turn-item:provider:codex:native-item:msg_83ec4a3df502512a8fec3c43563d0745",
+      "threadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "runId": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:1",
+      "nodeId": "node:provider:codex:native-item:msg_83ec4a3df502512a8fec3c43563d0745",
+      "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+      "providerTurnId": "provider-turn:provider:codex:native-turn:01a152e9-3db0-7642-9d4b-d0250f423790",
+      "nativeItemRef": {
+       "driver": "codex",
+       "nativeId": "msg_83ec4a3df502512a8fec3c43563d0745",
+       "strength": "strong"
+      },
+      "parentItemId": null,
+      "ordinal": 1000002,
+      "status": "completed",
+      "title": null,
+      "startedAt": "2026-10-19T06:46:35.895Z",
+      "completedAt": "2026-10-19T06:46:35.916Z",
+      "updatedAt": "2026-10-19T06:46:35.916Z",
+      "type": "assistant_message",
+      "messageId": "message:provider:codex:native-item:msg_83ec4a3df502512a8fec3c43563d0745",
+      "text": "hello",
+      "streaming": false
+     },
+     {
+      "id": "turn-item:provider:codex:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253A8916b619-9aae-4927-b8b9-749f259b6d85%253Aname%253Aroot%3Aname%3A1",
+      "threadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "runId": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:1",
+      "nodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1:root",
+      "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+      "providerTurnId": null,
+      "nativeItemRef": null,
+      "parentItemId": null,
+      "ordinal": 1000003,
+      "status": "completed",
+      "title": null,
+      "startedAt": "2026-10-19T06:46:35.984Z",
+      "completedAt": "2026-10-19T06:46:35.984Z",
+      "updatedAt": "2026-10-19T06:46:35.984Z",
+      "type": "checkpoint",
+      "checkpointId": "checkpoint:scope:checkpoint-scope%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aname%3Aroot:name:1",
+      "scopeId": "checkpoint-scope:thread:8916b619-9aae-4927-b8b9-749f259b6d85:name:root",
+      "files": []
+     },
+     {
+      "id": "turn-item:message:ada32357-7187-4be9-b5c5-f936423f18d1",
+      "threadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "runId": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:2",
+      "nodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A2:root",
+      "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+      "providerTurnId": null,
+      "nativeItemRef": null,
+      "parentItemId": null,
+      "ordinal": 2000001,
+      "status": "completed",
+      "title": null,
+      "startedAt": "2026-10-19T06:46:45.454Z",
+      "completedAt": "2026-10-19T06:46:45.454Z",
+      "updatedAt": "2026-10-19T06:46:45.454Z",
+      "createdBy": "user",
+      "creationSource": "web",
+      "type": "user_message",
+      "messageId": "ada32357-7187-4be9-b5c5-f936423f18d1",
+      "inputIntent": "turn_start",
+      "text": "Reply with the single word: again",
+      "attachments": []
+     },
+     {
+      "id": "turn-item:provider:codex:native-item:terminal-failure%3Aprovider-turn%3Aprovider%3Acodex%3Anative-turn%3A01a152e9-a219-7fb0-8f70-9fcdb5c19559",
+      "threadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "runId": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:2",
+      "nodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A2:root",
+      "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+      "providerTurnId": "provider-turn:provider:codex:native-turn:01a152e9-a219-7fb0-8f70-9fcdb5c19559",
+      "nativeItemRef": null,
+      "parentItemId": null,
+      "ordinal": 2000002,
+      "status": "failed",
+      "title": "Provider error",
+      "startedAt": "2026-10-19T06:46:45.880Z",
+      "completedAt": "2026-10-19T06:46:53.697Z",
+      "updatedAt": "2026-10-19T06:46:53.697Z",
+      "type": "error",
+      "failure": {
+       "class": "provider_error",
+       "message": "unexpected status 404 Not Found: The model 'openai.gpt-6-luna' does not exist, url: https://bedrock-mantle.us-east-2.api.aws/openai/v1/responses, request id: req_fixture",
+       "code": "httpConnectionFailed",
+       "retryable": null
+      },
+      "retry": {
+       "attempt": 5,
+       "maxAttempts": 5,
+       "retryDelayMs": null
+      }
+     }
+    ],
+    "checkpointScopes": [
+     {
+      "id": "checkpoint-scope:thread:8916b619-9aae-4927-b8b9-749f259b6d85:name:root",
+      "threadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "runId": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:2",
+      "nodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A2:root",
+      "parentScopeId": null,
+      "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+      "kind": "root_run",
+      "ordinalWithinParent": 0,
+      "advancesAppRunCount": true,
+      "cwd": "/home/owner/.openbots/projects/honest-codex",
+      "createdAt": "2026-10-19T06:46:45.454Z"
+     }
+    ],
+    "checkpoints": [
+     {
+      "id": "checkpoint:scope:checkpoint-scope%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aname%3Aroot:name:0",
+      "threadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "scopeId": "checkpoint-scope:thread:8916b619-9aae-4927-b8b9-749f259b6d85:name:root",
+      "runId": null,
+      "nodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1:root",
+      "parentCheckpointId": null,
+      "ordinalWithinScope": 0,
+      "appRunOrdinal": null,
+      "ref": "refs/t3/orchestration-v2/checkpoints/Zml4dHVyZQ/ordinal/0",
+      "status": "missing",
+      "files": [],
+      "capturedAt": "2026-10-19T06:46:19.337Z"
+     },
+     {
+      "id": "checkpoint:scope:checkpoint-scope%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aname%3Aroot:name:1",
+      "threadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "scopeId": "checkpoint-scope:thread:8916b619-9aae-4927-b8b9-749f259b6d85:name:root",
+      "runId": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:1",
+      "nodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1:root",
+      "parentCheckpointId": "checkpoint:scope:checkpoint-scope%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aname%3Aroot:name:0",
+      "ordinalWithinScope": 1,
+      "appRunOrdinal": 1,
+      "ref": "refs/t3/orchestration-v2/checkpoints/Zml4dHVyZQ/ordinal/1",
+      "status": "missing",
+      "files": [],
+      "capturedAt": "2026-10-19T06:46:35.984Z"
+     }
+    ],
+    "contextHandoffs": [],
+    "contextTransfers": [],
+    "visibleTurnItems": [
+     {
+      "position": 0,
+      "visibility": "local",
+      "sourceThreadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "sourceItemId": "turn-item:message:561ad0a3-86bc-4ab1-98a9-7eb09892ddfd",
+      "item": {
+       "id": "turn-item:message:561ad0a3-86bc-4ab1-98a9-7eb09892ddfd",
+       "threadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+       "runId": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:1",
+       "nodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1:root",
+       "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+       "providerTurnId": null,
+       "nativeItemRef": null,
+       "parentItemId": null,
+       "ordinal": 1000001,
+       "status": "completed",
+       "title": null,
+       "startedAt": "2026-10-19T06:46:19.337Z",
+       "completedAt": "2026-10-19T06:46:19.337Z",
+       "updatedAt": "2026-10-19T06:46:19.337Z",
+       "createdBy": "user",
+       "creationSource": "web",
+       "type": "user_message",
+       "messageId": "561ad0a3-86bc-4ab1-98a9-7eb09892ddfd",
+       "inputIntent": "turn_start",
+       "text": "Reply with the single word: hello",
+       "attachments": []
+      }
+     },
+     {
+      "position": 1,
+      "visibility": "local",
+      "sourceThreadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "sourceItemId": "turn-item:provider:codex:native-item:msg_83ec4a3df502512a8fec3c43563d0745",
+      "item": {
+       "id": "turn-item:provider:codex:native-item:msg_83ec4a3df502512a8fec3c43563d0745",
+       "threadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+       "runId": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:1",
+       "nodeId": "node:provider:codex:native-item:msg_83ec4a3df502512a8fec3c43563d0745",
+       "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+       "providerTurnId": "provider-turn:provider:codex:native-turn:01a152e9-3db0-7642-9d4b-d0250f423790",
+       "nativeItemRef": {
+        "driver": "codex",
+        "nativeId": "msg_83ec4a3df502512a8fec3c43563d0745",
+        "strength": "strong"
+       },
+       "parentItemId": null,
+       "ordinal": 1000002,
+       "status": "completed",
+       "title": null,
+       "startedAt": "2026-10-19T06:46:35.895Z",
+       "completedAt": "2026-10-19T06:46:35.916Z",
+       "updatedAt": "2026-10-19T06:46:35.916Z",
+       "type": "assistant_message",
+       "messageId": "message:provider:codex:native-item:msg_83ec4a3df502512a8fec3c43563d0745",
+       "text": "hello",
+       "streaming": false
+      }
+     },
+     {
+      "position": 2,
+      "visibility": "local",
+      "sourceThreadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "sourceItemId": "turn-item:provider:codex:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253A8916b619-9aae-4927-b8b9-749f259b6d85%253Aname%253Aroot%3Aname%3A1",
+      "item": {
+       "id": "turn-item:provider:codex:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253A8916b619-9aae-4927-b8b9-749f259b6d85%253Aname%253Aroot%3Aname%3A1",
+       "threadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+       "runId": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:1",
+       "nodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1:root",
+       "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+       "providerTurnId": null,
+       "nativeItemRef": null,
+       "parentItemId": null,
+       "ordinal": 1000003,
+       "status": "completed",
+       "title": null,
+       "startedAt": "2026-10-19T06:46:35.984Z",
+       "completedAt": "2026-10-19T06:46:35.984Z",
+       "updatedAt": "2026-10-19T06:46:35.984Z",
+       "type": "checkpoint",
+       "checkpointId": "checkpoint:scope:checkpoint-scope%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aname%3Aroot:name:1",
+       "scopeId": "checkpoint-scope:thread:8916b619-9aae-4927-b8b9-749f259b6d85:name:root",
+       "files": []
+      }
+     },
+     {
+      "position": 3,
+      "visibility": "local",
+      "sourceThreadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "sourceItemId": "turn-item:message:ada32357-7187-4be9-b5c5-f936423f18d1",
+      "item": {
+       "id": "turn-item:message:ada32357-7187-4be9-b5c5-f936423f18d1",
+       "threadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+       "runId": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:2",
+       "nodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A2:root",
+       "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+       "providerTurnId": null,
+       "nativeItemRef": null,
+       "parentItemId": null,
+       "ordinal": 2000001,
+       "status": "completed",
+       "title": null,
+       "startedAt": "2026-10-19T06:46:45.454Z",
+       "completedAt": "2026-10-19T06:46:45.454Z",
+       "updatedAt": "2026-10-19T06:46:45.454Z",
+       "createdBy": "user",
+       "creationSource": "web",
+       "type": "user_message",
+       "messageId": "ada32357-7187-4be9-b5c5-f936423f18d1",
+       "inputIntent": "turn_start",
+       "text": "Reply with the single word: again",
+       "attachments": []
+      }
+     },
+     {
+      "position": 4,
+      "visibility": "local",
+      "sourceThreadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+      "sourceItemId": "turn-item:provider:codex:native-item:terminal-failure%3Aprovider-turn%3Aprovider%3Acodex%3Anative-turn%3A01a152e9-a219-7fb0-8f70-9fcdb5c19559",
+      "item": {
+       "id": "turn-item:provider:codex:native-item:terminal-failure%3Aprovider-turn%3Aprovider%3Acodex%3Anative-turn%3A01a152e9-a219-7fb0-8f70-9fcdb5c19559",
+       "threadId": "8916b619-9aae-4927-b8b9-749f259b6d85",
+       "runId": "run:thread:8916b619-9aae-4927-b8b9-749f259b6d85:ordinal:2",
+       "nodeId": "node:run:run%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A2:root",
+       "providerThreadId": "provider-thread:provider:codex:native-thread:pending%3Arun%3Athread%3A8916b619-9aae-4927-b8b9-749f259b6d85%3Aordinal%3A1",
+       "providerTurnId": "provider-turn:provider:codex:native-turn:01a152e9-a219-7fb0-8f70-9fcdb5c19559",
+       "nativeItemRef": null,
+       "parentItemId": null,
+       "ordinal": 2000002,
+       "status": "failed",
+       "title": "Provider error",
+       "startedAt": "2026-10-19T06:46:45.880Z",
+       "completedAt": "2026-10-19T06:46:53.697Z",
+       "updatedAt": "2026-10-19T06:46:53.697Z",
+       "type": "error",
+       "failure": {
+        "class": "provider_error",
+        "message": "unexpected status 404 Not Found: The model 'openai.gpt-6-luna' does not exist, url: https://bedrock-mantle.us-east-2.api.aws/openai/v1/responses, request id: req_fixture",
+        "code": "httpConnectionFailed",
+        "retryable": null
+       },
+       "retry": {
+        "attempt": 5,
+        "maxAttempts": 5,
+        "retryDelayMs": null
+       }
+      }
+     }
+    ],
+    "updatedAt": "2026-10-19T06:46:53.701Z"
+   }
+  }
+ ]
+}

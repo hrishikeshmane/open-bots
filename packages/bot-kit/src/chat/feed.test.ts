@@ -909,3 +909,26 @@ describe.skipIf(!hasFake)("feed: a failed step stays out of the fold (simplify-v
     expect(opened[0]!.steps.some((step) => step.status === "fail")).toBe(true);
   });
 });
+
+// v0.6 V5 (the gpt-6-luna observation, PLAN.md): real Codex 0.162.1 on Amazon Bedrock through the
+// pinned T3 (scripts/qa/codex-honesty-e2e.ts --real). Bedrock refuses the model with a 404, Codex
+// retries it 5 times in about 8 s, then T3 records one failed error item: the model card, never silence.
+describe("a real Codex run on a model Bedrock refuses", () => {
+  const recorded = JSON.parse(fs.readFileSync(path.join(repo, "packages/t3-adapter/src/testdata/codex-real-model-404.json"), "utf8")) as { stream: unknown[] };
+
+  it("shows the model card naming the run's model, with the provider's words folded", () => {
+    const rows = derive(replayThreadChat(recorded.stream)!);
+    const errors = rows.filter((row): row is Extract<BotFeedRow, { kind: "error" }> => row.kind === "error");
+    expect(errors).toEqual([
+      expect.objectContaining({
+        title: "This model isn't available on your account",
+        cause: "model-unavailable",
+        model: "openai.gpt-6-luna",
+        details: expect.stringContaining("The model 'openai.gpt-6-luna' does not exist"),
+      }),
+    ]);
+    // The earlier reply stays the Bot's.
+    expect(rows.filter((row) => row.kind === "assistant").map((row) => (row as { text: string }).text)).toEqual(["hello"]);
+  });
+});
+

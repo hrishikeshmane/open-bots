@@ -406,3 +406,24 @@ describe("the full thread record (usage.backfillAtom, RC-06)", () => {
     expect(big.text()).toBeNull();
   });
 });
+
+describe("a real Codex Bot's tokens (v0.6 V5)", () => {
+  const here = NodePath.dirname(fileURLToPath(import.meta.url));
+  // Real Codex 0.162.1 on Amazon Bedrock through the pinned T3 (scripts/qa/codex-honesty-e2e.ts --real):
+  // a reply on openai.gpt-5.6-luna, then a run Bedrock refused on openai.gpt-6-luna.
+  const fixture = JSON.parse(NodeFS.readFileSync(NodePath.join(here, "testdata", "codex-real-model-404.json"), "utf8")) as { stream: ReadonlyArray<{ projection: unknown }> };
+  const text = JSON.stringify({ projection: fixture.stream[0]!.projection });
+
+  it("reads T3's per-turn record of a Codex reply as tokens, never as not reported", () => {
+    const usage = Effect.runSync(usageOfThreadRecord(text));
+    const [reply, refused] = usage.turns;
+    // Codex counts Bedrock's cache writes inside its input: 10,283 input, 10,281 of them cache writes.
+    expect(reply).toMatchObject({ status: "completed", usageStatus: "complete", tokensPartial: false, tokens: { uncachedInput: 2, cachedInput: 0, cacheCreation: 10_281, output: 5, reasoning: 0 } });
+    // The refused run never reached the model: T3 says so, and it counts as no tokens.
+    expect(refused).toMatchObject({ status: "failed", usageStatus: "unavailable", tokens: null });
+    expect(usage.runs.map((run) => [run.status, run.model?.model])).toEqual([
+      ["completed", "openai.gpt-5.6-luna"],
+      ["failed", "openai.gpt-6-luna"],
+    ]);
+  });
+});

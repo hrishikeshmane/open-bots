@@ -239,7 +239,7 @@ Normal mode works end to end with custom state and ports (`~/opne-bots-dev/qa/fr
 `feat/codex-bots` is merged (b16b327) after Fable r1 and r2 and a security review, all SHIP. The live check passed on real Codex (gpt-5.6-luna on Bedrock), 4 turns and about 75k tokens: a command card where Allow once ran the command in the sandbox, and a file-change card where Allow once wrote USER.md. The canary shows nothing of the run in `~/.codex`, `~/.claude` or `~/.mcp.json`. Known gaps:
 - connectors are off for Codex Bots;
 - an approved command can read another Bot's folder (needs per-Bot profiles, v1.1);
-- Codex token usage isn't shown in the details pane yet;
+- ~~Codex token usage isn't shown in the details pane yet;~~ shown (v0.6 V5, 2026-10-19: T3 records each Codex turn's tokens; one real Bedrock turn read 10.3k in the pane);
 - T3's own UI can answer approvals past the gate (only the user, and it's documented in the UI).
 
 ## Real-Claude QA round 2: no-ship, close (2026-10-16)
@@ -539,6 +539,7 @@ The field has converged on our product shape, so we compete on DEFAULTS AND POST
   - QA's first pass was NO-SHIP: version still 0.4.0, a bare `npx openbots` ran `status` (since v0.4), real Claude rooms paused every two turns (the adapter dropped T3's token object). All fixed and reviewed, with the P2 UI items (room card docked at 390, exact-budget pause lifting on the new day, needs-you from a handoff chat, inert tiles).
   - Decided (data): room budget 1M tokens a day by default (a real one-line reply is ~19k); New room lives on the New Bot page (2+ Bots); npm 11's emptied npx copy is detected and named, not prevented (T3's platform package).
   - Open, P3 (v0.5.1): copy ("Settings › Bots runtime" paths, a disabled-instance line, the Bedrock hint, server "thread" lines in `logs`), "shell watch failed" logged at start, room row lag from Home, Stop all toast vs banner, same-version update notice, docs (sandbox-without-root path, commands, rooms needs 2 Bots, shots at 1M), the named-chats list cap, verify:rooms-offline scratch on interrupt.
+- **v0.6 "Out the door" plan** (`docs/build/v06-plan.md`, Fable, 2026-10-19): publish (npm + public repo), the Funnel public link, a Telegram bridge (new D5), macOS, Codex honesty smalls, a T3 bump; awaiting the owner's go and decisions D1–D5.
 - **Handoffs and Rooms: design approved with changes** (`docs/hld/handoffs-rooms.md`, Fable r1 in `design-review/handoffs-rooms-r1.md`).
   - **Phase 1 scope:**
     - depth 1 only, and every answer waits for the owner's tap;
@@ -558,7 +559,7 @@ The field has converged on our product shape, so we compete on DEFAULTS AND POST
     - Stop all pausing the worker;
     - per-handoff side threads (T14's v1.1 shape, now that side chats exist);
     - Rooms.
-- **A Codex turn that fails at once on a model id (unverified):** in the handoffs measurement, three codex-bots turns on `openai.gpt-6-luna` (listed by T3 for the instance) ended `failed` within seconds, with no reply and no card. The script didn't capture whether T3 recorded an error item, so it's unknown whether the chat showed the owner an error card or went silent. Reproduce with one Codex turn on that model when real turns are allowed, and check the chat. If it's silent, give the run a "model not available" card (bot-kit `modelUnavailable`).
+- ~~**A Codex turn that fails at once on a model id (unverified):**~~ Verified, not silent (v0.6 V5, 2026-10-19): Bedrock answers `openai.gpt-6-luna` with a 404 ("The model … does not exist"), Codex retries it 5 times in about 8 s, and T3 records one failed error item, which the chat shows as the model card. Its one-click switch offered the first listed model, GPT-6.1 Sol (the priciest); it now offers a model that replied in the chat, else the light tier. Regression fixture `packages/t3-adapter/src/testdata/codex-real-model-404.json`. The original note: in the handoffs measurement, three codex-bots turns on `openai.gpt-6-luna` (listed by T3 for the instance) ended `failed` within seconds, with no reply and no card. The script didn't capture whether T3 recorded an error item, so it's unknown whether the chat showed the owner an error card or went silent. Reproduce with one Codex turn on that model when real turns are allowed, and check the chat. If it's silent, give the run a "model not available" card (bot-kit `modelUnavailable`).
 - **Queue errors:** `resumeQueue` and `cancelQueued` drop T3's errors (the tray stays as it was, so it's visible); toast them like `steerQueued`.
 - **Roster refetch:** add a 2–5 s minimum interval to focus/visibility Bot directory refetches (QA fix review nit).
 - **F1 (roster):** skip roster navigation commands (⌘1…9, ⌥↑↓) while an `aria-modal` dialog is open; retry a failed or timed-out preview fetch with backoff instead of waiting for the next run; the screenshot script should wait for previews before Settings shots.

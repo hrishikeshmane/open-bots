@@ -48,8 +48,8 @@ async function step(label, command, commandArgs, options = {}) {
   if (code !== 0) {
     fail(
       `${label} failed (exit ${code}). Nothing was committed. To return to the previous pin: ` +
-        "`git restore t3-pin.json apps/openbots/package.json && npm run setup` " +
-        "(setup checks vendor/t3code out at the commit HEAD records).",
+        "`git restore --staged vendor/t3code && git restore t3-pin.json apps/openbots/package.json && npm run setup` " +
+        "(setup checks vendor/t3code out at the commit the index records).",
     );
   }
 }
@@ -69,6 +69,8 @@ if (mainMode) {
   commit = capture("git", ["rev-parse", `${tag}^{commit}`], { cwd: t3Root });
 }
 capture("git", ["checkout", "--detach", commit], { cwd: t3Root });
+// Stage the gitlink: lockstep and setup read the index, so the new pin is the recorded one.
+if (!mainMode) capture("git", ["add", "vendor/t3code"], { cwd: repoRoot });
 log(`vendor/t3code now at ${commit.slice(0, 10)}${tag ? ` (${tag})` : " (main)"}`);
 
 if (!mainMode) {
@@ -93,6 +95,8 @@ await install();
 if (!mainMode) await step("lockstep", process.execPath, [path.join(repoRoot, "scripts", "check-lockstep.mjs")]);
 await step("typecheck", process.execPath, [path.join(repoRoot, "scripts", "ws.mjs"), "typecheck"]);
 await step("test", process.execPath, [path.join(repoRoot, "scripts", "ws.mjs"), "test"]);
+// The launcher's suite: t3Tools.test.mjs fails here when the new T3 defines a tool nobody classified.
+await step("launcher tests", "npm", ["--prefix", path.join(repoRoot, "apps", "openbots"), "run", "-s", "test"]);
 await step("build", process.execPath, [path.join(repoRoot, "scripts", "ws.mjs"), "build"]);
 // Codex Bots against the new T3's parameters and the installed Codex (no model: loopback stubs in a
 // netns). Exit 2 = no native Codex here: skipped, said so. A pass re-stamps the binary (codexVerify.mjs).
@@ -111,6 +115,10 @@ if (mainMode) {
   log(`all checks passed for ${tag}. Next:`);
   log("  npm run sync-ui -- update        # refresh bot-ui copies if any changed, then re-run checks");
   log("  npm run t3 -- restart            # run the new server; smoke: npm run smoke:fake");
+  log("  Codex Bots through the new T3 (stub model, private ports; bot-web's build is fresh):");
+  log("    OPEN_BOTS_WEB_PORT=5241 npm run preview:web &   # then, against it:");
+  log("    node scripts/qa/codex-bots-stub-e2e.ts --web-port 5241   # the approval gate");
+  log("    node scripts/qa/codex-honesty-e2e.ts --web-port 5241     # tokens in the pane, the model card");
   log(`  git add vendor/t3code t3-pin.json apps/openbots/package.json packages/bot-ui`);
   log(`  git commit -m "chore(t3): bump to ${tag}"`);
 }

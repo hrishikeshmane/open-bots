@@ -589,7 +589,11 @@ command cards offer Allow once only (`npm run codex:check`, a notice at the end 
 check`, the readiness "Codex approvals" warning, also in Settings; `t3:bump` reruns the suite). `node scripts/qa/codex-bots-stub-e2e.ts
 --web-port N [--fake-home]` runs the gate end to end through a private T3 with a loopback stub as
 the model (no model call): nativeId = call_id per kind, verdicts, bot-web's buttons, refused
-injected accepts. Saved approval rules ("Always allow", docs/hld/saved-rules.md §16, in progress) keep
+injected accepts. `node scripts/qa/codex-honesty-e2e.ts --web-port N [--shots DIR] [--dump DIR] [--real]`
+(v0.6 V5) does the same for a Codex Bot's tokens in the details pane and a run on a model the stub
+refuses (404 `model_not_found`): the model card, its switch offering the model that replied in the
+chat; `--real` is two tiny real turns (the second on `openai.gpt-6-luna`, which Bedrock refuses).
+Saved approval rules ("Always allow", docs/hld/saved-rules.md §16, in progress) keep
 each Bot's rules in `<state>/rules/<botId>.json` (0600, `rules.mjs`, denied to every Bot), matched
 byte for byte (`ruleMatch.mjs`), and are answered through the launcher's own T3 session:
 `node scripts/qa/rules-scope-e2e.ts [--t3-port 4975 --control-port 4976]` (a private throwaway stack) proves that session can answer a card and that
@@ -1554,9 +1558,18 @@ into the pnpm store) + 300 MB launcher `node_modules`.
 
 `npm run t3:bump` (newest nightly) or `npm run t3:bump -- <tag>`: moves the submodule,
 `t3-pin.json` and the launcher's exact `t3` dependency together, reinstalls, runs lockstep,
-typecheck, tests and build, and lists changed bot-ui copies. Then `npm run sync-ui -- update`,
-re-run `npm run check -- --build --smoke`, and commit what it prints. Weekly by default; CI runs
-a daily compile canary against T3 main (`.github/workflows/t3-canary.yml`).
+typecheck, tests, build and `verify:codex-bots-offline`, and lists changed bot-ui copies. Then
+`npm run sync-ui -- update`, re-run `npm run check -- --build --smoke`, run the two Codex e2es it
+prints against a fresh `preview:web` (`scripts/qa/codex-bots-stub-e2e.ts`: the approval gate;
+`scripts/qa/codex-honesty-e2e.ts`: a Codex turn's tokens in the details pane and the model card; both
+on a stub model, private ports), and commit what it prints. Weekly by default; CI runs
+a daily compile canary against T3 main (`.github/workflows/t3-canary.yml`). The bump stages the
+`vendor/t3code` gitlink (lockstep and setup read the index) and runs the launcher's suite too
+(`t3Tools.test.mjs`). **Ceiling: v0.1.1-nightly.20261016.3190.** From `.3203` on, npm `t3` has no
+`@t3code/t3-<os>-<arch>` package: its 6 KB `bin/t3.mjs` downloads the server from the GitHub
+Release at first run, checked only against that release's own SHA256SUMS, into
+`$T3CODE_HOME/runtime/versions/`. `runtime.mjs`/`install.mjs` need a design (a pinned archive
+hash in `t3-pin.json`, offline installs, the glibc copy) before the pin can pass it (v0.6 V6).
 
 ## Commits
 

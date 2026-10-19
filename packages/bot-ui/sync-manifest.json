@@ -5,32 +5,32 @@
       "upstream": "components/chat/ComposerBanner.tsx",
       "local": "src/chat/ComposerBanner.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/chat/ComposerBannerStack.tsx",
       "local": "src/chat/ComposerBannerStack.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/chat/ComposerControl.tsx",
       "local": "src/chat/ComposerControl.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/files/BrowserDocumentFrame.tsx",
       "local": "src/chat/HtmlRenderDocument.tsx",
       "mode": "adapted",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5",
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45",
       "note": "HtmlRenderDocument only; theme is a prop instead of useHtmlRenderTheme"
     },
     {
       "upstream": "components/chat/HtmlRenderFrame.tsx",
       "local": "src/chat/HtmlRenderFrame.tsx",
       "mode": "adapted",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5",
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45",
       "note": "props only: src/failed/theme/onOpen replace the asset-URL hooks and ChatFileAttachment"
     },
     {
@@ -51,279 +51,279 @@
       "upstream": "components/chat/ComposerPendingUserInputPanel.tsx",
       "local": "src/chat/PendingUserInput.tsx",
       "mode": "adapted",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5",
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45",
       "note": "our question rows: lettered options as keys, free text in the card (the composer stays the chat's), Answer for what a tap can't finish"
     },
     {
       "upstream": "components/chat/WorkLog.tsx",
       "local": "src/chat/WorkLog.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/alert-dialog.tsx",
       "local": "src/components/alert-dialog.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/alert.tsx",
       "local": "src/components/alert.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/AnimatedHeight.tsx",
       "local": "src/components/AnimatedHeight.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/autocomplete.tsx",
       "local": "src/components/autocomplete.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/badge.tsx",
       "local": "src/components/badge.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/button.tsx",
       "local": "src/components/button.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/checkbox.tsx",
       "local": "src/components/checkbox.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/collapsible-section-header.tsx",
       "local": "src/components/collapsible-section-header.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/collapsible.tsx",
       "local": "src/components/collapsible.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/combobox.tsx",
       "local": "src/components/combobox.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/command.tsx",
       "local": "src/components/command.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/dialog-styles.ts",
       "local": "src/components/dialog-styles.ts",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/dialog.tsx",
       "local": "src/components/dialog.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/DiffPanelShell.tsx",
       "local": "src/components/DiffPanelShell.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/empty.tsx",
       "local": "src/components/empty.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/settings/FoldedSettingsSection.tsx",
       "local": "src/components/FoldedSettingsSection.tsx",
       "mode": "adapted",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5",
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45",
       "note": "opens on a targeted #hash instead of the settings-search context; the outside-header variant dropped"
     },
     {
       "upstream": "components/ui/group.tsx",
       "local": "src/components/group.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/input-group.tsx",
       "local": "src/components/input-group.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/input.tsx",
       "local": "src/components/input.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/kbd.tsx",
       "local": "src/components/kbd.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/label.tsx",
       "local": "src/components/label.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/menu.tsx",
       "local": "src/components/menu.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/middle-truncate.tsx",
       "local": "src/components/middle-truncate.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/number-field.tsx",
       "local": "src/components/number-field.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/popover.tsx",
       "local": "src/components/popover.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/preview-card.tsx",
       "local": "src/components/preview-card.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/qr-code.tsx",
       "local": "src/components/qr-code.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/radio-group.tsx",
       "local": "src/components/radio-group.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/RightPanelSheet.tsx",
       "local": "src/components/RightPanelSheet.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/scroll-area.tsx",
       "local": "src/components/scroll-area.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/select.tsx",
       "local": "src/components/select.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/separator.tsx",
       "local": "src/components/separator.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/settings/SettingsGroup.tsx",
       "local": "src/components/SettingsGroup.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/sheet.tsx",
       "local": "src/components/sheet.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/skeleton.tsx",
       "local": "src/components/skeleton.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/spinner.tsx",
       "local": "src/components/spinner.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/switch.tsx",
       "local": "src/components/switch.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/table.tsx",
       "local": "src/components/table.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/textarea.tsx",
       "local": "src/components/textarea.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/toggle-group.tsx",
       "local": "src/components/toggle-group.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/toggle.tsx",
       "local": "src/components/toggle.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/tooltip.tsx",
       "local": "src/components/tooltip.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/ui/wizard.tsx",
       "local": "src/components/wizard.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "hooks/useCopyToClipboard.ts",
       "local": "src/hooks/useCopyToClipboard.ts",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "env.ts",
@@ -336,13 +336,13 @@
       "upstream": "lib/observeResize.ts",
       "local": "src/lib/observeResize.ts",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "components/Sidebar.motion.ts",
       "local": "src/lib/Sidebar.motion.ts",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "lib/utils.ts",
@@ -355,13 +355,13 @@
       "upstream": "lib/visibleAnimation.ts",
       "local": "src/lib/visibleAnimation.ts",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "lib/windowControlsOverlay.ts",
       "local": "src/lib/windowControlsOverlay.ts",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "lib/syntaxHighlighting.ts",
@@ -381,13 +381,13 @@
       "upstream": "components/chat/HighlightedCodeLines.tsx",
       "local": "src/markdown/HighlightedCodeLines.tsx",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     },
     {
       "upstream": "markdown-incremental.ts",
       "local": "src/markdown/incremental.ts",
       "mode": "copy",
-      "commit": "7b6d90757415f7897bac1a39e42cfb1331c97ee5"
+      "commit": "9b150f791b8d3c8b284c3c701d2c1ef8aa14df45"
     }
   ]
 }

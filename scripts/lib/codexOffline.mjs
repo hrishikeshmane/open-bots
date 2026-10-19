@@ -124,7 +124,8 @@ export const patchCall = (callId, patchBody) => execCall(callId, `apply_patch <<
 /**
  * A loopback Responses API (SSE). `turns` is the list of model outputs, one per POST to
  * `…/responses`, each an array of output items or a function of the request body returning one
- * (to use what Codex returned, e.g. a process session id); past its end it answers "done". Every request is
+ * (to use what Codex returned, e.g. a process session id), or `{ httpError: { status, body } }` for a refusal;
+ * past its end it answers "done". Every request is
  * kept (`requests`, bodies parsed) so checks can read what Codex sent: instructions, tools,
  * function call outputs. Other paths answer 404 and are kept too (ChatGPT-mode checks).
  */
@@ -146,7 +147,14 @@ export async function startResponsesStub({ turns = [], port = 0 } = {}) {
         return;
       }
       const next = queue.shift();
-      const items = (typeof next === "function" ? next(parsed ?? {}) : next) ?? [message("done")];
+      const answer = typeof next === "function" ? next(parsed ?? {}) : next;
+      // `{ httpError: { status, body } }`: the API refuses the request (a model it doesn't offer).
+      if (answer && !Array.isArray(answer) && answer.httpError) {
+        res.writeHead(answer.httpError.status, { "content-type": "application/json" });
+        res.end(JSON.stringify(answer.httpError.body));
+        return;
+      }
+      const items = answer ?? [message("done")];
       const n = requests.length;
       const sse = (type, payload) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...payload })}\n\n`);
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
@@ -239,6 +247,14 @@ export async function startMcpStub({ tools, port = 0 }) {
 export const SUPERVISED_TURN = Object.freeze({ approvalPolicy: "untrusted", approvalsReviewer: "user", sandboxPolicy: { type: "readOnly" } });
 
 /**
+ * The config overrides the pinned T3 sends with every thread/start and thread/resume
+ * (CodexAdapterV2.ts `CODEX_THREAD_CONFIG`, and its `t3-code` entry's tool timeout), so the
+ * suite's sessions see what a Bot's session sees under `--strict-config`. Update on a T3 bump.
+ */
+export const T3_THREAD_CONFIG = Object.freeze({ "tools.update_plan.enabled": true, mcp_optional_startup_grace_ms: 10_000 });
+const T3_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
+
+/**
  * `codex app-server` over stdio, driven like T3: initialize (clientInfo "T3 Code",
  * experimentalApi), thread/start with T3's per-thread config (CodexAdapterV2.ts
  * codexThreadRuntimeParams), Supervised turn/start. Server requests (approvals) go to
@@ -321,8 +337,8 @@ export class AppServer {
   }
 
   async startThread({ cwd, model = "stub-model", mcpUrl = null }) {
-    const config = { "tools.update_plan.enabled": true };
-    if (mcpUrl) config.mcp_servers = { "t3-code": { url: mcpUrl, http_headers: { Authorization: "Bearer stub-not-a-secret" } } };
+    const config = { ...T3_THREAD_CONFIG };
+    if (mcpUrl) config.mcp_servers = { "t3-code": { url: mcpUrl, tool_timeout_sec: T3_MCP_TOOL_TIMEOUT_SEC, http_headers: { Authorization: "Bearer stub-not-a-secret" } } };
     const started = await this.request("thread/start", { cwd, model, config });
     return started.error ? { error: started.error } : { threadId: started.result.thread.id, result: started.result };
   }

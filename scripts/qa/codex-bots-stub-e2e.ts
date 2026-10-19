@@ -5,14 +5,14 @@
 // the shared 4773/4779) runs codex-bots on the native Codex binary (--codex,
 // $OPEN_BOTS_CODEX_NATIVE or the first on PATH, so no wrapper rewrites the provider) with `model_provider` at a loopback
 // Responses stub this script serves. The stub issues, in one Bot's chat:
-//   A. a sandboxed `cat USER.md`, then the same line with `require_escalated` (after "Allow this
-//      session": e2 through T3);
+//   A. a sandboxed `cat USER.md` allowed once, then the same line with `require_escalated` (its own
+//      card through T3);
 //   B. an escalated `cat` on a tty, accepted raw (as T3's own UI could), then `write_stdin` to it;
 //   C. an AGENTS.md patch, then a patch of a note in the folder.
 // For every runtime request T3 raises it asserts: its nativeId (`approvalId ?? itemId`) is the
 // call_id the stub issued, and resolves at POST /v1/codex-bots/approval-check with the right
 // verdict; bot-web's card offers Allow only for the sandboxed command and the normal patch (and
-// "Allow this session" only once the binary carries the offline suite's stamp); an injected accept
+// never "Allow this session": since T3 #19635 that would make T3 answer every later command itself); an injected accept
 // on each of the others is refused by the adapter's gate (checkCodexApproval); the sandboxed
 // command ran after accept, the note was written, AGENTS.md was not.
 //
@@ -359,7 +359,7 @@ try {
     return result.ok ? result.value : { verdict: `error: ${result.error}`, reason: "", sessionAllowed: false };
   };
 
-  // ---- A: a sandboxed command, then the same line escalated after "Allow this session" ---------
+  // ---- A: a sandboxed command allowed once, then the same line escalated -------------------------
   phase = "step A";
   const runsA = await send("STEP-A: read USER.md");
   const a1 = await nextPending(seen);
@@ -376,8 +376,10 @@ try {
   check("A1: the dev root holds the offline suite's stamp for this binary (npm run verify:codex-bots-offline)", stampOk, stamp);
   const stamped = await control.codexBots();
   info("A1: the launcher's verdict once stamped", { check: await verdictOf("call_a1", "command"), verified: stamped.ok ? stamped.value.verified : stamped.error });
-  const after = await card("A1 card, stamped", a1.pending.requestId, "acceptForSession");
-  check("A1: with the stamp bot-web offers Allow this session, and it was sent", after !== null && after.actions.includes("acceptForSession") && after.answered === true, after);
+  // Still Allow once with the stamp: since T3 #19635 an acceptForSession makes T3 answer every later
+  // command of the thread itself (A2 below would never reach a card). CODEX_SESSION_ALLOW_COMMANDS.
+  const after = await card("A1 card, stamped", a1.pending.requestId, "accept");
+  check("A1: with the stamp bot-web still offers Allow once only (T3 #19635), and it was sent", after !== null && after.actions.includes("accept") && !after.actions.includes("acceptForSession") && after.answered === true, after);
   const a2 = await nextPending(seen);
   if (a2 === null) throw new Error("A: no second request for the escalated line (e2 through T3)");
   check("A2: the same line escalated raises a new request (e2 through T3), nativeId = call_id", a2.pending.nativeId === "call_a2", { nativeId: a2.pending.nativeId });
@@ -389,7 +391,7 @@ try {
   await withT3Script(t3(), (client) => client.respond(threadId, a2.pending.requestId, "decline"));
   const endA = await runEnded(runsA);
   const a1Out = stub.modelRequests().map((request: { body: Body }) => outputOf(request.body, "call_a1")).find((value: string | null) => value !== null) ?? "";
-  check("A: the sandboxed command ran after Allow this session (its output reached the model)", /Process exited with code 0/.test(a1Out) && /About you|Name/.test(a1Out), a1Out.slice(0, 200));
+  check("A: the sandboxed command ran after Allow once (its output reached the model)", /Process exited with code 0/.test(a1Out) && /About you|Name/.test(a1Out), a1Out.slice(0, 200));
   info("A: run", endA.runs.at(-1)?.status);
 
   // ---- B: write_stdin to an escalated process (accepted raw, as T3's own UI could) -------------

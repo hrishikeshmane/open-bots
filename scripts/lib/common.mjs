@@ -170,10 +170,13 @@ export function requireSubmodule() {
   }
 }
 
-/** The commit this checkout's superproject records for the submodule. */
+/**
+ * The commit this checkout's superproject records for the submodule: the index's gitlink (HEAD's,
+ * or the one `t3:bump` staged, so a bump passes lockstep before its commit).
+ */
 export function recordedT3Commit() {
-  const line = capture("git", ["ls-tree", "HEAD", "vendor/t3code"], { allowFailure: true });
-  const match = /^160000 commit ([0-9a-f]{40})\t/.exec(line);
+  const line = capture("git", ["ls-files", "--stage", "--", "vendor/t3code"], { allowFailure: true });
+  const match = /^160000 ([0-9a-f]{40}) 0\t/.exec(line);
   return match ? match[1] : null;
 }
 

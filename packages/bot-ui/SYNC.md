@@ -17,66 +17,66 @@ After every T3 bump, run `npm run sync-ui` to list the upstream changes, then
 
 | Local file | Upstream (T3 Code) | Mode | T3 commit | Note
 | --- | --- | --- | --- | ---
-| `src/chat/ComposerBanner.tsx` | `apps/web/src/components/chat/ComposerBanner.tsx` | copy | `7b6d907574` |
-| `src/chat/ComposerBannerStack.tsx` | `apps/web/src/components/chat/ComposerBannerStack.tsx` | copy | `7b6d907574` |
-| `src/chat/ComposerControl.tsx` | `apps/web/src/components/chat/ComposerControl.tsx` | copy | `7b6d907574` |
-| `src/chat/HtmlRenderDocument.tsx` | `apps/web/src/components/files/BrowserDocumentFrame.tsx` | adapted | `7b6d907574` | HtmlRenderDocument only; theme is a prop instead of useHtmlRenderTheme
-| `src/chat/HtmlRenderFrame.tsx` | `apps/web/src/components/chat/HtmlRenderFrame.tsx` | adapted | `7b6d907574` | props only: src/failed/theme/onOpen replace the asset-URL hooks and ChatFileAttachment
+| `src/chat/ComposerBanner.tsx` | `apps/web/src/components/chat/ComposerBanner.tsx` | copy | `9b150f791b` |
+| `src/chat/ComposerBannerStack.tsx` | `apps/web/src/components/chat/ComposerBannerStack.tsx` | copy | `9b150f791b` |
+| `src/chat/ComposerControl.tsx` | `apps/web/src/components/chat/ComposerControl.tsx` | copy | `9b150f791b` |
+| `src/chat/HtmlRenderDocument.tsx` | `apps/web/src/components/files/BrowserDocumentFrame.tsx` | adapted | `9b150f791b` | HtmlRenderDocument only; theme is a prop instead of useHtmlRenderTheme
+| `src/chat/HtmlRenderFrame.tsx` | `apps/web/src/components/chat/HtmlRenderFrame.tsx` | adapted | `9b150f791b` | props only: src/failed/theme/onOpen replace the asset-URL hooks and ChatFileAttachment
 | `src/chat/PendingApproval.tsx` | `apps/web/src/components/chat/ComposerPendingApprovalPanel.tsx` | adapted | `7b6d907574` | with ComposerPendingApprovalActions.tsx; our approval rows and labels (bot-kit), Deny and Allow once visible, Always allow in the menu with its scope
 | `src/chat/PendingApproval.tsx` | `apps/web/src/components/chat/ComposerPendingApprovalActions.tsx` | adapted | `7b6d907574` | merged into PendingApproval.tsx (see ComposerPendingApprovalPanel.tsx)
-| `src/chat/PendingUserInput.tsx` | `apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx` | adapted | `7b6d907574` | our question rows: lettered options as keys, free text in the card (the composer stays the chat's), Answer for what a tap can't finish
-| `src/chat/WorkLog.tsx` | `apps/web/src/components/chat/WorkLog.tsx` | copy | `7b6d907574` |
-| `src/components/alert-dialog.tsx` | `apps/web/src/components/ui/alert-dialog.tsx` | copy | `7b6d907574` |
-| `src/components/alert.tsx` | `apps/web/src/components/ui/alert.tsx` | copy | `7b6d907574` |
-| `src/components/AnimatedHeight.tsx` | `apps/web/src/components/AnimatedHeight.tsx` | copy | `7b6d907574` |
-| `src/components/autocomplete.tsx` | `apps/web/src/components/ui/autocomplete.tsx` | copy | `7b6d907574` |
-| `src/components/badge.tsx` | `apps/web/src/components/ui/badge.tsx` | copy | `7b6d907574` |
-| `src/components/button.tsx` | `apps/web/src/components/ui/button.tsx` | copy | `7b6d907574` |
-| `src/components/checkbox.tsx` | `apps/web/src/components/ui/checkbox.tsx` | copy | `7b6d907574` |
-| `src/components/collapsible-section-header.tsx` | `apps/web/src/components/ui/collapsible-section-header.tsx` | copy | `7b6d907574` |
-| `src/components/collapsible.tsx` | `apps/web/src/components/ui/collapsible.tsx` | copy | `7b6d907574` |
-| `src/components/combobox.tsx` | `apps/web/src/components/ui/combobox.tsx` | copy | `7b6d907574` |
-| `src/components/command.tsx` | `apps/web/src/components/ui/command.tsx` | copy | `7b6d907574` |
-| `src/components/dialog-styles.ts` | `apps/web/src/components/ui/dialog-styles.ts` | copy | `7b6d907574` |
-| `src/components/dialog.tsx` | `apps/web/src/components/ui/dialog.tsx` | copy | `7b6d907574` |
-| `src/components/DiffPanelShell.tsx` | `apps/web/src/components/DiffPanelShell.tsx` | copy | `7b6d907574` |
-| `src/components/empty.tsx` | `apps/web/src/components/ui/empty.tsx` | copy | `7b6d907574` |
-| `src/components/FoldedSettingsSection.tsx` | `apps/web/src/components/settings/FoldedSettingsSection.tsx` | adapted | `7b6d907574` | opens on a targeted #hash instead of the settings-search context; the outside-header variant dropped
-| `src/components/group.tsx` | `apps/web/src/components/ui/group.tsx` | copy | `7b6d907574` |
-| `src/components/input-group.tsx` | `apps/web/src/components/ui/input-group.tsx` | copy | `7b6d907574` |
-| `src/components/input.tsx` | `apps/web/src/components/ui/input.tsx` | copy | `7b6d907574` |
-| `src/components/kbd.tsx` | `apps/web/src/components/ui/kbd.tsx` | copy | `7b6d907574` |
-| `src/components/label.tsx` | `apps/web/src/components/ui/label.tsx` | copy | `7b6d907574` |
-| `src/components/menu.tsx` | `apps/web/src/components/ui/menu.tsx` | copy | `7b6d907574` |
-| `src/components/middle-truncate.tsx` | `apps/web/src/components/ui/middle-truncate.tsx` | copy | `7b6d907574` |
-| `src/components/number-field.tsx` | `apps/web/src/components/ui/number-field.tsx` | copy | `7b6d907574` |
-| `src/components/popover.tsx` | `apps/web/src/components/ui/popover.tsx` | copy | `7b6d907574` |
-| `src/components/preview-card.tsx` | `apps/web/src/components/ui/preview-card.tsx` | copy | `7b6d907574` |
-| `src/components/qr-code.tsx` | `apps/web/src/components/ui/qr-code.tsx` | copy | `7b6d907574` |
-| `src/components/radio-group.tsx` | `apps/web/src/components/ui/radio-group.tsx` | copy | `7b6d907574` |
-| `src/components/RightPanelSheet.tsx` | `apps/web/src/components/RightPanelSheet.tsx` | copy | `7b6d907574` |
-| `src/components/scroll-area.tsx` | `apps/web/src/components/ui/scroll-area.tsx` | copy | `7b6d907574` |
-| `src/components/select.tsx` | `apps/web/src/components/ui/select.tsx` | copy | `7b6d907574` |
-| `src/components/separator.tsx` | `apps/web/src/components/ui/separator.tsx` | copy | `7b6d907574` |
-| `src/components/SettingsGroup.tsx` | `apps/web/src/components/settings/SettingsGroup.tsx` | copy | `7b6d907574` |
-| `src/components/sheet.tsx` | `apps/web/src/components/ui/sheet.tsx` | copy | `7b6d907574` |
-| `src/components/skeleton.tsx` | `apps/web/src/components/ui/skeleton.tsx` | copy | `7b6d907574` |
-| `src/components/spinner.tsx` | `apps/web/src/components/ui/spinner.tsx` | copy | `7b6d907574` |
-| `src/components/switch.tsx` | `apps/web/src/components/ui/switch.tsx` | copy | `7b6d907574` |
-| `src/components/table.tsx` | `apps/web/src/components/ui/table.tsx` | copy | `7b6d907574` |
-| `src/components/textarea.tsx` | `apps/web/src/components/ui/textarea.tsx` | copy | `7b6d907574` |
-| `src/components/toggle-group.tsx` | `apps/web/src/components/ui/toggle-group.tsx` | copy | `7b6d907574` |
-| `src/components/toggle.tsx` | `apps/web/src/components/ui/toggle.tsx` | copy | `7b6d907574` |
-| `src/components/tooltip.tsx` | `apps/web/src/components/ui/tooltip.tsx` | copy | `7b6d907574` |
-| `src/components/wizard.tsx` | `apps/web/src/components/ui/wizard.tsx` | copy | `7b6d907574` |
-| `src/hooks/useCopyToClipboard.ts` | `apps/web/src/hooks/useCopyToClipboard.ts` | copy | `7b6d907574` |
+| `src/chat/PendingUserInput.tsx` | `apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx` | adapted | `9b150f791b` | our question rows: lettered options as keys, free text in the card (the composer stays the chat's), Answer for what a tap can't finish
+| `src/chat/WorkLog.tsx` | `apps/web/src/components/chat/WorkLog.tsx` | copy | `9b150f791b` |
+| `src/components/alert-dialog.tsx` | `apps/web/src/components/ui/alert-dialog.tsx` | copy | `9b150f791b` |
+| `src/components/alert.tsx` | `apps/web/src/components/ui/alert.tsx` | copy | `9b150f791b` |
+| `src/components/AnimatedHeight.tsx` | `apps/web/src/components/AnimatedHeight.tsx` | copy | `9b150f791b` |
+| `src/components/autocomplete.tsx` | `apps/web/src/components/ui/autocomplete.tsx` | copy | `9b150f791b` |
+| `src/components/badge.tsx` | `apps/web/src/components/ui/badge.tsx` | copy | `9b150f791b` |
+| `src/components/button.tsx` | `apps/web/src/components/ui/button.tsx` | copy | `9b150f791b` |
+| `src/components/checkbox.tsx` | `apps/web/src/components/ui/checkbox.tsx` | copy | `9b150f791b` |
+| `src/components/collapsible-section-header.tsx` | `apps/web/src/components/ui/collapsible-section-header.tsx` | copy | `9b150f791b` |
+| `src/components/collapsible.tsx` | `apps/web/src/components/ui/collapsible.tsx` | copy | `9b150f791b` |
+| `src/components/combobox.tsx` | `apps/web/src/components/ui/combobox.tsx` | copy | `9b150f791b` |
+| `src/components/command.tsx` | `apps/web/src/components/ui/command.tsx` | copy | `9b150f791b` |
+| `src/components/dialog-styles.ts` | `apps/web/src/components/ui/dialog-styles.ts` | copy | `9b150f791b` |
+| `src/components/dialog.tsx` | `apps/web/src/components/ui/dialog.tsx` | copy | `9b150f791b` |
+| `src/components/DiffPanelShell.tsx` | `apps/web/src/components/DiffPanelShell.tsx` | copy | `9b150f791b` |
+| `src/components/empty.tsx` | `apps/web/src/components/ui/empty.tsx` | copy | `9b150f791b` |
+| `src/components/FoldedSettingsSection.tsx` | `apps/web/src/components/settings/FoldedSettingsSection.tsx` | adapted | `9b150f791b` | opens on a targeted #hash instead of the settings-search context; the outside-header variant dropped
+| `src/components/group.tsx` | `apps/web/src/components/ui/group.tsx` | copy | `9b150f791b` |
+| `src/components/input-group.tsx` | `apps/web/src/components/ui/input-group.tsx` | copy | `9b150f791b` |
+| `src/components/input.tsx` | `apps/web/src/components/ui/input.tsx` | copy | `9b150f791b` |
+| `src/components/kbd.tsx` | `apps/web/src/components/ui/kbd.tsx` | copy | `9b150f791b` |
+| `src/components/label.tsx` | `apps/web/src/components/ui/label.tsx` | copy | `9b150f791b` |
+| `src/components/menu.tsx` | `apps/web/src/components/ui/menu.tsx` | copy | `9b150f791b` |
+| `src/components/middle-truncate.tsx` | `apps/web/src/components/ui/middle-truncate.tsx` | copy | `9b150f791b` |
+| `src/components/number-field.tsx` | `apps/web/src/components/ui/number-field.tsx` | copy | `9b150f791b` |
+| `src/components/popover.tsx` | `apps/web/src/components/ui/popover.tsx` | copy | `9b150f791b` |
+| `src/components/preview-card.tsx` | `apps/web/src/components/ui/preview-card.tsx` | copy | `9b150f791b` |
+| `src/components/qr-code.tsx` | `apps/web/src/components/ui/qr-code.tsx` | copy | `9b150f791b` |
+| `src/components/radio-group.tsx` | `apps/web/src/components/ui/radio-group.tsx` | copy | `9b150f791b` |
+| `src/components/RightPanelSheet.tsx` | `apps/web/src/components/RightPanelSheet.tsx` | copy | `9b150f791b` |
+| `src/components/scroll-area.tsx` | `apps/web/src/components/ui/scroll-area.tsx` | copy | `9b150f791b` |
+| `src/components/select.tsx` | `apps/web/src/components/ui/select.tsx` | copy | `9b150f791b` |
+| `src/components/separator.tsx` | `apps/web/src/components/ui/separator.tsx` | copy | `9b150f791b` |
+| `src/components/SettingsGroup.tsx` | `apps/web/src/components/settings/SettingsGroup.tsx` | copy | `9b150f791b` |
+| `src/components/sheet.tsx` | `apps/web/src/components/ui/sheet.tsx` | copy | `9b150f791b` |
+| `src/components/skeleton.tsx` | `apps/web/src/components/ui/skeleton.tsx` | copy | `9b150f791b` |
+| `src/components/spinner.tsx` | `apps/web/src/components/ui/spinner.tsx` | copy | `9b150f791b` |
+| `src/components/switch.tsx` | `apps/web/src/components/ui/switch.tsx` | copy | `9b150f791b` |
+| `src/components/table.tsx` | `apps/web/src/components/ui/table.tsx` | copy | `9b150f791b` |
+| `src/components/textarea.tsx` | `apps/web/src/components/ui/textarea.tsx` | copy | `9b150f791b` |
+| `src/components/toggle-group.tsx` | `apps/web/src/components/ui/toggle-group.tsx` | copy | `9b150f791b` |
+| `src/components/toggle.tsx` | `apps/web/src/components/ui/toggle.tsx` | copy | `9b150f791b` |
+| `src/components/tooltip.tsx` | `apps/web/src/components/ui/tooltip.tsx` | copy | `9b150f791b` |
+| `src/components/wizard.tsx` | `apps/web/src/components/ui/wizard.tsx` | copy | `9b150f791b` |
+| `src/hooks/useCopyToClipboard.ts` | `apps/web/src/hooks/useCopyToClipboard.ts` | copy | `9b150f791b` |
 | `src/lib/env.ts` | `apps/web/src/env.ts` | adapted | `7b6d907574` | isElectron is always false in bot-web
-| `src/lib/observeResize.ts` | `apps/web/src/lib/observeResize.ts` | copy | `7b6d907574` |
-| `src/lib/Sidebar.motion.ts` | `apps/web/src/components/Sidebar.motion.ts` | copy | `7b6d907574` |
+| `src/lib/observeResize.ts` | `apps/web/src/lib/observeResize.ts` | copy | `9b150f791b` |
+| `src/lib/Sidebar.motion.ts` | `apps/web/src/components/Sidebar.motion.ts` | copy | `9b150f791b` |
 | `src/lib/utils.ts` | `apps/web/src/lib/utils.ts` | adapted | `7b6d907574` | cn() and platform helpers; id helpers dropped (they import app stores)
-| `src/lib/visibleAnimation.ts` | `apps/web/src/lib/visibleAnimation.ts` | copy | `7b6d907574` |
-| `src/lib/windowControlsOverlay.ts` | `apps/web/src/lib/windowControlsOverlay.ts` | copy | `7b6d907574` |
+| `src/lib/visibleAnimation.ts` | `apps/web/src/lib/visibleAnimation.ts` | copy | `9b150f791b` |
+| `src/lib/windowControlsOverlay.ts` | `apps/web/src/lib/windowControlsOverlay.ts` | copy | `9b150f791b` |
 | `src/markdown/highlight.ts` | `apps/web/src/lib/syntaxHighlighting.ts` | adapted | `7b6d907574` | with lib/incrementalHighlighting.ts; lazy @pierre/diffs import, resolveDiffThemeName inlined, highlight cache from ChatMarkdown.tsx
 | `src/markdown/highlight.ts` | `apps/web/src/lib/incrementalHighlighting.ts` | adapted | `7b6d907574` | merged into highlight.ts (see lib/syntaxHighlighting.ts)
-| `src/markdown/HighlightedCodeLines.tsx` | `apps/web/src/components/chat/HighlightedCodeLines.tsx` | copy | `7b6d907574` |
-| `src/markdown/incremental.ts` | `apps/web/src/markdown-incremental.ts` | copy | `7b6d907574` |
+| `src/markdown/HighlightedCodeLines.tsx` | `apps/web/src/components/chat/HighlightedCodeLines.tsx` | copy | `9b150f791b` |
+| `src/markdown/incremental.ts` | `apps/web/src/markdown-incremental.ts` | copy | `9b150f791b` |

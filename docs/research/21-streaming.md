@@ -116,6 +116,13 @@ provider adapter ──ProviderAdapterV2Event──▶ RunExecutionService
 | Codex (`codex-bots`) | `item/agentMessage/delta` (:4208) → `makeProviderTextDeltaCoalescer` (:3351-3395) → `streaming: true` turn items. `flushTurn` completes buffered items on every turn end, interrupted or not. | Paragraph chunks, ≥400 ms apart. A Stop keeps what was written. |
 | ACP (the fake agent, `fake`) | `agent_message_chunk` appended to a `streaming: true` item. | Paragraph chunks. The fake ends every `say` with `\n\n` so it isn't held behind a tool (FOUNDATION §7). |
 
+**Recheck at the v0.6 V6 bump** (2026-10-19, pin v0.1.1-nightly.20261016.3190 and the newest
+nightly v0.1.1-nightly.20261019.3348): still no Claude text streaming. #17270 is OPEN (last
+updated 2026-10-08), #17278 stays closed, and `ClaudeAdapterV2.ts` (9,796 lines at the pin) has no
+`text_delta`: its `stream_event` branch (:6983-7027) still handles only `message_start` and the
+thinking `content_block_*` events. The M6 fixture (`claudeStreaming.test.ts`) passes against the new
+contracts, so the bump that brings the fix still needs no OpenBots change.
+
 **Upstream status** (read-only `gh`, 2026-10-17):
 - #17270 is OPEN. A maintainer's triage confirms the root cause and that "Claude reply text doesn't
   stream in any mode right now".

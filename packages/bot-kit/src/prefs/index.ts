@@ -345,12 +345,34 @@ export function modelCostHints(models: ReadonlyArray<ModelEntry>, options: { rea
   return hints;
 }
 
+/** Codex's light tiers by name (`openai.gpt-5.6-luna`, `gpt-5-mini`, `…-nano`). */
+const CODEX_LIGHT = /(?:^|[-_.\s])(?:luna|mini|nano)(?:$|[-_.\s])/i;
+
+/**
+ * The lightest model in a list: the newest Haiku, else the first Codex light tier listed (newest
+ * first, as Codex lists), else null. Codex lists its priciest first, so the first listed is no
+ * fallback for cost (v0.6 V5: a refused gpt-6-luna's card offered GPT-6.1 Sol).
+ */
+export function lightestModel(models: ReadonlyArray<ModelEntry>): string | null {
+  return newestHaiku(models) ?? models.find((model) => CODEX_LIGHT.test(model.slug) || CODEX_LIGHT.test(model.name ?? ""))?.slug ?? null;
+}
+
+/**
+ * The models that completed a run in this chat on `instanceId` (T3 keeps each run's model): proof
+ * a model works here that needs no transcript scan (T3's usage summary proves Claude's only).
+ */
+export function modelsRanInChat(runs: ReadonlyArray<{ readonly status: string; readonly instanceId?: string | null; readonly model?: string | null }>, instanceId: string): ReadonlySet<string> {
+  const ran = new Set<string>();
+  for (const run of runs) if (run.status === "completed" && run.instanceId === instanceId && run.model) ran.add(run.model);
+  return ran;
+}
+
 /**
  * What a "Switch model" offers after a run failed because its model isn't available (bot-kit
  * chat `modelUnavailable`): another model of the same instance, in this order: one that has
- * completed a turn on this host (`proven`; the first of `preferred` among them, else the newest
- * Haiku, else the first listed), then the first of `preferred` (the Settings default, the
- * host's own default Haiku, the recommended model) that is listed, then the newest Haiku, then
+ * completed a turn on this host (`proven`; the first of `preferred` among them, else the lightest,
+ * else the first listed), then the first of `preferred` (the Settings default, the host's own
+ * default Haiku, the recommended model) that is listed, then the lightest (`lightestModel`), then
  * the first listed. `proven` says whether it has run here. Null when the list has no other model.
  */
 export function switchTargetModel(input: {
@@ -366,8 +388,8 @@ export function switchTargetModel(input: {
       const hit = slug ? pool.find((model) => model.slug === slug) : undefined;
       if (hit) return hit;
     }
-    const haiku = newestHaiku(pool);
-    return pool.find((model) => model.slug === haiku) ?? pool[0] ?? null;
+    const light = lightestModel(pool);
+    return pool.find((model) => model.slug === light) ?? pool[0] ?? null;
   };
   const proven = input.proven === null ? [] : candidates.filter((model) => ranHere(input.proven!, model.slug));
   const chosen = proven.length > 0 ? pick(proven) : pick(candidates);

@@ -842,7 +842,7 @@ Each turn's transcript is checked for MCP namespaces (only `mcp__t3_code`) and t
 
 | # | Severity | Risk / question | Recommendation |
 |---|---|---|---|
-| R1 | **High** | **Escalations are refused by OpenBots, not by Codex.** T3 sends `approvalPolicy: "untrusted"` per turn, which overrides any `config.toml` policy; Codex has no user-config switch to forbid `require_escalated` under it; `requirements.toml` needs root. T3's own web UI, or any T3 client, can approve an escalation that runs outside the sandbox: it can write anywhere the user can (a planted `.codex/` for the next session), though the read denies and the network cut still hold (§12). | Ship with the rollout gate (§6.2), no connectors, "Open in T3" for a Codex Bot thread warns that approvals there aren't checked. File the upstream drafts: T3 (U2) to forward `sandbox_permissions`/an `escalated` flag on command approvals, or a per-instance approval-policy override; Codex (U3) a config key to refuse escalation requests. Revisit connectors when either lands. |
+| R1 | **High** | **Escalations are refused by OpenBots, not by Codex.** T3 sends `approvalPolicy: "untrusted"` per turn, which overrides any `config.toml` policy; Codex has no user-config switch to forbid `require_escalated` under it; `requirements.toml` needs root. T3's own web UI, or any T3 client, can approve an escalation that runs outside the sandbox: it can write anywhere the user can (a planted `.codex/` for the next session), though the read denies and the network cut still hold (§12). Since T3 `39aeaf40` (#19635, v0.1.1-nightly.20261016.3190) one "Always allow this session" there is wider still: the server then answers every later command and file change in that chat itself, with no request any client sees, escalations and persona patches included, until the runtime mode changes or the chat unloads. | Ship with the rollout gate (§6.2), no connectors, "Open in T3" for a Codex Bot thread warns that approvals there aren't checked. File the upstream drafts: T3 (U2) to forward `sandbox_permissions`/an `escalated` flag on command approvals, or a per-instance approval-policy override; Codex (U3) a config key to refuse escalation requests. Revisit connectors when either lands. |
 | R2 | **High** | **An approved patch ignores the profile's read carve-outs** (E6), so persona protection depends on OpenBots' file-change gate. The same "another T3 client" caveat applies. | Gate in the adapter and the card (§6.6); `verify` w2 with control; the persona drift stamps still show any change. |
 | R3 | Medium | **Codex auto-trusts the cwd** and then loads `.codex/`, which can undo every rule (rules run unsandboxed, profiles merge, model provider). Writers today: the owner, an import, an approved escalation. | Codex's own protection (measured), the launcher scan as a run blocker, the import lint, R1's gate. Don't use `untrusted` (it drops the persona). |
 | R4 | Medium | **Silent drift on Codex updates.** Unknown keys are ignored; `untrusted` is already deprecated in config and could change in the protocol; the profile system is beta. | `--strict-config`; record the Codex version in the config state and make a change a readiness warning until `verify:codex-bots-offline` passes again; run it in `t3:bump` and after Codex or wrapper updates. |
@@ -950,7 +950,11 @@ check below with a control (42 checks on Codex 0.162.1).
 - **Session cache and escalation (e2).** "Allow this session" on a sandboxed line does not cover the
   same line with `require_escalated`: Codex raises a new request and the gate refuses it. Until e2
   passed the adapter withheld "Allow this session" on Codex command cards
-  (`CODEX_SESSION_ALLOW_COMMANDS`).
+  (`CODEX_SESSION_ALLOW_COMMANDS`). **Off again since T3 v0.1.1-nightly.20261016.3190** (v0.6 V6):
+  T3 #19635 (`39aeaf40`) makes T3's Codex adapter remember the request kind for the thread after
+  one `acceptForSession` and answer every later command (or file change) itself, with no runtime
+  request, so no card and no gate: an escalated line or a persona patch would go through. Every
+  codex-bots command and file change is Allow once (`CODEX_SESSION_WIDE`) until T3 scopes it.
 - **Input to a running command (writeStdin).** Codex asks only for an escalated process. The request has
   `itemId` = the exec call and `approvalId` = the `write_stdin` call; the gate calls it `stdin` and the
   card is Deny only, with its own copy. zsh exec-bridge callbacks (an `approvalId` with no matching call)
@@ -1053,8 +1057,10 @@ check below with a control (42 checks on Codex 0.162.1).
     `cwd` is another folder answers `unknown`, for commands as for patches (verify e1-bound, unit
     tests). Without a folder the adapter refuses.
   - **T3's own web UI can answer an approval directly, past every OpenBots check** (R1). Only the
-    user can: it needs their pairing. Said in `CODEX_T3_WARNING` (Settings › Open in T3 and the
-    readiness "Open in T3" button) and as a standing readiness note (`codex-t3-approvals`).
+    user can: it needs their pairing. Since T3 `39aeaf40` an "Always allow this session" there makes
+    the server answer every later command and file change of that chat itself, until the mode
+    changes or the chat unloads. bot-web no longer links to that UI (`9e12db89` removed the "Open in
+    T3" entry points and `CODEX_T3_WARNING`), so no notice in the app points the owner there.
   - The launcher ensures codex-bots' config again every 12 minutes while it runs
     (`CODEX_ENSURE_EVERY_MS`, no sandbox trial), so a credential created since is denied from the
     next session.

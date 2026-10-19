@@ -16,7 +16,8 @@ import {
   CODEX_NO_LAUNCHER,
   CODEX_NO_VIEW,
   CODEX_OUTSIDE_SANDBOX,
-  CODEX_SESSION_UNVERIFIED,
+  CODEX_SESSION_ALLOW_COMMANDS,
+  CODEX_SESSION_WIDE,
   CODEX_STDIN,
   MANAGED_CODEX_ENVIRONMENT,
   codexBotsInstanceEnvironment,
@@ -40,10 +41,11 @@ describe("codexDecisionRefusal", () => {
   });
   it("accepts a command only when it runs in the sandbox", () => {
     expect(codexDecisionRefusal({ decision: "accept", requestKind: "command", verdict: verdict("sandboxed") })).toBeNull();
-    // "Allow this session" on a command only while the launcher says the installed Codex passed the suite (e2).
-    expect(codexDecisionRefusal({ decision: "acceptForSession", requestKind: "command", verdict: { ...verdict("sandboxed"), sessionAllowed: true } })).toBeNull();
-    expect(codexDecisionRefusal({ decision: "acceptForSession", requestKind: "command", verdict: verdict("sandboxed") })).toBe(CODEX_SESSION_UNVERIFIED);
-    expect(codexDecisionRefusal({ decision: "acceptForSession", requestKind: "command", verdict: { ...verdict("sandboxed"), sessionAllowed: false } })).toBe(CODEX_SESSION_UNVERIFIED);
+    // Never "Allow this session": T3 (#19635) then answers every later command of the thread itself,
+    // escalated ones included, with no card. Off even where the launcher says the suite passed (e2).
+    expect(CODEX_SESSION_ALLOW_COMMANDS).toBe(false);
+    expect(codexDecisionRefusal({ decision: "acceptForSession", requestKind: "command", verdict: { ...verdict("sandboxed"), sessionAllowed: true } })).toBe(CODEX_SESSION_WIDE);
+    expect(codexDecisionRefusal({ decision: "acceptForSession", requestKind: "command", verdict: verdict("sandboxed") })).toBe(CODEX_SESSION_WIDE);
     expect(codexDecisionRefusal({ decision: "accept", requestKind: "command", verdict: { ...verdict("sandboxed"), sessionAllowed: false } })).toBeNull();
     expect(codexDecisionRefusal({ decision: "accept", requestKind: "command", verdict: verdict("escalated") })).toBe(CODEX_OUTSIDE_SANDBOX);
     expect(codexDecisionRefusal({ decision: "acceptForSession", requestKind: "command", verdict: verdict("escalated") })).toBe(CODEX_OUTSIDE_SANDBOX);
@@ -53,6 +55,8 @@ describe("codexDecisionRefusal", () => {
   });
   it("accepts a file change only when its files stay out of the persona", () => {
     expect(codexDecisionRefusal({ decision: "accept", requestKind: "file-change", verdict: verdict("allowed") })).toBeNull();
+    // An allowed change once, never for the session: T3 would then accept a later persona edit with no card.
+    expect(codexDecisionRefusal({ decision: "acceptForSession", requestKind: "file-change", verdict: { ...verdict("allowed"), sessionAllowed: true } })).toBe(CODEX_SESSION_WIDE);
     expect(codexDecisionRefusal({ decision: "accept", requestKind: "file-change", verdict: verdict("protected", "AGENTS.md is one of the Bot's own files") })).toMatch(/AGENTS\.md/);
     expect(codexDecisionRefusal({ decision: "accept", requestKind: "file-change", verdict: verdict("unknown", "no patch") })).toMatch(/couldn't see which files/);
     expect(codexDecisionRefusal({ decision: "accept", requestKind: "file-change", verdict: verdict("sandboxed") })).toMatch(/couldn't see which files/);

@@ -8,7 +8,7 @@ import { handoffChatLinks, introCutOff } from "@open-bots/bot-kit/bots";
 import { chatSafetyLine, decisionAnnouncement, draftDeliveries, knownDestinationCheck, quotedMessageKey, shortBotName, splitDecisions, splitQuote, type BotFeedRow } from "@open-bots/bot-kit/chat";
 import { splitFileTrailers } from "@open-bots/bot-kit/files";
 import { grantAccount } from "@open-bots/bot-kit/connectors";
-import { RECOMMENDED_BOT_MODEL, modelUnavailableHere, restrictBotsModels, switchTargetModel } from "@open-bots/bot-kit/prefs";
+import { RECOMMENDED_BOT_MODEL, modelUnavailableHere, modelsRanInChat, restrictBotsModels, switchTargetModel } from "@open-bots/bot-kit/prefs";
 import { handoffTapsOwedIn } from "@open-bots/bot-kit/handoffs";
 import { codexBotBlocker } from "@open-bots/bot-kit/readiness";
 import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
@@ -467,7 +467,13 @@ export function ChatView(props: {
   const unavailableModel = unavailableRow?.model ?? (modelBlocked ? modelSlug : null);
   // The Bot's model as BotState stores it (a move writes it last, after the routines).
   const storedModel = props.isBot && botRecord?.state ? (botRecord.state.model ?? null) : null;
-  const proven = useProvenModels(unavailableModel !== null ? environmentId : null);
+  const scanned = useProvenModels(unavailableModel !== null ? environmentId : null);
+  // T3's scan proves Claude's models only: a model that replied in this chat is proof too (Codex, V5).
+  const chatRuns = chat?.runs;
+  const proven = useMemo(() => {
+    const ran = chatRuns && provider ? modelsRanInChat(chatRuns, provider.instanceId) : new Set<string>();
+    return ran.size === 0 ? scanned : new Set([...(scanned ?? []), ...ran]);
+  }, [scanned, chatRuns, provider]);
   const prefs = usePrefs();
   const preferredModel = prefs.defaultModel !== null && prefs.defaultModel.instanceId === provider?.instanceId ? prefs.defaultModel.model : null;
   const hostHaiku = hostModels?.hostHaiku ?? null;

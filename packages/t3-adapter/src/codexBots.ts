@@ -130,12 +130,14 @@ export type CodexApprovalCheck = (input: {
 }) => Promise<CodexApprovalCheckResult>;
 
 /**
- * "Allow this session" for a sandboxed Codex command. Codex caches the exact command line, and
- * the cache key includes the escalation bit: the same line asked again with `require_escalated`
- * raises a new request (verify:codex-bots-offline e2, Fable round 1 item 1). Only true while e2
- * passes on the installed Codex.
+ * "Allow this session" for a sandboxed Codex command: off. Codex itself caches only the exact
+ * command line (with the escalation bit, verify:codex-bots-offline e2), but since T3 39aeaf40
+ * (#19635, v0.1.1-nightly.20261016.3190) T3's Codex adapter remembers the request KIND for the
+ * thread and answers every later command (or file change) `acceptForSession` itself, with no
+ * runtime request: no card and no gate, so an escalated command or a persona edit would go
+ * through. Every codex-bots accept stays "Allow once" until T3 scopes that allowance.
  */
-export const CODEX_SESSION_ALLOW_COMMANDS = true;
+export const CODEX_SESSION_ALLOW_COMMANDS = false;
 
 export const CODEX_OUTSIDE_SANDBOX =
   "This command asks to run outside the sandbox, where it could change any file you can. OpenBots never runs a Bot's command outside the sandbox.";
@@ -149,9 +151,13 @@ export const CODEX_ASKED_AGAIN = "Codex asked about this call again; OpenBots ap
 /** An accept for a request whose thread view isn't loaded (the gate can't see the instance or the call). */
 export const CODEX_NO_VIEW = "This chat isn't loaded here, so this approval can't be checked. Open the chat and answer it there.";
 /** "Allow this session" on a command while the installed Codex is not the one the offline suite passed on. */
+// Kept (it and `sessionAllowed` fail closed); re-enabling Allow this session depends on the upstream fix to T3 #19635.
 export const CODEX_SESSION_UNVERIFIED =
   "Allow once only: Codex changed (or was never checked here) since the offline Codex checks last passed. Run npm run verify:codex-bots-offline to turn Allow this session back on.";
 export const CODEX_ANSWERED = "This request was already answered";
+/** "Allow this session" on any codex-bots command or file change (see CODEX_SESSION_ALLOW_COMMANDS). */
+export const CODEX_SESSION_WIDE =
+  "Allow once only: for a Codex Bot, Allow this session would let every later request of this kind in the chat through without asking, outside the sandbox too.";
 
 /**
  * Why `decision` may not be sent to a codex-bots approval, or null. Pure: the card and the
@@ -176,13 +182,14 @@ export function codexDecisionRefusal(input: {
   if (input.requestKind === "command") {
     if (verdict.verdict === "sandboxed") {
       if (input.decision !== "acceptForSession") return null;
-      return CODEX_SESSION_ALLOW_COMMANDS && verdict.sessionAllowed === true ? null : CODEX_SESSION_UNVERIFIED;
+      if (!CODEX_SESSION_ALLOW_COMMANDS) return CODEX_SESSION_WIDE;
+      return verdict.sessionAllowed === true ? null : CODEX_SESSION_UNVERIFIED;
     }
     if (verdict.verdict === "escalated") return CODEX_OUTSIDE_SANDBOX;
     if (verdict.verdict === "stdin") return CODEX_STDIN;
     return `${CODEX_UNVERIFIED} (${verdict.reason}).`;
   }
-  if (verdict.verdict === "allowed") return null;
+  if (verdict.verdict === "allowed") return input.decision === "acceptForSession" ? CODEX_SESSION_WIDE : null;
   if (verdict.verdict === "protected") return `This change touches files the Bot can't change: ${verdict.reason}.`;
   return `${CODEX_FILES_UNKNOWN} (${verdict.reason}).`;
 }

@@ -9,6 +9,7 @@ import {
   makePrefsStore,
   haikuVersion,
   modelCostHints,
+  modelsRanInChat,
   newestHaiku,
   parsePrefs,
   pickNewBotModel,
@@ -373,5 +374,31 @@ describe("the recommended model for new Bots (QA-044)", () => {
     // No preference listed: the newest Haiku that isn't the failed one.
     expect(switchTargetModel({ failed: "claude-haiku-5-5", models, proven: null, preferred: [] })?.slug).toBe("claude-haiku-4-5");
     expect(switchTargetModel({ failed: "default", models: [{ slug: "default", name: "Default" }], proven: null, preferred: [] })).toBeNull();
+  });
+
+  // v0.6 V5, real Codex on Bedrock: openai.gpt-6-luna refused, openai.gpt-5.6-luna had just replied in
+  // the chat; the card offered GPT-6.1 Sol, the first listed and the priciest (T3's usage scan proves
+  // only Claude models, and no Haiku is listed).
+  const codexList = ["openai.gpt-6.1-sol", "openai.gpt-6-astra", "openai.gpt-6-sol", "openai.gpt-6-luna", "openai.gpt-5.6-sol", "openai.gpt-5.6-terra", "openai.gpt-5.6-luna", "openai.gpt-5.5"].map((slug) => ({ slug, name: slug }));
+  const preferredClaude = [null, null, "claude-sonnet-5-5"];
+
+  it("on Codex, offers a model that replied in this chat, never the first listed", () => {
+    const runs = [
+      { status: "completed", instanceId: "codex-bots", model: "openai.gpt-5.6-luna" },
+      { status: "failed", instanceId: "codex-bots", model: "openai.gpt-6-luna" },
+      { status: "completed", instanceId: "claude-bots", model: "claude-haiku-5-5" },
+      { status: "interrupted", instanceId: "codex-bots", model: "openai.gpt-6-sol" },
+    ];
+    const ran = modelsRanInChat(runs, "codex-bots");
+    expect([...ran]).toEqual(["openai.gpt-5.6-luna"]);
+    expect(switchTargetModel({ failed: "openai.gpt-6-luna", models: codexList, proven: ran, preferred: preferredClaude })).toEqual({ slug: "openai.gpt-5.6-luna", name: "openai.gpt-5.6-luna", proven: true });
+    expect(modelsRanInChat([], "codex-bots").size).toBe(0);
+  });
+
+  it("on Codex with nothing proven, offers its light tier, not the priciest", () => {
+    expect(switchTargetModel({ failed: "openai.gpt-6-luna", models: codexList, proven: null, preferred: preferredClaude })?.slug).toBe("openai.gpt-5.6-luna");
+    expect(switchTargetModel({ failed: "openai.gpt-6-luna", models: codexList, proven: new Set(), preferred: preferredClaude })?.slug).toBe("openai.gpt-5.6-luna");
+    // No light tier listed: the first listed, as before.
+    expect(switchTargetModel({ failed: "openai.gpt-6-sol", models: codexList.filter((model) => !/luna/.test(model.slug)), proven: null, preferred: [] })?.slug).toBe("openai.gpt-6.1-sol");
   });
 });
