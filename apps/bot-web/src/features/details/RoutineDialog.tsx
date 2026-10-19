@@ -21,10 +21,12 @@ import {
   localTimeOf,
   NEW_ROUTINE_DRAFT,
   nextRunLine,
+  relativeAt,
   routineInput,
   routineMarker,
   routineTitle,
   scheduleText,
+  upcomingRuns,
   waitLine,
   type ClockMismatch,
   type DraftField,
@@ -140,6 +142,8 @@ export function RoutineDialog(props: {
   readonly clockInfo?: RoutineClockInfo | null;
   /** A new routine filled in (a proposal card's Edit first): its draft, the card, its zone. */
   readonly prefill?: { readonly draft: RoutineDraft; readonly source: string | null; readonly zone: string | null } | null;
+  /** When the launcher last caught this routine up at its start (the Bot's limits `caughtUp`). */
+  readonly caughtUpAt?: string | null;
 }) {
   const { bot, routine } = props;
   const info = useServerInfo(bot.environmentId);
@@ -174,6 +178,9 @@ export function RoutineDialog(props: {
   /** A once reminder that ran or missed its time: no Resume, a new time instead. */
   const onceOver = entry?.when.kind === "once" && entry.state !== "pending" ? entry.state : null;
   const [draft, setDraft] = useState<RoutineDraft>(initial ?? NEW_ROUTINE_DRAFT);
+  // "Catch up on start" lives in the launcher's record, beside the routine's own clock (off by default).
+  const savedCatchUp = entry?.catchUp === true;
+  const [catchUp, setCatchUp] = useState(savedCatchUp);
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState<"save" | "run" | "pause" | "delete" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -186,6 +193,7 @@ export function RoutineDialog(props: {
   useEffect(() => {
     if (!props.open) return;
     setDraft(initial ?? NEW_ROUTINE_DRAFT);
+    setCatchUp(savedCatchUp);
     setZoneText(defaultZone);
     setSubmitted(false);
     setError(null);
@@ -197,7 +205,7 @@ export function RoutineDialog(props: {
   const check = checkDraft(draft, { ...keep, timeZone: routineZone, nowMs: props.nowMs });
   const errors: Partial<Record<DraftField, string>> = submitted && !check.ok ? check.errors : {};
   const editable = routine === null || initial !== null;
-  const dirty = routine === null || (initial !== null && !sameDraft(draft, initial));
+  const dirty = routine === null || (initial !== null && (!sameDraft(draft, initial) || (draft.cadence === "daily" && catchUp !== savedCatchUp)));
   const model = modelLabel(info, bot.model);
   const homeThreadId = bot.homeThread?.id ?? null;
   const target = homeThreadId && bot.model ? { environmentId: bot.environmentId, projectId: bot.projectId, homeThreadId, model: bot.model } : null;
@@ -226,7 +234,7 @@ export function RoutineDialog(props: {
       if (!fresh.ok) return;
       setBusy("save");
       setError(null);
-      const saved = await saveRoutine({ slug: bot.slug, target, draft: toSave, when: fresh.when, zone: routineZone, id: routine?.id, source: routine ? (entry?.source ?? null) : (props.prefill?.source ?? null) });
+      const saved = await saveRoutine({ slug: bot.slug, target, draft: toSave, when: fresh.when, zone: routineZone, id: routine?.id, source: routine ? (entry?.source ?? null) : (props.prefill?.source ?? null), catchUp });
       setBusy(null);
       if (!saved.ok) {
         setError(saved.error);
@@ -307,6 +315,8 @@ export function RoutineDialog(props: {
   // T3's own dispatch failure already shows its error line above.
   const honest = marker !== null && HONEST_KINDS.has(marker.kind) && !(marker.kind === "failed" && routine?.lastRunStatus === "failed") ? marker : null;
   const waiting = props.wait ? waitLine(props.wait, options) : null;
+  // The next three runs: T3's next run, then T3's rule (on the routine's own clock where the launcher keeps one).
+  const nextRuns = routine ? upcomingRuns(routine, { nowMs: props.nowMs, serverZone, entry }) : [];
   const serverTime = clockInfo === null && props.clock.basis === "server" && draft.cadence === "daily" ? localTimeOf(draft.time, props.clock, options) : null;
   // On the routine's own clock: its zone named when it isn't this browser's.
   const ownZone = clockInfo !== null && routineZone !== viewerZone ? routineZone : null;
@@ -343,7 +353,20 @@ export function RoutineDialog(props: {
             {!shift && routine && marker ? (
               <div className="grid gap-0.5 rounded-lg bg-control px-3 py-2 text-[12.5px] max-md:text-[13.5px]" data-testid="routine-status">
                 <span className="text-strong">{nextRunLine(routine, options)}</span>
+                {nextRuns.length > 1 ? (
+                  <span className="text-muted-foreground" data-runs={nextRuns.map((at) => new Date(at).toISOString()).join(" ")} data-testid="routine-next-runs">
+                    Then {nextRuns
+                      .slice(1)
+                      .map((at) => relativeAt(new Date(at).toISOString(), options))
+                      .join(" · ")}
+                  </span>
+                ) : null}
                 <span className="text-muted-foreground">{lastRunLine(routine, options)}</span>
+                {props.caughtUpAt ? (
+                  <span className="text-muted-foreground" data-testid="routine-caught-up">
+                    Caught up when OpenBots started, {relativeAt(props.caughtUpAt, options)}
+                  </span>
+                ) : null}
                 {routine.lastRunStatus === "failed" && routine.lastRunError ? <span className="text-error-foreground">{routine.lastRunError}</span> : null}
                 {honest ? (
                   <span className={honest.tone === "fail" ? "text-error-foreground" : "text-warning-foreground"} data-marker={honest.kind} data-testid="routine-honest">
@@ -574,6 +597,17 @@ export function RoutineDialog(props: {
                       ))}
                     </datalist>
                   </Field>
+                ) : null}
+                {clockInfo !== null && draft.cadence === "daily" ? (
+                  <label className="flex items-center justify-between gap-3 max-md:min-h-11">
+                    <span className="grid gap-0.5">
+                      <span className="text-[13px] text-strong max-md:text-sm">Catch up on start</span>
+                      <span className="text-xs text-muted-foreground max-md:text-[13px]" data-testid="routine-catch-up-hint">
+                        {catchUp ? "If the computer was off at its time, it runs once when OpenBots starts. Counts toward the day's automatic runs." : "If the computer is off at its time, that run is skipped."}
+                      </span>
+                    </span>
+                    <Switch checked={catchUp} data-testid="routine-catch-up" onCheckedChange={setCatchUp} />
+                  </label>
                 ) : null}
                 <label className="flex items-center justify-between gap-3 max-md:min-h-11">
                   <span className="grid gap-0.5">

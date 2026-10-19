@@ -32,6 +32,7 @@ import { canonicalPath } from "../paths.mjs";
 import { recordAuditHeads } from "./auditChain.mjs";
 import { MAX_DENIED_TEMP_DIRS, writeBotFolderSettings } from "./botFolderSettings.mjs";
 import { botFolderPaths, botIdentity, ceilingViolation, importCeiling, projectsTempDir, readBotMcpJson } from "./bots.mjs";
+import { roomSeatFolders } from "./roomSeats.mjs";
 import { usableRules } from "./rules.mjs";
 import { BOTS_INSTANCE_ID } from "./config.mjs";
 import { quarantineViolation } from "./appQuarantine.mjs";
@@ -641,7 +642,7 @@ export function managedRules(
     const real = canonicalPath(dir);
     return [...paths.homes, paths.projectsDir, paths.root].filter(Boolean).some((protectedDir) => within(canonicalPath(protectedDir), real));
   };
-  const projectBases = unique([paths.projectsDir].filter(Boolean).flatMap(spellings));
+  const projectBases = unique([paths.projectsDir, paths.roomsDir].filter(Boolean).flatMap(spellings));
   const bases = unique([...paths.homes.flatMap(spellings), ...projectBases]);
   // `.openbots/` only inside Bot folders: home-wide, `~/**/.openbots/**` would match the
   // prod state root ~/.openbots itself and with it every Bot folder under ~/.openbots/projects.
@@ -851,10 +852,17 @@ export function managedRules(
  * the control API runs an ensure when the Bots listing finds one, so its root files get their
  * literal sandbox write denies before a session starts there.
  */
+/** Room seats the last ensure couldn't isolate in full (a cap cut their deny plan), or null when it can't tell. */
+export function seatsNotIsolated(paths) {
+  const state = readState(paths.controlDir);
+  const truncated = state.seatIsolation?.truncated;
+  return Array.isArray(truncated) ? truncated : null;
+}
+
 export function uncoveredBotFolders(paths) {
   const listed = readState(paths.controlDir).managed?.botFolders;
   const known = new Set(Array.isArray(listed) ? listed : []);
-  return botFolderPaths(paths).filter((folder) => !known.has(folder));
+  return [...botFolderPaths(paths), ...roomSeatFolders(paths)].filter((folder) => !known.has(folder));
 }
 
 /** The MCP server names Bots may use: t3-code, connectors and the super user's opt-ins. */
@@ -1197,7 +1205,7 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
   } catch (error) {
     problems.push(`${CLAUDE_STATE_FILE} not scrubbed (${error.message}); the allowlist still applies`);
   }
-  const discovered = discoverConfiguredMcpServers({ projectsDirs: paths.projectsDir ? spellings(paths.projectsDir) : [], allowed });
+  const discovered = discoverConfiguredMcpServers({ projectsDirs: [paths.projectsDir, paths.roomsDir].filter(Boolean).flatMap(spellings), allowed });
   const previousAudit = isRecord(state.mcpAudit) ? state.mcpAudit : {};
   const audit = auditSessions(paths.claudeBotsDir, isRecord(previousAudit.cursor) ? previousAudit.cursor : {}, {
     doneBefore: Number.isFinite(previousAudit.doneBefore) ? previousAudit.doneBefore : 0,
@@ -1259,7 +1267,7 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
   problems.push(...installed.problems.map((problem) => `connectors: ${problem}`));
   const optIns = !installed.pinMode
     ? { commands: [], urls: [], unpinned: [] }
-    : configuredOptInServers({ configDir: paths.claudeBotsDir, projectsDirs: paths.projectsDir ? spellings(paths.projectsDir) : [], names: options.userMcpServers });
+    : configuredOptInServers({ configDir: paths.claudeBotsDir, projectsDirs: [paths.projectsDir, paths.roomsDir].filter(Boolean).flatMap(spellings), names: options.userMcpServers });
   if (optIns.unpinned.length > 0) problems.push(`opted-in MCP servers found in no config the launcher reads, so nothing is pinned for them (they cannot start while connectors are pinned): ${optIns.unpinned.join(", ")}`);
   // Host skills Bot folders would inherit (re-read on every ensure: the host adds and removes them).
   const hostSkills = discoverHostSkills(paths);
@@ -1272,7 +1280,9 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
   const memoryExcludes = hostMemoryExcludes(paths);
   // Every Bot folder (with or without bot.json yet): literal sandbox write denies for its root
   // files, and skills or commands someone put in a `.claude` below its root turned off.
-  const botFolders = botFolderPaths(paths);
+  // Room seats (roomSeats.mjs) are folders like Bot folders here: the same literal write denies,
+  // the same per-folder transcript and temp denies, plus their own (R3).
+  const botFolders = [...botFolderPaths(paths), ...roomSeatFolders(paths)];
   // Each Bot folder's own project settings deny it the OTHER Bots' transcripts and tool outputs (§11f)
   // and temp dirs, and start its shell in a home and temp dir of its own (§11j).
   const folderSettings = writeBotFolderSettings(paths, botFolders);
@@ -1343,6 +1353,8 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
         t3Probe: lastProbe,
         // Some Bots' temp dirs readable to other Bots (over the per-Bot cap): readiness says so plainly.
         tempIsolation: { cap: MAX_DENIED_TEMP_DIRS, notDenied: folderSettings.tempNotDenied ?? 0, at: now },
+        // Room seats whose deny plans a cap cut (Fable rooms r1 change 5): the room host won't wake them.
+        seatIsolation: { truncated: folderSettings.seatsTruncated ?? [], at: now },
         lastEnsure: { problems, at: now },
       },
       null,

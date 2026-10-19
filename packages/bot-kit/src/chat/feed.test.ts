@@ -91,7 +91,7 @@ describe("feed: recorded approvals (adapter fixture)", () => {
       ["accept", "Allow once"],
       ["decline", "Deny"],
     ]);
-    expect(card).toMatchObject({ detail: "The provider didn't say which command.", detailIsCommand: false });
+    expect(card).toMatchObject({ detail: "The Bot didn't say which command.", detailIsCommand: false });
     // The policy the adapter's gate runs refuses it too.
     const approvalItem = waiting.items.find((item) => item.kind === "approval") ?? null;
     const link = linkApprovalTool(card.approval, waiting.items, approvalItem);

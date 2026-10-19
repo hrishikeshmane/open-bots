@@ -22,10 +22,12 @@ export interface SelectOptions {
   readonly defaultScript?: string;
   /** `/persona`'s reply: what the session loaded when it started (instructions.ts). */
   readonly personaReply?: () => string;
+  /** `/recall`'s reply: this conversation's earlier messages (sessions.ts `history`). */
+  readonly recallReply?: () => string;
 }
 
 /** The Phase 0 scenarios, unchanged in what they emit and say. */
-export function builtinOps(scenario: Exclude<FakeScenario, { kind: "script" | "inline" | "list" | "persona" }>): Ops {
+export function builtinOps(scenario: Exclude<FakeScenario, { kind: "script" | "inline" | "list" | "persona" | "recall" }>): Ops {
   switch (scenario.kind) {
     case "echo":
       return [{ op: "say", text: replyFor(scenario.text) }];
@@ -129,8 +131,34 @@ export function envelopeOf(prompt: string): { readonly kind: "handoff" | "answer
   return { kind: head[1] as "handoff" | "answer", from: head[3]!.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"), task: inner("task"), answer: inner("context") };
 }
 
+/**
+ * A room message the OpenBots launcher delivered (bot-kit rooms envelope): `<room-N …>` with the
+ * member's own mention name in `<roster-N>you=@Name …`, the owner's message in the last
+ * `<from-N kind="owner">`, and in round 2 the task a member handed over (`handoff="yes"`). Kept in
+ * step by hand (this package doesn't depend on bot-kit).
+ */
+export function roomEnvelopeOf(prompt: string): { readonly you: string; readonly owner: string; readonly handoff: { readonly from: string; readonly task: string } | null } | null {
+  const head = /^<room-([0-9a-f]{8}) /.exec(prompt.trimStart());
+  if (head === null) return null;
+  const nonce = head[1]!;
+  const you = new RegExp(`<roster-${nonce}>you=@([A-Za-z0-9_-]+)`).exec(prompt)?.[1] ?? "";
+  const owners = [...prompt.matchAll(new RegExp(`<from-${nonce} kind="owner">([\\s\\S]*?)</from-${nonce}>`, "g"))];
+  const handed = new RegExp(`<from-${nonce} kind="bot" name="@([^"]*)" handoff="yes">@[^ ]+ handed this to you: ([\\s\\S]*?)</from-${nonce}>`).exec(prompt);
+  return { you, owner: owners.at(-1)?.[1]?.trim() ?? "", handoff: handed === null ? null : { from: handed[1]!, task: handed[2]!.trim() } };
+}
+
 export function selectScript(prompt: string, options: SelectOptions = {}): Selection {
   const dirs = options.dirs ?? scriptDirs();
+  // A room message: the line `[@Me] /command` (QA) in the handed-over task or the owner's message
+  // runs that command; a task or message that is itself a command runs it; else `room-reply`.
+  const room = roomEnvelopeOf(prompt);
+  if (room !== null) {
+    const text = room.handoff?.task ?? room.owner;
+    const mine = text.split("\n").map((line) => new RegExp(`^\\[@${room.you}\\]\\s+(.*)$`, "i").exec(line.trim())?.[1]).find((line) => line !== undefined);
+    if (mine !== undefined) return selectScript(mine, options);
+    if (text.startsWith("/")) return selectScript(text, options);
+    return { ...named("room-reply", text, dirs), vars: { input: text, from: room.you } };
+  }
   // A delivered handoff: a task that is a fake-agent command runs it (QA); any other runs the
   // `handoff-answer` script. A delivered answer runs `handoff-result`.
   const envelope = envelopeOf(prompt);
@@ -151,6 +179,8 @@ export function selectScript(prompt: string, options: SelectOptions = {}): Selec
         ops: [{ op: "say", text: options.personaReply?.() ?? "**Fake agent** (no model was called): no session instructions to show.", chunkMs: 0 }],
         vars: {},
       };
+    case "recall":
+      return { name: "recall", ops: [{ op: "say", text: options.recallReply?.() ?? "**Fake agent** (no model was called): nothing came before in this conversation.", chunkMs: 0 }], vars: {} };
     case "script":
       return named(scenario.name, scenario.input, dirs);
     case "inline":

@@ -15,6 +15,7 @@
 import { CHAT_ROUTE_SCOPES } from "./chatsApi.mjs";
 import { FILE_ROUTE_SCOPES } from "./files.mjs";
 import { HANDOFF_ROUTE_SCOPES } from "./handoffsApi.mjs";
+import { ROOM_ROUTE_SCOPES } from "./roomsApi.mjs";
 
 export const ALL_SCOPES = Object.freeze(["read", "approve", "state", "memory", "limits", "push:self", "presence", "device:self", "files", "upload", "admin", "device:mint"]);
 
@@ -26,6 +27,8 @@ export const ROUTE_SCOPES = Object.freeze({
   // Side chats (chatsApi.mjs CHAT_ROUTE_SCOPES): a phone starts, renames and archives one through
   // its own server session; deleting one, and listing a Bot's chats for its delete, stay on the computer.
   ...CHAT_ROUTE_SCOPES,
+  // Rooms (roomsApi.mjs): a phone reads them, writes in them and stops them; making, changing and deleting stay on the computer.
+  ...ROOM_ROUTE_SCOPES,
   "GET /v1/health": "read",
   "GET /v1/bots-provider": "read",
   "POST /v1/bots-provider/ensure": "admin",

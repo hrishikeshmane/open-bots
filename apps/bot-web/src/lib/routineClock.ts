@@ -135,6 +135,8 @@ export interface SaveRoutineInput {
   readonly id?: string | undefined;
   /** "proposal:<itemId>:<n>": the card it came from. */
   readonly source?: string | null;
+  /** "Catch up on start" (daily routines only; off unless set): a slot missed while the computer was off runs once at the launcher's start. */
+  readonly catchUp?: boolean;
 }
 
 export type SaveRoutineResult = { readonly ok: true; readonly value: RoutineView; readonly warning: string | null } | { readonly ok: false; readonly error: string };
@@ -176,6 +178,7 @@ export async function saveRoutine(input: SaveRoutineInput): Promise<SaveRoutineR
     source: input.source ?? null,
     baseRunCount: written.value.runCount,
     wrote: schedule.type === "daily" ? { timeOfDay: schedule.timeOfDay, weekdays: schedule.weekdays ?? null } : { everyMs: schedule.everyMs },
+    catchUp: input.when.kind === "daily" && input.catchUp === true,
   });
   if (!saved.ok) {
     await undo();

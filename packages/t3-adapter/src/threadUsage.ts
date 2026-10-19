@@ -153,6 +153,24 @@ export const usageOfThreadRecord = (text: string) =>
     Effect.mapError((cause) => new UsageHistoryError({ message: `The server's record of this chat didn't decode: ${describeError(cause)}` })),
   );
 
+/**
+ * A thread's usage as the room host counts it (its budget): each run, and each turn's total tokens
+ * (input of every kind plus output: `usage.ts` `totalTokens`), null for a turn T3 has no usage for.
+ * The turns' tokens are UsageTokensView objects, never numbers (v0.5 QA P1: the seam kept only
+ * numbers, so every real turn read as unreadable and counted at the estimate).
+ */
+export function seatUsageOf(usage: Pick<ThreadUsageView, "runs" | "turns">): { readonly runs: ReadonlyArray<{ readonly id: string }>; readonly turns: ReadonlyArray<{ readonly runId: string | null; readonly tokens: number | null; readonly partial: boolean }> } {
+  return {
+    runs: usage.runs.map((run) => ({ id: String(run.id) })),
+    turns: usage.turns.map((turn) => ({
+      runId: turn.runId === null ? null : String(turn.runId),
+      tokens: turn.tokens === null ? null : turn.tokens.uncachedInput + turn.tokens.cachedInput + turn.tokens.cacheCreation + turn.tokens.output,
+      // A lower bound (a stopped, failed or still-running turn: the last call's usage only): never the turn's total (round-4 review).
+      partial: turn.tokensPartial,
+    })),
+  };
+}
+
 /** The largest full snapshot `backfillAtom` reads (decompressed JSON); past it, tokens cover the live window only. */
 export const MAX_BACKFILL_BYTES = 8 * 1024 * 1024;
 

@@ -11,8 +11,9 @@
 //      templates through the web app (intro skipped), placed, given memory, a routine run that fails
 //      ("[ROUTINE_FAILURE]") and a few messages: a reply with a table, a file change waiting for
 //      Allow, a command waiting in another Bot, an unread reply. Shots: the hero chat (1440 dark),
-//      the approval card, the details pane, the quiet home, the phone home and chat (390 dark), and
-//      Connect apps on the fake Executor (Gmail and Calendar signed in, Slack not).
+//      the approval card, the details pane, the quiet home, the phone home and chat (390 dark), a room
+//      of three of them (1440 and 390 dark: two mentioned, then the lead), and Connect apps on the
+//      fake Executor (Gmail and Calendar signed in, Slack not).
 //   2. A normal-mode stack (no claude on PATH) for the setup wizard on a fresh install, before Set up, and
 //      the installed app's saved copy at 390 once OpenBots is stopped (its service worker on).
 //   Scratch ports and paths show as a default install shows them (127.0.0.1:4773/:4779,
@@ -28,6 +29,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
+import { newRoomMessageId } from "../../packages/bot-kit/src/control/rooms.ts";
 import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 // @ts-ignore: plain JS helpers
@@ -108,6 +110,19 @@ const REPLIES: ReadonlyArray<{ readonly when: RegExp; readonly reply: () => Repl
     when: /spend on travel in September/,
     reply: () => ({ text: "September travel came to 3,420 EUR across 11 receipts: flights 2,180, hotels 960, trains and taxis 280. Two receipts are still missing a project code." }),
   },
+  // A room's wake: the envelope names the seat ("you=@Name"), so each member gets its own line.
+  {
+    when: /<room-[0-9a-f]+[^>]*>[\s\S]*you=@\S*Research[\s\S]*Lisbon/,
+    reply: () => ({ text: "Lisbon fits. Three venues near the old town hold 8 people on Nov 12-14, and every office flies in under four hours. The best one is 410 EUR a night with a meeting room." }),
+  },
+  {
+    when: /<room-[0-9a-f]+[^>]*>[\s\S]*you=@\S*Expense[\s\S]*Lisbon/,
+    reply: () => ({ text: "At that venue it comes to about 9,200 EUR: rooms 3,280, flights 4,600, food and trains 1,320. That's under 10k with 800 to spare." }),
+  },
+  {
+    when: /<room-[0-9a-f]+[^>]*>[\s\S]*you=@\S*Chief[\s\S]*Lisbon/,
+    reply: () => ({ text: "Then Lisbon it is. I'll hold Nov 12-14 on everyone's calendar once you say go, and ask Sam to confirm the dates." }),
+  },
   {
     when: /Where should we hold the offsite/,
     reply: () => ({ text: "Lisbon works best: three venues within walking distance of the old town, and flights from all three offices are under four hours. Porto is cheaper but has one direct flight a day from Berlin." }),
@@ -187,7 +202,9 @@ const baseEnv = (): Record<string, string | undefined> => {
 const devState = path.join(scratch, "dev");
 fs.mkdirSync(devState, { mode: 0o700 });
 if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(devState, "tools"), { recursive: true });
-const devEnv = { ...baseEnv(), ...STUB_ENV, PATH: `${bin}:${path.dirname(native.path)}:${systemPath}`, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: devState, OPEN_BOTS_T3_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web };
+// OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW: the room host reads no seat turn's tokens today (the script client's
+// threadUsage keeps only numeric tokens), so without it the room pauses after two turns, before its shot.
+const devEnv = { ...baseEnv(), ...STUB_ENV, PATH: `${bin}:${path.dirname(native.path)}:${systemPath}`, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW: "1000", OPEN_BOTS_DEV_DIR: devState, OPEN_BOTS_T3_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web };
 const prodState = path.join(scratch, "prod");
 fs.mkdirSync(prodState, { mode: 0o700 });
 if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(prodState, "tools"), { recursive: true });
@@ -387,6 +404,33 @@ try {
   await asDefaultInstall(phone, devSwaps);
   await sleep(300);
   await phone.screenshot(path.join(out, "phone-chat-approval-390-dark.png"));
+
+  // A room: three of the Bots, two mentioned, then the lead on its own.
+  const made = await control.rooms.create({ name: "Offsite", purpose: "Plan the November offsite", bots: ["chief-of-staff", "research-analyst", "expense-manager"], lead: "chief-of-staff" });
+  if (!made.ok) throw new Error(`room: ${made.error}`);
+  const room = made.value;
+  const mention = (slug: string) => `@${room.members.find((member) => member.slug === slug)!.mentionName}`;
+  const replies = async () => {
+    const log = await control.rooms.log(room.slug);
+    return log.ok ? log.value.filter((line) => line.kind === "reply").length : 0;
+  };
+  const roomSay = async (text: string, after: number) => {
+    const posted = await control.rooms.post(room.slug, { id: newRoomMessageId(Date.now(), (count) => crypto.getRandomValues(new Uint8Array(count))), text });
+    if (!posted.ok) throw new Error(`room post: ${posted.error}`);
+    await until(`${after} room replies`, replies, (count) => count >= after, 180_000);
+  };
+  await roomSay(`${mention("research-analyst")} ${mention("expense-manager")} can we do the offsite in Lisbon for under 10k?`, 2);
+  await roomSay("Good. Lisbon then?", 3);
+  await sleep(2000);
+  await page.goto(`${web}/rooms/${room.slug}`);
+  await page.waitFor("[data-testid=room-feed]", { timeout: 30_000 });
+  await sleep(3500);
+  await page.screenshot(path.join(out, "room-1440-dark.png"));
+  await phone.goto(`${web}/rooms/${room.slug}`);
+  await phone.waitFor("[data-testid=room-feed]", { timeout: 30_000 });
+  await sleep(3500);
+  await phone.screenshot(path.join(out, "phone-room-390-dark.png"));
+  say(`room texts: ${JSON.stringify(await page.evaluate("document.querySelector('[data-testid=room-feed]')?.innerText"))}`);
   await phone.close();
 
   // Connect apps on the fake Executor (dev only, no sign-in): Gmail and Calendar signed in, Slack not.

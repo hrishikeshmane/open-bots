@@ -5,6 +5,7 @@
  */
 import { withoutQuoteMarks } from "@open-bots/bot-kit/chat";
 import { envelopeSnippet, handoffBlockSnippet, highlightSegments, matchTime, plainSnippet, type MessageResult } from "@open-bots/bot-kit/search";
+import { envelopeRecord } from "@open-bots/bot-kit/handoffs";
 import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { MessagesSquareIcon } from "lucide-react";
@@ -64,9 +65,7 @@ export function useResultTexts(results: ReadonlyArray<MessageResult<SearchBotEnt
       const envelope = envelopes.get(result.key);
       if (!envelope) return { speaker: "You: ", text: result.snippet };
       const records = result.bot === null ? [] : (ledgers.get(result.bot.slug)?.records ?? []);
-      const handoff = records.find((record) => record.delivery?.nonce === envelope.nonce && record.target.botId === result.bot?.slug && record.target.threadId === result.threadId);
-      const answer = records.find((record) => record.answer?.delivery?.nonce === envelope.nonce && record.source.botId === result.bot?.slug && record.source.threadId === result.threadId);
-      const from = handoff?.source.botId ?? answer?.target.botId ?? null;
+      const from = result.bot === null ? null : (envelopeRecord(records, { nonce: envelope.nonce, botId: result.bot.slug, threadId: result.threadId })?.from ?? null);
       const name = from === null ? null : (bots.find((bot) => bot.slug === from)?.name ?? from);
       return { speaker: name === null ? "" : `${name}: `, text: envelope.text };
     },

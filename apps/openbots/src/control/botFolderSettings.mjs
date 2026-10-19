@@ -26,6 +26,7 @@ import * as path from "node:path";
 
 import { canonicalPath } from "../paths.mjs";
 import { assertSegment, removeManaged, writeManaged } from "./fsguard.mjs";
+import { roomSeatFolders, seatDenyPlan, seatManagedEntry, seatManagedRule, seatOf, seatShellName } from "./roomSeats.mjs";
 import { botClaudeTempDirs, claudeProjectKey } from "./transcripts.mjs";
 
 export { botClaudeTempDirs };
@@ -51,7 +52,7 @@ function projectsBases(paths) {
  */
 export function botShellPaths(paths, folder) {
   const [temp] = botClaudeTempDirs(paths);
-  const slug = path.basename(folder);
+  const slug = shellName(paths, folder);
   if (!temp || typeof paths.controlDir !== "string") return null;
   try {
     assertSegment(slug);
@@ -61,6 +62,12 @@ export function botShellPaths(paths, folder) {
   const key = claudeProjectKey(canonicalPath(folder));
   const dir = path.join(temp, key);
   return { slug, key, dir, home: path.join(dir, "home"), tmp: path.join(dir, "tmp"), envFile: path.join(paths.controlDir, BOT_SHELL_DIR, `${slug}.env`) };
+}
+
+/** A folder's shell name: a Bot folder's slug, or a room seat's `room-<room>--<bot>` (never a Bot's slug). */
+function shellName(paths, folder) {
+  const seat = seatOf(paths, folder);
+  return seat === null ? path.basename(folder) : seatShellName(seat.room, seat.bot);
 }
 
 /** A value for a POSIX shell, single-quoted. */
@@ -159,6 +166,16 @@ export function botFolderDenyPlan(paths, folder, botFolders, existing = existing
 }
 
 /**
+ * What a room seat is denied of its OWN Claude project dir (security review L7): its earlier wakes'
+ * sessions and their subagents (each wake is a fresh chat; measured on 2.1.296, verify:rooms-offline
+ * (t): the Read tool read an earlier wake's session with no card). The sessions' tool outputs
+ * (`<session>/tool-results/`) stay readable: a session reads its own back.
+ */
+export function seatOwnSessionRules(paths, folder) {
+  return unique(projectsBases(paths).flatMap((base) => transcriptDirNames(folder).flatMap((key) => [`Read(/${path.join(base, key)}/*.jsonl)`, `Read(/${path.join(base, key)}/*/subagents/**)`])));
+}
+
+/**
  * The entries of the Bots' Claude temp dir Bot folder `folder` is denied: every one that exists
  * now but its own, the other Bot folders' key dirs first (in their order), then the rest (a
  * deleted Bot's, Claude's `bash-edit-diff/`). Only existing ones: a deny of a missing path mounts
@@ -201,8 +218,9 @@ export function botFolderReadDenies(paths, folder, botFolders, existing) {
 
 /** A rule this module wrote (any spelling of `<claude-bots>/projects/<dir>/**`, or of a dir in the Bots' temp), so a rewrite replaces exactly those. */
 function managedRule(paths, rule) {
-  if (typeof rule !== "string" || !rule.endsWith("/**)")) return false;
+  if (typeof rule !== "string") return false;
   if (projectsBases(paths).some((base) => rule.startsWith(`Read(/${base}/`))) return true;
+  if (!rule.endsWith("/**)")) return false;
   return botClaudeTempDirs(paths).some((temp) => ["Read", "Edit", "Write"].some((tool) => rule.startsWith(`${tool}(/${temp}/`)));
 }
 
@@ -298,7 +316,7 @@ export function ensureBotShell(paths, shell) {
 /** Removes the env files of Bot folders that are gone (`<slug>.env` for no folder in `botFolders`). */
 function removeStaleEnvFiles(paths, botFolders, problems) {
   const dir = path.join(paths.controlDir, BOT_SHELL_DIR);
-  const live = new Set(botFolders.map((folder) => `${path.basename(folder)}.env`));
+  const live = new Set(botFolders.map((folder) => `${shellName(paths, folder)}.env`));
   for (const name of entriesOf(dir)) {
     if (!name.endsWith(".env") || live.has(name)) continue;
     try {
@@ -350,12 +368,21 @@ export function writeBotFolderSettings(paths, botFolders) {
   const tempEntries = existingTempEntries(paths);
   let truncated = 0;
   let tempTruncated = 0;
+  const seats = roomSeatFolders(paths);
+  /** Room seats whose deny plans were cut by a cap (Fable rooms r1 change 5): the room host won't wake them. */
+  const seatsTruncated = [];
   for (const folder of botFolders) {
     const plan = botFolderDenyPlan(paths, folder, botFolders, projectDirs);
     const temp = botFolderTempPlan(paths, folder, botFolders, tempEntries);
     truncated = Math.max(truncated, plan.truncated);
     tempTruncated = Math.max(tempTruncated, temp.truncated);
-    const denies = [...plan.rules, ...temp.rules];
+    // A room seat: also the projects dir, the other rooms and its siblings, and its ROOM.md (roomSeats.mjs, R3).
+    const isSeat = seatOf(paths, folder) !== null;
+    const seat = isSeat ? seatDenyPlan(paths, folder, seats) : { rules: [], sandboxRead: [], sandboxWrite: [] };
+    if (isSeat && (plan.truncated > 0 || temp.truncated > 0)) seatsTruncated.push(folder);
+    const denies = [...plan.rules, ...temp.rules, ...seat.rules, ...(isSeat ? seatOwnSessionRules(paths, folder) : [])];
+    const ownRule = (rule) => managedRule(paths, rule) || (isSeat && seatManagedRule(paths, rule));
+    const ownEntry = (entry) => managedDenyRead(paths, entry) || (isSeat && seatManagedEntry(paths, entry));
     const dir = path.join(folder, ".claude");
     const dirStat = lstatOrNull(dir);
     if (dirStat !== null && (!dirStat.isDirectory() || dirStat.isSymbolicLink())) {
@@ -370,18 +397,19 @@ export function writeBotFolderSettings(paths, botFolders) {
     }
     // Its own shell: without one, no env file is named (a Bot shell then has the hidden home, no worse).
     const shell = shells.get(folder) ?? null;
-    if (existing.value === null && denies.length === 0 && temp.sandboxDirs.length === 0 && shell === null) continue;
+    if (existing.value === null && denies.length === 0 && temp.sandboxDirs.length === 0 && seat.sandboxRead.length === 0 && shell === null) continue;
     const next = existing.value === null ? {} : structuredClone(existing.value);
     const permissions = isRecord(next.permissions) ? next.permissions : {};
-    const kept = (Array.isArray(permissions.deny) ? permissions.deny : []).filter((rule) => !managedRule(paths, rule));
+    const kept = (Array.isArray(permissions.deny) ? permissions.deny : []).filter((rule) => !ownRule(rule));
     permissions.deny = [...kept, ...denies];
     next.permissions = permissions;
     const sandbox = isRecord(next.sandbox) ? next.sandbox : {};
     const filesystem = isRecord(sandbox.filesystem) ? sandbox.filesystem : {};
     // Read and write: a tmpfs over each, and no write into another Bot's shell home or task outputs.
     for (const key of ["denyRead", "denyWrite"]) {
-      const keptEntries = (Array.isArray(filesystem[key]) ? filesystem[key] : []).filter((entry) => !managedDenyRead(paths, entry));
-      if (temp.sandboxDirs.length > 0 || keptEntries.length > 0 || filesystem[key] !== undefined) filesystem[key] = [...keptEntries, ...temp.sandboxDirs];
+      const keptEntries = (Array.isArray(filesystem[key]) ? filesystem[key] : []).filter((entry) => !ownEntry(entry));
+      const extra = key === "denyRead" ? seat.sandboxRead : seat.sandboxWrite;
+      if (temp.sandboxDirs.length > 0 || extra.length > 0 || keptEntries.length > 0 || filesystem[key] !== undefined) filesystem[key] = [...keptEntries, ...temp.sandboxDirs, ...extra];
     }
     if (Object.keys(filesystem).length > 0) sandbox.filesystem = filesystem;
     if (Object.keys(sandbox).length > 0) next.sandbox = sandbox;
@@ -405,7 +433,8 @@ export function writeBotFolderSettings(paths, botFolders) {
   if (typeof paths.controlDir === "string") removeStaleEnvFiles(paths, botFolders, problems);
   if (truncated > 0) problems.push(`${truncated} Claude project dirs over the cap of ${MAX_DENIED_PROJECT_DIRS} not denied to Bots by name (blockReadsOutsideWorkingDirectories and the sandbox's deny of the whole bots dir still cover them)`);
   if (tempTruncated > 0) problems.push(tempIsolationProblem(tempTruncated));
-  return { written, problems, tempNotDenied: tempTruncated };
+  if (seatsTruncated.length > 0) problems.push(`Rooms would go past the sandbox's limit: ${seatsTruncated.length === 1 ? "a Bot in a room" : `${seatsTruncated.length} Bots in rooms`} can't be kept apart from your other Bots, so ${seatsTruncated.length === 1 ? "it won't answer there" : "they won't answer there"}. Delete Bots or rooms you no longer use.`);
+  return { written, problems, tempNotDenied: tempTruncated, seatsTruncated };
 }
 
 /** The ensure's sentence when some Bots' temp dirs stay readable to other Bots (readiness shows it as a warning of its own). */

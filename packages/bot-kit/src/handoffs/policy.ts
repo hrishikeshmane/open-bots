@@ -291,8 +291,11 @@ export function handoffView(record: HandoffRecord, input: { readonly nowMs: numb
     case "answer-queued":
       // The card is in the chat the answer goes back to: "here".
       return { ...base, status: input.paused ? pausedStatus : record.busySince && !record.answer?.delivery?.reservedAt ? "This chat is busy; the answer comes back here next" : "Sending the answer back here", tone: "active", actions: [] };
-    case "answer-delivered":
-      return { ...base, status: "Answered · sent back here", tone: "done", actions: [] };
+    case "answer-delivered": {
+      // As built, the answer goes into a new chat of the sender, and its chip says where: the card says it once (design r2).
+      const own = typeof record.answer?.delivery?.threadId === "string" && record.answer.delivery.threadId !== record.source.threadId;
+      return { ...base, status: own ? "Answered" : "Answered · sent back here", tone: "done", actions: [] };
+    }
     case "done":
       return { ...base, status: record.reason ?? (record.reply ? `${target} finished` : `${target} finished · no answer back`), tone: "done", actions: [] };
     case "kept":

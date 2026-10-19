@@ -14,7 +14,7 @@ import { startControlServer } from "./control/server.mjs";
 import { cleanEnv } from "./env.mjs";
 import { createErrorBudget, ERROR_EXIT_CODE, ERROR_WINDOW_MS } from "./errorBudget.mjs";
 import { ROTATE_EVERY_MS, rotateLogs } from "./logRotate.mjs";
-import { createLimitsService } from "./limits/service.mjs";
+import { createLimitsService, devCatchUpAfterMs } from "./limits/service.mjs";
 import { createSessionRestarter } from "./control/sessionRestarts.mjs";
 import { cachedSession, mintWithT3Cli, revokeWithT3Cli, t3Connector } from "./limits/t3.mjs";
 import { createNotifier } from "./notify/notifier.mjs";
@@ -22,6 +22,7 @@ import { createClaims } from "./control/ruleClaims.mjs";
 import * as Executor from "./control/executor.mjs";
 import { createRulesAnswerer } from "./control/rulesAnswerer.mjs";
 import { createHandoffWorker } from "./control/handoffWorker.mjs";
+import { createRoomHost } from "./control/roomHost.mjs";
 import { readClock } from "./limits/clock.mjs";
 import { startStaticServer } from "./static.mjs";
 import { activeRemote } from "./remote/config.mjs";
@@ -52,6 +53,7 @@ let sessionRestarter = null;
 let notifier = null;
 let rulesAnswerer = null;
 let handoffWorker = null;
+let roomHost = null;
 let chatSweeper = null;
 let remoteManager = null;
 /**
@@ -133,6 +135,7 @@ function shutdown(signal, exitCode = 0) {
   notifier?.stop();
   rulesAnswerer?.stop();
   handoffWorker?.stop();
+  roomHost?.stop();
   chatSweeper?.stop();
   void remoteManager?.stop();
   const done = () => {
@@ -223,8 +226,20 @@ if (config.control) {
       return hostZone;
     }
   };
-  handoffWorker = createHandoffWorker({ paths: config.control.paths, t3Url: config.t3Url, session: limitsSession, log: note, timeZone: ownerZone, limits: { botStatus: (botId) => limits.botStatus(botId) } });
-  limits = createLimitsService({ paths: config.control.paths, connect: t3Connector({ url: config.t3Url, session: limitsSession }), log: note, handoffRuns: (bot) => handoffWorker.automaticRuns(bot.botId) });
+  // Each delivery goes into a new side chat of the receiving Bot, made over the same session (handoffWorker.mjs deliveryChat).
+  handoffWorker = createHandoffWorker({ paths: config.control.paths, t3Url: config.t3Url, session: limitsSession, connect: t3Connector({ url: config.t3Url, session: limitsSession }), log: note, timeZone: ownerZone, limits: { botStatus: (botId) => limits.botStatus(botId) } });
+  // Rooms (roomHost.mjs): every room's one writer and the only consumer of its seats' chats, same session.
+  // Dev only: QA's fake agent speaks ACP, whose turns T3 records without tokens, so its rooms would pause every two turns.
+  const devEstimated = config.dev ? Number.parseInt(process.env.OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW ?? "", 10) : Number.NaN;
+  roomHost = createRoomHost({ paths: config.control.paths, t3Url: config.t3Url, session: limitsSession, connect: t3Connector({ url: config.t3Url, session: limitsSession }), log: note, timeZone: ownerZone, limits: { botStatus: (botId) => limits.botStatus(botId) }, maxEstimatedInRow: Number.isInteger(devEstimated) && devEstimated > 0 ? devEstimated : null, fakeAgentAllowed: config.dev === true });
+  // Automatic work: handoff and result runs, room handoff turns, and runs nobody can attribute (R5a).
+  limits = createLimitsService({
+    paths: config.control.paths,
+    connect: t3Connector({ url: config.t3Url, session: limitsSession }),
+    log: note,
+    handoffRuns: async (bot) => [...(await handoffWorker.automaticRuns(bot.botId)), ...(await roomHost.automaticRuns(bot.botId))],
+    catchUpAfterMs: devCatchUpAfterMs({ dev: config.control.paths.dev === true }),
+  });
   // Chats deleted on the server directly (a phone's session): what they left, swept hourly with the same session.
   chatSweeper = createChatSweeper({ paths: config.control.paths, connect: t3Connector({ url: config.t3Url, session: limitsSession }), log: note });
   // After an ensure rewrote a Bot's AGENTS.md: its quiet sessions restart, with the same session.
@@ -275,6 +290,7 @@ if (config.control) {
       rulesAnswerer,
       ruleClaims,
       handoffWorker,
+      roomHost,
       // A side chat's delete reads and deletes the thread through the launcher's own session.
       t3Connect: limitsSession === null ? null : t3Connector({ url: config.t3Url, session: limitsSession }),
       // A phone's narrowed session on the server, through the pinned server's CLI (remote/deviceSessions.mjs).
@@ -306,6 +322,12 @@ if (config.control) {
     note("handoff worker started (handoffs between Bots)");
   } catch (error) {
     note(`handoff worker not started: ${error.message}`);
+  }
+  try {
+    roomHost.start();
+    note("room host started (rooms)");
+  } catch (error) {
+    note(`room host not started: ${error.message}`);
   }
   try {
     limits.start();

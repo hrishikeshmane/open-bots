@@ -24,6 +24,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { useShell } from "../../app/shell/ShellContext";
 import { PHONE_DIALOG, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
+import { stopAllRooms } from "../../lib/rooms";
 import { moveToSection, setTag, stopBots } from "./actions";
 import { RosterAvatar } from "./parts";
 import { ShortcutSheet } from "./ShortcutSheet";
@@ -90,7 +91,8 @@ function StopAllDialog() {
               disabled={busy}
               onClick={async () => {
                 setBusy(true);
-                // Decided again at this moment (actions.stopBots), from these names.
+                // Decided again at this moment (actions.stopBots), from these names; every room stops too.
+                await stopAllRooms();
                 await stopBots(list.map((row) => row.slug));
                 setBusy(false);
                 stopAllPrompt.set(null);

@@ -171,6 +171,8 @@ export function copyStrings(parser, source, file) {
     }
   };
   visit(ast.program, "program");
+  // The source's comments (their lines and text): a marker counts only inside one, never in a string.
+  Object.defineProperty(found, "comments", { value: (ast.comments ?? []).map((comment) => ({ start: comment.loc.start.line, end: comment.loc.end.line, text: comment.value })) });
   return found;
 }
 
@@ -223,11 +225,15 @@ function scanCopy({ root, scanned, internal, quick, matches, marker }) {
       const source = fs.readFileSync(file, "utf8");
       if (!quick.test(source)) continue;
       const lines = source.split("\n");
-      for (const { line, text, kind, label } of copyStrings(parser, source, file)) {
+      const strings = copyStrings(parser, source, file);
+      // Lines a marked comment covers (round-4 review: a marker inside a string excuses nothing).
+      const marked = new Set();
+      for (const comment of strings.comments ?? []) if (marker.test(comment.text)) for (let at = comment.start; at <= comment.end; at += 1) marked.add(at);
+      for (const { line, text, kind, label } of strings) {
         if (!matches(text, kind, label)) continue;
-        // The marker on the string's line, or in a comment line right above it.
+        // The marker in a comment on the string's line, or in a comment line right above it.
         const above = lines[line - 2] ?? "";
-        if (marker.test(lines[line - 1] ?? "") || (marker.test(above) && /^\s*(?:\/\/|\/\*|\*)/.test(above))) continue;
+        if (marked.has(line) || (marked.has(line - 1) && /^\s*(?:\/\/|\/\*|\*)/.test(above))) continue;
         out.push({ file: relative, line, text: text.replace(/\s+/g, " ").trim().slice(0, 160) });
       }
     }
@@ -243,6 +249,24 @@ export function findT3Copy({ root = REPO_ROOT, scanned = SCANNED, internal = INT
 /** Every user-facing string saying "thread": [{ file, line, text }] (repo-relative files). */
 export function findThreadCopy({ root = REPO_ROOT, scanned = SCANNED, internal = new Map([...INTERNAL_FILES, ...THREAD_INTERNAL]) } = {}) {
   return scanCopy({ root, scanned, internal, quick: /thread/i, matches: namesThread, marker: THREAD_MARKER });
+}
+
+// ---- "seat" (v0.5 QA): a room's internal word for a Bot's place in it; to a person it is the Bot
+// (or "a Bot's place in the room"). The same rules as "thread": a string with no space is code, and
+// one no user sees carries `seat-copy-ok` with why.
+const SEAT_WORD = /\bseats?\b/i;
+
+/** Whether a string, as a user would read it, says "seat". */
+export function namesSeat(text, kind = "string", context = null) {
+  if (kind === "template-whole") return false;
+  if (kind !== "jsx" && !/\s/.test(text)) return /^Seats?\b/.test(text) || (context !== null && COPY_CONTEXT.test(context) && /^seats?\b/i.test(text));
+  return SEAT_WORD.test(text);
+}
+const SEAT_MARKER = /seat-copy-ok/;
+
+/** Every user-facing string saying "seat": [{ file, line, text }] (repo-relative files). */
+export function findSeatCopy({ root = REPO_ROOT, scanned = SCANNED, internal = INTERNAL_FILES } = {}) {
+  return scanCopy({ root, scanned, internal, quick: /seat/i, matches: namesSeat, marker: SEAT_MARKER });
 }
 
 // ---- "run" (QA v0.2, C1; PLAN copy decision) ----------------------------------------------------
@@ -281,6 +305,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const t3 = findT3Copy();
   const thread = findThreadCopy();
   const run = findRunCopy();
+  const seat = findSeatCopy();
   if (t3.length > 0) {
     process.stderr.write(`User-facing strings name T3 (an internal abstraction: say "the server", "OpenBots" or "the Bots runtime"; mark a string no user sees with a \`t3-copy-ok: why\` comment):\n`);
     for (const entry of t3) process.stderr.write(`  ${entry.file}:${entry.line}  ${entry.text}\n`);
@@ -293,6 +318,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     process.stderr.write(`User-facing strings call a Bot's turn a run ("run" is a routine's word: say "reply" or "the Bot"; mark routine copy with a \`run-copy-ok: why\` comment):\n`);
     for (const entry of run) process.stderr.write(`  ${entry.file}:${entry.line}  ${entry.text}\n`);
   }
-  if (t3.length > 0 || thread.length > 0 || run.length > 0) process.exit(1);
-  process.stdout.write("no user-facing T3, thread or a Bot's run\n");
+  if (seat.length > 0) {
+    process.stderr.write(`User-facing strings say "seat" (a room's internal word: say the Bot, or "a Bot's place in the room"; mark a string no user sees with a \`seat-copy-ok: why\` comment):\n`);
+    for (const entry of seat) process.stderr.write(`  ${entry.file}:${entry.line}  ${entry.text}\n`);
+  }
+  if (t3.length > 0 || thread.length > 0 || run.length > 0 || seat.length > 0) process.exit(1);
+  process.stdout.write("no user-facing T3, thread, seat or a Bot's run\n");
 }

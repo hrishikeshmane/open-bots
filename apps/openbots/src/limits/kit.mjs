@@ -11,6 +11,7 @@ let outcome = null;
 let script = null;
 let personaRefresh = null;
 let clock = null;
+let catchUp = null;
 
 /** bot-kit/limits. */
 export function loadLimitsKit() {
@@ -40,4 +41,10 @@ export function loadPersonaKit() {
 export function loadClockKit() {
   clock ??= importKit("bot-kit/routines/clock");
   return clock;
+}
+
+/** bot-kit/routines/catchUp `catchUpsDue`: which missed routines "Catch up on start" runs once (service.mjs). */
+export function loadCatchUpKit() {
+  catchUp ??= importKit("bot-kit/routines/catchUp");
+  return catchUp;
 }

@@ -17,16 +17,17 @@ plan window (an estimate, not a bill).
 **Does it work when my computer is off or asleep?**
 No. Bots and routines run while your computer and OpenBots run. With the service setup offers,
 OpenBots keeps running when you log out and comes back after a restart, so an always-on machine
-(a home server, a Mac mini) keeps your Bots available. A routine due while the computer was off is
-missed, not run late.
+(a home server, a Mac mini) keeps your Bots available. A daily routine due while the computer was
+off is skipped, unless you turn on **Catch up on start** for it (off by default). Then it runs once
+when OpenBots starts. See [Routines](routines.md#catch-up-on-start).
 
 **Can my team share one install?**
 No. One owner per install. To share a Bot, export it as an `.openbots.json` file (no memory, no
 secrets). Importing one shows a preview first, and it arrives with routines paused and no apps.
 
 **Can Bots talk to each other?**
-Through [handoffs](handoffs.md), one step at a time, with your OK. Group chats between
-Bots come later.
+Yes. Through [handoffs](handoffs.md), one step at a time, with your OK. Or put 2 to 4 of them in a
+[room](rooms.md): one conversation where each answers in turn.
 
 **Is there a native phone app, a voice mode, or Slack and Telegram bridges?**
 No. The web app installs on your phone, and pushes come by Web Push or ntfy.

@@ -163,7 +163,8 @@ try {
   const [before, after] = (report.evals ?? []).filter((value) => value !== "noop").map((value) => JSON.parse(value) as Record<string, string | null>);
   const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: zone }).format(slotMs);
   check(`the row says "Missed ${clock}"`, before?.marker === "missed" && before.label === `Missed ${clock}`, before);
-  check("the missed line offers Run now", typeof before?.line === "string" && before.line.includes(`Morning scan missed ${clock}`) && before.line.includes("Run now"), before?.line);
+  // No routine clock record: Catch up on start is off, so the line is the quiet chip.
+  check("the missed line offers Run now (quietly: Catch up on start is off)", typeof before?.line === "string" && before.line.includes("Morning scan· Missed") && before.line.includes("Run now"), before?.line);
   check("Run now clears it (the slot is covered)", after?.marker === "today" && after.line === null, after);
   say(`screenshots in ${out}`);
 } catch (error) {

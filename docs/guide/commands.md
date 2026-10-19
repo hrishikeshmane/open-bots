@@ -19,7 +19,10 @@ The commands you use day to day. `openbots help` lists every command and option.
 | `openbots tools status` | What the sandbox uses and whether it works. `tools install` adds OpenBots' prebuilt tools (Linux x64, in the package, sha256-pinned; `--from DIR` another copy); `tools record --bwrap F --socat F` adds your own builds. |
 | `openbots url` | Your phone's address over Tailscale Serve (it sets it up if it's off), a QR code and a one-time pairing code. `url --plain` prints only the address; `url status \| check \| off` show, re-test or turn it off. |
 | `openbots pair --phone` | A new pairing code and QR code for another phone (the address must be on). |
+| `openbots remote status \| check \| off` | The same phone address as `url`, without a pairing code: show it, re-test it or turn it off. |
 | `openbots devices` | List paired phones; `--revoke <id>` or `--revoke-all` signs them out. |
+| `openbots sign <file>.openbots.json --github <you>` | Add your SSH signature to an exported Bot (OpenSSH 8.0 or newer). The import preview then says who signed it. `--key` picks the key (default `~/.ssh/id_ed25519`). |
+| `openbots token` | A short-lived, scoped key for your own scripts (`--scope`, `--ttl`; `--revoke <id>` ends one). |
 | `openbots reset` | Delete every chat, routine and paired browser, keeping the Bots' folders and sign-ins. It asks first. |
 | `openbots help` | Every command and option. `openbots --version` prints the release. |
 

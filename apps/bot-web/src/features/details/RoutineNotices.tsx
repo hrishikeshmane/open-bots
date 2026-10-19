@@ -7,6 +7,7 @@
 import { limitCard, type BotLimitsResponse } from "@open-bots/bot-kit/limits";
 import { routineTitle, sinceAt, type MissedRun } from "@open-bots/bot-kit/routines";
 import { Button } from "@open-bots/bot-ui/components/button";
+import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId, RoutineView } from "@open-bots/t3-adapter";
 import { GaugeIcon } from "lucide-react";
 import { useState } from "react";
@@ -61,8 +62,12 @@ export function LimitCard(props: { readonly slug: string; readonly limits: BotLi
   );
 }
 
-/** "Morning scan missed 7:30 AM" with Run now (the fix: the skipped prompt runs once, now). */
-export function MissedLine(props: { readonly environmentId: EnvironmentId; readonly slug?: string; readonly routine: RoutineView; readonly missed: MissedRun; readonly nowMs: number; readonly timeZone: string; readonly onDone: (note: string) => void }) {
+/**
+ * "Morning scan missed 7:30 AM" with Run now (the fix: the skipped prompt runs once, now). `quiet`:
+ * the routine doesn't catch up on start, so a slot skipped while the computer was off is expected:
+ * a quiet chip ("Evening wrap · Missed · Run now"; the tooltip says why) instead of the warning line.
+ */
+export function MissedLine(props: { readonly environmentId: EnvironmentId; readonly slug?: string; readonly routine: RoutineView; readonly missed: MissedRun; readonly nowMs: number; readonly timeZone: string; readonly onDone: (note: string) => void; readonly quiet?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const hostModels = useHostModels();
@@ -76,6 +81,23 @@ export function MissedLine(props: { readonly environmentId: EnvironmentId; reado
     if (result.ok) props.onDone(`Ran ${routineTitle(props.routine.title)}: see the chat`);
     else setError(result.error);
   };
+  if (props.quiet) {
+    return (
+      <div className="mb-1.5 flex min-w-0 flex-col gap-1 in-data-[routines-ready]:enter-drop" data-quiet="" data-routine-id={props.routine.id} data-testid="routine-missed">
+        <div className="flex min-w-0 items-center gap-2 rounded-full bg-control py-0.5 ps-3 pe-0.5 text-xs text-muted-foreground max-md:text-[13px]">
+          {/* Short, so the routine's name fits the pane: the tooltip says why, the row's marker says when. */}
+          <span className="flex min-w-0 flex-1 items-baseline gap-1" title={`${routineTitle(props.routine.title)} missed ${when}${props.missed.count > 1 ? ` (${props.missed.count} runs)` : ""}: the computer was off or asleep, so the server skipped it. Turn on Catch up on start in the routine to run it once when OpenBots starts.`}>
+            <span className="min-w-0 truncate">{routineTitle(props.routine.title)}</span>
+            <span className="shrink-0">· Missed</span>
+          </span>
+          <Button className={cn("shrink-0 rounded-full", PHONE_TAP)} data-testid="routine-run-now" disabled={busy} onClick={() => void run()} size="xs" variant="ghost">
+            {busy ? "Running…" : "Run now"}
+          </Button>
+        </div>
+        {error ? <span className="px-3 text-xs text-error-foreground">{error}</span> : null}
+      </div>
+    );
+  }
   return (
     <div className="mb-1.5 grid gap-1 rounded-lg bg-warning-surface px-2.5 py-1.5 text-xs text-strong max-md:text-[13.5px] in-data-[routines-ready]:enter-drop" data-routine-id={props.routine.id} data-testid="routine-missed">
       <div className="flex items-center gap-2">

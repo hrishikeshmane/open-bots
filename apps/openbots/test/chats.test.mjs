@@ -8,7 +8,7 @@ import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
 import { validateBotState } from "../src/control/botState.mjs";
-import { CHAT_ROUTE_SCOPES, chatThreadIdsChanged } from "../src/control/chatsApi.mjs";
+import { CHAT_ROUTE_SCOPES, chatsRoutes, chatThreadIdsChanged } from "../src/control/chatsApi.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { ensureControlToken } from "../src/control/token.mjs";
@@ -213,6 +213,20 @@ describe("DELETE /v1/bots/:bot/chats/:thread", () => {
     }
     assert.deepEqual(deleted, []);
     assert.equal((await call("DELETE", `/v1/bots/nobody/chats/${SIDE}`)).status, 404);
+  });
+
+  it("refuses a chat an open handoff delivers into (409), and deletes it once that handoff closed (Fable side chats change 5)", async () => {
+    seed();
+    deleted.length = 0;
+    let open = true;
+    const asked = [];
+    const remove = chatsRoutes({ paths, connect, resweepMs: [], inUse: async (botId, threadId) => (asked.push([botId, threadId]), open && threadId === SIDE) }).find(([method]) => method === "DELETE")[2];
+    await assert.rejects(remove({}, { bot: "chief", thread: SIDE }), (error) => error.status === 409 && /a handoff is still using this chat/.test(error.message));
+    assert.deepEqual(asked, [["chief", SIDE]]);
+    assert.deepEqual(deleted, []);
+    open = false;
+    assert.equal((await remove({}, { bot: "chief", thread: SIDE })).deleted, true);
+    assert.deepEqual(deleted, [SIDE]);
   });
 
   it("503 when the launcher can't reach the server", async () => {

@@ -120,6 +120,12 @@ describe("cards in a handoff run", () => {
     expect(card.note).toMatch(/^Asked during a handoff from Research Analyst/);
   });
 
+  it("in a room seat (rooms phase 1, R6): Allow once and Deny only, and it says which room asked", () => {
+    const card = only(derive(view(), { handoffs: { ...handoffs([], () => "room"), roomName: "Launch crew" } }), "approval")[0]!;
+    expect(card.actions.map((action) => action.decision)).toEqual(["accept", "decline"]);
+    expect(card.note).toBe("Asked in Launch crew. Allow once or Deny: nothing here is kept for later.");
+  });
+
   it("fails closed when nobody can tell who started the run (the ledger can't be read)", () => {
     const card = only(derive(view(), { handoffs: handoffs([], () => "unknown") }), "approval")[0]!;
     expect(card.actions.map((action) => action.decision)).toEqual(["accept", "decline"]);

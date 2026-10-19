@@ -10,7 +10,7 @@
  * no edit grant).
  */
 import type { ControlResult, HandoffList } from "@open-bots/bot-kit/control";
-import { deliveredMessages, OPEN_HANDOFF_STATES, runOrigin, type HandoffRecord, type HandoffSettings, type LedgerAttribution, type RunOrigin } from "@open-bots/bot-kit/handoffs";
+import { ledgerAttributionOf, OPEN_HANDOFF_STATES, runOrigin, type HandoffRecord, type HandoffSettings, type LedgerAttribution, type RunOrigin } from "@open-bots/bot-kit/handoffs";
 import type { ThreadChatView } from "@open-bots/t3-adapter";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 
@@ -21,13 +21,15 @@ export interface BotHandoffs {
   /** `ready`: the ledger answered and reads; `broken`: it can't be read (`problem`); `off`: no launcher here; `loading`: not yet. */
   readonly status: "loading" | "ready" | "broken" | "off" | "error";
   readonly records: ReadonlyArray<HandoffRecord>;
+  /** The chats the ledger names (they outlive their records): every run in one is handoff-class. */
+  readonly chats: HandoffList["chats"];
   readonly settings: HandoffSettings | null;
   readonly problem: string | null;
   readonly timeZone: string | null;
 }
 
-const LOADING: BotHandoffs = { status: "loading", records: [], settings: null, problem: null, timeZone: null };
-const OFF: BotHandoffs = { status: "off", records: [], settings: null, problem: null, timeZone: null };
+const LOADING: BotHandoffs = { status: "loading", records: [], chats: [], settings: null, problem: null, timeZone: null };
+const OFF: BotHandoffs = { status: "off", records: [], chats: [], settings: null, problem: null, timeZone: null };
 /** While a chat shows an open handoff, it is read this often; the roster's read while any is open, this; otherwise this. */
 const OPEN_POLL_MS = 2_500;
 const ROSTER_OPEN_POLL_MS = 5_000;
@@ -38,7 +40,7 @@ function asHandoffs(result: ControlResult<HandoffList>, before: BotHandoffs): Bo
   // An older launcher (no route) or none reachable: nothing here, and nothing is trusted.
   if (!result.ok) return { ...before, status: "error", problem: result.error };
   const value = result.value;
-  return { status: value.status === "broken" ? "broken" : "ready", records: value.records, settings: value.settings, problem: value.problem, timeZone: value.timeZone };
+  return { status: value.status === "broken" ? "broken" : "ready", records: value.records, chats: value.chats ?? [], settings: value.settings, problem: value.problem, timeZone: value.timeZone };
 }
 
 /**
@@ -274,13 +276,18 @@ function subscribeOpen(listener: () => void): () => void {
  * (`botsWaitingOnOwner`): every 15 s, 5 s while any is open, and on focus. The same object until
  * the answer changes.
  */
+/** Whether a handoff (or its answer) runs now in a chat of its own, by the last open read: Stop all reaches it (security review M2). */
+export function handoffRunsWorking(): boolean {
+  return openValue.records.some((record) => record.state === "working");
+}
+
 export function useOpenHandoffs(): BotHandoffs {
   return useSyncExternalStore(subscribeOpen, () => openValue);
 }
 
 /** What the ledger lets this chat know (bot-kit handoffs `runOrigin`). */
 export function ledgerAttribution(handoffs: BotHandoffs): LedgerAttribution {
-  return { readable: handoffs.status === "ready", delivered: new Set(deliveredMessages(handoffs.records).keys()) };
+  return ledgerAttributionOf(handoffs.records, handoffs.status === "ready", handoffs.chats.map((chat) => chat.threadId));
 }
 
 /** Who started a run of this chat, by the ledger (unknown while it can't be read: fail closed). */
@@ -330,10 +337,10 @@ export async function tapHandoff(record: HandoffRecord, tap: HandoffTap, slug: s
  * on in Settings, so nothing queued starts a new run seconds after the panic button. Null when
  * paused, else why not.
  */
-export async function pauseHandoffs(): Promise<string | null> {
+export async function pauseHandoffs(options: { readonly stopRuns?: boolean } = {}): Promise<string | null> {
   const control = launcherControlClient();
   if (control === null) return "this browser isn't paired with the launcher";
-  const result = await control.handoffs.pause();
+  const result = await control.handoffs.pause(options);
   if (result.ok) publishSettings(result.value);
   refreshAll();
   return result.ok ? null : result.error;

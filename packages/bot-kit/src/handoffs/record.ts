@@ -56,6 +56,16 @@ export interface HandoffDelivery {
   readonly baseline?: number | null;
   /** The agent conversations (native thread ids) the chat had before the reservation: the delivery may run in none of them. */
   readonly priorNatives?: ReadonlyArray<string>;
+  /**
+   * The chat it goes into: a new side chat of the receiving Bot, made for this delivery (T3 resumes a
+   * chat's earlier conversation after a restart, so only a chat with no runs starts fresh: as built).
+   * Absent on records an earlier build delivered into the home chat.
+   */
+  readonly threadId?: string;
+  /** When the worker archived that chat, once its record closed (the owner may bring it back). */
+  readonly archivedAt?: string | null;
+  /** When the worker deleted it (beyond the newest 20 closed per Bot, or a month old, or never started): the card's Open goes to the home chat then. */
+  readonly deletedAt?: string | null;
 }
 
 export interface HandoffAnswer {
@@ -124,6 +134,8 @@ function deliveryOk(value: unknown): value is HandoffDelivery {
   if (!(isRecord(value) && str(value.messageId) && Number.isInteger(value.attempt) && str(value.nonce) && strOrNull(value.runId) && strOrNull(value.reservedAt) && strOrNull(value.startedAt) && strings(value.files) && strings(value.withdrawn))) return false;
   if ((value.reservedAt !== null || value.startedAt !== null) && !Number.isInteger(value.baseline)) return false;
   if (value.priorNatives !== undefined && !strings(value.priorNatives)) return false;
+  if (value.threadId !== undefined && !str(value.threadId)) return false;
+  if ((value.archivedAt !== undefined && !strOrNull(value.archivedAt)) || (value.deletedAt !== undefined && !strOrNull(value.deletedAt))) return false;
   return value.baseline === undefined || value.baseline === null || Number.isInteger(value.baseline);
 }
 
@@ -172,6 +184,41 @@ export function deliveredMessages(records: ReadonlyArray<HandoffRecord>): Readon
     }
   }
   return out;
+}
+
+/**
+ * The record an envelope found in Bot `botId`'s chat `threadId` belongs to (search results: whose
+ * words they are), by its nonce: a handoff delivered into that chat, or an answer that came back
+ * there (its own chat, as built, else the sender's chat: security review L3). The sender then is
+ * the record's other Bot. Null when the ledger names none.
+ */
+export function envelopeRecord(records: ReadonlyArray<HandoffRecord>, envelope: { readonly nonce: string | null; readonly botId: string; readonly threadId: string }): { readonly record: HandoffRecord; readonly from: string } | null {
+  if (envelope.nonce === null) return null;
+  const handoff = records.find((record) => record.delivery?.nonce === envelope.nonce && record.target.botId === envelope.botId && (record.delivery.threadId ?? record.target.threadId) === envelope.threadId);
+  if (handoff !== undefined) return { record: handoff, from: handoff.source.botId };
+  const answer = records.find((record) => record.answer?.delivery?.nonce === envelope.nonce && record.source.botId === envelope.botId && (record.answer.delivery.threadId ?? record.source.threadId) === envelope.threadId);
+  return answer === undefined ? null : { record: answer, from: answer.target.botId };
+}
+
+/**
+ * Every chat the ledger names as one a delivery went into (a handoff's side chat, an answer's):
+ * each of their runs is handoff-class, whoever typed it (origin.ts). Never a sender's home chat (an
+ * earlier build's answer went there; its owner's own runs stay theirs).
+ */
+export function deliveryChats(records: ReadonlyArray<HandoffRecord>): ReadonlySet<string> {
+  const out = new Set<string>();
+  for (const record of records) {
+    if (typeof record.delivery?.threadId === "string") out.add(record.delivery.threadId);
+    const answered = record.answer?.delivery?.threadId;
+    if (typeof answered === "string" && answered !== record.source.threadId) out.add(answered);
+  }
+  return out;
+}
+
+/** What the ledger lets a run's origin be told by (origin.ts `runOrigin`): `readable` false when it can't be read. */
+export function ledgerAttributionOf(records: ReadonlyArray<HandoffRecord>, readable: boolean, named: ReadonlyArray<string> = []): { readonly readable: boolean; readonly delivered: ReadonlySet<string>; readonly chats: ReadonlySet<string> } {
+  // `named`: the ledger's named chats (security review B1), which outlive their records' trim.
+  return { readable, delivered: new Set(deliveredMessages(records).keys()), chats: new Set([...deliveryChats(records), ...named]) };
 }
 
 /** The run ids the ledger names as handoff or result runs (no saved rule, no session allow, no edit grant in them). */

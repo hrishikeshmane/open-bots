@@ -22,8 +22,8 @@
  */
 import { hiddenLabel, revealSegments, revealText } from "../bots/hidden.ts";
 
-/** Tag names the envelopes use (the stripper's list; Rooms will add theirs before any room delivery exists). */
-export const ENVELOPE_TAGS: ReadonlyArray<string> = ["handoff", "task", "context", "files", "answer"];
+/** Tag names the envelopes use (the stripper's list): handoffs', and the room envelope's (rooms phase 1, Fable r1 change 7). */
+export const ENVELOPE_TAGS: ReadonlyArray<string> = ["handoff", "task", "context", "files", "answer", "asked", "room", "roster", "digest", "from", "notes"];
 /** What a removed tag-shaped sequence reads as, on the card and in the envelope. */
 export const REMOVED_TAG_TEXT = "⟦removed: tag-like text⟧";
 
@@ -191,6 +191,11 @@ export function answerEnvelope(input: {
   readonly id: string;
   readonly from: EnvelopeSender;
   readonly task: string;
+  /**
+   * The context the sender wrote with its handoff (the record's, stripped at block parse): the
+   * answer lands in a new chat of the sender (as built), which otherwise wouldn't know why it asked.
+   */
+  readonly asked?: string;
   readonly answer: string;
   readonly truncated: boolean;
   readonly files?: ReadonlyArray<string>;
@@ -202,6 +207,7 @@ export function answerEnvelope(input: {
     `<${tag("answer")} from="${name}" bot="${envelopeAttribute(input.from.botId)}" id="${envelopeAttribute(input.id)}">`,
     `${name}'s answer to the handoff you sent. Your owner read it and let it through; your owner did not write it.`,
     `<${tag("task")}>${peerText(input.task).text}</${tag("task")}>`,
+    ...(input.asked ? [`<${tag("asked")}>What you wrote with it: ${peerText(input.asked).text}</${tag("asked")}>`] : []),
     `<${tag("context")}>${peerText(input.answer).text}${input.truncated ? `\n(cut at ${MAX_ANSWER_CHARS.toLocaleString("en-US")} characters; the rest is in ${name}'s chat)` : ""}</${tag("context")}>`,
   ];
   if (input.files !== undefined && input.files.length > 0) lines.push(`<${tag("files")}>${fileLines(input.files)}</${tag("files")}>`);

@@ -68,6 +68,8 @@ export function DecisionDock(props: {
   readonly phone: boolean;
   /** One quiet line above the cards ("Sent. It reads this after you answer."), or null. */
   readonly note?: string | null;
+  /** The note's test id (default `dock-sent-note`). */
+  readonly noteTestId?: string | undefined;
 }) {
   const { rows, controller } = props;
   const viewportHeight = useVisualViewportHeight();
@@ -202,7 +204,7 @@ export function DecisionDock(props: {
         {announcement === null ? "" : `Waiting on you: ${announcement}`}
       </span>
       {props.note ? (
-        <p className="mb-1.5 px-3 text-xs text-muted-foreground max-md:text-[13px]" data-testid="dock-sent-note" role="status">
+        <p className="mb-1.5 px-3 text-xs text-muted-foreground max-md:text-[13px]" data-testid={props.noteTestId ?? "dock-sent-note"} role="status">
           {props.note}
         </p>
       ) : null}

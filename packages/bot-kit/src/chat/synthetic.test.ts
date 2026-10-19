@@ -330,7 +330,7 @@ describe("real-provider shapes", () => {
   it("a live 'Ran command' approval with nothing concrete says so and is never allowed for the session", () => {
     const placeholder = item("command", { title: "Ran command", command: "Ran command", program: null, exitCode: null, failed: false, outputOmitted: false, workspacePreparation: false, status: "running", nativeId: "c12" });
     const card = only(derive(waiting(chat([placeholder]), { approvals: [approval({ nativeId: "c12", prompt: "Ran command" })] })), "approval")[0]!;
-    expect(card).toMatchObject({ detail: "The provider didn't say which command.", detailIsCommand: false });
+    expect(card).toMatchObject({ detail: "The Bot didn't say which command.", detailIsCommand: false });
     expect(card.actions.map((action) => action.decision)).toEqual(["accept", "decline"]);
   });
 

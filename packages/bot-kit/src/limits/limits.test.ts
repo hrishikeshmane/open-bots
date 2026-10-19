@@ -24,6 +24,7 @@ import {
   planNotice,
   planWarningEvent,
   pruneLedger,
+  recordCatchUp,
   recordPause,
   recordResume,
   resumable,
@@ -98,6 +99,19 @@ const NOW = at("2026-10-14T16:00:30Z");
 const look = (bot: BotLedger, routines: ReadonlyArray<RoutineRow>, runs: ReadonlyArray<ObservedRun>, nowMs = NOW) => observeBot(bot, { routines, runs, nowMs, timeZone: LA });
 
 describe("counting automatic runs", () => {
+  it("counts a catch-up as automatic work, though T3 says manual, and once", () => {
+    const first = look(EMPTY_BOT_LEDGER, [routine()], []);
+    const caught = recordCatchUp(first, { routineId: "task-1", at: "2026-10-14T16:00:10.000Z" });
+    expect(dayCounts(caught, { nowMs: NOW, timeZone: LA })).toMatchObject({ automaticRuns: 1, manualRuns: 0 });
+    // The window's look at it (T3's message id says manual) keeps it a catch-up and adds its tokens.
+    const later = at("2026-10-14T16:01:00Z");
+    const seen = look(caught, [routine({ runCount: 11, lastRunAt: "2026-10-14T16:00:10.000Z" })], [observed({ runId: "run-c", trigger: "manual", firedAt: "2026-10-14T16:00:10.000Z", weighted: 700 })], later);
+    expect(dayCounts(seen, { nowMs: later, timeZone: LA })).toMatchObject({ automaticRuns: 1, manualRuns: 0, weightedTokens: 700 });
+    expect(botLimitsStatus("ada", EMPTY_LIMITS_CONFIG, seen, { nowMs: later, timeZone: LA }).caughtUp).toEqual({ "task-1": "2026-10-14T16:00:10.000Z" });
+    // It survives the ledger's own check.
+    expect(parseLimitsLedger({ version: 1, bots: { ada: seen } }).bots.ada!.runs.some((run) => run.trigger === "catch-up")).toBe(true);
+  });
+
   it("records the window's runs exactly and leaves your Run now out", () => {
     const bot = look(EMPTY_BOT_LEDGER, [routine()], [
       observed(),

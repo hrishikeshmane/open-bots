@@ -75,6 +75,12 @@ export function hostMemoryExcludes(paths) {
   for (const root of paths.projectsDir ? spellings(paths.projectsDir) : []) {
     add(root, [...NESTED_MEMORY_FILES.map((file) => (d) => `${d}/*/*/**/${file}`), (d) => `${d}/*/*/**/.claude/**`]);
   }
+  // The same below a room seat's root (`<rooms>/<room>/<bot>/<sub>/…`, one level deeper): a seat's
+  // shell, after an allowed card, could write `sub/CLAUDE.md`, which would load in later wakes as
+  // instructions no Read check saw (security review A1; the class M2 closed for NOTES.md).
+  for (const root of paths.roomsDir ? spellings(paths.roomsDir) : []) {
+    add(root, [...NESTED_MEMORY_FILES.map((file) => (d) => `${d}/*/*/*/**/${file}`), (d) => `${d}/*/*/*/**/.claude/**`]);
+  }
   return { globs: unique(globs), unsafe: unique(unsafe) };
 }
 

@@ -230,9 +230,10 @@ export function patchBotLimits(config: LimitsConfig, botId: string, body: unknow
 
 // ---------------------------------------------------------------- the ledger
 
-export type RunTrigger = "scheduled" | "webhook" | "manual" | "unknown";
+/** `catch-up`: the launcher ran a missed routine once at its start ("Catch up on start", routines/catchUp.ts): T3 says `manual`. */
+export type RunTrigger = "scheduled" | "webhook" | "manual" | "unknown" | "catch-up";
 
-/** Automatic work: routine fires. Your own Run now is not; an unknown fire counts (it is a safety cap). */
+/** Automatic work: routine fires and catch-ups. Your own Run now is not; an unknown fire counts (it is a safety cap). */
 export const isAutomatic = (trigger: RunTrigger): boolean => trigger !== "manual";
 
 export interface LedgerRun {
@@ -327,7 +328,7 @@ export interface LimitsLedger {
 export const EMPTY_BOT_LEDGER: BotLedger = Object.freeze({ runs: [], seen: {}, pause: null, events: [] }) as BotLedger;
 export const EMPTY_LEDGER: LimitsLedger = Object.freeze({ version: 1, bots: {} }) as LimitsLedger;
 
-const TRIGGERS: ReadonlySet<string> = new Set(["scheduled", "webhook", "manual", "unknown"]);
+const TRIGGERS: ReadonlySet<string> = new Set(["scheduled", "webhook", "manual", "unknown", "catch-up"]);
 const str = (value: unknown): value is string => typeof value === "string";
 const strOrNull = (value: unknown): value is string | null => value === null || typeof value === "string";
 
@@ -427,7 +428,8 @@ export function observeBot(
       routineId: observed.routineId,
       runId: observed.runId,
       at: at ?? known?.at ?? null,
-      trigger: observed.trigger,
+      // A catch-up is the launcher's Run now: the window says `manual`, the ledger knows better.
+      trigger: known?.trigger === "catch-up" ? "catch-up" : observed.trigger,
       weighted: observed.settled ? observed.weighted : (known?.weighted ?? null),
       settled: observed.settled,
     });
@@ -639,6 +641,8 @@ export interface BotLimitsStatus {
   readonly events: ReadonlyArray<LimitEvent>;
   /** When the launcher saw each routine armed (enabled or rescheduled), for missed slots. */
   readonly armedSince: Readonly<Record<string, string | null>>;
+  /** Each routine's latest catch-up run in the ledger (ISO), from "Catch up on start". */
+  readonly caughtUp: Readonly<Record<string, string>>;
 }
 
 export interface LimitsWorkerStatus {
@@ -683,7 +687,30 @@ export function botLimitsStatus(
     resetsAt: isoAt(nextLocalMidnight(options.nowMs, options.timeZone)),
     events: ledger.events,
     armedSince: Object.fromEntries(Object.entries(ledger.seen).map(([id, seen]) => [id, seen.armedSince] as const)),
+    caughtUp: caughtUpRuns(ledger),
   };
+}
+
+/** Each routine's latest catch-up run (ISO). */
+function caughtUpRuns(bot: Pick<BotLedger, "runs">): Record<string, string> {
+  const latest: Record<string, string> = {};
+  for (const run of bot.runs) {
+    if (run.trigger !== "catch-up" || run.at === null) continue;
+    if (!(run.routineId in latest) || (epochOf(run.at) ?? 0) > (epochOf(latest[run.routineId]) ?? 0)) latest[run.routineId] = run.at;
+  }
+  return latest;
+}
+
+/**
+ * The ledger after the launcher ran a missed routine once at its start (T3's Run now: `at` is the
+ * row's `lastRunAt` after it, the epoch in its message id): automatic work, counted today. The
+ * window's later look at the run keeps the trigger and adds its tokens.
+ */
+export function recordCatchUp(bot: BotLedger, run: { readonly routineId: string; readonly at: string }): BotLedger {
+  const key = fireKey(run.routineId, run.at, "catch-up");
+  const runs = bot.runs.filter((existing) => existing.key !== key);
+  const caught: LedgerRun = { key, routineId: run.routineId, runId: null, at: run.at, trigger: "catch-up", weighted: null, settled: true };
+  return { ...bot, runs: [...runs, caught].slice(-MAX_RUNS) };
 }
 
 // ---------------------------------------------------------------- words

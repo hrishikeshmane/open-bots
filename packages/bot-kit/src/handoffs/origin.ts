@@ -6,7 +6,9 @@
  * "Allow this session" unless `owner` or `routine`).
  *
  *   handoff  the run's message is one the ledger names as a delivery (a handoff, an answer, or a
- *            withdrawn attempt);
+ *            withdrawn attempt), or the run is in a chat the ledger names as one a delivery went
+ *            into, whoever typed it (security review M1: that conversation holds another Bot's
+ *            words, so the owner's own message there is no more trusted than the delivery);
  *   routine  T3's scheduled task sent it;
  *   owner    a person's message: no ledger delivery, no routine, and none of the server-made
  *            or agent-made markers (`creationSource: "server"`, `senderThreadId`, `createdBy:
@@ -19,21 +21,28 @@
  */
 import type { ThreadChatView } from "@open-bots/t3-adapter/types";
 
-export type RunOrigin = "owner" | "routine" | "handoff" | "unknown";
+/**
+ * `room`: a run in a room seat's chat (rooms phase 1, R6): never `runOrigin`'s answer (it reads a
+ * Bot's chat), the room view's for every seat run: handoff-class, never attended.
+ */
+export type RunOrigin = "owner" | "routine" | "handoff" | "room" | "unknown";
 
 /** What the ledger says, as the caller read it: `readable` false when it is broken (or not read). */
 export interface LedgerAttribution {
   readonly readable: boolean;
   /** Every message id the ledger names as a delivery into a chat (record.ts `deliveredMessages` keys). */
   readonly delivered: ReadonlySet<string>;
+  /** Every chat the ledger names as one a delivery went into (record.ts `deliveryChats`). */
+  readonly chats?: ReadonlySet<string>;
 }
 
-export function runOrigin(chat: Pick<ThreadChatView, "runs" | "items"> | null, runId: string | null | undefined, ledger: LedgerAttribution | null): RunOrigin {
+export function runOrigin(chat: (Pick<ThreadChatView, "runs" | "items"> & { readonly threadId?: string }) | null, runId: string | null | undefined, ledger: LedgerAttribution | null): RunOrigin {
   if (ledger === null || !ledger.readable) return "unknown";
   if (chat === null || typeof runId !== "string" || runId === "") return "unknown";
   const run = chat.runs.find((candidate) => candidate.id === runId);
   if (run === undefined) return "unknown";
   if (ledger.delivered.has(run.userMessageId)) return "handoff";
+  if (typeof chat.threadId === "string" && ledger.chats?.has(chat.threadId) === true) return "handoff";
   if (typeof run.scheduledTaskId === "string" && run.scheduledTaskId !== "") return "routine";
   const message = chat.items.find((item) => item.kind === "user" && item.messageId === run.userMessageId);
   if (message === undefined || message.kind !== "user") return "unknown";

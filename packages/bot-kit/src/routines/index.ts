@@ -12,6 +12,8 @@
  *   timing        missed slots (T3 skips fixed-time runs >10 min late) and overdue runs
  *   waits         routine runs stalled on an approval or question, with a digest
  *   drafts        the create/edit form ↔ RoutineInput (Supervised, the Bot's model, home thread)
+ *   week          the routine calendar: next runs (T3's next run, then its rule) and seven days of them
+ *   catchUp       "Catch up on start": which missed routines the launcher runs once when it starts
  */
 export * from "./schedule.ts";
 export * from "./markers.ts";
@@ -23,3 +25,5 @@ export * from "./drafts.ts";
 export * from "./titles.ts";
 export * from "./clock.ts";
 export * from "./proposal.ts";
+export * from "./week.ts";
+export * from "./catchUp.ts";

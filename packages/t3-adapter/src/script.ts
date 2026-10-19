@@ -46,7 +46,7 @@ import { toRoutineView, toUpsertInput } from "./routineMapping.ts";
 import { toRoutineRuns } from "./routineRuns.ts";
 import { scheduledTaskIdOfMessageId } from "./scheduledRuns.ts";
 import { SESSION_RESTART_REASON, sessionRestartPlan } from "./sessionRestart.ts";
-import { usageOfThreadRecord } from "./threadUsage.ts";
+import { seatUsageOf, usageOfThreadRecord } from "./threadUsage.ts";
 import { toShellItemView, toThreadSummary } from "./shell.ts";
 import { toThreadView, type ThreadItemView, type ThreadView } from "./threadView.ts";
 import {
@@ -241,6 +241,11 @@ function makeClient(options: ScriptOptions) {
         }),
       /** Pins a thread (a Bot's home thread is its pinned thread). */
       pinThread: (threadId: string) => dispatch({ type: "thread.pin", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId) }),
+      /** Moves a thread to another model (QA: a chat's earlier turn on the fake agent, the next on a real one). */
+      setThreadModel: (threadId: string, model: ModelRef) =>
+        dispatch({ type: "thread.model-selection.set", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), modelSelection: { instanceId: ProviderInstanceId.make(model.instanceId), model: model.model } }),
+      /** Archives a thread (the handoff worker's: a closed handoff's chat, out of the way). */
+      archiveThread: (threadId: string) => dispatch({ type: "thread.archive", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId) }),
       /** Deletes one thread (QA cleanup: a smoke or test thread left behind). Its project stays. */
       deleteThread: (threadId: string) => dispatch({ type: "thread.delete", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId) }),
       /** Deletes a project and its threads (QA cleanup). The folder on disk stays. */
@@ -683,6 +688,11 @@ export interface RoutinesSession {
   readonly routineRuns: (threadId: string) => Promise<ReadonlyArray<RoutineRunView>>;
   readonly setEnabled: (id: string, enabled: boolean) => Promise<RoutineView>;
   /**
+   * Fires a routine now (T3's Run now: its message id says `manual`). The launcher's "Catch up on
+   * start" uses it and records the run as a catch-up, automatic work (bot-kit routines/catchUp.ts).
+   */
+  readonly runNow: (id: string) => Promise<RoutineView>;
+  /**
    * One routine's schedule changed, everything else as T3 has it (the launcher's routine clock:
    * a daily routine re-timed across DST, a once routine's interval corrected). Supervised, like bot-web's.
    */
@@ -693,6 +703,8 @@ export interface RoutinesSession {
   readonly projectThreadIds: (projectId: string) => Promise<ReadonlyArray<string>>;
   /** A project's archived threads (T3 lists them apart from the shell). */
   readonly archivedThreadIds: (projectId: string) => Promise<ReadonlyArray<string>>;
+  /** Every project on the server, with its folder (a room's delete finds its seats' projects: security review A2). */
+  readonly listProjects: () => Promise<ReadonlyArray<{ readonly id: string; readonly workspaceRoot: string }>>;
   /**
    * One thread as T3 records it, for the launcher's side-chat delete (docs/hld/side-chats.md) and its
    * sweep of chats deleted on the server directly (control/chatSweep.mjs): its project and that
@@ -704,6 +716,18 @@ export interface RoutinesSession {
   readonly chatRecord: (threadId: string) => Promise<ChatRecord | null>;
   /** Deletes a thread in T3 (`thread.delete`). Needs `orchestration:operate`. */
   readonly deleteThread: (threadId: string) => Promise<void>;
+  /** Archives a thread in T3 (`thread.archive`): a closed handoff's chat (the handoff worker). */
+  readonly archiveThread: (threadId: string) => Promise<void>;
+  /**
+   * The launcher's room host (docs/hld/handoffs-rooms.md "Rooms phase 1", R2): a room seat's T3
+   * project on its folder (made once; the folder exists), its one Supervised thread, the project's
+   * delete with its threads (a room's or a Bot's delete), and a thread's runs and turns with tokens
+   * from T3's full record (the room's budget).
+   */
+  readonly ensureProject: (input: { readonly workspaceRoot: string; readonly title: string }) => Promise<string>;
+  readonly launchThread: (input: { readonly projectId: string; readonly title: string; readonly model: ModelRef }) => Promise<string>;
+  readonly deleteProject: (projectId: string) => Promise<void>;
+  readonly threadUsage: (threadId: string) => Promise<{ readonly runs: ReadonlyArray<{ readonly id: string }>; readonly turns: ReadonlyArray<{ readonly runId: string | null; readonly tokens: number | null; readonly partial: boolean }> }>;
 }
 
 /** What `chatRecord` reads. */
@@ -753,6 +777,7 @@ export function withRoutinesSession<A>(options: ScriptOptions, body: (session: R
           listRoutines: () => Effect.runPromise(client.listScheduledTasks),
           routineRuns: (threadId) => Effect.runPromise(client.routineRuns(threadId).pipe(Effect.mapError(scriptError))),
           setEnabled: (id, enabled) => Effect.runPromise(client.setScheduledTaskEnabled(id, enabled)),
+          runNow: (id) => Effect.runPromise(client.runScheduledTaskNow(id)),
           setSchedule: (routine, schedule) =>
             Effect.runPromise(
               client.upsertRoutine({
@@ -769,6 +794,7 @@ export function withRoutinesSession<A>(options: ScriptOptions, body: (session: R
           restartIdleSession: (threadId) => Effect.runPromise(client.restartIdleSession(threadId)),
           projectThreadIds: (projectId) =>
             Effect.runPromise(client.listThreads.pipe(Effect.map((threads) => threads.filter((thread) => thread.projectId === projectId).map((thread) => String(thread.id))))),
+          listProjects: () => projectsOnce(),
           archivedThreadIds: (projectId) =>
             Effect.runPromise(client.listArchivedThreads.pipe(Effect.map((threads) => threads.filter((thread) => thread.projectId === projectId).map((thread) => String(thread.id))))),
           chatRecord: async (threadId) => {
@@ -788,6 +814,14 @@ export function withRoutinesSession<A>(options: ScriptOptions, body: (session: R
             return { threadId, projectId, workspaceRoot: projects.find((project) => project.id === projectId)?.workspaceRoot ?? null, nativeIds: nativeSessionIds(projection), deletedAt };
           },
           deleteThread: (threadId) => Effect.runPromise(client.deleteThread(threadId).pipe(Effect.asVoid, Effect.mapError(scriptError))),
+          archiveThread: (threadId) => Effect.runPromise(client.archiveThread(threadId).pipe(Effect.asVoid, Effect.mapError(scriptError))),
+          ensureProject: (input) => Effect.runPromise(client.ensureProject(input).pipe(Effect.map(String), Effect.mapError(scriptError))),
+          launchThread: (input) => Effect.runPromise(client.launchThread(input).pipe(Effect.map(String))),
+          deleteProject: (projectId) => Effect.runPromise(client.deleteProject(projectId).pipe(Effect.mapError(scriptError))),
+          threadUsage: (threadId) =>
+            Effect.runPromise(
+              client.threadRecordUsage(threadId).pipe(Effect.map(seatUsageOf)),
+            ),
         }),
       catch: scriptError,
     });

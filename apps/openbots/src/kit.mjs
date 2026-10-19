@@ -14,9 +14,12 @@ export const KIT_ENTRIES = Object.freeze({
   "bot-kit/limits": "packages/bot-kit/src/limits/index.ts",
   "bot-kit/routines/outcome": "packages/bot-kit/src/routines/outcome.ts",
   "bot-kit/routines/clock": "packages/bot-kit/src/routines/clock.ts",
+  "bot-kit/routines/catchUp": "packages/bot-kit/src/routines/catchUp.ts",
   "bot-kit/routines/waits": "packages/bot-kit/src/routines/waits.ts",
   "bot-kit/bots/refresh": "packages/bot-kit/src/bots/refresh.ts",
   "bot-kit/handoffs": "packages/bot-kit/src/handoffs/index.ts",
+  "bot-kit/rooms": "packages/bot-kit/src/rooms/index.ts",
+  "bot-kit/domain/room": "packages/bot-kit/src/domain/room.ts",
   "bot-kit/bots/directory": "packages/bot-kit/src/bots/directory.ts",
   // `openbots sign` (signCli.mjs): the canonical spec and the SSHSIG check.
   "bot-kit/bots/signature": "packages/bot-kit/src/bots/signature.ts",

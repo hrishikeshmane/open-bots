@@ -1,0 +1,563 @@
+/**
+ * `/rooms/:slug`: a room (rooms phase 1, docs/hld/handoffs-rooms.md R10). One feed, the chat's own
+ * parts: the owner's messages on the right, members on the left with face, name and time, their
+ * replies in PeerMarkdown's safe subset (a Bot's `@Name` is plain text, never a link), the room's
+ * events as chips, a pending row for the member working, and that member's cards in place (from its
+ * seat's chat, Allow once and Deny only: every seat run is handoff-class, R6). The composer is the
+ * chat's, with `@` mentions and a cost line. Everything shown comes from the launcher's room log
+ * (its author is the seat the room host read); nothing is read from a message's text.
+ */
+import { useAtomValue } from "@effect/atom-react";
+import { createBotFeedDeriver, replyBlocks, type BotFeedRow } from "@open-bots/bot-kit/chat";
+import { budgetLabel, MAX_ROOM_BUDGET, MIN_ROOM_BUDGET, scanMentions } from "@open-bots/bot-kit/rooms";
+import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
+import { ChatCard, ChatCardBody, ChatCardFooter, ChatCardHeader } from "@open-bots/bot-ui/chat/ChatCard";
+import { ApprovalCard, QuestionCard } from "@open-bots/bot-ui/chat/Cards";
+import { BotRow, EventChip, UserBubble } from "@open-bots/bot-ui/chat/FeedRows";
+import { PeerMarkdown } from "@open-bots/bot-ui/markdown/PeerMarkdown";
+import { Button } from "@open-bots/bot-ui/components/button";
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
+import { Input } from "@open-bots/bot-ui/components/input";
+import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@open-bots/bot-ui/components/menu";
+import { Spinner } from "@open-bots/bot-ui/components/spinner";
+import { showToast } from "@open-bots/bot-ui/components/toast";
+import { cn } from "@open-bots/bot-ui/lib/utils";
+import type { EnvironmentId, ThreadId } from "@open-bots/t3-adapter";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { CircleStopIcon, EllipsisIcon, GaugeIcon, PlayIcon, Trash2Icon, UsersIcon } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+
+import { PageBody, PageHeader } from "../../app/shell/PageHeader";
+import { useShell } from "../../app/shell/ShellContext";
+import { t3 } from "../../connection/client";
+import { useIsPhoneCredential } from "../../connection/control";
+import { useActiveEnvironment } from "../../connection/hooks";
+import { useBotDirectory } from "../../lib/bots";
+import { runCommand } from "../../lib/commands";
+import { deleteRoom, postToRoom, resumeRoom, roomMessageId, setRoomBudget, shortTokens, stopRoom, useRoom, type RoomLine, type RoomMemberView, type RoomView } from "../../lib/rooms";
+import { PHONE_DIALOG, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
+import { Composer, type ComposerHandle } from "./Composer";
+import { identityOf, type ChatIdentity } from "./useBot";
+
+const time = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+const FALLBACK: ChatIdentity = { name: "", shape: null, color: null, description: null };
+
+/** Each member's face and name: its Bot's bot.json (the directory), else the room's name for it. */
+function useMemberIdentities(room: RoomView | null): ReadonlyMap<string, ChatIdentity> {
+  const directory = useBotDirectory();
+  return useMemo(() => {
+    const out = new Map<string, ChatIdentity>();
+    for (const member of room?.members ?? []) {
+      const spec = directory.records.find((record) => record.slug === member.slug)?.spec ?? null;
+      out.set(member.slug, spec ? identityOf(spec) : { ...FALLBACK, name: member.name });
+    }
+    return out;
+  }, [room, directory.records]);
+}
+
+/**
+ * What an event line looks like as a chip. `null`: shown as nothing: a pass, and a message sent to a
+ * seat from outside the room (the launcher counts it; nothing of it is the room's to show).
+ */
+function eventChip(line: RoomLine): { readonly icon: Parameters<typeof EventChip>[0]["icon"]; readonly tone: "default" | "warn" | "ok" | "fail" } | null {
+  switch (line.event?.code) {
+    case "passed":
+    case "outside":
+      return null;
+    case "failed":
+      return { icon: "fail", tone: "fail" };
+    case "timeout":
+    case "refused":
+    case "skipped":
+    case "members":
+      return { icon: "notice", tone: "warn" };
+    case "rounds":
+      // The normal two-round limit: no warning.
+      return { icon: "info", tone: "default" };
+    case "stopped":
+    case "not-sent":
+      return { icon: "stopped", tone: "default" };
+    case "budget":
+      return { icon: "limit", tone: "warn" };
+    case "resumed":
+      return { icon: "ok", tone: "ok" };
+    default:
+      return { icon: "info", tone: "default" };
+  }
+}
+
+/** A member's cards (its seat's pending approvals and questions), Allow once and Deny only. `onWaiting`: whether one waits on you. */
+function SeatCards(props: { readonly environmentId: EnvironmentId; readonly member: RoomMemberView; readonly roomName: string; readonly bot: ChatIdentity; readonly onWaiting: (slug: string, waiting: boolean) => void }) {
+  const threadId = props.member.threadId as ThreadId;
+  const chat = useAtomValue(t3.thread.chatAtom(props.environmentId, threadId));
+  const derive = useMemo(() => createBotFeedDeriver(), []);
+  const rows = useMemo(() => {
+    if (chat === null) return [];
+    const feed = derive(chat, {
+      expandedRunIds: new Set(),
+      now: Date.now(),
+      handoffs: { delivered: new Map(), origin: () => "room", nameOf: (id) => id, answers: new Map(), roomName: props.roomName },
+    });
+    return feed.filter((row): row is Extract<BotFeedRow, { kind: "approval" | "question" }> => (row.kind === "approval" && row.ended === null && row.approval.live) || (row.kind === "question" && row.answerable && row.request.live));
+  }, [chat, derive, props.roomName]);
+  const { onWaiting } = props;
+  const slug = props.member.slug;
+  const waiting = rows.length > 0;
+  useEffect(() => onWaiting(slug, waiting), [onWaiting, slug, waiting]);
+  const respond = useCallback(
+    async (requestId: string, decision: "accept" | "decline" | "cancel", tool: { readonly toolName: string | null; readonly connector: boolean }) => {
+      // Never "Allow this session" in a room: the card offers Allow once and Deny only, and the adapter refuses the rest (attended: false).
+      const result = await runCommand(t3.thread.respondToApproval, { environmentId: props.environmentId, threadId, requestId, decision, toolName: tool.toolName, connector: tool.connector, attended: false });
+      return result.ok ? null : result.error;
+    },
+    [props.environmentId, threadId],
+  );
+  if (rows.length === 0) return null;
+  return (
+    <>
+      {rows.map((row) => (
+        <BotRow bot={props.bot} header={{ at: null }} key={row.key} testId="room-card">
+          {row.kind === "approval" ? (
+            <ApprovalCard onRespond={(decision) => respond(row.approval.requestId, decision === "acceptForSession" ? "accept" : decision, { toolName: row.toolName, connector: row.connector })} row={{ ...row, actions: row.actions.filter((action) => action.decision === "accept" || action.decision === "decline") }} />
+          ) : (
+            <QuestionCard
+              onAnswer={async (answers) => {
+                const result = await runCommand(t3.thread.answerQuestion, { environmentId: props.environmentId, threadId, requestId: row.request.requestId, answers });
+                return result.ok ? null : result.error;
+              }}
+              row={row}
+            />
+          )}
+        </BotRow>
+      ))}
+    </>
+  );
+}
+
+/** The card a budget pause leaves in the feed: Raise and resume (the computer's), or Keep paused. */
+function BudgetCard(props: { readonly room: RoomView; readonly onRaise: () => void }) {
+  const phone = useIsPhoneCredential();
+  return (
+    <ChatCard data-testid="room-budget-card">
+      <ChatCardHeader icon={<GaugeIcon />} subtitle={`${shortTokens(props.room.budget.spent)} used. The budget is ${shortTokens(props.room.budget.limit)}.`} title={`${props.room.name} used its budget for today`} />
+      <ChatCardBody>
+        <p className="text-[13px] text-muted-foreground max-md:text-[15px]">Nothing more runs here today unless you raise it. It starts again tomorrow either way.</p>
+      </ChatCardBody>
+      <ChatCardFooter>
+        {phone ? (
+          <span className="text-xs text-muted-foreground">Raise it on your computer.</span>
+        ) : (
+          <Button className={PHONE_TAP} data-testid="room-raise" onClick={props.onRaise} size="sm">
+            Raise and resume
+          </Button>
+        )}
+        <span className="text-xs text-muted-foreground">Or leave it paused.</span>
+      </ChatCardFooter>
+    </ChatCard>
+  );
+}
+
+/** The card a usage pause leaves (security review M3): what it spent can't be read, so nothing more runs until Resume. */
+function UsageCard(props: { readonly room: RoomView }) {
+  return (
+    <ChatCard data-testid="room-usage-card">
+      <ChatCardHeader icon={<GaugeIcon />} title="OpenBots couldn't read what this room spent" />
+      <ChatCardBody>
+        <p className="text-[13px] text-muted-foreground max-md:text-[15px]">So it paused instead of guessing. Resume when you want it to go on.</p>
+      </ChatCardBody>
+      <ChatCardFooter>
+        <Button className={PHONE_TAP} data-testid="room-usage-resume" onClick={() => void resumeRoom(props.room.slug).then((result) => (result.ok ? undefined : showToast(result.error, "error")))} size="sm">
+          Resume
+        </Button>
+      </ChatCardFooter>
+    </ChatCard>
+  );
+}
+
+function BudgetDialog(props: { readonly room: RoomView; readonly open: boolean; readonly onOpenChange: (open: boolean) => void; readonly resume: boolean }) {
+  // Raise and resume offers twice the budget, never past the most a room takes.
+  const raised = (limit: number) => Math.min(limit * 2, MAX_ROOM_BUDGET);
+  const [value, setValue] = useState(String(Math.round(raised(props.room.budget.limit) / 1000)));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (props.open) setValue(String(Math.round((props.resume ? raised(props.room.budget.limit) : props.room.budget.limit) / 1000)));
+  }, [props.open, props.resume, props.room.budget.limit]);
+  const save = async () => {
+    const thousands = Number(value);
+    if (!Number.isFinite(thousands) || thousands * 1000 < MIN_ROOM_BUDGET || thousands * 1000 > MAX_ROOM_BUDGET) {
+      setError(`From ${budgetLabel(MIN_ROOM_BUDGET)} to ${budgetLabel(MAX_ROOM_BUDGET)} tokens a day.`);
+      return;
+    }
+    setBusy(true);
+    const saved = await setRoomBudget(props.room.slug, Math.round(thousands) * 1000);
+    if (saved.ok && props.resume) {
+      const resumed = await resumeRoom(props.room.slug);
+      if (!resumed.ok) showToast(resumed.error, "error");
+    }
+    setBusy(false);
+    if (!saved.ok) setError(saved.error);
+    else props.onOpenChange(false);
+  };
+  return (
+    <Dialog onOpenChange={props.onOpenChange} open={props.open}>
+      <DialogPopup className={PHONE_DIALOG} data-testid="room-budget-dialog">
+        <DialogHeader>
+          <DialogTitle className="text-lg">Daily budget for {props.room.name}</DialogTitle>
+          <DialogDescription>Every member's turn here counts. At the budget the room pauses until tomorrow, or until you raise it.</DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <label className="grid gap-1.5 text-[13px] text-muted-foreground">
+            Thousands of tokens a day
+            <Input className={PHONE_INPUT} data-testid="room-budget-input" inputMode="numeric" onChange={(event) => setValue(event.currentTarget.value)} value={value} />
+          </label>
+          {error ? <p className="mt-2 text-xs text-destructive-foreground">{error}</p> : null}
+        </DialogPanel>
+        <DialogFooter>
+          <Button className={PHONE_TAP} onClick={() => props.onOpenChange(false)} variant="ghost">
+            Cancel
+          </Button>
+          <Button className={PHONE_TAP} data-testid="room-budget-save" disabled={busy} onClick={() => void save()}>
+            {busy ? <Spinner className="size-4" /> : null}
+            {props.resume ? "Raise and resume" : "Save"}
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+function DeleteDialog(props: { readonly room: RoomView; readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const remove = async () => {
+    setBusy(true);
+    const result = await deleteRoom(props.room.slug);
+    setBusy(false);
+    if (!result.ok) {
+      showToast(result.error, "error");
+      return;
+    }
+    props.onOpenChange(false);
+    void navigate({ to: "/" });
+  };
+  return (
+    <Dialog onOpenChange={props.onOpenChange} open={props.open}>
+      <DialogPopup className={PHONE_DIALOG} data-testid="room-delete-dialog">
+        <DialogHeader>
+          <DialogTitle className="text-lg">Delete {props.room.name}?</DialogTitle>
+          <DialogDescription>Its messages, the members' room notes and their chats here go. The Bots, their memory and their own chats stay.</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button className={PHONE_TAP} onClick={() => props.onOpenChange(false)} variant="ghost">
+            Cancel
+          </Button>
+          <Button className={PHONE_TAP} data-testid="room-delete-confirm" disabled={busy} onClick={() => void remove()} variant="destructive">
+            {busy ? <Spinner className="size-4" /> : null}
+            Delete room
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+/** The room's menu (the header's): members, the budget, Stop or Resume, Delete. */
+function RoomMenu(props: { readonly room: RoomView; readonly faces: ReadonlyMap<string, ChatIdentity>; readonly onBudget: () => void; readonly onDelete: () => void }) {
+  const phone = useIsPhoneCredential();
+  const { room } = props;
+  const working = room.working !== null || room.pending.length > 0;
+  return (
+    <Menu>
+      <MenuTrigger render={<Button aria-label="Room" className="max-md:size-11" data-testid="room-menu" size="icon-sm" variant="ghost" />}>
+        <EllipsisIcon />
+      </MenuTrigger>
+      <MenuPopup align="end" className="min-w-64">
+        <MenuGroup>
+          <MenuGroupLabel>Members</MenuGroupLabel>
+          {room.members.map((member) => {
+            const face = props.faces.get(member.slug) ?? FALLBACK;
+            return (
+              <div className="flex items-center gap-2 px-2 py-1.5 text-[13px]" data-testid="room-member" key={member.slug}>
+                <BotAvatar color={face.color} shape={face.shape} size={18} />
+                <span className="min-w-0 truncate text-foreground">{face.name || member.name}</span>
+                <span className="ms-auto shrink-0 text-xs text-muted-foreground">
+                  @{member.mentionName}
+                  {member.role === "lead" ? " · lead" : ""}
+                </span>
+              </div>
+            );
+          })}
+        </MenuGroup>
+        <MenuSeparator />
+        <MenuItem data-testid="room-budget" disabled={phone} onClick={props.onBudget}>
+          <GaugeIcon /> Budget: {shortTokens(room.budget.spent)} of {shortTokens(room.budget.limit)} today
+        </MenuItem>
+        {room.state === "paused" && room.pausedReason === "stopped" ? (
+          <MenuItem data-testid="room-resume" onClick={() => void resumeRoom(room.slug).then((result) => (result.ok ? undefined : showToast(result.error, "error")))}>
+            <PlayIcon /> Resume
+          </MenuItem>
+        ) : (
+          <MenuItem data-testid="room-stop" disabled={!working && room.state !== "active"} onClick={() => void stopRoom(room.slug).then((result) => (result.ok ? undefined : showToast(result.error, "error")))}>
+            <CircleStopIcon /> Stop room
+          </MenuItem>
+        )}
+        {phone ? null : (
+          <>
+            <MenuSeparator />
+            <MenuItem data-testid="room-delete" onClick={props.onDelete} variant="destructive">
+              <Trash2Icon /> Delete room…
+            </MenuItem>
+          </>
+        )}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+/** "Goes to Writer and Editor": who this message would wake (the lead when nobody is mentioned). */
+function wakesLine(room: RoomView, text: string, faces: ReadonlyMap<string, ChatIdentity>): string {
+  const scan = scanMentions(text, room.members.map((member) => ({ slug: member.slug, mentionName: member.mentionName })));
+  const slugs = scan.mentions.length > 0 ? scan.mentions : room.members.filter((member) => member.role === "lead").map((member) => member.slug);
+  const names = slugs.map((slug) => faces.get(slug)?.name || room.members.find((member) => member.slug === slug)?.name || slug);
+  const list = names.length <= 1 ? (names[0] ?? "the lead") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return `Goes to ${list}`;
+}
+
+export function RoomChatPage() {
+  const { slug } = useParams({ strict: false }) as { slug: string };
+  const page = useRoom(slug);
+  const environmentId = (useActiveEnvironment()?.environmentId ?? null) as EnvironmentId | null;
+  const shell = useShell();
+  const phone = shell.mode === "phone";
+  const room = page.room;
+  const faces = useMemberIdentities(room);
+  const composer = useRef<ComposerHandle>(null);
+  const feed = useRef<HTMLDivElement>(null);
+  const [draft, setDraft] = useState("");
+  const [budgetOpen, setBudgetOpen] = useState<null | "change" | "resume">(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  // Members whose seat has a card waiting on you (their "Working" row gives way to the card).
+  const [waitingOn, setWaitingOn] = useState<ReadonlySet<string>>(new Set());
+  const onWaiting = useCallback((member: string, waiting: boolean) => {
+    setWaitingOn((current) => {
+      if (current.has(member) === waiting) return current;
+      const next = new Set(current);
+      if (waiting) next.add(member);
+      else next.delete(member);
+      return next;
+    });
+  }, []);
+  // A pause is said once, in the subtitle and its card (design review 1): its own chip gives way to the card.
+  const pauseCard = room?.state === "paused" && (room.pausedReason === "budget" || room.pausedReason === "usage") ? room.pausedReason : null;
+  const shown = useMemo(() => page.lines.filter((line) => line.kind !== "event" || (eventChip(line) !== null && line.event?.code !== pauseCard)), [page.lines, pauseCard]);
+
+  // Stays at the newest line while it was there (a new reply, a member starting).
+  const pinned = useRef(true);
+  useLayoutEffect(() => {
+    const element = feed.current;
+    if (element && pinned.current) element.scrollTop = element.scrollHeight;
+  }, [shown.length, room?.working?.slug]);
+
+  const onSend = useCallback(
+    async (text: string) => {
+      if (room === null) return false;
+      const result = await postToRoom(room.slug, roomMessageId(), text);
+      if (!result.ok) {
+        showToast(result.error, "error");
+        requestAnimationFrame(() => composer.current?.setText(text));
+        return false;
+      }
+      for (const entry of result.value.unknown) showToast(entry.reason);
+      pinned.current = true;
+      return true;
+    },
+    [room],
+  );
+  const onStop = useCallback(() => {
+    if (room !== null) void stopRoom(room.slug).then((result) => (result.ok ? undefined : showToast(result.error, "error")));
+  }, [room]);
+
+  if (page.status !== "ready" || room === null) {
+    return (
+      <>
+        <PageHeader noDetailsToggle title={room?.name ?? "Room"} />
+        <PageBody narrow>
+          {page.status === "loading" ? (
+            <p className="inline-flex items-center gap-2 text-sm text-muted-foreground" data-testid="room-loading">
+              <Spinner className="size-4" /> Loading
+            </p>
+          ) : (
+            <div className="grid justify-items-start gap-3" data-testid="room-missing">
+              <p className="text-sm text-muted-foreground">{page.status === "missing" ? "There's no room here. It may have been deleted." : page.status === "off" ? "Pair with the launcher to open rooms." : (page.problem ?? "This room can't be read right now.")}</p>
+              <Button render={<Link to="/" />} size="sm" variant="outline">
+                Back home
+              </Button>
+            </div>
+          )}
+        </PageBody>
+      </>
+    );
+  }
+
+  const working = room.working;
+  const lastBudget = pauseCard === "budget";
+  const disabledReason =
+    room.problem !== null
+      ? "This room can't be read right now"
+      : pauseCard !== null
+        ? `Message ${room.name}`
+        : room.pausedReason === "members"
+          ? "Add a Bot to keep this room going"
+          : null;
+  const workingName = working ? faces.get(working.slug)?.name || working.slug : null;
+  const needsYou = working !== null && (working.needsYou || waitingOn.has(working.slug));
+  // Where the message goes (design review 5, 9): after the member working, else to who it mentions or the lead; the cost while it runs.
+  const goes = working ? `Goes after ${workingName}` : wakesLine(room, draft.trim() ? draft : "", faces);
+  const footer = pauseCard !== null ? null : `${goes} · ${shortTokens(room.budget.spent)} of ${shortTokens(room.budget.limit)} today`;
+  const owners = page.lines.filter((line) => line.kind === "owner").map((line) => line.text);
+
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col" data-room={room.slug} data-room-state={room.state} data-testid="room-view">
+      <PageHeader
+        actions={<RoomMenu faces={faces} onBudget={() => setBudgetOpen("change")} onDelete={() => setDeleteOpen(true)} room={room} />}
+        leading={
+          <span className="flex gap-0.5" data-testid="room-faces">
+            {room.members.slice(0, 4).map((member) => {
+              const face = faces.get(member.slug) ?? FALLBACK;
+              return <BotAvatar color={face.color} key={member.slug} shape={face.shape} size={22} />;
+            })}
+          </span>
+        }
+        noDetailsToggle
+        subtitle={room.state === "paused" ? (room.pausedReason === "stopped" ? "Stopped" : room.pausedReason === "budget" ? "Paused for today" : "Paused") : `${room.members.length} Bots`}
+        title={room.name}
+      />
+      <div
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        data-testid="room-feed"
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+        }}
+        ref={feed}
+      >
+        <div className={cn("mx-auto flex w-full max-w-(--chat-max-width) flex-col gap-5 px-4 sm:px-6", phone ? "pt-3 pb-40" : "pt-6 pb-48")}>
+          {shown.length === 0 ? (
+            <div className="flex flex-col items-center gap-3 py-16 text-center" data-testid="room-empty">
+              <span className="flex gap-1">
+                {room.members.map((member) => {
+                  const face = faces.get(member.slug) ?? FALLBACK;
+                  return <BotAvatar color={face.color} key={member.slug} shape={face.shape} size={40} />;
+                })}
+              </span>
+              <p className="text-base font-semibold text-strong">{room.name}</p>
+              {room.purpose ? <p className="max-w-sm text-[13px] text-muted-foreground">{room.purpose}</p> : null}
+              <p className="max-w-sm text-xs text-faint">{faces.get(room.members.find((member) => member.role === "lead")?.slug ?? "")?.name || "The lead"} answers unless you @mention someone. Nobody here has apps, and each one asks before it acts.</p>
+            </div>
+          ) : null}
+          {shown.map((line, index) => {
+            if (line.kind === "owner") {
+              return (
+                <div data-line={line.id} data-testid="room-owner" key={line.id}>
+                  <UserBubble text={line.text} />
+                </div>
+              );
+            }
+            if (line.kind === "reply" && line.author.kind === "bot") {
+              const face = faces.get(line.author.slug) ?? { ...FALLBACK, name: line.author.slug };
+              const previous = shown[index - 1];
+              const continued = previous?.kind === "reply" && previous.author.kind === "bot" && previous.author.slug === line.author.slug;
+              // The reply without its card blocks (a handoff shows as its own line below).
+              const text = replyBlocks(line.text, { streaming: false }).text;
+              return (
+                <BotRow bot={face} header={continued ? null : { at: time(line.createdAt) }} key={line.id} testId="room-reply">
+                  {phone && !continued ? (
+                    <div className="mb-1 flex items-center gap-1.5 text-[13px] font-semibold text-strong">
+                      <BotAvatar color={face.color} shape={face.shape} size={18} />
+                      {face.name}
+                    </div>
+                  ) : null}
+                  <div data-author={line.author.slug} data-line={line.id}>
+                    <PeerMarkdown testId="room-reply-text" text={text} />
+                  </div>
+                </BotRow>
+              );
+            }
+            if (line.kind === "handoff" && line.handoff) {
+              const from = faces.get(line.handoff.from)?.name || line.handoff.from;
+              const to = faces.get(line.handoff.to)?.name || line.handoff.to;
+              return (
+                <div data-line={line.id} data-testid="room-handoff" key={line.id}>
+                  <EventChip detail={line.handoff.task} icon="switch" more={null} strong={`${from} → ${to}`} text="" tone="default" />
+                </div>
+              );
+            }
+            const chip = eventChip(line);
+            if (chip === null) return null;
+            return (
+              <div data-code={line.event?.code ?? ""} data-line={line.id} data-testid="room-event" key={line.id}>
+                <EventChip detail={null} icon={chip.icon} more={null} strong={null} text={line.text} tone={chip.tone} />
+              </div>
+            );
+          })}
+          {lastBudget ? <BudgetCard onRaise={() => setBudgetOpen("resume")} room={room} /> : null}
+          {room.state === "paused" && room.pausedReason === "usage" ? <UsageCard room={room} /> : null}
+          {environmentId !== null
+            ? room.members
+                .filter((member) => member.threadId !== null)
+                .map((member) => <SeatCards bot={faces.get(member.slug) ?? { ...FALLBACK, name: member.name }} environmentId={environmentId} key={member.slug} member={member} onWaiting={onWaiting} roomName={room.name} />)
+            : null}
+          {working && !needsYou ? (
+            <BotRow bot={faces.get(working.slug) ?? { ...FALLBACK, name: working.slug }} header={{ at: null }} testId="room-pending">
+              <p className="inline-flex items-center gap-2 text-[13px] text-muted-foreground" data-member={working.slug}>
+                <Spinner className="size-3.5" /> {phone ? `${workingName} is working` : "Working"}
+              </p>
+            </BotRow>
+          ) : null}
+          {room.queued.length > 0 ? (
+            <p className="self-end text-xs text-muted-foreground" data-testid="room-queued">
+              {room.queued.length === 1 ? "Your next message goes" : `${room.queued.length} messages go`} after {workingName ?? "this one"} answers.
+            </p>
+          ) : null}
+        </div>
+      </div>
+      <div className={cn("pointer-events-none absolute inset-x-0 bottom-0 z-10", phone ? "bg-gradient-to-b from-transparent to-canvas to-30% px-3 pt-4 pb-[calc(env(safe-area-inset-bottom)+10px)]" : "bg-gradient-to-b from-transparent to-canvas to-40% px-6 pt-7 pb-5")}>
+        <div className="pointer-events-auto mx-auto max-w-(--chat-max-width)">
+          <Composer
+            botName={room.name}
+            canAttachImages={false}
+            canSteer={false}
+            disabled={disabledReason !== null}
+            disabledReason={disabledReason}
+            draftKey={`room:${room.slug}`}
+            footer={
+              footer === null ? null : (
+                <span className="inline-flex min-w-0 items-center gap-1.5">
+                  <UsersIcon aria-hidden="true" className="size-3.5 shrink-0" />
+                  <span className="truncate">{footer}</span>
+                </span>
+              )
+            }
+            mentions={room.members.map((member) => {
+              const face = faces.get(member.slug) ?? FALLBACK;
+              return { mention: member.mentionName, name: face.name || member.name, face: <BotAvatar color={face.color} shape={face.shape} size={20} /> };
+            })}
+            onSend={(text) => onSend(text)}
+            onStop={onStop}
+            onTextChange={setDraft}
+            phone={phone}
+            placeholder={`Message ${room.name}`}
+            ref={composer}
+            running={working !== null}
+            runtimeLocked
+            runtimeMode="approval-required"
+            userTexts={owners}
+          />
+        </div>
+      </div>
+      <BudgetDialog onOpenChange={(open) => setBudgetOpen(open ? (budgetOpen ?? "change") : null)} open={budgetOpen !== null} resume={budgetOpen === "resume"} room={room} />
+      <DeleteDialog onOpenChange={setDeleteOpen} open={deleteOpen} room={room} />
+    </div>
+  );
+}

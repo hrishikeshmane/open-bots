@@ -85,6 +85,8 @@ describe("RoomPolicy", () => {
       humanFloorRounds: 2,
       replyTimeoutMs: 600_000,
       memory: { readable: ["public", "room"], writable: "room" },
+      botAddressing: "handoff",
+      handoffs: { maxPerOwnerMessage: 2 },
     });
     expect(defaultRoomPolicy(0).maxTurnsPerOwnerMessage).toBe(1);
     expect(defaultRoomPolicy(40).maxTurnsPerOwnerMessage).toBe(12);

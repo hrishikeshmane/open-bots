@@ -11,6 +11,7 @@ import { handoffView, parseHandoffBlock, peerText, type HandoffAction, type Hand
 import { HandoffAnswerLine, HandoffCard, PeerBubble, type HandoffCardAction, type HandoffCardView } from "@open-bots/bot-ui/chat/HandoffCard";
 import type { BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
 import type { ThreadChatView } from "@open-bots/t3-adapter";
+import { chatPathSegment } from "@open-bots/bot-kit/bots";
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 
@@ -159,11 +160,21 @@ export function HandoffRow(props: { readonly row: Extract<BotFeedRow, { kind: "h
             </Link>
           ) : null
         }
-        link={
-          <Link className="font-medium text-muted-foreground hover:text-foreground" data-testid="handoff-open-other" params={{ slug: other }} to="/bots/$slug">
-            Open {context.identityOf(other).name}'s chat
-          </Link>
-        }
+        link={(() => {
+          // Where it ran in the other Bot: the chat made for it (as built), else (an earlier build's, or one the worker deleted since) that Bot's home chat.
+          const delivery = other === record.target.botId ? record.delivery : (record.answer?.delivery ?? null);
+          const chat = delivery?.deletedAt ? undefined : delivery?.threadId;
+          const className = "font-medium text-muted-foreground hover:text-foreground";
+          return typeof chat === "string" ? (
+            <Link className={className} data-testid="handoff-open-other" params={{ slug: other, threadId: chatPathSegment(chat) }} to="/bots/$slug/chats/$threadId">
+              Open {context.identityOf(other).name}'s chat
+            </Link>
+          ) : (
+            <Link className={className} data-testid="handoff-open-other" params={{ slug: other }} to="/bots/$slug">
+              Open {context.identityOf(other).name}'s chat
+            </Link>
+          );
+        })()}
         onAction={(action) => void tap.run(record, action)}
         view={view}
       />

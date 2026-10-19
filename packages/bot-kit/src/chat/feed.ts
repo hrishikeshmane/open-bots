@@ -237,7 +237,7 @@ export type BotFeedRow =
       readonly threadId: string;
       readonly title: string;
       readonly at: string;
-      readonly status: "running" | "failed" | "done";
+      readonly status: "running" | "waiting" | "failed" | "done";
       readonly count: number;
     }
   | ({ readonly kind: "question"; readonly key: string; readonly request: ChatPendingQuestion; readonly answerable: boolean } & BotRowLayout)
@@ -385,7 +385,7 @@ export interface FeedOptions {
    * The home chat's chips for routine runs in a fresh chat (bot-kit bots `routineChatLinks`), placed
    * by time. One older than the loaded history waits until that history is loaded.
    */
-  readonly chatLinks?: ReadonlyArray<{ readonly threadId: string; readonly routineId?: string; readonly title: string; readonly at: string; readonly status: "running" | "failed" | "done" }>;
+  readonly chatLinks?: ReadonlyArray<{ readonly threadId: string; readonly routineId?: string; readonly title: string; readonly at: string; readonly status: "running" | "waiting" | "failed" | "done" }>;
   /** A routine run's title as first seen (bot-kit `RoutineLog.runTitles`), by run id: wins over `routineTitles`. */
   readonly runTitles?: Readonly<Record<string, string>>;
   /**
@@ -475,11 +475,15 @@ export interface FeedOptions {
     readonly readable?: boolean;
     readonly nameOf: (botId: string) => string;
     readonly answers: ReadonlyMap<string, HandoffRecord>;
+    /** A room seat's chat (rooms phase 1): the room's name, for its cards' "Asked in <room>". */
+    readonly roomName?: string;
   } | null;
 }
 
 /** On a card asked during a handoff run: who handed it over (or that nobody can tell). */
 export function handoffCardNote(origin: RunOrigin, fromName: string | null): string | null {
+  // A room seat's card: `fromName` is the room's name.
+  if (origin === "room") return `Asked in ${fromName ?? "a room"}. Allow once or Deny: nothing here is kept for later.`;
   if (origin === "handoff") return `Asked during a handoff${fromName ? ` from ${fromName}` : ""}. Allow once or Deny: nothing here is kept for later.`;
   if (origin === "unknown") return "OpenBots can't tell what started this, so each card is answered on its own.";
   return null;
@@ -498,6 +502,7 @@ const NO_LEDGER = { readable: true, delivered: new Set<string>() } as const;
 export function cardRefusal(kind: "proposal" | "app-request", origin: RunOrigin): string | null {
   if (ownerAttended(origin)) return null;
   if (origin === "handoff") return kind === "proposal" ? "Bots can't add routines from a handoff." : "Bots can't ask for apps from a handoff.";
+  if (origin === "room") return kind === "proposal" ? "Bots can't add routines from a room." : "Bots can't ask for apps from a room.";
   return kind === "proposal" ? "OpenBots couldn't tell what started this, so it can't add a routine." : "OpenBots couldn't tell what started this, so it can't ask for an app.";
 }
 
@@ -563,8 +568,8 @@ export { linkApprovalTool, type ApprovalToolLink } from "@open-bots/t3-adapter/p
 export { realCommand } from "./steps.ts";
 
 /** What an approval card says when the provider gave nothing concrete (never an empty card). */
-export const NO_COMMAND_DETAIL = "The provider didn't say which command.";
-export const NO_DETAIL = "The provider didn't say what this does.";
+export const NO_COMMAND_DETAIL = "The Bot didn't say which command.";
+export const NO_DETAIL = "The Bot didn't say what this does.";
 /** The note on a permission form that can only be denied here. */
 export const UNSAFE_FORM_NOTE = "This form would remember the permission, so it can't be allowed from here.";
 /**
@@ -876,7 +881,7 @@ export function createBotFeedDeriver() {
       // A handoff run (or one nobody can attribute) gets no "Allow this session" and no edit grant.
       const origin: RunOrigin = options.handoffs ? options.handoffs.origin(runId) : runOrigin(chat, runId, NO_LEDGER);
       const attended = ownerAttended(origin);
-      const handoffFrom = origin === "handoff" && runId !== null ? (handoffSenderOf(runId) ?? null) : null;
+      const handoffFrom = origin === "handoff" && runId !== null ? (handoffSenderOf(runId) ?? null) : origin === "room" ? (options.handoffs?.roomName ?? null) : null;
       const handoffNote = handoffCardNote(origin, handoffFrom);
       const sessionAllowed = attended && !viaQuestion && !isConnector && sessionAllowRefusal({ requestKind: approval.requestKind, link, prompt: approval.prompt }) === null;
       // codex-bots: only what the gate cleared may be allowed; until it answers, Deny only.

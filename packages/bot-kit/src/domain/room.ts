@@ -129,6 +129,10 @@ export const RoomPolicy = Schema.Struct({
     readable: Schema.Array(RoomReadableAudience).check(Schema.isMinLength(1), Schema.isUnique()),
     writable: Schema.Literal("room"),
   }),
+  /** How a Bot reaches another member: a handoff block only (a Bot's @Name never routes). The only value in v1. */
+  botAddressing: withDefault(Schema.Literal("handoff"), "handoff"),
+  /** Handoff turns one owner message may lead to (rooms phase 1: 2). */
+  handoffs: withDefault(Schema.Struct({ maxPerOwnerMessage: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4 })) }), { maxPerOwnerMessage: 2 }),
 });
 export type RoomPolicy = typeof RoomPolicy.Type;
 
@@ -142,6 +146,8 @@ export function defaultRoomPolicy(botCount: number): RoomPolicy {
     humanFloorRounds: 2,
     replyTimeoutMs: 600_000,
     memory: { readable: ["public", "room"], writable: "room" },
+    botAddressing: "handoff",
+    handoffs: { maxPerOwnerMessage: 2 },
   };
 }
 
@@ -197,8 +203,84 @@ export const RoomMemberState = Schema.Struct({
   memberThreadId: Schema.NullOr(ThreadId),
   /** Digest of the Bot's persona as copied into the member folder (re-synced on persona edits). */
   personaSyncedFrom: Integrity,
+  /** Message ids the room host delivered (or withdrew) into the seat's thread, newest last: anything else there came from outside the room (R10, T22). */
+  delivered: defaultArray(Schema.String, 200),
+  /** Messages from outside the room already logged (by message id). */
+  outside: defaultArray(Schema.String, 200),
+  /** The seat's earlier chats (a fresh one per wake: R5), for the room's delete sweep. */
+  earlierThreads: defaultArray(Schema.String, 200),
 });
 export type RoomMemberState = typeof RoomMemberState.Type;
+
+/** rm_<ULID>. */
+export const RoomMessageId = Schema.String.check(
+  Schema.isPattern(/^rm_[0-9A-HJKMNP-TV-Z]{26}$/, { expected: 'a room message id like "rm_" + a 26-character ULID' }),
+).pipe(
+  Schema.brand("RoomMessageId"),
+);
+export type RoomMessageId = typeof RoomMessageId.Type;
+
+/**
+ * One member's turn in an owner message's exchange (rooms phase 1, handoffs-rooms.md R4): who,
+ * which round, why, and (once woken) the delivery the room host made, kept before every effect so
+ * a stopped launcher recovers it as the handoff worker does.
+ */
+export const RoomTurn = Schema.Struct({
+  /** `<root message id>-<n>`: the turn's id, and the base of its delivery message ids. */
+  id: Schema.String.check(Schema.isPattern(/^rm_[0-9A-HJKMNP-TV-Z]{26}-\d{1,2}$/, { expected: "a turn id" })),
+  slug: BotSlug,
+  round: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2 })),
+  cause: Schema.Literals(["lead", "mention", "handoff"]),
+  /** The reply that handed off (round 2). */
+  parentId: Schema.optional(RoomMessageId),
+  handoff: Schema.optional(Schema.Struct({ from: BotSlug, task: Text(500), context: Text(4000) })),
+  /** Set when the room host first tried to wake it. */
+  wokenAt: Schema.optional(IsoDateTime),
+  /** The delivery in flight (handoffWorker's shape: messageId, attempt, nonce, runId, baseline, priorNatives, …). */
+  delivery: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  /** Stop room was pressed while this turn ran: whatever it says is logged, never routed. */
+  stopped: Schema.optional(Schema.Boolean),
+});
+export type RoomTurn = typeof RoomTurn.Type;
+
+/** The exchange one owner message started: its turns still to come, the one running, what it used. */
+export const RoomChain = Schema.Struct({
+  rootId: RoomMessageId,
+  pending: Schema.Array(RoomTurn).check(Schema.isMaxLength(12)),
+  current: Schema.NullOr(RoomTurn),
+  /** Turns woken so far (the cap is the members plus the handoffs a message may lead to). */
+  turnsUsed: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  handoffs: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** Members a handoff already asked in this exchange (one handoff turn per member). */
+  handedTo: Schema.Array(BotSlug).check(Schema.isMaxLength(12)),
+  /** The replies so far, oldest first: the next member's digest. */
+  replies: Schema.Array(RoomMessageId).check(Schema.isMaxLength(12)),
+  /** Turns used so far (the next turn's number). */
+  seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+export type RoomChain = typeof RoomChain.Type;
+
+/**
+ * The room's daily token spend (Fable rooms r1 change 3): accumulated from each finished turn's
+ * tokens, a turn counted once by its run id; a turn whose tokens couldn't be read counts at the
+ * estimate (`estimated`). On the owner's day (`day`, YYYY-MM-DD in their zone).
+ */
+export const RoomBudget = Schema.Struct({
+  day: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/, { expected: "a day like 2026-10-18" })),
+  spent: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** The largest turn today (the estimate's floor). */
+  largest: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  estimated: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** Turns in a row whose tokens couldn't be read (security review M3: at 2 the room pauses). */
+  estimatedInRow: withDefault(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)), 0),
+  /** Run ids counted today (the newest 200). */
+  runs: Schema.Array(Schema.String).check(Schema.isMaxLength(200)),
+});
+export type RoomBudget = typeof RoomBudget.Type;
+
+/** `usage`: what the room spent can't be read (two estimated turns in a row: R9, I12). */
+export const RoomPausedReason = Schema.Literals(["stopped", "budget", "members", "store", "usage"]);
+export type RoomPausedReason = typeof RoomPausedReason.Type;
 
 export const RoomState = Schema.Struct({
   stateVersion: Schema.Literal(ROOM_STATE_VERSION),
@@ -216,6 +298,11 @@ export const RoomState = Schema.Struct({
     state: Schema.Literals(["active", "paused", "archived"]),
     /** Last RoomMessage id the router has processed. */
     cursor: Schema.NullOr(Schema.String),
+    pausedReason: Schema.optional(RoomPausedReason),
+    /** Owner messages waiting for the exchange in progress, oldest first: their ids and resolved mentions. */
+    queue: defaultArray(Schema.Struct({ id: RoomMessageId, mentions: Schema.Array(BotSlug).check(Schema.isMaxLength(32)) }), 20),
+    chain: withDefault(Schema.NullOr(RoomChain), null),
+    budget: Schema.optional(RoomBudget),
   }),
   placement: RosterPlacement,
   createdAt: IsoDateTime,
@@ -223,22 +310,43 @@ export const RoomState = Schema.Struct({
 });
 export type RoomState = typeof RoomState.Type;
 
-/** rm_<ULID>. */
-export const RoomMessageId = Schema.String.check(
-  Schema.isPattern(/^rm_[0-9A-HJKMNP-TV-Z]{26}$/, { expected: 'a room message id like "rm_" + a 26-character ULID' }),
-).pipe(
-  Schema.brand("RoomMessageId"),
-);
-export type RoomMessageId = typeof RoomMessageId.Type;
-
 export const RoomDeliveryStatus = Schema.Literals(["queued", "sent", "replied", "passed", "timeout", "stopped"]);
 export type RoomDeliveryStatus = typeof RoomDeliveryStatus.Type;
 
-/** One line of rooms/<slug>/log/YYYY-MM-DD.jsonl. The router is the only writer. */
+/**
+ * What a log line is (rooms phase 1): the owner's message, a member's reply (its author the seat
+ * the room host read it from, never the text), a Bot-to-Bot handoff, or an event (a pass, a
+ * timeout, a refusal, a stop, the budget, a message from outside the room, a new lead).
+ */
+export const RoomMessageKind = Schema.Literals(["owner", "reply", "handoff", "event"]);
+export type RoomMessageKind = typeof RoomMessageKind.Type;
+
+export const RoomEventCode = Schema.Literals([
+  "passed",
+  "timeout",
+  "failed",
+  "refused",
+  /** A round-2 reply's handoff: the normal two-round limit (said in the default tone, design r2). */
+  "rounds",
+  "skipped",
+  "late",
+  "stopped",
+  "not-sent",
+  "resumed",
+  "budget",
+  "usage",
+  "outside",
+  "lead",
+  "members",
+]);
+export type RoomEventCode = typeof RoomEventCode.Type;
+
+/** One line of control/rooms/<slug>/log/YYYY-MM-DD.jsonl. The room host is the only writer. */
 export const RoomMessage = Schema.Struct({
   v: Schema.Literal(ROOM_MESSAGE_VERSION),
   id: RoomMessageId,
   room: RoomSlug,
+  kind: withDefault(RoomMessageKind, "owner"),
   author: Principal,
   createdAt: IsoDateTime,
   text: Text(100_000),
@@ -259,6 +367,10 @@ export const RoomMessage = Schema.Struct({
   delivery: defaultArray(Schema.Struct({ slug: BotSlug, status: RoomDeliveryStatus }), 32),
   /** Paths under rooms/<slug>/shared/. */
   attachments: defaultArray(RelativePath, 32),
+  /** A Bot-to-Bot handoff line: who asked whom, and the task exactly. */
+  handoff: Schema.optional(Schema.Struct({ from: BotSlug, to: BotSlug, task: Text(500) })),
+  /** An event line: what happened, and the member it is about. */
+  event: Schema.optional(Schema.Struct({ code: RoomEventCode, slug: Schema.optional(BotSlug) })),
 });
 export type RoomMessage = typeof RoomMessage.Type;
 
@@ -286,3 +398,5 @@ export const decodeRoomSpec = Schema.decodeUnknownSync(RoomSpec);
 export const decodeRoomState = Schema.decodeUnknownSync(RoomState);
 export const decodeRoomMessage = Schema.decodeUnknownSync(RoomMessage);
 export const encodeRoomMessage = Schema.encodeSync(RoomMessage);
+export const encodeRoomSpec = Schema.encodeSync(RoomSpec);
+export const encodeRoomState = Schema.encodeSync(RoomState);

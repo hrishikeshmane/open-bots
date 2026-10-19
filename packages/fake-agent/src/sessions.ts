@@ -31,6 +31,8 @@ export interface Session {
   running: RunningPrompt | null;
   /** The instruction files this session read when it started (instructions.ts), for `/persona`. */
   instructions: SessionInstructions | null;
+  /** This conversation's messages so far, one line each (`/recall`; kept across a resume with `--resume`). */
+  history: Array<string>;
 }
 
 export class SessionRegistry {
@@ -47,7 +49,7 @@ export class SessionRegistry {
   /** A new session (`id` only for a prompt on a session this process never created). */
   create(cwd: string, id?: string): Session {
     const uuid = this.#uuid();
-    const session: Session = { id: id ?? `fake-session-${uuid}`, token: uuid.slice(0, 8), cwd, prompts: 0, running: null, instructions: this.#load(cwd) };
+    const session: Session = { id: id ?? `fake-session-${uuid}`, token: uuid.slice(0, 8), cwd, prompts: 0, running: null, instructions: this.#load(cwd), history: [] };
     this.#sessions.set(session.id, session);
     return session;
   }

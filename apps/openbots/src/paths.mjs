@@ -59,6 +59,8 @@ export function resolveLayout({ dev, env = process.env, home = os.homedir(), pla
     toolsDir: path.join(root, "tools"),
     runtimeDir: path.join(root, "runtime"),
     projectsDir: path.join(root, "projects"),
+    /** Room seats' folders, `<room>/<bot>/` (rooms phase 1, handoffs-rooms.md R2): beside the projects dir. */
+    roomsDir: path.join(root, "rooms"),
     /** Every Bot session's temp root (`TMPDIR`/`CLAUDE_CODE_TMPDIR`, never the user's `/tmp/claude-<uid>`), FOUNDATION §11j. */
     botTmpDir: path.join(root, "bot-tmp"),
     /** The codex-bots instance's `TMPDIR` (Codex Bots' temp files, never `/tmp`), FOUNDATION §11j. */

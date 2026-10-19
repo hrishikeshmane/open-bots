@@ -114,7 +114,8 @@ export const Composer = memo(forwardRef<
     readonly userTexts: ReadonlyArray<string>;
     readonly onSend: (text: string, options: { readonly alternate: boolean; readonly images: ReadonlyArray<Image> }) => Promise<boolean>;
     readonly onStop: () => void;
-    readonly model: { readonly label: string; readonly provider: string | null; readonly choices: ReadonlyArray<ModelChoice>; readonly current: string };
+    /** The model chip; none (a room: each member keeps its own Bot's model). */
+    readonly model?: { readonly label: string; readonly provider: string | null; readonly choices: ReadonlyArray<ModelChoice>; readonly current: string } | undefined;
     readonly onModel?: ((choice: ModelChoice) => void) | undefined;
     readonly runtimeMode: string;
     /** Bots always ask first: no approval-mode menu (the chat header says it). */
@@ -131,9 +132,17 @@ export const Composer = memo(forwardRef<
     readonly dock?: ReactNode | undefined;
     /** Where unsent text is kept (`composerDraft.draftKey`): survives switching Bots and reloads. */
     readonly draftKey?: string | undefined;
+    /** A room's members: `@` offers their mention names (rooms phase 1, R8). */
+    readonly mentions?: ReadonlyArray<{ readonly mention: string; readonly name: string; readonly face?: ReactNode }> | undefined;
+    /** A quiet line in the composer's bottom row (a room's cost line). */
+    readonly footer?: ReactNode | undefined;
+    /** The text as it is typed (a room's cost line says who it would wake). */
+    readonly onTextChange?: ((text: string) => void) | undefined;
   }
 >(function Composer(props, ref) {
   const [text, setText] = useState(() => (props.draftKey ? readDraft(props.draftKey) : ""));
+  const onTextChange = props.onTextChange;
+  useEffect(() => onTextChange?.(text), [text, onTextChange]);
   // Keep unsent text a moment after typing stops, and when the composer goes away (switching Bots).
   const latest = useRef({ key: props.draftKey, text });
   latest.current = { key: props.draftKey, text };
@@ -163,7 +172,28 @@ export const Composer = memo(forwardRef<
 
   // A model chip that can't switch says why (its title and label; QA pass 2 design notes): a Bot's
   // model is its own (Edit moves every chat of it), or there is no other model to pick.
-  const modelLocked = !props.onModel ? `${props.botName}'s model is changed in Edit, for all its chats.` : props.model.choices.length <= 1 ? "The only model here." : null;
+  const modelLocked = !props.onModel ? `${props.botName}'s model is changed in Edit, for all its chats.` : (props.model?.choices.length ?? 0) <= 1 ? "The only model here." : null;
+
+  // `@` in a room: the members whose mention name starts with what follows it, before the caret.
+  const [caret, setCaret] = useState(0);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const [mentionClosed, setMentionClosed] = useState<string | null>(null);
+  const mentionQuery = props.mentions ? (/(?:^|[\s(])@([A-Za-z0-9_-]{0,24})$/u.exec(text.slice(0, caret))?.[1] ?? null) : null;
+  const mentionKey = mentionQuery === null ? null : `${caret}:${mentionQuery}`;
+  const mentionChoices = mentionQuery === null || mentionClosed === mentionKey ? [] : (props.mentions ?? []).filter((member) => member.mention.toLowerCase().startsWith(mentionQuery.toLowerCase())).slice(0, 6);
+  const pickMention = (member: { readonly mention: string }) => {
+    if (mentionQuery === null) return;
+    const start = caret - mentionQuery.length;
+    const next = `${text.slice(0, start)}${member.mention} ${text.slice(caret)}`;
+    const at = start + member.mention.length + 1;
+    setText(next);
+    setCaret(at);
+    setMentionIndex(0);
+    requestAnimationFrame(() => {
+      field.current?.focus();
+      field.current?.setSelectionRange(at, at);
+    });
+  };
 
   // A chat just made here (a new side chat) asked for its composer: focus it once it takes text.
   useEffect(() => {
@@ -241,6 +271,24 @@ export const Composer = memo(forwardRef<
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const element = event.currentTarget;
+    if (mentionChoices.length > 0 && !event.nativeEvent.isComposing) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        setMentionIndex((index) => (index + step + mentionChoices.length) % mentionChoices.length);
+        return;
+      }
+      if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
+        event.preventDefault();
+        pickMention(mentionChoices[Math.min(mentionIndex, mentionChoices.length - 1)]!);
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setMentionClosed(mentionKey);
+        return;
+      }
+    }
     const action = composerKeyAction(
       { key: event.key, shiftKey: event.shiftKey, altKey: event.altKey, mod: event.metaKey || event.ctrlKey, isComposing: event.nativeEvent.isComposing },
       { empty: element.value.length === 0, running: props.running, caretAtStart: element.selectionStart === 0 && element.selectionEnd === 0 },
@@ -412,8 +460,13 @@ export const Composer = memo(forwardRef<
       dir="auto"
       disabled={props.disabled}
       enterKeyHint={props.phone ? "send" : undefined}
-      onChange={(event) => setText(event.currentTarget.value)}
+      onChange={(event) => {
+        setText(event.currentTarget.value);
+        setCaret(event.currentTarget.selectionStart ?? event.currentTarget.value.length);
+        setMentionIndex(0);
+      }}
       onKeyDown={onKeyDown}
+      onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
       onPaste={(event) => {
         if (canAttach && event.clipboardData.files.length > 0) {
           event.preventDefault();
@@ -426,6 +479,32 @@ export const Composer = memo(forwardRef<
       value={text}
     />
   );
+
+  // Above the field: the members `@` offers (a listbox; the field keeps the focus).
+  const mentionList =
+    mentionChoices.length > 0 ? (
+      <div className="absolute inset-x-3 bottom-full z-30 mb-2 overflow-hidden rounded-xl border border-border-soft bg-surface p-1 shadow-float enter-fade" data-testid="mention-list" role="listbox">
+        {mentionChoices.map((member, index) => (
+          <button
+            aria-selected={index === mentionIndex}
+            className={cn("flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-start text-[13.5px] max-md:min-h-11 max-md:text-[15px]", index === mentionIndex ? "bg-row-hover text-strong" : "text-foreground")}
+            data-testid="mention-choice"
+            key={member.mention}
+            onMouseDown={(event) => {
+              event.preventDefault();
+              pickMention(member);
+            }}
+            role="option"
+            type="button"
+          >
+            {member.face ?? null}
+            <span className="min-w-0 truncate font-medium">{member.name}</span>
+            {/* The mention only when it reads differently from the name ("ChiefOfStaff"), muted. */}
+            {member.name.replace(/\s+/gu, "").toLowerCase() === member.mention.toLowerCase() ? null : <span className="shrink-0 text-xs text-muted-foreground">@{member.mention}</span>}
+          </button>
+        ))}
+      </div>
+    ) : null;
 
   const stopButton = (size: "sm" | "lg") => (
     <Tooltip>
@@ -508,6 +587,7 @@ export const Composer = memo(forwardRef<
           data-testid="composer"
           {...dropProps}
         >
+          {mentionList}
           {canAttach ? (
             <button aria-label={attachLabel} className="-ms-2 grid size-11 shrink-0 place-items-center text-strong [&_svg]:size-5" data-testid="composer-attach" onClick={() => files.current?.click()} type="button">
               <PlusIcon />
@@ -521,6 +601,7 @@ export const Composer = memo(forwardRef<
           {fileInput}
         </div>
         </div>
+        {props.footer ? <div className="px-3 text-center text-xs text-muted-foreground">{props.footer}</div> : null}
       </div>
     );
   }
@@ -538,6 +619,7 @@ export const Composer = memo(forwardRef<
           if (event.target === event.currentTarget) field.current?.focus();
         }}
       >
+        {mentionList}
         {quoteCard}
         {thumbnails}
         {textarea}
@@ -547,22 +629,23 @@ export const Composer = memo(forwardRef<
               <PlusIcon />
             </IconButton>
           ) : null}
+          {props.model ? (
           <Menu>
             <MenuTrigger
               disabled={modelLocked !== null}
               // T3's ghost composer control, not a filled chip (simplify-v04 change 3).
               render={
                 <ComposerControl
-                  aria-label={modelLocked !== null ? `Model: ${props.model.label}. ${modelLocked}` : `Model: ${props.model.label}`}
+                  aria-label={modelLocked !== null ? `Model: ${props.model?.label}. ${modelLocked}` : `Model: ${props.model?.label}`}
                   // Full muted text: the strip's /70 default is 3.1:1 in light (design review of M1).
                   className="text-muted-foreground hover:text-foreground"
                   data-testid="model-chip"
                   size="xs"
-                  title={modelLocked ?? props.model.provider ?? undefined}
+                  title={modelLocked ?? props.model?.provider ?? undefined}
                 >
                   <ComposerControlIcon icon={SparklesIcon} size="xs" />
-                  {props.model.label}
-                  {props.onModel && props.model.choices.length > 1 ? <ComposerControlChevron size="xs" /> : null}
+                  {props.model?.label}
+                  {props.onModel && (props.model?.choices.length ?? 0) > 1 ? <ComposerControlChevron size="xs" /> : null}
                 </ComposerControl>
               }
             />
@@ -571,7 +654,7 @@ export const Composer = memo(forwardRef<
                 <MenuGroupLabel>{props.model.provider ?? "Model"}</MenuGroupLabel>
                 <MenuRadioGroup
                   onValueChange={(value) => {
-                    const choice = props.model.choices.find((candidate) => `${candidate.instanceId}/${candidate.slug}` === value);
+                    const choice = props.model?.choices.find((candidate) => `${candidate.instanceId}/${candidate.slug}` === value);
                     if (choice) props.onModel?.(choice);
                   }}
                   value={props.model.current}
@@ -585,6 +668,12 @@ export const Composer = memo(forwardRef<
               </MenuGroup>
             </MenuPopup>
           </Menu>
+          ) : null}
+          {props.footer ? (
+            <span className="ms-1 min-w-0 truncate text-[12px] text-muted-foreground" data-testid="composer-footer">
+              {props.footer}
+            </span>
+          ) : null}
           {/* A Bot always asks first: its chat header says so, and a menu that can't change it is gone
               (simplify-v04 change 2). A raw chat's mode is a real choice, so it keeps the menu. */}
           {props.runtimeLocked ? null : (

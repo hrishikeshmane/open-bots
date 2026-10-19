@@ -9,6 +9,7 @@
  *   /slow <text>     stream slowly (about 10s) so Stop and steering can be tested
  *   /think <text>    emit a reasoning chunk before the reply
  *   /fail            fail the turn with an error
+ *   /recall          reply with this conversation's earlier messages (what a resumed session carries over)
  *   /persona         reply with the instruction files this session loaded when it started
  *                    (CLAUDE.md and its @imports, or AGENTS.md: instructions.ts)
  *   anything else    stream an echo reply word by word (or run
@@ -21,13 +22,14 @@ export type FakeScenario =
   | { readonly kind: "think"; readonly text: string }
   | { readonly kind: "fail" }
   | { readonly kind: "persona" }
+  | { readonly kind: "recall" }
   | { readonly kind: "script"; readonly name: string; readonly input: string }
   | { readonly kind: "inline"; readonly json: string }
   | { readonly kind: "list" };
 
 export function parseScenario(prompt: string): FakeScenario {
   const trimmed = prompt.trim();
-  const match = /^\/(approve|slow|think|fail|script|persona)\b\s*/i.exec(trimmed);
+  const match = /^\/(approve|slow|think|fail|script|persona|recall)\b\s*/i.exec(trimmed);
   if (match === null) return { kind: "echo", text: trimmed };
   const rest = trimmed.slice(match[0].length);
   const kind = match[1]!.toLowerCase();
@@ -40,6 +42,8 @@ export function parseScenario(prompt: string): FakeScenario {
       return { kind: "think", text: rest };
     case "persona":
       return { kind: "persona" };
+    case "recall":
+      return { kind: "recall" };
     case "script": {
       if (rest.startsWith("{")) return { kind: "inline", json: rest };
       const [name = "", ...input] = rest.split(/\s+/);

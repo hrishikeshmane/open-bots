@@ -1,0 +1,132 @@
+/**
+ * The launcher's rooms routes as bot-web reads them (rooms phase 1, docs/hld/handoffs-rooms.md R11):
+ * plain views, every field checked, anything malformed dropped (a room the launcher can't read
+ * shows its problem, never a guess). Pure.
+ */
+export interface RoomMemberView {
+  readonly slug: string;
+  readonly mentionName: string;
+  readonly role: "lead" | "member";
+  /** Its display name (bot.json), else its mention name. */
+  readonly name: string;
+  /** Its seat's chat (the room host's), or null while it has none. */
+  readonly threadId: string | null;
+}
+
+export interface RoomView {
+  readonly slug: string;
+  /** Set when the launcher can't read the room (it paused; nothing wakes). */
+  readonly problem: string | null;
+  readonly name: string;
+  readonly purpose: string | null;
+  readonly members: ReadonlyArray<RoomMemberView>;
+  readonly state: "active" | "paused" | "archived";
+  readonly pausedReason: "stopped" | "budget" | "members" | "store" | "usage" | null;
+  /** Owner messages waiting for the exchange in progress (their ids). */
+  readonly queued: ReadonlyArray<string>;
+  /** Who works now, or null. */
+  /** `needsYou`: its seat waits on a card of yours (the sidebar says "Needs you", not "working"). */
+  readonly working: { readonly slug: string; readonly round: number; readonly since: string | null; readonly needsYou: boolean } | null;
+  /** Members still to answer in this exchange, in order. */
+  readonly pending: ReadonlyArray<string>;
+  readonly budget: { readonly day: string; readonly spent: number; readonly estimated: number; readonly limit: number };
+  readonly updatedAt: string | null;
+}
+
+export type RoomLineKind = "owner" | "reply" | "handoff" | "event";
+
+export interface RoomLine {
+  readonly id: string;
+  readonly kind: RoomLineKind;
+  /** owner, a member (its slug), or the room itself. */
+  readonly author: { readonly kind: "owner" } | { readonly kind: "bot"; readonly slug: string } | { readonly kind: "system" };
+  readonly createdAt: string;
+  readonly text: string;
+  readonly mentions: ReadonlyArray<string>;
+  readonly rootId: string;
+  readonly round: number;
+  readonly parentId: string | null;
+  readonly handoff: { readonly from: string; readonly to: string; readonly task: string } | null;
+  readonly event: { readonly code: string; readonly slug: string | null } | null;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
+const str = (value: unknown): string | null => (typeof value === "string" ? value : null);
+const num = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+
+export function normalizeRoomView(raw: unknown): RoomView | null {
+  if (!isRecord(raw) || typeof raw.slug !== "string") return null;
+  const problem = str(raw.problem);
+  const spec = isRecord(raw.spec) ? raw.spec : {};
+  const names = isRecord(raw.names) ? raw.names : {};
+  const seats = Array.isArray(raw.seats) ? raw.seats.filter(isRecord) : [];
+  const members = (Array.isArray(spec.members) ? spec.members : []).filter(isRecord).filter((member) => member.kind === "bot" && typeof member.slug === "string" && typeof member.mentionName === "string");
+  const router = isRecord(raw.router) ? raw.router : {};
+  const working = isRecord(raw.working) && typeof raw.working.slug === "string" ? { slug: raw.working.slug, round: num(raw.working.round), since: str(raw.working.since), needsYou: raw.working.needsYou === true } : null;
+  const budget = isRecord(raw.budget) ? raw.budget : {};
+  const state = router.state === "paused" || router.state === "archived" ? router.state : "active";
+  const reason = ["stopped", "budget", "members", "store", "usage"].includes(String(router.pausedReason)) ? (router.pausedReason as RoomView["pausedReason"]) : null;
+  return {
+    slug: raw.slug,
+    problem,
+    name: str(spec.name) ?? raw.slug,
+    purpose: str(spec.purpose),
+    members: members.map((member) => ({
+      slug: member.slug as string,
+      mentionName: member.mentionName as string,
+      role: member.role === "lead" ? "lead" : "member",
+      name: str(names[member.slug as string]) ?? (member.mentionName as string),
+      threadId: str(seats.find((seat) => seat.slug === member.slug)?.threadId),
+    })),
+    state: problem !== null ? "paused" : state,
+    pausedReason: problem !== null ? "store" : reason,
+    queued: (Array.isArray(router.queued) ? router.queued : []).filter((id): id is string => typeof id === "string"),
+    working,
+    pending: (Array.isArray(raw.pending) ? raw.pending : []).filter((slug): slug is string => typeof slug === "string"),
+    budget: { day: str(budget.day) ?? "", spent: num(budget.spent), estimated: num(budget.estimated), limit: num(budget.limit) },
+    updatedAt: str(raw.updatedAt),
+  };
+}
+
+export function normalizeRoomLines(raw: unknown): ReadonlyArray<RoomLine> {
+  const lines = isRecord(raw) && Array.isArray(raw.lines) ? raw.lines : [];
+  const out: Array<RoomLine> = [];
+  for (const line of lines) {
+    if (!isRecord(line) || typeof line.id !== "string" || typeof line.text !== "string" || typeof line.createdAt !== "string") continue;
+    const kind = ["owner", "reply", "handoff", "event"].includes(String(line.kind)) ? (line.kind as RoomLineKind) : null;
+    if (kind === null) continue;
+    const author = isRecord(line.author) ? line.author : {};
+    const who: RoomLine["author"] = author.kind === "owner" ? { kind: "owner" } : author.kind === "bot" && typeof author.slug === "string" ? { kind: "bot", slug: author.slug } : { kind: "system" };
+    // Who spoke comes from the log's author only (I6): an owner line must be the owner's, a reply a Bot's.
+    if ((kind === "owner") !== (who.kind === "owner") || (kind === "reply" && who.kind !== "bot")) continue;
+    const causation = isRecord(line.causation) ? line.causation : {};
+    const handoff = isRecord(line.handoff) && typeof line.handoff.from === "string" && typeof line.handoff.to === "string" && typeof line.handoff.task === "string" ? { from: line.handoff.from, to: line.handoff.to, task: line.handoff.task } : null;
+    const event = isRecord(line.event) && typeof line.event.code === "string" ? { code: line.event.code, slug: str(line.event.slug) } : null;
+    out.push({
+      id: line.id,
+      kind,
+      author: who,
+      createdAt: line.createdAt,
+      text: line.text,
+      mentions: (Array.isArray(line.mentions) ? line.mentions : []).filter((slug): slug is string => typeof slug === "string"),
+      rootId: str(causation.rootId) ?? line.id,
+      round: num(causation.round),
+      parentId: str(causation.parentId),
+      handoff,
+      event,
+    });
+  }
+  return out;
+}
+
+/** A room message id: `rm_` + a ULID (time first). Minted by the browser, so a resend is the same message. */
+export function newRoomMessageId(nowMs: number, random: (count: number) => Uint8Array): string {
+  const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+  let time = "";
+  let ms = Math.max(0, Math.floor(nowMs));
+  for (let index = 0; index < 10; index += 1) {
+    time = CROCKFORD[ms % 32] + time;
+    ms = Math.floor(ms / 32);
+  }
+  return `rm_${time}${[...random(16)].map((byte) => CROCKFORD[byte % 32]).join("")}`;
+}

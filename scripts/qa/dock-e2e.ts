@@ -411,7 +411,7 @@ try {
   check("MUST 3/I1 (390×500): a lone approval shows its target, Deny and Allow once in view", shown(approvalIn(w("scout-500"))), approvalIn(w("scout-500")));
   check("NIT 9 (390): no separate 'View full request' control on the phone (the words sit in the target's button); a tap on the target opens the full request", waiting.get("phone-link") === false && waiting.get("phone-full") === true, { link: waiting.get("phone-link"), full: waiting.get("phone-full") });
   const unknown = approvalIn(w("chief-1440-expanded"));
-  check("NIT 11: when the provider didn't say which command, Deny is the primary button", unknown?.target?.text === "The provider didn't say which command." && unknown.deny[0]?.tone === "primary" && unknown.allow[0]?.tone === "secondary", unknown);
+  check("NIT 11: when the provider didn't say which command, Deny is the primary button", unknown?.target?.text === "The Bot didn't say which command." && unknown.deny[0]?.tone === "primary" && unknown.allow[0]?.tone === "secondary", unknown);
   const labels = waiting.get("sr-labels") as { peek: string | null; group: string | null; live: string | null } | undefined;
   check("SHOULD 8: screen readers hear 'Show 1 more decision' and 'Other decisions'", labels?.peek === "Show 1 more decision" && labels.group === "Other decisions", labels);
   check("NIT 10: the dock's live region says what and the count ('Waiting on you: A handoff (1 of 2)')", labels?.live === "Waiting on you: A handoff (1 of 2)", labels?.live);

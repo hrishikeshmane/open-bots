@@ -252,6 +252,10 @@ export function controlPaths(layout, { home = os.homedir(), env = process.env } 
     /** Push notifications (ntfy): config.json, secrets/ntfy-token, the push log (read- and write-denied to Bots). */
     notificationsDir: path.join(layout.root, "notifications"),
     projectsDir: layout.projectsDir,
+    /** Room seats' folders (rooms phase 1, R2): every seat's own T3 project root. */
+    roomsDir: layout.roomsDir ?? path.join(layout.root, "rooms"),
+    /** room.json, state.json and log/ per room (R2): inside the control dir, so denied to every Bot already. */
+    roomsStateDir: path.join(layout.root, "control", "rooms"),
     /** patchelf, and bin/ with the sandbox's bwrap and socat (first on the claude-bots PATH; write-denied to Bots). */
     toolsDir: layout.toolsDir ?? path.join(layout.root, "tools"),
     /** The isolated T3 home: write-denied as a whole (attachments under it stay readable). */
@@ -356,7 +360,7 @@ export function assertManagedRoots(paths, { homes, repoRoot = REPO_ROOT } = {}) 
   const root = canonicalPath(paths.root);
   const forbidden = [...liveInstallDirs(homes ? { homes } : {}), canonicalPath(repoRoot)];
   if (paths.projectsDir) forbidden.push(canonicalPath(paths.projectsDir));
-  for (const dir of [paths.controlDir, paths.claudeBotsDir, paths.codexBotsDir, paths.codexZdotdir, paths.botsZdotdir, paths.connectorsDir, paths.connectorsArchiveDir, paths.botsStateDir, paths.rulesDir, paths.executorDir, paths.notificationsDir].filter((dir) => dir !== undefined)) {
+  for (const dir of [paths.controlDir, paths.roomsDir, paths.claudeBotsDir, paths.codexBotsDir, paths.codexZdotdir, paths.botsZdotdir, paths.connectorsDir, paths.connectorsArchiveDir, paths.botsStateDir, paths.rulesDir, paths.executorDir, paths.notificationsDir].filter((dir) => dir !== undefined)) {
     const real = canonicalPath(dir);
     if (!isInside(real, root) || real === root) throw new Error(`control root ${dir} is not inside ${paths.root}`);
     for (const other of forbidden) {

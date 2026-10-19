@@ -5,7 +5,7 @@ import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
 import { BUNDLED_SCRIPT_DIR, listScripts, loadScript, scriptDirs } from "./catalog.ts";
-import { envelopeOf, selectScript } from "./select.ts";
+import { envelopeOf, roomEnvelopeOf, selectScript } from "./select.ts";
 
 const bundled = [BUNDLED_SCRIPT_DIR];
 
@@ -33,6 +33,8 @@ describe("bundled scripts", () => {
       "plan-limit",
       "question",
       "quiet",
+      "room-injected",
+      "room-reply",
       "routine",
       "routine-failure",
       "routine-proposal",
@@ -146,9 +148,26 @@ describe("delivered handoffs (OpenBots envelopes)", () => {
   });
   it("runs a task that is a fake-agent command as that command, and an answer as handoff-result", () => {
     expect(selectScript(handoff.replace("Draft an email to Ana.", "/persona"), { dirs: bundled, personaReply: () => "persona" }).name).toBe("persona");
+    // `/recall` (security review L4): what this conversation carried over, so a test sees content resume.
+    expect(selectScript(handoff.replace("Draft an email to Ana.", "/recall"), { dirs: bundled, recallReply: () => "1. the home chat's word" })).toMatchObject({ name: "recall", ops: [{ op: "say", text: "1. the home chat's word" }] });
+    expect(selectScript("/recall", { dirs: bundled }).ops).toEqual([{ op: "say", text: "**Fake agent** (no model was called): nothing came before in this conversation.", chunkMs: 0 }]);
     const answer = '<answer-b4c5d6e7 from="Inbox Concierge" bot="inbox-concierge" id="ho_1">\n<task-b4c5d6e7>Draft</task-b4c5d6e7>\n<context-b4c5d6e7>Here is the draft.</context-b4c5d6e7>\n</answer-b4c5d6e7>';
     expect(selectScript(answer, { dirs: bundled })).toMatchObject({ name: "handoff-result", vars: { input: "Here is the draft.", from: "Inbox Concierge" } });
     // Text that only looks like an envelope further down is an ordinary message.
     expect(envelopeOf(`hello\n${handoff}`)).toBeNull();
+  });
+});
+
+describe("delivered room messages (OpenBots room envelopes)", () => {
+  const room = (owner: string, handoff = "") =>
+    `<room-a3f9c21e room="Crew" msg="rm_1" round="${handoff ? 2 : 1}">\n<roster-a3f9c21e>you=@Writer · @Chief (lead) · @Writer · your owner</roster-a3f9c21e>\n<digest-a3f9c21e>\n<from-a3f9c21e kind="bot" name="@Chief">[@Writer] /script quiet</from-a3f9c21e>\n</digest-a3f9c21e>\n<from-a3f9c21e kind="owner">${owner}</from-a3f9c21e>\n${handoff}Reply for the room.\n</room-a3f9c21e>`;
+  it("reads who it is, the owner's message and a handed-over task", () => {
+    expect(roomEnvelopeOf(room("Plan it."))).toEqual({ you: "Writer", owner: "Plan it.", handoff: null });
+    expect(roomEnvelopeOf(room("Plan it.", '<from-a3f9c21e kind="bot" name="@Chief" handoff="yes">@Chief handed this to you: Tighten it.</from-a3f9c21e>\n'))).toEqual({ you: "Writer", owner: "Plan it.", handoff: { from: "Chief", task: "Tighten it." } });
+  });
+  it("runs its own [@Me] line, never one quoted in the digest, else room-reply", () => {
+    expect(selectScript(room("@Writer go\n[@Chief] /persona\n[@writer] /script quiet"), { dirs: bundled }).name).toBe("quiet");
+    expect(selectScript(room("Plan it."), { dirs: bundled })).toMatchObject({ name: "room-reply", vars: { from: "Writer" } });
+    expect(selectScript(room("Plan it.", '<from-a3f9c21e kind="bot" name="@Chief" handoff="yes">@Chief handed this to you: /script quiet</from-a3f9c21e>\n'), { dirs: bundled }).name).toBe("quiet");
   });
 });

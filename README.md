@@ -20,9 +20,11 @@ Status: 0.4.0, early. Tested on Linux x64.
 - Chat with Bots from your browser or phone.
 - Every write, send or delete waits for your tap.
 - Bots keep memory in plain files you can edit.
-- Routines run jobs on a schedule.
+- Routines run jobs on a schedule. See your week at a glance.
+  A routine can catch up on a run it missed while the computer was off.
 - Bots use your apps, like Notion, Linear or any MCP app.
-- Bots hand tasks to each other, with your OK.
+- Bots hand tasks to each other, with your OK. Each handoff runs in its own chat.
+- Share a Bot, or a team of them, as a file. Imports arrive paused, with no apps.
 
 ## Install
 
@@ -63,6 +65,16 @@ This needs [Tailscale](https://tailscale.com/) on both devices. Only your own de
 On an iPhone, add OpenBots to the Home Screen first, then enter the code.
 Step by step: [Your phone](docs/guide/remote-access.md).
 
+## Rooms
+
+A room is one conversation with 2 to 4 of your Bots.
+Press Ctrl+K and pick **New room…**. Name nobody and the lead answers. `@Name` wakes that Bot.
+Each Bot keeps its own folder and asks before it acts.
+A daily token budget caps the room. **Stop room** stops it.
+Claude Bots only for now. More: [Rooms](docs/guide/rooms.md).
+
+<img src="docs/showcase/room-1440-dark.png" width="560" alt="A room called Offsite: Research Analyst and Expense Manager answer a question about Lisbon in turn, then Chief of Staff, the lead">
+
 ## Connect apps
 
 1. Open **Connect apps** in the account menu and press **Turn on apps**.
@@ -94,6 +106,7 @@ The full picture: [Safety and your data](docs/guide/safety.md).
 | `openbots url` | Your phone's address and QR code. |
 | `openbots logs` | Recent logs, secrets removed. |
 | `openbots update <file> --sha256 <sum>` | Install a new release. It rolls back if it fails. |
+| `openbots sign <file>` | Sign a Bot you share, so others see it's from you. |
 | `openbots uninstall` | Remove OpenBots. Your data stays unless `--purge`. |
 | `openbots help` | Every command and option. |
 

@@ -28,3 +28,4 @@ export * from "./questions.ts";
 export * from "./schedule.ts";
 export * from "./shellWrites.ts";
 export * from "./steps.ts";
+export { replyBlocks, type ReplyBlocks, type ReplyPart } from "./fenced.ts";

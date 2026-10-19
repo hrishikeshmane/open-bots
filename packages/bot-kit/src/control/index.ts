@@ -15,6 +15,9 @@ import type { RoutineClockEntry } from "../routines/clock.ts";
 import type { FileArea, FileEntry } from "../files/index.ts";
 import { normalizeHandoffRecords, type HandoffRecord } from "../handoffs/record.ts";
 import { normalizeHandoffSettings, type HandoffSettings } from "../handoffs/policy.ts";
+import { normalizeRoomLines, normalizeRoomView, type RoomLine, type RoomView } from "./rooms.ts";
+
+export * from "./rooms.ts";
 
 import type { NotificationsInfo, NotificationsSaved, PushConfigInput, PushTestResult, WebPushSubscribeInput, WebPushSubscriptionView } from "../notify/config.ts";
 
@@ -25,6 +28,8 @@ export interface HandoffList {
   readonly status: "ok" | "broken";
   readonly problem: string | null;
   readonly records: ReadonlyArray<HandoffRecord>;
+  /** The chats the ledger names (security review B1: they outlive their records): every run in one is handoff-class. */
+  readonly chats: ReadonlyArray<{ readonly threadId: string; readonly botId: string; readonly recordId: string }>;
   readonly settings: HandoffSettings;
   readonly timeZone: string | null;
 }
@@ -328,6 +333,10 @@ function handoffList(result: ControlResult<unknown>): ControlResult<HandoffList>
       status: value.status === "ok" ? "ok" : "broken",
       problem: typeof value.problem === "string" ? value.problem : null,
       records: normalizeHandoffRecords(value.records),
+      chats: (Array.isArray(value.chats) ? value.chats : []).flatMap((chat: unknown) => {
+        const entry = record(chat);
+        return typeof entry.threadId === "string" && typeof entry.botId === "string" && typeof entry.recordId === "string" ? [{ threadId: entry.threadId, botId: entry.botId, recordId: entry.recordId }] : [];
+      }),
       settings: normalizeHandoffSettings(value.settings),
       timeZone: typeof value.timeZone === "string" ? value.timeZone : null,
     },
@@ -990,8 +999,8 @@ export interface RoutineClockInfo {
   readonly routines: Readonly<Record<string, RoutineClockEntry>>;
 }
 
-/** What bot-web posts with a routine (the launcher stamps `savedAt` and settles `state`). */
-export type RoutineClockInput = Pick<RoutineClockEntry, "botId" | "timeZone" | "when" | "source" | "baseRunCount" | "wrote">;
+/** What bot-web posts with a routine (the launcher stamps `savedAt` and settles `state`; `catchUp` is off unless sent). */
+export type RoutineClockInput = Pick<RoutineClockEntry, "botId" | "timeZone" | "when" | "source" | "baseRunCount" | "wrote"> & { readonly catchUp?: boolean };
 
 export function makeControlClient(options: ControlClientOptions) {
   const base = options.url.replace(/\/+$/, "");
@@ -1046,6 +1055,12 @@ export function makeControlClient(options: ControlClientOptions) {
     if (type.includes("json")) return { ok: true, value: (await response.json()) as A, etag: response.headers.get("etag") };
     return { ok: true, value: new Uint8Array(await response.arrayBuffer()) as A, mime: response.headers.get("x-openbots-mime") };
   }
+
+  const roomResult = (result: ControlResult<unknown>): ControlResult<RoomView> => {
+    if (!result.ok) return result;
+    const room = normalizeRoomView(record(result.value).room);
+    return room === null ? { ok: false, status: 502, error: "The launcher's answer about this room didn't read." } : { ok: true, value: room };
+  };
 
   const botsInfo = async (pending: Promise<ControlResult<unknown>>): Promise<ControlResult<BotsProviderInfo>> => {
     const result = await pending;
@@ -1117,10 +1132,41 @@ export function makeControlClient(options: ControlClientOptions) {
         return result.ok ? { ok: true, value: normalizeHandoffSettings(record(result.value).settings) } : result;
       },
       /** Stop all (and a roster Stop): pause handoffs until the owner turns them back on in Settings (a phone may: it only narrows). */
-      pause: async (): Promise<ControlResult<HandoffSettings>> => {
-        const result = await call<unknown>("POST", "/v1/handoffs/pause", { json: {} });
+      /** `stopRuns` (Stop all): every run in a handoff's chat is interrupted too (security review M2). */
+      pause: async (options: { readonly stopRuns?: boolean } = {}): Promise<ControlResult<HandoffSettings>> => {
+        const result = await call<unknown>("POST", "/v1/handoffs/pause", { json: options.stopRuns === true ? { stopRuns: true } : {} });
         return result.ok ? { ok: true, value: normalizeHandoffSettings(record(result.value).settings) } : result;
       },
+    },
+    /** Rooms (docs/hld/handoffs-rooms.md "Rooms phase 1 (v0.5)", R11). */
+    rooms: {
+      list: async (): Promise<ControlResult<{ readonly rooms: ReadonlyArray<RoomView>; readonly max: number }>> => {
+        const result = await call<unknown>("GET", "/v1/rooms");
+        if (!result.ok) return result;
+        const value = record(result.value);
+        return { ok: true, value: { rooms: (Array.isArray(value.rooms) ? value.rooms : []).map(normalizeRoomView).filter((room): room is RoomView => room !== null), max: typeof value.max === "number" ? value.max : 8 } };
+      },
+      get: async (slug: string): Promise<ControlResult<RoomView>> => roomResult(await call<unknown>("GET", `/v1/rooms/${segment(slug)}`)),
+      create: async (input: { readonly name: string; readonly purpose?: string; readonly bots: ReadonlyArray<string>; readonly lead: string; readonly budget?: number }): Promise<ControlResult<RoomView>> =>
+        roomResult(await call<unknown>("POST", "/v1/rooms", { json: input })),
+      update: async (slug: string, patch: { readonly name?: string; readonly purpose?: string; readonly budget?: number }): Promise<ControlResult<RoomView>> =>
+        roomResult(await call<unknown>("PUT", `/v1/rooms/${segment(slug)}`, { json: patch })),
+      remove: async (slug: string): Promise<ControlResult<unknown>> => call<unknown>("DELETE", `/v1/rooms/${segment(slug)}`),
+      log: async (slug: string, since: string | null = null): Promise<ControlResult<ReadonlyArray<RoomLine>>> => {
+        const result = await call<unknown>("GET", `/v1/rooms/${segment(slug)}/log${since === null ? "" : `?since=${encodeURIComponent(since)}`}`);
+        return result.ok ? { ok: true, value: normalizeRoomLines(result.value) } : result;
+      },
+      post: async (slug: string, message: { readonly id: string; readonly text: string }): Promise<ControlResult<{ readonly unknown: ReadonlyArray<{ readonly name: string; readonly reason: string }> }>> => {
+        const result = await call<unknown>("POST", `/v1/rooms/${segment(slug)}/messages`, { json: message });
+        if (!result.ok) return result;
+        const value = record(result.value);
+        const unknown = (Array.isArray(value.unknown) ? value.unknown : []).filter((entry): entry is { name: string; reason: string } => typeof entry?.name === "string" && typeof entry?.reason === "string");
+        return { ok: true, value: { unknown } };
+      },
+      stop: async (slug: string): Promise<ControlResult<RoomView>> => roomResult(await call<unknown>("POST", `/v1/rooms/${segment(slug)}/stop`, { json: {} })),
+      resume: async (slug: string): Promise<ControlResult<RoomView>> => roomResult(await call<unknown>("POST", `/v1/rooms/${segment(slug)}/resume`, { json: {} })),
+      /** Stop all (the roster's): every room stops (a phone may: it only narrows). */
+      stopAll: async (): Promise<ControlResult<unknown>> => call<unknown>("POST", "/v1/rooms/stop-all", { json: {} }),
     },
     rules: {
       /** The Bot's rules for its Rules page; `status: "broken"` (with `problem`) answers nothing. */

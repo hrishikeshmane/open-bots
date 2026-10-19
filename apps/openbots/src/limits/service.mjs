@@ -21,20 +21,55 @@
 // the enabled ones (never resumed by the launcher; the cap's resumes skip them too), with one
 // `model-paused` event per routine and model.
 //
+// "Catch up on start" (bot-kit routines/catchUp.ts, v0.5 I3): in the first minutes after the worker
+// starts (CATCH_UP_WINDOW_MS: T3 marks a slot skipped only on its first poll), each look runs ONCE
+// every daily routine whose switch is on (the routine clock's `catchUp`) and whose newest slot T3
+// skipped while the computer was off, when it is more than 12 hours behind, with T3's Run now. A
+// catch-up is automatic work: recorded in the ledger as one (`recordCatchUp`), counted before the
+// cap's decision of the same look, never run at or over the cap or while the limit has paused the
+// Bot, never on a model this host lacks or for a Codex Bot whose folder holds what Codex would load.
+// The routines it ran are kept in memory: at most once per routine per start.
+//
 // Events (`subscribe`, and process-wide `onLimitEvent` in events.mjs): { botId, type: "paused" | "resumed",
 // … } as bot-kit `LimitEvent`, with `text` (bot-kit `limitEventText`), for pushes.| "resumed", … } as bot-kit `LimitEvent`, with
 // `text` (bot-kit `limitEventText`), for the notifications builder's pushes.
 import * as Bots from "../control/bots.mjs";
 import { GuardError } from "../control/fsguard.mjs";
+import * as path from "node:path";
+
 import { readBotsModels } from "../control/botsSettings.mjs";
-import { applyClock } from "./clock.mjs";
+import { CODEX_BOTS_INSTANCE_ID, scanCodexFolders } from "../control/codexBotsConfig.mjs";
+import { applyClock, readClock } from "./clock.mjs";
 import { emitLimitEvent } from "./events.mjs";
-import { loadLimitsKit } from "./kit.mjs";
+import { loadCatchUpKit, loadLimitsKit } from "./kit.mjs";
 import { modelBlocked, pauseBlockedRoutines } from "./models.mjs";
 import { LimitsFileError, readLimitsConfig, readLimitsLedger, takeWorkerLock, writeLimitsConfig, writeLimitsLedger } from "./store.mjs";
 
 export const LIMITS_INTERVAL_MS = 30_000;
+/** How long after its start the worker still catches up (bot-kit routines/catchUp.ts CATCH_UP_WINDOW_MS). */
+export const CATCH_UP_WINDOW_MS = 10 * 60_000;
 const FIRST_LOOK_MS = 5_000;
+
+/**
+ * Why a catch-up must not run for this routine, or null: a Codex Bot's folder holding what Codex
+ * would load by itself (the check bot-web's Run now makes before it sends; lstat only).
+ */
+export function catchUpBlockedByFolder(paths, bot, row) {
+  if (row.model?.instanceId !== CODEX_BOTS_INSTANCE_ID) return null;
+  const found = scanCodexFolders([path.join(path.resolve(paths.projectsDir), bot.botId)]);
+  return found.length > 0 ? `its folder holds ${found[0].names.join(", ")}` : null;
+}
+
+/**
+ * QA's short "more than 12 hours behind" (a dev launcher only): OPEN_BOTS_DEV_CATCH_UP_AFTER_MS, one
+ * minute to 12 hours, else null and the real 12 hours apply (routine-calendar-e2e's fresh routines).
+ */
+export function devCatchUpAfterMs({ dev, env = process.env } = {}) {
+  const raw = String(env.OPEN_BOTS_DEV_CATCH_UP_AFTER_MS ?? "").trim();
+  if (dev !== true || !/^\d+$/.test(raw)) return null;
+  const value = Number(raw);
+  return value >= 60_000 && value <= 12 * 3_600_000 ? value : null;
+}
 
 /** The Bots the launcher knows with a saved state: id, project and home thread. */
 export function botsFromListing(paths) {
@@ -94,8 +129,15 @@ export function createLimitsService({
   handoffRuns = async () => [],
   /** The host's models now (botsSettings `readBotsModels`): the model guard's (models.mjs). */
   readModels = () => readBotsModels(paths),
+  /** Why a catch-up must not run for a routine now (a Codex Bot's planted folder), else null. */
+  catchUpBlocked = (bot, row) => catchUpBlockedByFolder(paths, bot, row),
+  /** "More than 12 hours behind", shortened only by a dev launcher's QA (`devCatchUpAfterMs`). */
+  catchUpAfterMs = null,
 } = {}) {
   let status = { state: "off", lastCycleAt: null, error: null };
+  // "Catch up on start": when this start began, and the routines caught up since (once each per start).
+  let startedAt = now();
+  const caughtUp = new Set();
   let timer = null;
   let queue = Promise.resolve();
   let releaseLock = null;
@@ -144,7 +186,56 @@ export function createLimitsService({
     }
   }
 
-  async function lookAt(t3, kit, bot, previous, routines, config, nowMs, models) {
+  /**
+   * "Catch up on start" for one Bot after `observeBot` (so `seen` is this look's): runs each routine
+   * `catchUpsDue` names with T3's Run now and records it as automatic work. `catching`: the routine
+   * clock, the kit and `persist(ledger)` (this Bot's entry written at once), only within the window
+   * after the start.
+   */
+  async function catchUpBot(t3, kit, bot, next, routines, config, nowMs, models, catching) {
+    const today = kit.localDay(nowMs, timeZone);
+    if (next.pause !== null && next.pause.day === today) return next;
+    const limits = kit.effectiveLimits(config, bot.botId, bot.identity ?? null);
+    const counts = kit.dayCounts(next, { nowMs, timeZone });
+    if (kit.overCap(counts, limits) !== null) return next;
+    const rows = routines.filter((routine) => routine.projectId === bot.projectId);
+    const entries = Object.fromEntries(Object.entries(catching.clock.routines).filter(([, entry]) => entry.botId === bot.botId));
+    if (!Object.values(entries).some((entry) => entry.catchUp)) return next;
+    const armedSince = Object.fromEntries(Object.entries(next.seen).map(([id, seen]) => [id, seen.armedSince]));
+    const due = catching.kit.catchUpsDue(rows, { nowMs, serverZone: timeZone, entries, armedSince, done: caughtUp, room: limits.runsPerDay - counts.automaticRuns, ...(catchUpAfterMs === null ? {} : { afterMs: catchUpAfterMs }) });
+    for (const item of due) {
+      const row = rows.find((routine) => routine.id === item.id);
+      if (row === undefined || modelBlocked(row.model, models)) continue;
+      const blocked = catchUpBlocked(bot, row);
+      if (blocked !== null) {
+        log(`routines: ${bot.botId}: not catching up ${item.id}: ${blocked}`);
+        caughtUp.add(item.id);
+        continue;
+      }
+      // Before the call: a call that fails midway (or a slow answer) never runs it a second time.
+      caughtUp.add(item.id);
+      try {
+        // T3's Run now ignores `enabled`: read the row again right before it, so a pause (or a run,
+        // or a schedule change) since this look's list is honoured.
+        const fresh = await freshRow(t3, item.id);
+        if (fresh === null || !fresh.enabled || fresh.schedule?.type !== "daily" || fresh.lastRunAt !== row.lastRunAt || fresh.lastRunStatus === "running" || JSON.stringify(fresh.schedule) !== JSON.stringify(row.schedule)) {
+          log(`routines: ${bot.botId}: not catching up ${item.id}: it changed since this look`);
+          continue;
+        }
+        const view = await t3.runNow(item.id);
+        const at = view.lastRunAt ?? new Date(nowMs).toISOString();
+        next = kit.recordCatchUp(next, { routineId: item.id, at });
+        // Saved now, not at the cycle's end: a crash before then would leave it a manual run, uncounted.
+        catching.persist(next);
+        log(`routines: ${bot.botId}: caught up ${item.id} (missed ${item.dueAt}${item.count > 1 ? `, ${item.count} slots` : ""})`);
+      } catch (error) {
+        log(`routines: ${bot.botId}: could not catch up ${item.id}: ${error?.message ?? error}`);
+      }
+    }
+    return next;
+  }
+
+  async function lookAt(t3, kit, bot, previous, routines, config, nowMs, models, catching = null) {
     const rows = routines.filter((routine) => routine.projectId === bot.projectId).map(toRow);
     if (rows.length === 0 && previous.runs.length === 0 && previous.pause === null) return previous;
     const runs = [];
@@ -161,6 +252,8 @@ export function createLimitsService({
     }
     const options = { nowMs, timeZone };
     let next = kit.observeBot(previous, { routines: rows, runs, ...options });
+    // A catch-up counts before the cap decides (the same look pauses at the cap it reaches).
+    if (catching !== null) next = await catchUpBot(t3, kit, bot, next, routines, config, nowMs, models, catching);
     const decision = kit.limitDecision(next, kit.effectiveLimits(config, bot.botId, bot.identity ?? null), rows, options);
     if (decision?.type === "pause" || decision?.type === "extend") {
       // Each one on its own: a routine deleted since the list must not lose the record of the
@@ -252,6 +345,15 @@ export function createLimitsService({
         const before = readLimitsLedger(paths, kit);
         let ledger = before;
         const bots = (await listBots()).filter((bot) => only === null || only.has(bot.botId));
+        // Within the window after the start: the routine clock's switches, for "Catch up on start".
+        let catching = null;
+        if (nowMs - startedAt <= CATCH_UP_WINDOW_MS) {
+          try {
+            catching = { clock: await readClock(paths), kit: await loadCatchUpKit() };
+          } catch (error) {
+            log(`routines: catch-up skipped this look: ${error?.message ?? error}`);
+          }
+        }
         const events = [];
         let modelEvents = [];
         await connect(async (t3) => {
@@ -274,7 +376,11 @@ export function createLimitsService({
             const previous = ledgerFor(kit, ledger, bot);
             let next;
             try {
-              next = await lookAt(t3, kit, bot, previous, routines, config, nowMs, models);
+              const persist = (botLedger) => {
+                ledger = { version: 1, bots: { ...ledger.bots, [bot.botId]: bot.identity ? { ...botLedger, identity: bot.identity } : botLedger } };
+                writeLimitsLedger(paths, ledger);
+              };
+              next = await lookAt(t3, kit, bot, previous, routines, config, nowMs, models, catching === null ? null : { ...catching, persist });
               next = kit.withHandoffRuns(next, await handoffRuns(bot), nowMs);
             } catch (error) {
               log(`limits: ${bot.botId}: ${error?.message ?? error}`);
@@ -385,6 +491,7 @@ export function createLimitsService({
     start() {
       if (timer !== null) return;
       releaseLock = takeWorkerLock(paths);
+      startedAt = now();
       status = { state: "starting", lastCycleAt: null, error: null };
       timer = 0;
       schedule(FIRST_LOOK_MS);

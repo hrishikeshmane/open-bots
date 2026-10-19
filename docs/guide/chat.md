@@ -75,9 +75,14 @@ A routine can run in a fresh chat each time, so it doesn't fill the home chat
 
 **Export this Bot…** in the command palette saves it as an `.openbots.json`
 file: its persona, starter routines and the apps it works best with, never its memory or secrets.
-**Import** on the New Bot page shows a preview with any warnings first; an imported Bot arrives with
-its routines paused and no apps granted. It also takes OpenMausBot and BotMRR team files (up to 20
-Bots each); every member is shown before the team installs.
+**Import** on the New Bot page shows a preview with any warnings first. Everything lands paused:
+an imported Bot arrives with its routines paused and no apps granted.
+
+- **Knowledge files.** A shared Bot can bring reference notes. You read them in the preview, and
+  they land in the Bot's `knowledge/` folder, checked against the file's digests. They are never
+  its memory.
+- **Teams.** Import also takes OpenMausBot and BotMRR team files (up to 20 Bots each). Open each
+  member in the preview, with its routines and apps, before **Install N Bots** turns on.
 
 **Signed files.** `openbots sign <file> --github <you>` adds your SSH signature (OpenSSH 8.0 or
 newer). When a signed file names a GitHub account, the preview asks GitHub for that account's

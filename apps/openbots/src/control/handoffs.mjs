@@ -34,6 +34,25 @@ export const MAX_RECORDS = 5000;
  */
 export const KEEP_RECORDS = 2000;
 export const KEEP_BYTES = 4 * 1024 * 1024;
+/** A deleted chat's name is kept this long after its delete, then dropped (an undeleted one never is). */
+export const KEEP_DELETED_CHAT_MS = 30 * 24 * 60 * 60_000;
+/** What the reader accepts of named chats (past it the ledger reads broken: fail closed). */
+export const MAX_NAMED_CHATS = 50_000;
+
+/**
+ * Why `value` is no named chat this build understands, or null. A named chat (security review B1):
+ * every chat a delivery ever went into, an earlier attempt's too, kept apart from the records so it
+ * outlives their 30-day trim and the cap, until the worker deleted the chat: every run in one is
+ * handoff-class (bot-kit `runOrigin` with the ledger's chats).
+ * `{ threadId, botId, recordId, at, archivedAt, deletedAt }`.
+ */
+export function namedChatProblem(value) {
+  if (!isRecord(value)) return "not an object";
+  if (typeof value.threadId !== "string" || value.threadId === "" || typeof value.botId !== "string" || typeof value.recordId !== "string" || typeof value.at !== "string") return "bad chat";
+  for (const key of ["archivedAt", "deletedAt"]) if (value[key] !== null && typeof value[key] !== "string") return `bad ${key}`;
+  return null;
+}
+
 /** A ledger the writer must repair (only too large or too many records): read up to this to prune it. */
 const REPAIR_READ_BYTES = 64 * 1024 * 1024;
 
@@ -110,7 +129,7 @@ export function readLedger(paths, { problemOf, maxBytes = MAX_LEDGER_BYTES, maxR
   } catch (error) {
     if (error.code !== "ENOENT") return { status: "broken", reason: `cannot stat ${LEDGER_FILE} (${error.code ?? error.message})`, records: [] };
     parsed.delete(file);
-    return { status: "none", records: [] };
+    return { status: "none", records: [], chats: [] };
   }
   const settings = `${maxBytes}:${maxRecords}`;
   const hit = parsed.get(file);
@@ -137,7 +156,7 @@ function readLedgerFile(file, { problemOf, maxBytes, maxRecords }) {
   try {
     fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
   } catch (error) {
-    if (error.code === "ENOENT") return { ledger: { status: "none", records: [] }, identity: null };
+    if (error.code === "ENOENT") return { ledger: { status: "none", records: [], chats: [] }, identity: null };
     // A link (ELOOP) or anything else: the checks say why, as before.
     let stat = null;
     try {
@@ -179,15 +198,44 @@ function parseLedger(text, { problemOf, maxRecords }) {
     ids.add(record.id);
     keys.add(record.key);
   }
-  return { status: "ok", records: body.records };
+  const chats = body.chats === undefined ? [] : body.chats;
+  if (!Array.isArray(chats)) return { status: "broken", reason: "the ledger's chats aren't a list", records: [] };
+  if (chats.length > MAX_NAMED_CHATS) return { status: "broken", reason: `the ledger names over ${MAX_NAMED_CHATS} chats`, records: [] };
+  const named = new Set();
+  for (const chat of chats) {
+    const problem = namedChatProblem(chat);
+    if (problem !== null) return { status: "broken", reason: `a named chat: ${problem}`, records: [] };
+    if (named.has(chat.threadId)) return { status: "broken", reason: `chat ${chat.threadId} named twice`, records: [] };
+    named.add(chat.threadId);
+  }
+  return { status: "ok", records: body.records, chats };
 }
 
 /**
  * Writes the ledger (0600, atomic), keeping open records and finished ones of the last 30 days, and
  * at most KEEP_RECORDS records and KEEP_BYTES (the oldest finished ones go first; open ones stay).
  * Throws on a record the reader would refuse (`problemOf`), so a bad write can't break the ledger.
+ * `chats`: the named chats (security review B1); left out, the file's own are kept. They are never
+ * trimmed with the records: only a deleted chat's name goes, KEEP_DELETED_CHAT_MS after its delete.
  */
-export function writeLedger(paths, records, { problemOf, nowMs = Date.now(), openStates, keepRecords = KEEP_RECORDS, keepBytes = KEEP_BYTES }) {
+export function writeLedger(paths, records, { problemOf, nowMs = Date.now(), openStates, keepRecords = KEEP_RECORDS, keepBytes = KEEP_BYTES, chats = undefined }) {
+  const current = chats ?? readLedger(paths, { problemOf }).chats ?? [];
+  // A record that names a chat the list doesn't (an earlier build's) passes it on before any trim can drop it.
+  const all = [...current];
+  for (const record of records) {
+    for (const [delivery, botId] of [[record?.delivery, record?.target?.botId], [record?.answer?.delivery, record?.source?.botId]]) {
+      const threadId = delivery?.threadId;
+      if (typeof threadId !== "string" || threadId === record.source?.threadId || typeof botId !== "string" || all.some((chat) => chat.threadId === threadId)) continue;
+      all.push({ threadId, botId, recordId: record.id, at: typeof record.updatedAt === "string" ? record.updatedAt : new Date(nowMs).toISOString(), archivedAt: delivery.archivedAt ?? null, deletedAt: delivery.deletedAt ?? null });
+    }
+  }
+  const named = all.filter((chat) => chat.deletedAt === null || nowMs - Date.parse(chat.deletedAt) <= KEEP_DELETED_CHAT_MS);
+  for (const chat of named) {
+    const problem = namedChatProblem(chat);
+    if (problem !== null) throw new Error(`named chat ${chat?.threadId ?? "?"}: ${problem}`);
+  }
+  const body = (list) => `${JSON.stringify({ version: LEDGER_VERSION, records: list, ...(named.length > 0 ? { chats: named } : {}) }, null, 2)}\n`;
+  const chatBytes = named.length === 0 ? 0 : Buffer.byteLength(JSON.stringify(named, null, 2), "utf8") * 2;
   let kept = records.filter((record) => openStates.has(record.state) || nowMs - Date.parse(record.updatedAt) <= KEEP_FINISHED_MS);
   for (const record of kept) {
     const problem = problemOf(record);
@@ -200,7 +248,7 @@ export function writeLedger(paths, records, { problemOf, nowMs = Date.now(), ope
     return Buffer.byteLength(json, "utf8") + 4 * (json.split("\n").length) + 2;
   };
   const sizes = new Map(kept.map((record) => [record.id, sizeOf(record)]));
-  let bytes = [...sizes.values()].reduce((sum, size) => sum + size, 0);
+  let bytes = [...sizes.values()].reduce((sum, size) => sum + size, 0) + chatBytes;
   const finished = kept.filter((record) => !openStates.has(record.state)).toSorted((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt));
   const drop = new Set();
   for (const record of finished) {
@@ -209,13 +257,13 @@ export function writeLedger(paths, records, { problemOf, nowMs = Date.now(), ope
     bytes -= sizes.get(record.id);
   }
   kept = kept.filter((record) => !drop.has(record.id));
-  let text = `${JSON.stringify({ version: LEDGER_VERSION, records: kept }, null, 2)}\n`;
+  let text = body(kept);
   // The estimate is checked against the file itself: past the limit, the oldest finished go until it fits.
   while (Buffer.byteLength(text, "utf8") > keepBytes) {
     const oldest = kept.filter((record) => !openStates.has(record.state)).toSorted((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt))[0];
     if (oldest === undefined) break;
     kept = kept.filter((record) => record.id !== oldest.id);
-    text = `${JSON.stringify({ version: LEDGER_VERSION, records: kept }, null, 2)}\n`;
+    text = body(kept);
   }
   const dir = ensureRoot(handoffsDir(paths));
   writeManaged(dir, [LEDGER_FILE], text, { mode: 0o600 });
@@ -230,7 +278,7 @@ export function writeLedger(paths, records, { problemOf, nowMs = Date.now(), ope
 export function repairLedger(paths, { problemOf, nowMs = Date.now(), openStates }) {
   const read = readLedger(paths, { problemOf, maxBytes: REPAIR_READ_BYTES, maxRecords: Number.MAX_SAFE_INTEGER });
   if (read.status !== "ok") return { repaired: false, reason: read.reason ?? "nothing to repair" };
-  const kept = writeLedger(paths, read.records, { problemOf, nowMs, openStates });
+  const kept = writeLedger(paths, read.records, { problemOf, nowMs, openStates, chats: read.chats ?? [] });
   return { repaired: true, kept: kept.length, dropped: read.records.length - kept.length };
 }
 
@@ -259,12 +307,18 @@ export function readHandoffSettings(paths, { normalize }) {
  * its cards; a broken ledger says `unknown` for every run (Fable r1 change 6).
  */
 export function ledgerAttribution(paths) {
-  return async (chat, runId) => {
+  return async (chat, runId, threadId = chat?.threadId) => {
     const kit = await loadHandoffsKit();
     const read = readLedger(paths, { problemOf: kit.handoffRecordProblem });
-    const origin = kit.runOrigin(chat, runId, { readable: read.status !== "broken", delivered: new Set(kit.deliveredMessages(read.records).keys()) });
+    // A run in a chat a delivery went into is handoff-class, whoever typed it (security review M1).
+    const origin = kit.runOrigin(chat === null ? null : { ...chat, threadId }, runId, kit.ledgerAttributionOf(read.records, read.status !== "broken", namedChatIds(read)));
     return { origin, attended: kit.ownerAttended(origin) };
   };
+}
+
+/** The chats the ledger names and the worker hasn't deleted (security review B1): every run in one is handoff-class. */
+export function namedChatIds(read, botId = null) {
+  return (read.chats ?? []).filter((chat) => chat.deletedAt === null && (botId === null || chat.botId === botId)).map((chat) => chat.threadId);
 }
 
 export function writeHandoffSettings(paths, { settings, enabledAt }) {

@@ -102,7 +102,7 @@ describe("one Bot cannot read another Bot's Claude data (FOUNDATION §11f)", () 
     const solo = machine();
     try {
       const only = solo.bot("only");
-      assert.deepEqual(writeBotFolderSettings(solo.paths, [only]), { written: 1, problems: [], tempNotDenied: 0 });
+      assert.deepEqual(writeBotFolderSettings(solo.paths, [only]), { written: 1, problems: [], tempNotDenied: 0, seatsTruncated: [] });
       const shell = botShellPaths(solo.paths, only);
       const shared = botFolderTempPlan(solo.paths, only, [only]);
       assert.deepEqual(shared.sandboxDirs, [path.join(botClaudeTempDirs(solo.paths)[0], "bash-edit-diff")]);
@@ -112,7 +112,7 @@ describe("one Bot cannot read another Bot's Claude data (FOUNDATION §11f)", () 
         env: { CLAUDE_ENV_FILE: shell.envFile },
       });
       // Unchanged on the next ensure: nothing rewritten.
-      assert.deepEqual(writeBotFolderSettings(solo.paths, [only]), { written: 0, problems: [], tempNotDenied: 0 });
+      assert.deepEqual(writeBotFolderSettings(solo.paths, [only]), { written: 0, problems: [], tempNotDenied: 0, seatsTruncated: [] });
     } finally {
       solo.cleanup();
     }

@@ -4,7 +4,7 @@
  * (chatsCore.ts). Pages call these and render the result.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { botChats, firstMessageTitle, nextChatTitle, routineChatLinks, routineRunCandidates, type BotChat, type ChatLink } from "@open-bots/bot-kit/bots";
+import { botChats, firstMessageTitle, handoffChatThreads, nextChatTitle, routineChatLinks, routineRunCandidates, type BotChat, type ChatLink } from "@open-bots/bot-kit/bots";
 import { randomUUID } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
@@ -14,6 +14,7 @@ import { appAtomRegistry } from "../atomRegistry";
 import { launcherControlClient } from "../../connection/control";
 import { useShellState } from "../../connection/hooks";
 import { runCommand } from "../commands";
+import { useBotHandoffs } from "../handoffs";
 import { makeChatActions } from "./chatsCore";
 import { lastBotRecord, refreshBotDirectory, useBotRecord } from "./directory";
 import type { ActionResult } from "./lifecycleCore";
@@ -109,6 +110,15 @@ export function useBotChats(slug: string | null, options: { readonly archived?: 
   const projectId = record?.project?.id ?? null;
   const homeThreadId = record?.homeThread?.id ?? null;
   const made = record?.state?.chatThreadIds;
+  // The chats handoffs ran in, from the ledger (never a title): folded in their own row.
+  const ledger = useBotHandoffs(slug);
+  // …and the chats the ledger names apart from its records (an earlier attempt's, a trimmed record's).
+  const handoffThreads = useMemo(() => {
+    if (slug === null) return new Map<string, string>();
+    const out = new Map(handoffChatThreads(ledger.records, slug));
+    for (const chat of ledger.chats) if (chat.botId === slug && !out.has(chat.threadId)) out.set(chat.threadId, chat.recordId);
+    return out;
+  }, [ledger.records, ledger.chats, slug]);
   // A thread unarchived since the archive was read is in the shell again: the shell wins.
   const archivedThreads = useMemo(() => {
     const active = new Set((shell?.threads ?? []).map((thread) => thread.id));
@@ -125,8 +135,8 @@ export function useBotChats(slug: string | null, options: { readonly archived?: 
   const runRoutines = useRunRoutines(environmentId, candidates);
   const listed = useMemo(() => {
     if (slug === null || record === null || shell === null) return null;
-    return botChats({ projectId, homeThreadId, threads: shell.threads, archivedThreads, routines: routines.routines, runRoutines, ...(made ? { madeThreadIds: made } : {}) });
-  }, [slug, record, shell, archivedThreads, routines.routines, runRoutines, projectId, homeThreadId, made]);
+    return botChats({ projectId, homeThreadId, threads: shell.threads, archivedThreads, routines: routines.routines, runRoutines, handoffThreads, ...(made ? { madeThreadIds: made } : {}) });
+  }, [slug, record, shell, archivedThreads, routines.routines, runRoutines, handoffThreads, projectId, homeThreadId, made]);
   // The chips keep their identity while what they show stays (the home feed re-derives on a change).
   const fresh = listed === null ? [] : routineChatLinks([...listed.chats, ...listed.archived]);
   const linksKey = fresh.map((link) => `${link.threadId}\u0000${link.routineId}\u0000${link.title}\u0000${link.at}\u0000${link.status}`).join("\u0001");
@@ -167,11 +177,11 @@ export async function renameBotChat(slug: string, threadId: string, title: strin
  */
 export async function titleChatFromFirstMessage(
   slug: string,
-  input: { readonly threadId: string; readonly title: string; readonly routine: boolean; readonly hadMessages: boolean; readonly text: string },
+  input: { readonly threadId: string; readonly title: string; readonly routine: boolean; readonly handoff?: boolean; readonly hadMessages: boolean; readonly text: string },
 ): Promise<string | null> {
   const known = botFor(slug);
   if (known === null) return null;
-  const title = firstMessageTitle({ title: input.title, home: false, routine: input.routine, renamed: wasChatRenamed(input.threadId), hadMessages: input.hadMessages, text: input.text });
+  const title = firstMessageTitle({ title: input.title, home: false, routine: input.routine, handoff: input.handoff === true, renamed: wasChatRenamed(input.threadId), hadMessages: input.hadMessages, text: input.text });
   if (title === null) return null;
   // The action refuses the home chat itself.
   const done = await actions.renameChat({ environmentId: known.environmentId, record: known.record, threadId: input.threadId, title });

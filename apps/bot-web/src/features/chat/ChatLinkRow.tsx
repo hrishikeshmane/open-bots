@@ -21,8 +21,10 @@ export function ChatLinkRow(props: { readonly row: ChatLinkFeedRow; readonly slu
   const time = timeOf(row.at);
   const several = row.count > 1;
   const state = several
-    ? `ran ${row.count} times, each in its own chat${row.status === "failed" ? "; the latest failed" : row.status === "running" ? "; the latest is running" : ""}`
-    : row.status === "running"
+    ? `ran ${row.count} times, each in its own chat${row.status === "failed" ? "; the latest failed" : row.status === "waiting" ? "; the latest waits for you" : row.status === "running" ? "; the latest is running" : ""}`
+    : row.status === "waiting"
+      ? "waits for you in its own chat"
+      : row.status === "running"
       ? "is running in its own chat"
       : row.status === "failed"
         ? "failed in its own chat"

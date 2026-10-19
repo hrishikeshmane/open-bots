@@ -14,6 +14,14 @@ describe("runOrigin", () => {
     expect(ownerAttended("owner")).toBe(true);
   });
 
+  it("says handoff for any run in a chat a delivery went into, the owner's own message too (security review M1)", () => {
+    const side = { items: [user("m0"), user("m1")], runs: [{ id: "run-0", userMessageId: "m0" }, { id: "run-1", userMessageId: "m1" }], threadId: "chat-1" } as never;
+    const attribution = { readable: true, delivered: new Set(["m0"]), chats: new Set(["chat-1"]) };
+    expect(runOrigin(side, "run-0", attribution)).toBe("handoff");
+    expect(runOrigin(side, "run-1", attribution)).toBe("handoff");
+    expect(runOrigin({ ...(side as object), threadId: "home" } as never, "run-1", attribution)).toBe("owner");
+  });
+
   it("says handoff for a ledger delivery, whatever its fields say", () => {
     expect(runOrigin(chat([user("m1", { creationSource: "web" })], [{ id: "run-1", userMessageId: "m1" }]), "run-1", ledger(["m1"]))).toBe("handoff");
     expect(ownerAttended("handoff")).toBe(false);

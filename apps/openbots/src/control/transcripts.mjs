@@ -314,6 +314,21 @@ export function botFolderSpellings(paths, botId) {
   return [...spellings];
 }
 
+/** Every spelling of a folder: as given and resolved (each NFC-normalized too). */
+export function folderSpellings(folder) {
+  const typed = path.resolve(folder);
+  const spellings = new Set([typed, typed.normalize("NFC")]);
+  let real;
+  try {
+    real = fs.realpathSync(typed);
+  } catch {
+    real = canonicalPath(typed);
+  }
+  spellings.add(real);
+  spellings.add(real.normalize("NFC"));
+  return [...spellings];
+}
+
 /** The Bot's T3 thread ids its stored state names (home and earlier home threads), canonical ones only. */
 export function storedThreadIds(state) {
   if (state === null || typeof state !== "object") return [];
@@ -340,7 +355,9 @@ export function storedThreadIds(state) {
  * a symlink or anything but a plain file still stays. Every session this plan finds the Bot's is
  * added to the Set, so the delete's later sweeps know it.
  */
-export function planBotTranscripts(paths, botId, { threadIds = [], projectId = null, claude = true, codex = true, onlySessions = null, knownSessions = null } = {}) {
+export function planBotTranscripts(paths, botId, { threadIds = [], projectId = null, claude = true, codex = true, onlySessions = null, knownSessions = null, seatSpellings = null } = {}) {
+  // A room seat's folder (roomSeats.mjs) instead of `<projects>/<botId>`: the same sweep.
+  const folderNames = () => seatSpellings ?? botFolderSpellings(paths, botId);
   const items = [];
   const kept = [];
   const sessions = new Set();
@@ -357,7 +374,7 @@ export function planBotTranscripts(paths, botId, { threadIds = [], projectId = n
     refuse("Claude's transcripts", error);
   }
   if (projects !== null) {
-    const spellings = botFolderSpellings(paths, botId);
+    const spellings = folderNames();
     const ours = new Set(spellings);
     for (const key of new Set(spellings.map(claudeProjectKey))) {
       const dir = path.join(projects, key);
@@ -428,7 +445,7 @@ export function planBotTranscripts(paths, botId, { threadIds = [], projectId = n
   }
   if (temp !== null) {
     const tempReal = fs.realpathSync(temp);
-    for (const key of new Set(botFolderSpellings(paths, botId).map(claudeProjectKey))) {
+    for (const key of new Set(folderNames().map(claudeProjectKey))) {
       const target = path.join(temp, key);
       const stat = lstatOrNull(target);
       if (stat === null) continue;
@@ -472,7 +489,7 @@ export function planBotTranscripts(paths, botId, { threadIds = [], projectId = n
   }
 
   // Codex's session logs whose session ran in the Bot folder (FI-05).
-  if (codex && paths.codexBotsDir) planCodexRollouts(paths, botId, items, kept, refuse, onlySessions);
+  if (codex && paths.codexBotsDir) planCodexRollouts(paths, botId, items, kept, refuse, onlySessions, folderNames());
 
   // T3's provider event logs of the Bot's threads, only under the launcher's state root.
   const threads = [...new Set(threadIds)].filter((id) => typeof id === "string");
@@ -510,8 +527,8 @@ export function planBotTranscripts(paths, botId, { threadIds = [], projectId = n
  * (a symlink is reported in `kept`, never followed); each file is read for its `cwd` without
  * following a link (recordedCwd, O_NOFOLLOW). Bounded walk; other Bots' logs are never touched.
  */
-function planCodexRollouts(paths, botId, items, kept, refuse, onlySessions = null) {
-  const ours = new Set(botFolderSpellings(paths, botId));
+function planCodexRollouts(paths, botId, items, kept, refuse, onlySessions = null, spellings = botFolderSpellings(paths, botId)) {
+  const ours = new Set(spellings);
   let dirs = 0;
   let files = 0;
   for (const top of ["sessions", "archived_sessions"]) {

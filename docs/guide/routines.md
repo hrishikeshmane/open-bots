@@ -4,8 +4,9 @@ A routine is a scheduled message to a Bot: "every weekday at 7:30, brief me", "e
 sweep my inbox", "tomorrow at 9, remind me to call Ana". When it fires, the Bot gets the routine's
 prompt in its chat and works on it like any other message, asking you before it acts.
 
-Routines run while your computer and OpenBots run. If the computer sleeps, a slot can be missed;
-the routine then says so.
+Routines run while your computer and OpenBots run. If the computer is off or asleep at a routine's
+time, that run is skipped and the routine says so, unless you turn on **Catch up on start** for it
+(below).
 
 <p>
   <img src="../showcase/details-routines-1440-dark.png" width="280" alt="Chief of Staff's details pane: Claude Sonnet 5.5, usage this week, and its routines: Morning brief marked Failed, End-of-day wrap and Weekly review paused, 0 of 48 automatic runs today">
@@ -34,6 +35,17 @@ dialog to give each run its own chat, so a daily routine doesn't grow the home c
 
 Routines from templates and from imported Bots start paused.
 
+## The week
+
+The calendar icon in the Routines heading opens **This week**: every run of the Bot's routines over
+the next seven days, on your clock, day by day (side by side on a computer, one under another on a
+phone). A routine that runs more than three times a day is one "Every hour · 24" line per day; paused
+routines are listed below it. Tap a run to open its routine. The week only shows: change a routine in
+its own dialog.
+
+The routine dialog also shows its next three runs. They are the server's own: its next run, then its
+schedule from there.
+
 ## Run, pause, delete
 
 Each routine in the details pane has **Run now**, **Pause** or **Resume**, edit and delete. With a
@@ -41,6 +53,20 @@ Bot's chat open, Ctrl+K (⌘K on a Mac) also lists "Run <routine> now" for its r
 
 A webhook routine made outside OpenBots shows up too. You can run, pause or delete it, but not
 edit it.
+
+## Catch up on start
+
+A daily routine has a **Catch up on start** switch in its dialog, off by default.
+
+- **Off:** if the computer was off at its time, that run is skipped. The Routines block says so
+  quietly ("Morning brief · Missed", and why in its tooltip), with **Run now** if you want it anyway.
+- **On:** if the computer was off at its time and the routine hasn't run for more than 12 hours, it
+  runs once when OpenBots starts (not when its next time is under 2 hours away: that run comes soon). It runs at most once per routine each time OpenBots starts, however
+  many runs it missed, and counts toward the Bot's automatic runs for the day: a Bot at its cap, or
+  paused by it, catches nothing up.
+
+Repeating routines need no switch: one that came due while the computer was off runs once when the
+server is back. A once reminder that missed its time says so and waits for a new time.
 
 ## What a run tells you
 
@@ -55,10 +81,10 @@ Bots know these markers from their working rules; you don't need to write them i
 
 ## The cap on automatic work
 
-Every Bot gets 48 automatic runs per local day by default. Routine runs and handoffs it receives
-count; your own messages never do. At the cap the launcher pauses the Bot's routines, the chat says
-so, and the Bot's Routines section offers **Keep paused** or **Raise to N and resume**. Home warns when
-you reach 80% of your plan's window.
+Every Bot gets 48 automatic runs per local day by default. Routine runs, catch-ups at start and
+handoffs it receives count; your own messages and Run now never do. At the cap the launcher pauses
+the Bot's routines, the chat says so, and the Bot's Routines section offers **Keep paused** or
+**Raise to N and resume**. Home warns when you reach 80% of your plan's window.
 
 A Bot can't schedule anything by itself: it has no timers, wakeups or background shells. It can
 only propose a routine card for you to create.

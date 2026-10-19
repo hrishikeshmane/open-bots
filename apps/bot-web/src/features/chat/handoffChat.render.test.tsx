@@ -58,7 +58,7 @@ const context = (records: ReadonlyArray<HandoffRecord>, overrides: Partial<Conte
   slug: "research-analyst",
   threadId: "thread-a",
   isHome: true,
-  handoffs: { status: "ready", records, settings: { paused: false, pausedBy: null, caps: { sentPerBot: 20, receivedPerBot: 20, perPair: 10 } }, problem: null, timeZone: "UTC" },
+  handoffs: { status: "ready", records, chats: [], settings: { paused: false, pausedBy: null, caps: { sentPerBot: 20, receivedPerBot: 20, perPair: 10 } }, problem: null, timeZone: "UTC" },
   byKey: new Map(records.map((entry) => [entry.key, entry] as const)),
   identityOf: (botId: string) => ({ name: NAMES[botId] ?? botId, shape: null, color: null }),
   bots: Object.entries(NAMES).map(([botId, name]) => ({ botId, name })),

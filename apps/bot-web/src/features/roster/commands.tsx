@@ -17,7 +17,9 @@ import { useShell } from "../../app/shell/ShellContext";
 import { markAllRead, markRead, markUnread, moveToSection, setPinned, stopBots } from "./actions";
 import { botPath, STATUS_TEXT, stoppableRows, unreadRows } from "./model";
 import { RosterAvatar, StatusDot } from "./parts";
-import { promptNewSection, promptTag, shortcutSheet, stopAllPrompt } from "./ui";
+import { handoffRunsWorking, pauseHandoffs } from "../../lib/handoffs";
+import { currentRooms, stopAllRooms } from "../../lib/rooms";
+import { notify, promptNewSection, promptTag, shortcutSheet, stopAllPrompt } from "./ui";
 import { currentRoster, useRosterSnapshot } from "./useRoster";
 
 const currentSlug = ({ selection }: CommandContext) => (selection.kind === "bot" ? selection.slug : null);
@@ -76,11 +78,17 @@ export const rosterCommands: ReadonlyArray<Command> = [
     title: "Stop all running Bots",
     group: "Actions",
     keywords: ["interrupt", "cancel", "halt", "kill", "working"],
-    when: () => stoppableRows(currentRoster().view.order).length > 0,
+    when: () => stoppableRows(currentRoster().view.order).length > 0 || currentRooms().rooms.some((room) => room.working !== null) || handoffRunsWorking(),
     run: () => {
+      // Every room stops too (rooms phase 1, R9), and every handoff's run in its own chat, through
+      // the ledger (security review M2: those chats are no roster row), before any Bot does.
+      const rooms = currentRooms().rooms.some((room) => room.working !== null);
+      void stopAllRooms();
+      const handoffs = pauseHandoffs({ stopRuns: true });
       const running = stoppableRows(currentRoster().view.order);
       if (running.length > 1) stopAllPrompt.set(running.map((row) => row.slug));
-      else void stopBots(running.map((row) => row.slug));
+      else if (running.length === 1) void stopBots(running.map((row) => row.slug));
+      else void handoffs.then((problem) => notify(problem !== null ? `Couldn't stop the handoffs: ${problem}` : rooms ? "Stopped your rooms and handoffs." : "Stopped your handoffs.", problem !== null ? "error" : "info"));
     },
   },
   {

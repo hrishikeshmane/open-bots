@@ -27,10 +27,13 @@ import { loadScriptClient } from "../limits/kit.mjs";
 import { modelBlocked } from "../limits/models.mjs";
 import { readBotsModels } from "./botsSettings.mjs";
 import * as Bots from "./bots.mjs";
+import { deleteBotChat } from "./chatsApi.mjs";
 import { readOutFile, uploadFile } from "./files.mjs";
 import { readManaged } from "./fsguard.mjs";
+import { deliverFresh } from "./freshDelivery.mjs";
+import { underRoomsRoot } from "./roomSeats.mjs";
 import { emitHandoffEvent } from "./handoffEvents.mjs";
-import { ledgerAttribution, loadHandoffsKit, readHandoffSettings, readLedger, repairLedger, writeHandoffSettings, writeLedger } from "./handoffs.mjs";
+import { ledgerAttribution, loadHandoffsKit, namedChatIds, readHandoffSettings, readLedger, repairLedger, writeHandoffSettings, writeLedger } from "./handoffs.mjs";
 import { addRule, HANDOFF_RULE_SCOPE, recordRuleUse, usableRules } from "./rules.mjs";
 
 let deliveryKit = null;
@@ -45,6 +48,10 @@ const RESCAN_TRIES = 15;
 export const HANDOFF_SWEEP_MS = 15_000;
 /** A reply older than this when first seen becomes an expired record, never a card that waits. */
 export const BACKFILL_WINDOW_MS = 24 * 60 * 60_000;
+/** A Bot keeps the chats of its newest this many closed handoffs (archived); older ones are deleted (Fable side chats change 3). */
+export const KEEP_CLOSED_HANDOFF_CHATS = 20;
+/** And none older than this: a day before the ledger forgets a finished record (30 days), so no chat outlives its record. */
+export const CLOSED_HANDOFF_CHAT_MS = 29 * 24 * 60 * 60_000;
 
 const nowIso = (ms) => new Date(ms).toISOString();
 const newRecordId = () => `ho_${crypto.randomBytes(8).toString("hex")}`;
@@ -120,6 +127,12 @@ export function createHandoffWorker({
   onEvent = (event) => emitHandoffEvent(event, log),
   /** The host's models now (botsSettings `readBotsModels`): a chat on a model this host can't run receives nothing (limits/models.mjs). */
   readModels = () => readBotsModels(paths),
+  /**
+   * The launcher's one-off T3 session (limits/t3.mjs t3Connector): each delivery goes into a new
+   * side chat of the receiving Bot made through it (as built, below). Null (tests of the older
+   * behavior): into the home chat.
+   */
+  connect = null,
 }) {
   let stopping = false;
   let controller = null;
@@ -174,17 +187,24 @@ export function createHandoffWorker({
     return { kit, delivery };
   };
   const ledgerNow = (kit) => readLedger(paths, { problemOf: kit.handoffRecordProblem });
-  const save = (kit, records) => writeLedger(paths, records, { problemOf: kit.handoffRecordProblem, nowMs: now(), openStates: kit.OPEN_HANDOFF_STATES });
-  /** Reads, changes (`change(records) => records | null`), writes: one step of the single writer. */
+  const save = (kit, records, chats) => writeLedger(paths, records, { problemOf: kit.handoffRecordProblem, nowMs: now(), openStates: kit.OPEN_HANDOFF_STATES, chats });
+  /**
+   * Reads, changes, writes: one step of the single writer. `change(records, kit, chats)` returns the
+   * records, `{ records?, chats? }` (the named chats: security review B1), or null for no change.
+   */
   const update = (change) =>
     enqueue(async () => {
       const { kit } = await kits();
       const ledger = ledgerNow(kit);
       if (ledger.status === "broken") throw Object.assign(new Error(`the handoff ledger can't be read (${ledger.reason})`), { status: 503 });
-      const next = await change(ledger.records, kit);
+      const chats = ledger.chats ?? [];
+      const next = await change(ledger.records, kit, chats);
       if (next === null || next === ledger.records) return ledger.records;
-      return save(kit, next);
+      if (Array.isArray(next)) return save(kit, next, chats);
+      return save(kit, next.records ?? ledger.records, next.chats ?? chats);
     });
+  /** `chats` with `threadId` named for `botId`'s record `recordId` (once: an earlier name stays). */
+  const naming = (chats, { threadId, botId, recordId }) => (chats.some((chat) => chat.threadId === threadId) ? chats : [...chats, { threadId, botId, recordId, at: nowIso(now()), archivedAt: null, deletedAt: null }]);
   const replace = (records, record) => records.map((candidate) => (candidate.id === record.id ? record : candidate));
 
   const settingsNow = async () => {
@@ -217,7 +237,17 @@ export function createHandoffWorker({
 
   // ---- watch: the shell, and new blocks in finished replies ------------------------------------
 
-  const homeOf = (threadId, bots) => bots.find((bot) => bot.homeThreadId === threadId) ?? null;
+  /**
+   * One consumer per thread (rooms phase 1 R5a, Fable rooms r1 change 1): a thread whose project is
+   * under the rooms root is a room seat's, the room host's alone. The worker never reads its blocks,
+   * delivers into it, sweeps it or counts its runs, whatever any BotState says.
+   */
+  const isSeatThread = (threadId) => {
+    const thread = threads.get(threadId);
+    const project = thread === undefined ? undefined : projects.get(thread.projectId);
+    return project !== undefined && underRoomsRoot(paths, project.workspaceRoot);
+  };
+  const homeOf = (threadId, bots) => (isSeatThread(threadId) ? null : (bots.find((bot) => bot.homeThreadId === threadId) ?? null));
 
   function onItem(item) {
     if (item.kind === "snapshot") {
@@ -232,6 +262,8 @@ export function createHandoffWorker({
     const list = item.kind === "snapshot" ? item.threads : item.kind === "thread" ? [item.thread] : [];
     for (const thread of list) {
       threads.set(thread.id, thread);
+      // A room seat's chat is the room host's (R5a): never read here.
+      if (isSeatThread(thread.id)) continue;
       // A finished run in a chat: look at it (only home chats of Bots get read).
       const signature = `${thread.latestRunId ?? ""}|${thread.activeRunId ?? ""}`;
       if (thread.activeRunId === null && scanned.get(thread.id) !== signature) toScan.add(thread.id);
@@ -372,8 +404,7 @@ export function createHandoffWorker({
     let waiting = [];
     await update(async (records) => {
       waiting = [];
-      const delivered = new Set(kit.deliveredMessages(records).keys());
-      const attribution = { readable: true, delivered };
+      const attribution = kit.ledgerAttributionOf(records, true, namedChatIds(ledgerNow(kit)));
       const known = new Set(records.map((record) => record.key));
       const added = [];
       const judge = (run, message) => {
@@ -506,92 +537,27 @@ export function createHandoffWorker({
 
   /**
    * One delivery attempt into `threadId` (a handoff into the target's chat, or an answer into the
-   * sender's). `{ outcome: "busy" }` (try later), `{ outcome: "started", runId }`, `{ outcome: "refused", reason }`.
-   * `persist(delivery)` writes the record's delivery before every effect (crash safety).
+   * sender's): freshDelivery.mjs `deliverFresh`, the discipline the room host uses too.
    */
   async function deliverInto({ threadId, senderThreadId, text, previous, persist, stopped, intoName }) {
-    const fresh = (await loadHandoffsKit()).couldNotStartFresh(intoName);
-    const { delivery: d } = await kits();
-    const timeoutMs = reservationTimeoutMs ?? (await loadHandoffsKit()).RESERVATION_TIMEOUT_MS;
-    const quiet = d.deliveryReadiness(await lookups.projection(threadId));
-    if (quiet.kind !== "ready") return { outcome: "busy" };
-    const attempt = (previous?.attempt ?? 0) + 1;
-    const messageId = `${previous?.idBase}-${attempt}`;
-    const delivery = { messageId, attempt, nonce: previous.nonce, runId: null, reservedAt: nowIso(now()), startedAt: null, files: previous.files, withdrawn: previous.withdrawn, baseline: quiet.baseline, priorNatives: [...quiet.priorNatives] };
-    await persist(delivery);
-    const withdraw = async (reason, runId) => {
-      if (runId) await lookups.interruptRun(threadId, runId, "OpenBots: this handoff couldn't get a clean start").catch(() => undefined);
-      await persist({ ...delivery, reservedAt: null, runId: null, withdrawn: [...delivery.withdrawn, messageId] });
-      return { outcome: "refused", reason };
-    };
-    try {
-      await lookups.deliver({ threadId, messageId, commandId: `${messageId}:reserve`, text, senderThreadId, mode: "reserve" });
-    } catch (error) {
-      log(`handoffs: the server refused the reservation in chat ${threadId} (${error?.message ?? error}); trying again later`);
-      await persist({ ...delivery, reservedAt: null });
-      return { outcome: "busy" };
-    }
-    const started = now();
-    // Restart at once, whatever the projection says is live (a session it doesn't list yet is still
-    // let go); again while one shows live, at most each second.
-    await lookups.detachSessions(threadId).catch((error) => log(`handoffs: detaching ${threadId}'s sessions failed (${error?.message ?? error}); checking`));
-    let detachedAt = now();
-    let quietChecks = 0;
-    let missing = 0;
-    let released = now();
-    for (;;) {
-      if (stopping || paused || stopped()) {
-        const run = d.runOfMessage(await lookups.projection(threadId), messageId);
-        if (run?.status === "queued") await lookups.cancelQueuedRun(threadId, run.id).catch(() => undefined);
-        else if (run !== null) await lookups.interruptRun(threadId, run.id, paused ? "OpenBots: handoffs were paused" : "OpenBots: the handoff was stopped").catch(() => undefined);
-        await persist({ ...delivery, reservedAt: null, withdrawn: run !== null && run.status !== "queued" ? [...delivery.withdrawn, messageId] : delivery.withdrawn });
-        // Paused (or the launcher stopping): it stays queued for later; the owner's Stop on the card stops it.
-        return { outcome: stopped() && !stopping ? "stopped" : "busy" };
-      }
-      const projection = await lookups.projection(threadId);
-      const state = d.reservationCheck(projection, { messageId, baseline: quiet.baseline });
-      // Released only after two quiet checks in a row: the detach has settled.
-      quietChecks = state.kind === "ready" ? quietChecks + 1 : 0;
-      if (state.kind === "ready" && quietChecks >= 2) {
-        await lookups.releasePreparedRun(threadId, state.runId, `${messageId}:release`);
-        released = now();
-        break;
-      }
-      if (state.kind === "queued") {
-        // A run started first: T3 queued the reservation. Cancelled at once (T3 removes it and its message); later, again.
-        await lookups.cancelQueuedRun(threadId, state.runId).catch(() => undefined);
-        await persist({ ...delivery, reservedAt: null });
-        return { outcome: "busy" };
-      }
-      if (state.kind === "missing") {
-        missing += 1;
-        if (missing > 8) {
-          await persist({ ...delivery, reservedAt: null });
-          return { outcome: "busy" };
-        }
-      } else if (state.kind === "broken") return withdraw(fresh, state.runId);
-      else if (state.kind === "reserved" && now() - detachedAt >= 1000) {
-        detachedAt = now();
-        await lookups.detachSessions(threadId).catch(() => undefined);
-      }
-      if (now() - started > timeoutMs) return withdraw(fresh, state.kind === "missing" ? null : state.runId);
-      await sleep(150);
-    }
-    for (;;) {
-      const projection = await lookups.projection(threadId);
-      const check = d.startCheck(projection, { messageId, baseline: quiet.baseline, priorNatives: quiet.priorNatives });
-      if (check.kind === "fresh") {
-        await persist({ ...delivery, runId: check.runId, startedAt: nowIso(now()) });
-        return { outcome: "started", runId: check.runId };
-      }
-      if (check.kind === "stale") {
-        log(`handoffs: ${messageId} in ${threadId} didn't start clean (${check.reason}); withdrawn`);
-        return withdraw(fresh, check.runId);
-      }
-      if (now() - started > timeoutMs * 2) return withdraw(fresh, check.kind === "missing" ? null : check.runId);
-      // As early as it can be seen (HLD T15): every 50 ms for the first 10 s after the release.
-      await sleep(now() - released < 10_000 ? 50 : 150);
-    }
+    const handoffsKit = await loadHandoffsKit();
+    const { delivery } = await kits();
+    return deliverFresh({
+      lookups,
+      delivery,
+      fresh: handoffsKit.couldNotStartFresh(intoName),
+      timeoutMs: reservationTimeoutMs ?? handoffsKit.RESERVATION_TIMEOUT_MS,
+      now,
+      sleep,
+      log: (message) => log(message.startsWith("handoff:") ? `handoffs:${message.slice(8)}` : message),
+      halt: () => (stopping ? "stopping" : paused ? "paused" : null),
+      stopped,
+      threadId,
+      senderThreadId,
+      text,
+      previous,
+      persist,
+    });
   }
 
   /**
@@ -613,6 +579,37 @@ export function createHandoffWorker({
       return null;
     }
     return modelBlocked(chat?.model ?? null, models) ? `${name}'s model isn't available on this computer, so nothing was sent.` : null;
+  }
+
+  /**
+   * The chat a delivery goes into (handoffs-rooms.md "Rooms phase 1 as built"): after a restart T3
+   * resumes a chat's earlier agent conversation (Claude's `resume`), so the start check, which
+   * refuses a run in any conversation the chat had, refuses every delivery into a chat with history.
+   * Measured on real Claude (verify:handoff-real). A new side chat of the Bot (T3's `thread.create`
+   * in its project, on its home chat's model) has no conversation at all: its first run is fresh by
+   * construction, the check stays strict, and the handoff run sees nothing of the home chat. The
+   * attempt's chat is used again only while it has no run (a reservation T3 queued, cancelled).
+   */
+  async function deliveryChat(previous, bot, title) {
+    if (connect === null) return bot.homeThreadId;
+    if (typeof previous?.threadId === "string") {
+      // A read that fails tries again later (never a second chat for it: security review L2); a chat
+      // T3 no longer has, or one with a run (the owner typed there), gets a new one.
+      let projection;
+      try {
+        projection = await lookups.projection(previous.threadId);
+      } catch (error) {
+        if (!/not found|no such|unknown thread|does not exist/i.test(String(error?.message ?? error))) throw error;
+        projection = null;
+      }
+      if (projection !== null && projection.runs.length === 0) return previous.threadId;
+    }
+    const home = await lookups.threadChat(bot.homeThreadId);
+    const model = home?.model ?? null;
+    if (model === null || typeof model.instanceId !== "string") throw new Error(`no model for ${bot.botId}'s chat`);
+    const threadId = await connect((t3) => t3.launchThread({ projectId: bot.projectId, title: title.slice(0, 120), model: { instanceId: model.instanceId, model: model.model } }));
+    log(`handoffs: a new chat of ${bot.botId} for this delivery (${threadId})`);
+    return threadId;
   }
 
   async function deliverHandoff(id) {
@@ -645,11 +642,30 @@ export function createHandoffWorker({
       previous = { messageId: "", attempt: 0, nonce: newNonce(), runId: null, reservedAt: null, startedAt: null, files, withdrawn: [] };
     }
     const text = kit.handoffEnvelope({ nonce: previous.nonce, id: record.id, from: { name: source.name, botId: source.botId }, task: record.task, context: record.context, files: previous.files, reply: record.reply });
+    let into;
+    try {
+      into = await deliveryChat(previous, target, `Handoff from ${source.name}`);
+    } catch (error) {
+      log(`handoffs: no chat for ${record.id} in ${target.botId} yet (${error?.message ?? error}); trying again later`);
+      return;
+    }
+    // The chat's id is in the ledger before anything goes into it (security review L2): a retry after
+    // a failure on the way uses it again (while it has no run), so empty chats never pile up.
+    if (connect !== null && into !== previous.threadId) {
+      previous = { ...previous, threadId: into };
+      const named = previous;
+      await update((records, _kit, chats) => {
+        const current = records.find((candidate) => candidate.id === id);
+        // Named for good (security review B1): an earlier attempt's chat stays named too.
+        return current === undefined || current.state !== "queued" ? null : { records: replace(records, { ...current, target: { ...current.target, threadId: into }, delivery: { ...stripBase(named), threadId: into }, updatedAt: nowIso(now()) }), chats: naming(chats, { threadId: into, botId: target.botId, recordId: id }) };
+      });
+    }
+    // The record names the chat it went into: the run is tracked there, and its peer bubble and answer show there.
     const persist = (delivery) => update((records) => {
       const current = records.find((candidate) => candidate.id === id);
-      return current === undefined ? null : replace(records, { ...current, delivery: stripBase(delivery), updatedAt: nowIso(now()) });
+      return current === undefined ? null : replace(records, { ...current, target: { ...current.target, threadId: into }, delivery: { ...stripBase(delivery), threadId: into }, updatedAt: nowIso(now()) });
     });
-    const result = await deliverInto({ threadId: target.homeThreadId, senderThreadId: source.homeThreadId, text, previous: { ...previous, idBase: `${record.id}-h` }, persist, stopped: () => stopAsked.has(id), intoName: target.name });
+    const result = await deliverInto({ threadId: into, senderThreadId: source.homeThreadId, text, previous: { ...previous, idBase: `${record.id}-h` }, persist, stopped: () => stopAsked.has(id), intoName: target.name });
     await afterDelivery(id, result, "working");
   }
 
@@ -670,13 +686,29 @@ export function createHandoffWorker({
       log(`handoffs: ${record.id}'s answer kept: ${source.botId}'s model isn't on this host`);
       return;
     }
-    const previous = record.answer.delivery ?? { messageId: "", attempt: 0, nonce: newNonce(), runId: null, reservedAt: null, startedAt: null, files: [], withdrawn: [] };
-    const text = kit.answerEnvelope({ nonce: previous.nonce, id: record.id, from: { name: target.name, botId: target.botId }, task: record.task, answer: record.answer.text, truncated: record.answer.truncated });
+    let previous = record.answer.delivery ?? { messageId: "", attempt: 0, nonce: newNonce(), runId: null, reservedAt: null, startedAt: null, files: [], withdrawn: [] };
+    const text = kit.answerEnvelope({ nonce: previous.nonce, id: record.id, from: { name: target.name, botId: target.botId }, task: record.task, asked: record.context, answer: record.answer.text, truncated: record.answer.truncated });
+    let into;
+    try {
+      into = await deliveryChat(previous, source, `Answer from ${target.name}`);
+    } catch (error) {
+      log(`handoffs: no chat for ${record.id}'s answer in ${source.botId} yet (${error?.message ?? error}); trying again later`);
+      return;
+    }
+    // Its id in the ledger first, as for a handoff (security review L2).
+    if (connect !== null && into !== previous.threadId) {
+      previous = { ...previous, threadId: into };
+      const named = previous;
+      await update((records, _kit, chats) => {
+        const current = records.find((candidate) => candidate.id === id);
+        return current === undefined || current.answer === null || current.state !== "answer-queued" ? null : { records: replace(records, { ...current, answer: { ...current.answer, delivery: { ...stripBase(named), threadId: into } }, updatedAt: nowIso(now()) }), chats: naming(chats, { threadId: into, botId: source.botId, recordId: id }) };
+      });
+    }
     const persist = (delivery) => update((records) => {
       const current = records.find((candidate) => candidate.id === id);
-      return current === undefined || current.answer === null ? null : replace(records, { ...current, answer: { ...current.answer, delivery: stripBase(delivery) }, updatedAt: nowIso(now()) });
+      return current === undefined || current.answer === null ? null : replace(records, { ...current, answer: { ...current.answer, delivery: { ...stripBase(delivery), threadId: into } }, updatedAt: nowIso(now()) });
     });
-    const result = await deliverInto({ threadId: source.homeThreadId, senderThreadId: target.homeThreadId, text, previous: { ...previous, idBase: `${record.id}-a` }, persist, stopped: () => stopAsked.has(id), intoName: source.name });
+    const result = await deliverInto({ threadId: into, senderThreadId: record.target.threadId, text, previous: { ...previous, idBase: `${record.id}-a` }, persist, stopped: () => stopAsked.has(id), intoName: source.name });
     await afterDelivery(id, result, "answer-delivered");
   }
 
@@ -763,9 +795,12 @@ export function createHandoffWorker({
       if (record.answer?.delivery?.reservedAt) held.add(record.answer.delivery.messageId);
     }
     const byMessage = kit.deliveredMessages(records);
-    for (const bot of bots) {
+    // Each Bot's home chat, and every chat a delivery went into (Fable side chats optional 8).
+    const swept = new Map(bots.map((bot) => [bot.homeThreadId, bot]));
+    for (const threadId of new Set([...kit.deliveryChats(records), ...namedChatIds(ledgerNow(kit))])) if (!swept.has(threadId)) swept.set(threadId, { botId: "a handoff", homeThreadId: threadId });
+    for (const bot of swept.values()) {
       const thread = threads.get(bot.homeThreadId);
-      if (thread === undefined || thread.activeRunId === null) continue;
+      if (thread === undefined || thread.activeRunId === null || isSeatThread(bot.homeThreadId)) continue;
       const projection = await lookups.projection(bot.homeThreadId);
       for (const run of projection.runs) {
         if (run.status !== "preparing" || held.has(String(run.userMessageId))) continue;
@@ -786,7 +821,88 @@ export function createHandoffWorker({
       }
     }
     await recover(d);
+    await tidyChats().catch((error) => log(`handoffs: couldn't tidy closed handoffs' chats: ${error?.message ?? error}`));
     for (const [key, entry] of unattributed) if (nowMs - Date.parse(entry.at) > 3 * 24 * 60 * 60_000) unattributed.delete(key);
+  }
+
+  /**
+   * The named chats of closed records (Fable side chats change 3; security review B1, B2): every chat a
+   * delivery ever went into, an earlier attempt's too, named in the ledger until it is deleted (a
+   * record's 30-day trim never forgets one). Each is archived once (the owner may bring it back; it
+   * isn't archived again), and deleted through the side-chat delete plan (chatsApi.mjs
+   * `deleteBotChat`, its transcripts and resweeps included) past the newest KEEP_CLOSED_HANDOFF_CHATS
+   * closed per Bot, past CLOSED_HANDOFF_CHAT_MS, or when nothing ever ran in it (an empty chat). One
+   * the owner typed in is archived, never deleted (B2). A chat still working waits. (An earlier
+   * build's records name their chats in the list at the writer's next write: handoffs.mjs.)
+   */
+  async function tidyChats() {
+    if (connect === null || lookups === null) return;
+    const { kit } = await kits();
+    const ledger = ledgerNow(kit);
+    if (ledger.status === "broken") return;
+    const nowMs = now();
+    const byBot = new Map();
+    for (const chat of ledger.chats ?? []) {
+      if (chat.deletedAt !== null) continue;
+      const record = ledger.records.find((candidate) => candidate.id === chat.recordId) ?? null;
+      // An open record's chats stay as they are (a trimmed record is closed).
+      if (record !== null && (kit.OPEN_HANDOFF_STATES.has(record.state) || inflight.has(record.id))) continue;
+      byBot.set(chat.botId, [...(byBot.get(chat.botId) ?? []), { chat, record, closedAt: record?.updatedAt ?? chat.at }]);
+    }
+    const mark = (entry, change) =>
+      update((records, _kit, chats) => {
+        const current = entry.record === null ? undefined : records.find((candidate) => candidate.id === entry.record.id);
+        const marked = (delivery) => (delivery === null || delivery.threadId !== entry.chat.threadId ? delivery : { ...delivery, ...change });
+        const nextRecords = current === undefined ? records : replace(records, { ...current, delivery: marked(current.delivery), answer: current.answer === null ? null : { ...current.answer, delivery: marked(current.answer.delivery) } });
+        return { records: nextRecords, chats: chats.map((chat) => (chat.threadId === entry.chat.threadId ? { ...chat, ...change } : chat)) };
+      });
+    for (const list of byBot.values()) {
+      list.sort((a, b) => (a.closedAt < b.closedAt ? 1 : a.closedAt > b.closedAt ? -1 : 0));
+      let kept = 0;
+      for (const entry of list) {
+        if (stopping || lookups === null) return;
+        const threadId = entry.chat.threadId;
+        if (threads.get(threadId)?.activeRunId != null) continue;
+        // What ran there: nothing (an empty chat), and whether the owner typed in it (a message the ledger didn't deliver).
+        let projection = null;
+        try {
+          projection = await lookups.projection(threadId);
+        } catch {
+          projection = null;
+        }
+        const delivered = new Set(kit.deliveredMessages(ledger.records).keys());
+        const empty = projection !== null && projection.runs.length === 0;
+        const typed = projection !== null && (projection.messages ?? []).some((message) => message.role === "user" && !delivered.has(String(message.id)) && message.creationSource !== "server");
+        const rank = empty ? 0 : kept++;
+        const gone = !typed && (empty || rank >= KEEP_CLOSED_HANDOFF_CHATS || nowMs - Date.parse(entry.closedAt) > CLOSED_HANDOFF_CHAT_MS);
+        if (gone && projection !== null) {
+          try {
+            await deleteBotChat({ paths, connect, botId: entry.chat.botId, threadId, log });
+            log(`handoffs: deleted ${entry.chat.botId}'s chat of closed ${entry.chat.recordId}`);
+          } catch (error) {
+            // Already gone, or no chat of this Bot's (nothing to do there ever): done. Else next sweep.
+            if (error?.status !== 404 && error?.status !== 409) {
+              log(`handoffs: couldn't delete ${entry.chat.botId}'s chat of ${entry.chat.recordId}: ${error?.message ?? error}`);
+              continue;
+            }
+          }
+          await mark(entry, { deletedAt: nowIso(now()) });
+        } else if (entry.chat.archivedAt === null) {
+          // Not in the shell's active chats: archived already (the owner did), or gone.
+          if (!threads.has(threadId)) {
+            await mark(entry, { archivedAt: nowIso(now()) });
+            continue;
+          }
+          try {
+            await connect((t3) => t3.archiveThread(threadId));
+          } catch (error) {
+            log(`handoffs: couldn't archive ${entry.chat.botId}'s chat of ${entry.chat.recordId}: ${error?.message ?? error}`);
+            continue;
+          }
+          await mark(entry, { archivedAt: nowIso(now()) });
+        }
+      }
+    }
   }
 
   /**
@@ -802,7 +918,7 @@ export function createHandoffWorker({
       for (const which of ["handoff", "answer"]) {
         const delivery = which === "handoff" ? record.delivery : (record.answer?.delivery ?? null);
         if (delivery === null || delivery.reservedAt === null || delivery.startedAt !== null) continue;
-        const threadId = which === "handoff" ? record.target.threadId : record.source.threadId;
+        const threadId = which === "handoff" ? record.target.threadId : (record.answer?.delivery?.threadId ?? record.source.threadId);
         const projection = await lookups.projection(threadId);
         const run = d.runOfMessage(projection, delivery.messageId);
         // Whether T3 ever started it (a reservation interrupted before its release never did).
@@ -891,6 +1007,8 @@ export function createHandoffWorker({
     const settings = await settingsNow();
     paused = settings.settings.paused || settings.problem !== null;
     const records = ledgerNow(kit).records;
+    /** Bots a delivery went to in this tick (the shell may not say they work yet). */
+    const startedNow = new Set();
     for (const record of records) {
       if (stopping || lookups === null) return;
       if (inflight.has(record.id)) continue;
@@ -902,12 +1020,19 @@ export function createHandoffWorker({
       }
       if (paused) continue;
       if (record.state !== "queued" && record.state !== "answer-queued") continue;
-      // A busy chat waits (no RPC until the shell says it is quiet).
-      const into = threads.get(record.state === "queued" ? record.target.threadId : record.source.threadId);
-      if (into !== undefined && into.activeRunId !== null) {
+      // A busy Bot waits (no RPC until the shell says it is quiet). A Bot works on one thing at a time
+      // (Fable side chats change 4, security L1), though each delivery goes into a chat of its own: any
+      // chat of its project working, a handoff run of its own still working, or one started this tick.
+      const receiverId = record.state === "queued" ? record.target.botId : record.source.botId;
+      const receiver = botsNow().find((bot) => bot.botId === receiverId);
+      const own = record.state === "queued" ? record.delivery?.threadId : record.answer?.delivery?.threadId;
+      const chatWorking = [...threads.values()].some((thread) => thread.activeRunId != null && ((receiver !== undefined && thread.projectId === receiver.projectId) || thread.id === receiver?.homeThreadId || thread.id === own));
+      const handoffWorking = records.some((other) => other.id !== record.id && other.state === "working" && other.target.botId === receiverId);
+      if (chatWorking || handoffWorking || startedNow.has(receiverId)) {
         if (!record.busySince) await markBusy(record.id).catch(() => undefined);
         continue;
       }
+      startedNow.add(receiverId);
       inflight.add(record.id);
       try {
         if (record.state === "queued") await deliverHandoff(record.id);
@@ -1066,7 +1191,9 @@ export function createHandoffWorker({
     const read = ledgerNow(kit);
     const settings = await settingsNow();
     const records = read.records.filter((record) => (botId === null || record.source.botId === botId || record.target.botId === botId) && (!open || kit.OPEN_HANDOFF_STATES.has(record.state)));
-    return { status: read.status === "broken" ? "broken" : "ok", problem: read.status === "broken" ? read.reason : settings.problem, records, settings: settings.settings, timeZone: await zoneNow() };
+    // The chats the ledger names (undeleted), the Bot's or every one: every run in one is handoff-class (security review B1).
+    const chats = (read.chats ?? []).filter((chat) => chat.deletedAt === null && (botId === null || chat.botId === botId)).map((chat) => ({ threadId: chat.threadId, botId: chat.botId, recordId: chat.recordId }));
+    return { status: read.status === "broken" ? "broken" : "ok", problem: read.status === "broken" ? read.reason : settings.problem, records, chats, settings: settings.settings, timeZone: await zoneNow() };
   }
 
   async function saveSettings(patch, { by = "settings" } = {}) {
@@ -1080,9 +1207,52 @@ export function createHandoffWorker({
     return merged;
   }
 
-  /** Stop all (or a roster Stop) asked: handoffs pause until the owner turns them back on in Settings. */
-  async function pause() {
+  /**
+   * Stop all (or a roster Stop) asked: handoffs pause until the owner turns them back on in Settings.
+   * `stopRuns` (Stop all, security review M2): every run in a chat the ledger names as one a delivery
+   * went into is interrupted too, a handoff's and an answer's: those chats are no roster row, so
+   * the roster's Stop never reaches them. A working record is stopped. `{ settings, stopped }`.
+   */
+  async function pause({ stopRuns = false } = {}) {
     paused = true;
+    const stopped = stopRuns ? await stopDeliveryRuns() : 0;
+    const settings = await pauseSettings();
+    return stopRuns ? { settings, stopped } : settings;
+  }
+
+  async function stopDeliveryRuns() {
+    for (const id of inflight) stopAsked.add(id);
+    let chats = new Set();
+    let working = [];
+    await update((records, kit, named) => {
+      chats = new Set([...kit.deliveryChats(records), ...named.filter((chat) => chat.deletedAt === null).map((chat) => chat.threadId)]);
+      working = records.filter((record) => record.state === "working");
+      if (working.length === 0) return null;
+      const at = nowIso(now());
+      return records.map((record) => (record.state === "working" ? { ...record, state: "stopped", reason: "You stopped your Bots.", updatedAt: at } : record));
+    });
+    const targets = new Map();
+    for (const record of working) if (record.delivery?.runId) targets.set(`${record.target.threadId}\u0000${record.delivery.runId}`, [record.target.threadId, record.delivery.runId]);
+    // Any run working in a delivery's chat (an answer's result run, the owner's own there).
+    for (const threadId of chats) {
+      const active = threads.get(threadId)?.activeRunId ?? null;
+      if (active !== null) targets.set(`${threadId}\u0000${active}`, [threadId, active]);
+    }
+    if (lookups === null) return 0;
+    let stopped = 0;
+    for (const [threadId, runId] of targets.values()) {
+      try {
+        await lookups.interruptRun(threadId, String(runId), "OpenBots: the owner stopped their Bots");
+        stopped += 1;
+      } catch (error) {
+        log(`handoffs: couldn't stop the run in ${threadId}: ${error?.message ?? error}`);
+      }
+    }
+    if (stopped > 0) log(`handoffs: Stop all interrupted ${stopped} run(s) in handoff chats`);
+    return stopped;
+  }
+
+  async function pauseSettings() {
     const current = (await settingsNow()).settings;
     if (current.paused) return current;
     log("handoffs: paused (the owner stopped their Bots)");
@@ -1095,6 +1265,18 @@ export function createHandoffWorker({
    * 6); `chat` is the thread's chat view the answerer read.
    */
   const attributes = ledgerAttribution(paths);
+
+  /**
+   * Whether an open record's delivery (a handoff into `botId`, or an answer back to it) names chat
+   * `threadId`: its delete waits (Fable side chats change 5). A ledger that can't be read delivers
+   * nothing, so nothing is stranded: false then.
+   */
+  async function chatInUse(botId, threadId) {
+    const { kit } = await kits();
+    const read = ledgerNow(kit);
+    if (read.status === "broken") return false;
+    return read.records.some((record) => kit.OPEN_HANDOFF_STATES.has(record.state) && ((record.target.botId === botId && record.delivery?.threadId === threadId) || (record.source.botId === botId && record.answer?.delivery?.threadId === threadId)));
+  }
 
   /** The handoff and result runs into a Bot (automatic work, for the limits worker): `[{ key, runId, at }]`. */
   async function automaticRuns(botId) {
@@ -1130,6 +1312,7 @@ export function createHandoffWorker({
     saveSettings,
     attributes,
     automaticRuns,
+    chatInUse,
     status: () => ({ connected: lookups !== null, problem, inflight: inflight.size }),
   };
 }

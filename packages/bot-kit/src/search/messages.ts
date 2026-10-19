@@ -190,12 +190,12 @@ export function plainSnippet(text: string, query = ""): string {
 }
 
 /** A tag of a handoff or answer envelope (bot-kit handoffs `handoffEnvelope`/`answerEnvelope`), with its nonce. */
-const ENVELOPE_TAG = /<(\/?)(handoff|task|context|files|answer)-([0-9a-f]{8})(?:\s[^<>]*)?>/g;
+const ENVELOPE_TAG = /<(\/?)(handoff|task|context|files|answer|asked)-([0-9a-f]{8})(?:\s[^<>]*)?>/g;
 /** A tag T3's "…" cut at the snippet's start ("…sk-c66e3214>"). */
 const CUT_TAG_START = /^…(\/?)([a-z]*)-([0-9a-f]{8})(?:\s[^<>]*)?>/;
 /** A tag cut at its end ("<cont…", "</task-c6…"). */
 const CUT_TAG_END = /<\/?[a-z]*(?:-[0-9a-f]{0,8})?(?:\s[^<>]*)?…$/;
-/** The tags whose insides are the peer's own words; everything else in an envelope is OpenBots' (`handoffEnvelope`). */
+/** The tags whose insides are the peer's own words; everything else in an envelope is OpenBots' (`handoffEnvelope`), or the receiver's own (`asked`). */
 const PEER_TAGS = new Set(["task", "context", "files"]);
 /** OpenBots' own lines, whole, should one sit inside a cut the tags don't bound. */
 const ENVELOPE_LINES = [

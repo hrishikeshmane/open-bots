@@ -55,7 +55,8 @@ apps/bot-web/          our web app (React 19, TanStack Router, Tailwind 4, Effec
   src/lib/             tiny app helpers (atom registry, runCommand)
 apps/openbots/         the launcher (bin `openbots`): runs the pinned npm `t3`, serves bot-web
   src/control/         the launcher control API (loopback, bearer): handoffs between Bots (handoffs.mjs the
-                       ledger, handoffWorker.mjs, handoffsApi.mjs), bots config dir, connector state,
+                       ledger, handoffWorker.mjs, handoffsApi.mjs; freshDelivery.mjs the delivery both use), rooms
+                       (roomHost.mjs, roomStore.mjs, roomSeats.mjs, roomsApi.mjs), bots config dir, connector state,
                        BotState, Bot folder deletion, Executor (executor.mjs) and per-Bot grants (grants.mjs)
   src/limits/          the cap on automatic work: its worker (service.mjs), routes (api.mjs), T3
                        session (t3.mjs), files (store.mjs); the math is bot-kit `limits`, loaded by kit.mjs
@@ -197,6 +198,8 @@ run `npm run overlay` (or `npm run setup`) so it gets mounted. New dependencies:
   or 3773/3774; never set it on the shared stack), `OPEN_BOTS_DEV_REMINDER_DELAYS_MS` (a DEV launcher
   only: QA's short reminder delays, e.g. `15000,30000`, instead of 15 min and 2 h),
   `OPEN_BOTS_DEV_PRESENCE_IDLE_MS` (a DEV launcher only: the presence idle limit, 5 s to 2 min),
+  `OPEN_BOTS_DEV_CATCH_UP_AFTER_MS` (a DEV launcher only: Catch up on start's "more than 12 hours
+  behind", 1 min to 12 h, for routine-calendar-e2e's fresh routines),
   `OPEN_BOTS_DEV_FAKE_RULE_OFFERS=1` (a DEV launcher only: dock-e2e's "Always allow" offers on the
   fake agent's cards; offers only, a rule is still made from claude-bots cards alone),
   `OPEN_BOTS_VITE_WATCH=0` (bot-web's Vite dev server without a file watcher: an e2e that serves the
@@ -1077,6 +1080,31 @@ export default defineFeature({
   the next send takes the attempt past both that and the last intro run's (a send that may not have
   reached T3 keeps its ids); a refused first send isn't resent by itself until the chat is opened
   again (or the toast's Retry), so a refusal never loops.
+- **Handoff deliveries go into a NEW side chat** of the receiving Bot (an answer into a new chat of
+  the sender; `handoffWorker.mjs` `deliveryChat`, with the launcher's T3 session): after a detach T3
+  resumes a chat's earlier conversation, which the delivery's start check refuses. The home chat
+  shows a chip to that chat. Those chats are classified from the ledger (one folded Handoffs row in
+  Chats), every run in one is handoff-class whoever typed it (`runOrigin` with the ledger's named
+  `chats` list, which outlives the records' trim until the worker deletes the chat), a Bot takes
+  one handoff at a time across all its chats, a closed record's chats are archived once and pruned
+  past the newest 20 per Bot (or 29 days) through `chatsApi.mjs` `deleteBotChat` (one the owner
+  typed in is only archived), and Stop all interrupts their runs (`POST /v1/handoffs/pause {stopRuns:true}`).
+  The fake agent's `--resume` resumes like Claude and `/recall` shows what carried over (the
+  handoffs e2e uses it). Real check: `npm run verify:handoff-real [-- --home-turn fake]` (private stack, Haiku).
+- **Rooms** (docs/hld/handoffs-rooms.md "Rooms phase 1 (v0.5)" and its as-built): a room's files are
+  in `<state>/control/rooms/<slug>/` (the room host, `control/roomHost.mjs`, is their only writer);
+  each member has a seat, `<state>/rooms/<room>/<bot>/`, its own T3 project with persona copies,
+  ROOM.md and NOTES.md and NO `.mcp.json`, denied the projects dir, its siblings and other rooms in
+  its own `.claude/settings.json` and sandbox. Every wake after a seat's first goes into a NEW chat of
+  the seat (T3 resumes a chat's native conversation after a detach). A seat's CLAUDE.md imports
+  nothing the seat can write: the room host reads NOTES.md into each wake's envelope, and a link in a
+  seat's folder refuses the wake. Two turns in a row whose tokens can't be read pause the room; T3
+  records none for ACP providers (the fake agent included), so QA's launcher sets
+  `OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW` (dev mode only). The handoff worker and the rules
+  answerer never touch a thread under the rooms root. Claude Bots only. QA: `npm run verify:rooms-offline`,
+  `npm run verify:rooms-isolation` (one real Haiku turn, a private stack),
+  `node scripts/qa/rooms-e2e.ts [--t3-port 4987 --control-port 4988 --web-port 5387] [--out DIR]` (the
+  production build first; the fake agent runs `[@Name] /command` lines of a room message).
 - **QA:** `node scripts/qa/bots-lifecycle.ts [--web-port N] [--control-port N]` runs create →
   edit → export → import → duplicate → rename/hide → a failed create's rollback → a doctored
   bot.json (no copy, export or blind save) → delete through the UI on :4773 with the fake
@@ -1176,6 +1204,21 @@ evidence: FOUNDATION.md §14.
   claimed with the launcher first (`claimProposal`). The pane and the
   dialog show times on the routine's own clock (older routines read from the server's zone exactly,
   `whenOfSchedule`), never the server's "UTC"; Settings › Routines sets the install's zone.
+- **The week and Catch up on start** (v0.5 I3): bot-kit `routines/week.ts` `upcomingRuns` (T3's
+  `nextRunAt`, then T3's rule: `t3NextRun`, or the routine's own clock where the launcher keeps a
+  daily record; t3-adapter `scheduleParity.test.ts` runs T3's own `Schedule.ts` against it) and
+  `routineWeek` (seven days on the viewer's clock, a routine with more than three runs a day folded
+  into one line); bot-web `features/details/RoutineWeek.tsx` is a read-only dialog from the Routines
+  heading (no route), a block opens its routine; the dialog shows the next three runs. Catch up on
+  start is the routine clock's `catchUp` (daily only, off unless sent; `saveRoutine` sends the
+  dialog's switch). The limits worker (`service.mjs` `catchUpBot`), in the first 10 minutes after it
+  starts, runs once per start (in memory) each routine `catchUpsDue` names (switch on, the newest slot
+  skipped on the launcher's word, more than 12 hours behind, its next slot over 2 hours off, room under the cap, not paused by it),
+  with T3's Run now through the adapter's `runNow`, skipping a model this host lacks and a Codex
+  Bot's planted folder, and records it with `recordCatchUp` (trigger `catch-up`: automatic, kept when
+  the window later says `manual`) before the cap decides; `caughtUp` in the Bot's limits status. With
+  the switch off a missed slot is a quiet chip (`MissedLine quiet`, `data-quiet`: "Morning brief ·
+  Missed · Run now", why in its tooltip) and the row's "Missed 7:30 AM" marker is muted (`missedQuietly`).
 - **QA**: `node scripts/qa/control-sidecar.mjs --port 4796 --web-port N --limits-worker
   --limits-only <botId> [--limits-interval 5000]` runs this checkout's worker for one Bot only (a
   lock keeps a second worker off a state); `node scripts/qa/honest-routines-e2e.ts [--t3-port 4911
@@ -1186,11 +1229,18 @@ evidence: FOUNDATION.md §14.
   T3 skip, ~14 min, 11 checks); `node scripts/qa/routine-proposals-e2e.ts
   --web-port N [--t3-port 4831 --control-port 4832] --out DIR` (a private server, the owner in New
   York: cards, Create, the server's wall clock, a once reminder run and paused, markup, the cap;
-  ~8 min, dark shots at 1440 and 390). Fake scripts: `quiet`, `routine-failure`, `routine-proposal`,
+  ~8 min, dark shots at 1440 and 390); `node scripts/qa/routine-calendar-e2e.ts [--t3-port 4921
+  --control-port 4922 --web-port 5321] --out DIR` (a private stack with 20 routines, stopped across a
+  slot: the switch on runs once at start and counts, off is the quiet chip; the week at 1440 and 390
+  in both themes, first blocks at T3's next runs, a tapped block's next three runs T3's; ~16 min).
+  Fake scripts: `quiet`, `routine-failure`, `routine-proposal`,
   `plan-limit` (the shared `fake` instance runs the main checkout's agent: use inline `/script {…}`
   there until they merge). Test ids: `limit-card` (`limit-card-title`, `limit-keep`, `limit-raise`,
   `limit-error`), `limits-usage` (has `data-worker`), `routine-missed`, `routine-run-now`,
-  `routine-honest` (has `data-marker`), `home-plan` (has `data-state`), `event-chip` (has `data-chip`:
+  `routine-honest` (has `data-marker`), `routines-week-open`, `routine-week` (has `data-total`),
+  `week-day` (has `data-day`), `week-run` (has `data-routine-id`, `data-at`), `week-repeat`, `week-off`,
+  `routine-next-runs` (has `data-runs`), `routine-caught-up`, `routine-catch-up`,
+  `routine-catch-up-hint`, `home-plan` (has `data-state`), `event-chip` (has `data-chip`:
   `quiet`, `plan-limit`, `limit`, `plan-warning`).
 
 ## Connectors (apps through Executor)

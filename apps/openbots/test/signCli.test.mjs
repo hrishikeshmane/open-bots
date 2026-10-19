@@ -58,7 +58,9 @@ describe("openbots sign", () => {
     fs.writeFileSync(key, "stand-in", { mode: 0o600 });
     const file = await shareFile(dir);
     const out = io();
-    await signCommand(file, { key, github: "ana" }, { ...out, sshKeygen: standIn(dir) });
+    // Its own temp root, so another run's signing scratch in the shared temp dir can't show here.
+    const tmpRoot = scratch();
+    await signCommand(file, { key, github: "ana" }, { ...out, sshKeygen: standIn(dir), tmpRoot });
     const signed = JSON.parse(fs.readFileSync(file, "utf8"));
     const kit = await importKit("bot-kit/bots/signature");
     assert.deepEqual(kit.checkSignatures(signed.signatures, signed.spec).status, "verified");
@@ -66,7 +68,7 @@ describe("openbots sign", () => {
     assert.equal(signed.signatures[0].namespace, "open-bots.dev/botspec@1");
     assert.match(out.lines[0], /^signed .* with ssh-ed25519 SHA256:/);
     // No signing scratch left behind.
-    assert.equal(fs.readdirSync(os.tmpdir()).some((name) => name.startsWith("openbots-sign-") && !name.startsWith("openbots-sign-test-") && fs.existsSync(path.join(os.tmpdir(), name, "spec.json"))), false);
+    assert.deepEqual(fs.readdirSync(tmpRoot), []);
   });
 
   it("refuses a changed file, a bad handle and an ssh-keygen without -Y", async () => {

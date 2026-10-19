@@ -2,8 +2,10 @@
 // the launcher next to the limits (<state>/control/limits/clock.json, 0600, read- and write-denied
 // to Bots like the rest of control/):
 //   timeZone            the install's time zone (the owner's; the first browser that sees none sets it)
-//   routines[taskId]    a routine's wall time and zone, a once routine's state, and the proposal
-//                       card it came from (bot-kit routines/clock.ts `RoutineClockEntry`)
+//   routines[taskId]    a routine's wall time and zone, a once routine's state, the proposal
+//                       card it came from, and its "Catch up on start" switch (`catchUp`, daily
+//                       routines only, off unless sent: the limits worker reads it at its start)
+//                       (bot-kit routines/clock.ts `RoutineClockEntry`)
 // T3 runs fixed-time routines on the server's wall clock (this host's zone: the launcher runs it)
 // and has no one-shot schedule, so the limits worker applies bot-kit `clockActions` on each look:
 // re-times a daily routine when DST (either zone's) moves its time on the server's clock, pauses a
@@ -174,7 +176,7 @@ export function clockRoutes({ paths, readJson, serverZone }) {
         const body = await readJson(request);
         const kit = await loadClockKit();
         const entry = kit.parseClockEntry(isRecord(body) ? { ...body, savedAt: new Date().toISOString() } : body);
-        if (entry === null) throw new GuardError(400, "not a routine clock entry (botId, timeZone, when, source?, baseRunCount?, wrote?)");
+        if (entry === null) throw new GuardError(400, "not a routine clock entry (botId, timeZone, when, source?, baseRunCount?, wrote?, catchUp?)");
         const clock = await readClock(paths);
         if (!(params.task in clock.routines) && Object.keys(clock.routines).length >= MAX_ROUTINES) throw new GuardError(409, `at most ${MAX_ROUTINES} routines are kept`);
         writeClock(paths, { ...clock, routines: { ...clock.routines, [params.task]: entry } });

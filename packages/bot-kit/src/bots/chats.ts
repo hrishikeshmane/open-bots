@@ -6,7 +6,8 @@
  *
  *   botChats(input)                    home, side chats (newest activity first) and archived
  *   routineRunCandidates(input)        threads worth asking which routine started them
- *   groupChats(chats, routines)        the owner's own chats, then one group per routine's runs
+ *   groupChats(chats, routines)        the owner's own chats, one group per routine's runs, one of handoffs
+ *   handoffChatThreads(records, bot)   the chats the ledger says a handoff (or an answer) ran in
  *   chatTitleProblem(title)            why a name can't be a chat's, or null
  *   nextChatTitle(existing)            "New chat", "New chat 2", …
  *   isDefaultChatTitle(title)          one of those: OpenBots named it, not the owner
@@ -57,6 +58,8 @@ export interface BotChat {
   readonly archived: boolean;
   /** The routine this chat is a fresh-chat run of (its title and project, made after it), else null. */
   readonly routineId: string | null;
+  /** The handoff record a delivery into this chat belongs to (the ledger's, never a title), else null. */
+  readonly handoffId: string | null;
   /** When something last happened there (ISO), for the order and the list's time. */
   readonly activityAt: string;
   readonly thread: ThreadSummary;
@@ -68,16 +71,18 @@ const activityOf = (thread: ThreadSummary) => [thread.latestUserMessageAt, threa
 const routineByTitle = (thread: ThreadSummary, routines: ReadonlyArray<ChatRoutine>) =>
   routines.find((candidate) => candidate.threadId === null && candidate.projectId === thread.projectId && candidate.title === thread.title && thread.createdAt >= candidate.createdAt) ?? null;
 
-function chatOf(thread: ThreadSummary, home: boolean, archived: boolean, routines: ReadonlyArray<ChatRoutine>, made: ReadonlySet<string>, runRoutines: ReadonlyMap<string, string | null>): BotChat {
+function chatOf(thread: ThreadSummary, home: boolean, archived: boolean, routines: ReadonlyArray<ChatRoutine>, made: ReadonlySet<string>, runRoutines: ReadonlyMap<string, string | null>, handoffs: ReadonlyMap<string, string>): BotChat {
+  // A chat the ledger names as a handoff's (or an answer's): never the owner's, never a routine's.
+  const handoffId = home ? null : (handoffs.get(thread.id) ?? null);
   // Which routine started it: its first run's message says (`runRoutines`, read from the server);
   // until that is read, T3's naming of a fresh-chat run's thread after its routine (ScheduledTaskService:
   // threadLaunch with the task's title) and its time. A chat the owner made (BotState
   // `chatThreadIds`) is never one, whatever its name.
   const known = runRoutines.get(thread.id);
-  const routineId = home || made.has(thread.id) ? null : known !== undefined ? known : (routineByTitle(thread, routines)?.id ?? null);
+  const routineId = home || made.has(thread.id) || handoffId !== null ? null : known !== undefined ? known : (routineByTitle(thread, routines)?.id ?? null);
   // A thread's title is any text the server took: drawn without hidden characters, on one line.
   const title = stripHiddenChars(thread.title).replace(/\s+/g, " ").trim() || "Untitled chat";
-  return { threadId: thread.id, title, home, archived, routineId, activityAt: activityOf(thread), thread };
+  return { threadId: thread.id, title, home, archived, routineId, handoffId, activityAt: activityOf(thread), thread };
 }
 
 export function botChats(input: {
@@ -90,20 +95,23 @@ export function botChats(input: {
   readonly madeThreadIds?: ReadonlyArray<string>;
   /** Thread → the routine its first run's message names (null: none), as read from the server. */
   readonly runRoutines?: ReadonlyMap<string, string | null>;
+  /** Thread → the handoff record that ran there (`handoffChatThreads`). */
+  readonly handoffThreads?: ReadonlyMap<string, string>;
 }): { readonly home: BotChat | null; readonly chats: ReadonlyArray<BotChat>; readonly archived: ReadonlyArray<BotChat> } {
   if (input.projectId === null) return { home: null, chats: [], archived: [] };
   const routines = input.routines ?? [];
   const made = new Set(input.madeThreadIds ?? []);
   const runRoutines = input.runRoutines ?? new Map<string, string | null>();
+  const handoffs = input.handoffThreads ?? new Map<string, string>();
   const mine = input.threads.filter((thread) => thread.projectId === input.projectId);
   const homeThread = mine.find((thread) => thread.id === input.homeThreadId) ?? null;
   const newest = (a: BotChat, b: BotChat) => (a.activityAt < b.activityAt ? 1 : a.activityAt > b.activityAt ? -1 : a.threadId.localeCompare(b.threadId));
-  const chats = mine.filter((thread) => thread.id !== input.homeThreadId).map((thread) => chatOf(thread, false, false, routines, made, runRoutines)).toSorted(newest);
+  const chats = mine.filter((thread) => thread.id !== input.homeThreadId).map((thread) => chatOf(thread, false, false, routines, made, runRoutines, handoffs)).toSorted(newest);
   const archived = (input.archivedThreads ?? [])
     .filter((thread) => thread.projectId === input.projectId && thread.id !== input.homeThreadId)
-    .map((thread) => chatOf(thread, false, true, routines, made, runRoutines))
+    .map((thread) => chatOf(thread, false, true, routines, made, runRoutines, handoffs))
     .toSorted(newest);
-  return { home: homeThread === null ? null : chatOf(homeThread, true, false, routines, made, runRoutines), chats, archived };
+  return { home: homeThread === null ? null : chatOf(homeThread, true, false, routines, made, runRoutines, handoffs), chats, archived };
 }
 
 /**
@@ -140,14 +148,31 @@ export interface RoutineChatGroup {
   readonly runs: ReadonlyArray<BotChat>;
 }
 
+/** The chats handoffs (and answers) ran in, as one row of the Chats list (Fable side chats change 2). */
+export interface HandoffChatGroup {
+  /** Its newest chat, which the row opens. */
+  readonly latest: BotChat;
+  /** Every one, newest first, archived ones too. */
+  readonly runs: ReadonlyArray<BotChat>;
+}
+
 /**
  * The Chats list: the owner's own side chats first (newest first), then one group per routine
- * that ran in fresh chats (newest run first), so a daily routine doesn't push the owner's chats down.
+ * that ran in fresh chats (newest run first), so a daily routine doesn't push the owner's chats
+ * down, and one group of the chats handoffs ran in (`handoffs`; `archived`: theirs are in it too,
+ * not in the Archived fold).
  */
-export function groupChats(chats: ReadonlyArray<BotChat>, routines: ReadonlyArray<Pick<ChatRoutine, "id" | "title">> = []): { readonly own: ReadonlyArray<BotChat>; readonly groups: ReadonlyArray<RoutineChatGroup> } {
+export function groupChats(
+  chats: ReadonlyArray<BotChat>,
+  routines: ReadonlyArray<Pick<ChatRoutine, "id" | "title">> = [],
+  archived: ReadonlyArray<BotChat> = [],
+): { readonly own: ReadonlyArray<BotChat>; readonly groups: ReadonlyArray<RoutineChatGroup>; readonly handoffs: HandoffChatGroup | null; readonly archived: ReadonlyArray<BotChat> } {
   const own: Array<BotChat> = [];
+  const handed: Array<BotChat> = [];
   const byRoutine = new Map<string, Array<BotChat>>();
+  for (const chat of [...chats, ...archived]) if (chat.handoffId !== null) handed.push(chat);
   for (const chat of chats) {
+    if (chat.handoffId !== null) continue;
     if (chat.routineId === null) own.push(chat);
     else byRoutine.set(chat.routineId, [...(byRoutine.get(chat.routineId) ?? []), chat]);
   }
@@ -158,7 +183,8 @@ export function groupChats(chats: ReadonlyArray<BotChat>, routines: ReadonlyArra
     const title = (named === undefined ? "" : stripHiddenChars(named).replace(/\s+/g, " ").trim()) || runs[0]!.title;
     return { routineId, title, latest: runs[0]!, runs };
   });
-  return { own: own.toSorted(newest), groups: groups.toSorted((a, b) => newest(a.latest, b.latest)) };
+  const runs = handed.toSorted(newest);
+  return { own: own.toSorted(newest), groups: groups.toSorted((a, b) => newest(a.latest, b.latest)), handoffs: runs.length === 0 ? null : { latest: runs[0]!, runs }, archived: archived.filter((chat) => chat.handoffId === null) };
 }
 
 /** Why `title` can't name a chat, or null. */
@@ -277,8 +303,8 @@ export function chatTitleFromMessage(text: string, max = MESSAGE_TITLE_LENGTH): 
  * by OpenBots ("New chat", …), never one the owner renamed (`renamed`), and only for the message
  * that is its first (`hadMessages`: one came before, or older history isn't loaded).
  */
-export function firstMessageTitle(input: { readonly title: string; readonly home: boolean; readonly routine: boolean; readonly renamed: boolean; readonly hadMessages: boolean; readonly text: string }): string | null {
-  if (input.home || input.routine || input.renamed || input.hadMessages || !isDefaultChatTitle(input.title)) return null;
+export function firstMessageTitle(input: { readonly title: string; readonly home: boolean; readonly routine: boolean; readonly handoff?: boolean; readonly renamed: boolean; readonly hadMessages: boolean; readonly text: string }): string | null {
+  if (input.home || input.routine || input.handoff === true || input.renamed || input.hadMessages || !isDefaultChatTitle(input.title)) return null;
   const title = chatTitleFromMessage(input.text);
   // A message that reads like the name it has ("new chat") changes nothing.
   return title !== null && title.toLowerCase() !== input.title.trim().toLowerCase() && chatTitleProblem(title) === null ? title : null;
@@ -292,13 +318,16 @@ export interface ChatLink {
   readonly title: string;
   /** When it ran (ISO). */
   readonly at: string;
-  /** How its latest run ended: "running", "failed" or "done". */
-  readonly status: "running" | "failed" | "done";
+  /** How its latest run ended: "running", "failed" or "done"; "waiting" while it waits for the owner (a card, a held answer). */
+  readonly status: "running" | "waiting" | "failed" | "done";
 }
 
-/** How a chat's latest run ended: "failed", "running" or "done". */
-export function chatRunStatus(thread: Pick<ThreadSummary, "lastError" | "activityRunStatus" | "status">): ChatLink["status"] {
-  return thread.lastError ? "failed" : thread.activityRunStatus === "running" || thread.status === "running" ? "running" : "done";
+/** How a chat's latest run ended: "failed", "waiting" (a card waits for the owner), "running" or "done". */
+export function chatRunStatus(thread: Pick<ThreadSummary, "lastError" | "activityRunStatus" | "status"> & { readonly pendingRuntimeRequest?: ThreadSummary["pendingRuntimeRequest"]; readonly activeRunId?: string | null }): ChatLink["status"] {
+  if (thread.lastError) return "failed";
+  // A card of its run still going (a request left by an ended run is no wait).
+  if (thread.pendingRuntimeRequest != null && thread.activeRunId != null) return "waiting";
+  return thread.activityRunStatus === "running" || thread.status === "running" ? "running" : "done";
 }
 
 /** When a routine's run started (ISO): its run, else the chat's creation. */
@@ -316,4 +345,52 @@ export function routineChatLinks(chats: ReadonlyArray<BotChat>): ReadonlyArray<C
       status: chatRunStatus(chat.thread),
     }))
     .toSorted((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+}
+
+/**
+ * The home chat's chips for handoffs that ran in a chat of their own (handoffs-rooms.md "Rooms phase 1
+ * as built": every delivery goes into a new side chat): a handoff this Bot was handed, and an answer
+ * that came back to it. "Handoff from Research Analyst ran in its own chat · Open". From the ledger's
+ * records only (never a title); the chat must be one of this Bot's (`chats`, its project's).
+ */
+export function handoffChatLinks(
+  records: ReadonlyArray<{ readonly id: string; readonly state?: string; readonly updatedAt: string; readonly source: { readonly botId: string }; readonly target: { readonly botId: string }; readonly delivery: { readonly threadId?: string; readonly startedAt: string | null; readonly reservedAt: string | null } | null; readonly answer: { readonly delivery: { readonly threadId?: string; readonly startedAt: string | null; readonly reservedAt: string | null } | null } | null }>,
+  botId: string,
+  chats: ReadonlyArray<BotChat>,
+): ReadonlyArray<ChatLink> {
+  const links: Array<ChatLink> = [];
+  for (const record of records) {
+    const ran = [
+      record.target.botId === botId ? { kind: "handoff", delivery: record.delivery } : null,
+      record.source.botId === botId ? { kind: "answer", delivery: record.answer?.delivery ?? null } : null,
+    ];
+    for (const entry of ran) {
+      const threadId = entry?.delivery?.threadId;
+      if (entry === null || typeof threadId !== "string") continue;
+      const chat = chats.find((candidate) => candidate.threadId === threadId && !candidate.home);
+      if (chat === undefined) continue;
+      // Its answer waits for the owner there (design r2): it waits for you, not "is running".
+      const status = entry.kind === "handoff" && record.state === "answer-awaiting-owner" ? "waiting" : chatRunStatus(chat.thread);
+      links.push({ threadId, routineId: `handoff:${record.id}:${entry.kind}`, title: chat.title, at: entry.delivery?.startedAt ?? entry.delivery?.reservedAt ?? record.updatedAt, status });
+    }
+  }
+  return links.toSorted((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+}
+
+/**
+ * The chats of Bot `botId` the ledger says a delivery ran in (`delivery.threadId` of a handoff it
+ * was handed, `answer.delivery.threadId` of an answer that came back to it): thread → record id.
+ * Records an earlier build delivered into the home chat name none.
+ */
+export function handoffChatThreads(
+  records: ReadonlyArray<{ readonly id: string; readonly source: { readonly botId: string; readonly threadId: string }; readonly target: { readonly botId: string }; readonly delivery: { readonly threadId?: string } | null; readonly answer: { readonly delivery: { readonly threadId?: string } | null } | null }>,
+  botId: string,
+): ReadonlyMap<string, string> {
+  const out = new Map<string, string>();
+  for (const record of records) {
+    if (record.target.botId === botId && typeof record.delivery?.threadId === "string") out.set(record.delivery.threadId, record.id);
+    const answered = record.answer?.delivery?.threadId;
+    if (record.source.botId === botId && typeof answered === "string" && answered !== record.source.threadId) out.set(answered, record.id);
+  }
+  return out;
 }

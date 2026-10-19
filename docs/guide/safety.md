@@ -85,6 +85,9 @@ and how to check each claim yourself.
 - **Handoffs carry nothing but text and files.** The Bot that receives a handoff runs with its own
   folder, apps and approvals. Its cards in that run offer only Allow once and Deny, no saved rule
   answers them, and its answer waits for you before it goes back. See [Handoffs](handoffs.md).
+- **Bots in a room keep apart.** In a room each Bot works in a folder of its own. It can't read the
+  other Bots' files, other rooms or your private memory (`USER.md`, `MEMORY.md`), and it has no
+  apps there. See [Rooms](rooms.md).
 - **A cap on automatic work.** Routines and handoffs count against a per-Bot daily cap (48 by
   default). At the cap the launcher pauses the Bot's routines.
 - **Every app call is logged.** See below.
@@ -127,7 +130,8 @@ On your machine, under `~/.openbots/` (or `OPEN_BOTS_HOME`), owner-only (0700 di
 | Bot state (pins, sections, the Bot's chats) | `~/.openbots/bots-state/` |
 | App grants and their activity logs | `~/.openbots/connectors/` |
 | Saved approval rules and their audit | `~/.openbots/rules/` |
-| The launcher's token, routine clock, limits and handoff records | `~/.openbots/control/` |
+| The launcher's token, routine clock, limits and handoff records; each room's messages | `~/.openbots/control/` |
+| Each Bot's folder in a room: its persona copy and room notes (`NOTES.md`) | `~/.openbots/rooms/<room>/<bot>/` |
 | Executor's vault (app tokens) | `~/.openbots/executor/` |
 | Push settings | `~/.openbots/notifications/` |
 | Logs (secrets redacted in `openbots logs`) | `~/.openbots/logs/` |
@@ -154,6 +158,10 @@ Once:
 - `npm run setup` downloads the pinned server and the packages it builds with (npm and GitHub);
 - the pinned Executor package from npm, if you set it up;
 - on an old-glibc host, Debian's glibc packages and patchelf.
+
+When you import a signed Bot file that names a GitHub account: one request to GitHub for that
+account's public SSH signing keys. It tells GitHub your IP address and the name. The answer is kept
+for 5 minutes.
 
 OpenBots has no telemetry, and the launcher starts the server and Executor with theirs off. Claude
 Code's own telemetry follows your Claude Code settings.

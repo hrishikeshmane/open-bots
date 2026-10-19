@@ -7,6 +7,7 @@ import { FileWarningIcon, Trash2Icon, WrenchIcon } from "lucide-react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { useBotChats, useBotRecord } from "../../lib/bots";
+import { useRooms } from "../../lib/rooms";
 import { useActiveServer } from "../connection/health";
 import { CodeText, launcherCli, PHONE_TAP } from "../connection/ui";
 import { ChatView } from "./ChatView";
@@ -123,6 +124,9 @@ export function BotSideChatPage() {
   const resolution = useBotBySlug(slug);
   const { record } = useBotRecord(slug);
   const chats = useBotChats(resolution.status === "ready" ? slug : null, { archived: true });
+  // A room seat's chat (a push for one of its cards opens it here): its room.
+  const seatRoom = useRooms().rooms.find((room) => room.members.some((member) => member.threadId === threadId)) ?? null;
+  if (seatRoom !== null) return <Navigate params={{ slug: seatRoom.slug }} replace to="/rooms/$slug" />;
   if (resolution.status === "ready" && resolution.bot.homeThread?.id === threadId) return <Navigate params={{ slug }} replace to="/bots/$slug" />;
   const chat = chats.chats.find((entry) => entry.threadId === threadId) ?? chats.archived.find((entry) => entry.threadId === threadId) ?? null;
   if (resolution.status === "ready" && chat !== null) {
@@ -133,7 +137,7 @@ export function BotSideChatPage() {
         environmentId={resolution.bot.environmentId}
         isBot
         key={chat.threadId}
-        sideChat={{ title: chat.title, archived: chat.archived, routine: chat.routineId !== null }}
+        sideChat={{ title: chat.title, archived: chat.archived, routine: chat.routineId !== null, handoff: chat.handoffId !== null }}
         threadId={chat.threadId as ThreadId}
       />
     );
@@ -184,6 +188,9 @@ export function ThreadChatPage(props: { readonly environmentId: string; readonly
   const environmentId = props.environmentId as EnvironmentId;
   const threadId = props.threadId as ThreadId;
   const identity = useThreadIdentity(environmentId, threadId);
+  // A room seat's chat is its room's (rooms phase 1): its cards are answered there, Allow once and Deny only.
+  const seatRoom = useRooms().rooms.find((room) => room.members.some((member) => member.threadId === threadId)) ?? null;
+  if (seatRoom !== null) return <Navigate params={{ slug: seatRoom.slug }} replace to="/rooms/$slug" />;
   if (identity.isBot && identity.slug !== null) return <Navigate params={{ slug: identity.slug, threadId }} replace to="/bots/$slug/chats/$threadId" />;
   if (identity.found === false) {
     return (

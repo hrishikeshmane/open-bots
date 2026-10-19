@@ -7,7 +7,9 @@
  * says how it really ended (quiet, `[ROUTINE_FAILURE]`, a plan limit, a T3 failure), a fixed-time
  * slot T3 skipped is "Missed 7:30 AM" with Run now, a stuck one "Overdue". The launcher's
  * automatic-work limit (`~/lib/limits`) adds the "Paused automatic work" card, "Limit" rows and
- * the day's count; its time zone makes the missed slots exact.
+ * the day's count; its time zone makes the missed slots exact. A routine with "Catch up on start"
+ * off says a skipped slot quietly ("missed 7:30 AM while off"); the calendar icon opens the week
+ * (RoutineWeek: read only, a run opens its routine).
  */
 import { useAtomValue } from "@effect/atom-react";
 import { usageLine, usageLineShown } from "@open-bots/bot-kit/limits";
@@ -35,7 +37,7 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import { modelUnavailableHere } from "@open-bots/bot-kit/prefs";
 import { BOTS_PROVIDER_INSTANCE_ID, type RoutineView } from "@open-bots/t3-adapter";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { CheckIcon, MessagesSquareIcon, PlusIcon, Repeat2Icon } from "lucide-react";
+import { CalendarDaysIcon, CheckIcon, MessagesSquareIcon, PlusIcon, Repeat2Icon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
@@ -45,6 +47,7 @@ import { refreshBotLimits, useBotLimits } from "../../lib/limits";
 import { installZone, useRoutineClock } from "../../lib/routineClock";
 import { clearRoutineIntent, scrollToRequest, useRoutineIntent } from "./intents";
 import { RoutineDialog } from "./RoutineDialog";
+import { RoutineWeek } from "./RoutineWeek";
 import { LimitCard, MissedLine } from "./RoutineNotices";
 import type { DetailsBot } from "./useDetailsBot";
 import { useSelectedBot } from "./useSelectedBot";
@@ -68,7 +71,7 @@ function Marker(props: { readonly marker: RoutineMarker }) {
     // once; its ticking label never replays it.
     <span className={cn("inline-flex items-center gap-1 whitespace-nowrap text-[11.5px] max-md:text-[13px] in-data-[routines-ready]:enter-fade", MARKER_TONE[marker.tone])} data-testid="routine-marker" title={marker.title}>
       {marker.kind === "today" ? <CheckIcon aria-hidden="true" className="size-3 text-success" /> : null}
-      {DOT_KINDS.has(marker.kind) ? <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" /> : null}
+      {DOT_KINDS.has(marker.kind) && marker.tone !== "muted" ? <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" /> : null}
       {marker.kind === "failed" ? <span aria-hidden="true" className="size-1.5 rounded-full bg-destructive" /> : null}
       {marker.label}
     </span>
@@ -147,9 +150,10 @@ function Routines(props: { readonly bot: DetailsBot }) {
   // A row's marker, with a once routine's state on that clock (done after it ran, never "Paused").
   const markerFor = (routine: (typeof routines)[number]) => {
     const record = clockInfo?.routines[routine.id] ?? null;
-    return routineMarker(routine, { ...(markerOptions.get(routine.id) ?? { nowMs, timeZone: zone }), once: record?.when.kind === "once" ? record.state : null });
+    return routineMarker(routine, { ...(markerOptions.get(routine.id) ?? { nowMs, timeZone: zone }), once: record?.when.kind === "once" ? record.state : null, missedQuietly: record?.catchUp !== true });
   };
   const [note, setNote] = useState<string | null>(null);
+  const [weekOpen, setWeekOpen] = useState(false);
   const jump = useJumpToCard(bot);
   const intent = useRoutineIntent(bot.slug);
 
@@ -210,6 +214,11 @@ function Routines(props: { readonly bot: DetailsBot }) {
             {clock.label}
           </span>
         ) : null}
+        {routines.length > 0 ? (
+          <Button aria-label="This week" className="text-muted-foreground max-md:size-11" data-testid="routines-week-open" onClick={() => setWeekOpen(true)} size="icon-xs" title="This week" variant="ghost">
+            <CalendarDaysIcon />
+          </Button>
+        ) : null}
         {phone ? null : (
           <Button aria-label="New routine" className="-me-1.5 text-muted-foreground max-md:size-11" data-testid="routine-new" onClick={() => setOpen({ routineId: "new" })} size="icon-xs" variant="ghost">
             <PlusIcon />
@@ -235,7 +244,9 @@ function Routines(props: { readonly bot: DetailsBot }) {
       {routines.map((routine) => {
         const missed = markerOptions.get(routine.id)?.missed ?? null;
         const marker = markerFor(routine);
-        return missed && marker.kind === "missed" ? <MissedLine environmentId={bot.environmentId} key={`missed:${routine.id}`} slug={bot.slug} missed={missed} nowMs={nowMs} onDone={setNote} routine={routine} timeZone={zone} /> : null;
+        // Without "Catch up on start" a slot skipped while the computer was off is expected: said quietly.
+        const quiet = clockInfo?.routines[routine.id]?.catchUp !== true;
+        return missed && marker.kind === "missed" ? <MissedLine environmentId={bot.environmentId} key={`missed:${routine.id}`} slug={bot.slug} missed={missed} nowMs={nowMs} onDone={setNote} quiet={quiet} routine={routine} timeZone={zone} /> : null;
       })}
       {list.status === "error" ? (
         <p className="text-xs text-error-foreground">Couldn't load routines: {list.error}</p>
@@ -339,9 +350,21 @@ function Routines(props: { readonly bot: DetailsBot }) {
           if (!next) setOpen(null);
         }}
         markerOptions={editing ? markerOptions.get(editing.id) : undefined}
+        caughtUpAt={editing ? (limits?.caughtUp?.[editing.id] ?? null) : null}
         open={open !== null && (open.routineId === "new" || editing !== null)}
         routine={editing}
         wait={editing ? waits.get(editing.id) : undefined}
+      />
+      <RoutineWeek
+        botName={bot.name}
+        entries={clockInfo?.routines ?? null}
+        nowMs={nowMs}
+        onOpenChange={setWeekOpen}
+        onOpenRoutine={(routineId) => setOpen({ routineId })}
+        open={weekOpen}
+        routines={routines}
+        serverZone={clockInfo?.serverTimeZone ?? limits?.timeZone ?? null}
+        timeZone={zone}
       />
     </div>
   );

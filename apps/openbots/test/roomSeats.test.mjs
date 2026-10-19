@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { after, before, describe, it } from "node:test";
+
+import { botShellPaths, transcriptDirNames } from "../src/control/botFolderSettings.mjs";
+import { ensureBotsSettings, seatsNotIsolated, uncoveredBotFolders } from "../src/control/botsSettings.mjs";
+import { controlPaths } from "../src/control/config.mjs";
+import { importKit } from "../src/kit.mjs";
+import { roomSeatFolders, SEAT_FILES_VERSION, seatLinks, seatSourceDigest, seatDenyPlan, seatFolder, seatOf, strangersIn, underRoomsRoot, writeSeatFolder } from "../src/control/roomSeats.mjs";
+import { resolveLayout } from "../src/paths.mjs";
+
+function machine() {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-seats-")));
+  const realHome = path.join(root, "real", "home");
+  fs.mkdirSync(realHome, { recursive: true });
+  const linkHome = path.join(root, "link-home");
+  fs.symlinkSync(realHome, linkHome);
+  const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(linkHome, "opne-bots-dev") } });
+  const paths = controlPaths(layout, { home: linkHome, env: {} });
+  const bot = (slug) => {
+    const dir = path.join(layout.projectsDir, slug);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "bot.json"), "{}\n");
+    fs.writeFileSync(path.join(dir, "AGENTS.md"), `# ${slug}\nrules\n`);
+    fs.writeFileSync(path.join(dir, "SOUL.md"), `soul of ${slug}\n`);
+    fs.writeFileSync(path.join(dir, "IDENTITY.md"), `${slug}\n`);
+    fs.writeFileSync(path.join(dir, "MEMORY.md"), `secret of ${slug}\n`);
+    return dir;
+  };
+  return { root, linkHome, layout, paths, bot, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
+}
+
+const settingsOf = (folder) => JSON.parse(fs.readFileSync(path.join(folder, ".claude", "settings.json"), "utf8"));
+const roster = [
+  { slug: "chief", mentionName: "Chief", name: "Chief of Staff", lead: true },
+  { slug: "scout", mentionName: "Scout", name: "Scout", lead: false },
+];
+
+describe("room seats (rooms phase 1, R2/R3)", () => {
+  let host;
+  let kit;
+  before(async () => {
+    host = machine();
+    kit = await importKit("bot-kit/rooms");
+    host.bot("chief");
+    host.bot("scout");
+    host.bot("other");
+  });
+  after(() => host.cleanup());
+
+  it("writes a seat: persona copies, room rules, ROOM.md, CLAUDE.md with in-folder imports, NOTES.md once; no private memory, no .mcp.json", () => {
+    const made = writeSeatFolder(host.paths, kit, { room: "launch", roomName: "Launch @crew", purpose: "Ship it", bot: "chief", roster });
+    const folder = made.folder;
+    assert.equal(folder, seatFolder(host.paths, "launch", "chief"));
+    assert.equal(made.personaSyncedFrom, seatSourceDigest(host.paths, "chief", { roomName: "Launch @crew", purpose: "Ship it", roster }));
+    const names = fs.readdirSync(folder).sort();
+    assert.deepEqual(names, ["AGENTS.md", "CLAUDE.md", "IDENTITY.md", "NOTES.md", "ROOM.md", "SOUL.md"]);
+    assert.match(fs.readFileSync(path.join(folder, "AGENTS.md"), "utf8"), /^# chief\nrules\n\n## In a room/);
+    const claude = fs.readFileSync(path.join(folder, "CLAUDE.md"), "utf8");
+    assert.deepEqual(claude.split("\n").filter((line) => line.startsWith("@")), ["@AGENTS.md", "@SOUL.md", "@IDENTITY.md", "@ROOM.md"], "nothing the seat can write (security review M2)");
+    assert.equal(SEAT_FILES_VERSION, kit.SEAT_FILES_VERSION, "the launcher's copy of the seat files' version is bot-kit's");
+    const room = fs.readFileSync(path.join(folder, "ROOM.md"), "utf8");
+    assert.match(room, /# Launch \\@crew/);
+    assert.match(room, /\\@Chief: Chief of Staff \(lead/);
+    fs.writeFileSync(path.join(folder, "NOTES.md"), "mine\n");
+    writeSeatFolder(host.paths, kit, { room: "launch", roomName: "Launch", bot: "chief", roster });
+    assert.equal(fs.readFileSync(path.join(folder, "NOTES.md"), "utf8"), "mine\n");
+  });
+
+  it("knows a seat in every spelling, and the rooms root apart from Bot folders", () => {
+    const folder = seatFolder(host.paths, "launch", "chief");
+    assert.deepEqual(seatOf(host.paths, folder), { room: "launch", bot: "chief" });
+    assert.deepEqual(seatOf(host.paths, fs.realpathSync(folder)), { room: "launch", bot: "chief" });
+    assert.equal(seatOf(host.paths, path.join(host.layout.projectsDir, "chief")), null);
+    assert.equal(seatOf(host.paths, path.join(host.paths.roomsDir, "launch")), null);
+    assert.equal(underRoomsRoot(host.paths, path.join(host.paths.roomsDir, "launch")), true);
+    assert.equal(underRoomsRoot(host.paths, path.join(host.layout.projectsDir, "chief")), false);
+    assert.equal(botShellPaths(host.paths, folder).envFile.endsWith("room-launch--chief.env"), true);
+  });
+
+  it("denies a seat the projects dir, other rooms and its siblings in both layers and every spelling; its own folder stays", () => {
+    writeSeatFolder(host.paths, kit, { room: "launch", roomName: "Launch", bot: "scout", roster });
+    writeSeatFolder(host.paths, kit, { room: "other-room", roomName: "Other", bot: "chief", roster });
+    ensureBotsSettings(host.paths, { env: { PATH: "/usr/bin:/bin" } });
+    const chief = seatFolder(host.paths, "launch", "chief");
+    const settings = settingsOf(chief);
+    const deny = settings.permissions.deny;
+    const projectsReal = fs.realpathSync(host.layout.projectsDir);
+    for (const spelling of [host.layout.projectsDir, projectsReal]) {
+      for (const tool of ["Read", "Edit", "Write"]) assert.ok(deny.includes(`${tool}(/${spelling}/**)`), `${tool} ${spelling}`);
+    }
+    const sibling = fs.realpathSync(seatFolder(host.paths, "launch", "scout"));
+    const otherRoom = fs.realpathSync(path.join(host.paths.roomsDir, "other-room"));
+    for (const dir of [sibling, otherRoom]) assert.ok(deny.includes(`Read(/${dir}/**)`), dir);
+    assert.ok(deny.includes(`Write(/${fs.realpathSync(chief)}/ROOM.md)`));
+    assert.ok(!deny.some((rule) => rule.startsWith(`Read(/${fs.realpathSync(chief)}`)), "never its own folder");
+    // The home Bot's transcripts are a project dir like any other's: denied to the seat.
+    const home = path.join(host.layout.projectsDir, "chief");
+    for (const name of transcriptDirNames(home)) assert.ok(deny.some((rule) => rule.includes(`/${name}/**`)), name);
+    const fsDeny = settings.sandbox.filesystem;
+    for (const dir of [projectsReal, sibling, otherRoom]) {
+      assert.ok(fsDeny.denyRead.includes(dir), `sandbox read ${dir}`);
+      assert.ok(fsDeny.denyWrite.includes(dir), `sandbox write ${dir}`);
+    }
+    assert.ok(fsDeny.denyWrite.includes(path.join(fs.realpathSync(chief), "ROOM.md")));
+    assert.ok(!fsDeny.denyRead.includes(fs.realpathSync(chief)));
+    assert.equal(settings.env.CLAUDE_ENV_FILE.endsWith("room-launch--chief.env"), true);
+    assert.equal(fs.existsSync(path.join(chief, ".mcp.json")), false);
+    // Home Bots: the seats' transcripts are denied to them too; no deny of the rooms root.
+    const homeDeny = settingsOf(home).permissions.deny;
+    for (const name of transcriptDirNames(chief)) assert.ok(homeDeny.some((rule) => rule.includes(`/${name}/**`)), `home denies seat transcripts ${name}`);
+    assert.ok(!homeDeny.some((rule) => rule.includes(`${fs.realpathSync(host.paths.roomsDir)}/**`)));
+    // Its own Claude project dir: earlier wakes' sessions denied, its tool outputs not (security review L7); a home Bot keeps its own.
+    for (const name of transcriptDirNames(chief)) {
+      assert.ok(deny.some((rule) => rule.endsWith(`/${name}/*.jsonl)`)) && deny.some((rule) => rule.endsWith(`/${name}/*/subagents/**)`)), `own sessions ${name}`);
+      assert.ok(!deny.some((rule) => rule.endsWith(`/${name}/**)`)), `own tool outputs ${name}`);
+    }
+    for (const name of transcriptDirNames(home)) assert.ok(!homeDeny.some((rule) => rule.includes(`/${name}/`)), `a home Bot's own ${name}`);
+    // The instance settings list seats like Bot folders (literal root-file write denies).
+    const instance = JSON.parse(fs.readFileSync(path.join(host.paths.claudeBotsDir, "settings.json"), "utf8"));
+    assert.ok(instance.sandbox.filesystem.denyWrite.some((entry) => entry === path.join(fs.realpathSync(chief), "AGENTS.md") || entry === path.join(chief, "AGENTS.md")));
+    // Nested memory below a seat's root never loads (security review A1).
+    const roomsReal = fs.realpathSync(host.paths.roomsDir);
+    for (const file of ["CLAUDE.md", "AGENTS.md"]) assert.ok(instance.claudeMdExcludes.includes(`${roomsReal}/*/*/*/**/${file}`), file);
+    assert.ok(instance.claudeMdExcludes.includes(`${roomsReal}/*/*/*/**/.claude/**`));
+    assert.deepEqual(uncoveredBotFolders(host.paths), []);
+    assert.deepEqual(seatsNotIsolated(host.paths), []);
+  });
+
+  it("rewrites a seat's own denies as rooms come and go, keeping what else the file holds", () => {
+    const chief = seatFolder(host.paths, "launch", "chief");
+    const file = path.join(chief, ".claude", "settings.json");
+    const current = settingsOf(chief);
+    current.permissions.deny.push("Bash(rm -rf /)");
+    fs.writeFileSync(file, JSON.stringify(current));
+    fs.rmSync(path.join(host.paths.roomsDir, "other-room"), { recursive: true });
+    ensureBotsSettings(host.paths, { env: { PATH: "/usr/bin:/bin" } });
+    const deny = settingsOf(chief).permissions.deny;
+    assert.ok(deny.includes("Bash(rm -rf /)"));
+    // The room's dir deny goes with it; its seat's leftovers (a temp key dir) stay denied until swept (Fable rooms r1 change 2).
+    assert.ok(!deny.some((rule) => rule.includes(`${fs.realpathSync(host.paths.roomsDir)}/other-room`)));
+    assert.ok(deny.some((rule) => rule.includes("rooms-other-room-chief")), "the gone seat's temp dir is still denied");
+    assert.equal(new Set(deny).size, deny.length);
+    assert.equal(deny.filter((rule) => rule.endsWith("/*.jsonl)")).length, transcriptDirNames(chief).length * 2, "its own-session denies are rewritten, never piled up");
+  });
+
+  it("finds a link anywhere in a seat's folder, never following it (security review M2)", () => {
+    const folder = seatFolder(host.paths, "launch", "scout");
+    assert.deepEqual(seatLinks(host.paths, "launch", "scout").links, []);
+    fs.mkdirSync(path.join(folder, "deep"), { recursive: true });
+    fs.symlinkSync(path.join(host.layout.projectsDir, "scout", "MEMORY.md"), path.join(folder, "deep", "m.md"));
+    assert.deepEqual(seatLinks(host.paths, "launch", "scout").links, [path.join("deep", "m.md")]);
+    fs.rmSync(path.join(folder, "deep"), { recursive: true });
+  });
+
+  it("lists seats, and names what in a room's dir isn't one", () => {
+    assert.deepEqual(roomSeatFolders(host.paths).map((folder) => path.relative(host.paths.roomsDir, folder)), ["launch/chief", "launch/scout"]);
+    fs.writeFileSync(path.join(host.paths.roomsDir, "launch", "CLAUDE.md"), "@../../projects/chief/MEMORY.md");
+    assert.deepEqual(strangersIn(host.paths, "launch"), ["CLAUDE.md"]);
+    fs.rmSync(path.join(host.paths.roomsDir, "launch", "CLAUDE.md"));
+  });
+
+  it("a seat's plan never denies its own folder, and an unknown folder gets no plan", () => {
+    const plan = seatDenyPlan(host.paths, seatFolder(host.paths, "launch", "scout"));
+    assert.ok(plan.sandboxRead.includes(fs.realpathSync(seatFolder(host.paths, "launch", "chief"))));
+    assert.ok(!plan.sandboxRead.includes(fs.realpathSync(seatFolder(host.paths, "launch", "scout"))));
+    assert.deepEqual(seatDenyPlan(host.paths, path.join(host.layout.projectsDir, "chief")).rules, []);
+  });
+});

@@ -387,6 +387,8 @@ describe("the routine row's marker", () => {
     const marker = routineMarker(routine(), { ...LA, missed });
     expect(marker).toMatchObject({ kind: "missed", label: "Missed 7:30 AM", tone: "warn" });
     expect(marker.title).toContain("the server skips a fixed-time run more than 10 minutes late");
+    // Catch up on start off: the same marker, muted (the slot skipped while off is expected).
+    expect(routineMarker(routine(), { ...LA, missed, missedQuietly: true })).toMatchObject({ kind: "missed", label: "Missed 7:30 AM", tone: "muted" });
   });
 
   it("ranks the newest news first", () => {

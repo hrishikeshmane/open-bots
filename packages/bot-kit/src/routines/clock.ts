@@ -325,6 +325,11 @@ export interface RoutineClockEntry {
   readonly wrote: { readonly timeOfDay: string; readonly weekdays: ReadonlyArray<number> | null } | { readonly everyMs: number } | null;
   /** Once routines: pending → done (it ran) or missed (its time passed while it couldn't run). */
   readonly state: "pending" | "done" | "missed" | null;
+  /**
+   * "Catch up on start" (daily routines only, off by default): a slot missed while the computer was
+   * off runs once when the launcher starts (routines/catchUp.ts). Always false for other schedules.
+   */
+  readonly catchUp: boolean;
   readonly savedAt: string;
 }
 
@@ -374,7 +379,9 @@ export function parseClockEntry(value: unknown): RoutineClockEntry | null {
   }
   const state = when.kind !== "once" ? null : value.state === "done" || value.state === "missed" ? value.state : "pending";
   const savedAt = typeof value.savedAt === "string" && Number.isFinite(Date.parse(value.savedAt)) ? value.savedAt : "1970-01-01T00:00:00.000Z";
-  return { botId: value.botId, timeZone: value.timeZone, when, source, baseRunCount, wrote, state, savedAt };
+  if (value.catchUp !== undefined && typeof value.catchUp !== "boolean") return null;
+  const catchUp = value.catchUp === true && when.kind === "daily";
+  return { botId: value.botId, timeZone: value.timeZone, when, source, baseRunCount, wrote, state, catchUp, savedAt };
 }
 
 /** The parts of T3's row the worker reads. */

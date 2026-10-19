@@ -159,6 +159,7 @@ const LIMIT_PATTERNS: ReadonlyArray<{ readonly pattern: RegExp; readonly provide
   { pattern: new RegExp(`^You${AP}ve reached your (?:session|weekly|Opus|Sonnet|Fable) limit\\.?$`), provider: "claude" },
   { pattern: new RegExp(`^You${AP}re out of (?:extra usage|usage credits)(?: · resets ${CLOCK})?\\.?$`), provider: "claude" },
   { pattern: /^Your org is out of usage · (?:add funds to continue|contact your admin)\.?$/, provider: "claude" },
+  // seat-copy-ok: Claude's own error text (a plan's seat), matched, never shown by us.
   { pattern: new RegExp(`^Your seat type doesn${AP}t include (?:extra usage|usage credits|usage)\\.?$`), provider: "claude" },
   { pattern: /^Your usage allocation has been disabled by your admin\.?$/, provider: "claude" },
   { pattern: new RegExp(`^Your group${AP}s usage limit is set to \\$0\\.?$`), provider: "claude" },

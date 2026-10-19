@@ -9,7 +9,8 @@
 //   POST /v1/handoffs/:id/answer          send the waiting answer back
 //   POST /v1/handoffs/:id/stop            Stop (before delivery: dropped; after: the target's run is interrupted)
 //   GET  /v1/handoffs/settings, PUT …     the pause switch and the daily caps
-//   POST /v1/handoffs/pause               Stop all (and a roster Stop): pause until the owner turns handoffs back on
+//   POST /v1/handoffs/pause               Stop all (and a roster Stop): pause until the owner turns handoffs back on;
+//                                         { stopRuns: true } (Stop all): every run in a handoff's chat is interrupted too
 //
 // Phone scopes (scopes.mjs): reading is `read` (a phone shows peer bubbles and cards from the
 // ledger, and fails closed without it); every tap is `admin` in phase 1 (computer only). Pausing
@@ -66,7 +67,12 @@ export function handoffsRoutes({ worker, readJson }) {
       }
       return { settings: await guarded(() => needWorker().saveSettings(body)) };
     }],
-    ["POST", ["v1", "handoffs", "pause"], async () => ({ settings: await guarded(() => needWorker().pause()) })],
+    ["POST", ["v1", "handoffs", "pause"], async (request) => {
+      const body = await readJson(request);
+      const stopRuns = body !== null && typeof body === "object" && body.stopRuns === true;
+      if (!stopRuns) return { settings: await guarded(() => needWorker().pause()) };
+      return guarded(() => needWorker().pause({ stopRuns: true }));
+    }],
     ["POST", ["v1", "handoffs", ":id", "send"], async (request, params) => {
       const body = await readJson(request);
       if (body?.always !== undefined && typeof body.always !== "boolean") throw new GuardError(400, "always: true or false");

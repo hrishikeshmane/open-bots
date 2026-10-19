@@ -9,7 +9,10 @@ import {
   chatTitleFromMessage,
   chatTitleProblem,
   firstMessageTitle,
+  chatRunStatus,
   groupChats,
+  handoffChatLinks,
+  handoffChatThreads,
   isDefaultChatTitle,
   MAX_CHAT_TITLE,
   nextChatTitle,
@@ -97,6 +100,43 @@ describe("botChats (docs/hld/side-chats.md)", () => {
     const grouped = groupChats(listed.chats, [{ id: "task-brief", title: "Morning brief\u200b " }]);
     expect(grouped.own.map((chat) => chat.threadId)).toEqual(["t-trip"]);
     expect(grouped.groups.map((group) => [group.routineId, group.title, group.latest.threadId, group.runs.map((chat) => chat.threadId)])).toEqual([["task-brief", "Morning brief", "t-run-2", ["t-run-2", "t-run-1"]]]);
+  });
+
+  it("folds the chats handoffs ran in into one row, from the ledger, never as the owner's or a routine's, archived ones too (Fable side chats change 2)", () => {
+    const handed = thread("t-ho-1", { title: "Morning brief", createdAt: "2026-10-04T10:00:00.000Z", latestRunStartedAt: "2026-10-04T10:00:01.000Z" });
+    const answer = thread("t-ho-2", { title: "Answer from Writer", createdAt: "2026-10-05T10:00:00.000Z", latestRunStartedAt: "2026-10-05T10:00:01.000Z" });
+    const closed = thread("t-ho-3", { title: "Handoff from Writer", archivedAt: "2026-10-03T00:00:00.000Z", latestRunStartedAt: "2026-10-02T10:00:01.000Z" });
+    const records = [
+      { id: "ho_1", source: { botId: "writer", threadId: "t-w" }, target: { botId: "bot" }, delivery: { threadId: "t-ho-1" }, answer: null },
+      { id: "ho_2", source: { botId: "bot", threadId: "t-home" }, target: { botId: "writer" }, delivery: { threadId: "t-w-side" }, answer: { delivery: { threadId: "t-ho-2" } } },
+      { id: "ho_3", source: { botId: "writer", threadId: "t-w" }, target: { botId: "bot" }, delivery: { threadId: "t-ho-3" }, answer: null },
+      // An earlier build's: delivered into the home chat, naming no chat.
+      { id: "ho_4", source: { botId: "writer", threadId: "t-w" }, target: { botId: "bot" }, delivery: {}, answer: { delivery: { threadId: "t-home" } } },
+    ];
+    const handoffThreads = handoffChatThreads(records, "bot");
+    expect([...handoffThreads]).toEqual([["t-ho-1", "ho_1"], ["t-ho-2", "ho_2"], ["t-ho-3", "ho_3"]]);
+    const listed = botChats({ projectId: "p-bot", homeThreadId: "t-home", threads: [home, trip, handed, answer], archivedThreads: [old, closed], routines: [brief], handoffThreads });
+    expect(listed.home?.handoffId).toBeNull();
+    expect(listed.chats.find((chat) => chat.threadId === "t-ho-1")).toMatchObject({ handoffId: "ho_1", routineId: null });
+    const grouped = groupChats(listed.chats, [brief], listed.archived);
+    expect(grouped.own.map((chat) => chat.threadId)).toEqual(["t-trip"]);
+    expect(grouped.groups).toEqual([]);
+    expect(grouped.handoffs?.runs.map((chat) => chat.threadId)).toEqual(["t-ho-2", "t-ho-1", "t-ho-3"]);
+    expect(grouped.archived.map((chat) => chat.threadId)).toEqual(["t-old"]);
+    expect(groupChats(listed.chats.filter((chat) => chat.handoffId === null)).handoffs).toBeNull();
+    // A handoff's chat never takes a title from a message typed there.
+    expect(firstMessageTitle({ title: "New chat", home: false, routine: false, handoff: true, renamed: false, hadMessages: false, text: "Plan the trip" })).toBeNull();
+  });
+
+  it("a handoff's chip waits for you while its answer (or a card there) waits for the owner, not \"running\" (design r2)", () => {
+    const side = thread("t-side", { title: "Handoff from Writer", latestRunStartedAt: "2026-10-05T10:00:01.000Z", status: "running", activityRunStatus: "running" });
+    const listed = botChats({ projectId: "p-bot", homeThreadId: "t-home", threads: [home, side], handoffThreads: new Map([["t-side", "ho_1"]]) });
+    const record = (state: string) => ({ id: "ho_1", state, updatedAt: "2026-10-05T10:00:00.000Z", source: { botId: "writer" }, target: { botId: "bot" }, delivery: { threadId: "t-side", startedAt: "2026-10-05T10:00:01.000Z", reservedAt: null }, answer: null });
+    expect(handoffChatLinks([record("working")], "bot", listed.chats).map((link) => link.status)).toEqual(["running"]);
+    expect(handoffChatLinks([record("answer-awaiting-owner")], "bot", listed.chats).map((link) => link.status)).toEqual(["waiting"]);
+    const asking = { lastError: null, activityRunStatus: "running", status: "running", pendingRuntimeRequest: { id: "r", kind: "approval" }, activeRunId: "run-1" };
+    expect(chatRunStatus(asking)).toBe("waiting");
+    expect(chatRunStatus({ ...asking, activeRunId: null, activityRunStatus: null, status: "idle" })).toBe("done");
   });
 
   it("draws a title without hidden characters, on one line, and names an empty one", () => {

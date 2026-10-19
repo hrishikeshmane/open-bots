@@ -16,7 +16,7 @@ import {
   TAP_STALE_MS,
 } from "./policy.ts";
 import { isoAt } from "../chat/format.ts";
-import { deliveredMessages, handoffRecordProblem, handoffRunIds, normalizeHandoffRecords, type HandoffRecord } from "./record.ts";
+import { deliveredMessages, deliveryChats, envelopeRecord, handoffRecordProblem, handoffRunIds, ledgerAttributionOf, normalizeHandoffRecords, type HandoffRecord } from "./record.ts";
 
 const ZONE = "America/New_York";
 // 2026-10-16 15:00 in New York.
@@ -181,6 +181,8 @@ describe("the card's view", () => {
     expect(view("answer-queued").status).toBe("Sending the answer back here");
     expect(view("answer-queued", { busySince: isoAt(NOW) }).status).toBe("This chat is busy; the answer comes back here next");
     expect(view("answer-delivered").status).toBe("Answered · sent back here");
+    const ownChat = { text: "a", truncated: false, itemId: "i", runId: "r", usedApps: [], at: isoAt(NOW), consent: null, delivery: { messageId: "m", attempt: 1, nonce: "a3f9c21e", runId: "r2", reservedAt: null, startedAt: isoAt(NOW), files: [], withdrawn: [], baseline: 1, threadId: "chat-a" } };
+    expect(view("answer-delivered", { answer: ownChat }).status).toBe("Answered");
     expect(view("working")).toMatchObject({ status: "Inbox Concierge is on it", actions: ["stop"] });
     expect(view("answer-awaiting-owner").actions).toEqual(["send-answer", "keep-answer"]);
     expect(view("refused", { reason: "One Bot at a time for now." })).toMatchObject({ tone: "refused", reason: "One Bot at a time for now." });
@@ -201,6 +203,17 @@ describe("ledger records", () => {
     expect(map.get("msg-1")?.kind).toBe("handoff");
     expect(map.get("msg-0")?.kind).toBe("withdrawn");
     expect([...handoffRunIds([delivered])]).toEqual(["run-b"]);
+    // The chats deliveries went into (security review M1): a side chat's, an answer's, never the sender's home chat.
+    const sided = { ...delivered, delivery: { ...delivered.delivery!, threadId: "chat-b" }, answer: { text: "a", truncated: false, itemId: "i", runId: "r", usedApps: [], at: isoAt(NOW), consent: null, delivery: { ...delivered.delivery!, messageId: "msg-a", threadId: delivered.source.threadId } } };
+    expect([...deliveryChats([sided])]).toEqual(["chat-b"]);
+    expect([...ledgerAttributionOf([sided], true).chats]).toEqual(["chat-b"]);
+    // The ledger's named chats (security review B1), which outlive their records.
+    expect([...ledgerAttributionOf([], true, ["chat-old"]).chats]).toEqual(["chat-old"]);
+    // Search: an envelope is matched to its record in the chat it went into, an answer in its own chat too (security review L3).
+    const answeredBack = { ...sided, answer: { ...sided.answer, delivery: { ...sided.answer.delivery, nonce: "b4f9c21e", threadId: "chat-a" } } };
+    expect(envelopeRecord([answeredBack], { nonce: "b4f9c21e", botId: answeredBack.source.botId, threadId: "chat-a" })?.from).toBe(answeredBack.target.botId);
+    expect(envelopeRecord([answeredBack], { nonce: "b4f9c21e", botId: answeredBack.source.botId, threadId: answeredBack.source.threadId })).toBeNull();
+    expect(envelopeRecord([answeredBack], { nonce: "a3f9c21e", botId: answeredBack.target.botId, threadId: "chat-b" })?.from).toBe(answeredBack.source.botId);
   });
 
   // Fable as-built r1 F1: recovery with no baseline took any run as fresh.
@@ -211,6 +224,9 @@ describe("ledger records", () => {
     expect(handoffRecordProblem(record({ delivery: { ...delivery, reservedAt: null, startedAt: isoAt(NOW), baseline: 1.5 } }))).toBe("bad delivery");
     expect(handoffRecordProblem(record({ delivery: { ...delivery, baseline: 3 } }))).toBeNull();
     expect(handoffRecordProblem(record({ delivery: { ...delivery, reservedAt: null, startedAt: isoAt(NOW), baseline: 0 } }))).toBeNull();
+    // A closed handoff's chat, archived or deleted by the worker (Fable side chats change 3).
+    expect(handoffRecordProblem(record({ delivery: { ...delivery, baseline: 3, threadId: "chat-1", archivedAt: isoAt(NOW), deletedAt: null } }))).toBeNull();
+    expect(handoffRecordProblem(record({ delivery: { ...delivery, baseline: 3, threadId: "chat-1", deletedAt: 5 as never } }))).toBe("bad delivery");
     // An answer's delivery the same way.
     const answer = { text: "a", truncated: false, itemId: "i", runId: "r", usedApps: [], at: isoAt(NOW), consent: { by: "tap" as const, at: isoAt(NOW) }, delivery };
     expect(handoffRecordProblem(record({ state: "answer-queued", answer }))).toBe("bad answer delivery");

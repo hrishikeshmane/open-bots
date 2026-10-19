@@ -12,6 +12,7 @@ import { botsProviderStatus } from "./botsInstance.ts";
 import { toProviderView } from "./providers.ts";
 import { toRoutineRuns } from "./routineRuns.ts";
 import { scheduledTaskIdOfMessageId } from "./scheduledRuns.ts";
+import { seatUsageOf } from "./threadUsage.ts";
 import {
   cappedBody,
   planLabel,
@@ -381,6 +382,11 @@ describe("the full thread record (usage.backfillAtom, RC-06)", () => {
     expect(usage.turns).toEqual(expected.turns);
     expect(usage.runs.some((run) => run.status === "interrupted")).toBe(true);
     expect(usage.turns[0]).toMatchObject({ tokens: { uncachedInput: 200, cachedInput: 800, output: 200 }, tokensPartial: true });
+    // The room host's read (script.ts threadUsage): each turn's total, a number (v0.5 QA P1: it read null for every real turn).
+    const seat = seatUsageOf(usage);
+    expect(seat.turns[0]).toEqual({ runId: usage.turns[0]!.runId, tokens: 1_200, partial: true });
+    expect(seat.turns.slice(1).every((turn) => turn.tokens === 15 && !turn.partial)).toBe(true);
+    expect(seatUsageOf({ runs: [], turns: [{ ...usage.turns[0]!, tokens: null }] }).turns[0]!.tokens).toBeNull();
   });
 
   it("refuses what isn't a thread record", () => {

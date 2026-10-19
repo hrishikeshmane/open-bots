@@ -4,7 +4,7 @@
  * side chats, docs/hld/side-chats.md) and `/threads/:env/:thread`.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { introCutOff } from "@open-bots/bot-kit/bots";
+import { handoffChatLinks, introCutOff } from "@open-bots/bot-kit/bots";
 import { chatSafetyLine, decisionAnnouncement, draftDeliveries, knownDestinationCheck, quotedMessageKey, shortBotName, splitDecisions, splitQuote, type BotFeedRow } from "@open-bots/bot-kit/chat";
 import { splitFileTrailers } from "@open-bots/bot-kit/files";
 import { grantAccount } from "@open-bots/bot-kit/connectors";
@@ -152,7 +152,7 @@ export function ChatView(props: {
    * One of the Bot's side chats (not its home chat): its name, whether it is archived, and whether
    * a routine made it (a run in a fresh chat: it keeps the routine's name).
    */
-  readonly sideChat?: { readonly title: string; readonly archived: boolean; readonly routine?: boolean } | null;
+  readonly sideChat?: { readonly title: string; readonly archived: boolean; readonly routine?: boolean; readonly handoff?: boolean } | null;
 }) {
   const { environmentId, threadId, bot } = props;
   const shell = useShell();
@@ -180,10 +180,14 @@ export function ChatView(props: {
   const codexRunBlocker = (props.isBot ? codexBotBlocker(codexInfo, codexFolder) : null) ?? codexBlocker;
   // The home chat shows a chip for each routine run in a fresh chat (docs/hld/side-chats.md).
   const sideChat = props.sideChat ?? null;
-  const botChats = useBotChats(props.isBot && sideChat === null ? slugOfBot : null);
-  const chatLinks = botChats.home !== null && botChats.home.threadId === threadId ? botChats.links : undefined;
+  // Archived ones too: a closed handoff's chat is archived, and its chip stays (Fable side chats change 3).
+  const botChats = useBotChats(props.isBot && sideChat === null ? slugOfBot : null, { archived: true });
   // Handoffs (docs/hld/handoffs-rooms.md): the launcher's ledger for this Bot, the only source of who spoke.
   const handoffLedger = useBotHandoffs(props.isBot ? slugOfBot : null);
+  // …and a chip for each handoff (or answer) that ran in a chat of its own (as built: every delivery does).
+  const onHome = botChats.home !== null && botChats.home.threadId === threadId;
+  const handoffLinks = useMemo(() => (onHome && slugOfBot !== null ? handoffChatLinks(handoffLedger.records, slugOfBot, [...botChats.chats, ...botChats.archived]) : []), [onHome, slugOfBot, handoffLedger.records, botChats.chats, botChats.archived]);
+  const chatLinks = useMemo(() => (onHome ? (handoffLinks.length === 0 ? botChats.links : [...botChats.links, ...handoffLinks].toSorted((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))) : undefined), [onHome, botChats.links, handoffLinks]);
   const handoffBots = useHandoffBots();
   const handoffNameOf = useCallback((botId: string) => handoffBots.identityOf(botId).name, [handoffBots]);
   const handoffOption = useMemo(() => (props.isBot && slugOfBot !== null ? { ledger: handoffLedger, nameOf: handoffNameOf } : null), [props.isBot, slugOfBot, handoffLedger, handoffNameOf]);
@@ -314,14 +318,23 @@ export function ChatView(props: {
 
   // A new side chat takes its title from its first message once it went (docs/hld/side-chats.md):
   // what it is called now, and whether anything came before (unknown until the chat loaded: yes).
-  const firstTitle = useRef<{ readonly title: string; readonly routine: boolean; readonly hadMessages: boolean } | null>(null);
+  const firstTitle = useRef<{ readonly title: string; readonly routine: boolean; readonly handoff: boolean; readonly hadMessages: boolean } | null>(null);
   const titleTried = useRef(false);
   const sideTitle = sideChat?.title ?? null;
   const sideRoutine = sideChat?.routine === true;
+  const sideHandoff = sideChat?.handoff === true;
+  // Whose words this handoff chat holds, from the ledger: "Research Analyst's request is in this chat…" (design r2).
+  const handoffNote = useMemo(() => {
+    if (!sideHandoff || slugOfBot === null) return null;
+    const handed = handoffLedger.records.find((record) => record.target.botId === slugOfBot && record.delivery?.threadId === threadId);
+    const answered = handoffLedger.records.find((record) => record.source.botId === slugOfBot && record.answer?.delivery?.threadId === threadId);
+    const words = handed ? `${handoffNameOf(handed.source.botId)}'s request is in this chat` : answered ? `${handoffNameOf(answered.target.botId)}'s answer is in this chat` : "Another Bot's words are in this chat";
+    return `${words}, so ${bot.name} asks before each step.`;
+  }, [sideHandoff, slugOfBot, handoffLedger.records, threadId, handoffNameOf, bot.name]);
   const hadMessages = chat === null || chat.history.hasMore || (summary?.latestUserMessageAt ?? null) !== null || chat.items.some((item) => item.kind === "user");
   useLayoutEffect(() => {
-    firstTitle.current = sideTitle === null ? null : { title: sideTitle, routine: sideRoutine, hadMessages };
-  }, [sideTitle, sideRoutine, hadMessages]);
+    firstTitle.current = sideTitle === null ? null : { title: sideTitle, routine: sideRoutine, handoff: sideHandoff, hadMessages };
+  }, [sideTitle, sideRoutine, sideHandoff, hadMessages]);
 
   // The composer is memoized: its callbacks and `above` keep their identity across streamed frames.
   const { editDraft, send, setModel, setRuntimeMode, cancelQueued, resumeQueue, steerQueued, routineTitles, editGrant, revokeEditGrant, rulesSuspendedByDeny, revokeRule, resumeRule } = controller;
@@ -594,6 +607,13 @@ export function ChatView(props: {
             </Button>
           </div>
         ) : null}
+        {handoffNote !== null && !archived && !(phone && decisions.dock.length > 0) ? (
+          // Every run here is handoff-class, the owner's own too (security review M1): said once, quietly
+          // (on a phone with cards waiting, inside the dock instead: design r2).
+          <p className="px-1 text-xs text-muted-foreground max-md:text-[13px]" data-testid="handoff-chat-note">
+            {handoffNote}
+          </p>
+        ) : null}
         {cardLink !== null ? <CardLinkNotice onDismiss={cardLink.dismiss} text={cardLink.text} /> : null}
         {introAttempt !== null && introRecord !== null && providerProblem === null && !modelBlocked && !(botInstance === CODEX_BOTS_INSTANCE_ID && codexRunBlocker !== null) ? (
           <IntroRestart attempt={introAttempt} driver={driver} environmentId={environmentId} failure={introFailure} record={introRecord} />
@@ -637,7 +657,7 @@ export function ChatView(props: {
         ) : null}
       </>
     ),
-    [providerProblem, botInstance, botSlug, environmentId, providers, queue, cancelQueued, resumeQueue, steerQueued, routineTitles, editing, props.isBot, codexRunBlocker, introAttempt, introRecord, driver, introFailure, archived, unarchiving, unarchive, modelBlocked, modelSwitch, bot.name, blockedName, blocking, cardLink, handoffHolding, editGrant, revokeEditGrant, rulesSuspendedByDeny, revokeRule, resumeRule, sentWhileWaiting],
+    [providerProblem, botInstance, botSlug, environmentId, providers, queue, cancelQueued, resumeQueue, steerQueued, routineTitles, editing, props.isBot, codexRunBlocker, introAttempt, introRecord, driver, introFailure, archived, handoffNote, phone, decisions.dock.length, unarchiving, unarchive, modelBlocked, modelSwitch, bot.name, blockedName, blocking, cardLink, handoffHolding, editGrant, revokeEditGrant, rulesSuspendedByDeny, revokeRule, resumeRule, sentWhileWaiting],
   );
 
   // "Asks first · <apps>" in every chat header (simplify-v04 change 3): a Bot's with what it can
@@ -826,7 +846,7 @@ export function ChatView(props: {
             above={above}
             dock={
               chat === null ? null : (
-                <DecisionDock actions={feedActions} bot={bot} controller={controller} drafts={drafts} environmentId={environmentId} note={sentWhileWaiting ? "Sent. It reads this after you answer." : null} phone={phone} rows={decisions.dock} threadId={threadId} />
+                <DecisionDock actions={feedActions} bot={bot} controller={controller} drafts={drafts} environmentId={environmentId} note={sentWhileWaiting ? "Sent. It reads this after you answer." : phone && handoffNote !== null && !archived ? handoffNote : null} noteTestId={sentWhileWaiting || !phone || handoffNote === null ? undefined : "handoff-chat-note"} phone={phone} rows={decisions.dock} threadId={threadId} />
               )
             }
             botName={bot.name}

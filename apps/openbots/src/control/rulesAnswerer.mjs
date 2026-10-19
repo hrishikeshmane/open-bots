@@ -30,6 +30,7 @@ import { emitRuleEvent } from "./ruleEvents.mjs";
 import { commandReady, EDIT_TOOLS, matchCommand, matchEdit, matchWebHost, qualifyEdit, qualifyWebHost } from "./ruleMatch.mjs";
 import { addRule, recordRuleUse, usableRules } from "./rules.mjs";
 import { ledgerAttribution } from "./handoffs.mjs";
+import { underRoomsRoot } from "./roomSeats.mjs";
 import { botsPath, sandboxToolsBin } from "./sandbox.mjs";
 
 /** The only provider instance whose cards a rule answers in this step. */
@@ -346,6 +347,12 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     if (seen.size > 5000) seen.clear();
     const thread = threads.get(threadId);
     if (thread === undefined) return;
+    // A room seat's card (rooms phase 1 R6): every seat run is handoff-class, so no saved rule ever answers it.
+    const seatProject = projects.get(thread.projectId);
+    if (seatProject !== undefined && underRoomsRoot(paths, seatProject.workspaceRoot)) {
+      log(`rules: ${requestId} is in a room; left to the user`);
+      return;
+    }
     const bot = botOf(thread);
     if (bot === null || bot.identity === null) return;
     const usable = usableRules(paths, bot.botId, { identity: bot.identity });
@@ -375,7 +382,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     if (card.ok) {
       let attended = false;
       try {
-        attended = (await attribution(chat, card.approval?.runId ?? null)).attended === true;
+        attended = (await attribution(chat, card.approval?.runId ?? null, threadId)).attended === true;
       } catch (error) {
         log(`rules: ${bot.botId}: couldn't attribute the run of ${requestId} (${error?.message ?? error}); left to the user`);
         attended = false;
@@ -498,7 +505,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       const runId = read.approval.runId ?? (chat?.items ?? []).find((item) => item.kind === "approval" && item.requestId === requestId)?.runId ?? null;
       let attended = false;
       try {
-        attended = (await attribution(chat, runId)).attended === true;
+        attended = (await attribution(chat, runId, threadId)).attended === true;
       } catch {
         attended = false;
       }

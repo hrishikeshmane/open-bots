@@ -5,7 +5,7 @@ import { chatFindAvailable, requestChatFind } from "./find/intent";
 
 /**
  * The chat core (PLAN 0.5): a Bot's home chat at `/bots/:slug`, its side chats at
- * `/bots/:slug/chats/:threadId` (docs/hld/side-chats.md). The thread route
+ * `/bots/:slug/chats/:threadId` (docs/hld/side-chats.md), and a room at `/rooms/:slug`. The thread route
  * (`/threads/:env/:thread`, owned by the threads feature) renders the same ChatView.
  * ⌘. (Stop) and Enter / Shift+Enter are handled inside the chat (reserved in AGENTS.md); ⌘F opens
  * the chat's find bar while a chat is on screen (else the browser's own find runs).
@@ -28,6 +28,8 @@ export default defineFeature({
   routes: ({ shell }) => [
     createRoute({ getParentRoute: () => shell, path: "/bots/$slug", component: lazyRouteComponent(() => import("./BotChatPage"), "BotChatPage") }),
     createRoute({ getParentRoute: () => shell, path: "/bots/$slug/chats/$threadId", component: lazyRouteComponent(() => import("./BotChatPage"), "BotSideChatPage") }),
+    // A room (rooms phase 1): one feed of its members, the chat's own parts (RoomChatPage).
+    createRoute({ getParentRoute: () => shell, path: "/rooms/$slug", component: lazyRouteComponent(() => import("./RoomChatPage"), "RoomChatPage") }),
     ...(import.meta.env.DEV
       ? [createRoute({ getParentRoute: () => shell, path: "/dev/chat-cases", component: lazyRouteComponent(() => import("./dev/ChatCasesPage"), "ChatCasesPage") })]
       : []),

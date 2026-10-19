@@ -107,7 +107,7 @@ function fakeT3() {
     const active = blocking(t);
     // T3's shell: `latestRunId` never a queued run; `latestUserMessageAt` moves with every user message, a queued one too.
     const latest = t.runs.filter((run) => run.status !== "queued").at(-1);
-    onItem({ kind: "thread", thread: { id, projectId: id === "thread-a" ? "project-a" : "project-b", activeRunId: active?.id ?? null, latestRunId: latest?.id ?? null, latestUserMessageAt: t.messagedAt ?? null } });
+    onItem({ kind: "thread", thread: { id, projectId: t.projectId ?? (id === "thread-a" ? "project-a" : id === "thread-c" ? "project-c" : "project-b"), activeRunId: active?.id ?? null, latestRunId: latest?.id ?? null, latestUserMessageAt: t.messagedAt ?? null } });
   };
   let nativeSerial = 0;
   /** A run starts in the agent's live conversation, or a new one when there is none (T3: the attempt's native thread). */
@@ -129,6 +129,11 @@ function fakeT3() {
     calls,
     hooks,
     threads,
+    /** A chat made in `projectId` (a side chat of that Bot). */
+    chatIn(threadId, projectId) {
+      thread(threadId).projectId = projectId;
+      return threadId;
+    },
     /** The owner's message and a finished run with `reply` (or a running one). */
     ownerRun(threadId, { text = "hi", reply = null, status = "completed", completedAt = new Date().toISOString(), scheduledTaskId = null, messageId = `m-${Math.random().toString(16).slice(2)}`, creationSource = "web" } = {}) {
       const t = thread(threadId);
@@ -281,7 +286,7 @@ const TASK = { to: "inbox-concierge", task: "Draft an email to Ana with the plan
 async function workerOn(m, t3, options = {}) {
   // Handoffs enabled an hour ago (the backfill bound).
   writeHandoffSettings(m.paths, { settings: kit.normalizeHandoffSettings(options.settings ?? {}), enabledAt: options.enabledAt ?? new Date(Date.now() - 3_600_000).toISOString() });
-  const worker = createHandoffWorker({ paths: m.paths, t3Url: "http://127.0.0.1:4773", session: { token: () => "t" }, watch: t3.watch, tickMs: 1e9, sweepMs: options.sweepMs ?? 1e9, timeZone: "UTC", reservationTimeoutMs: options.reservationTimeoutMs ?? 2000, sleep: () => new Promise((resolve) => setTimeout(resolve, 5)), limits: options.limits ?? null, readModels: () => options.models ?? { restricted: false, available: [] } });
+  const worker = createHandoffWorker({ paths: m.paths, t3Url: "http://127.0.0.1:4773", session: { token: () => "t" }, watch: t3.watch, tickMs: 1e9, sweepMs: options.sweepMs ?? 1e9, timeZone: "UTC", reservationTimeoutMs: options.reservationTimeoutMs ?? 2000, sleep: () => new Promise((resolve) => setTimeout(resolve, 5)), limits: options.limits ?? null, readModels: () => options.models ?? { restricted: false, available: [] }, ...(options.connect ? { connect: options.connect } : {}) });
   worker.start();
   await new Promise((resolve) => setTimeout(resolve, 20));
   return worker;
@@ -331,6 +336,20 @@ describe("the handoff ledger (fails closed, denied to Bots)", () => {
     fs.rmSync(file);
     fs.symlinkSync(path.join(m.root, "elsewhere.json"), file);
     assert.match(readLedger(m.paths, { problemOf }).reason, /not a regular file/);
+  });
+
+  it("keeps its named chats through the records' trim, drops a deleted one's name after 30 days, and reads broken on a bad one (security review B1)", () => {
+    const m = machine();
+    const opts = { problemOf: kit.handoffRecordProblem, openStates: kit.OPEN_HANDOFF_STATES };
+    const day = 24 * 60 * 60_000;
+    const chat = (threadId, deletedAt = null) => ({ threadId, botId: "inbox-concierge", recordId: "ho_00000000000000aa", at: new Date(Date.now() - 40 * day).toISOString(), archivedAt: null, deletedAt });
+    writeLedger(m.paths, [], { ...opts, chats: [chat("kept"), chat("gone-long-ago", new Date(Date.now() - 31 * day).toISOString()), chat("gone-lately", new Date(Date.now() - day).toISOString())] });
+    assert.deepEqual(readLedger(m.paths, { problemOf: kit.handoffRecordProblem }).chats.map((entry) => entry.threadId), ["kept", "gone-lately"]);
+    writeLedger(m.paths, [], opts);
+    assert.deepEqual(readLedger(m.paths, { problemOf: kit.handoffRecordProblem }).chats.map((entry) => entry.threadId), ["kept", "gone-lately"], "a write without chats keeps the file's");
+    const file = path.join(m.paths.handoffsDir, "ledger.json");
+    fs.writeFileSync(file, JSON.stringify({ version: 1, records: [], chats: [{ threadId: "x" }] }), { mode: 0o600 });
+    assert.match(readLedger(m.paths, { problemOf: kit.handoffRecordProblem }).reason, /a named chat: bad chat/);
   });
 
   it("reuses its parse while the file is the same one (frozen, shared), and fails closed exactly as before on every read (review of v0.3 polish)", () => {
@@ -534,6 +553,296 @@ describe("the worker", () => {
       assert.equal(refused.reason, kit.couldNotStartFresh("Inbox Concierge"));
       assert.ok(t3.calls.some((call) => call[0] === "interrupt"), "the stale run is interrupted");
       assert.ok(refused.delivery.withdrawn.includes(refused.delivery.messageId), "and withdrawn, never the owner's");
+    } finally {
+      worker.stop();
+    }
+  });
+
+  it("as built: delivers into a NEW chat of the receiver (and the answer into a new chat of the sender), so a provider that resumes the home chat's conversation (real Claude) still starts fresh", async () => {
+    const m = machine();
+    const t3 = fakeT3();
+    t3.ownerRun("thread-b", { reply: "ready" });
+    t3.hooks.detachLeaves = true;
+    let made = 0;
+    const launched = [];
+    const connect = async (body) =>
+      body({
+        launchThread: async (input) => {
+          launched.push(input);
+          return `chat-${++made}`;
+        },
+      });
+    const worker = await workerOn(m, t3, { connect });
+    try {
+      t3.ownerRun("thread-a", { text: "go", reply: block(TASK) });
+      await worker.tick();
+      await worker.tapSend(records(m)[0].id);
+      await worker.tick();
+      const [sent] = records(m);
+      assert.equal(sent.state, "working", sent.reason ?? "");
+      assert.equal(sent.delivery.threadId, "chat-1");
+      assert.equal(sent.target.threadId, "chat-1", "the record names the chat it went into");
+      assert.deepEqual(launched[0], { projectId: "project-b", title: "Handoff from Research Analyst", model: { instanceId: "claude-bots", model: "claude-haiku-4-5" } });
+      assert.equal(t3.threads.get("thread-b").messages.some((message) => message.id === sent.delivery.messageId), false, "nothing lands in B's home chat");
+      const run = t3.runOf("chat-1", sent.delivery.messageId);
+      assert.ok(run !== null && run.status === "running", "the new chat's first run");
+      // An open record's chat can't be deleted mid-delivery (Fable side chats change 5).
+      assert.equal(await worker.chatInUse("inbox-concierge", "chat-1"), true);
+      assert.equal(await worker.chatInUse("research-analyst", "chat-1"), false, "the chat is the receiver's");
+      // B answers there; the answer, once sent back, goes into a new chat of A.
+      t3.finish("chat-1", run.id, { reply: "Here's the draft." });
+      await worker.tick();
+      assert.equal(records(m)[0].state, "answer-awaiting-owner");
+      await worker.tapAnswer(sent.id);
+      await worker.tick();
+      const [back] = records(m);
+      assert.equal(back.state, "answer-delivered", back.reason ?? "");
+      assert.equal(back.answer.delivery.threadId, "chat-2");
+      assert.equal(launched[1].projectId, "project-a");
+      assert.equal(launched[1].title, "Answer from Inbox Concierge");
+      assert.equal(t3.threads.get("thread-a").messages.some((message) => message.id === back.answer.delivery.messageId), false, "nothing lands in A's home chat");
+      assert.equal(await worker.chatInUse("inbox-concierge", "chat-1"), false, "closed: deletable");
+      // The owner types into B's handoff chat: that run is handoff-class too (security review M1): no saved rule, no edit grant.
+      const typed = t3.ownerRun("chat-1", { text: "ok, go ahead", status: "running" });
+      assert.deepEqual(await worker.attributes(await t3.lookups.threadChat("chat-1"), typed.id, "chat-1"), { origin: "handoff", attended: false });
+      const home = t3.ownerRun("thread-b", { text: "and you?", status: "completed" });
+      assert.deepEqual(await worker.attributes(await t3.lookups.threadChat("thread-b"), home.id, "thread-b"), { origin: "owner", attended: true }, "the home chat stays the owner's");
+      // The new chat knows why A asked: the context A wrote with its handoff (Fable side chats change 1).
+      const answerText = t3.messageOf("chat-2", back.answer.delivery.messageId).text;
+      assert.match(answerText, new RegExp(`<asked-${back.answer.delivery.nonce}>What you wrote with it: Lisbon, Nov 12–14</asked-${back.answer.delivery.nonce}>`));
+    } finally {
+      worker.stop();
+    }
+  });
+
+  it("a Bot takes one handoff at a time: any chat of its project working, or a handoff run of its own, holds the next (Fable side chats change 4, security L1)", async () => {
+    const m = machine();
+    putBot(m.paths, m.layout, "editor", { name: "Editor", projectId: "project-c", homeThreadId: "thread-c" });
+    const t3 = fakeT3();
+    let made = 0;
+    const connect = async (body) => body({ launchThread: async (input) => t3.chatIn(`chat-${++made}`, input.projectId) });
+    const worker = await workerOn(m, t3, { connect });
+    try {
+      // B's owner works in a side chat of B: nothing is delivered into B meanwhile.
+      t3.chatIn("b-side", "project-b");
+      const ownerSide = t3.ownerRun("b-side", { text: "plan the week", status: "running" });
+      t3.ownerRun("thread-a", { text: "go", reply: block(TASK) });
+      t3.ownerRun("thread-c", { text: "go too", reply: block({ to: "inbox-concierge", task: "Check the venue's reply." }) });
+      await worker.tick();
+      for (const record of records(m)) await worker.tapSend(record.id);
+      await worker.tick();
+      assert.deepEqual(records(m).map((record) => record.state), ["queued", "queued"], "B's own side chat works");
+      assert.ok(records(m).every((record) => record.busySince), "the cards say B is busy");
+      t3.finish("b-side", ownerSide.id, { reply: "Done." });
+      await worker.tick();
+      // Two senders, one receiver: one delivery, the other waits for it.
+      assert.deepEqual(records(m).map((record) => record.state).toSorted(), ["queued", "working"]);
+      const first = records(m).find((record) => record.state === "working");
+      await worker.tick();
+      assert.equal(records(m).filter((record) => record.state === "working").length, 1, "never two handoff runs in B at once");
+      t3.finish(first.delivery.threadId, first.delivery.runId, { reply: "Checked." });
+      await worker.tick();
+      await worker.tick();
+      const second = records(m).find((record) => record.id !== first.id);
+      assert.equal(second.state, "working", second.reason ?? "");
+      assert.notEqual(second.delivery.threadId, first.delivery.threadId, "each in a chat of its own");
+    } finally {
+      worker.stop();
+    }
+  });
+
+  it("names its chat in the ledger before using it: a delivery that failed on the way tries again in the same chat, never a pile of empty ones (security review L2)", async () => {
+    const m = machine();
+    const t3 = fakeT3();
+    let made = 0;
+    const connect = async (body) => body({ launchThread: async (input) => t3.chatIn(`chat-${++made}`, input.projectId) });
+    const worker = await workerOn(m, t3, { connect });
+    const deliver = t3.lookups.deliver;
+    let failures = 2;
+    t3.lookups.deliver = async (input) => {
+      if (failures-- > 0) throw new Error("the server went away");
+      return deliver(input);
+    };
+    try {
+      t3.ownerRun("thread-a", { text: "go", reply: block(TASK) });
+      await worker.tick();
+      await worker.tapSend(records(m)[0].id);
+      await worker.tick();
+      assert.equal(records(m)[0].state, "queued");
+      assert.equal(records(m)[0].delivery.threadId, "chat-1", "named before the first try");
+      await worker.tick();
+      await worker.tick();
+      const [sent] = records(m);
+      assert.equal(sent.state, "working", sent.reason ?? "");
+      assert.equal(sent.delivery.threadId, "chat-1");
+      assert.equal(made, 1, "one chat for three tries");
+    } finally {
+      worker.stop();
+    }
+  });
+
+  it("Stop all interrupts every run in a handoff's chat, the handoff's and an answer's, through the ledger; the working one is stopped (security review M2)", async () => {
+    const m = machine();
+    putBot(m.paths, m.layout, "editor", { name: "Editor", projectId: "project-c", homeThreadId: "thread-c" });
+    const t3 = fakeT3();
+    let made = 0;
+    const connect = async (body) => body({ launchThread: async (input) => t3.chatIn(`chat-${++made}`, input.projectId) });
+    const worker = await workerOn(m, t3, { connect });
+    try {
+      // A hands to B (it answers, the answer goes back, A's result run works in A's new chat); C hands to B after.
+      t3.ownerRun("thread-a", { text: "go", reply: block(TASK) });
+      await worker.tick();
+      await worker.tapSend(records(m)[0].id);
+      await worker.tick();
+      const first = records(m)[0];
+      t3.finish(first.delivery.threadId, first.delivery.runId, { reply: "Here." });
+      await worker.tick();
+      await worker.tapAnswer(first.id);
+      await worker.tick();
+      const answered = records(m)[0];
+      assert.equal(answered.state, "answer-delivered", answered.reason ?? "");
+      t3.ownerRun("thread-c", { text: "go too", reply: block({ to: "inbox-concierge", task: "Check the venue." }) });
+      await worker.tick();
+      await worker.tapSend(records(m)[1].id);
+      await worker.tick();
+      const second = records(m)[1];
+      assert.equal(second.state, "working", second.reason ?? "");
+      const result = await worker.pause({ stopRuns: true });
+      assert.equal(result.settings.paused, true);
+      assert.equal(result.stopped, 2);
+      const interrupted = t3.calls.filter((call) => call[0] === "interrupt").map((call) => [call[1], call[2]]);
+      assert.deepEqual(interrupted.toSorted(), [[answered.answer.delivery.threadId, answered.answer.delivery.runId], [second.delivery.threadId, second.delivery.runId]].toSorted());
+      assert.deepEqual(records(m).map((record) => [record.state, record.reason]), [["answer-delivered", null], ["stopped", "You stopped your Bots."]]);
+      // A plain pause (a single Bot's Stop) interrupts nothing.
+      t3.calls.length = 0;
+      await worker.pause();
+      assert.deepEqual(t3.calls.filter((call) => call[0] === "interrupt"), []);
+    } finally {
+      worker.stop();
+    }
+  });
+
+  it("a chat a delivery ever went into stays named until it is deleted: a retry's swap, and a record the 30-day trim dropped with the launcher off over day 29 (security review B1)", async () => {
+    const m = machine();
+    const t3 = fakeT3();
+    let made = 0;
+    const deleted = [];
+    const connect = async (body) =>
+      body({
+        launchThread: async (input) => t3.chatIn(`chat-${++made}`, input.projectId),
+        archiveThread: async () => {},
+        chatRecord: async (threadId) => ({ threadId, projectId: "project-b", workspaceRoot: m.folders.b, nativeIds: [], deletedAt: null }),
+        deleteThread: async (threadId) => void deleted.push(threadId),
+      });
+    // The way out by age: a record finished 31 days ago (the launcher was off over day 29) names chat-old.
+    const longAgo = new Date(Date.now() - 31 * 24 * 60 * 60_000).toISOString();
+    const old = {
+      id: "ho_00000000000000aa", key: "handoff:item-old:0",
+      source: { botId: "research-analyst", identity: m.identity.a, threadId: "thread-a", itemId: "item-old", index: 0, runId: "run-a-old" },
+      target: { botId: "inbox-concierge", identity: m.identity.b, threadId: "chat-old" },
+      chain: { rootKind: "owner", hop: 1 }, task: "t", context: "", files: [], reply: false, removed: 0, state: "done", reason: null,
+      consent: { by: "tap", at: longAgo },
+      delivery: { messageId: "msg-old", attempt: 1, nonce: "a3f9c21e", runId: "run-old", reservedAt: null, startedAt: longAgo, files: [], withdrawn: [], baseline: 0, priorNatives: [], threadId: "chat-old" },
+      answer: null, createdAt: longAgo, updatedAt: longAgo,
+    };
+    // An earlier build named no chats; the first tidy names it (while the record is still read), then any write trims the record.
+    writeLedger(m.paths, [old], { problemOf: kit.handoffRecordProblem, nowMs: Date.now() - 24 * 60 * 60_000, openStates: kit.OPEN_HANDOFF_STATES });
+    t3.chatIn("chat-old", "project-b");
+    const typedOld = t3.ownerRun("chat-old", { text: "and one more thing" });
+    const worker = await workerOn(m, t3, { connect, sweepMs: 1e9 });
+    try {
+      // The way out by a retry: the first attempt's chat got a run (the owner typed there), so the retry makes a new one.
+      t3.ownerRun("thread-a", { text: "go", reply: block(TASK) });
+      await worker.tick();
+      const [, first] = [null, records(m).find((record) => record.state === "awaiting-owner")];
+      await worker.tapSend(first.id);
+      const deliver = t3.lookups.deliver;
+      t3.lookups.deliver = async () => {
+        throw new Error("the server went away");
+      };
+      await worker.tick();
+      t3.lookups.deliver = deliver;
+      assert.equal(records(m).find((record) => record.id === first.id).delivery.threadId, "chat-1");
+      const typed = t3.ownerRun("chat-1", { text: "is this where it goes?" });
+      await worker.tick();
+      const sent = records(m).find((record) => record.id === first.id);
+      assert.equal(sent.delivery.threadId, "chat-2", "the retry went into a new chat");
+      assert.equal(records(m).some((record) => record.id === old.id), false, "the trim dropped the month-old record");
+      const named = readLedger(m.paths, { problemOf: kit.handoffRecordProblem }).chats.map((chat) => chat.threadId).toSorted();
+      assert.deepEqual(named, ["chat-1", "chat-2", "chat-old"]);
+      // Both chats out of their records' sight still make every run there handoff-class.
+      assert.deepEqual(await worker.attributes(await t3.lookups.threadChat("chat-1"), typed.id, "chat-1"), { origin: "handoff", attended: false });
+      assert.deepEqual(await worker.attributes(await t3.lookups.threadChat("chat-old"), typedOld.id, "chat-old"), { origin: "handoff", attended: false });
+      const listed = await worker.list("inbox-concierge");
+      assert.deepEqual(listed.chats.map((chat) => chat.threadId).toSorted(), ["chat-1", "chat-2", "chat-old"], "bot-web reads them too");
+    } finally {
+      worker.stop();
+    }
+  });
+
+  it("a closed handoff's chat is archived once; beyond the newest 20 closed per Bot, a month old, or never started, it is deleted through the chat-delete plan, unless the owner typed there (archived); the record stays (Fable side chats change 3, optional 6; security review B2)", async () => {
+    const m = machine();
+    const t3 = fakeT3();
+    const archived = [];
+    const deleted = [];
+    const connect = async (body) =>
+      body({
+        archiveThread: async (threadId) => void archived.push(threadId),
+        chatRecord: async (threadId) => (deleted.includes(threadId) ? null : { threadId, projectId: "project-b", workspaceRoot: m.folders.b, nativeIds: [], deletedAt: null }),
+        deleteThread: async (threadId) => void deleted.push(threadId),
+      });
+    const at = (minutesAgo) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+    const closed = (n, { minutesAgo = n, startedAt = at(minutesAgo + 1), state = "done" } = {}) => ({
+      id: `ho_${String(n).padStart(16, "0")}`,
+      key: `handoff:item-${n}:0`,
+      source: { botId: "research-analyst", identity: m.identity.a, threadId: "thread-a", itemId: `item-${n}`, index: 0, runId: `run-a-${n}` },
+      target: { botId: "inbox-concierge", identity: m.identity.b, threadId: `chat-${n}` },
+      chain: { rootKind: "owner", hop: 1 },
+      task: "t",
+      context: "",
+      files: [],
+      reply: false,
+      removed: 0,
+      state,
+      reason: null,
+      consent: { by: "tap", at: at(minutesAgo + 2) },
+      delivery: { messageId: `msg-${n}`, attempt: 1, nonce: "a3f9c21e", runId: startedAt === null ? null : `run-${n}`, reservedAt: null, startedAt, files: [], withdrawn: [], baseline: 0, priorNatives: [], threadId: `chat-${n}` },
+      answer: null,
+      createdAt: at(minutesAgo + 3),
+      updatedAt: at(minutesAgo),
+    });
+    const ledger = [...Array.from({ length: 22 }, (_, index) => closed(index + 1)), closed(23, { minutesAgo: 29.5 * 24 * 60 }), closed(24, { minutesAgo: 0.5, startedAt: null, state: "refused" }), { ...closed(25, { minutesAgo: 0.2 }), state: "working" }];
+    writeLedger(m.paths, ledger, { problemOf: kit.handoffRecordProblem, nowMs: Date.now(), openStates: kit.OPEN_HANDOFF_STATES });
+    const worker = await workerOn(m, t3, { connect, sweepMs: 0 });
+    try {
+      for (const record of ledger) {
+        t3.chatIn(record.delivery.threadId, "project-b");
+        // The delivery's run (the server's message), unless it never started.
+        if (record.delivery.startedAt !== null) {
+          const t = t3.threads.get(record.delivery.threadId);
+          t.messages.push({ id: record.delivery.messageId, role: "user", text: "<handoff-a3f9c21e …>", creationSource: "server" });
+          t.runs.push({ id: record.delivery.runId, ordinal: 1, status: "completed", userMessageId: record.delivery.messageId, startedAt: record.delivery.startedAt, completedAt: record.delivery.startedAt });
+        }
+        t3.emit(record.delivery.threadId);
+      }
+      // The owner typed in chat-22: past the newest 20, it is archived, never deleted (security review B2).
+      t3.threads.get("chat-22").messages.push({ id: "owner-typed", role: "user", text: "thanks", creationSource: "web" });
+      await worker.tick();
+      // The newest 20 closed that ran: archived, kept; the 21st, the month-old one and the never-started one: deleted.
+      assert.deepEqual(archived.toSorted(), [...Array.from({ length: 20 }, (_, index) => `chat-${index + 1}`), "chat-22"].toSorted());
+      assert.deepEqual(deleted.toSorted(), ["chat-21", "chat-23", "chat-24"].toSorted());
+      assert.ok(!archived.includes("chat-25") && !deleted.includes("chat-25"), "an open one's chat is left alone");
+      const after = records(m);
+      assert.equal(after.length, 25, "every record stays");
+      assert.ok(after.find((record) => record.id === closed(1).id).delivery.archivedAt);
+      assert.ok(after.find((record) => record.id === closed(21).id).delivery.deletedAt);
+      // Archived once: the owner may bring one back.
+      archived.length = 0;
+      await worker.tick();
+      // Only the one that was open: its run had finished, so the first tick closed it after its sweep.
+      assert.deepEqual(archived, ["chat-25"]);
+      // A deleted one isn't asked for again; the newly closed one pushes the 20th out.
+      assert.deepEqual(deleted.toSorted(), ["chat-20", "chat-21", "chat-23", "chat-24"].toSorted());
     } finally {
       worker.stop();
     }

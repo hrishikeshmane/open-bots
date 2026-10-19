@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { findRunCopy, findT3Copy, findThreadCopy, namesRun, namesT3, namesThread } from "../check-no-t3-copy.mjs";
+import { findRunCopy, findSeatCopy, findT3Copy, findThreadCopy, namesRun, namesSeat, namesT3, namesThread } from "../check-no-t3-copy.mjs";
 
 // Built at runtime so this file holds no such string itself.
 const NAME = ["T", "3"].join("");
@@ -163,6 +163,46 @@ describe("findThreadCopy (a chat, to a person)", () => {
     try {
       assert.deepEqual(findThreadCopy({ root }), []);
       assert.equal(findThreadCopy({ root, internal: new Map() }).length, 1, "the harness folder is internal");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("counts a marker only inside a comment, never inside a string (round-4 review)", () => {
+    const root = tree({
+      "apps/openbots/src/control/copy.mjs": [
+        'const a = "Writer has no seat here (seat-copy-ok)";',
+        'const b = "Open the thread thread-copy-ok";',
+        'const c = "T3 is down t3-copy-ok";',
+        'const d = `the thread ${"thread-copy-ok"} is gone`;',
+        'const e = "Writer has no seat here"; // seat-copy-ok: a test of the comment form',
+        "/* thread-copy-ok: a block comment above */",
+        'const f = "Open the thread";',
+      ].join("\n"),
+    });
+    try {
+      assert.deepEqual(findSeatCopy({ root, internal: new Map() }).map((entry) => entry.line), [1]);
+      assert.deepEqual(findThreadCopy({ root, internal: new Map() }).map((entry) => entry.line), [2, 4]);
+      assert.deepEqual(findT3Copy({ root, internal: new Map() }).map((entry) => entry.line), [3]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("catches \"seat\" in a sentence a person reads, never code or a marked string (v0.5 QA)", () => {
+    assert.equal(namesSeat("Writer has no seat in this room any more."), true);
+    assert.equal(namesSeat("seatOf"), false);
+    assert.equal(namesSeat("Seats"), true);
+    const root = tree({
+      "apps/openbots/src/control/roomHost.mjs": [
+        "const a = `${name} has no seat in this room any more.`;",
+        'const b = "room-seat";',
+        '// seat-copy-ok: another app\'s own words, matched, never shown',
+        'const c = /^Your seat type doesn\'t include usage$/;',
+      ].join("\n"),
+    });
+    try {
+      assert.deepEqual(findSeatCopy({ root, internal: new Map() }).map((entry) => entry.line), [1]);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

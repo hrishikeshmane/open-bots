@@ -19,6 +19,7 @@
  *                                   <dir>/fake-agent-<pid>.ndjson (debugging)
  */
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
@@ -64,6 +65,36 @@ let currentModel: string = MODELS[0].value;
  */
 const sessions = new SessionRegistry(undefined, (cwd) => loadSessionInstructions(cwd));
 
+/**
+ * `--resume`: a session's conversation outlives this process, as Claude's does (its transcript):
+ * each message is kept in `<OPEN_BOTS_FAKE_STATE_DIR or the temp dir>/openbots-fake-sessions/<id>.json`,
+ * read back on `session/resume`, so `/recall` shows what carried over (security review L4).
+ */
+const resumes = process.argv.includes("--resume") || process.env.OPEN_BOTS_FAKE_RESUME === "1";
+const historyDir = NodePath.join(process.env.OPEN_BOTS_FAKE_STATE_DIR ?? NodeOS.tmpdir(), "openbots-fake-sessions");
+const historyFile = (id: string) => NodePath.join(historyDir, `${id.replace(/[^A-Za-z0-9_-]/g, "_")}.json`);
+function loadHistory(id: string): Array<string> {
+  try {
+    const value: unknown = JSON.parse(NodeFS.readFileSync(historyFile(id), "utf8"));
+    return Array.isArray(value) ? value.filter((line): line is string => typeof line === "string").slice(-50) : [];
+  } catch {
+    return [];
+  }
+}
+function saveHistory(id: string, history: ReadonlyArray<string>): void {
+  if (!resumes) return;
+  try {
+    NodeFS.mkdirSync(historyDir, { recursive: true, mode: 0o700 });
+    NodeFS.writeFileSync(historyFile(id), JSON.stringify(history.slice(-50)), { mode: 0o600 });
+  } catch {
+    // history never breaks the agent
+  }
+}
+const recallReply = (history: ReadonlyArray<string>) =>
+  history.length === 0
+    ? "**Fake agent** (no model was called): nothing came before in this conversation."
+    : `**Fake agent** (no model was called). Earlier in this conversation:\n${history.map((line, index) => `${index + 1}. ${line}`).join("\n")}`;
+
 function configOptions(): ReadonlyArray<AcpSchema.SessionConfigOption> {
   return [
     {
@@ -101,6 +132,21 @@ const program = Effect.gen(function* () {
     Effect.sync(() => ({ sessionId: sessions.create(request.cwd).id, configOptions: configOptions() })),
   );
 
+  // `--resume` (or OPEN_BOTS_FAKE_RESUME=1): resume a session by its id, as real Claude does after
+  // T3 detaches it (ClaudeAdapterV2 `resume: nativeThreadId`): the next run keeps the same native
+  // conversation. Without it T3's resume fails and it starts a fresh one, which hid the rooms
+  // finding (docs/hld/handoffs-rooms.md "Rooms phase 1 as built") from every fake-agent test.
+  if (resumes) {
+    yield* agent.handleResumeSession((request) =>
+      Effect.gen(function* () {
+        const id = String(request.sessionId);
+        if (sessions.get(id) === undefined) sessions.create(request.cwd, id).history = loadHistory(id);
+        yield* trace({ event: "resume", sessionId: id });
+        return { configOptions: configOptions() };
+      }),
+    );
+  }
+
   yield* agent.handleSetSessionConfigOption((request) =>
     Effect.sync(() => {
       if (request.configId === "model" && typeof request.value === "string") {
@@ -131,12 +177,17 @@ const program = Effect.gen(function* () {
     const { session, running, prompt, superseded, idPrefix } = sessions.startPrompt(sessionId, process.cwd());
     return Effect.gen(function* () {
       if (superseded) yield* trace({ event: "superseded", sessionId });
-      const selection = selectScript(extractUserRequest(promptText(request)), {
+      const asked = extractUserRequest(promptText(request));
+      const earlier = [...session.history];
+      const selection = selectScript(asked, {
         ...(process.env.OPEN_BOTS_FAKE_DEFAULT_SCRIPT === undefined
           ? {}
           : { defaultScript: process.env.OPEN_BOTS_FAKE_DEFAULT_SCRIPT }),
         personaReply: () => instructionsReply(session.instructions, session.token),
+        recallReply: () => recallReply(earlier),
       });
+      session.history.push(asked.replace(/\s+/g, " ").slice(0, 200));
+      saveHistory(sessionId, session.history);
       const host: ScriptHost<AcpError.AcpError> = {
         update: (update) => agent.client.sessionUpdate({ sessionId, update }),
         requestPermission: (permission) => agent.client.requestPermission({ ...permission, sessionId }),

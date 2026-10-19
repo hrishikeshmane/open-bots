@@ -67,8 +67,46 @@ async function onServer(connect, run, what) {
  */
 export const CHAT_RESWEEP_MS = Object.freeze([3_000, 15_000, 120_000]);
 
-/** `connect(body)`: the launcher's T3 session (limits/t3.mjs t3Connector), or null (no T3 here). */
-export function chatsRoutes({ paths, connect = null, resweepMs = CHAT_RESWEEP_MS, schedule = (run, ms) => void setTimeout(run, ms).unref?.(), log = () => {} }) {
+/**
+ * Deletes side chat `threadId` of Bot `botId` (the route's plan, and the handoff worker's prune of
+ * closed handoffs' chats): it must be a thread of the Bot's project in the Bot folder, never its
+ * home chat or an earlier one; T3 deletes it, then its transcripts, per-session files and T3's log
+ * go, and again at `resweepMs`. Throws a GuardError (404, 409, 503).
+ */
+export async function deleteBotChat({ paths, connect, botId, threadId, resweepMs = CHAT_RESWEEP_MS, schedule = (run, ms) => void setTimeout(run, ms).unref?.(), log = () => {} }) {
+  Bots.assertBotId(botId);
+  if (typeof threadId !== "string" || !SAFE_ID.test(threadId)) throw new GuardError(400, "not a chat id");
+  const state = Bots.storedBotState(paths, botId);
+  if (state === null) throw new GuardError(404, `no stored state for Bot "${botId}"`);
+  if (state.homeThreadId === threadId || (state.previousThreadIds ?? []).includes(threadId)) throw new GuardError(409, "the Bot's home chat can't be deleted here");
+  const { folder } = Bots.botFolder(paths, botId);
+  if (connect === null) throw new GuardError(503, "the launcher isn't connected to the server");
+  const record = await onServer(connect, (session) => session.chatRecord(threadId), "answer");
+  if (record === null) throw new GuardError(404, "no such chat");
+  // The Bot's own project, and that project in the Bot folder: a folder alone could be another project's.
+  if (record.projectId !== state.projectId || record.workspaceRoot === null || canonicalPath(record.workspaceRoot) !== canonicalPath(folder)) {
+    throw new GuardError(409, "not a chat of this Bot");
+  }
+  await onServer(connect, (session) => session.deleteThread(threadId), "delete the chat");
+  const sessionIds = record.nativeIds;
+  const transcripts = removeChatTranscripts(paths, botId, { threadId, sessionIds, projectId: state.projectId });
+  // T3 closes the deleted thread's session after the delete, and a run cut off mid-turn can
+  // still write: the same sessions (those that ran in the Bot folder, or that record no folder
+  // at all: what a closing session writes back) and log, later.
+  for (const delay of resweepMs) {
+    schedule(() => {
+      const again = removeChatTranscripts(paths, botId, { threadId, sessionIds, projectId: state.projectId });
+      if (again.kept.length > 0) log(`a deleted chat's log (${botId}/${threadId}): ${again.kept.join("; ")}`);
+    }, delay);
+  }
+  return { deleted: true, transcripts };
+}
+
+/**
+ * `connect(body)`: the launcher's T3 session (limits/t3.mjs t3Connector), or null (no T3 here).
+ * `inUse(botId, threadId)`: whether an open handoff record's delivery names the chat (the worker's).
+ */
+export function chatsRoutes({ paths, connect = null, inUse = null, resweepMs = CHAT_RESWEEP_MS, schedule = (run, ms) => void setTimeout(run, ms).unref?.(), log = () => {} }) {
   const storedState = (botId) => {
     Bots.assertBotId(botId);
     const state = Bots.storedBotState(paths, botId);
@@ -83,29 +121,9 @@ export function chatsRoutes({ paths, connect = null, resweepMs = CHAT_RESWEEP_MS
         Bots.assertBotId(params.bot);
         const threadId = params.thread;
         if (typeof threadId !== "string" || !SAFE_ID.test(threadId)) throw new GuardError(400, "not a chat id");
-        const state = storedState(params.bot);
-        if (state.homeThreadId === threadId || (state.previousThreadIds ?? []).includes(threadId)) throw new GuardError(409, "the Bot's home chat can't be deleted here");
-        const { folder } = Bots.botFolder(paths, params.bot);
-        if (connect === null) throw new GuardError(503, "the launcher isn't connected to the server");
-        const record = await onServer(connect, (session) => session.chatRecord(threadId), "answer");
-        if (record === null) throw new GuardError(404, "no such chat");
-        // The Bot's own project, and that project in the Bot folder: a folder alone could be another project's.
-        if (record.projectId !== state.projectId || record.workspaceRoot === null || canonicalPath(record.workspaceRoot) !== canonicalPath(folder)) {
-          throw new GuardError(409, "not a chat of this Bot");
-        }
-        await onServer(connect, (session) => session.deleteThread(threadId), "delete the chat");
-        const sessionIds = record.nativeIds;
-        const transcripts = removeChatTranscripts(paths, params.bot, { threadId, sessionIds, projectId: state.projectId });
-        // T3 closes the deleted thread's session after the delete, and a run cut off mid-turn can
-        // still write: the same sessions (those that ran in the Bot folder, or that record no folder
-        // at all: what a closing session writes back) and log, later.
-        for (const delay of resweepMs) {
-          schedule(() => {
-            const again = removeChatTranscripts(paths, params.bot, { threadId, sessionIds, projectId: state.projectId });
-            if (again.kept.length > 0) log(`a deleted chat's log (${params.bot}/${threadId}): ${again.kept.join("; ")}`);
-          }, delay);
-        }
-        return { deleted: true, transcripts };
+        // A chat an open handoff delivers into (its run, or the answer's) can't go mid-delivery (Fable side chats change 5).
+        if (inUse !== null && (await inUse(params.bot, threadId))) throw new GuardError(409, "a handoff is still using this chat; stop it first, or wait for it to finish");
+        return deleteBotChat({ paths, connect, botId: params.bot, threadId, resweepMs, schedule, log });
       },
     ],
     [

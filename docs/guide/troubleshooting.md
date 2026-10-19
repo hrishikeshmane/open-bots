@@ -2,7 +2,7 @@
 
 Start with `openbots status` and `openbots logs`. Still stuck? Open an issue on this repository.
 
-**Set up (or Settings › Safety) says "Bash sandbox": Bot sessions refuse to start.**
+**Set up (or Settings › Advanced › Bots runtime › Sandbox) says "Bash sandbox": Bot sessions refuse to start.**
 `bwrap` or `socat` is missing. Install them (`sudo apt install bubblewrap socat` or
 `sudo dnf install bubblewrap socat`), or without root follow
 [the sandbox without root](sandbox-without-root.md). `openbots tools status` shows what's

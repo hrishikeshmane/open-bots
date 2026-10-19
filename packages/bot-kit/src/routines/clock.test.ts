@@ -106,6 +106,7 @@ describe("the launcher's record and its worker", () => {
     baseRunCount: 0,
     wrote: { timeOfDay: "05:30", weekdays: null },
     state: null,
+    catchUp: false,
     savedAt: "2026-10-16T00:00:00.000Z",
     ...patch,
   });
@@ -194,7 +195,7 @@ describe("across DST, against T3's own next-run rule (review: never twice on the
     let schedule = safeServerSchedule(when, zone, serverZone, now)!.schedule;
     let nextRunAt = t3NextRun(schedule, serverZone, now);
     let runCount = 0;
-    let entry: RoutineClockEntry = { botId: "chief", timeZone: zone, when, source: null, baseRunCount: 0, wrote: { timeOfDay: schedule.timeOfDay, weekdays: schedule.weekdays ?? null }, state: null, savedAt: fromIso };
+    let entry: RoutineClockEntry = { botId: "chief", timeZone: zone, when, source: null, baseRunCount: 0, wrote: { timeOfDay: schedule.timeOfDay, weekdays: schedule.weekdays ?? null }, state: null, catchUp: false, savedAt: fromIso };
     const fires: Array<number> = [];
     const end = at(toIso);
     while (now < end) {

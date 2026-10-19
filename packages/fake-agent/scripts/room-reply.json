@@ -1,0 +1,7 @@
+{
+  "title": "Room reply: what a member says in a room",
+  "description": "Runs by itself for a delivered `<room-…>` message with no command for this member (`{{from}}` is its own mention name, `{{input}}` the owner's message or the handed-over task): a short reply for the room.",
+  "chunkMs": 12,
+  "steps": [{ "say": "Here's my take as @{{from}}: start with the onboarding checklist, keep the launch post under 150 words, and ship it Tuesday." }],
+  "qa": [{ "name": "default", "expect": { "items": ["assistant_message"], "text": ["Here's my take"] } }]
+}

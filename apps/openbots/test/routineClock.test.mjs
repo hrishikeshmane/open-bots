@@ -155,11 +155,18 @@ describe("the routine clock's routes", () => {
     const withItem = { ...entry, source: "proposal:assistant_message:thread%3Aabc:run-1:0" };
     const saved = await request(port, { method: "PUT", url: `/v1/routines/clock/${encodeURIComponent(id)}`, token, body: withItem });
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
-    assert.deepEqual({ ...saved.body.routines[id], savedAt: "x" }, { ...withItem, state: "pending", savedAt: "x" });
-    for (const bad of [{ ...entry, botId: "../etc" }, { ...entry, when: { kind: "cron" } }, { ...entry, source: "javascript:x" }, "nope"]) {
+    assert.deepEqual({ ...saved.body.routines[id], savedAt: "x" }, { ...withItem, state: "pending", catchUp: false, savedAt: "x" });
+    // "Catch up on start": kept for a daily routine, never for a once reminder; off unless sent.
+    const daily = { ...entry, when: { kind: "daily", time: "07:30", weekdays: null }, source: null, wrote: { timeOfDay: "05:30", weekdays: null } };
+    assert.equal((await request(port, { method: "PUT", url: "/v1/routines/clock/daily-1", token, body: { ...daily, catchUp: true } })).body.routines["daily-1"].catchUp, true);
+    assert.equal((await request(port, { method: "PUT", url: "/v1/routines/clock/daily-1", token, body: daily })).body.routines["daily-1"].catchUp, false);
+    assert.equal((await request(port, { method: "PUT", url: "/v1/routines/clock/once-3", token, body: { ...entry, catchUp: true } })).body.routines["once-3"].catchUp, false);
+    for (const bad of [{ ...entry, botId: "../etc" }, { ...entry, when: { kind: "cron" } }, { ...entry, source: "javascript:x" }, { ...daily, catchUp: "yes" }, "nope"]) {
       assert.equal((await request(port, { method: "PUT", url: "/v1/routines/clock/once-2", token, body: bad })).status, 400, JSON.stringify(bad));
     }
     assert.equal((await request(port, { method: "PUT", url: "/v1/routines/clock/..%2Fx", token, body: entry })).status, 400);
+    await request(port, { method: "DELETE", url: "/v1/routines/clock/daily-1", token });
+    await request(port, { method: "DELETE", url: "/v1/routines/clock/once-3", token });
     assert.deepEqual((await request(port, { method: "DELETE", url: `/v1/routines/clock/${encodeURIComponent(id)}`, token })).body.routines, {});
   });
 

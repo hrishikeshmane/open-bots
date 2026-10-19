@@ -34,6 +34,8 @@ export interface MarkerOptions {
   readonly outcome?: (Pick<RunOutcome, "kind" | "reason" | "resets" | "resetAt"> & { readonly at: string | null; readonly queuedRuns?: number }) | null;
   /** A slot T3 skipped (`missedRun`). */
   readonly missed?: MissedRun | null;
+  /** "Catch up on start" is off: a slot skipped while the computer was off is expected, so the marker is muted. */
+  readonly missedQuietly?: boolean;
   /** A next run long past, or a run past its window (`overdueRun`). */
   readonly overdue?: OverdueRun | null;
   /** Paused by the launcher's automatic-work limit (and still paused): resumes at midnight. */
@@ -107,7 +109,7 @@ export function routineMarker(routine: Pick<RoutineView, "enabled" | "lastRunAt"
     return {
       kind: "missed",
       label: `Missed ${sinceAt(missed.dueAt, options)}`,
-      tone: "warn",
+      tone: options.missedQuietly === true ? "muted" : "warn",
       title: `Its run ${relativeAt(missed.dueAt, options)} didn't happen: the server skips a fixed-time run more than 10 minutes late (it was off or asleep).${more}`,
     };
   }

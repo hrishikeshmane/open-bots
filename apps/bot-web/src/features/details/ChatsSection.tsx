@@ -8,7 +8,7 @@
  * rules are the Bot's, so they apply in every chat. On phones it is in the details sheet; opening
  * a chat closes the sheet.
  */
-import { chatPathSegment, chatRunAt, chatRunStatus, groupChats, MAX_CHAT_TITLE, type BotChat, type RoutineChatGroup } from "@open-bots/bot-kit/bots";
+import { chatPathSegment, chatRunAt, chatRunStatus, groupChats, MAX_CHAT_TITLE, type BotChat, type HandoffChatGroup, type RoutineChatGroup } from "@open-bots/bot-kit/bots";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -26,7 +26,7 @@ import { showToast } from "@open-bots/bot-ui/components/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { ArchiveIcon, ArchiveRestoreIcon, ChevronRightIcon, HouseIcon, MessageCircleIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, Repeat2Icon, Trash2Icon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftRightIcon, ChevronRightIcon, HouseIcon, MessageCircleIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, Repeat2Icon, Trash2Icon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
@@ -34,6 +34,8 @@ import { useShell } from "../../app/shell/ShellContext";
 import { t3 } from "../../connection/client";
 import { useIsPhoneCredential } from "../../connection/control";
 import { archiveBotChat, deleteBotChat, renameBotChat, startBotChat, useBotChats } from "../../lib/bots";
+import { useBotHandoffs } from "../../lib/handoffs";
+import { useHandoffBots } from "../chat/handoffChat";
 import { useLongPress } from "../../lib/hold";
 import { botChatOfPath } from "../../lib/presence";
 import { draftKey, requestComposerFocus } from "../chat/composerDraft";
@@ -57,16 +59,23 @@ function whenText(iso: string, nowMs: number): string {
 const subtitleOf = (chat: BotChat, nowMs: number) => {
   const when = whenText(chat.activityAt, nowMs);
   if (chat.routineId !== null) return when ? `Routine run · ${when}` : "Routine run";
+  if (chat.handoffId !== null) return when ? `Handoff · ${when}` : "Handoff";
   return when;
 };
 
-const RUN_STATUS: Readonly<Record<ReturnType<typeof chatRunStatus>, string>> = { done: "Done", failed: "Failed", running: "Running" };
+/** A handoff chat's line: who it came from ("From Research Analyst · 3:14 PM", design r2), from the ledger. */
+const handoffLine = (chat: BotChat, nowMs: number, from: string | null) => {
+  const when = whenText(chat.activityAt, nowMs);
+  return from === null ? subtitleOf(chat, nowMs) : `From ${from}${when ? ` · ${when}` : ""}`;
+};
 
-/** "7 runs · last 7:30 AM", or one run's own line. */
-const groupLine = (group: RoutineChatGroup, nowMs: number) => {
+const RUN_STATUS: Readonly<Record<ReturnType<typeof chatRunStatus>, string>> = { done: "Done", failed: "Failed", running: "Running", waiting: "Waits for you" };
+
+/** "7 runs · last 7:30 AM" ("4 · last 3:14 PM" for handoffs), or one run's own line. */
+const groupLine = (group: Pick<RoutineChatGroup, "latest" | "runs">, nowMs: number, handoffs = false) => {
   const when = whenText(group.latest.activityAt, nowMs);
   // run-copy-ok: a routine's runs in a fresh chat ("7 runs · last 7:30 AM").
-  return group.runs.length === 1 ? subtitleOf(group.latest, nowMs) : `${group.runs.length} runs${when ? ` · last ${when}` : ""}`;
+  return group.runs.length === 1 ? subtitleOf(group.latest, nowMs) : `${group.runs.length}${handoffs ? "" : " runs"}${when ? ` · last ${when}` : ""}`;
 };
 
 export interface RowActions {
@@ -241,9 +250,12 @@ export function ChatRow(props: {
   );
 }
 
-/** A routine that runs in fresh chats: its newest run, and its runs when unfolded. */
+/** A routine that runs in fresh chats (or the handoffs' chats, `handoffs`): its newest run, and its runs when unfolded. */
 function RoutineGroup(props: {
-  readonly group: RoutineChatGroup;
+  readonly group: RoutineChatGroup | (HandoffChatGroup & { readonly routineId: "handoffs"; readonly title: "Handoffs" });
+  readonly handoffs?: boolean;
+  /** A handoff chat's other Bot, by name (the ledger's), or null. */
+  readonly fromOf?: (chat: BotChat) => string | null;
   readonly currentId: string | null;
   readonly nowMs: number;
   readonly open: (chat: BotChat) => void;
@@ -272,11 +284,11 @@ function RoutineGroup(props: {
         current={single && props.currentId === group.latest.threadId}
         {...(single ? {} : { expanded: unfolded })}
         extra={chevron}
-        heading={group.title}
-        icon={<Repeat2Icon />}
+        heading={single && props.handoffs ? group.latest.title : group.title}
+        icon={props.handoffs ? <ArrowLeftRightIcon /> : <Repeat2Icon />}
         nowMs={props.nowMs}
         onOpen={() => (single ? props.open(group.latest) : setUnfolded(!unfolded))}
-        subtitle={groupLine(group, props.nowMs)}
+        subtitle={single && props.handoffs ? handoffLine(group.latest, props.nowMs, props.fromOf?.(group.latest) ?? null) : groupLine(group, props.nowMs, props.handoffs === true)}
         testId={single ? "chat-row" : "chat-group-row"}
       />
       {unfolded && !single ? (
@@ -286,11 +298,11 @@ function RoutineGroup(props: {
               actions={props.actions}
               chat={chat}
               current={props.currentId === chat.threadId}
-              heading={headings[index]}
+              heading={props.handoffs ? chat.title : headings[index]}
               key={chat.threadId}
               nowMs={props.nowMs}
               onOpen={() => props.open(chat)}
-              subtitle={RUN_STATUS[chatRunStatus(chat.thread)]}
+              subtitle={props.handoffs ? handoffLine(chat, props.nowMs, props.fromOf?.(chat) ?? null) : RUN_STATUS[chatRunStatus(chat.thread)]}
             />
           ))}
         </RowList>
@@ -304,6 +316,8 @@ export function ChatsSection(props: DetailsSectionProps) {
   const slug = state.status === "ready" ? state.bot.slug : null;
   const botName = state.status === "ready" ? state.bot.name : "the Bot";
   const chats = useBotChats(slug, { archived: true });
+  const handoffLedger = useBotHandoffs(slug);
+  const handoffBots = useHandoffBots();
   // A phone (a device token) starts, renames and archives chats; deleting one is the computer's.
   const phoneCredential = useIsPhoneCredential();
   const routines = useAtomValue(t3.routines.listAtom(chats.environmentId));
@@ -339,7 +353,7 @@ export function ChatsSection(props: DetailsSectionProps) {
   const shown = slug === null ? null : botChatOfPath(pathname, slug);
   const currentId = shown === null || chats.home === null ? null : (shown.threadId ?? chats.home.threadId);
   // The chat on screen is an archived one: its fold opens, so it shows where it is.
-  const currentArchived = currentId !== null && chats.archived.some((chat) => chat.threadId === currentId);
+  const currentArchived = currentId !== null && chats.archived.some((chat) => chat.threadId === currentId && chat.handoffId === null);
   useEffect(() => {
     if (currentArchived) setShowArchived(true);
   }, [currentArchived]);
@@ -387,7 +401,13 @@ export function ChatsSection(props: DetailsSectionProps) {
     },
     onDelete: phoneCredential ? null : (chat) => setConfirm(chat),
   };
-  const grouped = groupChats(chats.chats, routines.routines);
+  const grouped = groupChats(chats.chats, routines.routines, chats.archived);
+  // Who a handoff chat's words came from: the record's other Bot.
+  const fromOf = (chat: BotChat): string | null => {
+    const record = handoffLedger.records.find((candidate) => candidate.id === chat.handoffId);
+    if (record === undefined) return null;
+    return handoffBots.identityOf(record.target.botId === slug ? record.source.botId : record.target.botId).name;
+  };
   const own = all ? grouped.own : grouped.own.slice(0, FIRST_CHATS);
   const row = (chat: BotChat) => <ChatRow actions={actions} chat={chat} current={currentId === chat.threadId} key={chat.threadId} nowMs={nowMs} onOpen={() => open(chat)} />;
   return (
@@ -413,6 +433,8 @@ export function ChatsSection(props: DetailsSectionProps) {
         {grouped.groups.map((group) => (
           <RoutineGroup actions={actions} currentId={currentId} group={group} key={group.routineId} nowMs={nowMs} open={open} />
         ))}
+        {/* The chats handoffs ran in, one row (Fable side chats change 2): archived ones too. */}
+        {grouped.handoffs !== null ? <RoutineGroup actions={actions} currentId={currentId} fromOf={fromOf} group={{ ...grouped.handoffs, routineId: "handoffs", title: "Handoffs" }} handoffs key="handoffs" nowMs={nowMs} open={open} /> : null}
       </RowList>
       {grouped.own.length > FIRST_CHATS ? (
         <button className="mt-1 px-0 text-xs text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-[13.5px]" data-testid="chats-all" onClick={() => setAll(!all)} type="button">
@@ -420,7 +442,7 @@ export function ChatsSection(props: DetailsSectionProps) {
         </button>
       ) : null}
       {/* No explainer under the list (simplify-v04 change 2): "+" starts one, and a new side chat says what it is. */}
-      {chats.archived.length > 0 ? (
+      {grouped.archived.length > 0 ? (
         <div className="mt-2">
           <button
             aria-expanded={showArchived}
@@ -430,9 +452,9 @@ export function ChatsSection(props: DetailsSectionProps) {
             type="button"
           >
             <ChevronRightIcon aria-hidden="true" className={cn("size-3 transition-transform duration-150 ease-out motion-reduce:transition-none", showArchived && "rotate-90")} />
-            Archived ({chats.archived.length})
+            Archived ({grouped.archived.length})
           </button>
-          {showArchived ? <RowList label="Archived chats">{chats.archived.map(row)}</RowList> : null}
+          {showArchived ? <RowList label="Archived chats">{grouped.archived.map(row)}</RowList> : null}
         </div>
       ) : null}
       {note ? (

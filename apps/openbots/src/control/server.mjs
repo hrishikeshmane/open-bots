@@ -120,6 +120,7 @@ import { clockRoutes } from "../limits/clock.mjs";
 import { createClaims } from "./ruleClaims.mjs";
 import { rulesRoutes } from "./rulesApi.mjs";
 import { handoffsRoutes } from "./handoffsApi.mjs";
+import { roomsRoutes } from "./roomsApi.mjs";
 import { chatsRoutes } from "./chatsApi.mjs";
 import { createLimitsService } from "../limits/service.mjs";
 import { MAX_NOTIFICATIONS_BODY, readNotificationsConfig } from "../notify/config.mjs";
@@ -302,6 +303,8 @@ export async function startControlServer({
   ruleClaims = createClaims(),
   /** The handoff worker (handoffWorker.mjs, with the launcher's T3 session); null: handoffs are off (503). */
   handoffWorker = null,
+  /** The room host (roomHost.mjs, with the launcher's T3 session); null: rooms are off (503). */
+  roomHost = null,
   /** The launcher's T3 session (limits/t3.mjs t3Connector), for a side chat's delete; null: none here. */
   t3Connect = null,
   /** Phones' credentials (devices.mjs); one is made on the control dir when not given. */
@@ -515,6 +518,8 @@ export async function startControlServer({
   /** codex-bots approval lookups since start: how many found the model's call, the last that did not. */
   const codexChecks = { read: 0, unread: 0, lastReadAt: null, lastUnread: null };
   const query = (request) => new URL(String(request.url ?? "/"), "http://control.invalid").searchParams;
+  // The room host rewrites the bots settings after it makes or changes a seat (its denies come first).
+  roomHost?.bindEnsure(() => ensure());
 
   const routes = [
     // t3StartedAt: when the supervisor last started T3 (ISO), so bot-web can tell requests a
@@ -720,6 +725,8 @@ export async function startControlServer({
       const knownSessions = new Set();
       const result = Bots.removeBotFolder(paths, params.bot, { knownSessions });
       sweepLater(params.bot, { ...threads, knownSessions });
+      // Its room seats go with it (folders, chats, transcripts), and rooms left short pause (R2).
+      if (roomHost !== null) void roomHost.botDeleted(params.bot).catch((error) => onError(error));
       return afterFolderChange(result);
     }],
     // A phone's server session can't read files (no filesystem:read): bot.json and the memory list come from here.
@@ -753,7 +760,8 @@ export async function startControlServer({
     ...clockRoutes({ paths, readJson, serverZone: (limits ?? { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }).timeZone }),
     ...rulesRoutes({ paths, answerer: rulesAnswerer, claims: ruleClaims, readJson }),
     ...handoffsRoutes({ worker: handoffWorker, readJson }),
-    ...chatsRoutes({ paths, connect: t3Connect, schedule: (run, ms) => scheduleSweep(() => (closed ? undefined : run()), ms), log: (message) => onError(new Error(message)) }),
+    ...roomsRoutes({ host: roomHost, readJson }),
+    ...chatsRoutes({ paths, connect: t3Connect, inUse: handoffWorker === null ? null : (botId, threadId) => handoffWorker.chatInUse(botId, threadId), schedule: (run, ms) => scheduleSweep(() => (closed ? undefined : run()), ms), log: (message) => onError(new Error(message)) }),
     // Phones (devices.mjs; docs/hld/phone-loop.md §7.6 to §7.8). The claim itself (no bearer) is
     // answered before the bearer check, below.
     ["POST", ["v1", "devices", "codes"], async (request, _params, context) => {

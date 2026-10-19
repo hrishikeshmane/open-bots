@@ -39,6 +39,7 @@
 import * as path from "node:path";
 
 import { listBots } from "../control/bots.mjs";
+import { listRoomSlugs } from "../control/roomStore.mjs";
 import { loadHandoffsKit, readLedger } from "../control/handoffs.mjs";
 import { readManaged, writeManaged } from "../control/fsguard.mjs";
 import { readClock } from "../limits/clock.mjs";
@@ -268,6 +269,34 @@ export function createPushPipeline({
     return specs;
   }
 
+  /**
+   * Room seats' chats (rooms phase 1, R6): `[{ threadId, slug, room }]`, read straight from each room's
+   * files (names and ids only). A room that doesn't read gives nothing: its cards just don't push.
+   */
+  function roomSeats() {
+    const seats = [];
+    if (typeof paths.roomsStateDir !== "string") return seats;
+    let slugs = [];
+    try {
+      slugs = listRoomSlugs(paths);
+    } catch {
+      return seats;
+    }
+    for (const room of slugs) {
+      try {
+        const state = JSON.parse(readManaged(paths.roomsStateDir, [room, "state.json"], { maxBytes: 1024 * 1024, singleLink: true })?.toString("utf8") ?? "null");
+        const spec = JSON.parse(readManaged(paths.roomsStateDir, [room, "room.json"], { maxBytes: 1024 * 1024, singleLink: true })?.toString("utf8") ?? "null");
+        const name = typeof spec?.name === "string" && spec.name.trim() !== "" ? spec.name.trim().slice(0, 80) : room;
+        for (const member of Array.isArray(state?.members) ? state.members : []) {
+          if (typeof member?.memberThreadId === "string" && typeof member?.slug === "string") seats.push({ threadId: member.memberThreadId, slug: member.slug, room: name });
+        }
+      } catch {
+        // unreadable: no push for its cards
+      }
+    }
+    return seats;
+  }
+
   /** Re-joins the Bot listing with the shell: which thread is whose home, and the Bots' names. */
   function refreshBots() {
     let listing;
@@ -289,6 +318,9 @@ export function createPushPipeline({
         if (thread.projectId === record.project.id && thread.id !== record.homeThread.id) next.set(thread.id, { slug: record.slug, name, home: false });
       }
     }
+    // A room seat's card needs the owner like any other: "Writer (Launch crew) needs you", opening the seat's chat (bot-web sends it to its room).
+    const names = new Map([...next.values()].map((entry) => [entry.slug, entry.name]));
+    for (const seat of roomSeats()) next.set(seat.threadId, { slug: seat.slug, name: `${names.get(seat.slug) ?? seat.slug} (${seat.room})`, home: false });
     homes = next;
   }
 

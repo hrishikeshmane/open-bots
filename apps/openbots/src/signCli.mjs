@@ -21,7 +21,7 @@ export function signingKey(option, home = os.homedir()) {
   return DEFAULT_KEYS.map((name) => path.join(home, ".ssh", name)).find((file) => fs.existsSync(file)) ?? null;
 }
 
-export async function signCommand(file, values, { say, die, sshKeygen = "ssh-keygen" }) {
+export async function signCommand(file, values, { say, die, sshKeygen = "ssh-keygen", tmpRoot = os.tmpdir() }) {
   if (!file) die("sign takes a share file: openbots sign <name>.openbots.json [--key ~/.ssh/id_ed25519] [--github <handle>]");
   const kit = await importKit("bot-kit/bots/signature");
   let text;
@@ -36,7 +36,7 @@ export async function signCommand(file, values, { say, die, sshKeygen = "ssh-key
   if (github !== null && kit.githubHandle(`github:${github}`) === null) die(`--github takes a GitHub user name, not ${JSON.stringify(github)}`);
   const key = signingKey(values.key);
   if (key === null || !fs.existsSync(key)) die(`no SSH key at ${key ?? "~/.ssh/id_ed25519"}: pass --key <private key, or a .pub held by ssh-agent>`);
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-sign-"));
+  const work = fs.mkdtempSync(path.join(tmpRoot, "openbots-sign-"));
   try {
     const payload = path.join(work, "spec.json");
     fs.writeFileSync(payload, ready.payload, { mode: 0o600 });
