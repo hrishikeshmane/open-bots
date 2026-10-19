@@ -269,15 +269,8 @@ try {
   await page.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
   await sleep(3000);
 
-  // The New Bot page (one-tap tiles) for the guide, then four Bots from the templates through
-  // Customize (intro skipped: no first message; a tile alone would send the intro).
-  await page.goto(`${web}/bots/new`);
-  await page.waitFor("[data-testid=template-tiles]");
-  await sleep(1500);
-  const gallery = path.join(out, "new-bot-templates-full-1440-dark.png");
-  await page.screenshot(gallery);
-  const galleryPane = await rectOf(page, "[data-testid=main-pane]");
-  if (galleryPane) crop(gallery, path.join(out, "new-bot-templates-1440-dark.png"), { x: galleryPane.x, y: 0, width: galleryPane.width, height: 640 });
+  // Four Bots from the templates through Customize (intro skipped: no first message; a tile alone
+  // would send the intro), then the New Bot page for the guide.
   const TEMPLATES = ["chief-of-staff", "inbox-triage", "research-analyst", "expense-manager"];
   for (const template of TEMPLATES) {
     await page.goto(`${web}/bots/new`);
@@ -294,6 +287,15 @@ try {
     await sleep(1500);
     say(`made ${template}`);
   }
+  // The New Bot page (one-tap tiles) with its New room row, which shows once there are two Bots.
+  await page.goto(`${web}/bots/new`);
+  await page.waitFor("[data-testid=template-new-room]");
+  await sleep(1500);
+  const gallery = path.join(out, "new-bot-templates-full-1440-dark.png");
+  await page.screenshot(gallery);
+  const galleryPane = await rectOf(page, "[data-testid=main-pane]");
+  const newRoom = await rectOf(page, "[data-testid=template-new-room]");
+  if (galleryPane) crop(gallery, path.join(out, "new-bot-templates-1440-dark.png"), { x: galleryPane.x, y: 0, width: galleryPane.width, height: Math.min(900, Math.ceil((newRoom ? newRoom.y + newRoom.height : 616) + 24)) });
 
   const listing = await control.listBots();
   if (!listing.ok) throw new Error(`list: ${listing.error}`);

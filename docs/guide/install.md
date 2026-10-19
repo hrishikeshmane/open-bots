@@ -178,7 +178,7 @@ Codex Bots ([Codex Bots](codex-bots.md)), apps ([Connected apps](connectors.md))
 
 ### Your first Bot
 
-<img src="../showcase/new-bot-templates-1440-dark.png" width="560" alt="The New Bot page: templates for Chief of Staff, Inbox Triage, Expense Manager and Research Analyst, and Start blank">
+<img src="../showcase/new-bot-templates-1440-dark.png" width="560" alt="The New Bot page: templates for Chief of Staff, Inbox Triage, Expense Manager and Research Analyst, Start blank, and New room">
 
 1. With no Bots yet, Home shows the templates; later, **New Bot** at the top of the sidebar.
 2. Tap a template (Chief of Staff, Inbox Triage, Expense Manager, Research Analyst): that creates

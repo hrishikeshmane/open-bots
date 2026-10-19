@@ -10,6 +10,8 @@ Each one still works in its own folder and asks before it acts.
 
 ## Make one
 
+A room needs at least 2 Bots: **New room** shows on the New Bot page once you have two.
+
 1. Open **New Bot** (the pencil at the top of the sidebar) and pick **New room**, below the
    templates. Or press Ctrl+K (⌘K on a Mac) and pick **New room…**.
 2. Give it a name and, if you like, what it's for.

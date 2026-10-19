@@ -110,12 +110,13 @@ describe("a room's dock", () => {
     expect([...host.querySelectorAll("[data-testid=room-card-asker]")].map((node) => node.textContent).toSorted()).toEqual(["Chief of Staff", "Writer"]);
   });
 
-  it("puts what goes after the card below it", async () => {
+  it("puts what goes after the card below it, outside the card's frame (QA v0.5)", async () => {
     const { host } = await render(1, "Your next message goes after Chief of Staff answers.");
     const card = host.querySelector("[data-testid=room-card]")!;
-    const after = card.querySelector("[data-testid=after]");
-    const asker = card.querySelector("[data-testid=approval-card]");
+    const after = host.querySelector("[data-testid=after]");
     expect(after).not.toBeNull();
-    expect(asker!.compareDocumentPosition(after!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.contains(after)).toBe(false);
+    expect(after!.closest("[data-composer-banner-stack-expanded-items]")).toBeNull();
+    expect(card.compareDocumentPosition(after!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

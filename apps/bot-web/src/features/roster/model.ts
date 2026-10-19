@@ -61,7 +61,9 @@ export const botPath = (slug: string) => `/bots/${encodeURIComponent(slug)}`;
  * line wrapped to four (review of v0.3 polish).
  */
 export function stopNotice(input: {
+  /** The Bots it stopped; none when Stop all stopped only rooms or handoffs' runs (`rooms`: some room was working). */
   readonly stopped: ReadonlyArray<string>;
+  readonly rooms?: boolean;
   readonly failed: ReadonlyArray<string>;
   readonly error: string | null;
   readonly pauseProblem: string | null;
@@ -69,7 +71,10 @@ export function stopNotice(input: {
 }): { readonly title: string; readonly description: string | null; readonly tone: "info" | "error"; readonly turnBackOn: boolean } {
   const paused = input.pauseProblem === null ? `${HANDOFFS_PAUSED_FOR_ALL}${input.phone ? " from your computer" : ""}.` : null;
   if (input.failed.length > 0) return { title: `Couldn't stop ${input.failed.join(", ")}: ${input.error ?? "unknown"}`, description: paused, tone: "error", turnBackOn: false };
-  const stopped = input.stopped.length === 1 ? `Stopped ${input.stopped[0]!}` : `Stopped ${input.stopped.length} Bots`;
+  if (input.stopped.length === 0 && input.pauseProblem !== null) return { title: `Couldn't stop the handoffs: ${input.pauseProblem}`, description: null, tone: "error", turnBackOn: false };
+  // Stop all with no Bot working: the same pause line as the banner it leaves (QA v0.5).
+  const stopped =
+    input.stopped.length === 0 ? (input.rooms === true ? "Stopped your rooms" : "Stopped the handoffs") : input.stopped.length === 1 ? `Stopped ${input.stopped[0]!}` : `Stopped ${input.stopped.length} Bots`;
   if (input.pauseProblem !== null) return { title: `${stopped}, but OpenBots couldn't pause handoffs (${input.pauseProblem}).`, description: null, tone: "error", turnBackOn: false };
   return { title: stopped, description: paused, tone: "info", turnBackOn: !input.phone };
 }

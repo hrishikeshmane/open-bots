@@ -8,7 +8,7 @@
 //   POST /v1/handoffs/:id/decline         Don't send (a waiting handoff) / Keep here (a waiting answer)
 //   POST /v1/handoffs/:id/answer          send the waiting answer back
 //   POST /v1/handoffs/:id/stop            Stop (before delivery: dropped; after: the target's run is interrupted)
-//   GET  /v1/handoffs/settings, PUT …     the pause switch and the daily caps
+//   GET  /v1/handoffs/settings, PUT …     the pause switch and the daily caps (GET: and `ledgerWarning`, ledgerNearLimit)
 //   POST /v1/handoffs/pause               Stop all (and a roster Stop): pause until the owner turns handoffs back on;
 //                                         { stopRuns: true } (Stop all): every run in a handoff's chat is interrupted too
 //
@@ -51,7 +51,7 @@ export function handoffsRoutes({ worker, readJson }) {
       Bots.assertBotId(bot);
       return guarded(() => needWorker().list(bot, { open: open === "1" }));
     }],
-    ["GET", ["v1", "handoffs", "settings"], async () => ({ settings: await guarded(() => needWorker().settings()) })],
+    ["GET", ["v1", "handoffs", "settings"], async () => ({ settings: await guarded(() => needWorker().settings()), ledgerWarning: (await guarded(() => needWorker().ledgerWarning?.())) ?? null })],
     ["PUT", ["v1", "handoffs", "settings"], async (request) => {
       const body = await readJson(request);
       if (body === null || typeof body !== "object" || Array.isArray(body)) throw new GuardError(400, "a JSON object: { paused?, caps? }");

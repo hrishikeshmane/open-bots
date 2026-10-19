@@ -9,7 +9,7 @@ The commands you use day to day. `openbots help` lists every command and option.
 | `openbots stop` | Stop OpenBots (and a managed Executor). With a service it stays stopped until `openbots start` or the next boot. |
 | `openbots restart` | Restart the server, for example after an update or a new tool on your `PATH`. |
 | `openbots status` | First what keeps Bots from working (the sandbox, the sign-in, Executor), then: is it running, on which ports, where its data is, and what keeps it running. |
-| `openbots service install \| status \| show \| uninstall` | Keep OpenBots running across logouts and restarts (setup offers it). `show` prints the unit or crontab lines first. |
+| `openbots service install \| status \| show \| restart \| uninstall` | Keep OpenBots running across logouts and restarts (setup offers it). `show` prints the unit or crontab lines first; `restart` restarts it through the service. |
 | `openbots update <.tgz, folder or URL> --sha256 <sha256>` | Install another release beside this one, switch, and go back by itself if it doesn't come up within 2 minutes. |
 | `openbots uninstall [--purge]` | Remove the service, the command and the installed versions. Your data stays unless `--purge`. |
 | `openbots pair` | Print a new pairing link for a browser on this computer. |
@@ -19,7 +19,7 @@ The commands you use day to day. `openbots help` lists every command and option.
 | `openbots tools status` | What the sandbox uses and whether it works. `tools install` adds OpenBots' prebuilt tools (Linux x64, in the package, sha256-pinned; `--from DIR` another copy); `tools record --bwrap F --socat F` adds your own builds. |
 | `openbots url` | Your phone's address over Tailscale Serve (it sets it up if it's off), a QR code and a one-time pairing code. `url --plain` prints only the address; `url status \| check \| off` show, re-test or turn it off. |
 | `openbots pair --phone` | A new pairing code and QR code for another phone (the address must be on). |
-| `openbots remote status \| check \| off` | The same phone address as `url`, without a pairing code: show it, re-test it or turn it off. |
+| `openbots remote enable \| status \| check \| off` | The same phone address as `url`, without a pairing code: turn it on, show it, re-test it or turn it off. |
 | `openbots devices` | List paired phones; `--revoke <id>` or `--revoke-all` signs them out. |
 | `openbots sign <file>.openbots.json --github <you>` | Add your SSH signature to an exported Bot (OpenSSH 8.0 or newer). The import preview then says who signed it. `--key` picks the key (default `~/.ssh/id_ed25519`). |
 | `openbots token` | A short-lived, scoped key for your own scripts (`--scope`, `--ttl`; `--revoke <id>` ends one). |

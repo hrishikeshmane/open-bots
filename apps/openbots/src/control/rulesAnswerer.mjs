@@ -32,6 +32,7 @@ import { addRule, recordRuleUse, usableRules } from "./rules.mjs";
 import { ledgerAttribution } from "./handoffs.mjs";
 import { underRoomsRoot } from "./roomSeats.mjs";
 import { botsPath, sandboxToolsBin } from "./sandbox.mjs";
+import { watchFailureMatters } from "../serverGuard.mjs";
 
 /** The only provider instance whose cards a rule answers in this step. */
 export const RULES_INSTANCE_ID = "claude-bots";
@@ -449,6 +450,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
   async function run() {
     const watchShell = watch ?? (await loadScriptClient()).watchShell;
     let backoff = 1000;
+    let failures = 0;
     while (!stopping) {
       controller = new AbortController();
       try {
@@ -459,6 +461,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
             onOpen: (open) => {
               lookups = open;
               backoff = 1000;
+              failures = 0;
             },
             onItem,
           },
@@ -466,7 +469,8 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       } catch (error) {
         if (stopping) break;
         if (/\b401\b|unauthori[sz]ed|authenticat|missing required scope/i.test(String(error?.message ?? error))) session.invalidate?.();
-        log(`rules: shell watch failed: ${error?.message ?? error}`);
+        failures += 1;
+        if (watchFailureMatters(error, failures)) log(`rules: shell watch failed: ${error?.message ?? error}`);
       } finally {
         lookups = null;
       }

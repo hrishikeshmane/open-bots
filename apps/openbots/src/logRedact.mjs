@@ -76,7 +76,38 @@ export function serverLogLine(line) {
   return out + free(text.slice(at), at);
 }
 
+// The server calls a chat a "thread", in its ids above all (`runId: 'run:thread:…'`,
+// `providerThreadId`, `ProviderAdapterResumeThreadError`, its migrations' names): `logs` leaves out
+// a detail line whose key is an id field (or a lone migration name) and says how many (`--raw` shows
+// them); every other line keeps its words, with `[id]` for an id in it and "chat" for the word (QA
+// v0.5 bug 11; review: an error's own `message:` or `cause:` line is never left out).
+/** A detail line naming an id: `  providerThreadId: '…',`, `  runId: …`, `  _tag: …`, `  errorTag: …`, or a lone `  '54_ProjectionThreads…',`. */
+const ID_LINE = /^\s+(?:(?:[\w$]*Id|_tag|errorTag):\s|(?:'\d+_\w+'|"\d+_\w+"),?$)/;
+/** A token in an id's shape (`run:thread:<id>`, `%3Athread%3A`, `providerThreadId`, `…ThreadError`); never the word or `pthread_create`. */
+const THREAD_ID = /[^\s'"`,()\\]*(?::thread:|%(?:25)*3[Aa]thread|Thread(?:Id|Error)\b)[^\s'"`,()\\]*/g;
+const THREAD_WORD = /\b([Tt])hread(s?)\b/g;
+
+/** One line without the server's word "thread"; null when it is a detail line naming an id. */
+export function threadFreeLine(line) {
+  const text = String(line);
+  if (!/thread/i.test(text)) return text;
+  if (ID_LINE.test(text)) return null;
+  const id = (token) => {
+    const [, , dots] = /^(.*?)([.:]*)$/s.exec(token);
+    return `[id]${dots}`;
+  };
+  return text.replace(THREAD_ID, id).replace(THREAD_WORD, (_match, t, plural) => `${t === "T" ? "C" : "c"}hat${plural}`);
+}
+
 /** The server's log as `openbots logs` shows it: redacted, then in OpenBots' words. */
 export function serverLogText(text) {
-  return redactLog(text).split("\n").map(serverLogLine).join("\n");
+  let hidden = 0;
+  const lines = [];
+  for (const line of redactLog(text).split("\n").map(serverLogLine)) {
+    const shown = threadFreeLine(line);
+    if (shown === null) hidden += 1;
+    else lines.push(shown);
+  }
+  if (hidden > 0) lines.push(`(${hidden} ${hidden === 1 ? "line" : "lines"} of internal ids left out: \`logs --raw\` shows the log as written)`);
+  return lines.join("\n");
 }

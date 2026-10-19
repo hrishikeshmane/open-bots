@@ -429,7 +429,7 @@ describe.skipIf(!hasFake)("feed: fake-agent scripts", () => {
       runs: recorded.runs.map((run) => ({ ...run, instanceId: "claude-bots" })),
       items: recorded.items.map((item) => (item.kind === "error" ? ({ ...item, message } as typeof item) : item)),
     });
-    const blocker = (since: string | null) => ({ checkId: "sandbox", title: "Bash sandbox unavailable", message: "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Bots runtime.", action: "sandbox" as const, since });
+    const blocker = (since: string | null) => ({ checkId: "sandbox", title: "Bash sandbox unavailable", message: "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Advanced › Bots runtime.", action: "sandbox" as const, since });
     const card = (chat: ThreadChatView, since: string | null) => only(derive(chat, { runBlocker: blocker(since), botsInstanceId: "claude-bots" }), "error")[0]!;
     const shifted = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(Date.parse(failedAt) + ms));
     const before = shifted(-3_600_000);

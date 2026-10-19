@@ -93,7 +93,7 @@ describe("attention for the roster", () => {
   it("names a readiness blocker instead of T3's start error while it stands, on the bots instance only (QA-045)", () => {
     const auth = "Claude could not authenticate. For subscription login, run `claude auth login` on this environment's machine, then start a new thread.";
     const failed = thread({ status: "failed", lastError: auth, model: { instanceId: "claude-bots" }, latestRunCompletedAt: "2026-10-14T19:00:00.000Z" });
-    const blocker = { checkId: "sandbox", title: "Bash sandbox unavailable", message: "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Bots runtime.", action: "sandbox" as const, since: "2026-10-14T18:50:00.000Z" };
+    const blocker = { checkId: "sandbox", title: "Bash sandbox unavailable", message: "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Advanced › Bots runtime.", action: "sandbox" as const, since: "2026-10-14T18:50:00.000Z" };
     expect(statusLine(failed, deriveAttention(failed), { blocker, botsInstanceId: "claude-bots" })).toBe(blocker.message);
     // An older failure, or one that isn't login-shaped, keeps its own line (R3-013).
     const older = { ...failed, latestRunCompletedAt: "2026-10-07T10:00:00.000Z" };

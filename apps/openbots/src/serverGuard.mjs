@@ -62,3 +62,18 @@ export function guardedSession(session, guard, { log = () => {} } = {}) {
     issued: () => session.issued?.() === true,
   };
 }
+
+/** How many failed shell watches in a row are quiet when the cause is passing (`watchFailureMatters`). */
+export const QUIET_WATCH_FAILURES = 5;
+
+/**
+ * Whether a worker's failed shell watch is worth a log line (QA v0.5: "shell watch failed" at every
+ * start). Nothing listening on the server's port (it is starting or restarting: the supervisor says
+ * so) and a clean close (1000: the server went away) pass by themselves, so they are quiet for the
+ * first `QUIET_WATCH_FAILURES` in a row (about 30 s: backoff 1 + 2 + 4 + 8 + 16 s); every other failure, and a passing
+ * one that keeps on, is logged. `failures` counts this one.
+ */
+export function watchFailureMatters(error, failures) {
+  const passing = (error?.code === "server_not_ours" && error.verdict?.exposed !== true) || /\bSocketCloseError\b.*\b1000\b/.test(String(error?.message ?? error));
+  return !passing || failures > QUIET_WATCH_FAILURES;
+}

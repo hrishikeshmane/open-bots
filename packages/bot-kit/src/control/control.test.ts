@@ -125,6 +125,14 @@ describe("control client", () => {
     expect(!older.ok && memoryApiMissing(older)).toBe(true);
   });
 
+  it("reads the handoff settings with the ledger's warning, null from an older launcher (QA v0.5)", async () => {
+    const view = (body: unknown) => makeControlClient({ url: "http://127.0.0.1:4779", token: "tok", fetch: fakeFetch(() => json(200, body)).fetch }).handoffs.settingsView();
+    const warned = await view({ settings: { paused: false }, ledgerWarning: "Handoffs have used 40,000 chats" });
+    expect(warned.ok && warned.value.ledgerWarning).toBe("Handoffs have used 40,000 chats");
+    const older = await view({ settings: { paused: true } });
+    expect(older.ok && [older.value.ledgerWarning, older.value.settings.paused]).toEqual([null, true]);
+  });
+
   it("passes a missing state through as a 404 failure", async () => {
     const client = makeControlClient({ url: "http://127.0.0.1:4779", token: "tok", fetch: fakeFetch(() => json(404, { error: "not found" })).fetch });
     expect(await client.botState("ghost")).toEqual({ ok: false, status: 404, error: "not found" });

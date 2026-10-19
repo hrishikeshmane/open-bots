@@ -460,7 +460,7 @@ export function createRemoteCli(ctx) {
   /** `openbots remote enable`: `enable`, then where to go next. */
   async function enableCommand() {
     const on = await enable();
-    if (on !== null) say(`next: \`${cli} url\` shows the QR code that pairs a phone (or Settings › Devices › Add a phone on this computer)`);
+    if (on !== null) say(`next: \`${cli} url\` shows the QR code that pairs a phone (or Settings › Phone › Add a phone on this computer)`);
   }
 
   /**

@@ -33,7 +33,7 @@ export function RoomDock(props: {
   readonly decisions: ReadonlyArray<RoomDecision>;
   readonly roomSlug: string;
   readonly phone: boolean;
-  /** Under the cards, inside the dock (the room's queued messages: they go after the card is answered). */
+  /** Under the cards, outside their frame (the room's queued messages: they go after the card is answered, QA v0.5). */
   readonly after?: ReactNode;
 }) {
   const { decisions } = props;
@@ -77,12 +77,11 @@ export function RoomDock(props: {
               <fieldset className="m-0 min-w-0 border-0 p-0" data-settling={settling === row.key || undefined} disabled={settling === row.key}>
                 <DockedCard value>{card}</DockedCard>
               </fieldset>
-              {props.after}
             </div>
           ),
         };
       }),
-    [ordered, decisions, settling, props.after, props.phone],
+    [ordered, decisions, settling, props.phone],
   );
   const next = ordered[1]?.row.key ?? null;
   if (decisions.length === 0) return null;
@@ -103,6 +102,7 @@ export function RoomDock(props: {
       style={{ "--dock-room": `${dockRoom(viewportHeight, props.phone)}px` } as React.CSSProperties}
     >
       <ComposerBannerStack items={items} key={props.roomSlug} />
+      {props.after ? <div className="mt-2">{props.after}</div> : null}
     </div>
   );
 }

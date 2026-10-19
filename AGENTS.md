@@ -1101,7 +1101,7 @@ export default defineFeature({
   seat's folder refuses the wake. Two turns in a row whose tokens can't be read pause the room; T3
   records none for ACP providers (the fake agent included), so QA's launcher sets
   `OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW` (dev mode only). The handoff worker and the rules
-  answerer never touch a thread under the rooms root. Claude Bots only. QA: `npm run verify:rooms-offline`,
+  answerer never touch a thread under the rooms root. Claude Bots only. QA: `npm run verify:rooms-offline` (its Bots temp root, the sandbox's sockets, in a short private dir of its own; Ctrl-C cleans up),
   `npm run verify:rooms-isolation` (one real Haiku turn, a private stack),
   `node scripts/qa/rooms-e2e.ts [--t3-port 4987 --control-port 4988 --web-port 5387] [--out DIR]` (the
   production build first; the fake agent runs `[@Name] /command` lines of a room message).

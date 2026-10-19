@@ -13,7 +13,7 @@ export interface RunBlocker {
   readonly checkId: string;
   /** For the error card's title: "Bash sandbox unavailable". */
   readonly title: string;
-  /** The whole sentence: "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Bots runtime." */
+  /** The whole sentence: "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Advanced › Bots runtime." */
   readonly message: string;
   readonly action: ReadinessAction | null;
   /**

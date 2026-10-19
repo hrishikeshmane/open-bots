@@ -16,7 +16,7 @@ import { ensureCodexBotsConfig } from "../src/control/codexBotsConfig.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { onHandoffEvent } from "../src/control/handoffEvents.mjs";
 import { createHandoffWorker, pairRule, usedApps } from "../src/control/handoffWorker.mjs";
-import { ledgerAttribution, loadHandoffsKit, readLedger, writeHandoffSettings, writeLedger } from "../src/control/handoffs.mjs";
+import { ledgerAttribution, ledgerNearLimit, loadHandoffsKit, MAX_NAMED_CHATS, readLedger, WARN_NAMED_CHATS, writeHandoffSettings, writeLedger } from "../src/control/handoffs.mjs";
 import { handoffsRoutes } from "../src/control/handoffsApi.mjs";
 import { createClaims } from "../src/control/ruleClaims.mjs";
 import { createRulesAnswerer } from "../src/control/rulesAnswerer.mjs";
@@ -350,6 +350,33 @@ describe("the handoff ledger (fails closed, denied to Bots)", () => {
     const file = path.join(m.paths.handoffsDir, "ledger.json");
     fs.writeFileSync(file, JSON.stringify({ version: 1, records: [], chats: [{ threadId: "x" }] }), { mode: 0o600 });
     assert.match(readLedger(m.paths, { problemOf: kit.handoffRecordProblem }).reason, /a named chat: bad chat/);
+  });
+
+  it("warns once, in the log and for Settings, before its named chats near what the reader accepts (QA v0.5)", async () => {
+    const m = machine();
+    const opts = { problemOf: kit.handoffRecordProblem, openStates: kit.OPEN_HANDOFF_STATES };
+    const chats = (n, pad = "") => Array.from({ length: n }, (_, i) => ({ threadId: `t${i}${pad}`, botId: "inbox-concierge", recordId: "ho_00000000000000aa", at: T, archivedAt: null, deletedAt: null }));
+    const read = () => readLedger(m.paths, { problemOf: kit.handoffRecordProblem });
+    assert.ok(WARN_NAMED_CHATS < MAX_NAMED_CHATS);
+    // Written compact here, so the count is what nears its limit (pretty-printed, the size nears its first).
+    const compact = (n) => fs.writeFileSync(path.join(m.paths.handoffsDir, "ledger.json"), JSON.stringify({ version: 1, records: [], chats: chats(n) }), { mode: 0o600 });
+    writeLedger(m.paths, [], opts);
+    compact(WARN_NAMED_CHATS - 1);
+    assert.equal(ledgerNearLimit(m.paths, read()), null);
+    const lines = [];
+    const worker = createHandoffWorker({ paths: m.paths, t3Url: "http://127.0.0.1:4773", session: { token: () => "t" }, watch: async () => {}, log: (line) => lines.push(line) });
+    assert.equal(await worker.ledgerWarning(), null);
+    compact(WARN_NAMED_CHATS);
+    const warning = await worker.ledgerWarning();
+    assert.equal(warning, "Handoffs have used 40,000 chats of the 50,000 OpenBots keeps track of; past that, handoffs stop. Delete handoff chats you no longer need: each is forgotten 30 days after.");
+    assert.equal(await worker.ledgerWarning(), warning);
+    assert.deepEqual(lines, [`handoffs: ${warning}`], "one log line until it clears");
+    const routes = handoffsRoutes({ worker, readJson: async () => null });
+    const get = routes.find(([method, parts]) => method === "GET" && parts.join("/") === "v1/handoffs/settings");
+    assert.equal((await get[2]({}, {})).ledgerWarning, warning);
+    // The file's size counts too: long ids fill it before the count does.
+    writeLedger(m.paths, [], { ...opts, chats: chats(10_000, "x".repeat(550)) });
+    assert.match(ledgerNearLimit(m.paths, read()), /^The handoff record is \d+\.\d MB of the 8 MB OpenBots reads; past that, handoffs stop\./);
   });
 
   it("reuses its parse while the file is the same one (frozen, shared), and fails closed exactly as before on every read (review of v0.3 polish)", () => {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { redactLog, redactLogLine, serverLogLine, serverLogText } from "../src/logRedact.mjs";
+import { redactLog, redactLogLine, serverLogLine, serverLogText, threadFreeLine } from "../src/logRedact.mjs";
 
 describe("openbots logs redacts T3's start banner (fresh-install QA FI-14)", () => {
   // The shape of T3's banner in <state>/logs/t3.log (values made up).
@@ -89,5 +89,52 @@ describe("openbots logs says the server's names the way OpenBots does (QA pass 2
       assert.equal(serverLogLine(line), line);
     }
     assert.equal(serverLogText(`${NAME} Code server is ready.\nToken: 3d8f0a5c9e6b4f21a7c0`), "The server is ready.\nToken: [redacted]");
+  });
+});
+
+describe("openbots logs never says the server's word thread (QA v0.5 bug 11)", () => {
+  const id = "db7672d9-c507-43a6-a14d-30d48d5f77dc";
+  // The shape of the server's log (values made up).
+  const log = [
+    "[04:36:43.352] WARN (#8998): Provider resume failed; attempting a fresh native session",
+    "  {",
+    "    driver: 'acpRegistry',",
+    `    providerThreadId: 'provider-thread:provider:acpRegistry:native-thread:pending%3Arun%3Athread%3A${id}%3Aordinal%3A1',`,
+    `    runId: 'run:thread:${id}:ordinal:3',`,
+    "    reason: 'resume_failed',",
+    "    errorTag: 'ProviderAdapterResumeThreadError'",
+    "  }",
+    "    '54_ProjectionThreadsAutoSettleDisabledAt',",
+    `      '  [cause]: RuntimeRequestResponseExecutionError: Failed to respond to runtime request runtime-request:x%3Athread%3A${id} on thread ${id} via provider session provider-session:fake:thread:${id}.\\n' +`,
+    "[04:37:00.000] INFO: Thread turn started for 2 threads",
+  ].join("\n");
+
+  it("leaves out detail lines holding an id, says [id] inside a message and chat for the word, and counts what it left out", () => {
+    const out = serverLogText(log);
+    assert.doesNotMatch(out, /thread/i);
+    assert.match(out, /^    driver: 'acpRegistry',$/m);
+    assert.match(out, /^    reason: 'resume_failed',$/m);
+    assert.match(out, new RegExp(`request \\[id\\] on chat ${id} via provider session \\[id\\]\\.\\\\n' \\+$`, "m"));
+    assert.match(out, /^\[04:37:00\.000\] INFO: Chat turn started for 2 chats$/m);
+    assert.match(out, /^\(4 lines of internal ids left out: `logs --raw` shows the log as written\)$/m);
+  });
+
+  it("leaves out only id fields: an error's own message and cause keep their reason (review)", () => {
+    assert.equal(threadFreeLine("  message: 'Failed to resume thread: claude exited 1 (not logged in)',"), "  message: 'Failed to resume chat: claude exited 1 (not logged in)',");
+    assert.equal(threadFreeLine("  cause: ProviderAdapterResumeThreadError: spawn EACCES"), "  cause: [id]: spawn EACCES");
+    for (const line of ["    threadId: 'abc',", "    _tag: 'ProviderAdapterResumeThreadError',", "    errorTag: 'ProviderAdapterResumeThreadError'", "    '60_ThreadSnapshotWindowIndexes',"]) assert.equal(threadFreeLine(line), null, line);
+    assert.match(serverLogText("  message: 'Failed to resume thread: claude exited 1 (not logged in)',"), /not logged in/);
+  });
+
+  it("rewrites only id shapes, never another word with thread in it (review)", () => {
+    assert.equal(threadFreeLine("pthread_create failed: Resource temporarily unavailable"), "pthread_create failed: Resource temporarily unavailable");
+    assert.equal(threadFreeLine("see run:thread:x and provider-session:a%253Athread%253Ab"), "see [id] and [id]");
+  });
+
+  it("keeps a line without the word as it was, and --raw's text (redactLog) as written", () => {
+    assert.equal(threadFreeLine("    driver: 'acpRegistry',"), "    driver: 'acpRegistry',");
+    assert.equal(threadFreeLine(`    runId: 'run:thread:${id}:ordinal:3',`), null);
+    assert.match(redactLog(log), /providerThreadId/);
+    assert.doesNotMatch(serverLogText("[04:37:00.000] INFO: ready"), /left out/);
   });
 });

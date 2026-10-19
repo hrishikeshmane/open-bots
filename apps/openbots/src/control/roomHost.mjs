@@ -32,6 +32,7 @@ import { handoffBots } from "./handoffWorker.mjs";
 import { appendRoomLog, installId, listRoomSlugs, loadRoomKit, newRoomMessageId, readRoom, readRoomLog, removeRoomFiles, writeRoomSpec, writeRoomState } from "./roomStore.mjs";
 import { MAX_ROOM_BOTS, MAX_ROOMS, MAX_SEAT_NOTES_BYTES, readSeatNotes, removeRoomDir, removeSeatFolder, roomDirs, roomSeatFolders, seatFolder, seatLinks, seatNotesSize, seatOf, seatShellName, seatSourceDigest, strangersIn, writeSeatFolder } from "./roomSeats.mjs";
 import { folderSpellings, removeBotTranscripts } from "./transcripts.mjs";
+import { watchFailureMatters } from "../serverGuard.mjs";
 
 export const ROOM_TICK_MS = 2_000;
 /** How long a finished turn's tokens are looked for in T3's record before the estimate counts (R9). */
@@ -894,6 +895,7 @@ export function createRoomHost({
   async function run() {
     const watchShell = watch ?? (await loadScriptClient()).watchShell;
     let backoff = 1000;
+    let failures = 0;
     while (!stopping) {
       controller = new AbortController();
       try {
@@ -904,6 +906,7 @@ export function createRoomHost({
             onOpen: (open) => {
               lookups = open;
               backoff = 1000;
+              failures = 0;
             },
             onItem,
           },
@@ -911,7 +914,8 @@ export function createRoomHost({
       } catch (error) {
         if (stopping) break;
         if (/\b401\b|unauthori[sz]ed|authenticat|missing required scope/i.test(String(error?.message ?? error))) session.invalidate?.();
-        log(`rooms: shell watch failed: ${error?.message ?? error}`);
+        failures += 1;
+        if (watchFailureMatters(error, failures)) log(`rooms: shell watch failed: ${error?.message ?? error}`);
       } finally {
         lookups = null;
       }

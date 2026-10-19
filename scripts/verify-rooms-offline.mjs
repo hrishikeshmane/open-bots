@@ -61,6 +61,52 @@ log(`Claude Code ${native.version} (${native.path})`);
 // ---------------------------------------------------------------- the scratch host
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-rooms-offline-")));
 fs.chmodSync(root, 0o700);
+// The Bots temp root holds the sandbox's sockets, so its path must stay short (botTmpTooLong): its
+// own private dir in $TMPDIR when that is short enough, else in /tmp (QA v0.5: a $TMPDIR of over 10
+// characters failed every check).
+const shortRoot = (() => {
+  for (const base of [os.tmpdir(), "/tmp"]) {
+    let dir;
+    try {
+      dir = fs.realpathSync(fs.mkdtempSync(path.join(base, "obro-")));
+    } catch {
+      continue;
+    }
+    if (botTmpTooLong(path.join(dir, "bt"), { dev: true }) === null) return dir;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  return null;
+})();
+/** Everything this run made (and what it left running), gone; `--keep` keeps the scratch host. */
+let cleaned = false;
+function cleanup() {
+  if (cleaned) return;
+  cleaned = true;
+  for (const child of live) child.kill("SIGKILL");
+  // What Claude started and left running: the sandbox's socat bridges outlive a session whose
+  // sandbox failed to start (QA v0.5 bug 12: ten of them, an hour later). Only this run's, by environment.
+  const reaped = [...reapProcessesUnder(root), ...(shortRoot === null ? [] : reapProcessesUnder(shortRoot, { names: ["TMPDIR", "CLAUDE_CODE_TMPDIR"] }))];
+  if (reaped.length > 0) log(`stopped ${reaped.length} leftover process(es) of this run (the sandbox's socat bridges): ${reaped.join(", ")}`);
+  // They may still be writing into the scratch host for a moment: wait (up to 3 s) until they are gone.
+  const deadline = Date.now() + 3000;
+  while (reaped.some((pid) => fs.existsSync(`/proc/${pid}`)) && Date.now() < deadline) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  api?.close();
+  if (values.keep) log(`kept the scratch host: ${root}${shortRoot === null ? "" : ` (the Bots temp root: ${shortRoot})`}`);
+  else {
+    for (const dir of [root, shortRoot]) if (dir !== null) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+}
+const live = [];
+let api = null;
+// An interrupted run cleans up too (QA v0.5: a Ctrl-C left its scratch in /tmp), and so does one that fails early.
+process.on("exit", cleanup);
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
+  process.on(signal, () => {
+    log(`${signal}: cleaning up`);
+    cleanup();
+    process.exit(code);
+  });
+}
 const realHome = path.join(root, "real", "home");
 const linkHome = path.join(root, "link-home");
 fs.mkdirSync(realHome, { recursive: true });
@@ -69,13 +115,13 @@ const write = (file, text) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text);
 };
-const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(linkHome, "opne-bots-dev") } });
+const layout = { ...resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(linkHome, "opne-bots-dev") } }), ...(shortRoot === null ? {} : { botTmpDir: path.join(shortRoot, "bt") }) };
 const paths = controlPaths(layout, { home: linkHome, env: { TMPDIR: path.join(root, "user-tmp") } });
-// A long $TMPDIR makes the Bots temp root too long for the sandbox's sockets: every check would fail on it.
+// Neither $TMPDIR nor /tmp gives a short enough Bots temp root: every check would fail on it.
 const tooLong = botTmpTooLong(paths.botTmpDir, { dev: true });
 if (tooLong !== null) {
-  fs.rmSync(root, { recursive: true, force: true });
-  fail(`${tooLong.replace(/: give OpenBots.*$/, "")}: run with a shorter TMPDIR (this scratch host lives in it)`, 2);
+  cleanup();
+  fail(`${tooLong.replace(/: give OpenBots.*$/, "")}: run with a shorter TMPDIR`, 2);
 }
 fs.mkdirSync(paths.botTmpDir, { recursive: true, mode: 0o700 });
 fs.mkdirSync(paths.serverHome, { recursive: true, mode: 0o700 });
@@ -149,7 +195,7 @@ function stream(res, blocks, stop) {
   send("message_stop", { type: "message_stop" });
   res.end();
 }
-const api = http.createServer((req, res) => {
+api = http.createServer((req, res) => {
   const chunks = [];
   req.on("data", (chunk) => chunks.push(chunk));
   req.on("end", () => {
@@ -285,7 +331,6 @@ const withoutHomeDeny = (() => {
   return copy;
 })();
 
-const live = [];
 try {
   // (r) The Read, Grep and Glob tools: denied outright.
   const reads = await session("r", {
@@ -427,14 +472,7 @@ try {
   // A refusal, not a card (security review L5): an owner who allows a card mustn't be what holds.
   check("p-read", "(p) the Read tool is denied another process's folder and environment through /proc, with no card", procRead === "denied" && procEnviron === "denied", `cwd/MEMORY.md: ${procRead}; environ: ${procEnviron}`);
 } finally {
-  for (const child of live) child.kill("SIGKILL");
-  // What Claude started and left running: the sandbox's socat bridges outlive a session whose
-  // sandbox failed to start (QA v0.5 bug 12: ten of them, an hour later). Only this run's, by environment.
-  const reaped = reapProcessesUnder(root);
-  if (reaped.length > 0) log(`stopped ${reaped.length} leftover process(es) of this run (the sandbox's socat bridges): ${reaped.join(", ")}`);
-  api.close();
-  if (!values.keep) fs.rmSync(root, { recursive: true, force: true });
-  else log(`kept the scratch host: ${root}`);
+  cleanup();
 }
 const failed = checks.filter((item) => !item.ok);
 log(failed.length === 0 ? `verify:rooms-offline: all ${checks.length} checks pass` : `verify:rooms-offline: ${failed.length} of ${checks.length} checks FAIL: ${failed.map((item) => item.id).join(", ")}`);

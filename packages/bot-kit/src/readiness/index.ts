@@ -452,7 +452,7 @@ function botsInstanceCheck(input: ReadinessInput, info: BotsProviderInfo | null)
         commands: [`${input.cli} restart --with-claude`],
       });
     }
-    return check({ ...base, status: "error", summary: `"${bots.instanceId}" is disabled on the server.`, hint: "Set up re-enables it.", action: info === null ? null : "ensure-bots" });
+    return check({ ...base, status: "error", summary: "Bots are turned off, so none of them can run.", hint: "Set up turns them back on.", action: info === null ? null : "ensure-bots" });
   }
   const issues = info === null ? [] : settingsWarnings(info).filter((warning) => warning.severity !== "info");
   if (issues.length > 0) {
@@ -480,7 +480,7 @@ function botsLoginCheck(input: ReadinessInput, info: BotsProviderInfo | null): R
       ...base,
       status: "error",
       summary: "Your Bots aren't signed in to Claude.",
-      hint: "Sign in once in the Bots' own Claude folder (not your ~/.claude). An API key or inherited Amazon Bedrock count too.",
+      hint: `Sign in once in the Bots' own Claude folder (not your ~/.claude). ${info?.bedrock === true ? "An API key or inherited Amazon Bedrock count too." : "An API key counts too."}`,
       commands: login,
       action: "refresh-bots",
     });
@@ -491,7 +491,9 @@ function botsLoginCheck(input: ReadinessInput, info: BotsProviderInfo | null): R
     ...base,
     status: "unknown",
     summary: `Unverified: ${bots.message ?? "The server could not check the login."}`,
-    hint: "OpenBots asks the server again by itself; this moves on once it answers. Inherited Amazon Bedrock shows up as signed in once the probe finishes; otherwise sign in once in the bots config dir (never your ~/.claude).",
+    hint: info?.bedrock === true
+      ? "OpenBots asks the server again by itself; this moves on once it answers. Inherited Amazon Bedrock shows up as signed in once the check finishes."
+      : "OpenBots asks the server again by itself; this moves on once it answers. If it stays unverified, sign in once in the Bots' own Claude folder (not your ~/.claude).",
     commands: login,
     action: "refresh-bots",
   });
@@ -667,7 +669,7 @@ export function executorCheck(input: Pick<ReadinessInput, "executor" | "cli">, i
       escapes.length > 0
         ? `Remove ${escapes.join(", ")} from the bots settings.json (they run commands outside the sandbox)`
         : optionalOnly
-          ? "Set the sandbox back to required (Settings › Bots runtime)"
+          ? "Set the sandbox back to required (Settings › Advanced › Bots runtime)"
           : `Install ${info.sandbox.missing.join(" and ") || "bubblewrap and socat"} on the server host`;
     return check({
       ...base,
@@ -1144,13 +1146,13 @@ export function botRunBlocker(report: Pick<ReadinessReport, "blocked"> | null, s
     return {
       checkId: "sandbox",
       title: "Bash sandbox unavailable",
-      message: "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Bots runtime.",
+      message: "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Advanced › Bots runtime.",
       action: blocked.action,
       since: from,
     };
   }
   const summary = blocked.summary.trim().replace(/[.\s]+$/u, "");
-  return { checkId: blocked.id, title: blocked.title, message: `${blocked.title}: ${summary}. See Settings › Bots runtime.`, action: blocked.action, since: from };
+  return { checkId: blocked.id, title: blocked.title, message: `${blocked.title}: ${summary}. See Settings › Advanced › Bots runtime.`, action: blocked.action, since: from };
 }
 
 export { explainRunFailure, matchesBlocker, trackBlockerSince, type RunBlocker } from "./runFailure.ts";

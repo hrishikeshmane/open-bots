@@ -324,6 +324,26 @@ describe("update.mjs: switch, restart, roll back", () => {
     assert.equal(currentVersion(layout), "1.1.0");
     const same = steps(layout, "1.1.0");
     assert.equal((await runUpdate(same.options)).outcome, "current");
+    assert.deepEqual(same.log, ["OpenBots 1.1.0 is already the current version"]);
+  });
+
+  it("says in one line when a release of the installed version has other files, and changes nothing (QA v0.5)", async () => {
+    const layout = layoutFor();
+    install(layout, ["1.1.0"]);
+    switchCurrent(layout, "1.1.0");
+    const run = async (dir) => {
+      const log = [];
+      const result = await runUpdate({ ...steps(layout, "1.1.0").options, say: (line) => log.push(line), fetch: () => ({ version: "1.1.0", pin: null, dir, cleanup() {}, install: () => assert.fail("nothing is installed") }) });
+      return { result, log };
+    };
+    const identical = await run(fakePackage("1.1.0"));
+    assert.deepEqual(identical.log, ["OpenBots 1.1.0 is already the current version"]);
+    const rebuilt = fakePackage("1.1.0");
+    fs.writeFileSync(path.join(rebuilt, "SHA256SUMS"), `${fs.readFileSync(path.join(rebuilt, "SHA256SUMS"), "utf8")}${sha("more")}  src/more.mjs\n`);
+    const differs = await run(rebuilt);
+    assert.equal(differs.result.outcome, "current");
+    assert.deepEqual(differs.log, ["This release says OpenBots 1.1.0, the installed version, but its files differ: nothing changed. To install it, pack it under a version of its own (`npm run pack -- --version 1.1.1-dev.1`) and update to that."]);
+    assert.equal(currentVersion(layout), "1.1.0");
   });
 
   it("reads which version a supervisor runs from its argv", () => {

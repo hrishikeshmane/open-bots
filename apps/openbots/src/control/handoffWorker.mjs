@@ -33,8 +33,9 @@ import { readManaged } from "./fsguard.mjs";
 import { deliverFresh } from "./freshDelivery.mjs";
 import { underRoomsRoot } from "./roomSeats.mjs";
 import { emitHandoffEvent } from "./handoffEvents.mjs";
-import { ledgerAttribution, loadHandoffsKit, namedChatIds, readHandoffSettings, readLedger, repairLedger, writeHandoffSettings, writeLedger } from "./handoffs.mjs";
+import { ledgerAttribution, ledgerNearLimit, loadHandoffsKit, namedChatIds, readHandoffSettings, readLedger, repairLedger, writeHandoffSettings, writeLedger } from "./handoffs.mjs";
 import { addRule, HANDOFF_RULE_SCOPE, recordRuleUse, usableRules } from "./rules.mjs";
+import { watchFailureMatters } from "../serverGuard.mjs";
 
 let deliveryKit = null;
 const loadDeliveryKit = () => (deliveryKit ??= importKit("t3-adapter/delivery"));
@@ -187,7 +188,19 @@ export function createHandoffWorker({
     return { kit, delivery };
   };
   const ledgerNow = (kit) => readLedger(paths, { problemOf: kit.handoffRecordProblem });
-  const save = (kit, records, chats) => writeLedger(paths, records, { problemOf: kit.handoffRecordProblem, nowMs: now(), openStates: kit.OPEN_HANDOFF_STATES, chats });
+  /** The ledger's warning as last logged: one line when it starts (ledgerNearLimit), none again until it clears. */
+  let nearLimit = null;
+  const ledgerWarning = (kit) => {
+    const warning = ledgerNearLimit(paths, ledgerNow(kit));
+    if (warning !== null && nearLimit === null) log(`handoffs: ${warning}`);
+    nearLimit = warning;
+    return warning;
+  };
+  const save = (kit, records, chats) => {
+    const kept = writeLedger(paths, records, { problemOf: kit.handoffRecordProblem, nowMs: now(), openStates: kit.OPEN_HANDOFF_STATES, chats });
+    ledgerWarning(kit);
+    return kept;
+  };
   /**
    * Reads, changes, writes: one step of the single writer. `change(records, kit, chats)` returns the
    * records, `{ records?, chats? }` (the named chats: security review B1), or null for no change.
@@ -1061,6 +1074,7 @@ export function createHandoffWorker({
   async function run() {
     const watchShell = watch ?? (await loadScriptClient()).watchShell;
     let backoff = 1000;
+    let failures = 0;
     while (!stopping) {
       controller = new AbortController();
       try {
@@ -1071,6 +1085,7 @@ export function createHandoffWorker({
             onOpen: (open) => {
               lookups = open;
               backoff = 1000;
+              failures = 0;
               lastSweep = 0;
             },
             onItem,
@@ -1079,7 +1094,8 @@ export function createHandoffWorker({
       } catch (error) {
         if (stopping) break;
         if (/\b401\b|unauthori[sz]ed|authenticat|missing required scope/i.test(String(error?.message ?? error))) session.invalidate?.();
-        log(`handoffs: shell watch failed: ${error?.message ?? error}`);
+        failures += 1;
+        if (watchFailureMatters(error, failures)) log(`handoffs: shell watch failed: ${error?.message ?? error}`);
       } finally {
         lookups = null;
       }
@@ -1308,6 +1324,8 @@ export function createHandoffWorker({
     tapAnswer,
     tapStop,
     settings: async () => (await settingsNow()).settings,
+    /** What Settings says when the ledger nears what the reader accepts (ledgerNearLimit), else null. */
+    ledgerWarning: async () => ledgerWarning((await kits()).kit),
     pause,
     saveSettings,
     attributes,

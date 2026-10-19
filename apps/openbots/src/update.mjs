@@ -15,7 +15,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { PAYLOAD, appPaths, currentVersion, firstLink, installVersion, isReleaseVersion, pruneVersions, readInstall, removeTree, sumMismatches, switchCurrent, writeInstall } from "./install.mjs";
+import { PAYLOAD, SUMS_FILE, appPaths, currentVersion, firstLink, installVersion, isReleaseVersion, pruneVersions, readInstall, removeTree, sumMismatches, switchCurrent, writeInstall } from "./install.mjs";
 
 export const UPDATE_HEALTHY_MS = 120_000;
 export const RESTART_WARNING = "Restarting stops replies that are in progress and reconnects phones and browsers.";
@@ -118,6 +118,31 @@ export function provideServer(release, { currentDir, currentPin, run = spawnSync
 }
 
 /**
+ * Whether a release of the installed version has the installed version's files: the same
+ * SHA256SUMS (true when it can't tell: a release without a dir, as tests pass).
+ */
+function sameFiles(layout, release) {
+  if (typeof release.dir !== "string") return true;
+  try {
+    const installed = fs.readFileSync(path.join(appPaths(layout).versionsDir, release.version, SUMS_FILE));
+    return installed.equals(fs.readFileSync(path.join(release.dir, SUMS_FILE)));
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * The one line for a release that says it is the installed version but whose files differ (a
+ * rebuilt dev package, QA v0.5): nothing changes, since a version's folder is never replaced while
+ * it may run; a version of its own installs beside it.
+ */
+export function sameVersionDiffers(version) {
+  const [major, minor, patch] = version.split(/[.-]/).map(Number);
+  const next = `${major}.${minor}.${patch + 1}-dev.1`;
+  return `This release says OpenBots ${version}, the installed version, but its files differ: nothing changed. To install it, pack it under a version of its own (\`npm run pack -- --version ${next}\`) and update to that.`;
+}
+
+/**
  * The update itself, its steps injected (tests drive it): `fetch()`, `install(release)`,
  * `check(version)` (the new version's `setup --check`), `restart(version)`, `healthy(version, ms)`,
  * `confirm()`. Returns `{ outcome: "current" | "switched" | "updated" | "rolled-back", from, to }`.
@@ -128,7 +153,8 @@ export async function runUpdate({ layout, say, fetch, install, check, restart, h
   const release = await fetch();
   try {
     if (release.version === from) {
-      say(`OpenBots ${from} is already the current version`);
+      if (sameFiles(layout, release)) say(`OpenBots ${from} is already the current version`);
+      else say(sameVersionDiffers(from));
       return { outcome: "current", from, to: from };
     }
     say(`updating OpenBots ${from} -> ${release.version}`);

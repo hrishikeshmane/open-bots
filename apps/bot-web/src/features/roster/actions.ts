@@ -113,7 +113,11 @@ export async function stopBots(slugs: ReadonlyArray<string>): Promise<void> {
     pauseProblem,
     phone: isPhoneCredential(),
   });
-  // On a computer the toast turns them back on at once (design r2); a phone can't (Settings is the computer's).
+  showStopNotice(notice);
+}
+
+/** A Stop's toast (`stopNotice`): on a computer it turns handoffs back on at once (design r2); a phone can't (Settings is the computer's). */
+export function showStopNotice(notice: ReturnType<typeof stopNotice>): void {
   const turnBackOn = notice.turnBackOn
     ? {
         label: "Turn back on",

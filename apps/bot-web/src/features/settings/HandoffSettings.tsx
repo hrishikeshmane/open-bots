@@ -29,14 +29,17 @@ export function HandoffSettings() {
   // The roster's Turn back on (or a Stop) changes the shared switch: this shows it at once.
   const settings = useHandoffSettings() ?? read;
   const [error, setError] = useState<string | null>(null);
+  const [ledgerWarning, setLedgerWarning] = useState<string | null>(null);
   const targeted = useTargeted("handoff-limits");
   useEffect(() => {
     if (control === null) return;
     let live = true;
-    void control.handoffs.settings().then((result) => {
+    void control.handoffs.settingsView().then((result) => {
       if (!live) return;
-      if (result.ok) setSettings(result.value);
-      else setError(result.error);
+      if (result.ok) {
+        setSettings(result.value.settings);
+        setLedgerWarning(result.value.ledgerWarning);
+      } else setError(result.error);
     });
     return () => {
       live = false;
@@ -92,6 +95,12 @@ export function HandoffSettings() {
           </p>
         ) : phone ? (
           <p className="px-4 py-2 text-xs text-muted-foreground">Change these on your computer.</p>
+        ) : null}
+        {/* Quiet: nothing is wrong yet, but a busy install should hear of it before handoffs stop (QA v0.5). */}
+        {ledgerWarning ? (
+          <p className="px-4 py-2 text-xs text-muted-foreground" data-testid="handoffs-ledger-warning">
+            {ledgerWarning}
+          </p>
         ) : null}
       </Section>
       {/* The daily caps, folded (simplify-v04 change 9): Pause is the switch people reach for. */}

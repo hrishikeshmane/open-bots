@@ -60,10 +60,10 @@ export function PairThisPhone(props: { readonly code?: string; readonly onPaired
         <p className="text-[15px] leading-relaxed text-muted-foreground">
           {name ? (
             <>
-              With <span className="font-medium text-strong">{name}</span>. On that computer, open Settings › Devices › Add a phone, then enter its code.
+              With <span className="font-medium text-strong">{name}</span>. On that computer, open Settings › Phone › Add a phone, then enter its code.
             </>
           ) : (
-            "On your computer, open Settings › Devices › Add a phone, then enter its code."
+            "On your computer, open Settings › Phone › Add a phone, then enter its code."
           )}
         </p>
       </div>

@@ -77,6 +77,19 @@ describe("RoomRouter", () => {
     expect(nested.log[1]!.text).toBe("Researcher's reply quoted a handoff, so nobody else was asked.");
   });
 
+  it("ignores a Bot's mention of itself, in its reply and as a handoff (QA v0.5: \"@Beta SECOND\")", () => {
+    let step = onOwnerMessage(newRouter(ctx.today), { id: id(1), text: "@Writer your name?", mentions: ["writer"] }, ctx);
+    expect(step.wake?.slug).toBe("writer");
+    const own = reply(step.router, "@Writer SECOND", 2);
+    expect(own.wake).toBeNull();
+    expect(own.router.chain).toBeNull();
+    expect(own.log.map((entry) => entry.kind)).toEqual(["reply"]);
+    step = onOwnerMessage(own.router, { id: id(3), text: "@Writer again", mentions: ["writer"] }, ctx);
+    const self = reply(step.router, handoff("@Writer"), 4);
+    expect(self.wake).toBeNull();
+    expect(self.log[1]!.text).toBe("Writer Bot wanted to hand this on, but it named itself, so nobody else was asked.");
+  });
+
   it("never routes a Bot's @Name", () => {
     let step = onOwnerMessage(newRouter(ctx.today), { id: id(1), text: "x", mentions: [] }, ctx);
     step = reply(step.router, "@Writer @Editor please send this now.", 2);

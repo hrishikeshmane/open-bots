@@ -187,7 +187,7 @@ export function codexRunBlocker(checks: ReadonlyArray<ReadinessCheck>): RunBlock
   const blocked = CODEX_RUN_BLOCKERS.map((id) => checks.find((item) => item.id === id && (item.status === "error" || item.status === "todo"))).find((item) => item !== undefined);
   if (!blocked) return null;
   const summary = blocked.summary.trim().replace(/[.\s]+$/u, "");
-  return { checkId: blocked.id, title: blocked.title, message: `${blocked.title}: ${summary}. See Settings › Bots runtime.`, action: blocked.action, since: null };
+  return { checkId: blocked.id, title: blocked.title, message: `${blocked.title}: ${summary}. See Settings › Advanced › Bots runtime.`, action: blocked.action, since: null };
 }
 
 /** Why one Codex Bot (by its folder) cannot run, or null: its folder holds config Codex would load. */

@@ -30,7 +30,8 @@ export function RoomsSection() {
   const specOf = (slug: string) => directory.records.find((record) => record.slug === slug)?.spec ?? null;
   const nameOf = (slug: string) => specOf(slug)?.name ?? slug;
   return (
-    <div className={cn("flex flex-col gap-px", phone ? "" : "px-2 pt-1")} data-testid="rooms-section">
+    // On a phone the Bots' list sits at -mx-2 (PhoneHome): the same here, so names line up (QA v0.5: 8 px in).
+    <div className={cn("flex flex-col gap-px", phone ? "-mx-2" : "px-2 pt-1")} data-testid="rooms-section">
       {rooms.map((room) => {
         const active = path === `/rooms/${room.slug}`;
         // "Needs you" in the amber a Bot's row uses for it (v0.5 QA: it was grey).

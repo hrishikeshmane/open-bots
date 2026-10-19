@@ -318,11 +318,12 @@ function RoomMenu(props: { readonly room: RoomView; readonly faces: ReadonlyMap<
  * never reads as the answer to them; under the card in the dock when one waits (they go after it
  * is answered), else just above the composer, as a chat's queue sits. The newest three, one line each.
  */
-function RoomQueue(props: { readonly texts: ReadonlyArray<string>; readonly after: string; readonly framed: boolean }) {
+/** The room's queued messages in a quiet frame of their own: above the composer, or under a waiting card (never inside its frame, QA v0.5). */
+function RoomQueue(props: { readonly texts: ReadonlyArray<string>; readonly after: string }) {
   const shown = props.texts.slice(-3);
   const more = props.texts.length - shown.length;
   return (
-    <div className={cn("grid gap-1 text-[13px] max-md:text-[14px]", props.framed ? "rounded-2xl border border-border-soft bg-surface px-3 py-2 shadow-float" : "px-1.5 pt-2")} data-testid="room-queued">
+    <div className="grid gap-1 rounded-2xl border border-border-soft bg-surface px-3 py-2 text-[13px] shadow-float max-md:text-[14px]" data-testid="room-queued">
       <p className="text-xs text-muted-foreground max-md:text-[13px]">
         {props.texts.length === 1 ? "Your next message goes" : `${props.texts.length} messages go`} after {props.after} answers.
       </p>
@@ -452,7 +453,7 @@ export function RoomChatPage() {
   const footer = pauseCard !== null ? null : `${goes} · ${shortTokens(room.budget.spent)} of ${shortTokens(room.budget.limit)} today`;
   const owners = page.lines.filter((line) => line.kind === "owner").map((line) => line.text);
   const queuedTexts = page.lines.filter((line) => line.kind === "owner" && queuedIds.has(line.id)).map((line) => line.text);
-  const queue = queuedTexts.length > 0 ? <RoomQueue after={workingName ?? "this one"} framed={decisions.length === 0} texts={queuedTexts} /> : null;
+  const queue = queuedTexts.length > 0 ? <RoomQueue after={workingName ?? "this one"} texts={queuedTexts} /> : null;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col" data-room={room.slug} data-room-state={room.state} data-testid="room-view">

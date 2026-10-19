@@ -229,7 +229,7 @@ try {
         queued: (() => {
           const queue = document.querySelector('[data-testid=room-queued]');
           const card = document.querySelector('[data-testid=room-dock] [data-testid=approval-card]');
-          return queue ? { inDock: queue.closest('[data-testid=room-dock]') !== null, belowCard: card !== null && (card.compareDocumentPosition(queue) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, messages: [...queue.querySelectorAll('[data-testid=room-queued-message]')].map((node) => node.textContent) } : null;
+          return queue ? { inDock: queue.closest('[data-testid=room-dock]') !== null, outsideCard: queue.closest('[data-testid=room-card]') === null, belowCard: card !== null && (card.compareDocumentPosition(queue) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, messages: [...queue.querySelectorAll('[data-testid=room-queued-message]')].map((node) => node.textContent) } : null;
         })(),
         budgetCard: document.querySelector('[data-testid=room-budget-card]') !== null,
         budgetSubtitle: document.querySelector('[data-testid=room-budget-card] h3 + p')?.textContent ?? null,
@@ -461,7 +461,7 @@ try {
   check("5: the card is docked above the composer like a chat's, Deny first and both outlined (v0.5 QA bugs 5, 10)", cardFeed?.cards[0]?.docked === true && cardFeed.cards[0].actions.join() === "Deny,Allow once" && !cardFeed.cards[0].tones.includes("ghost"), cardFeed?.cards);
   const lag = cardView.get("sidebar-lag") as { ms: number; text: string | null } | undefined;
   check("5: after Allow once the sidebar's row stops saying Needs you within 3 s (v0.5 QA bug 10)", lag !== undefined && lag.ms <= 3000 && lag.text !== "Needs you", lag);
-  check("5: the message sent while the card waits sits under the card in the dock, not in the feed (v0.5 QA bug 10)", cardFeed?.queued?.inDock === true && cardFeed.queued.belowCard && cardFeed.queued.messages.includes("And a note for later.") && !(cardFeed.owners ?? []).includes("And a note for later."), { queued: cardFeed?.queued, owners: cardFeed?.owners });
+  check("5: the message sent while the card waits sits under the card in the dock, outside its frame, not in the feed (v0.5 QA bug 10, QA v0.5)", cardFeed?.queued?.inDock === true && cardFeed.queued.outsideCard && cardFeed.queued.belowCard && cardFeed.queued.messages.includes("And a note for later.") && !(cardFeed.owners ?? []).includes("And a note for later."), { queued: cardFeed?.queued, owners: cardFeed?.owners });
   const phoneCard = (cardView.get("card-390") as Feed | undefined)?.cards[0];
   check("5: at 390 the card is in view without scrolling, names the Bot that asks, and its note is just where it was asked (v0.5 QA bug 5, review)", phoneCard?.inView === true && phoneCard.docked && phoneCard.asker === "Chief of Staff" && phoneCard.note === "Asked in Launch crew.", phoneCard);
   check("5: no Bot's @mention renders as a link in the feed", (cardFeed?.links ?? 1) === 0, cardFeed?.links);
@@ -588,6 +588,8 @@ try {
     { goto: `${web}/` },
     { waitFor: "[data-testid=room-row]" },
     sidebarJson("phone-home"),
+    // The room's row lines up with the Bots' rows: face and name at the same x (QA v0.5: 8 px in).
+    json("phone-align", "const x = (selector) => document.querySelector(selector)?.getBoundingClientRect().left ?? null; return { roomRow: x('[data-testid=room-row]'), botRow: x('[data-testid=roster-list] > a'), roomName: x('[data-testid=room-row] > span:nth-child(2)'), botName: x('[data-testid=roster-list] > a > span:nth-child(2)') };"),
     ...both("09d-home-with-room-390"),
     { viewport: [1440, 900] },
     { goto: `${web}/` },
@@ -597,6 +599,8 @@ try {
   const finalFeed = final.get("final") as Feed | undefined;
   const phoneRoom = final.get("phone-room") as Feed | undefined;
   check("at 390 the placeholder is the room's alone (nothing cut), and \"Goes to\" is the footer's (design review 9)", phoneRoom?.input === "Message Launch crew", phoneRoom?.input);
+  const align = final.get("phone-align") as { roomRow: number | null; botRow: number | null; roomName: number | null; botName: number | null } | undefined;
+  check("at 390 the room's row lines up with the Bots' rows (QA v0.5)", align?.roomRow != null && align.roomRow === align.botRow && align.roomName != null && Math.abs(align.roomName - (align.botName ?? -99)) <= 1, align);
   const phoneMentions = final.get("phone-mentions") as { choices: Array<{ text: string; height: number; faces: number }>; top: number | null; viewport: number } | undefined;
   check("at 390 with the keyboard up the @ list opens in view: each member once with its face, 44 px rows (design review 10, nit)", (phoneMentions?.choices.length ?? 0) === 3 && phoneMentions!.choices.every((choice) => choice.height >= 44 && choice.faces >= 1) && (phoneMentions!.top ?? -1) >= 0, phoneMentions);
   check("the feed: a message from outside the room shows nothing in it (design review 7)", !(finalFeed?.events ?? []).some((event) => event.code === "outside"), finalFeed?.events);

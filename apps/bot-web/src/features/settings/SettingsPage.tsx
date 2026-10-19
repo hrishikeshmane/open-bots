@@ -79,12 +79,12 @@ function DefaultModelRow(props: { readonly providers: ReadonlyArray<ProviderView
           <SelectTrigger aria-label="Default model for new Bots" className="w-72 max-md:min-h-11 max-sm:w-full" data-testid="default-model" size="sm">
             <SelectValue>
               {(current: string) =>
-                current === "default" ? `${resolved.source === "recommended" ? "Recommended" : "Instance default"}${resolved.model ? ` (${label(resolved.model)})` : ""}` : label(resolved.model)
+                current === "default" ? `${resolved.source === "recommended" ? "Recommended" : "Claude's default"}${resolved.model ? ` (${label(resolved.model)})` : ""}` : label(resolved.model)
               }
             </SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
-            <SelectItem value="default">{resolved.source === "recommended" ? "Recommended (Claude Sonnet 5.5)" : "Instance default"}</SelectItem>
+            <SelectItem value="default">{resolved.source === "recommended" ? "Recommended (Claude Sonnet 5.5)" : "Claude's default"}</SelectItem>
             {providers.map((provider) => (
               <SelectGroup key={provider.instanceId}>
                 <SelectGroupLabel>{provider.displayName ?? provider.instanceId}</SelectGroupLabel>

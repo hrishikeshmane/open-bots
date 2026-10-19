@@ -14,12 +14,13 @@ import { useMemo } from "react";
 
 import type { Command, CommandContext, PaletteSource } from "../../app/registry/types";
 import { useShell } from "../../app/shell/ShellContext";
-import { markAllRead, markRead, markUnread, moveToSection, setPinned, stopBots } from "./actions";
-import { botPath, STATUS_TEXT, stoppableRows, unreadRows } from "./model";
+import { markAllRead, markRead, markUnread, moveToSection, setPinned, showStopNotice, stopBots } from "./actions";
+import { botPath, STATUS_TEXT, stopNotice, stoppableRows, unreadRows } from "./model";
 import { RosterAvatar, StatusDot } from "./parts";
+import { isPhoneCredential } from "../../connection/control";
 import { handoffRunsWorking, pauseHandoffs } from "../../lib/handoffs";
 import { currentRooms, stopAllRooms } from "../../lib/rooms";
-import { notify, promptNewSection, promptTag, shortcutSheet, stopAllPrompt } from "./ui";
+import { promptNewSection, promptTag, shortcutSheet, stopAllPrompt } from "./ui";
 import { currentRoster, useRosterSnapshot } from "./useRoster";
 
 const currentSlug = ({ selection }: CommandContext) => (selection.kind === "bot" ? selection.slug : null);
@@ -88,7 +89,7 @@ export const rosterCommands: ReadonlyArray<Command> = [
       const running = stoppableRows(currentRoster().view.order);
       if (running.length > 1) stopAllPrompt.set(running.map((row) => row.slug));
       else if (running.length === 1) void stopBots(running.map((row) => row.slug));
-      else void handoffs.then((problem) => notify(problem !== null ? `Couldn't stop the handoffs: ${problem}` : rooms ? "Stopped your rooms and handoffs." : "Stopped your handoffs.", problem !== null ? "error" : "info"));
+      else void handoffs.then((pauseProblem) => showStopNotice(stopNotice({ stopped: [], rooms, failed: [], error: null, pauseProblem, phone: isPhoneCredential() })));
     },
   },
   {

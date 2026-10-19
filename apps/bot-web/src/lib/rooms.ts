@@ -17,7 +17,11 @@ import { useShellState } from "~/connection/hooks";
 
 export type { RoomLine, RoomMemberView, RoomView } from "@open-bots/bot-kit/control";
 
-/** An open room is read this often (its member's turn is seconds), the list this often. */
+/**
+ * An open room is read this often (its member's turn is seconds), the list this often, and as
+ * often as an open room while a member of one works (QA v0.5: from Home a row said "working" ~6 s
+ * after its room went quiet, when the room host's log came after the seat chat's last update).
+ */
 const ROOM_POLL_MS = 1_500;
 const LIST_POLL_MS = 15_000;
 
@@ -46,7 +50,20 @@ let list: RoomsList = LIST_LOADING;
 let listSerialized = "";
 const listListeners = new Set<() => void>();
 let listTimer: number | null = null;
+/** The delay `listTimer` was set with. */
+let listTimerMs = LIST_POLL_MS;
 let listInflight: Promise<void> | null = null;
+
+/**
+ * The list's next read: soon while a member of some room is at work (not waiting on the owner's
+ * card), since its row changes within seconds; the slow pace while the read fails (review: a down
+ * launcher API left a stale "working" row asking every 1.5 s).
+ */
+export function roomsListDelay(rooms: Pick<RoomsList, "rooms" | "problem">): number {
+  if (rooms.problem !== null) return LIST_POLL_MS;
+  return rooms.rooms.some((room) => room.working !== null && !room.working.needsYou) ? ROOM_POLL_MS : LIST_POLL_MS;
+}
+const listDelay = () => roomsListDelay(list);
 
 function publishList(next: RoomsList) {
   const serialized = JSON.stringify(next);
@@ -54,6 +71,12 @@ function publishList(next: RoomsList) {
   listSerialized = serialized;
   list = next;
   for (const listener of listListeners) listener();
+  // A room just started working: the slow read waiting meanwhile comes sooner.
+  if (listTimer !== null && listDelay() < listTimerMs) {
+    window.clearTimeout(listTimer);
+    listTimer = null;
+    scheduleList();
+  }
 }
 
 /** Reads the list again now (after a create, a delete, a stop). */
@@ -75,11 +98,12 @@ export function refreshRooms(): Promise<void> {
 
 function scheduleList() {
   if (listTimer !== null || listListeners.size === 0) return;
+  listTimerMs = listDelay();
   listTimer = window.setTimeout(() => {
     listTimer = null;
     if (document.visibilityState === "visible") void refreshRooms().finally(scheduleList);
     else scheduleList();
-  }, LIST_POLL_MS);
+  }, listTimerMs);
 }
 
 function subscribeList(listener: () => void): () => void {

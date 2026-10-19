@@ -40,6 +40,8 @@ describe("the room envelope", () => {
     expect(text).toContain("<roster-a3f9c21e>you=@Writer · @Researcher (lead) · @Writer · your owner</roster-a3f9c21e>");
     expect(text).toContain('<from-a3f9c21e kind="owner">@Writer draft it</from-a3f9c21e>');
     expect(text).toMatch(/writing @Name wakes nobody/);
+    // A member is told not to @mention itself (QA v0.5: "@Beta SECOND").
+    expect(text).toContain("You are @Writer: never write your own @name, and say your name without the @.");
     expect(() => roomEnvelope({ ...base, nonce: "nope" })).toThrow();
   });
 

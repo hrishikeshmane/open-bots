@@ -1398,6 +1398,11 @@ const MANAGED_KEYS = new Set([
  * (its provider auth status: a /login, an API key or inherited Bedrock all count), so this
  * only reports whether a credentials file exists, never reading it.
  */
+/** `CLAUDE_CODE_USE_BEDROCK` turned on in any of these env objects (the launcher's, the bots settings' `env`, the instance's). */
+export function usesBedrock(envs) {
+  return envs.some((env) => isRecord(env) && typeof env.CLAUDE_CODE_USE_BEDROCK === "string" && /^(1|true|yes|on)$/i.test(env.CLAUDE_CODE_USE_BEDROCK.trim()));
+}
+
 /** Whether the last recorded check of T3's address failed (so a GET may look again). */
 export function lastProbeFailed(paths) {
   try {
@@ -1420,6 +1425,7 @@ export function botsProviderInfo(paths, { env = process.env } = {}) {
   const audit = isRecord(state.mcpAudit) ? state.mcpAudit : {};
   const list = (value) => (Array.isArray(value) ? value : []);
   const unmanaged = isRecord(settings.value) ? Object.keys(settings.value).filter((key) => !MANAGED_KEYS.has(key)) : [];
+  const providerEnvironment = botsProviderEnvironment({ env, toolsBin: sandboxToolsBin(paths), home: paths.homes?.[0], serverHome: paths.serverHome, botTmp: paths.botTmpDir });
   return {
     instanceId: BOTS_INSTANCE_ID,
     configDir: paths.claudeBotsDir,
@@ -1465,7 +1471,9 @@ export function botsProviderInfo(paths, { env = process.env } = {}) {
      * `CLAUDE_CODE_TMPDIR` set to the Bots' temp root (FOUNDATION §11j); refreshed
      * whenever bot-web sets the instance up again, and by the launcher at every start.
      */
-    providerEnvironment: botsProviderEnvironment({ env, toolsBin: sandboxToolsBin(paths), home: paths.homes?.[0], serverHome: paths.serverHome, botTmp: paths.botTmpDir }),
+    providerEnvironment,
+    /** Whether the Bots sign in through inherited Amazon Bedrock (`usesBedrock`): readiness names Bedrock only then. */
+    bedrock: usesBedrock([env, isRecord(settings.value) ? settings.value.env : null, Object.fromEntries(providerEnvironment.map((entry) => [entry.name, entry.value]))]),
     /**
      * A dev launcher's `--with-claude` (claude-bots on), null in prod or when not known. False: the
      * launcher keeps claude-bots off (Bots run on the fake agent, titles go nowhere), and bot-web's

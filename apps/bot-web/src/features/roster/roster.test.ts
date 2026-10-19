@@ -85,6 +85,10 @@ describe("roster records", () => {
     expect(stopNotice({ ...base, phone: true })).toEqual({ title: "Stopped Research Analyst", description: "Handoffs are paused for all Bots until you turn them back on from your computer.", tone: "info", turnBackOn: false });
     expect(stopNotice({ ...base, pauseProblem: "the launcher didn't answer" })).toEqual({ title: "Stopped Research Analyst, but OpenBots couldn't pause handoffs (the launcher didn't answer).", description: null, tone: "error", turnBackOn: false });
     expect(stopNotice({ ...base, failed: ["Scout"], error: "it already stopped" })).toEqual({ title: "Couldn't stop Scout: it already stopped", description: paused, tone: "error", turnBackOn: false });
+    // Stop all with no Bot working says the banner's pause line too (QA v0.5).
+    expect(stopNotice({ ...base, stopped: [], rooms: true })).toEqual({ title: "Stopped your rooms", description: paused, tone: "info", turnBackOn: true });
+    expect(stopNotice({ ...base, stopped: [] })).toEqual({ title: "Stopped the handoffs", description: paused, tone: "info", turnBackOn: true });
+    expect(stopNotice({ ...base, stopped: [], rooms: true, pauseProblem: "boom" })).toEqual({ title: "Couldn't stop the handoffs: boom", description: null, tone: "error", turnBackOn: false });
   });
 
   it("carries the ledger's lines for the Bot (a tap the owner owes, an answer it waits for)", () => {

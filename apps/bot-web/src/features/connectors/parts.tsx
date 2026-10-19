@@ -171,7 +171,7 @@ const optionalOnly = (policy: Pick<SandboxPolicy, "available" | "required">) => 
 function sandboxRemedy(policy: SandboxPolicy): string {
   const escapes = policy.escapes ?? [];
   if (escapes.length > 0) return `${escapes.join(", ")} ${escapes.length === 1 ? "is" : "are"} removed from the bots settings.json (they run commands outside the sandbox)`;
-  if (optionalOnly(policy)) return "the sandbox is set back to required (Settings › Bots runtime)";
+  if (optionalOnly(policy)) return "the sandbox is set back to required (Settings › Advanced › Bots runtime)";
   const missing = policy.missing && policy.missing.length > 0 ? policy.missing.join(" and ") : "bubblewrap and socat";
   return `${missing} ${policy.missing?.length === 1 ? "is" : "are"} on the server host`;
 }
@@ -206,7 +206,7 @@ export function SandboxNotice(props: { readonly policy: SandboxPolicy; readonly 
           <span data-testid="sandbox-warning">{policy.warning}</span>
           <span className="text-[12.5px] opacity-90" data-testid="sandbox-remedy">
             {policy.nonReadAllowed
-              ? `You allowed apps that send, change or delete anyway. Turn this off once ${optionalOnly(policy) ? "the sandbox is required again (Settings › Bots runtime)" : "the sandbox works on the server host"}.`
+              ? `You allowed apps that send, change or delete anyway. Turn this off once ${optionalOnly(policy) ? "the sandbox is required again (Settings › Advanced › Bots runtime)" : "the sandbox works on the server host"}.`
               : props.paused
                 ? "Its saved grant can send, change or delete, so all its apps are paused, reads included, until you make it read-only or allow it anyway."
                 : `${props.botName ?? "A Bot"} can read, but not send, change or delete, until ${sandboxRemedy(policy)}.`}
@@ -252,7 +252,7 @@ export function AllowUnsandboxedDialog(props: { readonly policy: Pick<SandboxPol
             {(props.policy.escapes?.length ?? 0) > 0
               ? `Removing ${props.policy.escapes?.join(", ")} from the bots settings.json avoids this.`
               : optionalOnly(props.policy)
-                ? "Setting the sandbox back to required (Settings › Bots runtime) avoids this."
+                ? "Setting the sandbox back to required (Settings › Advanced › Bots runtime) avoids this."
                 : "Installing bubblewrap and socat on the server host avoids this."}
           </DialogDescription>
         </DialogHeader>

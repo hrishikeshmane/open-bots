@@ -7,7 +7,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 
 import { t3Connector } from "../src/limits/t3.mjs";
-import { createServerGuard, guardedSession, ServerNotOurs } from "../src/serverGuard.mjs";
+import { createServerGuard, guardedSession, QUIET_WATCH_FAILURES, ServerNotOurs, watchFailureMatters } from "../src/serverGuard.mjs";
 
 const linux = fs.existsSync("/proc/net/tcp");
 
@@ -119,5 +119,22 @@ describe("the server guard: no credential to a port this install's server doesn'
     } finally {
       other.stop();
     }
+  });
+});
+
+describe("a worker's failed shell watch is logged only when it matters (QA v0.5)", () => {
+  const notListening = new ServerNotOurs({ ok: false, exposed: false, reason: "nothing listens on 127.0.0.1:4773" });
+  const squatter = new ServerNotOurs({ ok: false, exposed: true, reason: "another program listens on 127.0.0.1:4773" });
+  const closed = new Error("SocketCloseError: 1000");
+
+  it("is quiet while the server is starting or went away cleanly, then logs one that keeps on", () => {
+    for (const error of [notListening, closed]) {
+      for (let failures = 1; failures <= QUIET_WATCH_FAILURES; failures += 1) assert.equal(watchFailureMatters(error, failures), false, `${error.message} #${failures}`);
+      assert.equal(watchFailureMatters(error, QUIET_WATCH_FAILURES + 1), true, error.message);
+    }
+  });
+
+  it("always logs another program on the port, a refused bearer and anything else", () => {
+    for (const error of [squatter, new Error("401 Unauthorized"), new Error("SocketCloseError: 1006"), "boom"]) assert.equal(watchFailureMatters(error, 1), true, String(error?.message ?? error));
   });
 });

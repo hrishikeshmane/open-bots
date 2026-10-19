@@ -40,6 +40,34 @@ export const KEEP_DELETED_CHAT_MS = 30 * 24 * 60 * 60_000;
 export const MAX_NAMED_CHATS = 50_000;
 
 /**
+ * Where the launcher starts to warn (QA v0.5): a fifth under either reader limit. The named chats
+ * are never trimmed while their chats exist, so a busy install could grow them into a ledger that
+ * reads broken (and stops every handoff); the owner hears of it first, once in the log and quietly
+ * in Settings › Safety › Handoffs.
+ */
+export const WARN_NAMED_CHATS = 40_000;
+export const WARN_LEDGER_BYTES = Math.floor(MAX_LEDGER_BYTES * 0.8);
+
+/** What to tell the owner when the ledger nears what the reader accepts, else null. `read`: readLedger's result. */
+export function ledgerNearLimit(paths, read) {
+  if (read.status !== "ok") return null;
+  let bytes = 0;
+  try {
+    bytes = fs.statSync(path.join(handoffsDir(paths), LEDGER_FILE)).size;
+  } catch {
+    return null;
+  }
+  const count = (read.chats ?? []).length;
+  const what =
+    count >= WARN_NAMED_CHATS
+      ? `Handoffs have used ${count.toLocaleString("en-US")} chats of the ${MAX_NAMED_CHATS.toLocaleString("en-US")} OpenBots keeps track of`
+      : bytes >= WARN_LEDGER_BYTES
+        ? `The handoff record is ${(bytes / (1024 * 1024)).toFixed(1)} MB of the ${MAX_LEDGER_BYTES / (1024 * 1024)} MB OpenBots reads`
+        : null;
+  return what === null ? null : `${what}; past that, handoffs stop. Delete handoff chats you no longer need: each is forgotten 30 days after.`;
+}
+
+/**
  * Why `value` is no named chat this build understands, or null. A named chat (security review B1):
  * every chat a delivery ever went into, an earlier attempt's too, kept apart from the records so it
  * outlives their 30-day trim and the cap, until the worker deleted the chat: every run in one is

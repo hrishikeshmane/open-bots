@@ -106,6 +106,8 @@ export interface BotsProviderInfo {
   readonly devWithClaude?: boolean | null;
   /** A dev launcher's QA instances whose cards get "Always allow" offers too (dock-e2e); empty otherwise. */
   readonly devRuleOfferInstances?: ReadonlyArray<string>;
+  /** The Bots sign in through inherited Amazon Bedrock (`CLAUDE_CODE_USE_BEDROCK`); false or absent otherwise. */
+  readonly bedrock?: boolean;
   /**
    * Whether every Bot's temp dir (task outputs, shell home) is denied to every other Bot's shell, as
    * of the last ensure: `notDenied` > 0 when there are more than `cap` and some stay readable. Always
@@ -402,6 +404,7 @@ export function normalizeBotsProviderInfo(raw: unknown): BotsProviderInfo {
       .map((entry) => ({ name: text(entry.name), value: text(entry.value) })),
     devWithClaude: typeof info.devWithClaude === "boolean" ? info.devWithClaude : null,
     devRuleOfferInstances: (Array.isArray(info.devRuleOfferInstances) ? info.devRuleOfferInstances : []).filter((entry): entry is string => typeof entry === "string"),
+    bedrock: info.bedrock === true,
     savedRules: {
       broken: records(record(info.savedRules).broken)
         .filter((entry) => typeof entry.botId === "string" && typeof entry.reason === "string")
@@ -1126,6 +1129,13 @@ export function makeControlClient(options: ControlClientOptions) {
       settings: async (): Promise<ControlResult<HandoffSettings>> => {
         const result = await call<unknown>("GET", "/v1/handoffs/settings");
         return result.ok ? { ok: true, value: normalizeHandoffSettings(record(result.value).settings) } : result;
+      },
+      /** The settings, and the launcher's note when the handoff ledger nears what it can read (null otherwise, and from an older launcher). */
+      settingsView: async (): Promise<ControlResult<{ readonly settings: HandoffSettings; readonly ledgerWarning: string | null }>> => {
+        const result = await call<unknown>("GET", "/v1/handoffs/settings");
+        if (!result.ok) return result;
+        const value = record(result.value);
+        return { ok: true, value: { settings: normalizeHandoffSettings(value.settings), ledgerWarning: typeof value.ledgerWarning === "string" && value.ledgerWarning !== "" ? value.ledgerWarning : null } };
       },
       saveSettings: async (patch: { readonly paused?: boolean; readonly caps?: Partial<HandoffSettings["caps"]> }): Promise<ControlResult<HandoffSettings>> => {
         const result = await call<unknown>("PUT", "/v1/handoffs/settings", { json: patch });

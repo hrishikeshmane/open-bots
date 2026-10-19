@@ -306,7 +306,18 @@ describe("readinessReport", () => {
       input({ bots: bots({ authenticated: false, authStatus: "unknown", authType: null, message: "Could not verify Claude authentication status from initialization result." }) }),
     );
     expect(byId(unverified, "bots-login")).toMatchObject({ status: "unknown", blocking: true, action: "refresh-bots" });
-    expect(byId(unverified, "bots-login")?.hint).toContain("Bedrock");
+    // Bedrock is named only when the Bots inherit it (QA v0.5).
+    expect(byId(unverified, "bots-login")?.hint).not.toContain("Bedrock");
+    expect(byId(loggedOut, "bots-login")?.hint).not.toContain("Bedrock");
+    const onBedrock = (status: "unknown" | "unauthenticated") =>
+      readinessReport(
+        input({
+          control: okControl(devInfo({ bedrock: true, sandbox: { available: true, missing: [], required: true, reported: true } })),
+          bots: bots({ authenticated: false, authStatus: status, authType: null }),
+        }),
+      );
+    expect(byId(onBedrock("unknown"), "bots-login")?.hint).toContain("Bedrock");
+    expect(byId(onBedrock("unauthenticated"), "bots-login")?.hint).toContain("Bedrock");
     expect(unverified.ready).toBe(false);
     expect(unverified.unverified.map((item) => item.id)).toEqual(["bots-login"]);
     expect(unverified.blocked).toEqual([]);
@@ -328,6 +339,8 @@ describe("readinessReport", () => {
   it("blocks on a disabled bots instance", () => {
     const report = readinessReport(input({ bots: bots({ enabled: false }) }));
     expect(byId(report, "bots-instance")).toMatchObject({ status: "error", blocking: true, action: "ensure-bots" });
+    // Plain words, no instance id (QA v0.5).
+    expect(byId(report, "bots-instance")?.summary).toBe("Bots are turned off, so none of them can run.");
     expect(report.ready).toBe(false);
     expect(report.blocked.map((item) => item.id)).toEqual(["bots-instance"]);
   });
@@ -743,7 +756,7 @@ describe("executorCheck (connectors)", () => {
     expect(off.hint).toMatch(/Install bwrap and socat on the server host/);
     const optional = executorCheck({ executor: ok, cli: "openbots" }, installed);
     expect(optional.summary).toMatch(/apps are read-only: the sandbox is not required$/);
-    expect(optional.hint).toMatch(/Set the sandbox back to required \(Settings › Bots runtime\)/);
+    expect(optional.hint).toMatch(/Set the sandbox back to required \(Settings › Advanced › Bots runtime\)/);
     expect(optional.hint).not.toMatch(/Install/);
     // Settings that run commands outside the sandbox: the remedy is removing them.
     const escaping = normalizeBotsProviderInfo({ options: { sandbox: "required" }, sandbox: { available: true, missing: [], required: true }, connectors: { sandboxed: false, nonReadAllowed: false, escapes: ["sandbox.excludedCommands"] } });
@@ -777,7 +790,7 @@ describe("the 80% plan-window warning", () => {
 });
 
 describe("run failures a readiness blocker explains (QA-045)", () => {
-  const SANDBOX = "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Bots runtime.";
+  const SANDBOX = "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Advanced › Bots runtime.";
 
   const AUTH = "Claude could not authenticate. For subscription login, run `claude auth login` on this environment's machine, then start a new thread.";
   const SINCE = "2026-10-14T18:50:00.000Z";
@@ -834,7 +847,7 @@ describe("run failures a readiness blocker explains (QA-045)", () => {
   it("puts any other blocker of Bot sessions in the same words, the sandbox first", () => {
     const check = (id: string, title: string, summary: string) => ({ id, group: "bots" as const, title, status: "error" as const, summary, hint: null, commands: [], action: null, blocking: true });
     const login = botRunBlocker({ blocked: [check("bots-login", "Bots login", "Not logged in.")] });
-    expect(login).toMatchObject({ checkId: "bots-login", message: "Bots login: Not logged in. See Settings › Bots runtime." });
+    expect(login).toMatchObject({ checkId: "bots-login", message: "Bots login: Not logged in. See Settings › Advanced › Bots runtime." });
     const both = botRunBlocker({ blocked: [check("bots-login", "Bots login", "Not logged in."), check("sandbox", "Bash sandbox", "Bot sessions refuse to start")] });
     expect(both?.checkId).toBe("sandbox");
     // The server and launcher checks stop everything, not a run: not a run's cause.
