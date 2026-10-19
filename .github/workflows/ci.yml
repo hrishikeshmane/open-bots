@@ -24,7 +24,7 @@ jobs:
         run: npm run setup
       - name: Lockstep, bot-ui copies, typecheck, tests, build
         run: npm run check -- --build
-      - name: Fake-agent smoke turn against the pinned npm t3
+      - name: Fake-agent smoke turn against the server from the pinned release archive
         run: |
           npm run t3 -- start --no-web
           npm run smoke:fake

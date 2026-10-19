@@ -686,3 +686,28 @@ describe("the answerer", () => {
     assert.deepEqual(audit.entries.slice(-2).map((entry) => [entry.event, entry.by ?? null]), [["created", null], ["revoked", "store-write-failed"]]);
   });
 });
+
+describe("the answerer's watch drops the session on a refused bearer only", () => {
+  it("keeps it when the guard refuses a pid of exactly 401 (nothing was sent), drops it on a real 401", async () => {
+    const { ServerNotOurs } = await import("../src/serverGuard.mjs");
+    const m = machine();
+    for (const [refusal, expected] of [
+      [new ServerNotOurs({ ok: false, exposed: true, reason: "another process of yours (pid 401) listens on 127.0.0.1:4773, not this install's (pid 1)" }), []],
+      [new Error("401 Unauthorized"), ["invalidate"]],
+    ]) {
+      const calls = [];
+      const session = {
+        token: () => {
+          if (refusal instanceof ServerNotOurs) throw refusal;
+          return "t";
+        },
+        invalidate: () => calls.push("invalidate"),
+      };
+      const answerer = createRulesAnswerer({ paths: m.paths, t3Url: "http://127.0.0.1:4773", session, claims: createClaims(), watch: async () => { throw refusal; } });
+      answerer.start();
+      await settle();
+      answerer.stop();
+      assert.deepEqual(calls, expected, refusal.message);
+    }
+  });
+});

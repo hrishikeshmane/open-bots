@@ -120,6 +120,19 @@ describe("the server guard: no credential to a port this install's server doesn'
       other.stop();
     }
   });
+
+  it("a refusal naming a pid or port that reads 401 is still not a 401 (flaked when the squatter's pid held 401)", async () => {
+    for (const verdict of [
+      { ok: false, exposed: true, reason: "another process of yours (pid 14012) listens on 127.0.0.1:4773, not this install's (pid 1)" },
+      { ok: false, exposed: false, reason: "nothing listens on 127.0.0.1:401" },
+    ]) {
+      const inner = recordingSession();
+      inner.token();
+      const connect = t3Connector({ url: "http://127.0.0.1:1", session: guardedSession(inner, { check: () => verdict }) });
+      await assert.rejects(connect(async () => {}), ServerNotOurs);
+      assert.deepEqual(inner.calls, verdict.exposed ? ["token", "invalidate"] : ["token"], verdict.reason);
+    }
+  });
 });
 
 describe("a worker's failed shell watch is logged only when it matters (QA v0.5)", () => {

@@ -32,7 +32,7 @@ import { addRule, recordRuleUse, usableRules } from "./rules.mjs";
 import { ledgerAttribution } from "./handoffs.mjs";
 import { underRoomsRoot } from "./roomSeats.mjs";
 import { botsPath, sandboxToolsBin } from "./sandbox.mjs";
-import { watchFailureMatters } from "../serverGuard.mjs";
+import { isUnauthorized, watchFailureMatters } from "../serverGuard.mjs";
 
 /** The only provider instance whose cards a rule answers in this step. */
 export const RULES_INSTANCE_ID = "claude-bots";
@@ -468,7 +468,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
         );
       } catch (error) {
         if (stopping) break;
-        if (/\b401\b|unauthori[sz]ed|authenticat|missing required scope/i.test(String(error?.message ?? error))) session.invalidate?.();
+        if (isUnauthorized(error)) session.invalidate?.();
         failures += 1;
         if (watchFailureMatters(error, failures)) log(`rules: shell watch failed: ${error?.message ?? error}`);
       } finally {

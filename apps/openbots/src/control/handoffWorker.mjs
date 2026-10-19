@@ -35,7 +35,7 @@ import { underRoomsRoot } from "./roomSeats.mjs";
 import { emitHandoffEvent } from "./handoffEvents.mjs";
 import { ledgerAttribution, ledgerNearLimit, loadHandoffsKit, namedChatIds, readHandoffSettings, readLedger, repairLedger, writeHandoffSettings, writeLedger } from "./handoffs.mjs";
 import { addRule, HANDOFF_RULE_SCOPE, recordRuleUse, usableRules } from "./rules.mjs";
-import { watchFailureMatters } from "../serverGuard.mjs";
+import { isUnauthorized, watchFailureMatters } from "../serverGuard.mjs";
 
 let deliveryKit = null;
 const loadDeliveryKit = () => (deliveryKit ??= importKit("t3-adapter/delivery"));
@@ -1093,7 +1093,7 @@ export function createHandoffWorker({
         );
       } catch (error) {
         if (stopping) break;
-        if (/\b401\b|unauthori[sz]ed|authenticat|missing required scope/i.test(String(error?.message ?? error))) session.invalidate?.();
+        if (isUnauthorized(error)) session.invalidate?.();
         failures += 1;
         if (watchFailureMatters(error, failures)) log(`handoffs: shell watch failed: ${error?.message ?? error}`);
       } finally {

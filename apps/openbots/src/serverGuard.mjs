@@ -38,6 +38,17 @@ export function createServerGuard({ port, pids, platform = process.platform, che
   };
 }
 
+/** A refused bearer, as the server words it (`isUnauthorized`). */
+export const BEARER_REFUSED = /\b401\b|unauthori[sz]ed|authenticat|missing required scope/i;
+
+/**
+ * Whether `error` is the server refusing the bearer (so the session is dropped). Never the guard's
+ * own refusal: it sent nothing, even when the pid, uid or port it names reads "401".
+ */
+export function isUnauthorized(error, pattern = BEARER_REFUSED) {
+  return error?.code !== "server_not_ours" && pattern.test(String(error?.message ?? error));
+}
+
 /**
  * The launcher's cached session (limits/t3.mjs `cachedSession`) behind the guard: `token()` throws
  * ServerNotOurs, sending nothing, unless this install's server holds the port. When another program

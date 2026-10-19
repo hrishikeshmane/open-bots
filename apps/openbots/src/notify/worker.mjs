@@ -19,6 +19,7 @@ import { writeManaged } from "../control/fsguard.mjs";
 import { loadScriptClient } from "../limits/kit.mjs";
 import { launcherLoopbackPorts, readNotificationsConfig, readNotificationsToken, STATUS_FILE } from "./config.mjs";
 import { publishNtfy } from "./ntfy.mjs";
+import { isUnauthorized } from "../serverGuard.mjs";
 import { createPushPipeline } from "./pipeline.mjs";
 import { readSubscriptions, removeSubscription } from "./subscriptions.mjs";
 import { pushTopic, readVapidKeys, sendWebPush, topicSecret, vapidSigner } from "./webpush.mjs";
@@ -132,7 +133,6 @@ process.on("message", (message) => {
 });
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const looksUnauthorized = (error) => /\b401\b|unauthori[sz]ed|authenticat/i.test(String(error?.message ?? ""));
 
 async function run() {
   let backoff = MIN_BACKOFF_MS;
@@ -168,7 +168,7 @@ async function run() {
       if (stopping) break;
       note(`shell watch failed: ${error?.message ?? error}`);
       // The server refused the bearer: the parent mints a new one instead of handing it out again.
-      if (looksUnauthorized(error)) rejected = true;
+      if (isUnauthorized(error)) rejected = true;
       writeStatus({ state: "reconnecting", detail: String(error?.message ?? error).slice(0, 200) });
     } finally {
       pipeline.setLookups(null);

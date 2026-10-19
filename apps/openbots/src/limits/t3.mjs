@@ -10,6 +10,7 @@ import * as fs from "node:fs";
 
 import { cleanEnv } from "../env.mjs";
 import { parseIssuedSession } from "../scriptToken.mjs";
+import { isUnauthorized } from "../serverGuard.mjs";
 import { loadScriptClient } from "./kit.mjs";
 
 export const LAUNCHER_SESSION_LABEL = "openbots-launcher";
@@ -92,7 +93,7 @@ export function cachedSession({ mint, revoke = null, file = null, now = () => Da
   };
 }
 
-const unauthorized = (error) => /401|unauthori[sz]ed|not authenticated|credential is invalid|revoked|expired|missing required scope/i.test(String(error?.message ?? error));
+const unauthorized = (error) => isUnauthorized(error, /\b401\b|unauthori[sz]ed|not authenticated|credential is invalid|revoked|expired|missing required scope/i);
 
 /** `connect(body)` for the limits service: one RPC session per call. */
 export function t3Connector({ url, session }) {
