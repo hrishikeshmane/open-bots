@@ -23,7 +23,8 @@ export const COMPLETE_FILE = ".install-complete";
 export const SUMS_FILE = "SHA256SUMS";
 export const SERVER_PIN_FILE = "t3-pin.json";
 /** What a package carries besides node_modules (scripts/pack.mjs `files`, plus npm's own two). */
-export const PAYLOAD = Object.freeze(["bin", "src", "sandbox-tools", "dist", "web", SERVER_PIN_FILE, "package.json", "README.md", SUMS_FILE]);
+export const APPS_PIN_FILE = "executor-pin.json";
+export const PAYLOAD = Object.freeze(["bin", "src", "sandbox-tools", "dist", "web", SERVER_PIN_FILE, APPS_PIN_FILE, "package.json", "README.md", SUMS_FILE]);
 /** The first lines of the command setup writes; any other file there is the user's (or install-cli's). */
 export const SHIM_MARKER = "# openbots command, written by `openbots setup`";
 /** The checkout's `npm run install-cli` shim (scripts/install-cli.mjs): a contributor's, left alone. */

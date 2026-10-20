@@ -50,7 +50,6 @@ export const SETUP_LABEL = "openbots-setup";
 /** The Node the launcher needs (apps/openbots/package.json engines; the one version the docs state). */
 export const MIN_NODE = "24.13.1";
 /** The template setup offers for a first Bot. */
-export const FIRST_BOT_TEMPLATE = { id: "chief-of-staff", name: "Chief of Staff" };
 
 /** `/etc/os-release` as a record (`{}` when there is none). */
 export function osRelease(text = (() => {
@@ -402,9 +401,6 @@ export async function runSetup(ctx) {
     }
   }
 
-  // 6. A first Bot: where to make it, while there is none.
-  const firstBot = firstBotStep(ctx, paths);
-
   out();
   const seconds = Math.round((Date.now() - startedAt) / 1000);
   out(`Done in ${seconds >= 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${seconds} s`}. ${check ? "Checked only: nothing changed." : changes.length === 0 ? "Nothing changed: it was all set up already." : `Changed: ${changes.join(", ")}.`}`);
@@ -419,7 +415,7 @@ export async function runSetup(ctx) {
     // Opened in this computer's browser when there is one (a desktop, a person at the terminal), else printed.
     out("On this computer:");
     await ctx.printPairing();
-    if (firstBot) out(`Then your first Bot: once paired, open ${ctx.webUrl}/bots/new and tap a template; one tap makes it (${firstBot.name} plans your day; its routines start paused).`);
+    out("Then: the first visit opens OpenBot, your first Bot. Say hello; it asks before anything that sends or changes something.");
   }
   out("");
   out("Later: openbots status · openbots url (a new phone code) · openbots open (a new link in your browser) · openbots help");
@@ -443,17 +439,6 @@ export async function runSetup(ctx) {
  * TODO(M6): create it here with `openbots bots create --template <id>` (the adapter's script client,
  * routines paused, no intro) after a yes.
  */
-function firstBotStep(ctx, paths) {
-  if (ctx.values["no-first-bot"]) return null;
-  let bots = [];
-  try {
-    bots = fs.readdirSync(paths.projectsDir).filter((name) => !name.startsWith("."));
-  } catch {
-    // none yet
-  }
-  return bots.length > 0 ? null : FIRST_BOT_TEMPLATE;
-}
-
 /** --check: what the server's settings say about the Bots' instance, without starting or writing anything. */
 function botsReport(ctx, paths) {
   const instance = readT3Settings(paths.t3SettingsFile ?? path.join(ctx.layout.t3Home, "userdata", "settings.json"))?.providerInstances?.["claude-bots"];

@@ -11,6 +11,7 @@ import { after, describe, it } from "node:test";
 import {
   CHECKOUT_SHIM_MARKER,
   COMPLETE_FILE,
+  PAYLOAD,
   appPaths,
   currentVersion,
   archiveServerPin,
@@ -506,5 +507,16 @@ describe("setup.mjs helpers", () => {
     assert.equal(probeSettled(bots("unknown"), "2026-10-20T10:00:01.000Z", asked), true);
     assert.equal(probeSettled(bots("unauthenticated"), null, asked), false);
     assert.equal(probeSettled({ configured: false, authenticated: false, authStatus: null }, "2026-10-20T10:00:01.000Z", asked), false);
+  });
+});
+
+describe("install.mjs: PAYLOAD matches what pack.mjs puts in a package", () => {
+  // A file pack.mjs ships (and sums) that PAYLOAD doesn't copy makes every fresh install fail its
+  // SHA256SUMS check ("the download is damaged; nothing was installed"): executor-pin.json did, once.
+  it("every entry of pack.mjs `files` is in PAYLOAD", () => {
+    const pack = fs.readFileSync(new URL("../../../scripts/pack.mjs", import.meta.url), "utf8");
+    const files = /files:\s*\[([^\]]*)\]/.exec(pack)?.[1].match(/"[^"]+"/g)?.map((entry) => entry.slice(1, -1)) ?? [];
+    assert.ok(files.length >= 8, "pack.mjs files list read");
+    for (const entry of files) assert.ok(PAYLOAD.includes(entry), `${entry} is packed but not in PAYLOAD`);
   });
 });

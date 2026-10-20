@@ -75,7 +75,7 @@ const USAGE = `openbots: runs OpenBots (its own chat server, the web app and the
 Usage: openbots <command> [options]
 
 Commands:
-  setup [--yes] [--check] [--no-service] [--cron] [--no-sign-in] [--url none|tailscale] [--no-apps] [--no-first-bot]
+  setup [--yes] [--check] [--no-service] [--cron] [--no-sign-in] [--url none|tailscale] [--no-apps]
         [--bin-dir DIR] [--tools-from DIR|URL] [--forget-env NAME]... [--server-archive FILE]
                         install this copy and set it up, asking before anything that needs sudo or
                         signs in: the chat server (downloaded once, checked against this release's
@@ -281,7 +281,6 @@ try {
       check: { type: "boolean", default: false },
       "no-service": { type: "boolean", default: false },
       "no-sign-in": { type: "boolean", default: false },
-      "no-first-bot": { type: "boolean", default: false },
       "bin-dir": { type: "string" },
       name: { type: "string" },
       cron: { type: "boolean", default: false },

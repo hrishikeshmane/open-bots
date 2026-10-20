@@ -110,7 +110,7 @@ under **Next**.
 | --- | --- |
 | `--check` | Only report; change nothing. |
 | `--yes` | Take every default without asking. |
-| `--no-service`, `--no-sign-in`, `--no-apps`, `--no-first-bot`, `--url none` | Skip that step (`--no-first-bot`: no first-Bot line at the end). |
+| `--no-service`, `--no-sign-in`, `--no-apps`, `--url none` | Skip that step. |
 | `--url tailscale` | Turn the phone URL on without asking (and without a terminal). |
 | `--tools-from DIR\|URL` | Another copy of OpenBots' prebuilt sandbox tools than the package's own, as `openbots tools install --from`. |
 | `--cron` | Use the crontab even where a service manager exists. |
