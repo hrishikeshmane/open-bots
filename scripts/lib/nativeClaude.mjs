@@ -123,7 +123,7 @@ export function offlineEnv({ pathValue, home, configDir, apiUrl, extra = {} }) {
  * A directory to put first on PATH so that `claude` IS the native binary. The installer names its
  * binary by version (`…/versions/2.1.282`), so the binary's own folder on PATH gives no `claude` at
  * all and the next one on PATH wins: a wrapper that routes to a real provider (a run on this
- * machine found `~/.toolbox/bin/claude`, which goes to Bedrock). Makes `<dir>/claude` a link to the
+ * machine found a vendor wrapper on PATH that routes to a hosted model). Makes `<dir>/claude` a link to the
  * native binary and checks that `claude` resolves to it on `pathValue`; throws otherwise.
  */
 export function nativeClaudeBin(nativePath, dir, pathValue) {
