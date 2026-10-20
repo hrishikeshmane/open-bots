@@ -416,12 +416,13 @@ export async function runSetup(ctx) {
   const up = !check && (await ctx.running());
   if (up && !values.quiet) {
     out("");
-    out("On this computer: open the link below in a browser here.");
+    // Opened in this computer's browser when there is one (a desktop, a person at the terminal), else printed.
+    out("On this computer:");
     await ctx.printPairing();
     if (firstBot) out(`Then your first Bot: once paired, open ${ctx.webUrl}/bots/new and tap a template; one tap makes it (${firstBot.name} plans your day; its routines start paused).`);
   }
   out("");
-  out("Later: openbots status · openbots url (a new phone code) · openbots pair (a new link) · openbots help");
+  out("Later: openbots status · openbots url (a new phone code) · openbots open (a new link in your browser) · openbots help");
   // The flow ends on the phone: its URL, a terminal QR code and the pairing code.
   if (wantPhone && up) {
     out("");

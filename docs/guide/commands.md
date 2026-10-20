@@ -5,14 +5,16 @@ The commands you use day to day. `openbots help` lists every command and option.
 | Command | What it does |
 | --- | --- |
 | `openbots setup` | Install and set up, or check and repair (`--check` only reports, `--yes` takes every default). |
-| `openbots start` | Start OpenBots and print a pairing link (through the service, when there is one). `--port`, `--web-port` and `--control-port` pick other ports, and later commands remember them. |
+| `openbots start` | Start OpenBots and open a pairing link in this computer's browser, or print it where there is none: over SSH, no desktop, or not at a terminal (through the service, when there is one). `--port`, `--web-port` and `--control-port` pick other ports, and later commands remember them. |
 | `openbots stop` | Stop OpenBots (and a managed Executor). With a service it stays stopped until `openbots start` or the next boot. |
 | `openbots restart` | Restart the server, for example after an update or a new tool on your `PATH`. |
 | `openbots status` | First what keeps Bots from working (the sandbox, the sign-in, Executor), then: is it running, on which ports, where its data is, and what keeps it running. |
 | `openbots service install \| status \| show \| restart \| uninstall` | Keep OpenBots running across logouts and restarts (setup offers it). `show` prints the unit or crontab lines first; `restart` restarts it through the service. |
 | `openbots update <.tgz, folder or URL> --sha256 <sha256>` | Install another release beside this one, switch, and go back by itself if it doesn't come up within 2 minutes. |
 | `openbots uninstall [--purge]` | Remove the service, the command and the installed versions. Your data stays unless `--purge`. |
-| `openbots pair` | Print a new pairing link for a browser on this computer. |
+| `openbots open` | Open a new pairing link in this computer's browser. Where there is none, or with `--print`, it prints the link and a QR code. |
+| `openbots pair` | Print a new pairing link for a browser on this computer. `--json` prints its parts as one line (what `openbots connect` reads). |
+| `openbots connect [user@]host` | From your laptop: reach OpenBots on another computer over SSH. It starts OpenBots there if it's stopped, forwards its three ports to the same ports on your laptop and opens a pairing link in your browser. Ctrl-C disconnects. `--remote-home DIR` names a non-default install there; `--print` prints the link and a QR code instead. |
 | `openbots logs [lines] [--raw] [--service]` | The last lines of the launcher's and the server's logs, secrets removed. `--raw` shows the server's lines exactly as it wrote them (still without secrets); `--service` adds the service's log. Logs rotate at 10 MB. |
 | `openbots sessions` | List paired browsers; `--revoke <id>` signs one out. |
 | `openbots executor setup \| start \| stop \| status \| off` | The vault for connected apps (`off` removes OpenBots' Executor setup and keeps its data). |

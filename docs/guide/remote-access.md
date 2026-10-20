@@ -98,7 +98,10 @@ could be changing at the same moment. On Linux a phone has all of it.
 ### Not Tailscale?
 
 Cloudflare Tunnel or a public reverse proxy aren't supported: they end TLS outside your machines.
-On a work laptop where Tailscale isn't allowed, use an SSH tunnel to `127.0.0.1` instead.
+On a work laptop where Tailscale isn't allowed, use an SSH tunnel to `127.0.0.1` instead:
+`npx openbots connect you@your-server` sets it up and pairs your laptop's browser
+([From your laptop](install.md#from-your-laptop)). A phone has no such path yet: its SSH app drops
+the tunnel whenever it sleeps.
 
 ## The installable app
 

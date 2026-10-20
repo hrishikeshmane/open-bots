@@ -348,6 +348,28 @@ describe("pair, status and token never hand a secret to a listener that isn't th
     }
   });
 
+  it("pair --json and open run the same checks first: nothing minted, nothing on stdout, no browser started (connect-like-t3)", async () => {
+    const machine = await install(["t3", "control"]);
+    try {
+      machine.record({ t3: machine.ports.t3, web: await freePort(), control: machine.ports.control });
+      const opener = path.join(path.dirname(machine.state), "bin");
+      fs.mkdirSync(opener);
+      const opened = path.join(path.dirname(machine.state), "opened");
+      fs.writeFileSync(path.join(opener, "xdg-open"), `#!/bin/sh\necho "$1" > ${JSON.stringify(opened)}\n`, { mode: 0o755 });
+      const env = { ...machine.env, PATH: `${opener}${path.delimiter}${process.env.PATH}`, DISPLAY: ":0", SSH_CONNECTION: "", SSH_TTY: "" };
+      for (const args of [["pair", "--json"], ["open"]]) {
+        const result = await cliAsync(args, env);
+        assert.equal(result.status, 1, args.join(" "));
+        assert.match(result.stderr, /did not prove it holds this install's token/);
+        assert.equal(result.stdout, "", `${args.join(" ")}: stdout stays empty`);
+      }
+      assert.equal(fs.existsSync(opened), false, "no browser was started");
+      assert.ok(!JSON.stringify(machine.requests()).includes(TOKEN));
+    } finally {
+      machine.done();
+    }
+  });
+
   it("a T3 port held by another process (it replays this install's environment id): pair refuses before asking anything, status says so, token keeps its bearer", { skip: !linux }, async () => {
     const machine = await install(["control"]);
     const t3 = await ownListener((request, response) => {

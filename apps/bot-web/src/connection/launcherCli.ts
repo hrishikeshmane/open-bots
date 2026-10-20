@@ -5,13 +5,15 @@ import { runtimeConfig } from "./runtimeConfig";
  * launcher's bundle), `openbots` otherwise; the pair command for this page's port. Every hint that
  * names a command goes through this, so an installed user is never told to run a contributor's script.
  */
-export function launcherCli(): { readonly cli: string; readonly pairCommand: string; readonly phoneUrlCommand: string; readonly pairPhoneCommand: string } {
+export function launcherCli(): { readonly cli: string; readonly pairCommand: string; readonly openCommand: string; readonly phoneUrlCommand: string; readonly pairPhoneCommand: string } {
   const dev = import.meta.env.DEV || runtimeConfig().allowAnyBotProvider === true;
   const cli = dev ? "npm run openbots --" : "openbots";
   const port = typeof window === "undefined" ? "" : window.location.port;
   return {
     cli,
     pairCommand: port && port !== "5174" ? `${cli} pair --web-port ${port}` : `${cli} pair`,
+    // Opens a fresh paired link in the server's browser (prints it where there is none).
+    openCommand: port && port !== "5174" ? `${cli} open --web-port ${port}` : `${cli} open`,
     phoneUrlCommand: `${cli} url`,
     pairPhoneCommand: `${cli} pair --phone`,
   };

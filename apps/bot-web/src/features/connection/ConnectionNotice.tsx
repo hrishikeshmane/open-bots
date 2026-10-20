@@ -15,7 +15,7 @@ import { CodeText, CommandLine, launcherCli, PHONE_TAP } from "./ui";
  */
 export function ConnectionNotice(props: { readonly className?: string; readonly showNone?: boolean }) {
   const { environment, health } = useActiveServer();
-  const { cli, pairCommand } = launcherCli();
+  const { cli, pairCommand, openCommand } = launcherCli();
   // The server is down: is the computer answering at all? (No: the service worker opened a saved copy.)
   const appReachable = useAppReach(health.state === "server-down");
   if (health.state === "connected" || health.state === "connecting" || health.state === "syncing") return null;
@@ -64,7 +64,10 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
       return shell(
         <PlugZapIcon />,
         "No server yet",
-        "OpenBots runs on a server you control. Pair this browser with it to begin.",
+        <>
+          OpenBots runs on a server you control. On it, this opens a paired link in your browser:
+          <CommandLine className="mt-2 max-w-md" command={openCommand} />
+        </>,
         <Button render={<Link to="/connect" />} size="sm">
           Connect a server
         </Button>,

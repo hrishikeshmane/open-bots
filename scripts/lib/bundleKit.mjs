@@ -6,7 +6,10 @@
 // child process, because the bundler's native binding needs the old-glibc shim on some hosts
 // (scripts/lib/compat.mjs adds it to the environment of every process our scripts start).
 //
-// Usage (internal): node scripts/lib/bundleKit.mjs <out dir>
+// It also bundles `openbots connect` as one file with no dependencies (scripts/lib/connectEntry.mjs:
+// the command plus T3's QR encoder), for a laptop that has only Node and ssh (connect-like-t3 §3).
+//
+// Usage (internal): node scripts/lib/bundleKit.mjs <out dir> [--connect <file>]
 import * as fs from "node:fs";
 import { builtinModules, createRequire } from "node:module";
 import * as path from "node:path";
@@ -22,9 +25,12 @@ const vitePlus = createRequire(path.join(t3Root, "package.json")).resolve("vite-
 const { build } = await import(pathToFileURL(path.join(path.dirname(vitePlus), "dist", "index.js")).href);
 
 const builtins = new Set([...builtinModules, ...builtinModules.map((name) => `node:${name}`)]);
-for (const [name, source] of Object.entries(KIT_ENTRIES)) {
-  const input = path.join(repoRoot, ...source.split("/"));
-  const output = bundledKitFile(name, outDir);
+const connectAt = process.argv.indexOf("--connect");
+const bundles = Object.entries(KIT_ENTRIES).map(([name, source]) => ({ name, input: path.join(repoRoot, ...source.split("/")), output: bundledKitFile(name, outDir), banner: undefined }));
+if (connectAt !== -1) {
+  bundles.push({ name: "openbots-connect", input: path.join(repoRoot, "scripts", "lib", "connectEntry.mjs"), output: path.resolve(process.argv[connectAt + 1]), banner: "#!/usr/bin/env node" });
+}
+for (const { name, input, output, banner } of bundles) {
   await build({
     configFile: false,
     root: repoRoot,
@@ -42,7 +48,7 @@ for (const [name, source] of Object.entries(KIT_ENTRIES)) {
       reportCompressedSize: false,
       rollupOptions: {
         external: (id) => builtins.has(id),
-        output: { format: "es", entryFileNames: path.basename(output), codeSplitting: false },
+        output: { format: "es", entryFileNames: path.basename(output), codeSplitting: false, ...(banner ? { banner } : {}) },
       },
     },
     ssr: { noExternal: true, target: "node" },

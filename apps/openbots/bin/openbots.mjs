@@ -26,6 +26,7 @@ import { botsProviderEnvironment, findOnPath, sandboxToolsBin } from "../src/con
 import { executorCommand, startManagedExecutor, stopManagedExecutor } from "../src/executorCli.mjs";
 import { statusBlockers } from "../src/statusBlockers.mjs";
 import { cleanEnv } from "../src/env.mjs";
+import { browserLauncher, openInBrowser } from "../src/browser.mjs";
 import { DEFAULT_WEB_ROOT, PACKAGED } from "../src/kit.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion, readInstall } from "../src/install.mjs";
 import { runUninstall, uninstallPlan } from "../src/uninstall.mjs";
@@ -47,6 +48,7 @@ import { toolsCommand } from "../src/toolsCli.mjs";
 import { signCommand } from "../src/signCli.mjs";
 import { createRemoteCli, phoneUrl } from "../src/remoteCli.mjs";
 import { readRemote, remoteState, remoteUrls } from "../src/remote/config.mjs";
+import { terminalQr } from "../src/remote/qr.mjs";
 import { tailscaleBin } from "../src/remote/tailscale.mjs";
 import {
   clearCachedSession,
@@ -101,7 +103,11 @@ Commands:
   uninstall [--yes] [--purge]
                         remove the service, the command and the installed copies; your Bots, chats
                         and logins stay unless --purge
-  pair                  print a new one-time pairing link for this install's web app
+  open [--print] [--no-browser]
+                        open a new one-time pairing link in this computer's browser (prints it, with
+                        a QR code, where there is no browser: over SSH, no desktop, --print)
+  pair [--json]         print a new one-time pairing link for this install's web app (--json: its
+                        parts as one line, for \`openbots connect\`)
   pair --forget-origin <port|origin>...   stop allowing a web app origin (--force for the launcher's own)
   pair --phone [--label L]   a one-time code, link and QR code that pair a phone over remote access
   url [--https-port N] [--label L] [--no-qr] [--no-apply] | --plain | off | check | status
@@ -126,6 +132,10 @@ Commands:
                         the sandbox's own bwrap and socat for hosts without them (<state>/tools): install
                         takes OpenBots' prebuilt ones (Linux x64, carried in this package, sha256-pinned;
                         --from another copy) when the system has none; record takes your own builds
+  connect [user@]host [--remote-home DIR] [--print]
+                        from your laptop: reach OpenBots on another computer over SSH (the system
+                        ssh, one tunnel on the same port numbers) and open a paired link in your
+                        browser; Ctrl-C disconnects (\`openbots connect --help\`)
   sign <file>.openbots.json [--key ~/.ssh/id_ed25519] [--github <user>] [--out <file>]
                         add your SSH signature to an exported Bot (OpenSSH 8.0+); the import preview
                         then says who signed it (checked against your GitHub signing keys)
@@ -155,7 +165,9 @@ puts the openbots command, default ~/.local/bin).
 After a start, later commands use the ports it recorded; a flag that disagrees with a running
 install is refused. Docs: docs/guide/install.md in the OpenBots repository.`;
 
-const say = (message) => process.stdout.write(`[openbots] ${message}\n`);
+/** Set once the options are read: a `--json` command keeps stdout for its JSON, so progress lines go to stderr. */
+let progressToStderr = false;
+const say = (message) => (progressToStderr ? process.stderr : process.stdout).write(`[openbots] ${message}\n`);
 /**
  * Run once before an error exits, newest first: a start puts back the ports it recorded, a restart
  * adds that the install it stopped is stopped. A hook may return the message to print instead.
@@ -178,6 +190,13 @@ function die(message) {
   }
   process.stderr.write(`[openbots] error: ${text}\n`);
   process.exit(1);
+}
+
+// `connect` runs on the laptop, usually where no OpenBots is installed (`npx openbots connect`):
+// its own options, no state directory, nothing of this launcher's layout (src/connect.mjs).
+if (process.argv[2] === "connect") {
+  const { connectMain } = await import("../src/connect.mjs");
+  process.exit(await connectMain(process.argv.slice(3), { qr: terminalQr, cli: "openbots connect" }));
 }
 
 let parsed;
@@ -208,6 +227,9 @@ try {
       "with-codex": { type: "boolean", default: false },
       scope: { type: "string", multiple: true },
       json: { type: "boolean", default: false },
+      // open (and start, setup): print the link instead of opening a browser; --no-browser too.
+      print: { type: "boolean", default: false },
+      "no-browser": { type: "boolean", default: false },
       // logs: the lines as the files hold them (secrets still redacted), no product-name rewrite.
       raw: { type: "boolean", default: false },
       ttl: { type: "string" },
@@ -280,6 +302,7 @@ try {
   die(`${error.message.split("\n")[0]}\nRun \`openbots --help\` for the commands and options.`);
 }
 const { values, positionals } = parsed;
+progressToStderr = values.json;
 if (values.version || positionals[0] === "version") {
   process.stdout.write(`openbots ${VERSION}\n`);
   process.exit(0);
@@ -288,7 +311,7 @@ if (values.help || positionals[0] === "help") {
   process.stdout.write(`${USAGE}\n`);
   process.exit(0);
 }
-const KNOWN_COMMANDS = new Set(["start", "stop", "restart", "status", "pair", "logs", "sessions", "token", "executor", "tools", "reset", "remote", "url", "devices", "run", "service", "setup", "update", "uninstall", "sign"]);
+const KNOWN_COMMANDS = new Set(["start", "stop", "restart", "status", "pair", "open", "logs", "sessions", "token", "executor", "tools", "reset", "remote", "url", "devices", "run", "service", "setup", "update", "uninstall", "sign"]);
 if (positionals[0] !== undefined && !KNOWN_COMMANDS.has(positionals[0])) die(`unknown command ${JSON.stringify(positionals[0])}. Run \`openbots --help\` for the commands.`);
 
 let layout;
@@ -749,15 +772,66 @@ async function verifyPairTargets() {
       die(`:${webPort} serves another OpenBots (its server is ${other.defaultServerUrl}, this install's is ${t3Url}); a link for it would hand this install's token over.`);
     }
   }
+  return env;
 }
 
-async function printPairing() {
-  await verifyPairTargets();
+/** A fresh one-time pairing (verifyPairTargets ran first): its code, and the link that carries it and the control API's URL and token (the secrets only in the fragment). */
+function mintPairingLink() {
   const token = mintPairing();
-  say(`pairing code (one-time, valid ${values.ttl ?? DEFAULT_PAIRING_TTL}): ${token}`);
-  // The control API's URL and token ride along (the token only in the fragment).
   const control = pairingControlParams(layout, { port: ctlPort, webPort, addOrigins: !values["no-origins"] });
-  say(`open: ${webUrl}/pair?host=${encodeURIComponent(t3Url)}${control.query}#token=${token}${control.fragment}`);
+  return { token, link: `${webUrl}/pair?host=${encodeURIComponent(t3Url)}${control.query}#token=${token}${control.fragment}` };
+}
+
+async function printPairing({ qr = false } = {}) {
+  await verifyPairTargets();
+  const { token, link } = mintPairingLink();
+  say(`pairing code (one-time, valid ${values.ttl ?? DEFAULT_PAIRING_TTL}): ${token}`);
+  say(`open: ${link}`);
+  if (qr) process.stdout.write(`${await terminalQr(link)}\n`);
+}
+
+/**
+ * `pair --json`: the pairing as one JSON line for `openbots connect` on another computer, which
+ * reads it over SSH and opens the link in its own browser (connect-like-t3 §3). The same checks
+ * first: nothing is minted for ports another program holds.
+ */
+async function printPairingJson() {
+  const env = await verifyPairTargets();
+  const { link } = mintPairingLink();
+  const line = {
+    openbots: VERSION,
+    serverVersion: env.serverVersion ?? null,
+    environmentId: env.environmentId ?? null,
+    home: layout.root,
+    ports: { web: webPort, server: t3Port, control: ctlPort },
+    expiresIn: values.ttl ?? DEFAULT_PAIRING_TTL,
+    link,
+  };
+  process.stdout.write(`${JSON.stringify(line)}\n`);
+}
+
+/**
+ * Hands this computer's browser a fresh pairing link (connect-like-t3 §2): opened where there is a
+ * desktop browser and a person at the terminal (`start` and `setup`: a TTY; `openbots open`
+ * always tries), printed otherwise, with a QR code for `open`. The link never goes into the
+ * output when it was opened.
+ */
+async function deliverPairing({ explicit = false } = {}) {
+  const cli = layout.dev ? "npm run openbots --" : "openbots";
+  const launcher = values.print || values["no-browser"] ? { command: null, reason: null } : browserLauncher();
+  const person = explicit || Boolean(process.stdout.isTTY);
+  if (launcher.command === null || !person) {
+    if (explicit && launcher.reason) say(`no browser to open here (${launcher.reason}): open this link in a browser that reaches ${webUrl}`);
+    return printPairing({ qr: explicit });
+  }
+  await verifyPairTargets();
+  const { link } = mintPairingLink();
+  if (await openInBrowser(link, launcher.command)) {
+    say(`opened a one-time pairing link in your browser (valid ${values.ttl ?? DEFAULT_PAIRING_TTL}); another browser: \`${cli} pair\` prints one`);
+    return;
+  }
+  say(`could not start ${launcher.command}; open this link in a browser here:`);
+  say(`open: ${link}`);
 }
 
 /**
@@ -1354,8 +1428,8 @@ switch (command) {
     }
     // A phone URL the last stop took away comes back (remoteCli.mjs resumeAfterStart).
     await remoteCli().resumeAfterStart();
-    // No pairing link into a service's log.
-    if (!values.quiet && !values["from-service"]) await printPairing();
+    // No pairing link into a service's log. A person at a desktop gets it opened in their browser.
+    if (!values.quiet && !values["from-service"]) await deliverPairing();
     break;
   case "run":
     await runForeground();
@@ -1413,7 +1487,7 @@ switch (command) {
       },
       verifyTargets: verifyPairTargets,
       t3Cli,
-      printPairing,
+      printPairing: () => deliverPairing(),
       service: serviceCli(),
       tailscaleFound: () => findOnPath("tailscale", process.env.PATH ?? "") !== null || Boolean(process.env.OPEN_BOTS_TAILSCALE),
       // `openbots url` as one function (remoteCli.mjs, M4): the URL, a terminal QR code and the code.
@@ -1620,8 +1694,12 @@ switch (command) {
       await remoteCli().pairPhone();
     } else {
       refuseConflictingPorts({ keys: layout.dev ? ["t3"] : ["t3", "web", "control"] });
-      await printPairing();
+      await (values.json ? printPairingJson() : printPairing());
     }
+    break;
+  case "open":
+    refuseConflictingPorts({ keys: layout.dev ? ["t3"] : ["t3", "web", "control"] });
+    await deliverPairing({ explicit: true });
     break;
   case "sessions":
     sessions();

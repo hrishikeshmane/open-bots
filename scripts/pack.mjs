@@ -8,6 +8,8 @@
 //                       runtime and the sandbox tools stay in src/, unchanged)
 //   dist/kit/           each kit bundled on its own (scripts/lib/bundleKit.mjs), with manifest.json
 //                       (names, sources, sha256); its presence is what makes the launcher packaged
+//   dist/openbots-connect.mjs   `openbots connect` as one file with no dependencies (also copied
+//                       beside the tarball): what a laptop runs before npm has the package
 //   sandbox-tools/      the pinned prebuilt bwrap and socat (apps/openbots/sandbox-tools/linux-x64:
 //                       scripts/sandbox-tools/build.mjs's output, its manifest and SHA256SUMS, nothing else), checked
 //                       against prebuiltTools.mjs's pin here, so `openbots tools install` and setup
@@ -99,7 +101,8 @@ for (const dir of ["bin", "src", "sandbox-tools"]) fs.cpSync(path.join(launcherD
 
 // 2. The kits (in a child: the bundler's native binding may need the old-glibc shim, which run() adds).
 const kitDir = path.join(stage, "dist", "kit");
-const bundled = await run(process.execPath, [path.join(repoRoot, "scripts", "lib", "bundleKit.mjs"), kitDir], { gentle: true });
+const connectFile = path.join(stage, "dist", "openbots-connect.mjs");
+const bundled = await run(process.execPath, [path.join(repoRoot, "scripts", "lib", "bundleKit.mjs"), kitDir, "--connect", connectFile], { gentle: true });
 if (bundled !== 0) fail("bundling the kits failed (see above)");
 const { KIT_ASSETS, KIT_ENTRIES, KIT_MANIFEST, bundledKitFile } = await import(new URL("../apps/openbots/src/kit.mjs", import.meta.url).href);
 for (const [name, source] of Object.entries(KIT_ASSETS)) {
@@ -162,7 +165,11 @@ const packed = spawnSync("npm", ["pack", "--json", "--pack-destination", outDir,
 if (packed.status !== 0) fail(`npm pack failed:\n${packed.stderr || packed.stdout}`);
 const [info] = JSON.parse(packed.stdout.slice(packed.stdout.indexOf("[")));
 const tarball = path.join(outDir, info.filename);
+const connectCopy = path.join(outDir, "openbots-connect.mjs");
+fs.copyFileSync(connectFile, connectCopy);
+fs.chmodSync(connectCopy, 0o755);
 log(`packed ${tarball}: ${(fs.statSync(tarball).size / 1048576).toFixed(1)} MB, ${info.entryCount} files, sha256 ${sha256(tarball)}`);
 log(`server pinned at ${serverPin.tag} (release archives: ${Object.keys(serverPin.server.archives).join(", ")})${dirty ? "; built from a checkout with uncommitted changes" : ""}${values.publishable ? "" : "; private (pass --publishable to drop that)"}`);
 // npm 11 runs `npx <path>.tgz` as a file (Permission denied): name the package, then its command.
 log(`try it: npx --yes --package=${tarball} openbots --version   (setup: npx --yes --package=${tarball} openbots setup)`);
+log(`connect from a laptop: npx --yes --package=${tarball} openbots connect user@host, or the one file ${connectCopy} (sha256 ${sha256(connectCopy)}): node openbots-connect.mjs user@host`);

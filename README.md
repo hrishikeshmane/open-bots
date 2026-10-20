@@ -36,7 +36,7 @@ npx openbots       # installs OpenBots and runs setup
 
 Setup asks a few questions. Each has a safe default.
 It sets up the sandbox, signs your Bots in, and keeps OpenBots running.
-It ends with a link. Open it in a browser on this computer.
+It ends by opening a paired link in your browser (on a computer without one, it prints the link).
 
 The npm package isn't published yet. Until then, install from a checkout:
 
@@ -54,6 +54,23 @@ More: [Install in detail](docs/guide/install.md).
 
 If something still needs you, the app opens **Set up**.
 It shows only what's left.
+
+## Use it from your laptop
+
+OpenBots on a cloud desktop or a server? From your laptop (macOS or Linux), with only Node and ssh:
+
+```sh
+npx openbots connect you@your-server
+```
+
+It starts OpenBots there if it's stopped, forwards its ports over SSH and opens a paired link in
+your browser. Ctrl-C disconnects; OpenBots keeps running there.
+Until the package is published, use the tarball `npm run pack` made, or the one file it writes beside it:
+
+```sh
+npx --yes --package=./openbots-<version>.tgz openbots connect you@your-server
+node openbots-connect.mjs you@your-server
+```
 
 ## Use it from your phone
 
@@ -102,7 +119,9 @@ The full picture: [Safety and your data](docs/guide/safety.md).
 | `openbots setup` | Set up, or check and repair. |
 | `openbots start` / `stop` / `restart` | Start, stop or restart OpenBots. |
 | `openbots status` | What's wrong, and what's running. |
-| `openbots pair` | A new pairing link for this computer's browser. |
+| `openbots open` | A new pairing link, opened in this computer's browser. |
+| `openbots pair` | A new pairing link, printed. |
+| `openbots connect user@host` | From your laptop: OpenBots on another computer, over SSH. |
 | `openbots url` | Your phone's address and QR code. |
 | `openbots logs` | Recent logs, secrets removed. |
 | `openbots update <file> --sha256 <sum>` | Install a new release. It rolls back if it fails. |

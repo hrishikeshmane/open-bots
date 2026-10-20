@@ -122,7 +122,7 @@ signs in: those become **Next** lines.
 ## First run
 
 Setup starts OpenBots. With the service, it starts at boot by itself. `openbots start` starts it
-by hand and prints a new pairing link.
+by hand and opens a new pairing link in your browser.
 
 OpenBots' chat server listens on 127.0.0.1:4773, the web app on http://127.0.0.1:5174 and the
 launcher that manages them on 127.0.0.1:4779: on this computer only. On an older Linux, the first
@@ -130,12 +130,38 @@ start also downloads a compatible glibc (about 3.5 MB, pinned by checksum).
 
 ### Pair your browser
 
-Open the pairing link in a browser on the same computer. It opens your first Bot's chat, or
-**Set up** if something still needs you. The link works once and expires after 15 minutes;
-`openbots pair` prints a new one. Treat it as a password.
+Setup and `openbots start` open the pairing link in your browser when you run them at a desktop
+(with `open` on macOS, `xdg-open` on Linux). Over SSH, on a machine with no desktop, or from a
+script, they print it instead. It opens your first Bot's chat, or **Set up** if something still
+needs you. The link works once and expires after 15 minutes; `openbots open` opens a new one
+(`openbots pair` prints one). Treat it as a password.
 
-No browser on that machine (a remote server)? Forward its three ports to your laptop, then open the
-link there (use your own ports if you changed them):
+### From your laptop
+
+No browser on that machine (a cloud desktop, a server)? From your laptop, with Node and ssh:
+
+```sh
+npx openbots connect you@your-server
+```
+
+It runs `openbots start` there (nothing happens if it's running), reads the install's real ports
+and a new pairing link over SSH, and forwards those ports to the same ports on your laptop's
+127.0.0.1, so the link works there unchanged. Then it opens the link in your browser. It stays in
+the foreground: a dropped connection comes back by itself (after 1, 3, 10, then every 30 s), and
+Ctrl-C closes the tunnel without stopping anything there.
+
+- Your ssh setup is used as it is: `you@your-server` can be any `Host` from `~/.ssh/config`, with
+  its keys, jump hosts and ports.
+- An install in another state folder there, whose `openbots` command doesn't point at it: add
+  `--remote-home '~/my-openbots'` (quoted, so your laptop's shell leaves the `~` alone).
+- A port taken on your laptop (another `connect`, a local OpenBots) is refused: stop what holds it.
+- The link never shows in your terminal. `--print` prints it and a QR code instead of opening a
+  browser (connect needs that on a laptop without a desktop).
+- Before the npm package is published: `npx --yes --package=./openbots-<version>.tgz openbots
+  connect you@your-server`, or copy the one file `npm run pack` writes beside the tarball
+  (`openbots-connect.mjs`, Node's built-ins only) and run `node openbots-connect.mjs you@your-server`.
+
+The same by hand, if you'd rather (use your install's ports, `openbots status` shows them):
 
 ```sh
 ssh -N -L 5174:127.0.0.1:5174 -L 4773:127.0.0.1:4773 -L 4779:127.0.0.1:4779 <host>
@@ -313,8 +339,9 @@ openbots start --port 4873 --web-port 5274 --control-port 4879
 
 ## The pairing link
 
-`openbots start` ends by printing a pairing link, and `openbots pair` prints a new one. Open it in
-a browser on the same machine: it pairs that browser with your server and the launcher, then strips
+`openbots start` ends by opening a pairing link (or printing it, see "Pair your browser"),
+`openbots open` opens a new one and `openbots pair` prints one. Open it in a browser on the same
+machine (or through `openbots connect`): it pairs that browser with your server and the launcher, then strips
 the secrets from the address bar.
 
 Treat the link as a secret. Its pairing code works once and expires after 15 minutes, but it also

@@ -5,14 +5,16 @@
 //   node scripts/qa/package-e2e.mjs [--tarball T] [--server-archive F] [--scratch DIR] [--ports 4961,5361,4962] [--only a,b] [--keep]
 //
 // Stages (all by default; `--only` picks some):
-//   sums      the tarball's files match its SHA256SUMS, and its kits their manifest
+//   sums      the tarball's files match its SHA256SUMS, and its kits their manifest; the one-file
+//             `openbots connect` (dist/openbots-connect.mjs) runs alone, on Node's built-ins only
 //   suite     the launcher's own `node --test` suite against the PACKED launcher (its src/ and
 //             bundled kits), in a layout that mirrors the checkout so the tests' own fixtures resolve
 //   server    the pinned chat server from a local --server-archive (default: the copy `npm run setup`
 //             cached), with every download blocked: `start` before setup refuses and names setup,
 //             a truncated archive installs nothing, `setup --server-archive` installs the runtime
 //             (any stage after it needs it, so it runs whenever they do)
-//   lifecycle the packed launcher installed like `npm i` would: --version, start, status, stop, and
+//   lifecycle the packed launcher installed like `npm i` would: --version, start, status,
+//             `pair --json` (what `openbots connect` reads, checked by its own parser), stop, and
 //             `tools install` taking the package's own prebuilt sandbox tools (Linux x64)
 //   setup     `openbots setup --yes` twice (no service, no sign-in): the second run changes nothing
 //   run       `openbots run` in the foreground: up, SIGTERM stops it and exits 0; a killed
@@ -107,6 +109,17 @@ if (only.has("sums")) {
   const { PREBUILT_SANDBOX_TOOLS } = await import(new URL(`file://${path.join(pkg, "src", "prebuiltTools.mjs")}`).href);
   const carried = Object.entries(PREBUILT_SANDBOX_TOOLS.x64.tools).every(([name, pin]) => lines.includes(`${pin.sha256}  sandbox-tools/linux-x64/${name}`));
   check("the package carries the pinned prebuilt sandbox tools (in SHA256SUMS)", carried && lines.some((line) => line.endsWith("  sandbox-tools/linux-x64/sandbox-tools-build.json")));
+  // `openbots connect` as one file, for a laptop with only Node and ssh: alone in an empty folder.
+  const connectFile = path.join(pkg, "dist", "openbots-connect.mjs");
+  const connectText = fs.existsSync(connectFile) ? fs.readFileSync(connectFile, "utf8") : "";
+  const imports = [...connectText.matchAll(/^import .* from "([^"]+)";$/gm)].map((match) => match[1]);
+  check("the one-file connect is in the package, imports only Node's built-ins", lines.some((line) => line.endsWith("  dist/openbots-connect.mjs")) && connectText.startsWith("#!/usr/bin/env node\n") && imports.length > 0 && imports.every((name) => name.startsWith("node:")), imports.filter((name) => !name.startsWith("node:")).join(", "));
+  const alone = path.join(scratch, "connect-alone");
+  fs.mkdirSync(alone);
+  fs.copyFileSync(connectFile, path.join(alone, "openbots-connect.mjs"));
+  const help = spawnSync(process.execPath, ["openbots-connect.mjs", "--help"], { cwd: alone, encoding: "utf8" });
+  const noHost = spawnSync(process.execPath, ["openbots-connect.mjs"], { cwd: alone, encoding: "utf8" });
+  check("… and runs alone: --help, and a missing host refused in one line", help.status === 0 && /^Usage: node openbots-connect\.mjs \[user@\]host/.test(help.stdout) && noHost.status === 2 && noHost.stderr.trim().split("\n").length === 1, `${help.stderr}${noHost.stderr}`.trim());
 }
 
 if (only.has("suite")) {
@@ -243,6 +256,18 @@ if (only.has("lifecycle") && openbots) {
   check("start serves the packaged web app", started.stdout.includes(`http://127.0.0.1:${webPort}`));
   const page = await fetch(`http://127.0.0.1:${webPort}/`).then((response) => response.text()).catch(() => "");
   check("the web app answers", /<html/i.test(page));
+  const help = openbots(["connect", "--help"]);
+  check("the installed command has connect", help.status === 0 && /^Usage: openbots connect \[user@\]host/.test(help.stdout), help.stderr.trim());
+  const pairJson = openbots(["pair", "--json"]);
+  const { pairingFromRemote } = await import(new URL(`file://${path.join(pkg, "src", "connect.mjs")}`).href);
+  const pairing = (() => {
+    try {
+      return pairingFromRemote(JSON.parse(pairJson.stdout));
+    } catch (error) {
+      return error.message;
+    }
+  })();
+  check("pair --json is one line connect accepts, on this install's ports", pairJson.status === 0 && pairJson.stdout.trim().split("\n").length === 1 && typeof pairing === "object" && pairing.ports.web === webPort && pairing.ports.server === serverPort && pairing.ports.control === controlPort && pairing.controlToken !== null, typeof pairing === "string" ? pairing : pairJson.stderr.trim());
   const status = openbots(["status", "--json"]);
   const parsed = (() => {
     try {

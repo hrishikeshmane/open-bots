@@ -22,7 +22,8 @@ export function DirectoryGate(props: { readonly directory: BotDirectory; readonl
   if (directory.status === "no-server") {
     return (
       <Notice action={<Button className={PHONE_TAP} render={<Link to="/connect" />} size="sm">Connect a server</Button>} title="No server yet">
-        Bots live on an OpenBots server you control. Pair this browser with it first.
+        Bots live on an OpenBots server you control. Pair this browser with it first: on the server,{" "}
+        <code className="font-mono text-xs">{launcherCli().openCommand}</code> opens a paired link.
       </Notice>
     );
   }
