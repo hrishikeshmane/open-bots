@@ -21,7 +21,7 @@ import { restartBotSessions } from "./sessions";
 
 export { botModelProblem, modelOf, type ActionResult, type DeleteReport, type IntroOutcome, type SaveReport, type SessionRestartReport } from "./lifecycleCore";
 
-export const { createBot, duplicateBot, saveBot, switchBotModel, moveBotProvider, placeBot, setPlacementBySlug, setHiddenBySlug, deleteBot, rememberDestinationsBySlug, sendIntro, restartIntro } = makeLifecycle({
+export const { createBot, duplicateBot, saveBot, switchBotModel, moveBotProvider, placeBot, setPlacementBySlug, setHiddenBySlug, deleteBot, rememberDestinationsBySlug, sendIntro, restartIntro, storeFirstRun, renameBot } = makeLifecycle({
   createWorkspace: (input) => runCommand(t3.bots.createWorkspace, input),
   updateBot: (input) => runCommand(t3.bots.update, input),
   removeBot: (input) => runCommand(t3.bots.remove, input),

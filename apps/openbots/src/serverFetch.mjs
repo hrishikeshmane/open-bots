@@ -123,7 +123,7 @@ export const cachedArchive = (want, cache = cacheDir()) => path.join(cache, "ser
  * enter (0700): another user who could write the download cache could swap a checked archive
  * (security review LOW 2). `create` makes a missing one 0700; otherwise a missing one is fine.
  */
-function requirePrivateDir(dir, { create }) {
+export function requirePrivateDir(dir, { create }) {
   let stat = fs.lstatSync(dir, { throwIfNoEntry: false });
   if (stat === undefined) {
     if (!create) return;

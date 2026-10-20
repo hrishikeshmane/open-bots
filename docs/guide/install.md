@@ -88,10 +88,11 @@ means yes). Every step checks first, so a second run repairs what's off and says
    `claude auth login` for the Bots' config dir, a browser on a desktop or a link and a code over SSH.
 4. **Connected apps.** It asks whether to turn on apps (yes by default; `--no-apps` skips it):
    it sets up Executor, the vault for your apps' sign-ins, and starts it on this computer (the
-   first start downloads it). **Connect apps** at the bottom of the sidebar does the same later. Executor
-   needs glibc 2.35 or newer: on an older system (Amazon Linux 2 has 2.26) setup doesn't ask, says
-   "Connected apps need a newer system (glibc 2.35+); this machine has glibc 2.26" and skips it,
-   and the web app says the same instead of offering Turn on apps.
+   first start downloads its pinned release, checked by sha256). The first **Connect** in Connect
+   apps does the same later, by itself. Executor needs glibc 2.35 or newer: on an older system
+   (Amazon Linux 2 has 2.26) setup doesn't ask, says "Connected apps need a newer system (glibc
+   2.35+); this machine has glibc 2.26" and skips it, and Connect apps says apps need another
+   computer (Use another computer; coming soon).
 5. **Always on.** See below.
 6. **Your phone.** With Tailscale on this computer it asks whether to turn on your phone URL
    (private to your tailnet, one Tailscale Serve mapping), and after a yes setup ends on what

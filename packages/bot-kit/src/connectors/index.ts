@@ -210,7 +210,7 @@ export function grantIssues(
       }
     }
     const app = catalog?.find((candidate) => candidate.slug === draft.slug);
-    if (catalog !== null && app === undefined) notes.push({ kind: "not-installed", slug: draft.slug, message: `${label} is not in Executor yet: add it there, then connect it.` });
+    if (catalog !== null && app === undefined) notes.push({ kind: "not-installed", slug: draft.slug, message: `${label} isn't added yet: add it on Connect apps, then connect it.` });
     else if (app !== undefined && app.state !== "connected") notes.push({ kind: "not-connected", slug: draft.slug, message: `${app.name} is not connected yet: the Bot gets its tools once you connect it.` });
   }
   return { blocking, notes };
@@ -286,14 +286,14 @@ export function appAttention(app: Pick<CatalogApp, "state" | "reason" | "name">)
   const reason = app.reason ?? "";
   switch (app.state) {
     case "not_installed":
-      return { line: "Not installed in Executor: add it from Executor's catalog", action: "add-in-executor" };
+      return { line: "Not added yet: set it up in the apps dashboard", action: "add-in-executor" };
     case "blocked":
-      return { line: "Executor's own management app: never given to Bots", action: null };
+      return { line: "The apps vault's own management app: never given to Bots", action: null };
     case "unhealthy":
-      if (reason === "AppNotDeployed") return { line: "Not installed in Executor: add it from Executor's catalog", action: "add-in-executor" };
+      if (reason === "AppNotDeployed") return { line: "Not added yet: set it up in the apps dashboard", action: "add-in-executor" };
       if (reason === "account_mismatch") return { line: "The account a Bot is pinned to is no longer signed in", action: "reconnect" };
-      if (reason === "ambiguous_slug") return { line: "Two apps in Executor have this name: rename one there", action: null };
-      if (reason.startsWith("router_errors")) return { line: "Executor can't reach this app right now: try again later", action: null };
+      if (reason === "ambiguous_slug") return { line: "Two apps have this name: rename one in the apps dashboard", action: null };
+      if (reason.startsWith("router_errors")) return { line: "This app can't be reached right now: try again later", action: null };
       if (SIGN_IN_TAG.test(reason)) return { line: "Sign-in expired: connect it again", action: "reconnect" };
       return { line: "Unavailable right now: try again later", action: null };
     default:

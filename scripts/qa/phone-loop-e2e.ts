@@ -569,7 +569,7 @@ try {
   await page.goto(`${web}/`);
   await page.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
   await page.evaluate("navigator.serviceWorker.ready.then((r) => r.update())");
-  const updateToast = `[...document.querySelectorAll("[data-testid=roster-notice]")].find((toast) => /Update ready/.test(toast.textContent))`;
+  const updateToast = `[...document.querySelectorAll("[data-slot=toast-viewport] > [data-position]")].find((toast) => /Update ready/.test(toast.textContent))`;
   const ready = await until("Update ready", () => page.evaluate(`!!(${updateToast})`), (value) => value === true, 30_000).catch(() => false);
   check("a new build's worker waits and the app says Update ready", ready === true);
   if (shots && ready) {
@@ -594,7 +594,7 @@ try {
       return latest;
     };
     const waitingId = [...versions().entries()].find(([, status]) => status === "installed")?.[0] ?? null;
-    await page.evaluate(`(${updateToast})?.querySelector("[data-testid=toast-action]")?.click()`);
+    await page.evaluate(`(${updateToast})?.querySelector("[data-slot=toast-action]")?.click()`);
     const activated = await until("the waiting worker activates", () => versions(), (latest) => waitingId !== null && latest.get(waitingId) === "activated", 20_000).catch(() => versions());
     // The page reloads under it (on controllerchange; Reload's own fallback after 5 s): wait for that load, then ask.
     const loadsBefore = page.events.filter((message) => message.method === "Page.loadEventFired").length;

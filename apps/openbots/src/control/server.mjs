@@ -26,7 +26,8 @@
 //   POST   /v1/executor/connections/:id/cancel
 //   POST   /v1/executor/disconnect {app,requirement,account}  unlink (and delete when unused); refreshes Bots
 //   POST   /v1/executor/dashboard-link {path}          a one-use pairing link into Executor's dashboard
-//   POST   /v1/executor/turn-on {}                     Turn on apps: set up (managed) and start Executor, in the background
+//   POST   /v1/executor/turn-on {}                     Turn on apps: set up (managed), install the pinned release and start Executor, in the background (`turnOn.progress`)
+//   POST   /v1/executor/remote {host}                  apps on another computer (user@host): coming soon (`{ state: "coming_soon" }`)
 //   GET    /v1/executor/available                      Executor's own catalog of apps to add, each with `added`
 //   POST   /v1/executor/apps {entry,name?}             add an app from that catalog (grants nothing to any Bot)
 //   POST   /v1/executor/apps/custom {name,url}         add a custom app from an MCP server URL (validated; grants nothing)
@@ -109,6 +110,7 @@ import * as Connectors from "./connectors.mjs";
 import * as Executor from "./executor.mjs";
 import { sidecarStatus } from "./executorSidecar.mjs";
 import * as ExecutorApps from "./executorApps.mjs";
+import * as ExecutorRemote from "./executorRemote.mjs";
 import { turnOnExecutor } from "../executorCli.mjs";
 import * as Grants from "./grants.mjs";
 import { fdChecksAvailable, GuardError } from "./fsguard.mjs";
@@ -496,22 +498,41 @@ export async function startControlServer({
    * Turn on apps (POST /v1/executor/turn-on): one at a time, in the background (a first start
    * downloads Executor); GET /v1/executor reports it as `turnOn` so the page can wait for it.
    */
-  let turnOn = { state: "idle", error: null, at: null };
-  // A dev launcher's QA turns on the fake Executor instead (never a prod launcher).
-  const fakeTurnOn = () => paths.dev === true && process.env.OPEN_BOTS_DEV_EXECUTOR === "fake";
+  let turnOn = { state: "idle", error: null, at: null, progress: null, reason: null };
+  // A dev launcher's QA turns on the fake Executor instead (never a prod launcher);
+  // `unsupported` is the fake as a computer that can't run Executor (an old glibc) sees it.
+  const devExecutor = () => (paths.dev === true ? (process.env.OPEN_BOTS_DEV_EXECUTOR ?? null) : null);
+  const fakeTurnOn = () => devExecutor() === "fake";
+  const devHostProblem = () => (devExecutor() === "fake" ? { hostProblem: null } : devExecutor() === "unsupported" ? { hostProblem: Executor.executorHostProblem({ glibc: "2.26" }) } : {});
   const startTurnOn = () => {
     if (turnOn.state === "starting") return turnOn;
     const fake = fakeTurnOn();
-    turnOn = { state: "starting", error: null, at: new Date().toISOString() };
+    const at = new Date().toISOString();
+    turnOn = { state: "starting", error: null, at, progress: 0, reason: null };
+    const onProgress = (percent) => {
+      if (turnOn.state === "starting" && turnOn.at === at) turnOn = { ...turnOn, progress: Math.max(turnOn.progress ?? 0, Math.min(99, Math.round(percent))) };
+    };
+    // The fake has nothing to download: a dev launcher walks its progress so the page shows it (QA).
+    const fakeSetup = async () => {
+      const ms = Number(process.env.OPEN_BOTS_DEV_EXECUTOR_SETUP_MS ?? 2400);
+      for (let step = 1; step <= 4; step += 1) {
+        await new Promise((resolve) => setTimeout(resolve, ms / 4));
+        onProgress(step * 24);
+      }
+    };
+    const hostProblem = devHostProblem().hostProblem;
     void Promise.resolve()
-      .then(() => executorTurnOn(paths, { dev: paths.dev === true, fake }))
+      .then(() => (fake ? fakeSetup() : null))
+      .then(() => executorTurnOn(paths, { dev: paths.dev === true, fake, onProgress, ...(hostProblem === undefined ? {} : { hostProblem }) }))
       .then(
         (result) => {
           Executor.invalidateCatalog();
-          turnOn = { state: result.reachable ? "on" : "failed", error: result.reachable ? null : (result.error ?? "Executor isn't answering yet"), at: new Date().toISOString() };
+          turnOn = { state: result.reachable ? "on" : "failed", error: result.reachable ? null : (result.error ?? "Executor isn't answering yet"), at: new Date().toISOString(), progress: result.reachable ? 100 : null, reason: result.reachable ? null : "start" };
         },
         (error) => {
-          turnOn = { state: "failed", error: String(error?.message ?? error).slice(0, 500), at: new Date().toISOString() };
+          // `host`: this computer can't run Executor; `install`: its download or check failed.
+          const reason = error?.reason ?? "start";
+          turnOn = { state: "failed", error: String(error?.message ?? error).slice(0, 500), at: new Date().toISOString(), progress: null, reason };
         },
       );
     return turnOn;
@@ -588,12 +609,14 @@ export async function startControlServer({
     }],
     // Executor (executor.mjs): status, the grantable catalog, the connect flow, disconnect.
     // A dev launcher whose Turn on starts the fake Executor (QA) has no glibc to need.
-    ["GET", ["v1", "executor"], async () => ({ ...(await Executor.executorStatus(paths, { dev: paths.dev, sidecar: (config) => sidecarStatus(paths, config), ...(fakeTurnOn() ? { hostProblem: null } : {}) })), turnOn, heldApps: ExecutorApps.heldApps(paths) })],
+    ["GET", ["v1", "executor"], async () => ({ ...(await Executor.executorStatus(paths, { dev: paths.dev, sidecar: (config) => sidecarStatus(paths, config), ...devHostProblem() })), turnOn, heldApps: ExecutorApps.heldApps(paths) })],
     // Turn on apps from the web app: `openbots executor setup` + `start` as one step (computer only).
     ["POST", ["v1", "executor", "turn-on"], async (request) => {
       await readJson(request, 1024);
       return startTurnOn();
     }],
+    // Apps on another computer (`Use another computer`, user@host): not built yet; the dialog says so.
+    ["POST", ["v1", "executor", "remote"], async (request) => ExecutorRemote.remoteExecutor(await readJson(request, 1024))],
     // Adding apps inside OpenBots (executorApps.mjs): Executor's catalog, an entry from it, a custom MCP server.
     ["GET", ["v1", "executor", "available"], () => ExecutorApps.availableApps(executorConfig())],
     ["POST", ["v1", "executor", "apps"], async (request) => ExecutorApps.addCatalogApp(paths, executorConfig(), await readJson(request, 4096))],

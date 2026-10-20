@@ -68,6 +68,8 @@ const TOOL_CLASSES = ["read", "write", "outbound", "destructive", "financial"];
 const AUDIENCES = ["private", "owner-shared", "room", "public"];
 /** botState.ts INTRO_STATUSES: the creation intro turn. */
 const INTRO_STATUSES = ["pending", "sent", "skipped"];
+/** botState.ts FIRST_RUN_STEPS: OpenBot's scripted first run. */
+const FIRST_RUN_STEPS = ["name", "bot-name", "done"];
 
 const TOP_LEVEL_KEYS = [
   "stateVersion",
@@ -92,6 +94,7 @@ const TOP_LEVEL_KEYS = [
   "usage",
   "knownDestinations",
   "intro",
+  "firstRun",
   "createdAt",
   "updatedAt",
 ];
@@ -297,10 +300,14 @@ const FIELDS = {
     if (new Set(value).size !== value.length) fail(where, "must not repeat an id");
   },
   intro: struct({ status: oneOf(INTRO_STATUSES), at: isoDateTime, messageId: t3Id, attempt: introAttempt }, { optional: ["at", "messageId", "attempt"], strict: true }),
+  firstRun: struct(
+    { script: oneOf(["openbot"]), step: oneOf(FIRST_RUN_STEPS), ownerName: string(80, { line: true }), botName: string(80, { line: true }), skipped: boolean, at: isoDateTime },
+    { optional: ["ownerName", "botName", "skipped", "at"], strict: true },
+  ),
   createdAt: isoDateTime,
   updatedAt: isoDateTime,
 };
-const OPTIONAL = ["previousThreadIds", "chatThreadIds", "routines", "grants", "generated", "memory", "rooms", "usage", "knownDestinations", "intro"];
+const OPTIONAL = ["previousThreadIds", "chatThreadIds", "routines", "grants", "generated", "memory", "rooms", "usage", "knownDestinations", "intro", "firstRun"];
 
 /**
  * Returns `value` unchanged when it has BotState's shape; otherwise throws GuardError(400,

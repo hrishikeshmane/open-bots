@@ -6,7 +6,7 @@
 // Everything lives in <state>/executor: data/ (PGlite vault, and keys.json: Executor reads its
 // keys from there, EXECUTOR_KEY_STORAGE=file, never from its environment), secrets/{api.key,
 // encryption.key} (minted once, raw, 0600; api.key is what connectors-mcp authenticates with),
-// npm-cache/ (the pinned `executor` package), logs/executor.log, run/{sidecar.pid,sidecar.json,
+// runtime/<version>-<platform>/ (the pinned release, executorFetch.mjs), logs/executor.log, run/{sidecar.pid,sidecar.json,
 // state.json}. Loopback only, telemetry and update checks off (CONNECTORS.md §8). Executor
 // still runs as the user: a process of the same user can read its memory (ptrace) or these
 // files outside the Bots' rules; its own Unix user is the v1.1 step (CONNECTORS.md).
@@ -149,13 +149,15 @@ export function managedKeyState(paths, config) {
   return { storage: "file", problem: null };
 }
 
-/** The command line and environment of `executor serve` for a managed config. */
-export function managedCommand(paths, config, { npx = path.join(path.dirname(process.execPath), "npx"), storage = "file" } = {}) {
+/**
+ * The command line and environment of `executor serve` for a managed config: the pinned release
+ * runtime (executorFetch.mjs `ensureExecutorRuntime`, its `binary`).
+ */
+export function managedCommand(paths, config, { runtime, storage = "file" } = {}) {
+  if (typeof runtime?.binary !== "string") throw new Error("the managed Executor has no runtime installed");
   const dirs = executorDirs(paths);
   const port = new URL(config.url).port || "4312";
   const env = {
-    npm_config_cache: dirs.npmCache,
-    npm_config_update_notifier: "false",
     DO_NOT_TRACK: "1",
     EXECUTOR_DISABLE_ANALYTICS: "1",
     EXECUTOR_NO_UPDATE_CHECK: "1",
@@ -174,8 +176,8 @@ export function managedCommand(paths, config, { npx = path.join(path.dirname(pro
     ...(process.env.SSL_CERT_FILE === undefined && fs.existsSync("/etc/pki/tls/certs/ca-bundle.crt") ? { SSL_CERT_FILE: "/etc/pki/tls/certs/ca-bundle.crt" } : {}),
   };
   return {
-    command: fs.existsSync(npx) ? npx : "npx",
-    args: ["-y", `executor@${config.executorVersion}`, "serve"],
+    command: runtime.binary,
+    args: ["serve"],
     env,
     // Only a legacy data dir (installation.json `external`) still gets its keys this way.
     ...(storage === "env" ? { secretEnvFiles: { EXECUTOR_API_KEY: config.keyFile, EXECUTOR_ENCRYPTION_KEY: dirs.encryptionKeyFile } } : {}),
@@ -183,14 +185,14 @@ export function managedCommand(paths, config, { npx = path.join(path.dirname(pro
 }
 
 /** Starts the sidecar unless it runs; resolves its status once Executor answers (or the timeout). */
-export async function startSidecar(paths, config, { probe, timeoutMs = 120_000 } = {}) {
+export async function startSidecar(paths, config, { probe, runtime, timeoutMs = 120_000 } = {}) {
   const files = runFiles(paths);
   const running = livePid(files);
   if (running !== null) return { started: false, ...sidecarStatus(paths, config) };
-  for (const dir of [files.runDir, path.dirname(files.logFile), files.npmCache, config.dataDir]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  for (const dir of [files.runDir, path.dirname(files.logFile), config.dataDir]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const keys = managedKeyStorage(paths, config);
   if (keys.storage === null) throw new Error(`the managed Executor cannot start: ${keys.problem}`);
-  const spec = managedCommand(paths, config, { storage: keys.storage });
+  const spec = managedCommand(paths, config, { runtime, storage: keys.storage });
   // A state file a sidecar that gave up left behind (sidecarStatus `gaveUp`) goes with this new try.
   fs.rmSync(files.stateFile, { force: true });
   const sidecarConfig = { name: "executor", cwd: files.dir, logFile: files.logFile, pidFile: files.pidFile, stateFile: files.stateFile, ...spec };

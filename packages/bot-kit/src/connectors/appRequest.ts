@@ -130,7 +130,7 @@ export function appRequestState(input: {
   const app = catalogAppFor(input.apps, input.request.app);
   const label = app?.name ?? connectorApp(input.request.app).label;
   if (!input.support.ok) return { kind: "unsupported", label, line: input.support.reason };
-  if (!input.executor) return { kind: "no-executor", label, line: `Apps aren't turned on yet. Turn them on, connect ${label}, then give it to ${input.botName}.` };
+  if (!input.executor) return { kind: "no-executor", label, line: `Set up apps, connect ${label}, then give it to ${input.botName}.` };
   if (app === null) {
     return {
       kind: "unavailable",
@@ -142,7 +142,7 @@ export function appRequestState(input: {
   }
   if (app.state === "blocked") return { kind: "unavailable", label, line: `${label} is never given to Bots.`, addInExecutor: false };
   if (app.state === "not_installed" || (app.state === "unhealthy" && app.reason === "AppNotDeployed")) {
-    return { kind: "unavailable", label, line: `${label} isn't installed in Executor yet: add it on Connect apps first.`, addInExecutor: true };
+    return { kind: "unavailable", label, line: `${label} isn't added yet: add it on Connect apps first.`, addInExecutor: true };
   }
   const allowed = input.ceiling.enforced ? (input.ceiling.byApp.get(app.slug)?.classes ?? null) : null;
   if (input.ceiling.enforced && allowed === null) return { kind: "above-ceiling", label, line: `${input.botName} is an imported Bot that didn't ask for ${label}, so it can't have it.` };

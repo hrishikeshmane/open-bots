@@ -9,7 +9,6 @@ import {
   ACTING_CLASSES,
   actingClasses,
   addApp,
-  appsSetupSteps,
   CLASS_LABEL,
   classConsequence,
   connectorApp,
@@ -42,7 +41,7 @@ import { useServerInfo } from "../../connection/hooks";
 import { runtimeConfig } from "../../connection/runtimeConfig";
 import { useBotRecord } from "../../lib/bots";
 import { revokeBotGrants, saveBotGrants, useBotConnectors, useConnectorCatalog, useConnectorsOverview, useExecutor } from "../../lib/connectors";
-import { AppsStart, TurnOnApps } from "./AppsStart";
+import { AppsSetupLine } from "./AppsSetup";
 import { AllowUnsandboxedDialog, AppMark, ClassChips, ExecutorGate, ExecutorProblems, Notice, PHONE_TAP, SandboxNotice, Section, SmallButton, SWITCH_HIT } from "./parts";
 
 const devBuild = () => import.meta.env.DEV || runtimeConfig().allowAnyBotProvider === true;
@@ -97,10 +96,29 @@ export function BotAppsPage() {
             run on Claude.
           </Notice>
         ) : (
-          <ExecutorGate executor={executor} notConfigured={(off) => <AppsStart current="turn-on" status={off} steps={appsSetupSteps({ status: off, apps: null, overview: null }).steps} />}>
+          <ExecutorGate
+            executor={executor}
+            notConfigured={(off) => (
+              <div className="grid gap-3">
+                <AppsSetupLine status={off} />
+                <Notice
+                  action={
+                    <Button className={PHONE_TAP} data-testid="bot-apps-connect" render={<Link to="/apps" />} size="sm" variant="outline">
+                      Connect apps
+                    </Button>
+                  }
+                  testId="bot-apps-none"
+                  title="No apps connected yet"
+                >
+                  Connect an app first, then give {name} only what it needs.
+                </Notice>
+              </div>
+            )}
+          >
             {(status) => (
               <>
-                <ExecutorProblems status={status} turnOn={<TurnOnApps size="sm" status={status} />} />
+                <AppsSetupLine status={status} />
+                <ExecutorProblems status={status} />
                 <GrantEditor botName={name} setup={Boolean(search.setup)} slug={slug} spec={record.spec} state={record.state} />
               </>
             )}
@@ -210,7 +228,7 @@ function GrantEditor(props: {
         </div>
       ) : paused === "app_held" ? (
         <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-[13px] text-destructive-foreground" data-paused="app_held" data-testid="apps-paused" role="status">
-          <span className="font-semibold">Paused: an app in Executor took one of its apps' names.</span> None of its apps run until you remove that app in Executor (Connect apps says which).
+          <span className="font-semibold">Paused: another app took one of its apps' names.</span> None of its apps run until you remove that app in the apps dashboard (Connect apps says which).
         </div>
       ) : paused === "above_ceiling" ? (
         <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-[13px] text-destructive-foreground" data-paused="above_ceiling" data-testid="apps-paused" role="status">
@@ -246,7 +264,7 @@ function GrantEditor(props: {
                     </div>
                   ) : null}
                   {suggestion.app === null ? (
-                    <div className="mt-1 text-[12px] text-faint">Not in Executor yet: add it there first.</div>
+                    <div className="mt-1 text-[12px] text-faint">Not added yet: add it on Connect apps first.</div>
                   ) : suggestion.app.state !== "connected" ? (
                     <div className="mt-1 text-[12px] text-faint">
                       Not connected yet:{" "}
@@ -395,7 +413,7 @@ function GrantEditor(props: {
             <DialogTitle className="text-lg">Remove all of {props.botName}'s apps?</DialogTitle>
             <DialogDescription>
               {props.botName} loses {saved.map((entry) => connectorApp(entry.slug).label).join(", ")} for new conversations, and a conversation already running is refused
-              from its next call. The accounts stay connected in Executor, and the activity log is kept.
+              from its next call. The accounts stay connected, and the activity log is kept.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -450,7 +468,7 @@ export function GrantCard(props: {
         <div className="min-w-0">
           <div className="truncate text-[14px] font-semibold text-strong max-md:text-[15.5px]">{name}</div>
           <div className="truncate text-[12px] text-muted-foreground">
-            {app === null ? "Not in Executor" : app.state === "connected" ? `${app.tools.length} tools` : "Not connected yet"}
+            {app === null ? "Not added yet" : app.state === "connected" ? `${app.tools.length} tools` : "Not connected yet"}
             {props.saved ? null : " · not saved"}
           </div>
         </div>

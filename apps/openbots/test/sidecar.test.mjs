@@ -103,11 +103,14 @@ test("a secret file readable by others is refused (the child is not started)", a
   }
 });
 
-test("the managed command: the pinned executor via npx, loopback port, telemetry off, keys from keys.json (never its env)", () => {
+test("the managed command: the pinned release's own executor, loopback port, telemetry off, keys from keys.json (never its env)", () => {
   const paths = { root: "/state", executorDir: "/state/executor" };
   const config = { url: "http://127.0.0.1:4399", dataDir: "/state/executor/data", keyFile: "/state/executor/secrets/api.key", executorVersion: "2.0.0-beta.18" };
-  const spec = managedCommand(paths, config);
-  assert.deepEqual(spec.args, ["-y", "executor@2.0.0-beta.18", "serve"]);
+  assert.throws(() => managedCommand(paths, config), /no runtime installed/, "never npx, never a PATH executor");
+  const runtime = { binary: "/state/executor/runtime/2.0.0-beta.18-linux-x64/executor" };
+  const spec = managedCommand(paths, config, { runtime });
+  assert.equal(spec.command, runtime.binary);
+  assert.deepEqual(spec.args, ["serve"]);
   assert.equal(spec.env.EXECUTOR_PORT, "4399");
   assert.equal(spec.env.DO_NOT_TRACK, "1");
   assert.equal(spec.env.EXECUTOR_NO_UPDATE_CHECK, "1");
@@ -116,7 +119,7 @@ test("the managed command: the pinned executor via npx, loopback port, telemetry
   assert.equal(spec.secretEnvFiles, undefined, "no key reaches Executor's environment (/proc/<pid>/environ)");
   assert.ok(!("EXECUTOR_API_KEY" in spec.env));
   // A data dir an earlier build made with env keys keeps them (Executor never switches storage itself).
-  const legacy = managedCommand(paths, config, { storage: "env" });
+  const legacy = managedCommand(paths, config, { runtime, storage: "env" });
   assert.deepEqual(legacy.secretEnvFiles, { EXECUTOR_API_KEY: "/state/executor/secrets/api.key", EXECUTOR_ENCRYPTION_KEY: "/state/executor/secrets/encryption.key" });
   assert.equal(legacy.env.EXECUTOR_KEY_STORAGE, undefined);
 });

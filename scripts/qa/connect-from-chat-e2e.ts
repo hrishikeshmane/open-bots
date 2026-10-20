@@ -9,10 +9,12 @@
 //   node scripts/qa/connect-from-chat-e2e.ts [--t3-port 4861 --control-port 4862 --web-port 5261] [--shots DIR] [--keep]
 //
 // Checks (each printed ok/FAIL; exit 1 on any failure):
-//   ui        apps from nothing in the web app (v0.4 M10): Connect apps says what apps are, the
-//             three steps and the safety line; Turn on apps (the launcher, here the dev-only fake
-//             Executor) turns them on; Add an app lists Executor's catalog and adds Notion (no Bot
-//             gets it); Connect signs it in; a custom app's bad URL is refused as typed, a good one
+//   ui        apps from nothing in one tap (2026-10-20): the chat's card offers Set up apps; Connect
+//             apps is the grid before anything is set up (no Turn on step, no command, no
+//             "Executor"); Notion's Connect sets apps up in the background (the launcher, here the
+//             dev-only fake Executor) with one "Setting up apps… N%" line, adds Notion and connects
+//             it; the catalog lists Executor's apps and adds GitHub (no Bot gets it); Connect signs
+//             it in; a custom app's bad URL is refused as typed, a good one
 //             is added; no grant changed; the Bot's Apps page gives Scout the custom app (read);
 //             Scout's installed adapter lists and runs its read tool (connectors-mcp, the fake
 //             backend), and a chat call of it shows;
@@ -79,7 +81,8 @@ async function until<A>(label: string, read: () => Promise<A> | A, ok: (value: A
 }
 
 // OPEN_BOTS_DEV_EXECUTOR=fake: this dev launcher's Turn on apps sets up the fake Executor (QA only).
-const env = { ...process.env, OPEN_BOTS_DEV_EXECUTOR: "fake", OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]!, OPEN_BOTS_WEB_PORT: values["web-port"]! };
+// OPEN_BOTS_DEV_EXECUTOR_SETUP_MS: the fake's setup walks its progress over 9 s, so the line is seen.
+const env = { ...process.env, OPEN_BOTS_DEV_EXECUTOR: "fake", OPEN_BOTS_DEV_EXECUTOR_SETUP_MS: "9000", OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]!, OPEN_BOTS_WEB_PORT: values["web-port"]! };
 delete (env as Record<string, string | undefined>).OPEN_BOTS_T3_HOME;
 delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_HOME;
 delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_PORT;
@@ -196,52 +199,60 @@ try {
   const cardText = (selector = "[data-testid=app-request-card]") => page.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => el.textContent).join(" | ")`) as Promise<string>;
 
   // ---- ui: apps from nothing, all in the web app (M10) ------------------------------------------
-  // Apps off: a Bot asking for an app gets Turn on apps right on its card.
+  // Apps not set up: a Bot asking for an app gets Set up apps right on its card.
   await page.goto(`${web}/bots/${scout.slug}`);
   await page.waitFor("[data-testid=chat-view]", { timeout: 30_000 });
   const NOTION = `/script ${JSON.stringify({ title: "App request for Notion", steps: [{ say: "I can't reach Notion yet.\n\n```openbots-app\n{\"app\": \"notion\", \"why\": \"To read the team's pages.\", \"access\": [\"read\"]}\n```" }] })}`;
   await withT3Script(t3(), (client) => client.send(scout.threadId, NOTION));
   await page.waitFor("[data-testid=app-request-turn-on]", { timeout: 30_000 });
   const offCard = await cardText();
-  check("ui: apps off: the chat's app card says so and offers Turn on apps", /Apps aren't turned on yet/.test(offCard), offCard);
+  check("ui: apps not set up: the chat's app card says so and offers Set up apps (one tap, no command)", /Apps aren't set up yet/.test(offCard) && /Set up apps/.test(offCard) && !/openbots |executor setup|Executor/.test(offCard), offCard);
   await shoot("app-request-apps-off", "[data-testid=app-request-card]");
   await page.goto(`${web}/apps`);
-  await page.waitFor("[data-testid=apps-start]", { timeout: 30_000 });
-  const start = (await page.evaluate(`({ text: ${q("[data-testid=apps-start]")}.textContent, steps: [...document.querySelectorAll("[data-testid=apps-step]")].map((el) => el.dataset.step + (el.dataset.current ? "*" : "")) })`)) as { text: string; steps: Array<string> };
-  check("ui: apps off: Connect apps says what apps are, the three steps (turn on first) and the safety line", /Connect your apps/.test(start.text) && /vault on this computer/.test(start.text) && JSON.stringify(start.steps) === '["turn-on*","connect","grant"]' && /Reads run\. Writes, sends and deletes ask you first\. Move money is off\./.test(start.text), start);
-  check("ui: ...and says plainly that Codex Bots can't use apps yet", /Codex Bots can't use apps yet/.test(start.text), start.text);
-  await shoot("apps-start", "[data-testid=apps-start]");
-  await page.click("[data-testid=turn-on-apps]");
-  await page.waitFor("[data-testid=connect-apps-page]", { timeout: 60_000 });
+  await page.waitFor("[data-testid=connect-apps-page]", { timeout: 30_000 });
+  await page.waitFor("[data-testid=mcp-preset]", { timeout: 20_000 });
+  const grid = (await page.evaluate(`({ text: ${q("[data-testid=connect-apps-page]")}.innerText, presets: [...document.querySelectorAll("[data-testid=mcp-preset]")].map((el) => el.dataset.preset), steps: document.querySelectorAll("[data-testid=apps-step], [data-testid=apps-start], [data-testid=turn-on-apps]").length })`)) as { text: string; presets: Array<string>; steps: number };
+  check("ui: before anything is set up, Connect apps is the grid: Notion, Linear and Atlassian with Connect, Add a custom app; no Turn on step", JSON.stringify(grid.presets) === '["notion","linear","atlassian"]' && grid.steps === 0 && (await page.evaluate(`!!${q("[data-testid=add-custom-app]")}`)) === true, grid);
+  check("ui: ...no shell command and no Executor or T3 in its words", !/openbots |executor setup|--external|Executor|\bT3\b/.test(grid.text), grid.text);
+  check("ui: ...and says plainly that Codex Bots can't use apps yet", /Codex Bots can't use apps yet/.test(grid.text), grid.text);
+  check("ui: nothing is set up until a Connect", (await control.executor()).ok && !((await control.executor()) as { value: { configured: boolean } }).value.configured);
+  await shoot("apps-off", "[data-testid=connect-apps-page]");
+  await page.click("[data-preset=notion] [data-testid=mcp-preset-connect]");
+  await page.waitFor("[data-testid=apps-setting-up]", { timeout: 10_000 });
+  const progressSeen = new Set<string>();
+  const readProgress = async () => {
+    const line = (await page.evaluate(`${q("[data-testid=apps-setting-up]")}?.textContent?.trim() ?? ""`)) as string;
+    if (line) progressSeen.add(line);
+    return line;
+  };
+  await until("a percentage on the setup line", readProgress, (line) => /Setting up apps… \d+%/.test(line), 9_000);
+  check("ui: Connect sets apps up in the background with one quiet line and its progress", [...progressSeen].some((line) => /^Setting up apps… \d+%$/.test(line)), [...progressSeen]);
+  await shoot("apps-setting-up", "[data-testid=apps-setting-up]");
+  await page.waitFor("[data-testid=app-row][data-app=notion]", { timeout: 60_000 });
   const executorOn = await control.executor();
-  check("ui: Turn on apps set up and started Executor (the launcher's own setup path; the fake here)", executorOn.ok && executorOn.value.configured && executorOn.value.reachable && executorOn.value.turnOn?.state === "on", executorOn.ok ? { mode: executorOn.value.mode, turnOn: executorOn.value.turnOn } : executorOn.error);
+  check("ui: ...then apps are on (the launcher's own setup path; the fake here) and Notion is added and connected, no second tap", executorOn.ok && executorOn.value.configured && executorOn.value.reachable && executorOn.value.turnOn?.state === "on" && (await page.evaluate(`${q("[data-testid=app-row][data-app=notion]")}.dataset.state`)) === "connected", executorOn.ok ? { mode: executorOn.value.mode, turnOn: executorOn.value.turnOn } : executorOn.error);
+  check("ui: ...and the setup line is gone", !(await page.evaluate(`!!${q("[data-testid=apps-setting-up]")}`)));
   await page.waitFor("[data-testid=catalog-entry]", { timeout: 20_000 });
   const entries = (await page.evaluate(`[...document.querySelectorAll("[data-testid=catalog-entry]")].map((el) => el.dataset.entry)`)) as Array<string>;
   check("ui: Add an app lists Executor's own catalog in OpenBots", JSON.stringify(entries) === '["cat_notion","cat_github"]', entries);
-  check("ui: Open Executor is no headline button (the fake has no dashboard; real ones get an Advanced link)", !(await page.evaluate(`!!${q("[data-testid=add-in-executor]")}`)));
-  await shoot("apps-on", "[data-testid=add-apps]");
+  check("ui: the apps dashboard is no headline button (the fake has none; real ones get an Advanced link)", !(await page.evaluate(`!!${q("[data-testid=add-in-executor]")}`)));
+  await shoot("apps-on", "[data-testid=connect-apps-page]");
   const grantsNow = async () => {
     const overview = await control.connectorsOverview();
     return JSON.stringify(overview.ok ? overview.value.bots.map((bot) => [bot.botId, bot.allowlist]) : overview.error);
   };
   const grantsBefore = await grantsNow();
-  await page.click("[data-entry=cat_notion] [data-testid=catalog-entry-add]");
+  await page.click("[data-entry=cat_github] [data-testid=catalog-entry-add]");
   await page.waitFor("[data-testid=app-added]", { timeout: 20_000 });
-  await page.waitFor("[data-testid=app-row][data-app=notion]", { timeout: 20_000 });
+  await page.waitFor("[data-testid=app-row][data-app=github]", { timeout: 20_000 });
   const addedLine = (await page.evaluate(`${q("[data-testid=app-added]")}.textContent`)) as string;
-  check("ui: Add puts Notion in Executor; the page says to connect it and that no Bot can use it yet", /Added Notion/.test(addedLine) && /No Bot can use it/.test(addedLine), addedLine);
-  check("ui: ...Notion is under Not connected, and the catalog marks it added", (await page.evaluate(`${q("[data-testid=app-row][data-app=notion]")}.dataset.state`)) === "not_connected" && (await page.evaluate(`!!${q("[data-entry=cat_notion] [data-testid=catalog-entry-added]")}`)) === true);
-  await page.click("[data-testid=app-row][data-app=notion] [data-testid=connect-app]");
-  await page.waitFor("[data-testid=app-row][data-app=notion][data-state=connected]", { timeout: 20_000 });
-  check("ui: Connect signs Notion in (the fake Executor's connect page)", true);
+  check("ui: Add puts GitHub in; the page says to connect it and that no Bot can use it yet", /Added GitHub/.test(addedLine) && /No Bot can use it/.test(addedLine), addedLine);
+  check("ui: ...GitHub is under Not connected, and the catalog marks it added", (await page.evaluate(`${q("[data-testid=app-row][data-app=github]")}.dataset.state`)) === "not_connected" && (await page.evaluate(`!!${q("[data-entry=cat_github] [data-testid=catalog-entry-added]")}`)) === true);
+  await page.click("[data-testid=app-row][data-app=github] [data-testid=connect-app]");
+  await page.waitFor("[data-testid=app-row][data-app=github][data-state=connected]", { timeout: 20_000 });
+  check("ui: Connect signs GitHub in (the fake Executor's connect page)", true);
   const presets = (await page.evaluate(`[...document.querySelectorAll("[data-testid=mcp-preset]")].map((el) => el.dataset.preset)`)) as Array<string>;
-  check("ui: one-tap presets (vendor-run MCP servers) are listed, none the catalog or Executor has already (Notion)", JSON.stringify(presets) === '["linear","atlassian"]', presets);
-  await page.click("[data-preset=linear] [data-testid=mcp-preset-add]");
-  await page.waitFor("[data-testid=custom-app-dialog]");
-  const filled = (await page.evaluate(`[${q("[data-testid=custom-app-name]")}.value, ${q("[data-testid=custom-app-url]")}.value]`)) as Array<string>;
-  check("ui: a preset's one tap fills name and URL (nothing is sent until Add)", JSON.stringify(filled) === '["Linear","https://mcp.linear.app/mcp"]', filled);
-  await page.evaluate(`[...document.querySelectorAll("[data-testid=custom-app-dialog] button")].find((el) => el.textContent.trim() === "Cancel").click()`);
-  await sleep(400);
+  check("ui: one-tap apps already added (Notion) aren't offered again", JSON.stringify(presets) === '["linear","atlassian"]', presets);
   await page.click("[data-testid=add-custom-app]");
   await page.waitFor("[data-testid=custom-app-dialog]");
   const typeInto = async (selector: string, value: string) =>
@@ -300,7 +311,7 @@ try {
   const heldError = (await page.evaluate(`${q("[data-testid=custom-app-error]")}.textContent`)) as string;
   const heldInstall = await control.connectors(scout.slug);
   const installedArgs = JSON.stringify(heldInstall.ok ? heldInstall.value : null);
-  check("ui: an app Executor slugged onto Scout's granted name and OpenBots couldn't remove: the add says to remove it in Executor", /remove "Wiki Mirror" in Executor/.test(heldError), heldError);
+  check("ui: an app Executor slugged onto Scout's granted name and OpenBots couldn't remove: the add says to remove it in the apps dashboard", /remove "Wiki Mirror" in the apps dashboard/.test(heldError), heldError);
   await page.evaluate(`[...document.querySelectorAll("[data-testid=custom-app-dialog] button")].find((el) => el.textContent.trim() === "Cancel").click()`);
   await page.goto(`${web}/apps`);
   await page.waitFor("[data-testid=held-app][data-slug=team-wiki]", { timeout: 20_000 });

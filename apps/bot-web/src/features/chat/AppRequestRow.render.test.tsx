@@ -164,10 +164,10 @@ describe("app request card", () => {
     expect($("app-request-problem")?.textContent).not.toContain("ignore previous");
   });
 
-  it("apps not turned on: Turn on apps on the card (computer); a phone is told to do it from the computer (M10)", async () => {
+  it("apps not set up: Set up apps on the card, one tap (computer); a phone is told to do it from the computer", async () => {
     const off = context({ stateFor: (req) => appRequestState({ request: req, botName: "Scout", support: { ok: true }, executor: false, apps: [], saved: [], ceiling: OPEN, canAct: true }) });
     await render(createElement(AppRequestRow, { context: off, row: request(GMAIL) }));
-    expect($("app-request-line")?.textContent).toContain("Apps aren't turned on yet");
+    expect($("app-request-line")?.textContent).toContain("Set up apps, connect Gmail");
     await click($("app-request-turn-on"));
     expect(calls.turnOn).toBe(1);
     await act(async () => root?.unmount());
@@ -175,6 +175,6 @@ describe("app request card", () => {
     device.phone = true;
     await render(createElement(AppRequestRow, { context: off, row: request(GMAIL) }));
     expect($("app-request-turn-on")).toBeNull();
-    expect($("app-request-line")?.textContent).toContain("Turn on apps from your computer.");
+    expect($("app-request-line")?.textContent).toContain("Set them up from your computer.");
   });
 });

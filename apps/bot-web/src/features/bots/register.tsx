@@ -23,6 +23,7 @@ import { computerOnlyPage } from "../connection/LocalOnly";
 import { SessionRestarter, setHiddenBySlug, useBotDirectory } from "../../lib/bots";
 import { hiddenBots, HiddenBotsFooter } from "./HiddenBots";
 import { IntroSender } from "./IntroSender";
+import { OpenBotStarter } from "./OpenBotStarter";
 
 const isBot = ({ selection }: CommandContext) => selection.kind === "bot";
 /** Creating, importing, editing, duplicating, exporting and deleting Bots stay on the computer (a phone's token can't). */
@@ -119,6 +120,8 @@ export default defineFeature({
   // once it is quiet, after a persona or memory edit (`~/lib/bots` sessions).
   overlays: [
     { id: "bots.intro", component: IntroSender },
+    // OpenBotStarter: an install with no Bots opens into OpenBot's chat (first-run UX).
+    { id: "bots.openbot", component: OpenBotStarter },
     { id: "bots.session-restarter", component: SessionRestarter },
   ],
 });

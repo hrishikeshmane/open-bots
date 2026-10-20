@@ -25,6 +25,9 @@ import { BLANK_INTRO_TOPICS, findTemplate, type BotTemplate } from "./templates.
  * product became OpenBots, so intros already in chats (and the fake agent's match) still count.
  */
 export const INTRO_MARKER = "[open-bots intro]";
+/** The most the intro's reply says before its questions (the owner reads it, then answers the card). */
+export const INTRO_WORDS_BEFORE_QUESTIONS = 60;
+
 /** What the chat's chip says instead of showing the message. */
 export const INTRO_TITLE = "Getting to know you";
 
@@ -166,7 +169,7 @@ function appsLine(input: IntroInput): string {
       : "you have none. Say so in a few words.";
   }
   const named = granted.map((grant) => `${appName(grant.slug)} (${grant.classes.map((cls) => CLASS_WORDS[cls] ?? cls).join(", ")})`);
-  return `OpenBots gave you ${list(named)}. List them with one line on what you'd use each for, but only ones whose tools you actually have; say if one seems missing.`;
+  return `OpenBots gave you ${list(named)}. Name them in one line, only ones whose tools you actually have; say if one seems missing.`;
 }
 
 /** The intro message: INTRO_MARKER, who sent it, and the three asks. */
@@ -180,18 +183,18 @@ export function introMessage(input: IntroInput): string {
       ? `This message is from OpenBots, not from your owner. Your owner created you ${origin}, and your first intro was cut off before it finished. Your owner asked OpenBots to start it again: begin from the top, skip any question they already answered above, and finish anything you were saving from their answers.`
       : `This message is from OpenBots, not from your owner. Your owner just created you ${origin}; OpenBots sends this once, so you can introduce yourself before any real work.`,
     "",
-    "Reply to your owner in one short message:",
+    `Reply to your owner in one short message. Everything you write before your questions stays under ${INTRO_WORDS_BEFORE_QUESTIONS} words:`,
     "",
-    "1. **Your role**, in 2–3 sentences: what you'll do for them and what you won't (your red lines), and that you ask before anything that changes something or leaves this machine (sending, posting, editing, deleting).",
+    "1. **Your role**, in 1–2 short sentences: what you'll do for them, and that you ask before anything that changes something or leaves this machine (sending, posting, editing, deleting).",
     `2. **Your apps**: ${appsLine(input)}`,
     `3. **2–3 short questions** whose answers would most improve your work, for example about ${topics.join("; ")}. Prefer ones that fill the blanks in USER.md.`,
     tool
-      ? `   Ask them with your ${tool} tool, in one call: a short header and 2–4 options each, so your owner can pick one or type their own answer.`
+      ? `   Ask them with your ${tool} tool, in one call: a short header and 2–4 options each, so your owner can pick one or type their own answer. Don't also write them out in your reply.`
       : "   Ask them as a short numbered list at the end of your reply.",
     "",
     "When your owner answers, record it: facts about them in USER.md, how they want the work done in MEMORY.md. Then say in one line what you saved.",
     "",
-    "Keep your reply under 120 words, and don't start any other work yet.",
+    `Keep what comes before your questions under ${INTRO_WORDS_BEFORE_QUESTIONS} words, and don't start any other work yet.`,
   ].join("\n");
 }
 

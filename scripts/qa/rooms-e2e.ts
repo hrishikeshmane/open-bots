@@ -233,7 +233,7 @@ try {
           return queue ? { inDock: queue.closest('[data-testid=room-dock]') !== null, outsideCard: queue.closest('[data-testid=room-card]') === null, belowCard: card !== null && (card.compareDocumentPosition(queue) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, messages: [...queue.querySelectorAll('[data-testid=room-queued-message]')].map((node) => node.textContent) } : null;
         })(),
         budgetCard: document.querySelector('[data-testid=room-budget-card]') !== null,
-        toast: document.querySelector('[data-testid=roster-notice]')?.textContent ?? null,
+        toast: document.querySelector('[data-slot=toast-viewport] > [data-position]')?.textContent ?? null,
         budgetSubtitle: document.querySelector('[data-testid=room-budget-card] h3 + p')?.textContent ?? null,
         composer: document.querySelectorAll('[data-testid=composer]').length,
         input: document.querySelector('[data-testid=composer-input]')?.getAttribute('placeholder') ?? null,

@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { botRoutines, routineTitle, scheduleText } from "@open-bots/bot-kit/routines";
-import { showToast } from "@open-bots/bot-ui/components/toast";
+import { toast } from "~/lib/toast";
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
 import { useMemo } from "react";
 
@@ -48,7 +48,7 @@ function useRoutineCommands(): ReadonlyArray<Command> {
         keywords: ["routine", "schedule", "run"],
         run: async () => {
           const result = await runRoutineNowChecked({ environmentId: bot.environmentId, id: routine.id, model: routine.model, slug: bot.slug, models: hostModels });
-          if (!result.ok) showToast(result.error, "error");
+          if (!result.ok) toast({ type: "error", title: result.error });
         },
       },
       {

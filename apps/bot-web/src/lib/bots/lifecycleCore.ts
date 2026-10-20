@@ -52,7 +52,7 @@ import {
 } from "@open-bots/bot-kit/bots";
 import { rememberDestinations } from "@open-bots/bot-kit/chat";
 import type { BotsModels, BotTranscriptsRemoval, ControlClient } from "@open-bots/bot-kit/control";
-import { BOT_SPEC_FILE, decodeBotState, integrityOf, type BotIntro, type BotState } from "@open-bots/bot-kit/domain";
+import { BOT_SPEC_FILE, decodeBotState, integrityOf, type BotFirstRun, type BotIntro, type BotState } from "@open-bots/bot-kit/domain";
 import { modelUnavailableHere } from "@open-bots/bot-kit/prefs";
 import { BOTS_PROVIDER_INSTANCE_ID, sendFailure, type BotWorkspace, type ChatSendInput, type CommandResult, type CreateBotWorkspaceInput, type EnvironmentId, type ModelRef, type UpdateBotInput } from "@open-bots/t3-adapter";
 
@@ -130,6 +130,8 @@ export function makeLifecycle(deps: LifecycleDeps) {
     readonly control: ControlClient;
     readonly plan: NewBotPlan;
     readonly intro?: boolean;
+    /** OpenBot: its scripted first run (bot-kit `bots/firstRun.ts`) instead of an intro turn. */
+    readonly firstRun?: boolean;
   }): Promise<ActionResult<{ readonly slug: string }>> {
     const { environmentId, control, plan } = input;
     const folder = await control.createBotFolder(plan.slug);
@@ -173,6 +175,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
         routineTasks: made.value.routines,
         now: deps.now(),
         ...(input.intro === undefined ? {} : { intro: input.intro }),
+        ...(input.firstRun === true ? { firstRun: true } : {}),
       });
     } catch (cause) {
       await undo(made.value.projectId);
@@ -183,6 +186,11 @@ export function makeLifecycle(deps: LifecycleDeps) {
       // A launcher from before the intro turn refuses the field (`intro: unknown key`): keep the
       // Bot, without an intro, rather than undo it (a shared dev launcher can lag a bot-web build).
       stored = await control.putBotState(plan.slug, botStateJson(withIntro(state, null, deps.now())), { create: true });
+    }
+    if (!stored.ok && stored.status === 400 && state.firstRun !== undefined && /\bfirstRun\b/.test(stored.error)) {
+      // The same for OpenBot's first run: the Bot without its script (an ordinary empty chat).
+      const { firstRun: _dropped, ...without } = state;
+      stored = await control.putBotState(plan.slug, botStateJson(without as BotState), { create: true });
     }
     if (!stored.ok) {
       // Without its state the Bot would come back unpinned and unplaced: undo it instead.
@@ -565,6 +573,61 @@ export function makeLifecycle(deps: LifecycleDeps) {
     return false;
   }
 
+  /**
+   * Records OpenBot's first run (bot-kit `bots/firstRun.ts`) over the stored state: re-read, then
+   * If-Match, once more on a race. `update` gets the stored first run and returns the next one, or
+   * null to leave it (already past that step). Never throws.
+   */
+  async function storeFirstRun(control: ControlClient, slug: string, update: (current: BotFirstRun) => BotFirstRun | null): Promise<ActionResult> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const read = await control.botState(slug);
+      if (!read.ok) return failed(read.error);
+      let state: BotState;
+      try {
+        state = decodeBotState(read.value);
+      } catch (cause) {
+        return failed(`Its stored state is invalid: ${String(cause)}`);
+      }
+      if (state.firstRun === undefined) return { ok: true, value: undefined };
+      const next = update(state.firstRun);
+      if (next === null) return { ok: true, value: undefined };
+      const written = await control.putBotState(slug, botStateJson({ ...state, firstRun: next, updatedAt: deps.now() }), { ifMatch: read.etag ?? null });
+      if (written.ok) {
+        await deps.refresh(control);
+        return { ok: true, value: undefined };
+      }
+      if (written.status !== 412 || attempt >= 1) return failed(changedElsewhere(written.status, written.error));
+    }
+    return failed(CHANGED_ELSEWHERE);
+  }
+
+  /**
+   * Renames a Bot (OpenBot's first run: "What would you like to call me?"): the edit page's save
+   * with only the name changed (`planEdit` from the Bot as it is, `saveBot`), so bot.json, the
+   * persona files that name it, the project's title and BotState move together.
+   */
+  async function renameBot(input: {
+    readonly environmentId: EnvironmentId;
+    readonly control: ControlClient;
+    readonly record: BotRecord;
+    readonly name: string;
+    readonly driver: string | null;
+  }): Promise<ActionResult> {
+    const { record } = input;
+    if (record.spec === null) return failed("This Bot's bot.json can't be read: rename it in Edit.");
+    if (record.spec.name === input.name) return { ok: true, value: undefined };
+    const model = modelOf(record);
+    if (model === null) return failed("This Bot's model isn't known yet: rename it in Edit.");
+    let plan: EditPlan;
+    try {
+      plan = planEdit({ spec: record.spec, state: record.state, draft: { ...draftFromBot(record.spec, record.state, model), name: input.name }, driver: input.driver });
+    } catch (cause) {
+      return failed(cause instanceof PlanError ? cause.message : String(cause));
+    }
+    const saved = await saveBot({ environmentId: input.environmentId, control: input.control, record, plan });
+    return saved.ok ? { ok: true, value: undefined } : saved;
+  }
+
   /** One intro at a time per Bot in this tab (re-renders and a second call share it). */
   const introsInFlight = new Map<string, Promise<ActionResult<IntroOutcome>>>();
 
@@ -695,7 +758,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
     return { ok: true, value: undefined };
   }
 
-  return { createBot, duplicateBot, saveBot, switchBotModel, moveBotProvider, placeBot, setPlacementBySlug, setHiddenBySlug, deleteBot, rememberDestinationsBySlug, sendIntro, restartIntro };
+  return { createBot, duplicateBot, saveBot, switchBotModel, moveBotProvider, placeBot, setPlacementBySlug, setHiddenBySlug, deleteBot, rememberDestinationsBySlug, sendIntro, restartIntro, storeFirstRun, renameBot };
 }
 
 /** What sendIntro did: sent it, recorded it as skipped (the chat had started), or nothing was due. */

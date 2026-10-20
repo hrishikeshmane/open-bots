@@ -94,8 +94,8 @@ Claude Bots only for now. More: [Rooms](docs/guide/rooms.md).
 
 ## Connect apps
 
-1. Press **Connect apps** at the bottom of the sidebar, then **Turn on apps**.
-2. Add an app and press **Connect** to sign in.
+1. Press **Connect apps** at the bottom of the sidebar.
+2. Press **Connect** on an app and sign in. The first Connect sets apps up by itself (one quiet "Setting up apps…" line).
 3. Give a Bot an app: tap its name at the top of its chat, then **More › Apps**. Or answer it in the chat when it asks.
 
 A new app starts read only. Writes, sends and deletes still ask.

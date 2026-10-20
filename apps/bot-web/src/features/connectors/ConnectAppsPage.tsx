@@ -1,15 +1,16 @@
 /**
  * Connect apps (v0.4 M10; calm-ui §1.7: Grok's apps dialog in T3's Dialog). The sidebar footer's
  * pill opens it over the page you are on (`ConnectAppsDialog`); `/apps` is the same content as a
- * page (the palette, deep links, phones). Before Executor runs: what apps are, the three steps and
- * Turn on apps (AppsStart). Then a two-column grid of the apps in Executor: the account each is
+ * page (the palette, deep links, phones). Always the grid (2026-10-20, one tap): the first Connect
+ * or Add sets apps up in the background (AppsSetup.tsx), with one quiet progress line, and a
+ * computer that can't run them gets "Use another computer". The grid: the apps in Executor, the account each is
  * signed in with, which Bots use it, Connect or "Connected" (Disconnect and Remove in its "⋯"), and Add an app
  * (Executor's own catalog, or a custom MCP server). Executor's own details are the header's "⋯".
  * Connecting opens Executor's own page (its one-use connect link); OpenBots never sees a password
  * or token. Granting an app to a Bot is the Bot's Apps page (or a chat's card); adding one grants
  * nothing.
  */
-import { appAttention, appsSetupSteps, botsUsingApp, CODEX_NO_APPS } from "@open-bots/bot-kit/connectors";
+import { appAttention, appsPower, botsUsingApp, canTurnOn, CODEX_NO_APPS, SIGN_INS_LINE } from "@open-bots/bot-kit/connectors";
 import type { CatalogApp, ConnectorsOverview, ExecutorStatus } from "@open-bots/bot-kit/control";
 import { Badge } from "@open-bots/bot-ui/components/badge";
 import { Button } from "@open-bots/bot-ui/components/button";
@@ -17,16 +18,17 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@open-bots/bot-ui/
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
-import { showToast } from "@open-bots/bot-ui/components/toast";
+import { toast } from "~/lib/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { CircleCheckIcon, EllipsisIcon, ExternalLinkIcon, PlusIcon, RefreshCwIcon, SearchIcon, Trash2Icon, UnplugIcon } from "lucide-react";
-import { AddApps, AppsStart, HeldApps, TurnOnApps } from "./AppsStart";
-import { useState } from "react";
+import { AddApps, AppsSetupLine, HeldApps } from "./AppsSetup";
+import { useEffect, useState } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
+import { useIsPhoneCredential } from "../../connection/control";
 import { useBotDirectory } from "../../lib/bots";
-import { disconnectAccount, executorDashboardLink, refreshConnectors, removeApp, useConnectorCatalog, useConnectorsOverview, useExecutor } from "../../lib/connectors";
+import { disconnectAccount, executorDashboardLink, refreshConnectors, removeApp, turnOnApps, useConnectorCatalog, useConnectorsOverview, useExecutor } from "../../lib/connectors";
 import { AppMark, ExecutorGate, ExecutorProblems, executorLine, LINK_TAP, PHONE_TAP, Section, SmallButton } from "./parts";
 import { resetConnectFlow, useConnectFlow } from "./useConnectFlow";
 
@@ -109,7 +111,7 @@ function ExecutorMenu(props: { readonly status: ExecutorStatus }) {
           </MenuItem>
           {realExecutor ? (
             <MenuItem onClick={() => void openExecutorDashboard("/apps")}>
-              <ExternalLinkIcon /> Open Executor
+              <ExternalLinkIcon /> Open the apps dashboard
             </MenuItem>
           ) : null}
         </MenuGroup>
@@ -131,22 +133,18 @@ async function openExecutorDashboard(path: "/apps/add" | "/apps"): Promise<strin
   return null;
 }
 
-/** What the page and the dialog show. */
+/** What the page and the dialog show: the grid, set up or not (the first Connect sets apps up). */
 function ConnectAppsContent() {
   const executor = useExecutor();
   return (
-    <ExecutorGate executor={executor} notConfigured={(off) => <ConnectAppsStart status={off} />}>
+    <ExecutorGate executor={executor} notConfigured={(off) => <ConnectAppsBody status={off} />}>
       {(ready) => <ConnectAppsBody status={ready} />}
     </ExecutorGate>
   );
 }
 
-/** Apps aren't on yet: the empty state with its three steps and Turn on apps. */
-function ConnectAppsStart(props: { readonly status: ExecutorStatus }) {
-  const overview = useConnectorsOverview();
-  const { steps, current } = appsSetupSteps({ status: props.status, apps: null, overview: "value" in overview ? (overview.value ?? null) : null });
-  return <AppsStart current={current} status={props.status} steps={steps} />;
-}
+/** Once a page load: apps set up here but not answering start again by themselves, quietly. */
+let restartTried = false;
 
 /** Opens Executor's dashboard at its catalog to add apps there. */
 function AddInExecutor(props: { readonly label?: string; readonly path?: "/apps/add" | "/apps" } = {}) {
@@ -158,18 +156,27 @@ function AddInExecutor(props: { readonly label?: string; readonly path?: "/apps/
     setBusy(false);
   };
   return (
-    <Button className={PHONE_TAP} data-testid="add-in-executor" disabled={busy} onClick={() => void open()} size="sm" title={error ?? "Add apps from Executor's catalog (opens Executor)"} variant="ghost">
+    <Button className={PHONE_TAP} data-testid="add-in-executor" disabled={busy} onClick={() => void open()} size="sm" title={error ?? "Set it up in the apps dashboard (opens in a new tab)"} variant="ghost">
       <PlusIcon /> {props.label ?? "Add apps"} <ExternalLinkIcon className="size-3 opacity-60" />
     </Button>
   );
 }
 
 function ConnectAppsBody(props: { readonly status: ExecutorStatus }) {
+  const on = props.status.configured && props.status.reachable;
   const catalog = useConnectorCatalog();
   const overview = useConnectorsOverview();
   const directory = useBotDirectory();
+  const phone = useIsPhoneCredential();
   const [query, setQuery] = useState("");
-  const all = "value" in catalog ? (catalog.value?.apps ?? null) : null;
+  // Before apps are set up there are no apps yet: the grid is the one-tap apps and Add.
+  const all = !on ? [] : "value" in catalog ? (catalog.value?.apps ?? null) : null;
+  const down = props.status.configured && props.status.mode === "managed" && !props.status.reachable && appsPower(props.status) === "down" && canTurnOn(props.status);
+  useEffect(() => {
+    if (!down || phone || restartTried) return;
+    restartTried = true;
+    void turnOnApps();
+  }, [down, phone]);
   const needle = query.trim().toLowerCase();
   const apps = all === null ? null : all.filter((app) => needle === "" || `${app.name} ${app.slug}`.toLowerCase().includes(needle));
   const names = new Map(directory.records.map((record) => [record.slug, record.spec?.name ?? record.slug]));
@@ -186,7 +193,8 @@ function ConnectAppsBody(props: { readonly status: ExecutorStatus }) {
   return (
     <div className="grid gap-6" data-testid="connect-apps-page">
       <HeldApps status={props.status} />
-      <ExecutorProblems status={props.status} turnOn={<TurnOnApps size="sm" status={props.status} />} />
+      <AppsSetupLine status={props.status} />
+      <ExecutorProblems status={props.status} />
       {/* One search for the apps here and the catalog below (T3's InputGroup), always there. */}
       <InputGroup className="rounded-full">
         <InputGroupAddon>
@@ -201,7 +209,7 @@ function ConnectAppsBody(props: { readonly status: ExecutorStatus }) {
         </p>
       ) : null}
       {apps === null ? (
-        catalog.status === "error" ? (
+        catalog.status === "error" && on ? (
           <p className="px-1 text-xs text-destructive-foreground" role="alert">
             {catalog.error}
           </p>
@@ -210,10 +218,6 @@ function ConnectAppsBody(props: { readonly status: ExecutorStatus }) {
             <Spinner className="size-4" /> Loading apps
           </p>
         )
-      ) : all?.length === 0 ? (
-        <p className="px-1 text-xs text-muted-foreground" data-testid="no-apps">
-          No apps in Executor yet. Add one below, then connect your account.
-        </p>
       ) : null}
       {connected.length > 0 ? (
         <Section grid testId="connected-apps" title="Connected">
@@ -230,9 +234,9 @@ function ConnectAppsBody(props: { readonly status: ExecutorStatus }) {
           {tiles(unavailable)}
         </Section>
       ) : null}
-      {props.status.reachable ? <AddApps existing={(all ?? []).flatMap((app) => [app.name, app.slug])} onAdded={(name, needsAccount, note) => setAdded({ name, needsAccount, note })} query={query} status={props.status} /> : null}
-      {/* Grok's one quiet line under it all; Executor's address is the header's "⋯". */}
-      <p className="px-1 text-xs text-muted-foreground" data-testid="apps-trust-line" title="Sign-ins stay in Executor; OpenBots never sees them.">
+      <AddApps existing={(all ?? []).flatMap((app) => [app.name, app.slug])} onAdded={(name, needsAccount, note) => setAdded({ name, needsAccount, note })} query={query} status={props.status} />
+      {/* Grok's one quiet line under it all; where apps run is the header's "⋯". */}
+      <p className="px-1 text-xs text-muted-foreground" data-testid="apps-trust-line" title={SIGN_INS_LINE}>
         A Bot gets an app only when you give it one, and asks before it sends or changes anything
         {policy?.sandboxed === false ? " (without the sandbox, an approved shell command is not held to that)" : ""}. {CODEX_NO_APPS}
       </p>
@@ -306,8 +310,14 @@ function AppRow(props: {
           <>
             <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="connect-waiting">
               <Spinner className="size-3.5" />
-              {flow.status === "starting" ? "Opening Executor…" : flow.url ? "Finish in the Executor tab" : "Connecting…"}
+              {flow.status === "starting" ? "Opening sign-in…" : flow.url && flow.tabOpened ? "Finish signing in in the new tab" : flow.url ? null : "Connecting…"}
             </span>
+            {/* The one-tap Connect went on after apps were set up: no click left to open a tab with. */}
+            {flow.status === "waiting" && flow.url && !flow.tabOpened ? (
+              <SmallButton className="rounded-full" data-testid="open-sign-in" render={<a href={flow.url} rel="noopener noreferrer" target="_blank" />} variant="secondary">
+                Sign in <ExternalLinkIcon className="size-3 opacity-60" />
+              </SmallButton>
+            ) : null}
             <SmallButton onClick={() => void cancel()} variant="ghost">
               Cancel
             </SmallButton>
@@ -329,7 +339,7 @@ function AppRow(props: {
             Reconnect
           </SmallButton>
         ) : attention?.action === "add-in-executor" && props.canOpenExecutor ? (
-          <AddInExecutor label="Add in Executor" path="/apps/add" />
+          <AddInExecutor label="Set up" path="/apps/add" />
         ) : null}
         {/* An app with no sign-in (a custom one) that isn't connected keeps its way out too. */}
         {app.state !== "connected" && requirement === null && flow.status !== "waiting" && flow.status !== "starting" ? <AppMenu app={app} onDisconnect={null} onRemove={() => setRemoving(true)} /> : null}
@@ -404,7 +414,7 @@ export function RemoveAppDialog(props: { readonly app: CatalogApp; readonly bots
     // A Bot whose grant couldn't be applied without the app keeps no apps at all until it is (the launcher's fail-closed).
     if (result.value.failed.length > 0) {
       const ids = result.value.failed.map((entry) => entry.botId);
-      showToast(`${props.app.name} is removed. ${botList(ids, props.botNames)} ${ids.length === 1 ? "has" : "have"} no apps until you give them again on ${ids.length === 1 ? "its" : "their"} Apps page.`, "error");
+      toast({ type: "error", title: `${props.app.name} is removed. ${botList(ids, props.botNames)} ${ids.length === 1 ? "has" : "have"} no apps until you give them again on ${ids.length === 1 ? "its" : "their"} Apps page.` });
     }
   };
   return (
@@ -414,9 +424,9 @@ export function RemoveAppDialog(props: { readonly app: CatalogApp; readonly bots
           <DialogTitle className="text-lg">Remove {props.app.name}?</DialogTitle>
           <DialogDescription>
             {props.bots.length > 0
-              ? `${props.bots.join(", ")} ${props.bots.length === 1 ? "loses" : "lose"} it now. Executor deletes the app and its tools; adding it back grants it to no Bot.`
-              : "Executor deletes the app and its tools. No Bot has it."}
-            {props.twins.length > 0 ? <span data-testid="remove-app-twins">{` ${props.twins.join(", ")} ${props.twins.length === 1 ? "has" : "have"} the same name in Executor (${props.app.slug}), so ${props.twins.length === 1 ? "its" : "their"} Bots lose it too.`}</span> : null}
+              ? `${props.bots.join(", ")} ${props.bots.length === 1 ? "loses" : "lose"} it now. The app and its tools are deleted; adding it back grants it to no Bot.`
+              : "The app and its tools are deleted. No Bot has it."}
+            {props.twins.length > 0 ? <span data-testid="remove-app-twins">{` ${props.twins.join(", ")} ${props.twins.length === 1 ? "has" : "have"} the same name (${props.app.slug}), so ${props.twins.length === 1 ? "its" : "their"} Bots lose it too.`}</span> : null}
           </DialogDescription>
         </DialogHeader>
         {error ? (
@@ -471,8 +481,8 @@ function DisconnectDialog(props: {
             {revocation === "manual"
               ? `Disconnected. ${props.app.name} still lists OpenBots' access: revoke it in your ${props.app.requirements[0]?.providerName ?? props.app.name} account settings too.`
               : props.bots.length > 0
-                ? `${props.bots.join(", ")} ${props.bots.length === 1 ? "loses" : "lose"} ${props.app.name} from their next call; their grants stay, and work again when you reconnect. Executor deletes the sign-in when no other app uses it.`
-                : `Executor unlinks the account, and deletes the sign-in when no other app uses it.`}
+                ? `${props.bots.join(", ")} ${props.bots.length === 1 ? "loses" : "lose"} ${props.app.name} from their next call; their grants stay, and work again when you reconnect. The sign-in is deleted when no other app uses it.`
+                : `The account is unlinked, and its sign-in deleted when no other app uses it.`}
           </DialogDescription>
         </DialogHeader>
         {error ? (

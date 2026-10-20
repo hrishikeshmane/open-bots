@@ -85,7 +85,7 @@ function BotApps(props: { readonly slug: string }) {
               <AppMark size={16} slug="other" />
               <span className="min-w-0 space-y-0.5">
                 <b className="block truncate text-sm font-medium text-foreground">Connect apps</b>
-                <span className="block truncate text-xs text-muted-foreground">Set up Executor first</span>
+                <span className="block truncate text-xs text-muted-foreground">Connect apps first</span>
               </span>
               <ChevronRightIcon className="size-4 text-muted-foreground" />
             </Link>
@@ -131,7 +131,7 @@ function BotApps(props: { readonly slug: string }) {
                 : paused === "above_ceiling"
                   ? "Paused: above this Bot's allowed apps. Nothing runs, reads included."
                   : paused === "app_held"
-                    ? "Paused: an app in Executor took one of its apps' names. See Connect apps."
+                    ? "Paused: another app took one of its apps' names. See Connect apps."
                   : "Paused: its .mcp.json was edited by hand. Nothing runs, reads included; save its apps again."}
             </Link>
           ) : null}

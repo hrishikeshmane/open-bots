@@ -48,7 +48,7 @@ import {
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Input } from "@open-bots/bot-ui/components/input";
-import { showToast } from "@open-bots/bot-ui/components/toast";
+import { toast } from "~/lib/toast";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@open-bots/bot-ui/components/select";
 import { Switch } from "@open-bots/bot-ui/components/switch";
 import { Textarea } from "@open-bots/bot-ui/components/textarea";
@@ -218,7 +218,7 @@ export function RoutineDialog(props: {
   const modelProblem = target === null ? null : botModelProblem(target.model, hostModels);
   const toSave = modelProblem !== null && draft.enabled ? { ...draft, enabled: false } : draft;
   const keptPaused = () => {
-    if (toSave !== draft && target !== null) showToast(`Saved paused: ${target.model.model} isn't available on this computer. Switch ${bot.name}'s model, then resume it.`, "error");
+    if (toSave !== draft && target !== null) toast({ type: "error", title: `Saved paused: ${target.model.model} isn't available on this computer. Switch ${bot.name}'s model, then resume it.` });
   };
 
   const save = async () => {

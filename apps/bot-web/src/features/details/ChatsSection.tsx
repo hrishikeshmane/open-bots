@@ -23,7 +23,7 @@ import { SettingsSection } from "@open-bots/bot-ui/components/settingsLayout";
 import { Input } from "@open-bots/bot-ui/components/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
-import { showToast } from "@open-bots/bot-ui/components/toast";
+import { toast } from "~/lib/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
@@ -398,7 +398,7 @@ export function ChatsSection(props: DetailsSectionProps) {
     onArchive: async (chat, archived) => {
       const done = await archiveBotChat(slug, chat.threadId, archived);
       if (!done.ok) return done.error;
-      if (archived) showToast(`${chat.title} is archived.`, "info", { label: "Undo", run: () => void archiveBotChat(slug, chat.threadId, false) });
+      if (archived) toast({ title: `${chat.title} is archived.`, actionProps: { children: "Undo", onClick: () => void archiveBotChat(slug, chat.threadId, false) } });
       return null;
     },
     onDelete: phoneCredential ? null : (chat) => setConfirm(chat),

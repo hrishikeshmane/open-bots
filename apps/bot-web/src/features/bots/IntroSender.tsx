@@ -8,7 +8,7 @@
  * a model this host lacks would quietly run on Opus), and nothing before the launcher answered
  * (which models this host has comes from it); it goes once the Bot moves.
  */
-import { showToast } from "@open-bots/bot-ui/components/toast";
+import { toast } from "~/lib/toast";
 import { useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
@@ -57,7 +57,7 @@ function BotIntro(props: { readonly slug: string }) {
       if (control === null || current === null) return;
       // A Bot on an instance Bots may not use, or a model this host lacks, keeps its intro pending (the chat offers the move).
       const result = await sendIntro({ environmentId, control, record: current.record, driver: current.driver, providerProblem: current.problem });
-      if (!result.ok) showToast(result.error, "error", { label: "Retry", run: () => void send() });
+      if (!result.ok) toast({ type: "error", title: result.error, actionProps: { children: "Retry", onClick: () => void send() } });
     };
     void send();
   }, [ready, environmentId, record?.stateRevision, problem]);

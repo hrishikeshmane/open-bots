@@ -328,15 +328,16 @@ const textsOnce = (texts: ReadonlyArray<string>) => texts.some((text) => ONCE.te
 const textsYes = (texts: ReadonlyArray<string>) => texts.some((text) => AFFIRMATIVE.test(text));
 const textsNo = (texts: ReadonlyArray<string>) => texts.some((text) => NEGATIVE.test(text));
 
+/** Options that are all yes / no / once / always: an approval switch's, not a real question's. */
+const optionsApprove = (question: ChatQuestion) =>
+  question.options.length > 0 &&
+  question.options.every((option) => {
+    const texts = answerTexts(question, option.value);
+    return textsYes(texts) || textsNo(texts) || textsOnce(texts) || textsPersist(texts);
+  });
+
 /** A field of an approval form: an allow switch, a remember choice, or options that are all yes / no / once / always. */
-const isApprovalLike = (question: ChatQuestion) =>
-  approvesByName(question) ||
-  persistsByName(question) ||
-  (question.options.length > 0 &&
-    question.options.every((option) => {
-      const texts = answerTexts(question, option.value);
-      return textsYes(texts) || textsNo(texts) || textsOnce(texts) || textsPersist(texts);
-    }));
+const isApprovalLike = (question: ChatQuestion) => approvesByName(question) || persistsByName(question) || optionsApprove(question);
 
 /** The value that allows just this once, or null when the field has none. */
 function onceAllowValue(question: ChatQuestion): string | null {
@@ -387,13 +388,21 @@ export function answersPersistPermission(questions: ReadonlyArray<ChatQuestion>,
   });
 }
 
+/** An option that would remember a permission ("Always allow", "Remember my choice", "For this session"); a bare "always" is not one ("Always Lisbon"). */
+const PERSIST_OPTION =
+  /\b((always|forever) (allow|approve|accept|trust|run|grant)\w*|(allow|approve|accept|trust|grant)\w* (always|forever|for (this |the )?sessions?)|remember\w*|(for |this |the )sessions?|don'?t ask|do not ask|never ask|from now on|permanent\w*|persist\w*)\b/i;
+const optionsPersist = (question: ChatQuestion) => question.options.some((option) => answerTexts(question, option.value).some((text) => PERSIST_OPTION.test(text)));
+
 /**
  * True for a question the gate treats as a permission request: every ACP form elicitation,
- * recognized or not, and any question with a remember choice or an approval switch.
+ * recognized or not, and any question with real evidence of one: an option that would remember
+ * ("Always allow", "For this session"), or an approval or remember field whose options are all
+ * yes / no / once / always. A header or question that merely contains "always" or "allow" is not
+ * evidence: T3 ids a Claude AskUserQuestion field by its question text ("Who always gets a fast reply?").
  */
 export function isPermissionRequest(question: Pick<ChatPendingQuestion, "nativeId" | "questions">): boolean {
   if (question.nativeId !== null && ELICITATION.test(question.nativeId)) return true;
-  return question.questions.some((field) => persistsByName(field) || (approvesByName(field) && field.options.length > 0));
+  return question.questions.some((field) => optionsPersist(field) || ((persistsByName(field) || approvesByName(field)) && optionsApprove(field)));
 }
 
 export interface McpApprovalQuestion {

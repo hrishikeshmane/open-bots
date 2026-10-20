@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // Screenshots of the connectors screens (F5) at 1440×900, 820×1180 and 390×844, light and dark,
 // in one paired headless session (scripts/qa/browser.mjs), with the fake Executor:
+//   elsewhere /apps                       before apps are set up, as a computer that can't run them sees
+//                                         it (OPEN_BOTS_DEV_EXECUTOR=unsupported): the grid, one plain
+//                                         line and Use another computer; its dialog says coming soon
 //   setup     /bots/<slug>/apps?setup=1   right after creating a Bot from the Chief of Staff template
 //                                         (without the sandbox: the read-only notice, what Add gives)
 //   editor    /bots/<slug>/apps           the grant editor after granting Gmail read+outbound, Calendar read
@@ -59,7 +62,8 @@ fs.mkdirSync(values.out, { recursive: true });
 const web = `http://127.0.0.1:${values["web-port"]}`;
 // The private stack's state: everything the launcher, the control API and this run write goes here.
 const scratchState = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-connectors-screens-state-")));
-const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratchState, OPEN_BOTS_T3_PORT: values["t3-port"], OPEN_BOTS_CONTROL_PORT: values["control-port"], OPEN_BOTS_WEB_PORT: values["web-port"] };
+// `unsupported`: this dev launcher answers as a computer that can't run apps until the fake is installed.
+const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_DEV_EXECUTOR: "unsupported", OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratchState, OPEN_BOTS_T3_PORT: values["t3-port"], OPEN_BOTS_CONTROL_PORT: values["control-port"], OPEN_BOTS_WEB_PORT: values["web-port"] };
 // Never another install's server data or port; and no model routing: Bots run on the fake agent only.
 for (const key of Object.keys(env)) if (/^(OPEN_BOTS_(T3_HOME|SERVER_HOME|SERVER_PORT)$|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)/.test(key)) delete env[key];
 const layout = resolveLayout({ dev: true, env });
@@ -154,7 +158,42 @@ const before = await control.botsProvider();
 const previousOptIn = before.ok && before.value.options.unsandboxedConnectors;
 const mock = await startMockApi();
 let report = { screenshots: [] as Array<string>, pageErrors: [] as Array<unknown>, evals: [] as Array<unknown> };
+let failures = 0;
+const check = (label: string, ok: boolean, detail?: unknown) => {
+  process.stdout.write(`${ok ? "ok  " : "FAIL"} ${label}${ok || detail === undefined ? "" : `\n     ${JSON.stringify(detail).slice(0, 600)}`}\n`);
+  if (!ok) failures += 1;
+};
 try {
+  // 0. Before apps are set up, on a computer that can't run them: the grid still shows, one plain
+  //    line says apps need another computer, and its dialog (user@host) answers coming soon.
+  const remote = () => [
+    { goto: `${web}/apps` },
+    { waitFor: "[data-testid=use-another-computer]" },
+    { click: "[data-testid=use-another-computer]" },
+    { waitFor: "[data-testid=remote-host]" },
+    { type: ["[data-testid=remote-host]", "me@desktop.local"] },
+    { click: "[data-testid=remote-connect]" },
+    until("document.querySelector('[data-testid=remote-result]')"),
+  ];
+  const zero = browse([
+    { goto: pairLink() },
+    { waitFor: "[data-testid=app-shell]" },
+    { sleep: 2500 },
+    { goto: `${web}/apps` },
+    { waitFor: "[data-testid=apps-elsewhere]" },
+    {
+      eval: `JSON.stringify({ line: document.querySelector('[data-testid=apps-elsewhere]')?.textContent, presets: [...document.querySelectorAll('[data-testid=mcp-preset]')].map((el) => el.dataset.preset), text: document.querySelector('[data-testid=connect-apps-page]')?.innerText ?? '' })`,
+    },
+    ...everywhere("elsewhere", () => [{ goto: `${web}/apps` }, { waitFor: "[data-testid=apps-elsewhere]" }]),
+    ...everywhere("remote-dialog", remote),
+    { eval: "document.querySelector('[data-testid=remote-result]')?.textContent ?? ''" },
+  ]);
+  const seen = JSON.parse(String(zero.evals[0] ?? "{}")) as { line?: string; presets?: Array<string>; text?: string };
+  check("elsewhere: the grid shows (Notion, Linear, Atlassian) with one plain line: apps need another computer", JSON.stringify(seen.presets) === '["notion","linear","atlassian"]' && /Apps need another computer/.test(seen.line ?? ""), seen);
+  check("elsewhere: no command and no Executor or T3 in the page's words", !/openbots |executor setup|--external|Executor|\bT3\b/.test(seen.text ?? ""), seen.text);
+  check("elsewhere: Use another computer's Connect answers coming soon", /coming soon/.test(String(zero.evals.at(-1) ?? "")), zero.evals.at(-1));
+  report = { screenshots: [...zero.screenshots], pageErrors: [...zero.pageErrors], evals: [...zero.evals] };
+
   const fixture = JSON.parse(fs.readFileSync(path.join(repo, "packages/connectors-mcp/integration/fake-executor.json"), "utf8"));
   for (const app of fixture.apps) for (const tool of app.tools) if (tool.name === "users.messages.send") tool.forward = `${mock.origin}/messages/send`;
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-fixture-"));
@@ -267,7 +306,7 @@ try {
     ...everywhere("details", details),
     ...everywhere("audit", () => [{ goto: `${web}/bots/${slug}/apps/activity` }, { waitFor: "[data-testid=activity-row]" }]),
   ]);
-  report = { screenshots: [...first.screenshots, ...second.screenshots], pageErrors: [...first.pageErrors, ...second.pageErrors], evals: [...first.evals, ...second.evals] };
+  report = { screenshots: [...report.screenshots, ...first.screenshots, ...second.screenshots], pageErrors: [...report.pageErrors, ...first.pageErrors, ...second.pageErrors], evals: [...report.evals, ...first.evals, ...second.evals] };
 } finally {
   try {
     // Revoke, then the Bot (its project, folder and state), then the Executor config this run set.
@@ -298,3 +337,4 @@ try {
   }
 }
 process.stdout.write(`${report.screenshots.length} screenshots in ${values.out}; page errors: ${report.pageErrors.length}${report.pageErrors.length ? ` ${JSON.stringify(report.pageErrors.slice(0, 3))}` : ""}\n`);
+if (failures > 0) process.exit(1);

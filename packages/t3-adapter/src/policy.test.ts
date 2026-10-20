@@ -8,6 +8,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   answersPersistPermission,
   approvalDetail,
+  isPermissionRequest,
   connectorToolOf,
   isConnectorTool,
   isKnownNonConnector,
@@ -230,5 +231,41 @@ describe("codex-acp MCP approvals arriving as questions (item 3)", () => {
     const venue = [field("venue", "Offsite venue", ["Always Lisbon", "Porto"], "Which venue?")];
     const chat = { items: [], pending: { approvals: [], questions: [pending(venue, "toolu_1")] } } as never;
     expect(checkQuestionAnswers("q1", { venue: "Always Lisbon" }, chat)).toBeNull();
+  });
+});
+
+describe("isPermissionRequest needs real evidence (ftux item 1)", () => {
+  // T3 ids a Claude AskUserQuestion field by its question text, so its id says "always" here.
+  const ask = (question: string, header: string, labels: ReadonlyArray<string>): ChatQuestion => ({ ...field(question, header, labels, question) });
+  const fast = ask("Who always gets a fast reply?", "Fast replies", ["My manager", "Direct reports", "Customers/clients", "Family"]);
+  const three = [
+    ask("When should the morning brief arrive, and how long should it be?", "Morning brief", ["7am, short", "8am, detailed"]),
+    fast,
+    ask("Which apps should I always allow myself to read?", "Allow apps", ["Gmail", "Calendar", "Slack"]),
+  ];
+  const request = (questions: ReadonlyArray<ChatQuestion>, nativeId: string | null = "toolu_01Ask") => ({ nativeId, questions });
+
+  it("an ordinary question whose words say always or allow is not one", () => {
+    expect(isPermissionRequest(request([fast]))).toBe(false);
+    expect(isPermissionRequest(request(three))).toBe(false);
+    expect(isPermissionRequest(request(three, null))).toBe(false);
+    expect(isPermissionRequest(request([field("venue", "Offsite venue", ["Always Lisbon", "Porto"], "Which venue?")]))).toBe(false);
+    // And its answers pass the gate.
+    const chat = { items: [], pending: { approvals: [], questions: [{ requestId: "q1", createdAt: "", questions: three, dismissible: false, nativeId: "toolu_01Ask", runId: "r1", live: true }] } } as never;
+    expect(checkQuestionAnswers("q1", { [fast.id]: "My manager" }, chat)).toBeNull();
+  });
+
+  it("real permission forms still are", () => {
+    // Every ACP form elicitation.
+    expect(isPermissionRequest(request([fast], "sess-1:elicitation:0"))).toBe(true);
+    // An option that would remember.
+    expect(isPermissionRequest(request([field("decision", "Decision", ["approve", "approve_for_session", "decline"])]))).toBe(true);
+    expect(isPermissionRequest(request([field("choice", "Notes", ["Allow once", "Always allow", "Deny"])]))).toBe(true);
+    expect(isPermissionRequest(request([field("choice", "Notes", ["Yes", "Yes, and remember my choice", "No"])]))).toBe(true);
+    expect(isPermissionRequest(request([field("choice", "Notes", ["Allow", "Allow for this session", "Deny"])]))).toBe(true);
+    // An approval or remember field with yes / no / once / always options.
+    expect(isPermissionRequest(request([field("approve", "Approve", ["true", "false"])]))).toBe(true);
+    expect(isPermissionRequest(request([field("persist", "Remember", ["true", "false"])]))).toBe(true);
+    expect(isPermissionRequest(request([field("scope", "Scope", ["once", "always"], "How long?")]))).toBe(true);
   });
 });

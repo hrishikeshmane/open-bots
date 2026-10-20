@@ -30,6 +30,7 @@ import {
   writeExecutorConfig,
 } from "./control/executor.mjs";
 import { sidecarStatus, startSidecar, stopSidecar } from "./control/executorSidecar.mjs";
+import { ensureExecutorRuntime } from "./executorFetch.mjs";
 import { REPO_ROOT } from "./paths.mjs";
 
 const DEFAULT_FIXTURE = path.join(REPO_ROOT, "packages", "connectors-mcp", "integration", "fake-executor.json");
@@ -74,7 +75,8 @@ export async function startManagedExecutor(layout, say) {
     return;
   }
   try {
-    const result = await startSidecar(paths, config, { probe: () => probeExecutor(config), timeoutMs: 90_000 });
+    const runtime = await ensureExecutorRuntime(paths, { log: say });
+    const result = await startSidecar(paths, config, { probe: () => probeExecutor(config), runtime, timeoutMs: 90_000 });
     say(result.started ? `Executor ${config.executorVersion} starting at ${config.url} (sidecar pid ${result.pid})` : `Executor already running (sidecar pid ${result.pid})`);
     if (result.keys?.problem) say(`warning: ${result.keys.problem}`);
   } catch (error) {
@@ -129,19 +131,27 @@ export function setUpExecutor(paths, { dev = false, mode = "managed", fixture, u
  * one step, for `openbots setup` and the launcher's `POST /v1/executor/turn-on`. An Executor
  * already set up is kept as it is (managed: started if it is down; external or fake: nothing to
  * start); none yet is set up managed (`fake: true`, a dev launcher's QA, the fake instead).
+ * A managed one runs the pinned release (executorFetch.mjs: downloaded and checked on the first
+ * start). `onProgress(percent)` (0-100) as it goes: the download is most of it.
  * Resolves `{ mode, setUp, started, reachable, error }` once it answers or `timeoutMs` passes.
  */
-export async function turnOnExecutor(paths, { dev = false, fake = false, timeoutMs = 120_000, hostProblem = executorHostProblem() } = {}) {
+export async function turnOnExecutor(paths, { dev = false, fake = false, timeoutMs = 120_000, hostProblem = executorHostProblem(), onProgress = () => {}, ensureRuntime = ensureExecutorRuntime } = {}) {
   const read = readExecutorConfig(paths, { dev });
   if (read.config === null && read.problem) throw new Error(read.problem);
   // A managed Executor this computer can't run is never set up or started (QA v0.4 bug 4).
-  if (hostProblem && !fake && (read.config === null || read.config.mode === "managed")) throw new Error(hostProblem);
+  if (hostProblem && !fake && (read.config === null || read.config.mode === "managed")) throw Object.assign(new Error(hostProblem), { reason: "host" });
   let config = read.config;
   const setUp = config === null;
   if (config === null) config = setUpExecutor(paths, { dev, mode: fake ? "fake" : "managed" }).config;
   let started = false;
   if (config.mode === "managed") {
-    const result = await startSidecar(paths, config, { probe: () => probeExecutor(config), timeoutMs });
+    // The download is 0-90 %, unpacking and the trial 90-95 %, Executor's first start the rest.
+    // Its download or its checks failed (`install`): nothing was installed; another computer is the way on.
+    const runtime = await ensureRuntime(paths, { onProgress: ({ phase, percent }) => onProgress(phase === "download" ? Math.round(percent * 0.9) : phase === "unpack" ? 90 : 93) }).catch((error) => {
+      throw Object.assign(new Error(error.message), { reason: "install" });
+    });
+    onProgress(95);
+    const result = await startSidecar(paths, config, { probe: () => probeExecutor(config), runtime, timeoutMs });
     started = result.started;
     if (result.keys?.problem) throw new Error(result.keys.problem);
   }
@@ -188,7 +198,13 @@ export async function executorCommand(sub, values, layout, { say, die }) {
       if (config.mode !== "managed") die(`Executor is ${config.mode}: the launcher does not run it`);
       const hostProblem = executorHostProblem();
       if (hostProblem) die(hostProblem);
-      const result = await startSidecar(paths, config, { probe: () => probeExecutor(config) });
+      let runtime;
+      try {
+        runtime = await ensureExecutorRuntime(paths, { log: say });
+      } catch (error) {
+        die(`could not install Executor: ${error.message}`);
+      }
+      const result = await startSidecar(paths, config, { probe: () => probeExecutor(config), runtime });
       const probe = await probeExecutor(config);
       say(`${result.started ? "started" : "already running"}: Executor ${config.executorVersion} at ${config.url} (sidecar pid ${result.pid}); ${probe.reachable ? "answering" : `not answering yet (${probe.error}); log ${result.log}`}`);
       if (result.keys?.problem) say(`warning: ${result.keys.problem}`);

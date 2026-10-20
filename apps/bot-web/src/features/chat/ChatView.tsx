@@ -14,15 +14,15 @@ import { codexBotBlocker } from "@open-bots/bot-kit/readiness";
 import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
-import { setToastLane, showToast, subscribeToastShown, toastShown } from "@open-bots/bot-ui/components/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, RUNTIME_MODES, type EnvironmentId, type ProjectId, type ThreadId } from "@open-bots/t3-adapter";
 import { Link } from "@tanstack/react-router";
 import { ArchiveRestoreIcon, ChevronLeftIcon, ChevronRightIcon, PencilIcon, ShieldAlertIcon, ShieldCheckIcon, XIcon } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { formatChord } from "../../app/shell/shortcuts";
 import { useShell } from "../../app/shell/ShellContext";
+import { toast } from "~/lib/toast";
 import { t3 } from "../../connection/client";
 import { useConnectionStatus, useServerInfo } from "../../connection/hooks";
 import { launcherControlClient, useLauncherControl } from "../../connection/control";
@@ -46,6 +46,7 @@ import { scrollToMessage } from "../../lib/cards";
 import type { ProposalContext } from "./ProposalRow";
 import { useAppChat } from "./appChat";
 import { FindBar } from "./find/FindBar";
+import { useFirstRun } from "./FirstRun";
 import { useChatFind } from "./find/useChatFind";
 import { IntroRestart, type IntroFailure } from "./IntroRestart";
 import { ModelBlockedCard, type ModelSwitchAction } from "./ModelSwitch";
@@ -82,7 +83,7 @@ const NO_IDS: ReadonlyArray<string> = [];
 /** What every send path of a chat whose model can't run here gets (QA-2 B3): nothing sent. */
 const refuseSend = async (): Promise<boolean> => false;
 /** A queued message's Resume or Steer now while the chat's model can't run here (QA-2 B3 review): it stays queued. */
-const refuseQueued = () => showToast("Not sent: switch to a model that works here first. It stays queued.", "error");
+const refuseQueued = () => toast({ type: "error", title: "Not sent: switch to a model that works here first. It stays queued." });
 function useDraftDestinations(slug: string | null, accepted: RefObject<Map<string, ReadonlyArray<string>>>): DraftDestinationContext | null {
   const connectors = useBotConnectors(slug);
   const catalog = useConnectorCatalog();
@@ -210,18 +211,10 @@ export function ChatView(props: {
       if (!entry) return;
       const height = Math.round(entry.contentRect.height);
       setComposerHeight(height);
-      // The toast lane (bot-ui toast.tsx): toasts sit above the floating composer (queue tray
-      // included), its height plus the bottom padding below (pb-5; phones 10px), plus their own
-      // 16px (QA-010); and they rise only 8px in and out, since from below the edge their path
-      // would run through it (motion review 1). Written on the toast viewport, not <html>.
-      setToastLane({ inset: height + (phone ? 10 : 20), travel: "var(--motion-rise-lg)" });
     });
     observer.observe(element);
-    return () => {
-      observer.disconnect();
-      setToastLane(null);
-    };
-  }, [phone]);
+    return () => observer.disconnect();
+  }, []);
 
   // Entrances (queue tray, chips, the Stop glyph) wait until the chat has rendered loaded:
   // whatever is there when it opens just appears (`in-data-[chat-ready]:`).
@@ -323,6 +316,8 @@ export function ChatView(props: {
     firstTitle.current = sideTitle === null ? null : { title: sideTitle, routine: sideRoutine, handoff: sideHandoff, hadMessages };
   }, [sideTitle, sideRoutine, sideHandoff, hadMessages]);
 
+  // OpenBot's first run ends when the owner writes to it (set once the script's hook is below).
+  const endFirstRun = useRef<() => void>(() => undefined);
   // The composer is memoized: its callbacks and `above` keep their identity across streamed frames.
   const { editDraft, send, setModel, setRuntimeMode, cancelQueued, resumeQueue, steerQueued, routineTitles, editGrant, revokeEditGrant, rulesSuspendedByDeny, revokeRule, resumeRule } = controller;
   const onSend = useCallback(
@@ -342,6 +337,7 @@ export function ChatView(props: {
       // nobody's answer. So the Bot reads it once the card is answered (a "no" typed here is no Deny).
       const waiting = waitingCards.current > 0 && runningRef.current;
       const sent = await send(text, waiting ? { ...options, dispatch: "queue" } : options);
+      if (sent) endFirstRun.current();
       if (sent && waiting) setSentWhileWaiting(true);
       if (first && sent && slugOfBot !== null) void titleChatFromFirstMessage(slugOfBot, { threadId, ...side, text });
       if (first && !sent) titleTried.current = false;
@@ -400,7 +396,7 @@ export function ChatView(props: {
         void sendRef
           .current(text, busy ? { dispatch: "queue" } : {})
           .then((sent) => {
-            if (sent && busy) showToast("Queued for after this reply");
+            if (sent && busy) toast({ title: "Queued for after this reply" });
           })
           .finally(() => {
             sendingAgain.current = false;
@@ -409,7 +405,7 @@ export function ChatView(props: {
       onEdit: (message) => {
         // Never over what you're writing: send or clear it first.
         if ((composer.current?.getText() ?? "").trim() !== "" || quoteRef.current !== null) {
-          showToast("Send or clear what you're writing first");
+          toast({ title: "Send or clear what you're writing first" });
           composer.current?.focus();
           return;
         }
@@ -525,9 +521,16 @@ export function ChatView(props: {
   const handoffs = useHandoffContext({ slug: props.isBot ? slugOfBot : null, threadId, homeThreadId: props.isBot ? (botRecord?.homeThread?.id ?? null) : null, handoffs: handoffLedger, chat });
   const chatScope = `${environmentId}|${threadId}`;
   const botFolder = props.isBot ? (botRecord?.workspaceRoot ?? null) : null;
+  // OpenBot's scripted first run (FirstRun.tsx): its bubbles lead the home chat's rows.
+  const firstRun = useFirstRun({ record: props.isBot && sideChat === null ? botRecord : null, threadId, environmentId, driver: provider?.driver ?? null });
+  const firstRunContext = firstRun.context;
+  const firstRunSkip = firstRun.skip;
+  useLayoutEffect(() => {
+    endFirstRun.current = firstRunSkip;
+  }, [firstRunSkip]);
   const feedActions = useMemo(
-    (): FeedActions => ({ ...actions, ...(modelSwitch === null ? {} : { modelSwitch }), proposals, apps, botSlug: linkSlug, handoffs, botFolder, chatScope }),
-    [actions, modelSwitch, proposals, apps, linkSlug, handoffs, botFolder, chatScope],
+    (): FeedActions => ({ ...actions, ...(modelSwitch === null ? {} : { modelSwitch }), proposals, apps, botSlug: linkSlug, handoffs, botFolder, chatScope, firstRun: firstRunContext }),
+    [actions, modelSwitch, proposals, apps, linkSlug, handoffs, botFolder, chatScope, firstRunContext],
   );
   // The decisions dock (simplify-v04 change 5): what waits on you leaves the feed for the dock above
   // the composer. A handoff waits while its card offers a tap (on a phone too: the dock says where
@@ -542,6 +545,8 @@ export function ChatView(props: {
     [handoffs],
   );
   const decisions = useMemo(() => splitDecisions(rows, handoffWaits), [rows, handoffWaits]);
+  const firstRunRows = firstRun.rows;
+  const feedRows = useMemo(() => (firstRunRows.length === 0 ? decisions.feed : [...firstRunRows, ...decisions.feed]), [firstRunRows, decisions.feed]);
   // Cards that hold the turn (a handoff's doesn't: its run is over): while one waits a steer would
   // restart the turn and close it with nobody's answer, so messages queue and nothing offers to steer.
   const blocking = decisions.dock.filter((row) => row.kind === "approval" || row.kind === "draft" || row.kind === "question" || row.kind === "secret").length;
@@ -785,10 +790,7 @@ export function ChatView(props: {
 
   const botStyle = bot.color ? ({ "--bot": bot.color } as React.CSSProperties) : undefined;
   // The composer floats over the feed (mockup .composer-wrap): leave its height plus breathing room.
-  // While a toast shows above the composer, the feed's last row sits above it too (design r2: the
-  // pause toast covered the queued card's Stop).
-  const toastOpen = useSyncExternalStore(subscribeToastShown, toastShown, () => false);
-  const bottomInset = composerHeight + (phone ? 40 : 68) + (toastOpen ? (phone ? 60 : 52) : 0);
+  const bottomInset = composerHeight + (phone ? 40 : 68);
 
   return (
     <div
@@ -823,7 +825,7 @@ export function ChatView(props: {
       ) : (
         <Feed
           handle={feedHandle}
-          rows={decisions.feed}
+          rows={feedRows}
           actions={feedActions}
           environmentId={environmentId}
           bot={bot}
@@ -833,6 +835,7 @@ export function ChatView(props: {
           filesSlug={draftSlug}
           messageActions={messageActions}
           empty={
+            firstRun.active ? null : (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 px-2 pb-10 text-center" data-testid="chat-empty">
               <BotAvatar color={bot.color} shape={bot.shape} size={52} />
               {/* A long name or an unbreakable URL wraps instead of clipping at both edges (QA-038). */}
@@ -847,9 +850,11 @@ export function ChatView(props: {
               ) : null}
               {archived ? null : <p className="text-xs text-faint">Ask for anything. It asks before anything leaves.</p>}
             </div>
+            )
           }
         />
       )}
+      {firstRun.dialog}
       <div
         className={cn(
           "pointer-events-none absolute inset-x-0 bottom-0 z-10",

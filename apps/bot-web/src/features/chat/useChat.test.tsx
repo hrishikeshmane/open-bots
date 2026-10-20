@@ -11,7 +11,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-const { chatAtom, commands, runCommand, showToast } = vi.hoisted(() => {
+const { chatAtom, commands, runCommand, toast } = vi.hoisted(() => {
   const commands = {
     send: { label: "send" },
     interrupt: { label: "interrupt" },
@@ -23,7 +23,7 @@ const { chatAtom, commands, runCommand, showToast } = vi.hoisted(() => {
     chatAtom: { current: null as unknown },
     commands,
     runCommand: vi.fn(async (_command: unknown, _input: unknown) => ({ ok: true as const, value: undefined as unknown })),
-    showToast: vi.fn(),
+    toast: vi.fn(),
   };
 });
 
@@ -35,7 +35,7 @@ vi.mock("../../connection/client", async () => {
   return { t3: { thread: { ...commands, chatAtom: () => chatAtom.current, summaryAtom: () => none, folderAtom: () => none, editGrants: { subscribe: () => () => undefined, peek: () => null, autoAllowed: () => noneAllowed, revoke: () => false } }, routines: { listAtom: () => routines }, servers: { infoAtom: () => none } } };
 });
 vi.mock("../../lib/commands", () => ({ runCommand }));
-vi.mock("@open-bots/bot-ui/components/toast", () => ({ showToast }));
+vi.mock("../../lib/toast", () => ({ toast }));
 
 const { appAtomRegistry } = await import("../../lib/atomRegistry");
 const { useChat } = await import("./useChat");
@@ -72,7 +72,7 @@ describe("useChat commands", () => {
 
   beforeEach(async () => {
     runCommand.mockClear();
-    showToast.mockClear();
+    toast.mockClear();
     resetLeftOpenClaims();
     localStorage.clear();
     const atom = Atom.make<ThreadChatView | null>(idle);
@@ -121,14 +121,14 @@ describe("useChat commands", () => {
     const ids = runCommand.mock.calls.map(([, input]) => (input as { messageId: string }).messageId);
     expect(ids[1]).toBe(ids[0]);
     expect(sent).toBe(true);
-    expect(showToast).toHaveBeenCalledWith(expect.stringContaining("queued"));
+    expect(toast).toHaveBeenCalledWith({ title: expect.stringContaining("queued") });
     // Neither works: the text goes back to the composer (false) with the reason.
     runCommand.mockClear();
-    showToast.mockClear();
+    toast.mockClear();
     runCommand.mockResolvedValueOnce(refused).mockResolvedValueOnce({ ok: false, error: "Offline", cause: { _tag: "EnvironmentRpcUnavailableError" } } as never);
     await act(async () => void (sent = await controller!.send("Only 8")));
     expect(sent).toBe(false);
-    expect(showToast).toHaveBeenCalledWith("Couldn't send it: Offline", "error");
+    expect(toast).toHaveBeenCalledWith({ type: "error", title: "Couldn't send it: Offline" });
   });
 
   it("a steer that never left (an image upload, the connection) keeps the text and shows the real reason", async () => {
@@ -138,7 +138,7 @@ describe("useChat commands", () => {
     // Not queued: it would fail the same way. Not "Couldn't tell": T3 never saw it.
     expect(runCommand).toHaveBeenCalledTimes(1);
     expect(sent).toBe(false);
-    expect(showToast).toHaveBeenCalledWith("Couldn't send it: Image too large", "error");
+    expect(toast).toHaveBeenCalledWith({ type: "error", title: "Couldn't send it: Image too large" });
   });
 
   describe("Retry of a new message that failed: the same message again, never a copy", () => {
@@ -219,7 +219,7 @@ describe("useChat commands", () => {
     expect(await sent).toBe(false);
     const modes = runCommand.mock.calls.filter(([command]) => command === commands.send).map(([, input]) => (input as { dispatchMode: string }).dispatchMode);
     expect(modes).toEqual(["steer"]);
-    expect(showToast).toHaveBeenCalledWith("Couldn't send it: The run is not ready to be steered", "error");
+    expect(toast).toHaveBeenCalledWith({ type: "error", title: "Couldn't send it: The run is not ready to be steered" });
   });
 
   it("never queues a copy of a steer whose answer was lost (T3 may have taken it)", async () => {
@@ -228,7 +228,7 @@ describe("useChat commands", () => {
     await act(async () => void (sent = await controller!.send("Only 8")));
     expect(runCommand).toHaveBeenCalledTimes(1);
     expect(sent).toBe(false);
-    expect(showToast).toHaveBeenCalledWith(expect.stringContaining("Couldn't tell whether it reached the Bot"), "error");
+    expect(toast).toHaveBeenCalledWith({ type: "error", title: expect.stringContaining("Couldn't tell whether it reached the Bot") });
   });
 
   it("closes in T3, once, what T3 left open on a run that ended (once per tab and request)", async () => {
@@ -261,7 +261,7 @@ describe("useChat commands", () => {
     runCommand.mockResolvedValueOnce({ ok: false, error: "The run already finished" } as never);
     await act(async () => controller!.steerQueued("queued-1"));
     expect(runCommand).toHaveBeenCalledWith(commands.steerQueued, expect.objectContaining({ queuedRunId: "queued-1", targetRunId: "run-1" }));
-    expect(showToast).toHaveBeenCalledWith(expect.stringContaining("The run already finished"), "error");
+    expect(toast).toHaveBeenCalledWith({ type: "error", title: expect.stringContaining("The run already finished") });
   });
 
   it("stops that run, and queues a draft's edit note behind it", async () => {

@@ -114,6 +114,8 @@ for (const [name, source] of Object.entries(KIT_ASSETS)) {
 // 3. The web app, without source maps; the server pin.
 fs.cpSync(webDist, path.join(stage, "web"), { recursive: true, filter: (source) => !source.endsWith(".map") });
 fs.copyFileSync(path.join(repoRoot, "t3-pin.json"), path.join(stage, "t3-pin.json"));
+// The managed Executor's pin (executorFetch.mjs): its release archive per platform, by sha256.
+fs.copyFileSync(path.join(repoRoot, "executor-pin.json"), path.join(stage, "executor-pin.json"));
 
 // 4. package.json, README, the kit manifest (last of the payload: it marks the launcher packaged).
 const commit = capture("git", ["rev-parse", "HEAD"], { allowFailure: true }) || null;
@@ -127,7 +129,7 @@ const manifest = {
   license: launcher.license ?? "MIT",
   bin: { openbots: "./bin/openbots.mjs" },
   engines: launcher.engines,
-  files: ["bin", "src", "sandbox-tools", "dist", "web", "t3-pin.json", "SHA256SUMS"],
+  files: ["bin", "src", "sandbox-tools", "dist", "web", "t3-pin.json", "executor-pin.json", "SHA256SUMS"],
   openBots: { packaged: { commit, dirty, server: pin, kits: Object.keys(KIT_ENTRIES).length } },
 };
 fs.writeFileSync(path.join(stage, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);

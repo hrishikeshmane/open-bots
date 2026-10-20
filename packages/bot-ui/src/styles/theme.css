@@ -158,6 +158,9 @@
   --details-width: 280px;
   --drawer-width: 340px;
   --topbar-height: 52px;
+  /* T3's name for the top bar's height. Our chat has none (its pill floats, 12px down, 36px tall),
+     so this is what T3's toasts (components/toast.tsx) sit under: the first one clears the pill. */
+  --workspace-topbar-height: 52px;
   --chat-max-width: 46rem;
 
   /* ---- motion (docs/design/motion) ---- */
@@ -202,6 +205,11 @@
   /* Tablet: a wider roster, details as a 340px drawer. */
   @media (max-width: 1179px) {
     --roster-width: 280px;
+  }
+
+  /* Phone: the chat's header is the safe area, 10px, and the 44px pill and back button. */
+  @media (max-width: 767px) {
+    --workspace-topbar-height: calc(env(safe-area-inset-top) + 54px);
   }
 }
 

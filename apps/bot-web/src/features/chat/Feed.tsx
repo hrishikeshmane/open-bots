@@ -18,6 +18,7 @@ import { summarizeWorkSteps, type EnvironmentId } from "@open-bots/t3-adapter";
 
 import { browserTimeZone, installZone, useRoutineClock } from "~/lib/routineClock";
 
+import { FirstRunRow, type FirstRunContext } from "./FirstRun";
 import { AttachmentStrip, HtmlArtifact } from "./Attachments";
 import { ChatLinkRow } from "./ChatLinkRow";
 import { ChatFilesProvider } from "./FileCards";
@@ -82,6 +83,8 @@ export interface FeedActions {
   readonly botFolder?: string | null;
   /** This chat (`<environment>|<thread>`): what a waiting card remembers across remounts is kept under it. */
   readonly chatScope?: string | null;
+  /** OpenBot's home chat while its scripted first run shows (FirstRun.tsx); null elsewhere. */
+  readonly firstRun?: FirstRunContext | null;
 }
 
 /**
@@ -256,6 +259,8 @@ export const FeedRowView = memo(function FeedRowView(props: {
   switch (row.kind) {
     case "caption":
       return <DayCaption text={row.text} />;
+    case "first-run":
+      return <FirstRunRow bubble={row.bubble} context={props.actions.firstRun ?? null} />;
     case "user":
       return (
         <UserMessage environmentId={props.environmentId} last={props.lastUser === true} onRetry={row.local === "failed" ? () => controller.retryLocal(row.messageId) : undefined} row={row} />

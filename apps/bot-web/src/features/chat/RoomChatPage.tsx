@@ -19,7 +19,7 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, Dia
 import { Input } from "@open-bots/bot-ui/components/input";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
-import { showToast } from "@open-bots/bot-ui/components/toast";
+import { toast } from "~/lib/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId, ThreadId } from "@open-bots/t3-adapter";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
@@ -168,7 +168,7 @@ function UsageCard(props: { readonly room: RoomView }) {
         <p className="text-[13px] text-muted-foreground max-md:text-[15px]">So it paused instead of guessing. Resume when you want it to go on.</p>
       </ChatCardBody>
       <ChatCardFooter>
-        <Button className={PHONE_TAP} data-testid="room-usage-resume" onClick={() => void resumeRoom(props.room.slug).then((result) => (result.ok ? undefined : showToast(result.error, "error")))} size="sm">
+        <Button className={PHONE_TAP} data-testid="room-usage-resume" onClick={() => void resumeRoom(props.room.slug).then((result) => (result.ok ? undefined : toast({ type: "error", title: result.error })))} size="sm">
           Resume
         </Button>
       </ChatCardFooter>
@@ -195,7 +195,7 @@ function BudgetDialog(props: { readonly room: RoomView; readonly open: boolean; 
     const saved = await setRoomBudget(props.room.slug, Math.round(thousands) * 1000);
     if (saved.ok && props.resume) {
       const resumed = await resumeRoom(props.room.slug);
-      if (!resumed.ok) showToast(resumed.error, "error");
+      if (!resumed.ok) toast({ type: "error", title: resumed.error });
     }
     setBusy(false);
     if (!saved.ok) setError(saved.error);
@@ -237,7 +237,7 @@ function DeleteDialog(props: { readonly room: RoomView; readonly open: boolean; 
     const result = await deleteRoom(props.room.slug);
     setBusy(false);
     if (!result.ok) {
-      showToast(result.error, "error");
+      toast({ type: "error", title: result.error });
       return;
     }
     props.onOpenChange(false);
@@ -296,11 +296,11 @@ function RoomMenu(props: { readonly room: RoomView; readonly faces: ReadonlyMap<
           <GaugeIcon /> Budget: {shortTokens(room.budget.spent)} of {shortTokens(room.budget.limit)} today
         </MenuItem>
         {room.state === "paused" && room.pausedReason === "stopped" ? (
-          <MenuItem data-testid="room-resume" onClick={() => void resumeRoom(room.slug).then((result) => (result.ok ? undefined : showToast(result.error, "error")))}>
+          <MenuItem data-testid="room-resume" onClick={() => void resumeRoom(room.slug).then((result) => (result.ok ? undefined : toast({ type: "error", title: result.error })))}>
             <PlayIcon /> Resume
           </MenuItem>
         ) : (
-          <MenuItem data-testid="room-stop" disabled={!working && room.state !== "active"} onClick={() => void stopRoom(room.slug).then((result) => (result.ok ? undefined : showToast(result.error, "error")))}>
+          <MenuItem data-testid="room-stop" disabled={!working && room.state !== "active"} onClick={() => void stopRoom(room.slug).then((result) => (result.ok ? undefined : toast({ type: "error", title: result.error })))}>
             <CircleStopIcon /> Stop room
           </MenuItem>
         )}
@@ -404,18 +404,18 @@ export function RoomChatPage() {
       if (room === null) return false;
       const result = await postToRoom(room.slug, roomMessageId(), text);
       if (!result.ok) {
-        showToast(result.error, "error");
+        toast({ type: "error", title: result.error });
         requestAnimationFrame(() => composer.current?.setText(text));
         return false;
       }
-      for (const entry of result.value.unknown) showToast(entry.reason);
+      for (const entry of result.value.unknown) toast({ title: entry.reason });
       pinned.current = true;
       return true;
     },
     [room],
   );
   const onStop = useCallback(() => {
-    if (room !== null) void stopRoom(room.slug).then((result) => (result.ok ? undefined : showToast(result.error, "error")));
+    if (room !== null) void stopRoom(room.slug).then((result) => (result.ok ? undefined : toast({ type: "error", title: result.error })));
   }, [room]);
 
   if (page.status !== "ready" || room === null) {

@@ -9,7 +9,7 @@ import { fileKindLabel, formatFileSize, parseCsv, previewKind } from "@open-bots
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
-import { showToast } from "@open-bots/bot-ui/components/toast";
+import { toast } from "~/lib/toast";
 import { BotMarkdown } from "@open-bots/bot-ui/markdown/BotMarkdown";
 import { DownloadIcon, ExternalLinkIcon } from "lucide-react";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
@@ -47,7 +47,7 @@ export function previewBotFile(target: FileTarget): void {
       if (!fetched.ok || fetched.mime !== "application/pdf") {
         tab.close();
         if (fetched.ok) setCurrent(target);
-        else showToast(`${target.name}: ${fetched.error}`, "error");
+        else toast({ type: "error", title: `${target.name}: ${fetched.error}` });
         return;
       }
       const preview = previewOf(fetched, target.name);
@@ -61,7 +61,7 @@ export function previewBotFile(target: FileTarget): void {
 /** Downloads a Bot's file (a toast says why when it can't). */
 export async function downloadFile(target: FileTarget): Promise<void> {
   const error = await downloadBotFile(target.slug, target.path, target.name);
-  if (error !== null) showToast(`${target.name}: ${error}`, "error");
+  if (error !== null) toast({ type: "error", title: `${target.name}: ${error}` });
 }
 
 type Loaded = { readonly status: "loading" } | { readonly status: "error"; readonly error: string } | { readonly status: "ready"; readonly preview: Preview; readonly bytes: Uint8Array; readonly mime: string };

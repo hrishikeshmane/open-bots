@@ -27,7 +27,7 @@ import {
   type BotDraft,
   type PlanContext,
 } from "./plan.ts";
-import { BOT_TEMPLATES, findTemplate } from "./templates.ts";
+import { BOT_TEMPLATES, findTemplate, OPENBOT_TEMPLATE } from "./templates.ts";
 
 const model = { instanceId: "claude-bots", model: "claude-haiku-4-5" };
 const context = (taken: Iterable<string> = []): PlanContext => ({
@@ -58,6 +58,29 @@ describe("templates", () => {
       expect(template.requiredConnectors.flatMap((connector) => connector.classes).filter((cls) => cls === "destructive" || cls === "financial")).toEqual([]);
       expect(plan.installSource).toEqual({ kind: "template", uri: `template:${template.id}` });
     }
+  });
+
+  it("OpenBot is a general assistant: a valid BotSpec that lints clean, no apps required, no routines, not in the gallery", () => {
+    const template = OPENBOT_TEMPLATE;
+    expect(findTemplate("openbot")).toBe(template);
+    expect(BOT_TEMPLATES).not.toContain(template);
+    const plan = planNewBot({ draft: draftFromTemplate(template, { model, avatar: template.avatar }), template, context: context() });
+    expect(plan.slug).toBe("openbot");
+    expect(plan.spec.name).toBe("OpenBot");
+    expect(plan.spec.starterRoutines).toEqual([]);
+    expect(plan.routines).toEqual([]);
+    expect(template.requiredConnectors.every((connector) => connector.optional === true)).toBe(true);
+    expect(Result.isSuccess(decodeForeignBotSpec(JSON.parse(JSON.stringify(encodeBotSpec(plan.spec)))))).toBe(true);
+    expect(lintSpec(plan.spec)).toEqual([]);
+    // The OpenBots mark: the violet squircle.
+    expect(template.avatar).toEqual({ shape: "squircle", color: "#7c6cf2" });
+    // The standard safety rules come with it (every Bot's AGENTS.md).
+    expect(plan.files["AGENTS.md"]).toContain("OpenBots");
+    expect(plan.installSource).toEqual({ kind: "template", uri: "template:openbot" });
+    // Its state starts the scripted first run, and no intro turn.
+    const state = newBotState({ plan, environmentId: "env-1", projectId: "p-1", homeThreadId: "t-1", routineTasks: {}, now: "2026-10-20T08:00:00.000Z", firstRun: true });
+    expect(state.firstRun).toEqual({ script: "openbot", step: "name" });
+    expect(state.intro).toBeUndefined();
   });
 
   it("start the create form with the template's persona and placement", () => {

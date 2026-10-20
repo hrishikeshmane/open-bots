@@ -14,6 +14,8 @@ import { putAllowlist } from "../src/control/connectors.mjs";
 import { installFakeFixture, readExecutorConfig, readFakeFixture, validateCatalogUrl, validateExecutorConfig, writeExecutorConfig, writeFakeFixture } from "../src/control/executor.mjs";
 import { removeApp, slugOfName, validateAppName, validateSourceUrl } from "../src/control/executorApps.mjs";
 import { managedCommand } from "../src/control/executorSidecar.mjs";
+
+const RUNTIME = { runtime: { binary: "/state/executor/runtime/2.0.0-beta.18-linux-x64/executor" } };
 import { ROUTE_SCOPES } from "../src/control/scopes.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { ensureControlToken } from "../src/control/token.mjs";
@@ -103,13 +105,13 @@ describe("custom app URLs and names", () => {
     const m = machine();
     try {
       const config = validateExecutorConfig({ version: 1, mode: "managed", catalogUrl: "https://catalog.example.com/feed/" }, m.paths, { dev: true });
-      assert.equal(managedCommand(m.paths, config).env.EXECUTOR_CATALOG_URL, "https://catalog.example.com/feed/");
-      assert.equal(managedCommand(m.paths, validateExecutorConfig({ version: 1, mode: "managed" }, m.paths, { dev: true })).env.EXECUTOR_CATALOG_URL, undefined);
+      assert.equal(managedCommand(m.paths, config, RUNTIME).env.EXECUTOR_CATALOG_URL, "https://catalog.example.com/feed/");
+      assert.equal(managedCommand(m.paths, validateExecutorConfig({ version: 1, mode: "managed" }, m.paths, { dev: true }), RUNTIME).env.EXECUTOR_CATALOG_URL, undefined);
       // Loopback http is off unless the owner added a local app, and then only its exact origin (review r-m10 finding 4).
-      const plain = managedCommand(m.paths, validateExecutorConfig({ version: 1, mode: "managed" }, m.paths, { dev: true })).env;
+      const plain = managedCommand(m.paths, validateExecutorConfig({ version: 1, mode: "managed" }, m.paths, { dev: true }), RUNTIME).env;
       assert.equal(plain.EXECUTOR_URL_ALLOW_LOOPBACK_HTTP, "false");
       assert.equal(plain.EXECUTOR_URL_ALLOW_HTTP_ORIGINS, undefined);
-      const local = managedCommand(m.paths, validateExecutorConfig({ version: 1, mode: "managed", localOrigins: ["http://127.0.0.1:4978", "http://127.0.0.1:4978"] }, m.paths, { dev: true })).env;
+      const local = managedCommand(m.paths, validateExecutorConfig({ version: 1, mode: "managed", localOrigins: ["http://127.0.0.1:4978", "http://127.0.0.1:4978"] }, m.paths, { dev: true }), RUNTIME).env;
       assert.equal(local.EXECUTOR_URL_ALLOW_LOOPBACK_HTTP, "false");
       assert.equal(local.EXECUTOR_URL_ALLOW_HTTP_ORIGINS, '["http://127.0.0.1:4978"]');
       for (const bad of ["http://127.0.0.1:3773", "https://127.0.0.1:4978", "http://127.0.0.1:4978/mcp", "http://example.com:80"]) {
@@ -165,17 +167,36 @@ describe("Turn on apps (POST /v1/executor/turn-on)", () => {
     const again = await request(port, { method: "POST", url: "/v1/executor/turn-on", headers: auth(), body: "{}" });
     assert.equal(again.json.state, "starting");
     assert.equal(calls.length, 1, "one turn-on at a time");
-    assert.deepEqual(calls[0], { dev: true, fake: false }, "the fake only with OPEN_BOTS_DEV_EXECUTOR=fake");
+    assert.deepEqual({ dev: calls[0].dev, fake: calls[0].fake }, { dev: true, fake: false }, "the fake only with OPEN_BOTS_DEV_EXECUTOR=fake");
+    // The download's progress shows on GET /v1/executor while it sets up (one tap: "Setting up apps… 40%").
+    calls[0].onProgress(40);
+    assert.equal((await request(port, { url: "/v1/executor", headers: auth() })).json.turnOn.progress, 40);
+    calls[0].onProgress(12);
+    assert.equal((await request(port, { url: "/v1/executor", headers: auth() })).json.turnOn.progress, 40, "never goes back");
     release.resolve({ mode: "managed", setUp: true, started: true, reachable: true, error: null });
     await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.equal((await request(port, { url: "/v1/executor", headers: auth() })).json.turnOn.state, "on");
+    const on = (await request(port, { url: "/v1/executor", headers: auth() })).json.turnOn;
+    assert.deepEqual([on.state, on.progress], ["on", 100]);
 
     await request(port, { method: "POST", url: "/v1/executor/turn-on", headers: auth(), body: "{}" });
-    release.reject(new Error("npx could not fetch executor"));
+    release.reject(Object.assign(new Error("executor-2.0.0-beta.18-linux-x64.tgz has sha256 0000…"), { reason: "install" }));
     await new Promise((resolve) => setTimeout(resolve, 20));
     const failed = (await request(port, { url: "/v1/executor", headers: auth() })).json.turnOn;
     assert.equal(failed.state, "failed");
-    assert.match(failed.error, /npx could not fetch/);
+    assert.equal(failed.reason, "install", "a failed download or check: the page offers another computer");
+    assert.match(failed.error, /sha256/);
+  });
+
+  it("apps on another computer: checks user@host and answers coming soon, contacting nothing", async () => {
+    assert.equal(ROUTE_SCOPES["POST /v1/executor/remote"], "admin");
+    const soon = await request(port, { method: "POST", url: "/v1/executor/remote", headers: auth(), body: JSON.stringify({ host: "me@desktop.local" }) });
+    assert.equal(soon.status, 200);
+    assert.deepEqual([soon.json.state, soon.json.host], ["coming_soon", "me@desktop.local"]);
+    assert.match(soon.json.message, /coming soon/);
+    for (const host of ["", "-oProxyCommand=sh", "me@host; rm -rf /", "me@@host"]) {
+      const bad = await request(port, { method: "POST", url: "/v1/executor/remote", headers: auth(), body: JSON.stringify({ host }) });
+      assert.equal(bad.status, 400, host);
+    }
   });
 
   it("refuses a body that isn't small JSON", async () => {
@@ -375,7 +396,7 @@ describe("adding apps on the fake Executor (dev QA)", () => {
     assert.deepEqual(applied, [["scout", ["github"]]], "only the Bot granted it, without it");
     assert.equal(readFakeFixture(config).apps.some((app) => app.id === wiki.id), false);
     // Gone already, or no id: said so, nothing else changes.
-    await assert.rejects(removeApp(m.paths, config, { id: wiki.id }), /isn't in Executor any more/);
+    await assert.rejects(removeApp(m.paths, config, { id: wiki.id }), /isn't added any more/);
     await assert.rejects(removeApp(m.paths, config, {}), /body must be \{ id \}/);
     await assert.rejects(removeApp(m.paths, null, { id: "x" }), /Turn on apps first/);
     // Over HTTP too (admin): an unknown id is a 404.
@@ -454,7 +475,7 @@ describe("a shadowing app OpenBots can't remove is held back from every Bot (rev
     const added = await post("/v1/executor/apps/custom", { name: "Team Chat", url: "https://chat.example.com/mcp" });
     assert.equal(added.status, 502, JSON.stringify(added.json));
     assert.equal(added.json.code, "app_held");
-    assert.match(added.json.error, /remove "Team Chat" in Executor/);
+    assert.match(added.json.error, /remove "Team Chat" in the apps dashboard/);
     assert.equal(installedApps(), "gmail:read", "the slug is installed for no Bot");
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(m.paths.connectorsDir, "scout", "allowlist.json"), "utf8")).apps.map((app) => app.slug), ["gmail", "slack"], "the owner's saved grant is kept");
     const status = await request(port, { url: "/v1/executor", headers: auth() });

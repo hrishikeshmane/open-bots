@@ -40,7 +40,7 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, Dia
 import { Input } from "@open-bots/bot-ui/components/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
-import { showToast } from "@open-bots/bot-ui/components/toast";
+import { toast } from "~/lib/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { CODEX_BOTS_INSTANCE_ID, type EnvironmentId } from "@open-bots/t3-adapter";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
@@ -133,7 +133,7 @@ function EditActionsMenu(props: { readonly directory: BotDirectory; readonly rec
     const control = launcherControlClient();
     if (directory.environmentId === null || control === null) return;
     const result = await placeBot({ environmentId: directory.environmentId, control, record, placement: { hidden: !hidden } });
-    if (!result.ok) showToast(hidden ? "Couldn't show it" : "Couldn't hide it", "error", undefined, result.error);
+    if (!result.ok) toast({ type: "error", title: hidden ? "Couldn't show it" : "Couldn't hide it", description: result.error });
   };
   const open = (intent: "duplicate" | "delete") => void navigate({ to: `/bots/${record.slug}/${intent}`, replace: true });
   return (
@@ -605,7 +605,7 @@ function DeleteDialog(props: { readonly directory: BotDirectory; readonly record
       return;
     }
     const leftovers = deleteLeftoversNotice(result.value.transcripts);
-    if (leftovers !== null) showToast(leftovers, "error");
+    if (leftovers !== null) toast({ type: "error", title: leftovers });
     void navigate({ to: "/" });
   };
   const transcripts = managed ? transcriptsLine(folder?.transcripts) : null;

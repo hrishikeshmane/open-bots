@@ -114,8 +114,8 @@ function useConnectAppsDetail(): { readonly detail: string; readonly attention: 
   const overview = useConnectorsOverview();
   const status = "value" in executor ? executor.value : null;
   if (executor.status === "no-control") return { detail: "Any app with an MCP server", attention: [], connected: [] };
-  if (status !== null && !status.configured) return { detail: "Set up Executor", attention: [], connected: [] };
-  if (status !== null && !status.reachable) return { detail: "Executor not answering", attention: [], connected: [] };
+  if (status !== null && !status.configured) return { detail: "Connect apps", attention: [], connected: [] };
+  if (status !== null && !status.reachable) return { detail: "Apps not answering", attention: [], connected: [] };
   const apps = "value" in catalog ? (catalog.value?.apps ?? []) : [];
   // Apps a Bot is granted that don't work now: flagged like the roster flags Bots that need you (C-007).
   const attention = appsNeedingAttention(apps, "value" in overview ? (overview.value ?? null) : null);

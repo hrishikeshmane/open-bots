@@ -731,16 +731,17 @@ describe("executorCheck (connectors)", () => {
   });
   const run = (executor: Parameters<typeof executorCheck>[0]["executor"]) => executorCheck({ executor, cli: "openbots" });
 
-  it("is never blocking, off until set up (with the setup commands), ok when sound", () => {
+  it("is never blocking, off until set up (Connect apps sets it up: no command), ok when sound", () => {
     expect(run(undefined)).toMatchObject({ status: "off", blocking: false });
     const off = run({ state: "ok", status: status({ configured: false, mode: null, url: null }) });
-    expect(off).toMatchObject({ status: "off", blocking: false, commands: ["openbots executor setup", "openbots executor start"] });
+    expect(off).toMatchObject({ status: "off", blocking: false, commands: [], action: "connect-apps" });
     expect(run({ state: "ok", status: status() })).toMatchObject({ status: "ok", summary: "managed · 127.0.0.1:4312 · executor 2.0.0-beta.18", action: "connect-apps" });
     expect(run({ state: "ok", status: status({ mode: "fake", url: null, keyFile: null, protection: null, sidecar: null }) })).toMatchObject({ status: "ok", summary: "fake (dev)" });
     // A whole report stays ready with Executor down: Bots run without apps.
     const report = readinessReport(input({ executor: { state: "ok", status: status({ reachable: false, error: "ECONNREFUSED" }) } }));
     expect(report.ready).toBe(true);
-    expect(byId(report, "executor")).toMatchObject({ status: "error", commands: ["npm run t3 -- executor start", "npm run t3 -- executor status"] });
+    // A managed one starts again from Connect apps (one tap), so no command.
+    expect(byId(report, "executor")).toMatchObject({ status: "error", commands: [], action: "connect-apps" });
   });
 
   it("errors when Bots could read its secrets or the key file is unsafe, warns on host findings", () => {

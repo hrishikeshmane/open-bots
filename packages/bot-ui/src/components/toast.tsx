@@ -1,192 +1,766 @@
-/**
- * Toasts on Base UI's Toast: one bottom-centre stack that rises from the edge, swipes down to
- * dismiss and leaves the way it came (docs/design/motion/PLANS/008). Ours, not a T3 copy (T3's
- * toast.tsx imports its app stores).
- *
- *   enter   from below its own height + 16px (`--toast-travel` when the app sets it: a chat sets
- *           8px, so the path never crosses its composer): transform 400ms --ease-out, opacity 400ms ease
- *   stack   up to 3; the newest in front, older ones peek 8px above and shrink 5% per step;
- *           hovered or focused, they spread out 8px apart at full size
- *   exit    the same edge, 200ms; a swipe follows the finger (no transition while swiping)
- *   reduced motion: fades only (no travel or scaling, the stack re-settles at once), the swipe
- *           still tracks the finger
- *
- * Transitions only, never keyframes: toasts arrive rapidly and transitions retarget mid-motion.
- * Base UI pauses the timers while a toast is hovered or focused and while the tab is hidden, and
- * announces them through the viewport's live region (errors assertively, `priority: "high"`).
- * The viewport sits the lane's inset (`setToastLane`; or the app's `--toast-composer-gap`) above the bottom, so
- * a toast never covers a chat's composer, and spans `--toast-area-left` / `--toast-area-width`
- * when the app sets them (the main pane: centred over the chat, clear of the sidebar).
- */
+// Adapted from T3 Code apps/web/src/components/ui/toast.tsx @ 88d104a35f (see ../../SYNC.md).
+// Markup, classes, layout, stacking, swipe and timers as upstream; the default position is
+// top-right under `--workspace-topbar-height` (bot-ui theme.css sets it to clear the chat's
+// floating pill). Dropped: the thread-scoped filter (`threadRef`/`threadId` in the data and
+// `useActiveThreadRefFromRoute`, which read T3's router and composer-draft store; OpenBots has
+// no T3 thread route, so every toast shows). MorphIcon (the `morphicons` package) is replaced by
+// the same lucide icons without the morph.
 "use client";
 
+import { Spinner } from "./spinner";
+
 import { Toast } from "@base-ui/react/toast";
-import { XIcon } from "lucide-react";
+import {
+  useEffect,
+  useState,
+  type CSSProperties,
+  type ComponentPropsWithoutRef,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  CircleAlertIcon,
+  CircleCheckIcon,
+  CopyIcon,
+  InfoIcon,
+  TriangleAlertIcon,
+  XIcon,
+} from "lucide-react";
 
 import { cn } from "../lib/utils";
+import { Button, buttonVariants } from "./button";
+import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
+import {
+  buildVisibleToastLayout,
+  hasVisibleToastAction,
+  shouldHideCollapsedToastContent,
+} from "./toast.logic";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "./tooltip";
 
-export const toastManager = Toast.createToastManager();
-
-/** Toasts on screen now (ids), so a chat can keep its last row clear of them (`useToastShown`). */
-const shown = new Set<string>();
-const shownListeners = new Set<() => void>();
-const changed = () => {
-  for (const listener of shownListeners) listener();
+export type ThreadToastData = {
+  leadingIcon?: ReactNode;
+  tooltipStyle?: boolean;
+  onClose?: (() => void) | undefined;
+  dismissAfterVisibleMs?: number;
+  hideCopyButton?: boolean;
+  additionalActions?: ReadonlyArray<{
+    id: string;
+    props: ComponentPropsWithoutRef<"button">;
+  }>;
+  secondaryActionProps?: ComponentPropsWithoutRef<"button">;
+  secondaryActionVariant?:
+    | "default"
+    | "destructive"
+    | "destructive-outline"
+    | "ghost"
+    | "link"
+    | "outline"
+    | "secondary";
+  expandableContent?: ReactNode;
+  expandableLabels?: { expand?: string; collapse?: string };
+  expandableDescriptionTrigger?: boolean;
+  actionLayout?: "inline" | "stacked-end";
+  actionVariant?:
+    | "default"
+    | "destructive"
+    | "destructive-outline"
+    | "ghost"
+    | "link"
+    | "outline"
+    | "secondary";
 };
-/** Subscribes to whether a toast is on screen (for `useSyncExternalStore`). */
-export function subscribeToastShown(listener: () => void): () => void {
-  shownListeners.add(listener);
-  return () => shownListeners.delete(listener);
-}
-export const toastShown = (): boolean => shown.size > 0;
 
-export interface ToastAction {
-  readonly label: string;
-  readonly run: () => void;
-}
+const toastManager = Toast.createToastManager<ThreadToastData>();
+const anchoredToastManager = Toast.createToastManager<ThreadToastData>();
+type ToastId = ReturnType<typeof toastManager.add>;
+const threadToastVisibleTimeoutRemainingMs = new Map<ToastId, number>();
 
-/**
- * Shows a one-line toast. `tone: "error"` stays 6 s and is announced assertively; one with an
- * action (Undo) stays 5 s, so there is time to reach it (and any toast waits while hovered).
- * `description`: a quieter second line under a short title (a phone keeps the title on one line);
- * it adds 2 s to read it.
- */
-export function showToast(text: string, tone: "info" | "error" = "info", action?: ToastAction, description?: string): string {
-  const id: string = toastManager.add({
-    title: text,
-    ...(description ? { description } : {}),
-    type: tone,
-    timeout: (tone === "error" ? 6_000 : action ? 5_000 : 3_000) + (description ? 2_000 : 0),
-    priority: tone === "error" ? "high" : "low",
-    onClose: () => {
-      shown.delete(id);
-      changed();
-    },
-    ...(action
-      ? {
-          actionProps: {
-            children: action.label,
-            onClick: () => {
-              toastManager.close(id);
-              action.run();
-            },
-          },
-        }
-      : {}),
-  });
-  shown.add(id);
-  changed();
-  return id;
-}
+const TOAST_ICONS = {
+  error: CircleAlertIcon,
+  info: InfoIcon,
+  loading: Spinner,
+  success: CircleCheckIcon,
+  warning: TriangleAlertIcon,
+} as const;
 
-/** Closes one toast, or all of them. */
-export function closeToast(id?: string): void {
-  toastManager.close(id);
-}
-
-/**
- * Where toasts sit on the current screen when something occupies its bottom (a chat's composer):
- * `inset` px above the edge, and they travel only `travel` (a CSS length) in and out, so their
- * path never crosses it. Null: the bare window edge.
- */
-export interface ToastLane {
-  readonly inset: number;
-  readonly travel: string;
-}
-
-let lane: ToastLane | null = null;
-let viewport: HTMLElement | null = null;
-
-// Written on the viewport, the one element that reads it: a variable on <html> would restyle the
-// whole document on every composer resize (each wrapped line, the queue tray).
-function applyLane(): void {
-  if (viewport === null) return;
-  if (lane === null) {
-    viewport.style.removeProperty("--composer-inset");
-    viewport.style.removeProperty("--toast-travel");
-    return;
+const ERROR_DESCRIPTION_CLAMP_MIN_CHARS = 180;
+function errorDescriptionClampClass(type: unknown, description: unknown): string | undefined {
+  if (type !== "error" || typeof description !== "string") {
+    return undefined;
   }
-  viewport.style.setProperty("--composer-inset", `${lane.inset}px`);
-  viewport.style.setProperty("--toast-travel", lane.travel);
+  if (description.length < ERROR_DESCRIPTION_CLAMP_MIN_CHARS) {
+    return undefined;
+  }
+  return "line-clamp-4";
 }
 
-/** Sets (or clears, with null) the toast lane; applies once the viewport mounts if it hasn't. */
-export function setToastLane(next: ToastLane | null): void {
-  lane = next;
-  applyLane();
-}
-
-/** The current lane, if a screen set one. */
-export function toastLane(): ToastLane | null {
-  return lane;
-}
-
-function attachViewport(element: HTMLElement | null): void {
-  viewport = element;
-  applyLane();
-}
-
-const ROOT = cn(
-  // One width for the whole stack, so an older, wider toast never sticks out sideways behind a newer one.
-  // A pill on one line; a longer text wraps inside a rounded box (the radius is half a one-line
-  // toast's height, not "full", which would round a tall toast's text out of view: QA v0.2 H5).
-  "pointer-events-auto absolute inset-x-0 bottom-0 mx-auto flex w-[min(26rem,calc(100%-2rem))] origin-bottom items-center justify-between gap-2 rounded-[18px] py-1.5 ps-4 pe-1.5 text-[13px] shadow-float select-none max-md:rounded-[22px] max-md:text-[15px]",
-  // Stack: newest in front, older ones peek 8px and shrink 5% per step. Swipe movement rides on top.
-  "z-[calc(100-var(--toast-index))] [transform:translateY(calc(var(--toast-swipe-movement-y)-var(--toast-index)*8px))_scale(calc(1-var(--toast-index)*0.05))]",
-  "[transition:transform_var(--duration-toast)_var(--ease-out),opacity_var(--duration-toast)_ease] data-swiping:[transition-duration:0ms]",
-  // Hovered or focused, the stack spreads out (Base UI's data-expanded, Sonner's behaviour): each
-  // toast sits above the ones in front of it with an 8px gap, at full size, so older ones and
-  // their Undo can be read and reached. The ::after bridges the gap below each toast, so moving
-  // between them keeps the stack spread. Fine pointers only: touch fires mouseenter on a tap, and
-  // the older toasts would move under the finger.
-  "[@media(hover:hover)_and_(pointer:fine)]:data-expanded:[transform:translateY(calc(var(--toast-swipe-movement-y)-var(--toast-offset-y)-var(--toast-index)*8px))]",
-  "after:absolute after:inset-x-0 after:top-full after:h-2 after:content-['']",
-  // From and back to below the screen edge; `--toast-travel` shortens that where something sits
-  // under the toast (a chat's composer: the path must not cross it).
-  "data-starting-style:opacity-0 data-starting-style:[transform:translateY(var(--toast-travel,calc(100%+16px)))]",
-  "data-ending-style:opacity-0 data-ending-style:[transform:translateY(calc(var(--toast-travel,calc(100%+16px))+var(--toast-swipe-movement-y)))] data-ending-style:[transition-duration:var(--duration-toast-exit)]",
-  "data-limited:opacity-0",
-  // Reduced motion: fades in and out in place, and the stack re-settles without travel (only
-  // opacity transitions; a swipe still tracks the finger).
-  "motion-reduce:data-starting-style:[transform:none] motion-reduce:data-ending-style:[transform:none] motion-reduce:[transition-property:opacity]",
+const toastCornerDismissClass = "absolute z-20 -top-1.5 -right-1.5";
+const toastCornerOrbClass = cn(
+  "inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border/60 bg-popover/92 text-muted-foreground shadow-sm outline-none backdrop-blur-sm",
+  "transition-[color,background-color,box-shadow] hover:bg-popover hover:text-foreground",
+  "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
 );
 
-function ToastList() {
-  const { toasts } = Toast.useToastManager();
-  return toasts.map((toast) => (
-    <Toast.Root
-      className={cn(ROOT, toast.description ? "max-md:flex-wrap max-md:pt-2.5" : null, toast.type === "error" ? "border border-destructive/30 bg-surface text-destructive-foreground" : "bg-primary text-primary-foreground")}
-      data-testid="roster-notice"
-      data-tone={toast.type}
-      key={toast.id}
-      swipeDirection="down"
-      toast={toast}
-    >
-      {/* With a description, a phone gives the words the whole width and the actions a row under
-          them, so the short title stays one line (beside "Turn back on" it wrapped at 390). */}
-      <div className={cn("min-w-0 py-0.5", toast.description ? "max-md:basis-full max-md:pe-2.5" : null)}>
-        <Toast.Title className="leading-snug [overflow-wrap:anywhere]" />
-        <Toast.Description className="mt-0.5 text-[12px] leading-snug opacity-80 [overflow-wrap:anywhere] max-md:text-[13.5px]" />
-      </div>
-      <span className={cn("flex shrink-0 items-center gap-1", toast.description ? "max-md:-mt-1 max-md:ms-auto" : null)}>
-        <Toast.Action className="press rounded-full px-2.5 py-1 font-semibold underline-offset-4 hover:underline max-md:min-h-8" data-testid="toast-action" />
-        <Toast.Close aria-label="Dismiss" className="press grid size-6 shrink-0 place-items-center rounded-full opacity-70 hover:opacity-100 max-md:size-8">
-          <XIcon className="size-3.5" />
-        </Toast.Close>
-      </span>
-    </Toast.Root>
-  ));
+function handleToastDismissClick(
+  manager: typeof toastManager | typeof anchoredToastManager,
+  toastId: ToastId,
+  onClose: (() => void) | undefined,
+) {
+  onClose?.();
+  manager.close(toastId);
 }
 
-/** Mount once (bot-web mounts it from the roster overlay). The roots render inside the Viewport. */
-export function Toaster() {
+function CopyErrorButton({ text }: { text: string }) {
+  const { copyToClipboard, isCopied } = useCopyToClipboard({ target: "error-message" });
+  const label = isCopied ? "Copied error" : "Copy error";
+
   return (
-    <Toast.Provider limit={3} toastManager={toastManager}>
-      <Toast.Portal>
-        <Toast.Viewport ref={attachViewport} className="pointer-events-none fixed start-[var(--toast-area-left,0px)] bottom-[calc(env(safe-area-inset-bottom)+16px+var(--composer-inset,var(--toast-composer-gap,0px)))] z-[140] h-0 w-[var(--toast-area-width,100%)]">
-          <ToastList />
-        </Toast.Viewport>
-      </Toast.Portal>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            size="icon-micro"
+            variant="ghost-muted"
+            aria-label={label}
+            className="[--control-icon-color:currentColor] rounded-md text-muted-foreground/80 hover:bg-transparent hover:text-muted-foreground"
+            onClick={() => copyToClipboard(text)}
+          />
+        }
+      >
+        {isCopied ? (
+          <CheckIcon className="size-3 text-success" />
+        ) : (
+          <CopyIcon className="size-3" />
+        )}
+      </TooltipTrigger>
+      <TooltipPopup side="top">{label}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+const toastExpandablePanelClassName =
+  "mt-2 max-h-40 min-h-0 overflow-y-auto overscroll-contain pr-0.5 select-text";
+
+function ToastExpandableSection({
+  children,
+  labels,
+}: {
+  children: ReactNode;
+  labels: { expand?: string; collapse?: string };
+}) {
+  const [open, setOpen] = useState(false);
+  const expandLabel = labels.expand ?? "Show details";
+  const collapseLabel = labels.collapse ?? "Hide details";
+
+  return (
+    <div className="min-w-0">
+      <button
+        aria-expanded={open}
+        className="inline-flex cursor-pointer items-center gap-1 rounded-md py-0.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+        onClick={() => setOpen((prev) => !prev)}
+        type="button"
+      >
+        {open ? (
+          <ChevronUpIcon className="size-3.5 shrink-0 opacity-80" strokeWidth={2.25} />
+        ) : (
+          <ChevronDownIcon className="size-3.5 shrink-0 opacity-80" strokeWidth={2.25} />
+        )}
+        {open ? collapseLabel : expandLabel}
+      </button>
+      {open ? <div className={toastExpandablePanelClassName}>{children}</div> : null}
+    </div>
+  );
+}
+
+function ToastDescriptionAndExpandable({
+  toastData,
+  toastDescription,
+  toastType,
+}: {
+  toastData: ThreadToastData | undefined;
+  toastDescription: unknown;
+  toastType: unknown;
+}) {
+  const expandableContent = toastData?.expandableContent;
+  const labels = toastData?.expandableLabels ?? {};
+  const descriptionTrigger = toastData?.expandableDescriptionTrigger ?? false;
+  const descriptionClassName = cn(
+    "min-w-0 select-text wrap-break-word text-muted-foreground",
+    errorDescriptionClampClass(toastType, toastDescription),
+  );
+  const [open, setOpen] = useState(false);
+
+  if (!expandableContent) {
+    return <Toast.Description className={descriptionClassName} data-slot="toast-description" />;
+  }
+
+  if (!descriptionTrigger) {
+    return (
+      <>
+        <Toast.Description className={descriptionClassName} data-slot="toast-description" />
+        <ToastExpandableSection labels={labels}>{expandableContent}</ToastExpandableSection>
+      </>
+    );
+  }
+
+  const expandLabel = labels.expand ?? "Show details";
+  const collapseLabel = labels.collapse ?? "Hide details";
+
+  const toggle = () => setOpen((v) => !v);
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      toggle();
+    }
+  };
+
+  return (
+    <>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <div
+              aria-label={open ? collapseLabel : expandLabel}
+              aria-expanded={open}
+              className={cn(
+                "group flex min-w-0 w-full cursor-pointer select-none items-start gap-1.5 rounded-sm text-left outline-none ring-offset-background",
+                "transition-colors hover:bg-muted/40",
+                "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+              )}
+              onClick={toggle}
+              onKeyDown={onKeyDown}
+              role="button"
+              tabIndex={0}
+            />
+          }
+        >
+          <div className="min-w-0 flex-1">
+            <Toast.Description
+              className={cn(
+                "min-w-0 select-none wrap-break-word text-muted-foreground",
+                errorDescriptionClampClass(toastType, toastDescription),
+                "underline-offset-2 decoration-muted-foreground/60 group-hover:underline",
+              )}
+              data-slot="toast-description"
+            />
+          </div>
+          {open ? (
+            <ChevronUpIcon
+              aria-hidden
+              className="mt-0.5 size-3.5 shrink-0 text-muted-foreground opacity-80"
+              strokeWidth={2.25}
+            />
+          ) : (
+            <ChevronDownIcon
+              aria-hidden
+              className="mt-0.5 size-3.5 shrink-0 text-muted-foreground opacity-80"
+              strokeWidth={2.25}
+            />
+          )}
+        </TooltipTrigger>
+        <TooltipPopup side="top">{open ? collapseLabel : expandLabel}</TooltipPopup>
+      </Tooltip>
+      {open ? <div className={toastExpandablePanelClassName}>{expandableContent}</div> : null}
+    </>
+  );
+}
+
+type ToastIconComponent = (typeof TOAST_ICONS)[keyof typeof TOAST_ICONS];
+
+interface ToastBodyDescriptor {
+  readonly Icon: ToastIconComponent | null | undefined;
+  readonly stackedActionLayout: boolean;
+  readonly actionVariant: NonNullable<ThreadToastData["actionVariant"]>;
+  readonly secondaryActionVariant: NonNullable<ThreadToastData["secondaryActionVariant"]>;
+  readonly copyErrorText: string | null;
+  readonly hasTrailingControls: boolean;
+  readonly inlineContentEndPad: string;
+}
+
+function deriveToastBodyDescriptor(toast: {
+  readonly type?: string | undefined;
+  readonly description?: unknown;
+  readonly actionProps?: unknown;
+  readonly data?: ThreadToastData | undefined;
+}): ToastBodyDescriptor {
+  const Icon = toast.type ? TOAST_ICONS[toast.type as keyof typeof TOAST_ICONS] : null;
+  const stackedActionLayout =
+    hasVisibleToastAction(toast.actionProps) && toast.data?.actionLayout === "stacked-end";
+  const actionVariant: NonNullable<ThreadToastData["actionVariant"]> =
+    toast.data?.actionVariant ?? "default";
+  const secondaryActionVariant: NonNullable<ThreadToastData["secondaryActionVariant"]> =
+    toast.data?.secondaryActionVariant ?? "outline";
+  const copyErrorText =
+    toast.type === "error" && typeof toast.description === "string" && !toast.data?.hideCopyButton
+      ? toast.description
+      : null;
+  const hasAdditionalActions = (toast.data?.additionalActions?.length ?? 0) > 0;
+  const hasSecondaryAction = toast.data?.secondaryActionProps !== undefined;
+  const hasTrailingControls =
+    copyErrorText !== null ||
+    hasVisibleToastAction(toast.actionProps) ||
+    hasAdditionalActions ||
+    hasSecondaryAction;
+  const inlineContentEndPad = hasTrailingControls ? "pr-6" : "pr-10";
+  return {
+    Icon,
+    stackedActionLayout,
+    actionVariant,
+    secondaryActionVariant,
+    copyErrorText,
+    hasTrailingControls,
+    inlineContentEndPad,
+  };
+}
+
+interface ToastBodyContentProps extends ToastBodyDescriptor {
+  readonly actionProps: { readonly children?: ReactNode } | undefined;
+  readonly toastData: ThreadToastData | undefined;
+  readonly toastDescription: unknown;
+  readonly toastType: unknown;
+}
+
+function ToastBodyContent({
+  stackedActionLayout,
+  Icon,
+  copyErrorText,
+  actionProps,
+  actionVariant,
+  secondaryActionVariant,
+  hasTrailingControls,
+  toastData,
+  toastDescription,
+  toastType,
+}: ToastBodyContentProps) {
+  const additionalActions = toastData?.additionalActions ?? [];
+  const secondaryActionProps = toastData?.secondaryActionProps;
+  const leadingIcon = toastData?.leadingIcon;
+  const { className: secondaryActionClassName, ...secondaryActionRest } =
+    secondaryActionProps ?? {};
+
+  return (
+    <>
+      <div
+        className={cn(
+          "flex min-h-0 min-w-0 flex-col gap-0.5",
+          stackedActionLayout ? "pr-5" : "flex-1",
+        )}
+      >
+        <div className="flex min-w-0 gap-2">
+          {leadingIcon ? (
+            <div
+              className="flex h-lh w-4 shrink-0 items-center justify-center"
+              data-slot="toast-icon"
+            >
+              {leadingIcon}
+            </div>
+          ) : Icon ? (
+            <div
+              className="[&>svg]:h-lh [&>svg]:w-4 [&_svg]:pointer-events-none [&_svg]:shrink-0"
+              data-slot="toast-icon"
+            >
+              <Icon className="in-data-[type=error]:text-destructive in-data-[type=info]:text-info in-data-[type=success]:text-success in-data-[type=warning]:text-warning in-data-[type=loading]:opacity-80" />
+            </div>
+          ) : null}
+          <Toast.Title className="min-w-0 wrap-break-word font-medium" data-slot="toast-title" />
+        </div>
+        <ToastDescriptionAndExpandable
+          toastData={toastData}
+          toastDescription={toastDescription}
+          toastType={toastType}
+        />
+      </div>
+      {hasTrailingControls ? (
+        <div
+          className={cn(
+            "flex items-center gap-1.5",
+            stackedActionLayout ? "w-full justify-end" : "shrink-0",
+          )}
+        >
+          {copyErrorText !== null ? <CopyErrorButton text={copyErrorText} /> : null}
+          {additionalActions.map(({ id, props: { className, ...props } }) => (
+            <Button
+              {...props}
+              className={className}
+              key={id}
+              size="xs"
+              type="button"
+              variant={secondaryActionVariant}
+            />
+          ))}
+          {secondaryActionProps ? (
+            <Button
+              {...secondaryActionRest}
+              className={secondaryActionClassName}
+              size="xs"
+              type="button"
+              variant={secondaryActionVariant}
+            />
+          ) : null}
+          {hasVisibleToastAction(actionProps) ? (
+            <Toast.Action
+              className={cn(buttonVariants({ size: "xs", variant: actionVariant }), "shrink-0")}
+              data-slot="toast-action"
+            >
+              {actionProps?.children}
+            </Toast.Action>
+          ) : null}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+type ToastPosition =
+  | "top-left"
+  | "top-center"
+  | "top-right"
+  | "bottom-left"
+  | "bottom-center"
+  | "bottom-right";
+
+interface ToastProviderProps extends Toast.Provider.Props {
+  position?: ToastPosition;
+}
+
+function ThreadToastVisibleAutoDismiss({
+  toastId,
+  dismissAfterVisibleMs,
+}: {
+  toastId: ToastId;
+  dismissAfterVisibleMs: number | undefined;
+}) {
+  useEffect(() => {
+    if (!dismissAfterVisibleMs || dismissAfterVisibleMs <= 0) return;
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+
+    let remainingMs = threadToastVisibleTimeoutRemainingMs.get(toastId) ?? dismissAfterVisibleMs;
+    let startedAtMs: number | null = null;
+    let timeoutId: number | null = null;
+    let closed = false;
+
+    const clearTimer = () => {
+      if (timeoutId === null) return;
+      window.clearTimeout(timeoutId);
+      timeoutId = null;
+    };
+
+    const closeToast = () => {
+      if (closed) return;
+      closed = true;
+      threadToastVisibleTimeoutRemainingMs.delete(toastId);
+      toastManager.close(toastId);
+    };
+
+    const pause = () => {
+      if (startedAtMs === null) return;
+      remainingMs = Math.max(0, remainingMs - (Date.now() - startedAtMs));
+      startedAtMs = null;
+      clearTimer();
+      threadToastVisibleTimeoutRemainingMs.set(toastId, remainingMs);
+    };
+
+    const start = () => {
+      if (closed || startedAtMs !== null) return;
+      if (remainingMs <= 0) {
+        closeToast();
+        return;
+      }
+      startedAtMs = Date.now();
+      clearTimer();
+      timeoutId = window.setTimeout(() => {
+        remainingMs = 0;
+        startedAtMs = null;
+        closeToast();
+      }, remainingMs);
+    };
+
+    const syncTimer = () => {
+      const shouldRun = document.visibilityState === "visible" && document.hasFocus();
+      if (shouldRun) {
+        start();
+        return;
+      }
+      pause();
+    };
+
+    syncTimer();
+    document.addEventListener("visibilitychange", syncTimer);
+    window.addEventListener("focus", syncTimer);
+    window.addEventListener("blur", syncTimer);
+
+    return () => {
+      document.removeEventListener("visibilitychange", syncTimer);
+      window.removeEventListener("focus", syncTimer);
+      window.removeEventListener("blur", syncTimer);
+      pause();
+      clearTimer();
+    };
+  }, [dismissAfterVisibleMs, toastId]);
+
+  return null;
+}
+
+function ToastProvider({ children, position = "top-right", ...props }: ToastProviderProps) {
+  return (
+    <Toast.Provider toastManager={toastManager} {...props}>
+      {children}
+      <Toasts position={position} />
     </Toast.Provider>
   );
 }
+
+function Toasts({ position }: { position: ToastPosition }) {
+  const { toasts } = Toast.useToastManager<ThreadToastData>();
+  const isTop = position.startsWith("top");
+  const visibleToastLayout = buildVisibleToastLayout(toasts);
+
+  useEffect(() => {
+    const activeToastIds = new Set(toasts.map((toast) => toast.id));
+    for (const toastId of threadToastVisibleTimeoutRemainingMs.keys()) {
+      if (!activeToastIds.has(toastId)) {
+        threadToastVisibleTimeoutRemainingMs.delete(toastId);
+      }
+    }
+  }, [toasts]);
+
+  return (
+    <Toast.Portal data-slot="toast-portal">
+      <Toast.Viewport
+        className={cn(
+          "fixed z-100 mx-auto flex w-[calc(100%-var(--toast-inset)*2)] max-w-90 [--toast-header-offset:var(--workspace-topbar-height)] [--toast-inset:--spacing(4)] sm:[--toast-inset:--spacing(8)]",
+          "data-[position*=top]:top-[calc(var(--toast-inset)+var(--toast-header-offset))]",
+          "data-[position*=bottom]:bottom-(--toast-inset)",
+          "data-[position*=left]:left-(--toast-inset)",
+          "data-[position*=right]:right-(--toast-inset)",
+          "data-[position*=center]:-translate-x-1/2 data-[position*=center]:left-1/2",
+        )}
+        data-position={position}
+        data-slot="toast-viewport"
+        style={
+          {
+            "--toast-frontmost-height": `${visibleToastLayout.frontmostHeight}px`,
+          } as CSSProperties
+        }
+      >
+        {visibleToastLayout.items.map(({ toast, visibleIndex, offsetY }) => {
+          const hideCollapsedContent = shouldHideCollapsedToastContent(
+            visibleIndex,
+            visibleToastLayout.items.length,
+          );
+          const bodyDescriptor = deriveToastBodyDescriptor(toast);
+          const { stackedActionLayout, inlineContentEndPad } = bodyDescriptor;
+
+          return (
+            <Toast.Root
+              className={cn(
+                "dropdown-glass absolute z-[calc(9999-var(--toast-index))] w-full overflow-visible select-none rounded-lg text-popover-foreground shadow-xl shadow-black/25 [transition:transform_.5s_cubic-bezier(.22,1,.36,1),opacity_.5s,height_.15s]",
+                "data-[position*=right]:right-0 data-[position*=right]:left-auto",
+                "data-[position*=left]:right-auto data-[position*=left]:left-0",
+                "data-[position*=center]:right-0 data-[position*=center]:left-0",
+                "data-[position*=top]:top-0 data-[position*=top]:bottom-auto data-[position*=top]:origin-top",
+                "data-[position*=bottom]:top-auto data-[position*=bottom]:bottom-0 data-[position*=bottom]:origin-bottom",
+                "after:absolute after:left-0 after:h-[calc(var(--toast-gap)+1px)] after:w-full",
+                "data-[position*=top]:after:top-full",
+                "data-[position*=bottom]:after:bottom-full",
+                visibleIndex > 0
+                  ? "not-data-expanded:[--toast-calc-height:var(--toast-frontmost-height)] data-expanded:[--toast-calc-height:max(var(--toast-frontmost-height,var(--toast-height)),var(--toast-height))]"
+                  : "[--toast-calc-height:max(var(--toast-frontmost-height,var(--toast-height)),var(--toast-height))]",
+                "[--toast-gap:--spacing(3)] [--toast-peek:--spacing(3)] [--toast-scale:calc(max(0,1-(var(--toast-index)*.1)))] [--toast-shrink:calc(1-var(--toast-scale))]",
+                // Root height: never `min-h-(--toast-height)` — Base UI measures height by briefly forcing
+                // `height: auto` on this node; an old `min-height` from `--toast-height` blocks shrinking,
+                // so `recalculateHeight` keeps the inflated value after an expandable closes.
+                visibleIndex > 0
+                  ? "not-data-expanded:h-(--toast-calc-height) data-expanded:h-auto"
+                  : "h-auto",
+                "data-[position*=top]:[--toast-calc-offset-y:calc(var(--toast-offset-y)+var(--toast-index)*var(--toast-gap)+var(--toast-swipe-movement-y))]",
+                "data-[position*=bottom]:[--toast-calc-offset-y:calc(var(--toast-offset-y)*-1+var(--toast-index)*var(--toast-gap)*-1+var(--toast-swipe-movement-y))]",
+                "data-[position*=top]:transform-[translateX(var(--toast-swipe-movement-x))_translateY(calc(var(--toast-swipe-movement-y)+(var(--toast-index)*var(--toast-peek))+(var(--toast-shrink)*var(--toast-calc-height))))_scale(var(--toast-scale))]",
+                "data-[position*=bottom]:transform-[translateX(var(--toast-swipe-movement-x))_translateY(calc(var(--toast-swipe-movement-y)-(var(--toast-index)*var(--toast-peek))-(var(--toast-shrink)*var(--toast-calc-height))))_scale(var(--toast-scale))]",
+                "data-limited:opacity-0",
+                "data-position:data-expanded:transform-[translateX(var(--toast-swipe-movement-x))_translateY(var(--toast-calc-offset-y))]",
+                "data-[position*=top]:data-starting-style:transform-[translateY(calc(-100%-var(--toast-inset)))]",
+                "data-[position*=bottom]:data-starting-style:transform-[translateY(calc(100%+var(--toast-inset)))]",
+                "data-[position*=top]:data-[position*=right]:data-starting-style:transform-[translateX(calc(100%+var(--toast-inset)))_translateY(var(--toast-calc-offset-y))]",
+                "data-ending-style:opacity-0",
+                "data-ending-style:not-data-limited:not-data-swipe-direction:transform-[translateY(calc(100%+var(--toast-inset)))]",
+                "data-[position*=top]:data-[position*=right]:data-ending-style:not-data-limited:not-data-swipe-direction:transform-[translateX(calc(100%+var(--toast-inset)))_translateY(var(--toast-calc-offset-y))]",
+                "data-ending-style:data-[swipe-direction=left]:transform-[translateX(calc(var(--toast-swipe-movement-x)-100%-var(--toast-inset)))_translateY(var(--toast-calc-offset-y))]",
+                "data-ending-style:data-[swipe-direction=right]:transform-[translateX(calc(var(--toast-swipe-movement-x)+100%+var(--toast-inset)))_translateY(var(--toast-calc-offset-y))]",
+                "data-ending-style:data-[swipe-direction=up]:transform-[translateY(calc(var(--toast-swipe-movement-y)-100%-var(--toast-inset)))]",
+                "data-ending-style:data-[swipe-direction=down]:transform-[translateY(calc(var(--toast-swipe-movement-y)+100%+var(--toast-inset)))]",
+                "data-expanded:data-ending-style:data-[swipe-direction=left]:transform-[translateX(calc(var(--toast-swipe-movement-x)-100%-var(--toast-inset)))_translateY(var(--toast-calc-offset-y))]",
+                "data-expanded:data-ending-style:data-[swipe-direction=right]:transform-[translateX(calc(var(--toast-swipe-movement-x)+100%+var(--toast-inset)))_translateY(var(--toast-calc-offset-y))]",
+                "data-expanded:data-ending-style:data-[swipe-direction=up]:transform-[translateY(calc(var(--toast-swipe-movement-y)-100%-var(--toast-inset)))]",
+                "data-expanded:data-ending-style:data-[swipe-direction=down]:transform-[translateY(calc(var(--toast-swipe-movement-y)+100%+var(--toast-inset)))]",
+              )}
+              data-position={position}
+              key={toast.id}
+              style={
+                {
+                  "--toast-index": visibleIndex,
+                  "--toast-offset-y": `${offsetY}px`,
+                } as CSSProperties
+              }
+              swipeDirection={
+                position.includes("center")
+                  ? [isTop ? "up" : "down"]
+                  : position.includes("left")
+                    ? ["left", isTop ? "up" : "down"]
+                    : ["right", isTop ? "up" : "down"]
+              }
+              toast={toast}
+            >
+              <ThreadToastVisibleAutoDismiss
+                dismissAfterVisibleMs={toast.data?.dismissAfterVisibleMs}
+                toastId={toast.id}
+              />
+              <div className={toastCornerDismissClass}>
+                <button
+                  aria-label="Dismiss notification"
+                  className={toastCornerOrbClass}
+                  data-slot="toast-close"
+                  onClick={() =>
+                    handleToastDismissClick(toastManager, toast.id, toast.data?.onClose)
+                  }
+                  type="button"
+                >
+                  <XIcon className="size-3" strokeWidth={2.25} />
+                </button>
+              </div>
+              <Toast.Content
+                className={cn(
+                  // `overflow-x: clip` avoids the CSS quirk where pairing `hidden` + `y: visible`
+                  // forces `y` to `auto`. Expandable detail panels can extend below without being cut off.
+                  "pointer-events-auto min-h-0 overflow-y-visible pl-3.5 text-sm transition-opacity duration-250 [overflow-x:clip] data-expanded:opacity-100",
+                  stackedActionLayout
+                    ? "flex flex-col gap-2 py-2.5 pr-3.5"
+                    : cn("py-3", "flex items-center justify-between gap-1.5", inlineContentEndPad),
+                  hideCollapsedContent &&
+                    "not-data-expanded:pointer-events-none not-data-expanded:opacity-0",
+                )}
+              >
+                <ToastBodyContent
+                  {...bodyDescriptor}
+                  actionProps={toast.actionProps}
+                  toastData={toast.data}
+                  toastDescription={toast.description}
+                  toastType={toast.type}
+                />
+              </Toast.Content>
+            </Toast.Root>
+          );
+        })}
+      </Toast.Viewport>
+    </Toast.Portal>
+  );
+}
+
+function AnchoredToastProvider({ children, ...props }: Toast.Provider.Props) {
+  return (
+    <Toast.Provider toastManager={anchoredToastManager} {...props}>
+      {children}
+      <AnchoredToasts />
+    </Toast.Provider>
+  );
+}
+
+function AnchoredToasts() {
+  const { toasts } = Toast.useToastManager<ThreadToastData>();
+
+  return (
+    <Toast.Portal data-slot="toast-portal-anchored">
+      <Toast.Viewport className="outline-none" data-slot="toast-viewport-anchored">
+        {toasts.map((toast) => {
+            const tooltipStyle = toast.data?.tooltipStyle ?? false;
+            const positionerProps = toast.positionerProps;
+            const bodyDescriptor = deriveToastBodyDescriptor(toast);
+            const { stackedActionLayout, inlineContentEndPad } = bodyDescriptor;
+
+            if (!positionerProps?.anchor) {
+              return null;
+            }
+
+            return (
+              <Toast.Positioner
+                className="z-100 max-w-[min(--spacing(64),var(--available-width))]"
+                data-slot="toast-positioner"
+                key={toast.id}
+                sideOffset={positionerProps.sideOffset ?? 4}
+                toast={toast}
+              >
+                <Toast.Root
+                  className={cn(
+                    "dropdown-glass relative overflow-visible text-balance text-popover-foreground text-xs shadow-xl shadow-black/25 transition-[scale,opacity] data-ending-style:scale-98 data-starting-style:scale-98 data-ending-style:opacity-0 data-starting-style:opacity-0",
+                    tooltipStyle ? "rounded-md" : "rounded-lg",
+                  )}
+                  data-slot="toast-popup"
+                  toast={toast}
+                >
+                  {tooltipStyle ? (
+                    <Toast.Content className="pointer-events-auto px-2 py-1">
+                      <Toast.Title data-slot="toast-title" />
+                    </Toast.Content>
+                  ) : (
+                    <>
+                      <div className={toastCornerDismissClass}>
+                        <button
+                          aria-label="Dismiss notification"
+                          className={toastCornerOrbClass}
+                          data-slot="toast-close"
+                          onClick={() =>
+                            handleToastDismissClick(
+                              anchoredToastManager,
+                              toast.id,
+                              toast.data?.onClose,
+                            )
+                          }
+                          type="button"
+                        >
+                          <XIcon className="size-3" strokeWidth={2.25} />
+                        </button>
+                      </div>
+                      <Toast.Content
+                        className={cn(
+                          "pointer-events-auto min-h-0 overflow-y-visible pl-3.5 text-sm [overflow-x:clip]",
+                          stackedActionLayout
+                            ? "flex flex-col gap-2 py-2.5 pr-3.5"
+                            : cn(
+                                "py-3",
+                                "flex items-center justify-between gap-1.5",
+                                inlineContentEndPad,
+                              ),
+                        )}
+                      >
+                        <ToastBodyContent
+                          {...bodyDescriptor}
+                          actionProps={toast.actionProps}
+                          toastData={toast.data}
+                          toastDescription={toast.description}
+                          toastType={toast.type}
+                        />
+                      </Toast.Content>
+                    </>
+                  )}
+                </Toast.Root>
+              </Toast.Positioner>
+            );
+          })}
+      </Toast.Viewport>
+    </Toast.Portal>
+  );
+}
+
+export { hiddenToastActionProps, stackedThreadToast } from "./toastHelpers";
+export type { StackedThreadToastOptions } from "./toastHelpers";
+
+export {
+  ToastProvider,
+  type ToastPosition,
+  toastManager,
+  AnchoredToastProvider,
+  anchoredToastManager,
+};

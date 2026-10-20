@@ -12,7 +12,6 @@ import { Link } from "@tanstack/react-router";
 import { ShieldAlertIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { CommandLine, launcherCli } from "../connection/ui";
 
 /** F4's phone sizes: small buttons grow to a 44px tap target on phones. */
 export { PHONE_TAP } from "../connection/ui";
@@ -104,16 +103,15 @@ export function Section(props: {
 
 /**
  * What a connectors page shows until Executor can be used: the pairing hint without a launcher
- * token; until Executor is set up, `notConfigured` (the pages pass AppsStart: Turn on apps and
- * the three steps). Children render when it is configured (down or not: pages show that themselves).
+ * token; until Executor is set up (or while it sets up), `notConfigured` (Connect apps: the grid,
+ * whose first Connect sets apps up). Children render when it is configured (down or not: pages show that themselves).
  */
 export function ExecutorGate(props: { readonly executor: Loadable<ExecutorStatus>; readonly notConfigured: (status: ExecutorStatus) => ReactNode; readonly children: (status: ExecutorStatus) => ReactNode }) {
   const { executor } = props;
-  const { cli } = launcherCli();
   if (executor.status === "no-control") {
     return (
-      <Notice testId="connectors-needs-control" title="Pair with the launcher">
-        Apps are connected through the OpenBots launcher on the server. Open a fresh pairing link from <code className="font-mono text-xs">{cli} pair</code> (it carries the launcher's token), then come back.
+      <Notice testId="connectors-needs-control" title="Open OpenBots from your computer">
+        Apps are connected by OpenBots on your computer. Open OpenBots there (it opens with a fresh link), then come back.
       </Notice>
     );
   }
@@ -128,7 +126,7 @@ export function ExecutorGate(props: { readonly executor: Loadable<ExecutorStatus
     }
     return (
       <p className="inline-flex items-center gap-2 px-1 text-sm text-muted-foreground" data-testid="connectors-loading">
-        <Spinner className="size-4" /> Checking Executor
+        <Spinner className="size-4" /> Checking apps
       </p>
     );
   }
@@ -137,39 +135,33 @@ export function ExecutorGate(props: { readonly executor: Loadable<ExecutorStatus
   return <>{props.children(status)}</>;
 }
 
-/** Executor in one line: where it runs and whether it answers. */
+/** Where apps run, in one line (the header's "⋯"): and whether they answer. */
 export function executorLine(status: ExecutorStatus): string {
-  if (status.mode === "fake") return "Fake Executor (dev)";
+  if (status.mode === "fake") return "Stand-in apps (dev)";
   const where = status.url?.replace(/^https?:\/\//, "") ?? "";
-  return `Executor${status.mode === "managed" ? "" : " (yours)"} · ${where}${status.reachable ? "" : " · not answering"}`;
+  return `${status.mode === "managed" ? "Apps run on this computer" : "Apps run on your own server"} · ${where}${status.reachable ? "" : " · not answering"}`;
 }
 
-/** The banner when Executor is set up but something needs fixing. */
-export function ExecutorProblems(props: { readonly status: ExecutorStatus; readonly turnOn?: ReactNode }) {
+/**
+ * The banner when apps are set up but something needs fixing, in words (never a command): a
+ * computer that can't run them is AppsSetupLine's ("Use another computer"), and a managed
+ * Executor that's down starts again by itself (Connect apps), so neither shows here.
+ */
+export function ExecutorProblems(props: { readonly status: ExecutorStatus }) {
   const { status } = props;
-  const { cli } = launcherCli();
-  const problems: Array<{ readonly text: string; readonly commands: ReadonlyArray<string> }> = [];
-  // A managed Executor this computer can't run (an old glibc): that, plainly, and no Turn on.
-  const hostProblem = appsHostProblem(status);
-  if (hostProblem !== null) problems.push({ text: `${hostProblem}.`, commands: [`${cli} executor off`] });
-  // A managed Executor that's down starts again from the page (Turn on apps); yours, from its host.
-  else if (!status.reachable) problems.push({ text: `Executor is not answering${status.error ? `: ${status.error}` : "."}`, commands: status.mode === "managed" && props.turnOn ? [] : status.mode === "managed" ? [`${cli} executor start`] : [`${cli} executor status`] });
-  if (status.keyFile && !status.keyFile.ok) problems.push({ text: `Its key file ${status.keyFile.problem}.`, commands: [] });
-  if (status.protection && !status.protection.ok) problems.push({ text: "Bots could read Executor's key or vault: run Set up in Settings › Advanced › Diagnostics to rewrite the bots settings.", commands: [] });
-  for (const finding of status.findings.filter((item) => item.level === "warn")) problems.push({ text: finding.message, commands: [] });
-  for (const problem of status.problems) problems.push({ text: problem, commands: [] });
+  const problems: Array<string> = [];
+  if (!status.reachable && status.mode === "external") problems.push(`Your apps server at ${status.url?.replace(/^https?:\/\//, "") ?? "its address"} isn't answering. Start it again on its computer.`);
+  else if (!status.reachable && status.mode === "managed" && appsHostProblem(status) === null && status.turnOn?.state === "failed" && status.turnOn.reason === "start") problems.push(`Apps didn't start${status.turnOn.error ? `: ${status.turnOn.error}` : "."}`);
+  if (status.keyFile && !status.keyFile.ok) problems.push(`The apps key file ${status.keyFile.problem}.`);
+  if (status.protection && !status.protection.ok) problems.push("Bots could read your apps' keys: run Set up in Settings › Advanced › Diagnostics to rewrite the bots settings.");
+  for (const finding of status.findings.filter((item) => item.level === "warn")) problems.push(finding.message);
+  for (const problem of status.problems) problems.push(problem);
   if (problems.length === 0) return null;
   return (
     <div className="grid gap-2 rounded-xl border border-warning/30 bg-warning-surface px-4 py-3 text-[13px] text-warning-foreground" data-testid="executor-problems" role="status">
       {problems.map((problem) => (
-        <div className="grid gap-1.5" key={problem.text}>
-          <span>{problem.text}</span>
-          {problem.commands.map((command) => (
-            <CommandLine className="bg-surface" command={command} key={command} />
-          ))}
-        </div>
+        <span key={problem}>{problem}</span>
       ))}
-      {!status.reachable && status.mode === "managed" && hostProblem === null ? props.turnOn : null}
       <Link className="text-xs underline underline-offset-2" hash="diagnostics" to="/settings">
         Diagnostics
       </Link>

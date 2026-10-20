@@ -420,7 +420,7 @@ try {
       json("draft", `return { enabled: document.querySelector('[data-testid=routine-enabled]')?.getAttribute('aria-checked') ?? document.querySelector('[data-testid=routine-enabled]')?.getAttribute('data-checked') ?? null };`),
       { click: "[data-testid=routine-save]" },
       until("document.body.textContent.includes('Saved paused:')", 15_000),
-      json("savedPaused", `return { toast: [...document.querySelectorAll('[data-testid=roster-notice], [role=status], [role=alert]')].map((node) => node.textContent).find((text) => text.includes('Saved paused:')) ?? null, error: document.querySelector('[data-testid=routine-error]')?.textContent ?? null };`),
+      json("savedPaused", `return { toast: [...document.querySelectorAll('[data-slot=toast-viewport] > [data-position], [role=status], [role=alert]')].map((node) => node.textContent).find((text) => text.includes('Saved paused:')) ?? null, error: document.querySelector('[data-testid=routine-error]')?.textContent ?? null };`),
       { screenshot: path.join(out, "b3-routine-saved-paused-1440-dark.png") },
       // The full checklist is Settings › Advanced › Diagnostics (v0.4 M5 B; /welcome is the setup wizard).
       { goto: `${web}/settings#diagnostics` },

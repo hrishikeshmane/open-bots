@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { CatalogApp, ConnectorsOverview, ExecutorStatus } from "../control/index.ts";
-import { addAppErrorText, appsHostProblem, appsPower, appsSetupSteps, canTurnOn, customAppUrlProblem, MCP_PRESETS } from "./appsSetup.ts";
+import type { ExecutorStatus } from "../control/index.ts";
+import { addAppErrorText, appsElsewhere, appsHostProblem, appsPower, appsSetupLine, canTurnOn, customAppUrlProblem, MCP_PRESETS, remoteHostProblem } from "./appsSetup.ts";
 
 const status = (patch: Partial<ExecutorStatus> = {}): ExecutorStatus => ({
   configured: true,
@@ -18,12 +18,8 @@ const status = (patch: Partial<ExecutorStatus> = {}): ExecutorStatus => ({
   problems: [],
   ...patch,
 });
-const app = (state: CatalogApp["state"]): CatalogApp => ({ id: "app_1", slug: "gmail", name: "Gmail", state, requirements: [], accounts: [], tools: [], filtered: [], classes: { read: 0, write: 0, outbound: 0, destructive: 0, financial: 0 } });
-const overview = (apps: number): ConnectorsOverview => ({
-  bots: [{ botId: "scout", allowlist: apps ? { version: 1, apps: [{ slug: "gmail", classes: ["read"] }] } : null, installed: apps > 0, snapshot: null, installedAt: null, problem: null }],
-});
 
-describe("Turn on apps: where Executor is", () => {
+describe("setting apps up: where Executor is", () => {
   it("reads off, starting, down, failed and on from the status", () => {
     expect(appsPower(null)).toBe("off");
     expect(appsPower(status({ configured: false, mode: null, reachable: false }))).toBe("off");
@@ -33,7 +29,7 @@ describe("Turn on apps: where Executor is", () => {
     expect(appsPower(status())).toBe("on");
   });
 
-  it("offers Turn on only where the launcher can do it: not set up, or its own Executor down", () => {
+  it("sets up only where the launcher can do it: not set up, or its own Executor down", () => {
     expect(canTurnOn(status({ configured: false, mode: null, reachable: false }))).toBe(true);
     expect(canTurnOn(status({ reachable: false }))).toBe(true);
     expect(canTurnOn(status({ mode: "external", reachable: false }))).toBe(false);
@@ -41,7 +37,7 @@ describe("Turn on apps: where Executor is", () => {
     expect(canTurnOn(status({ configured: false, mode: null, reachable: false, turnOn: { state: "starting", error: null, at: null } }))).toBe(false);
   });
 
-  it("never offers Turn on where this computer can't run Executor, and says why (QA v0.4 bug 4)", () => {
+  it("never sets up where this computer can't run Executor, and keeps why (QA v0.4 bug 4)", () => {
     const hostProblem = "Connected apps need a newer system (glibc 2.35+); this machine has glibc 2.26";
     expect(canTurnOn(status({ configured: false, mode: null, reachable: false, hostProblem }))).toBe(false);
     expect(appsHostProblem(status({ configured: false, mode: null, reachable: false, hostProblem }))).toBe(hostProblem);
@@ -51,18 +47,35 @@ describe("Turn on apps: where Executor is", () => {
   });
 });
 
-describe("the three steps", () => {
-  it("each is done from facts, and the first not done is current", () => {
-    expect(appsSetupSteps({ status: null, apps: null, overview: null }).current).toBe("turn-on");
-    expect(appsSetupSteps({ status: status(), apps: [app("not_connected")], overview: overview(0) }).current).toBe("connect");
-    expect(appsSetupSteps({ status: status(), apps: [app("connected")], overview: overview(0) }).current).toBe("grant");
-    const done = appsSetupSteps({ status: status(), apps: [app("connected")], overview: overview(1) });
-    expect(done.current).toBe(null);
-    expect(done.steps.map((step) => step.title)).toEqual(["Turn on apps", "Connect an account", "Give a Bot access"]);
+describe("one tap: setting up, and apps on another computer", () => {
+  const off = (patch: Partial<ExecutorStatus> = {}) => status({ configured: false, mode: null, reachable: false, ...patch });
+
+  it("says how far setting up is, in one quiet line, never a command", () => {
+    expect(appsSetupLine(off())).toBeNull();
+    expect(appsSetupLine(off({ turnOn: { state: "starting", error: null, at: null, progress: 0 } }))).toBe("Setting up apps…");
+    expect(appsSetupLine(off({ turnOn: { state: "starting", error: null, at: null, progress: 40 } }))).toBe("Setting up apps… 40%");
+    expect(appsSetupLine(off({ turnOn: { state: "starting", error: null, at: null, progress: 100 } }))).toBe("Setting up apps… 99%");
+    expect(appsSetupLine(status())).toBeNull();
   });
 
-  it("an account counts only while Executor answers", () => {
-    expect(appsSetupSteps({ status: status({ reachable: false }), apps: [app("connected")], overview: null }).steps[1]?.done).toBe(false);
+  it("a computer that can't run apps, or a setup whose download failed, needs another computer", () => {
+    const hostProblem = "Connected apps need a newer system (glibc 2.35+); this machine has glibc 2.26";
+    expect(appsElsewhere(off({ hostProblem }))).toMatchObject({ kind: "host", retry: false, detail: hostProblem });
+    expect(appsElsewhere(off({ hostProblem }))?.line).not.toMatch(/Executor|openbots|glibc/);
+    expect(appsElsewhere(off({ turnOn: { state: "failed", error: "sha256 mismatch", at: null, reason: "install" } }))).toMatchObject({ kind: "install", retry: true });
+    // A setup that failed for another reason, an external Executor, or apps on: the grid alone.
+    expect(appsElsewhere(off({ turnOn: { state: "failed", error: "port taken", at: null, reason: "start" } }))).toBeNull();
+    expect(appsElsewhere(status({ mode: "external", reachable: false, hostProblem }))).toBeNull();
+    expect(appsElsewhere(status({ hostProblem }))).toBeNull();
+    expect(appsElsewhere(off({ hostProblem, turnOn: { state: "starting", error: null, at: null } }))).toBeNull();
+  });
+
+  it("checks user@host as typed", () => {
+    expect(remoteHostProblem("me@desktop.local")).toBeNull();
+    expect(remoteHostProblem("build-box")).toBeNull();
+    expect(remoteHostProblem("")).toMatch(/user@host/);
+    expect(remoteHostProblem("-oProxyCommand=sh")).toMatch(/user@host/);
+    expect(remoteHostProblem("me@host; rm -rf /")).toMatch(/user@host/);
   });
 });
 
@@ -90,7 +103,7 @@ describe("a custom app's URL as typed", () => {
 describe("the launcher's refusals in words", () => {
   it("by code, else its own message", () => {
     expect(addAppErrorText({ code: "name_taken", error: "x" })).toMatch(/another name/);
-    expect(addAppErrorText({ code: "launcher_port", error: "x" })).toMatch(/OpenBots, Executor/);
+    expect(addAppErrorText({ code: "launcher_port", error: "x" })).toMatch(/belongs to OpenBots/);
     expect(addAppErrorText({ code: "slug_granted", error: "a Bot's saved grant already names it" })).toBe("a Bot's saved grant already names it");
     expect(addAppErrorText({ error: "Could not reach this MCP server." })).toBe("Could not reach this MCP server.");
   });

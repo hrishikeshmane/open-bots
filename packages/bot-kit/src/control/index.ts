@@ -553,8 +553,8 @@ export interface ExecutorStatus {
   readonly problems: ReadonlyArray<string>;
   /**
    * Why this computer can't run a managed Executor ("Connected apps need a newer system (glibc
-   * 2.35+); this machine has glibc 2.26"), or null; absent on an older launcher. Turn on apps
-   * shows it instead of the button.
+   * 2.35+); this machine has glibc 2.26"), or null; absent on an older launcher. Connect apps
+   * shows "Use another computer" instead.
    */
   readonly hostProblem?: string | null;
   /** Turn on apps (`POST /v1/executor/turn-on`), this launcher run; absent on an older launcher. */
@@ -571,6 +571,17 @@ export interface ExecutorTurnOn {
   readonly state: "idle" | "starting" | "on" | "failed";
   readonly error: string | null;
   readonly at: string | null;
+  /** How far setting up is (0-100) while `starting`: the pinned release's download is most of it. */
+  readonly progress?: number | null;
+  /** Why it failed: `host` (this computer can't run apps), `install` (the download or its check), `start`. */
+  readonly reason?: "host" | "install" | "start" | null;
+}
+
+/** Apps on another computer (`POST /v1/executor/remote`): not built yet, so `coming_soon`. */
+export interface RemoteExecutorResult {
+  readonly state: "coming_soon";
+  readonly host: string;
+  readonly message: string;
 }
 
 /** One app Executor's own catalog offers (`GET /v1/executor/available`). */
@@ -1293,6 +1304,8 @@ export function makeControlClient(options: ControlClientOptions) {
       call<DisconnectResult>("POST", "/v1/executor/disconnect", { json: input }),
     /** Turn on apps: the launcher sets up (managed) and starts Executor in the background; poll `executor()` for `turnOn`. */
     turnOnExecutor: () => call<ExecutorTurnOn>("POST", "/v1/executor/turn-on", { json: {} }),
+    /** Apps on another computer (user@host): coming soon. */
+    remoteExecutor: (host: string) => call<RemoteExecutorResult>("POST", "/v1/executor/remote", { json: { host } }),
     /** Executor's own catalog of apps to add (empty when Executor has no catalog feed). */
     availableApps: () => call<AvailableApps>("GET", "/v1/executor/available"),
     /** Adds an app from Executor's catalog (grants it to no Bot). */

@@ -30,6 +30,7 @@ After every T3 bump, run `npm run sync-ui` to list the upstream changes, then
 | `src/chat/WorkLog.tsx` | `apps/web/src/components/chat/WorkLog.tsx` | copy | `88d104a35f` |
 | `src/components/alert-dialog.tsx` | `apps/web/src/components/ui/alert-dialog.tsx` | copy | `88d104a35f` |
 | `src/components/alert.tsx` | `apps/web/src/components/ui/alert.tsx` | copy | `88d104a35f` |
+| `src/components/anchoredCopyToast.ts` | `apps/web/src/components/ui/anchoredCopyToast.ts` | copy | `88d104a35f` |
 | `src/components/AnimatedHeight.tsx` | `apps/web/src/components/AnimatedHeight.tsx` | copy | `88d104a35f` |
 | `src/components/autocomplete.tsx` | `apps/web/src/components/ui/autocomplete.tsx` | copy | `88d104a35f` |
 | `src/components/badge.tsx` | `apps/web/src/components/ui/badge.tsx` | copy | `88d104a35f` |
@@ -68,6 +69,9 @@ After every T3 bump, run `npm run sync-ui` to list the upstream changes, then
 | `src/components/switch.tsx` | `apps/web/src/components/ui/switch.tsx` | copy | `88d104a35f` |
 | `src/components/table.tsx` | `apps/web/src/components/ui/table.tsx` | copy | `88d104a35f` |
 | `src/components/textarea.tsx` | `apps/web/src/components/ui/textarea.tsx` | copy | `88d104a35f` |
+| `src/components/toast.logic.ts` | `apps/web/src/components/ui/toast.logic.ts` | adapted | `88d104a35f` | shouldRenderThreadScopedToast dropped (it took T3 contracts' thread refs); the rest as upstream
+| `src/components/toast.tsx` | `apps/web/src/components/ui/toast.tsx` | adapted | `88d104a35f` | as upstream (ToastProvider top-right, AnchoredToastProvider, stacking, swipe, visible-time auto-dismiss); the thread-scoped filter (threadRef/threadId, useActiveThreadRefFromRoute: T3's router and composer-draft store) dropped, every toast shows; MorphIcon swapped for the same lucide-react icons
+| `src/components/toastHelpers.ts` | `apps/web/src/components/ui/toastHelpers.ts` | copy | `88d104a35f` |
 | `src/components/toggle-group.tsx` | `apps/web/src/components/ui/toggle-group.tsx` | copy | `88d104a35f` |
 | `src/components/toggle.tsx` | `apps/web/src/components/ui/toggle.tsx` | copy | `88d104a35f` |
 | `src/components/tooltip.tsx` | `apps/web/src/components/ui/tooltip.tsx` | copy | `88d104a35f` |

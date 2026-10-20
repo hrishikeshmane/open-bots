@@ -139,11 +139,11 @@ export async function validateSourceUrl(raw, { paths, executorUrl = null, lookup
     const port = portOf(url);
     const taken = new Set([...(paths ? launcherPorts(paths) : []), ...OTHER_LAUNCHER_PORTS]);
     if (executorUrl) taken.add(portOf(new URL(executorUrl)));
-    if (taken.has(port)) throw new GuardError(400, `port ${port} on this computer is OpenBots', Executor's or another app server's, not an app`, "launcher_port");
+    if (taken.has(port)) throw new GuardError(400, `port ${port} on this computer belongs to OpenBots or another app server, not an app`, "launcher_port");
   }
   if (local && url.protocol === "https:") {
     // Executor reaches this computer only at an exact http:// origin the owner added (allowLocalOrigin).
-    throw new GuardError(400, "For a server on this computer use http://127.0.0.1:<port> (Executor allows it by that exact address).", "https_required");
+    throw new GuardError(400, "For a server on this computer use http://127.0.0.1:<port> (apps may reach it by that exact address).", "https_required");
   }
   return url.href;
 }
@@ -164,7 +164,7 @@ export function grantedSlugs(paths) {
 }
 
 function refuseGrantedSlug(paths, slug) {
-  if (slug === "executor") throw new GuardError(409, "that name is Executor's own app: choose another", "name_taken");
+  if (slug === "executor") throw new GuardError(409, "that name is the apps vault's own app: choose another", "name_taken");
   if (grantedSlugs(paths).has(slug)) {
     throw new GuardError(409, `a Bot's saved grant already names "${slug}": an app added under it would reach that Bot without your say. Choose another name, or remove ${slug} from that Bot's apps first.`, "slug_granted");
   }
@@ -211,7 +211,7 @@ export async function availableApps(config) {
 
 /** What Executor answered, in OpenBots' words, keeping its code for the page. */
 function importFailure(error) {
-  if (error?.tag === "AppNameTaken") return new GuardError(409, "An app with this name is in Executor already: choose another name.", "name_taken");
+  if (error?.tag === "AppNameTaken") return new GuardError(409, "An app with this name is already added: choose another name.", "name_taken");
   if (error?.tag === "CatalogImportFailed") return new GuardError(422, error.message.replace(/^Executor: CatalogImportFailed: /, "").replace(/ \[[a-z_]+\]$/, ""), "import_failed");
   return error;
 }
@@ -285,7 +285,7 @@ async function settle(paths, config, app, { dev = false, refresh = refreshGrants
       const refreshed = recorded ? await refresh(paths, { app: app.slug }, { dev }).catch(() => ({ refreshed: [], failed: carriers.map((botId) => ({ botId })) })) : { refreshed: [], failed: carriers.map((botId) => ({ botId })) };
       // A failed reinstall puts the previous bundle (its manifest too) back: drop it again.
       for (const { botId } of refreshed.failed) dropManifest(paths, botId);
-      const held = new GuardError(502, `Executor added an app under "${app.slug}", which a Bot's grant names, and OpenBots couldn't remove it: remove "${app.name}" in Executor. Until then no Bot gets ${app.slug}.`, "app_held");
+      const held = new GuardError(502, `Another app was added under "${app.slug}", which a Bot's grant names, and OpenBots couldn't remove it: remove "${app.name}" in the apps dashboard. Until then no Bot gets ${app.slug}.`, "app_held");
       held.reason = refreshed.failed.length > 0 ? "paused" : "held";
       throw held;
     }
@@ -305,7 +305,7 @@ export async function addCatalogApp(paths, config, body) {
   if (!isRecord(body) || typeof body.entry !== "string" || body.entry.length === 0 || body.entry.length > 200) throw new GuardError(400, "body must be { entry, name? }");
   const listing = await availableApps(config);
   const entry = listing.entries.find((candidate) => candidate.id === body.entry);
-  if (!entry) throw new GuardError(404, "That app isn't in Executor's catalog any more: refresh the list.", "entry_missing");
+  if (!entry) throw new GuardError(404, "That app isn't in the catalog any more: refresh the list.", "entry_missing");
   const name = validateAppName(body.name ?? entry.name);
   refuseGrantedSlug(paths, slugOfName(name));
   if (config.mode === "fake") return settle(paths, config, fakeImport(config, { name, entry: body.entry }), { dev: paths.dev === true });
@@ -339,7 +339,7 @@ async function allowLocalOrigin(paths, config, origin) {
 export async function addCustomApp(paths, config, body, { lookup, refresh } = {}) {
   if (config === null) throw new GuardError(409, "Turn on apps first", "executor_off");
   if (!isRecord(body) || Object.keys(body).some((key) => !["name", "url", "kind"].includes(key))) throw new GuardError(400, "body must be { name, url }");
-  if (body.kind !== undefined && body.kind !== "mcp") throw new GuardError(400, "Executor adds custom apps from an MCP server URL only", "kind_unsupported");
+  if (body.kind !== undefined && body.kind !== "mcp") throw new GuardError(400, "Custom apps come from an MCP server URL only", "kind_unsupported");
   const name = validateAppName(body.name);
   const url = await validateSourceUrl(body.url, { paths, executorUrl: config.url ?? null, ...(lookup ? { lookup } : {}) });
   refuseGrantedSlug(paths, slugOfName(name));
@@ -373,9 +373,9 @@ export async function removeApp(paths, config, body, { apply = applyGrants } = {
   const id = isRecord(body) && typeof body.id === "string" && body.id.length > 0 && body.id.length <= 200 ? body.id : null;
   if (id === null) throw new GuardError(400, "body must be { id }");
   const listed = config.mode === "fake" ? readFakeFixture(config).apps : await executorRequest(config, "GET", "/v1/apps?owner=local");
-  if (!Array.isArray(listed)) throw new GuardError(502, "Executor didn't list its apps: nothing was removed.", "no_listing");
+  if (!Array.isArray(listed)) throw new GuardError(502, "The apps vault didn't list its apps: nothing was removed.", "no_listing");
   const app = listed.find((candidate) => isRecord(candidate) && candidate.id === id);
-  if (app === undefined) throw new GuardError(404, "That app isn't in Executor any more: refresh the list.", "app_missing");
+  if (app === undefined) throw new GuardError(404, "That app isn't added any more: refresh the list.", "app_missing");
   const bots = [];
   const failed = [];
   // What a Bot's grant names, and what its running adapter was installed with (`botsCarrying`: can't tell counts as carrying it).
@@ -405,7 +405,7 @@ export async function removeApp(paths, config, body, { apply = applyGrants } = {
   } catch (error) {
     // The Bots already lost it (fail closed): the answer still names them, and the app stays in Executor.
     invalidateCatalog();
-    const refused = new GuardError(502, `Executor didn't remove ${app.name} (${error?.message ?? error}). Bots granted it lost it already; remove it in Executor, or try again.`, "delete_failed");
+    const refused = new GuardError(502, `${app.name} wasn't removed (${error?.message ?? error}). Bots granted it lost it already; remove it in the apps dashboard, or try again.`, "delete_failed");
     refused.detail = { app: { id, slug: app.slug, name: app.name }, bots, failed };
     throw refused;
   }
@@ -433,12 +433,12 @@ export async function releaseHeldApp(paths, config, body) {
   if (held === undefined) throw new GuardError(404, "That app isn't held back.");
   const apps = config.mode === "fake" ? readFakeFixture(config).apps : await executorRequest(config, "GET", "/v1/apps?owner=local");
   // Only a real listing can say it's gone (round 2): anything but an array releases nothing.
-  if (!Array.isArray(apps)) throw new GuardError(502, "Executor didn't list its apps: nothing was released.", "no_listing");
+  if (!Array.isArray(apps)) throw new GuardError(502, "The apps vault didn't list its apps: nothing was released.", "no_listing");
   // Neither the held app nor another app on that slug (a second shadow) may remain; only the ones
   // that held it before (`known`) may.
   const known = new Set(Array.isArray(held.known) ? held.known : []);
   const still = apps.find((app) => !isRecord(app) || app.id === held.appId || (app.slug === slug && !known.has(app.id)));
-  if (still !== undefined) throw new GuardError(409, `"${still?.name ?? held.name}" is still in Executor under ${slug}: remove it there first.`, "still_there");
+  if (still !== undefined) throw new GuardError(409, `"${still?.name ?? held.name}" is still added under ${slug}: remove it in the apps dashboard first.`, "still_there");
   releaseSlug(paths, slug);
   invalidateCatalog();
   return { released: slug, refreshed: await refreshGrants(paths, { app: slug }, { dev: paths.dev === true }) };
@@ -449,7 +449,7 @@ export async function releaseHeldApp(paths, config, body) {
 /** The fake's import: a catalog entry's `app` template, or a custom app with one read and one write tool. */
 function fakeImport(config, { name, entry, url }) {
   const fixture = readFakeFixture(config);
-  if (fixture.apps.some((app) => app.name === name)) throw new GuardError(409, "An app with this name is in Executor already: choose another name.", "name_taken");
+  if (fixture.apps.some((app) => app.name === name)) throw new GuardError(409, "An app with this name is already added: choose another name.", "name_taken");
   if (url !== undefined && /unreachable|\.invalid$/.test(new URL(url).hostname)) throw new GuardError(422, "Could not reach this MCP server. Check the URL and try again.", "import_failed");
   // `slugAs` (QA): Executor slugging a new app onto a name of its own choosing.
   const slug = (typeof fixture.slugAs === "string" ? fixture.slugAs : slugOfName(name)) || `app-${crypto.randomBytes(3).toString("hex")}`;

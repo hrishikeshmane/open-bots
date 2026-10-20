@@ -105,7 +105,7 @@ export function executorDirs(paths) {
     secretsDir: path.join(dir, "secrets"),
     keyFile: path.join(dir, "secrets", "api.key"),
     encryptionKeyFile: path.join(dir, "secrets", "encryption.key"),
-    npmCache: path.join(dir, "npm-cache"),
+    runtimeDir: path.join(dir, "runtime"),
     logFile: path.join(dir, "logs", "executor.log"),
     runDir: path.join(dir, "run"),
     fakeDir: path.join(dir, "fake"),
@@ -539,7 +539,7 @@ export async function executorCatalog(paths, config, { fresh = false } = {}) {
  * valid 30 minutes. The user finishes there; bot-web polls `connectionState`.
  */
 export async function startConnection(paths, config, body) {
-  if (config === null) throw new GuardError(409, "Executor is not set up (openbots executor setup)");
+  if (config === null) throw new GuardError(409, "Apps aren't set up yet");
   if (!isRecord(body)) throw new GuardError(400, "body must be { app, requirement }");
   const app = seg(body.app, APP_ID, "app id");
   const requirement = seg(body.requirement, NAME, "requirement");
@@ -556,7 +556,7 @@ export async function startConnection(paths, config, body) {
 
 /** GET /v1/executor/connections/:id: `{ connection, state: pending|completed|expired|cancelled, account? }`. */
 export async function connectionState(paths, config, id) {
-  if (config === null) throw new GuardError(409, "Executor is not set up");
+  if (config === null) throw new GuardError(409, "Apps aren't set up yet");
   const connection = seg(id, CONNECTION_ID, "connection id");
   if (config.mode === "fake") {
     // Same as a real Executor: a completed connection changes the app list (C-001: no stale row).
@@ -579,7 +579,7 @@ export async function connectionState(paths, config, id) {
 }
 
 export async function cancelConnection(paths, config, id) {
-  if (config === null) throw new GuardError(409, "Executor is not set up");
+  if (config === null) throw new GuardError(409, "Apps aren't set up yet");
   const connection = seg(id, CONNECTION_ID, "connection id");
   if (config.mode === "fake") return fakeCancel(paths, config, id);
   await call(config, "POST", `/v1/account-connections/${connection}/cancel`, { body: {} });
@@ -592,7 +592,7 @@ export async function cancelConnection(paths, config, id) {
  * "manual"` means the service keeps the grant until the user revokes it there.
  */
 export async function disconnect(paths, config, body) {
-  if (config === null) throw new GuardError(409, "Executor is not set up");
+  if (config === null) throw new GuardError(409, "Apps aren't set up yet");
   if (!isRecord(body)) throw new GuardError(400, "body must be { app, requirement, account }");
   const app = seg(body.app, APP_ID, "app id");
   const requirement = seg(body.requirement, NAME, "requirement");
@@ -619,7 +619,7 @@ const DASHBOARD_PATHS = [/^\/apps$/, /^\/apps\/add$/, /^\/apps\/app_[A-Za-z0-9_-
 
 /** POST /v1/executor/dashboard-link { path }: a one-use (5 min) pairing link into Executor's dashboard at `path`. */
 export async function dashboardLink(config, body) {
-  if (config === null) throw new GuardError(409, "Executor is not set up");
+  if (config === null) throw new GuardError(409, "Apps aren't set up yet");
   if (config.mode === "fake") throw new GuardError(409, "the fake Executor has no dashboard");
   const target = typeof body?.path === "string" ? body.path : "/apps";
   if (!DASHBOARD_PATHS.some((pattern) => pattern.test(target))) throw new GuardError(400, "path must be /apps, /apps/add, /apps/<app id> or /accounts");

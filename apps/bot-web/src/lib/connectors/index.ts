@@ -20,7 +20,9 @@
  *   revokeBotGrants(slug)        revoke every app of the Bot
  *   startConnect(app, req)       an Executor connect link (open it), then pollConnection(id)
  *   disconnectAccount(app, req, account)
- *   turnOnApps()                 Turn on apps: the launcher sets up and starts Executor (then poll useExecutor)
+ *   turnOnApps()                 set apps up: the launcher installs and starts Executor (then poll useExecutor)
+ *   ensureAppsOn()               the first Connect or Add: apps on already, or set up now (one tap)
+ *   connectRemoteComputer(host)  "Use another computer" (user@host): coming soon
  *   addCatalogApp(entry)         add an app from Executor's catalog (useAvailableApps lists it)
  *   addCustomApp(name, url)      add a custom app from an MCP server URL
  *   Neither add grants anything: a Bot gets an app only from its Apps page or a chat's card.
@@ -44,6 +46,7 @@ import type {
   ExecutorStatus,
   ExecutorTurnOn,
   GrantResult,
+  RemoteExecutorResult,
   RevokeResult,
 } from "@open-bots/bot-kit/control";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
@@ -204,6 +207,15 @@ export function useConnectorCatalog(): Loadable<ExecutorCatalog> {
   return useResource("catalog", keyed("catalog", (client) => client.executorCatalog()));
 }
 
+/** The catalog read now, past the launcher's cache (a one-tap Connect finds the app it just added), or null. */
+export async function readConnectorCatalog(): Promise<ExecutorCatalog | null> {
+  const client = launcherControlClient();
+  if (client === null) return null;
+  const result = await client.executorCatalog({ fresh: true });
+  void refreshConnectors("catalog");
+  return result.ok ? result.value : null;
+}
+
 export function useConnectorsOverview(): Loadable<ConnectorsOverview> {
   return useResource("overview", keyed("overview", (client) => client.connectorsOverview()));
 }
@@ -286,6 +298,8 @@ export function revealDetailsSection(setDetailsOpen: (open: boolean) => void, se
   };
   let first = true;
   const tick = () => {
+    // The page went away under the timer (a test's DOM torn down): nothing to reveal.
+    if (typeof document === "undefined") return done();
     const section = document.querySelector<HTMLElement>(`[data-section="${CSS.escape(sectionId)}"]`);
     if (section) {
       // The phone sheet opening sets its own focus and scroll after the first reveal (QA R3-004):
@@ -414,14 +428,45 @@ export async function turnOnApps({ timeoutMs = 180_000 }: { readonly timeoutMs?:
   const deadline = Date.now() + timeoutMs;
   let state: ExecutorTurnOn = started.value;
   while (state.state === "starting" && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    const status = await control.executor();
-    if (status.ok && status.value.turnOn) state = status.value.turnOn;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    // Through the shared cache, so the page's "Setting up apps… N%" moves with it.
+    let status: ExecutorStatus | null = null;
+    if (fetchers.has("executor")) {
+      await refreshConnectors("executor");
+      const cached = entries.get("executor")?.state;
+      status = cached && "value" in cached ? (cached.value as ExecutorStatus | null) : null;
+    } else {
+      const read = await control.executor();
+      status = read.ok ? read.value : null;
+    }
+    if (status?.turnOn) state = status.turnOn;
   }
   await afterWrite();
   await refreshConnectors("available");
-  if (state.state === "starting") return { ok: false, error: "Executor is still starting. Check again in a minute.", status: 0 };
-  return state.state === "failed" ? { ok: false, error: state.error ?? "Executor didn't start.", status: 0 } : { ok: true, value: state };
+  if (state.state === "starting") return { ok: false, error: "Apps are still setting up. Try again in a minute.", status: 0 };
+  return state.state === "failed" ? { ok: false, error: state.reason === "host" || state.reason === "install" ? "Apps couldn't be set up on this computer." : "Apps didn't start. Try again.", status: 0, code: `setup_${state.reason ?? "start"}` } : { ok: true, value: state };
+}
+
+/**
+ * One tap (2026-10-20): what the first Connect or Add calls before it goes on. Apps already
+ * answering: at once. Otherwise the launcher sets them up in the background (the dialog shows
+ * "Setting up apps… N%" from `useExecutor`) and this resolves once they answer, or with why not.
+ */
+export async function ensureAppsOn(): Promise<ActionResult<null>> {
+  const control = launcherControlClient();
+  if (control === null) return missing;
+  const status = await control.executor();
+  if (status.ok && status.value.configured && status.value.reachable) return { ok: true, value: null };
+  const result = await turnOnApps();
+  return result.ok ? { ok: true, value: null } : result;
+}
+
+/** "Use another computer": apps on another computer (user@host). Not built yet: the launcher answers `coming_soon`. */
+export async function connectRemoteComputer(host: string): Promise<ActionResult<RemoteExecutorResult>> {
+  const control = launcherControlClient();
+  if (control === null) return missing;
+  const result = await control.remoteExecutor(host);
+  return result.ok ? { ok: true, value: result.value } : { ok: false, error: result.error, status: result.status, ...(result.code === undefined ? {} : { code: result.code }) };
 }
 
 const added = async (result: ControlResult<AddedApp>): Promise<ActionResult<AddedApp>> => {

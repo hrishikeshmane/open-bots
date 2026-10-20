@@ -27,28 +27,32 @@ Status: connectors are tested end to end against Executor with a stand-in app. A
 - **Every app call is logged.** The Bot's activity log records each call without its inputs (only
   a hash). See [Safety](safety.md#every-app-call-is-logged).
 
-## Turn on apps
+## Connect an app
 
 Everything happens in the web app; no terminal needed.
 
-1. **Turn on apps.** Press **Connect apps** at the bottom of the sidebar (on a phone, in the account
-   menu) and press **Turn on apps**. OpenBots sets up Executor
-   (its keys are made on this computer and kept out of every Bot's reach) and starts it next to
-   the server. The first start downloads the pinned Executor package, so it takes a minute. A
-   Bot that asks for an app while apps are off has the same **Turn on apps** button on its card.
-   `openbots setup` asks "Turn on connected apps?" too. On a phone, Connect apps says to turn
-   apps on from your computer.
-2. **Add an app.** Add any app with an MCP server; a few are one tap. **Notion**, **Linear** and
-   **Atlassian** (Jira, Confluence) run their own MCP servers with OAuth sign-in, so **Add** on
-   one fills the form and Executor does the rest. **Add a custom app** takes any other service
-   with an MCP server: a name and its URL (`https://`, or `http://` only for a server on this
-   computer; no user name, password, query or fragment). Executor checks the server before it
-   saves anything. Adding an app gives it to no Bot. Gmail, Google Calendar, Slack and GitHub
-   need an app registered with the vendor, so set those up in Executor's own dashboard: **Open
-   Executor**, under the list.
-3. **Connect an account.** Press **Connect** on the app. Executor's own sign-in page opens in a
-   new tab; OpenBots never sees the password or the token.
-4. **Give a Bot access** (below).
+1. **Connect.** Press **Connect apps** at the bottom of the sidebar (on a phone, in the account
+   menu). It's a grid of apps: **Notion**, **Linear** and **Atlassian** (Jira, Confluence) are one
+   tap, since they run their own MCP servers with OAuth sign-in. Press **Connect** on one. The
+   first time, OpenBots sets apps up in the background: it downloads the pinned Executor release
+   (checked against the sha256 in `executor-pin.json`; a download that doesn't match installs
+   nothing), makes its keys on this computer, out of every Bot's reach, and starts it next to the
+   server. One quiet line says how far it is ("Setting up apps… 40%"). Then the app's own sign-in
+   page opens; OpenBots never sees the password or the token. A Bot that asks for an app before
+   apps are set up has **Set up apps** on its card, which does the same.
+2. **Add any other app** with an MCP server: **Add a custom app** takes a name and its URL
+   (`https://`, or `http://` only for a server on this computer; no user name, password, query or
+   fragment). OpenBots checks the server before it saves anything. Adding an app gives it to no
+   Bot. Gmail, Google Calendar, Slack and GitHub need an app registered with the vendor, so set
+   those up in the apps dashboard (Connect apps › **⋯** › **Open the apps dashboard**).
+3. **Give a Bot access** (below).
+
+**A computer that can't run apps.** Executor needs glibc 2.35 or newer (Amazon Linux 2 has
+2.26), and macOS or a glibc Linux. On an older system, or when the download fails, Connect apps
+still shows the grid with one line, "Apps need another computer", and **Use another computer**:
+a small dialog for `user@host`. Running apps on another computer over SSH is coming soon; for now
+the dialog says so. An Executor you already run elsewhere can be pointed at from the terminal
+(below).
 
 Executor can also list a catalog of apps from a catalog feed. It ships none, so by default only
 the one-tap and custom apps show. If you have a feed, pass it once with
@@ -63,11 +67,11 @@ them (its dashboard gives you a prompt for your coding agent).
 
 ### From the terminal
 
-The same steps, if you prefer:
+For scripts, the same setup:
 
 ```sh
 openbots executor setup   # creates its keys and config (managed by OpenBots)
-openbots executor start   # runs Executor next to the server, on 127.0.0.1:4312
+openbots executor start   # installs the pinned release if needed, runs it on 127.0.0.1:4312
 openbots executor status  # is it running (it never prints the key)
 ```
 

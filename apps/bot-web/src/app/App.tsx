@@ -1,4 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
+import { AnchoredToastProvider, ToastProvider } from "@open-bots/bot-ui/components/toast";
 import { TooltipProvider } from "@open-bots/bot-ui/components/tooltip";
 import { RouterProvider } from "@tanstack/react-router";
 
@@ -9,7 +10,12 @@ export function App() {
   return (
     <RegistryContext.Provider value={appAtomRegistry}>
       <TooltipProvider>
-        <RouterProvider router={router} />
+        {/* T3's toasts, mounted as its routes/__root.tsx does: top-right (a phone: across the top), under the chat's pill. */}
+        <ToastProvider>
+          <AnchoredToastProvider>
+            <RouterProvider router={router} />
+          </AnchoredToastProvider>
+        </ToastProvider>
       </TooltipProvider>
     </RegistryContext.Provider>
   );

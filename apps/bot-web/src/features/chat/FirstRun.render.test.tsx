@@ -1,0 +1,101 @@
+// @vitest-environment jsdom
+/**
+ * OpenBot's first-run bubbles (FirstRun.tsx): the script's words, a field that saves on Enter and
+ * then shows the answer, and the app cards: Connect opens the apps dialog, a connected app says so,
+ * and a computer that can't run apps says so in one line with no button.
+ */
+import { FIRST_RUN_COPY, FIRST_RUN_START, answerOwnerName, firstRunBubbles, type FirstRunBubble } from "@open-bots/bot-kit/bots";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+vi.mock("../../lib/bots", () => ({ renameBot: async () => ({ ok: true }), restartSessionsForEdit: async () => null, storeFirstRun: async () => ({ ok: true }) }));
+vi.mock("../../lib/connectors", () => ({ useExecutor: () => ({ status: "loading" }), useConnectorCatalog: () => ({ status: "loading" }) }));
+vi.mock("../../connection/control", () => ({ launcherControlClient: () => null }));
+vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "desktop" }) }));
+vi.mock("../connectors/parts", () => ({ AppMark: (props: { readonly slug: string }) => createElement("span", { "data-mark": props.slug }) }));
+vi.mock("../connectors/ConnectAppsPage", () => ({ ConnectAppsDialog: () => null }));
+
+const { FirstRunRow } = await import("./FirstRun");
+type Context = NonNullable<Parameters<typeof FirstRunRow>[0]["context"]>;
+
+let root: Root | null = null;
+let host: HTMLElement | null = null;
+afterEach(() => {
+  act(() => root?.unmount());
+  host?.remove();
+  root = null;
+  host = null;
+});
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function render(bubble: FirstRunBubble, context: Partial<Context> = {}) {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  const full: Context = { answer: async () => null, appsElsewhere: false, connected: new Set(), openApps: () => undefined, autoFocus: false, ...context };
+  act(() => root!.render(createElement(FirstRunRow, { bubble, context: full })));
+  return host;
+}
+const bubble = (firstRun: Parameters<typeof firstRunBubbles>[0], id: FirstRunBubble["id"]) => firstRunBubbles(firstRun).find((entry) => entry.id === id)!;
+
+describe("first-run bubbles", () => {
+  it("say the script's words", () => {
+    expect(render(bubble(FIRST_RUN_START, "hello")).textContent).toBe(FIRST_RUN_COPY.hello);
+  });
+
+  it("save a name on Enter, then show it", async () => {
+    const answers: Array<[string, string]> = [];
+    const view = render(bubble(FIRST_RUN_START, "ask-name"), { answer: async (id, text) => (answers.push([id, text]), null) });
+    const field = view.querySelector<HTMLInputElement>("[data-testid=first-run-field]")!;
+    expect(field.getAttribute("aria-label")).toBe("Your name");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "Ada");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(answers).toEqual([["ask-name", "Ada"]]);
+    const named = answerOwnerName(FIRST_RUN_START, "Ada");
+    if (!named.ok) throw new Error(named.error);
+    act(() => root!.unmount());
+    const answered = render(bubble(named.firstRun, "ask-name"));
+    expect(answered.querySelector("[data-testid=first-run-answer]")?.textContent).toBe("Ada");
+    expect(answered.querySelector("[data-testid=first-run-field]")).toBeNull();
+    // The Bot's name starts as OpenBot.
+    act(() => root!.unmount());
+    expect(render(bubble(named.firstRun, "ask-bot-name")).querySelector<HTMLInputElement>("[data-testid=first-run-field]")?.value).toBe("OpenBot");
+  });
+
+  it("show an error the save returns", async () => {
+    const view = render(bubble(FIRST_RUN_START, "ask-name"), { answer: async () => "Type a name first." });
+    await act(async () => {
+      view.querySelector("[data-testid=first-run-field]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(view.querySelector("[role=alert]")?.textContent).toBe("Type a name first.");
+  });
+
+  it("offer Gmail and Google Calendar: Connect opens the apps dialog, a connected one says so", () => {
+    const named = answerOwnerName(FIRST_RUN_START, "Ada");
+    if (!named.ok) throw new Error(named.error);
+    let opened = 0;
+    const view = render(bubble(named.firstRun, "apps"), { openApps: () => void (opened += 1), connected: new Set(["google-calendar"]) });
+    const cards = [...view.querySelectorAll<HTMLElement>("[data-testid=first-run-app]")];
+    expect(cards.map((card) => card.dataset.app)).toEqual(["gmail", "google-calendar"]);
+    expect(cards[0]!.textContent).toContain("Gmail");
+    act(() => cards[0]!.querySelector<HTMLButtonElement>("[data-testid=first-run-connect]")!.click());
+    expect(opened).toBe(1);
+    expect(cards[1]!.querySelector("[data-testid=first-run-app-connected]")?.textContent).toBe("Connected");
+  });
+
+  it("on a computer that can't run apps: one quiet line, no button and no command", () => {
+    const named = answerOwnerName(FIRST_RUN_START, "Ada");
+    if (!named.ok) throw new Error(named.error);
+    const view = render(bubble(named.firstRun, "apps"), { appsElsewhere: true });
+    expect(view.querySelectorAll("[data-testid=first-run-connect]")).toHaveLength(0);
+    const lines = [...view.querySelectorAll("[data-testid=first-run-apps-elsewhere]")].map((line) => line.textContent);
+    expect(lines).toEqual([FIRST_RUN_COPY.appsElsewhere, FIRST_RUN_COPY.appsElsewhere]);
+    expect(view.textContent).not.toMatch(/openbots |npm |\$ /);
+  });
+});

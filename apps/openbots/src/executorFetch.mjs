@@ -1,0 +1,283 @@
+// The managed Executor from its own GitHub release: the archive executor.sh's install.sh fetches
+// (`executor-<version>-<platform>-<arch>.tgz` beside the release's SHA256SUMS), pinned by sha256
+// in executor-pin.json the way t3-pin.json pins the chat server (serverFetch.mjs):
+//
+//   { "version": "2.0.0-beta.18", "sumsSha256": "<sha256 of SHA256SUMS>",
+//     "archives": { "linux-x64": { "sha256": "…", "size": 185534604 }, "darwin-arm64": { "sha256": "…" } } }
+//
+// Turn on apps (the web app's first Connect), `openbots executor start` and `openbots start` call
+// `ensureExecutorRuntime`: an installed runtime that matches the pin is used as it is; otherwise the
+// archive comes from the download cache ($OPEN_BOTS_CACHE_DIR/executor/<sha256>.tgz, checked whole),
+// else from OPEN_BOTS_EXECUTOR_ARCHIVE (a file, checked against the same pin), else the release:
+// its SHA256SUMS first (its own sha256 must be the pin's, and its line for this archive the pinned
+// one), then the archive, streamed at most its pinned size and checked (size, then sha256) before
+// anything reads it. It is unpacked from the same open fd into a staging dir (no links, no
+// owners), its `executor --version` must say the pinned version, and only then is it renamed into
+// <state>/executor/runtime/<version>-<platform>/. Any failure removes what it made: a bad checksum
+// installs nothing.
+import { spawnSync } from "node:child_process";
+import * as crypto from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+import { cacheDir, fetchHttps, openHttps } from "./compatFetch.mjs";
+import { firstLink } from "./install.mjs";
+import { APP_DIR, REPO_ROOT } from "./paths.mjs";
+import { parseSums, platformKey, requirePrivateDir, SERVER_PLATFORM_KEYS } from "./serverFetch.mjs";
+
+export const EXECUTOR_RELEASES = "https://github.com/UsefulSoftwareCo/executor/releases/download";
+export const EXECUTOR_PIN_FILE = "executor-pin.json";
+/** Every pin names these (a release without one fails `executorPinFromSums`); darwin-x64 when listed. */
+export const EXECUTOR_PLATFORMS = Object.freeze(["linux-x64", "linux-arm64", "darwin-arm64"]);
+export const OPTIONAL_EXECUTOR_PLATFORMS = Object.freeze(["darwin-x64"]);
+/** The most an archive whose pin has no size may be (linux-x64 was 186 MB at 2.0.0-beta.18). */
+export const MAX_EXECUTOR_ARCHIVE_BYTES = 768 * 1024 * 1024;
+const SHA256 = /^[0-9a-f]{64}$/;
+const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/;
+const STAMP = ".openbots-runtime.json";
+
+export const isExecutorVersion = (version) => typeof version === "string" && version.length <= 64 && VERSION.test(version) && !version.includes("..");
+export const executorArchiveName = (version, key) => `executor-${version}-${key}.tgz`;
+export const executorReleaseUrl = (version) => `${EXECUTOR_RELEASES}/executor@${version}`;
+
+/** The pin this launcher carries: the package's own executor-pin.json, else the checkout's. */
+export function executorPinFile(appDir = APP_DIR, repoRoot = REPO_ROOT) {
+  const packaged = path.join(appDir, EXECUTOR_PIN_FILE);
+  return fs.existsSync(packaged) ? packaged : path.join(repoRoot, EXECUTOR_PIN_FILE);
+}
+
+export function readExecutorPin(file = executorPinFile()) {
+  let pin;
+  try {
+    pin = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new Error(`${file} can't be read (${error.code ?? error.message}): this copy of OpenBots is incomplete`);
+  }
+  if (!isExecutorVersion(pin?.version)) throw new Error(`${file} names no Executor release`);
+  if (!SHA256.test(String(pin.sumsSha256 ?? ""))) throw new Error(`${file} has no sumsSha256`);
+  return pin;
+}
+
+/** executor-pin.json for `version` from its release's SHA256SUMS (the file's own sha256 and each platform's line). */
+export function executorPinFromSums(version, text, { pinnedAt = new Date().toISOString().slice(0, 10) } = {}) {
+  if (!isExecutorVersion(version)) throw new Error(`${JSON.stringify(version)} isn't an Executor version`);
+  const sums = parseExecutorSums(text);
+  const missing = EXECUTOR_PLATFORMS.filter((key) => !sums.has(executorArchiveName(version, key)));
+  if (missing.length > 0) throw new Error(`Executor ${version}'s SHA256SUMS has no archive for ${missing.join(", ")}`);
+  const archives = {};
+  for (const key of [...EXECUTOR_PLATFORMS, ...OPTIONAL_EXECUTOR_PLATFORMS]) {
+    const sha256 = sums.get(executorArchiveName(version, key));
+    if (sha256) archives[key] = { sha256 };
+  }
+  return { version, pinnedAt, sumsSha256: crypto.createHash("sha256").update(String(text)).digest("hex"), archives };
+}
+
+/** SHA256SUMS as executor.sh writes it (`<sha256>  ./<file>`) or plain sha256sum: `Map<name, sha256>`. */
+export function parseExecutorSums(text) {
+  return parseSums(
+    String(text)
+      .split("\n")
+      .map((line) => line.replace(/^([0-9a-f]{64}) ([ *])\.\//, "$1 $2"))
+      .join("\n"),
+  );
+}
+
+/** This platform's pinned archive `{ version, key, name, url, sumsUrl, sumsSha256, sha256, size }`. */
+export function executorArchivePin(pin, key = platformKey()) {
+  if (!isExecutorVersion(pin?.version)) throw new Error("executor-pin.json names no Executor release");
+  if (!SERVER_PLATFORM_KEYS.includes(key)) throw new Error(`${JSON.stringify(key)} isn't a platform Executor is built for`);
+  const archive = pin.archives?.[key];
+  if (archive === undefined) throw new Error(`Executor has no build for ${key}`);
+  if (!SHA256.test(String(archive?.sha256 ?? ""))) throw new Error(`executor-pin.json's ${key} archive has no sha256`);
+  const size = archive.size ?? null;
+  if (size !== null && !(Number.isSafeInteger(size) && size > 0)) throw new Error(`executor-pin.json's ${key} archive size isn't a byte count`);
+  const name = executorArchiveName(pin.version, key);
+  const base = executorReleaseUrl(pin.version);
+  return { version: pin.version, key, name, url: `${base}/${name}`, sumsUrl: `${base}/SHA256SUMS`, sumsSha256: pin.sumsSha256, sha256: archive.sha256, size };
+}
+
+/** Where a managed Executor runtime is installed under the state root. */
+export const executorRuntimeDir = (paths, want) => path.join(paths.executorDir ?? path.join(paths.root, "executor"), "runtime", `${want.version}-${want.key}`);
+const binaryName = (want) => (want.key.startsWith("win32-") ? "executor.exe" : "executor");
+const stampOf = (want) => JSON.stringify({ version: want.version, key: want.key, sha256: want.sha256 });
+
+/** The installed runtime `{ dir, binary, version }` when it is the pinned one, else null. */
+export function installedExecutorRuntime(paths, want) {
+  const dir = executorRuntimeDir(paths, want);
+  let stamp;
+  try {
+    stamp = fs.readFileSync(path.join(dir, STAMP), "utf8");
+  } catch {
+    return null;
+  }
+  const binary = path.join(dir, binaryName(want));
+  return stamp === stampOf(want) && fs.statSync(binary, { throwIfNoEntry: false })?.isFile() ? { dir, binary, version: want.version } : null;
+}
+
+/** Throws unless the open `fd` is the pinned archive: its size first (a truncated download), then its sha256. */
+function checkFd(fd, label, want) {
+  const size = fs.fstatSync(fd).size;
+  if (want.size !== null && size !== want.size) throw new Error(`${label} is ${size} bytes, the pinned ${want.name} is ${want.size}: a truncated download or another file`);
+  if (want.size === null && size > MAX_EXECUTOR_ARCHIVE_BYTES) throw new Error(`${label} is ${size} bytes, more than an Executor archive can be`);
+  const hash = crypto.createHash("sha256");
+  const chunk = Buffer.alloc(1024 * 1024);
+  for (let at = 0; ; ) {
+    const read = fs.readSync(fd, chunk, 0, chunk.length, at);
+    if (read === 0) break;
+    hash.update(chunk.subarray(0, read));
+    at += read;
+  }
+  const got = hash.digest("hex");
+  if (got !== want.sha256) throw new Error(`${label} has sha256 ${got.slice(0, 16)}…, not the pinned ${want.sha256.slice(0, 16)}… of ${want.name}`);
+}
+
+/** Throws unless `file` is the pinned archive. */
+export function checkExecutorArchive(file, want) {
+  const fd = fs.openSync(file, "r");
+  try {
+    checkFd(fd, file, want);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** The release's SHA256SUMS, checked: its own sha256 is the pin's and it lists this archive with the pinned sha256. */
+export async function checkReleaseSums(want, { fetchImpl = fetch } = {}) {
+  const { status, buffer } = await fetchHttps(want.sumsUrl, { fetchImpl, maxBytes: 64 * 1024 });
+  if (buffer === null) throw new Error(`${want.sumsUrl}: HTTP ${status}`);
+  const got = crypto.createHash("sha256").update(buffer).digest("hex");
+  if (got !== want.sumsSha256) throw new Error(`Executor ${want.version}'s SHA256SUMS has sha256 ${got.slice(0, 16)}…, not the pinned ${want.sumsSha256.slice(0, 16)}…`);
+  const listed = parseExecutorSums(buffer.toString("utf8")).get(want.name);
+  if (listed !== want.sha256) throw new Error(`Executor ${want.version}'s SHA256SUMS ${listed ? "lists another sha256 for" : "doesn't list"} ${want.name}`);
+}
+
+/**
+ * Downloads the pinned archive to `dest` (https only, at most its pinned size, through a temp file
+ * beside it), checks it whole, then renames it into place. `onBytes(done, total)` as it streams.
+ */
+export async function downloadExecutorArchive(want, dest, { fetchImpl = fetch, onBytes = () => {}, timeoutMs = 30 * 60_000 } = {}) {
+  const max = want.size ?? MAX_EXECUTOR_ARCHIVE_BYTES;
+  const tmp = `${dest}.tmp-${process.pid}-${Date.now()}`;
+  try {
+    const { response } = await openHttps(want.url, { fetchImpl, timeoutMs });
+    if (!response.ok) throw new Error(`${want.url}: HTTP ${response.status}`);
+    const declared = Number(response.headers?.get?.("content-length") ?? NaN);
+    if (Number.isFinite(declared) && declared > max) throw new Error(`${want.url} is ${declared} bytes, more than the pinned ${max}`);
+    const total = want.size ?? (Number.isFinite(declared) ? declared : null);
+    const out = fs.openSync(tmp, "w", 0o600);
+    let size = 0;
+    try {
+      const reader = response.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.length;
+        if (size > max) {
+          await reader.cancel().catch(() => {});
+          throw new Error(`${want.url} is more than the pinned ${max} bytes`);
+        }
+        fs.writeSync(out, value);
+        onBytes(size, total);
+      }
+    } finally {
+      fs.closeSync(out);
+    }
+    checkExecutorArchive(tmp, want);
+    fs.renameSync(tmp, dest);
+    return dest;
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
+/** The pinned archive in the private download cache: a cached copy checked, else OPEN_BOTS_EXECUTOR_ARCHIVE, else downloaded (sums first). */
+async function ensureArchive(want, { cache, fetchImpl, offline, onBytes, log }) {
+  requirePrivateDir(cache, { create: true });
+  const dir = path.join(cache, "executor");
+  requirePrivateDir(dir, { create: true });
+  const cached = path.join(dir, `${want.sha256}.tgz`);
+  if (offline) {
+    checkExecutorArchive(offline, want);
+    return offline;
+  }
+  if (fs.existsSync(cached)) {
+    try {
+      checkExecutorArchive(cached, want);
+      return cached;
+    } catch (error) {
+      log(`the cached Executor archive is damaged (${error.message}): downloading it again`);
+      fs.rmSync(cached, { force: true });
+    }
+  }
+  await checkReleaseSums(want, { fetchImpl });
+  log(`downloading Executor ${want.version} for ${want.key}${want.size ? ` (${Math.round(want.size / 1048576)} MB)` : ""}, pinned by sha256`);
+  return downloadExecutorArchive(want, cached, { fetchImpl, onBytes });
+}
+
+/** Unpacks the checked archive (from one open fd, so tar reads the bytes that were checked) into a staging dir under `parent`. */
+function unpack(file, want, parent) {
+  const fd = fs.openSync(file, "r");
+  const staging = fs.mkdtempSync(path.join(parent, ".executor-staging-"));
+  try {
+    checkFd(fd, file, want);
+    const untar = spawnSync("tar", ["-xzf", "-", "-C", staging, "--strip-components=1", "--no-same-owner"], { encoding: "utf8", stdio: [fd, "pipe", "pipe"] });
+    if (untar.status !== 0) throw new Error(`the Executor archive ${want.name} doesn't unpack: ${(untar.stderr || untar.error?.message || "").trim().slice(0, 300)}`);
+    const link = firstLink(staging);
+    if (link) throw new Error(`the Executor archive holds a symbolic link (${path.relative(staging, link)}); refusing it`);
+    if (!fs.statSync(path.join(staging, binaryName(want)), { throwIfNoEntry: false })?.isFile()) throw new Error(`the Executor archive ${want.name} has no executable`);
+    return staging;
+  } catch (error) {
+    fs.rmSync(staging, { recursive: true, force: true });
+    throw error;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** `executor --version` must print `executor v<version>` (install.sh's trial): it runs on this computer. */
+function trialRun(binary, want) {
+  const run = spawnSync(binary, ["--version"], { encoding: "utf8", timeout: 30_000, env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", DO_NOT_TRACK: "1", EXECUTOR_DISABLE_ANALYTICS: "1", EXECUTOR_NO_UPDATE_CHECK: "1" } });
+  const said = String(run.stdout ?? "").trim();
+  if (said !== `executor v${want.version}`) throw new Error(`Executor ${want.version} didn't start on this computer${run.stderr ? `: ${String(run.stderr).trim().split("\n")[0].slice(0, 200)}` : ""}`);
+}
+
+/**
+ * The pinned Executor runtime for this state root, installed if it isn't: `{ dir, binary, version, installed }`.
+ * `onProgress({ phase: "download" | "unpack" | "check", percent })` (percent of the download, 0-100).
+ */
+export async function ensureExecutorRuntime(paths, { pin = readExecutorPin(), key = platformKey(), cache = cacheDir(), fetchImpl = fetch, offline = process.env.OPEN_BOTS_EXECUTOR_ARCHIVE || null, onProgress = () => {}, log = () => {}, trial = trialRun } = {}) {
+  const want = executorArchivePin(pin, key);
+  const present = installedExecutorRuntime(paths, want);
+  if (present) return { ...present, installed: false };
+  onProgress({ phase: "download", percent: 0 });
+  const archive = await ensureArchive(want, {
+    cache,
+    fetchImpl,
+    offline: offline ? path.resolve(offline) : null,
+    log,
+    onBytes: (done, total) => {
+      if (total) onProgress({ phase: "download", percent: Math.min(100, Math.floor((done / total) * 100)) });
+    },
+  });
+  onProgress({ phase: "unpack", percent: 100 });
+  const target = executorRuntimeDir(paths, want);
+  const parent = path.dirname(target);
+  fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
+  const staging = unpack(archive, want, parent);
+  try {
+    onProgress({ phase: "check", percent: 100 });
+    trial(path.join(staging, binaryName(want)), want);
+    fs.writeFileSync(path.join(staging, STAMP), stampOf(want), { mode: 0o600 });
+    fs.rmSync(target, { recursive: true, force: true });
+    fs.renameSync(staging, target);
+  } catch (error) {
+    fs.rmSync(staging, { recursive: true, force: true });
+    throw error;
+  }
+  // Older runtimes go (one version is kept per state root).
+  for (const name of fs.readdirSync(parent)) {
+    if (name !== path.basename(target) && !name.startsWith(".")) fs.rmSync(path.join(parent, name), { recursive: true, force: true });
+  }
+  log(`installed Executor ${want.version} in ${target}`);
+  return { dir: target, binary: path.join(target, binaryName(want)), version: want.version, installed: true };
+}

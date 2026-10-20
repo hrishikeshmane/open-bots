@@ -252,7 +252,7 @@ try {
     // The toast's title, its description (a Stop pauses every handoff, roster stopNotice) and Turn back on.
     check(
       "and says so, with handoffs paused and Turn back on",
-      `(async () => { const notice = await until(() => document.querySelector("[data-testid=roster-notice]")); const words = notice?.firstElementChild; return [words?.children[0]?.textContent ?? null, words?.children[1]?.textContent ?? null, notice?.querySelector("[data-testid=toast-action]")?.textContent ?? null]; })()`,
+      `(async () => { const notice = await until(() => document.querySelector("[data-slot=toast-viewport] > [data-position]")); return [notice?.querySelector("[data-slot=toast-title]")?.textContent ?? null, notice?.querySelector("[data-slot=toast-description]")?.textContent ?? null, notice?.querySelector("[data-slot=toast-action]")?.textContent ?? null]; })()`,
       ["Stopped 2 Bots", "Handoffs are paused for all Bots until you turn them back on.", "Turn back on"],
     ),
     check("a Bot waiting on you is not stopped", `row("${chief}").dataset.status`, "needs-you"),

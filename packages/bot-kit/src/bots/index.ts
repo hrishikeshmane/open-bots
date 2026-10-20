@@ -1,10 +1,11 @@
 /**
  * @open-bots/bot-kit/bots: the Bot lifecycle (F2), pure and surface-agnostic.
  *
- *   templates            BOT_TEMPLATES, findTemplate, BLANK_PERSONA
+ *   templates            BOT_TEMPLATES, OPENBOT_TEMPLATE, findTemplate, BLANK_PERSONA
  *   avatar               BOT_COLORS, SHAPE_NAMES, suggestAvatar
  *   persona              renderPersonaFiles, renderMemoryFiles, renderBotFolder, OPEN_BOTS_RULES
  *   plan                 BotDraft, validateDraft, planNewBot, planDuplicate, planEdit, newBotState, withPlacement, withIntro
+ *   firstRun             OpenBot's scripted first run: firstRunBubbles, answerOwnerName/answerBotName/skipFirstRun, withOwnerName
  *   intro                the creation intro turn: introMessage, isIntroMessage/introBody (the chat's chip), introIds
  *   routines             planRoutines, toT3Schedule, exportRoutines, describeSchedule
  *   bundle               buildExport, parseImport, planImport, shareFileKind (.openbots.json; .openbot.json still imports)
@@ -21,6 +22,7 @@ export * from "./avatar.ts";
 export * from "./bundle.ts";
 export * from "./chats.ts";
 export * from "./directory.ts";
+export * from "./firstRun.ts";
 export * from "./hidden.ts";
 export * from "./intro.ts";
 export * from "./lint.ts";

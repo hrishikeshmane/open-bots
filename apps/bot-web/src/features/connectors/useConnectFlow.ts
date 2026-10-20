@@ -2,7 +2,9 @@
  * The connect flow for one app: ask the launcher for Executor's one-use connect link, open it in a
  * new tab (Executor's own sign-in page: open-bots never sees the password or token), then poll
  * until the connection completes, expires or is cancelled. The tab is opened during the click
- * (popup blockers) and pointed at the link once it arrives.
+ * (popup blockers) and pointed at the link once it arrives. A connect that continues after apps
+ * were set up (one tap: `startAppConnect` after `ensureAppsOn`) may have no click left to open a
+ * tab with: the row then offers the sign-in page as a link (`tabOpened: false`).
  *
  * The flow is kept per app id, outside the row (B3): once connected, the refreshed catalog moves
  * the app from "Not connected" to "Connected", which remounts its row, and the new row still shows
@@ -21,7 +23,7 @@ import { cancelConnect, pollConnection, startConnect } from "../../lib/connector
 export type ConnectFlow =
   | { readonly status: "idle" }
   | { readonly status: "starting" }
-  | { readonly status: "waiting"; readonly connection: string; readonly url: string | null; readonly expiresAt: string | null }
+  | { readonly status: "waiting"; readonly connection: string; readonly url: string | null; readonly expiresAt: string | null; readonly tabOpened: boolean }
   | { readonly status: "done"; readonly account: ConnectionState["account"] | null; readonly seen: boolean }
   | { readonly status: "failed"; readonly error: string };
 
@@ -68,6 +70,35 @@ export function resetConnectFlow(app: Pick<CatalogApp, "id">) {
   if (flows.has(app.id)) setAppFlow(app.id, IDLE);
 }
 
+/**
+ * Starts the connect flow for `app` (outside a row: the one-tap Connect continues here once apps
+ * are set up and the app is added). Opens the tab now, while a click may still count.
+ */
+export async function startAppConnect(app: CatalogApp, requirement: string): Promise<void> {
+  const key = app.id;
+  // Opened now, while the click still counts as a user gesture; pointed at the link below.
+  const opened = typeof window === "undefined" ? null : window.open("about:blank", "_blank");
+  if (opened) opened.opener = null;
+  tabs.set(key, opened);
+  cancelRequested.delete(key);
+  setAppFlow(key, { status: "starting" });
+  const result = await startConnect(app, requirement);
+  if (result.ok && cancelRequested.delete(key)) {
+    // Cancelled before the link arrived: don't leave it pending.
+    opened?.close();
+    await cancelConnect(result.value.connection);
+    return;
+  }
+  if (!result.ok) {
+    opened?.close();
+    setAppFlow(key, { status: "failed", error: result.error });
+    return;
+  }
+  if (result.value.url === null) opened?.close();
+  else if (opened) opened.location.href = result.value.url;
+  setAppFlow(key, { status: "waiting", connection: result.value.connection, url: result.value.url, expiresAt: result.value.expiresAt, tabOpened: opened !== null });
+}
+
 export function useConnectFlow(app: CatalogApp | null, requirement: string | null) {
   const key = app?.id ?? "";
   const flow = useSyncExternalStore(
@@ -102,28 +133,8 @@ export function useConnectFlow(app: CatalogApp | null, requirement: string | nul
 
   const start = useCallback(async () => {
     if (app === null || requirement === null) return;
-    // Opened now, while the click still counts as a user gesture; pointed at the link below.
-    const opened = typeof window === "undefined" ? null : window.open("about:blank", "_blank");
-    if (opened) opened.opener = null;
-    tabs.set(key, opened);
-    cancelRequested.delete(key);
-    setAppFlow(key, { status: "starting" });
-    const result = await startConnect(app, requirement);
-    if (result.ok && cancelRequested.delete(key)) {
-      // Cancelled before the link arrived: don't leave it pending in Executor.
-      opened?.close();
-      await cancelConnect(result.value.connection);
-      return;
-    }
-    if (!result.ok) {
-      opened?.close();
-      setAppFlow(key, { status: "failed", error: result.error });
-      return;
-    }
-    if (result.value.url === null) opened?.close();
-    else if (opened) opened.location.href = result.value.url;
-    setAppFlow(key, { status: "waiting", connection: result.value.connection, url: result.value.url, expiresAt: result.value.expiresAt });
-  }, [app, requirement, key]);
+    await startAppConnect(app, requirement);
+  }, [app, requirement]);
 
   const cancel = useCallback(async () => {
     if (flow.status === "starting") cancelRequested.add(key);

@@ -21,9 +21,8 @@ import { APP_NAME } from "../../app/version";
 import { useLauncherControl } from "../../connection/control";
 import { useBotDirectory } from "../../lib/bots";
 import { writePrefs } from "../../lib/prefs";
+import { useOpenBotStart } from "../bots/OpenBotStarter";
 import { TemplateTiles } from "../bots/TemplateTiles";
-import { TurnOnApps } from "../connectors/AppsStart";
-import { useExecutor } from "../../lib/connectors";
 import { recheck, refreshLauncher } from "../connection/launcher";
 import { CommandLine, launcherCli, PHONE_TAP, StatusGlyph } from "../connection/ui";
 import { ActionButton } from "./ReadinessChecklist";
@@ -65,11 +64,6 @@ function usePolling(environmentId: EnvironmentId | null, active: boolean, signIn
   }, [environmentId, active, signIn]);
 }
 
-function ExecutorTurnOn() {
-  const executor = useExecutor();
-  return <TurnOnApps size="sm" status={"value" in executor ? (executor.value ?? null) : null} />;
-}
-
 /** Actions whose button is the fix itself (Set up, Connect, Pair): the row needs no hint beside it. */
 const FIX_BUTTONS: ReadonlySet<string> = new Set(["ensure-bots", "ensure-codex-bots", "connect", "pair-control"]);
 
@@ -105,10 +99,7 @@ function StepRow(props: { readonly item: ReadinessCheck; readonly environmentId:
           </div>
         ) : null}
         {/* No Re-check: the wizard polls. */}
-        {item.id === "executor" ? (
-          // Apps: M10's one Turn on apps (the launcher starts Executor), never a second control.
-          <ExecutorTurnOn />
-        ) : item.action === "refresh-bots" || item.action === "refresh-codex-bots" ? null : (
+        {item.action === "refresh-bots" || item.action === "refresh-codex-bots" ? null : (
           <ActionButton environmentId={props.environmentId} httpBaseUrl={props.httpBaseUrl} item={item} />
         )}
       </div>
@@ -143,6 +134,8 @@ export function SetupWizard() {
 
   const blocked = wizard.needed;
   const toBot = firstBot ? `/bots/${firstBot.slug}` : null;
+  // No Bots yet: OpenBot is made here and opened (OpenBotStarter), so setup waits for it.
+  const openBot = useOpenBotStart().due;
   useEffect(() => {
     if (!answered) return;
     if (blocked) {
@@ -151,8 +144,9 @@ export function SetupWizard() {
     }
     // Nothing blocks: straight into the first Bot's chat, or Home (its empty state offers the templates).
     // Once the wizard was on screen and only the first Bot is left, it stays for step 3.
+    if (toBot === null && openBot) return;
     if (!shown || toBot !== null) finish(toBot ?? "/");
-  }, [answered, blocked, shown, toBot, finish]);
+  }, [answered, blocked, shown, toBot, finish, openBot]);
 
   const current = wizard.steps[Math.min(wizard.current, wizard.steps.length - 1)]!;
   usePolling(environmentId, shown, current.id === "sign-in");
@@ -185,7 +179,11 @@ export function SetupWizard() {
           </p>
         </WizardHeader>
         <WizardPanel>
-          {current.id === "first-bot" ? (
+          {current.id === "first-bot" && openBot ? (
+            <p className="flex items-center gap-2 text-[13px] text-muted-foreground" data-testid="wizard-openbot">
+              <Spinner className="size-4" /> Setting up OpenBot…
+            </p>
+          ) : current.id === "first-bot" ? (
             <TemplateTiles compact onCreated={() => writePrefs({ welcome: { seenAt: new Date().toISOString() } })} />
           ) : current.state === "checking" ? (
             <p className="flex items-center gap-2 text-[13px] text-muted-foreground" data-testid="wizard-checking">

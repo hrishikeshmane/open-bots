@@ -427,7 +427,7 @@ I checked the imports of each candidate below.
 | Home dashboard, `W/features/home/HomePage.tsx:236-290` | `NoActiveThreadState.tsx` pattern over `components/ui/empty.tsx` (**already copied**, used in 2 places) | pattern plus our copy | Replace it with an empty state. |
 | Account health dot, `AccountEntry.tsx` | `components/ConnectionStatusDot.tsx` | adapted (`client-runtime/connection`) | Port at the next touch. |
 | `UI/components/collapsible-section-header.tsx` | the same file | copy (done), **used nowhere** | Use it for the Bot panel headings and the Settings folds, or drop it from the manifest. |
-| Toasts, `UI/components/toast.tsx` | `components/ui/toast.tsx` imports app stores | ours by design | Keep. |
+| Toasts, `UI/components/toast.tsx` | `components/ui/toast.tsx` imports app stores | adapted (2026-10-20: the thread filter dropped) | **Replaced** with T3's: top-right under the pill. |
 | Shortcut list in Settings and the `?` sheet | T3 shows keys in tooltips and a keybindings panel | | **Our own duplicate.** Keep the `?` sheet only. |
 
 ---

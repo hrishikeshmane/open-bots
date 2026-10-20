@@ -152,7 +152,7 @@ function GrantEditorBody(props: DialogProps) {
               </span>
               {flow.flow.status === "starting" || flow.flow.status === "waiting" ? (
                 <Button className={PHONE_TAP} onClick={() => void flow.cancel()} size="sm" variant="ghost">
-                  <Spinner className="size-3.5" /> {flow.flow.status === "starting" ? "Opening Executor…" : "Finish in the Executor tab"}
+                  <Spinner className="size-3.5" /> {flow.flow.status === "starting" ? "Opening sign-in…" : "Finish signing in in the new tab"}
                 </Button>
               ) : flow.flow.status === "done" ? null : (
                 <Button className={PHONE_TAP} data-testid="app-grant-sign-in-button" onClick={() => void flow.start()} size="sm" variant="outline">

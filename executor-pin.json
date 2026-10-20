@@ -1,0 +1,20 @@
+{
+  "version": "2.0.0-beta.18",
+  "pinnedAt": "2026-10-20",
+  "sumsSha256": "2f084e25024a225dceb9aaf51d082ddf58a347adc6d6ce2e27a2a6862e048126",
+  "archives": {
+    "linux-x64": {
+      "sha256": "e155f448acbd8db882cb3c9183a75b7dcc843f3a55bb22aa543ba6c522c7f107",
+      "size": 185534604
+    },
+    "linux-arm64": {
+      "sha256": "f81064f8b90db0cbadce46151faf2ce2db0951ac64bbc754d4cf57bc7fc3e4a7"
+    },
+    "darwin-arm64": {
+      "sha256": "ebe2af40a3b25cd6abc4a9c489ecf7fb9e53deed76a111ced22f1c6a80d7c0ac"
+    },
+    "darwin-x64": {
+      "sha256": "6b2a73e151724e60b5bccf591e0da6db1d7fa6f69ffb27a848a5540fff4a2875"
+    }
+  }
+}

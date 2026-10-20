@@ -109,7 +109,9 @@ describe("validateBotState", () => {
     assert.equal(validateBotState(both), both);
     // The highest intro attempt whose ids were used (one T3 refused included).
     const attempted = botState("chief", { intro: { status: "pending", attempt: 2 } });
-    assert.equal(validateBotState(attempted), attempted);
+    assert.equal(validateBotState(attempted), attempted);    // OpenBot's scripted first run.
+    const firstRun = botState("openbot", { firstRun: { script: "openbot", step: "done", ownerName: "Ada", botName: "Penny", at: T } });
+    assert.equal(validateBotState(firstRun), firstRun);
   });
 
   const cases = [
@@ -144,6 +146,9 @@ describe("validateBotState", () => {
     ["a bad intro message id", () => botState("a", { intro: { status: "sent", messageId: "../x" } }), /intro\.messageId: must be an id/],
     ["an intro attempt that is no whole number from 1", () => botState("a", { intro: { status: "sent", attempt: 0 } }), /intro\.attempt: must be a whole number from 1 to 9999/],
     ["a fractional intro attempt", () => botState("a", { intro: { status: "sent", attempt: 1.5 } }), /intro\.attempt: must be a whole number/],
+    ["an unknown first-run step", () => botState("a", { firstRun: { script: "openbot", step: "intro" } }), /firstRun\.step: must be one of name, bot-name, done/],
+    ["a multi-line owner name", () => botState("a", { firstRun: { script: "openbot", step: "bot-name", ownerName: "A\nB" } }), /firstRun\.ownerName: must be a single line/],
+    ["an unknown first-run key", () => botState("a", { firstRun: { script: "openbot", step: "name", text: "hi" } }), /firstRun\.text: unknown key/],
     ["a negative usage count", () => botState("a", { usage: { windowStartedAt: T, runs: -1 } }), /usage\.runs: must be a non-negative integer/],
     ["a known destination that isn't a hash (an address)", () => botState("a", { knownDestinations: ["mail:lilet@northwind.example"] }), /knownDestinations\[0\]: must be 16 lowercase hex digits/],
     ["a repeated known destination", () => botState("a", { knownDestinations: ["0123456789abcdef", "0123456789abcdef"] }), /knownDestinations: must not repeat an id/],

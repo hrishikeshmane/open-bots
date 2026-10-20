@@ -387,6 +387,36 @@ describe.skipIf(!hasFake)("feed: fake-agent scripts", () => {
     expect(only(derive(done, openAll(done)), "outcome")[0]).toMatchObject({ icon: "answered", detail: "Offsite venue: Lisbon · Anything else?: Avoid Nov 13 mornings" });
   });
 
+  it("a Bot's AskUserQuestion is a question card, never an approval, even when its words say always or allow (ftux item 1)", () => {
+    const stream = fake("question.lisbon");
+    const step = stepWhere(stream, (view) => view.pending.questions.length > 0);
+    const ask = (question: string, header: string, labels: ReadonlyArray<string>) => ({
+      // T3 ids a Claude AskUserQuestion field by its question text.
+      id: question,
+      header,
+      question,
+      options: labels.map((label) => ({ label, description: label, value: label })),
+      multiSelect: false,
+      allowCustomAnswer: true,
+      required: true,
+      initialAnswer: null,
+    });
+    const fast = ask("Who always gets a fast reply?", "Fast replies", ["My manager", "Direct reports", "Customers/clients", "Family"]);
+    const three = [
+      ask("When should the morning brief arrive, and how long should it be?", "Morning brief", ["7am, short", "8am, detailed"]),
+      fast,
+      ask("Should I always allow myself to draft replies for you to approve?", "Allow drafts", ["Yes, draft them", "Ask me each time"]),
+    ];
+    for (const questions of [[fast], three]) {
+      const chat: ThreadChatView = { ...step, pending: { ...step.pending, questions: step.pending.questions.map((question) => ({ ...question, nativeId: "toolu_01AskUserQuestion", questions })) } };
+      const rows = derive(chat);
+      expect(only(rows, "approval")).toEqual([]);
+      const card = only(rows, "question")[0]!;
+      expect(card.answerable).toBe(true);
+      expect(card.request.questions).toEqual(questions);
+    }
+  });
+
   it("secret: a card while pending, a saved line afterwards, never the request_secret tool", () => {
     const stream = fake("secret.save");
     const pending = derive(stepWhere(stream, (view) => view.items.some((item) => item.kind === "secret" && item.secretStatus === "pending")));

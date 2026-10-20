@@ -148,4 +148,12 @@ describe("BotState v1", () => {
     expect(decodeBotState({ ...authored, intro: { status: "pending", attempt: 2 } }).intro).toEqual({ status: "pending", attempt: 2 });
     for (const attempt of [0, 1.5, 10_000, "2"]) expect(() => decodeBotState({ ...authored, intro: { status: "sent", attempt } }), String(attempt)).toThrow();
   });
+
+  it("records OpenBot's first run", () => {
+    expect(decodeBotState(authored).firstRun).toBeUndefined();
+    const done = decodeBotState({ ...authored, firstRun: { script: "openbot", step: "done", ownerName: "Ada", botName: "OpenBot", at } });
+    expect(decodeBotState(JSON.parse(JSON.stringify(encodeBotState(done))))).toEqual(done);
+    expect(() => decodeBotState({ ...authored, firstRun: { script: "openbot", step: "intro" } })).toThrow();
+    expect(() => decodeBotState({ ...authored, firstRun: { script: "openbot", step: "name", ownerName: "A\nB" } })).toThrow();
+  });
 });

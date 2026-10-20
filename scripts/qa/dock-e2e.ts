@@ -70,6 +70,26 @@ fs.mkdirSync(shotsDir, { recursive: true });
 
 // ---- page functions (plain JS: serialized with toString and run in the page) ------------------
 
+/** A toast on screen (T3's: top-right, a phone across the top) against the dock, the composer and the chat's pill. */
+function toastPlacement() {
+  const box = (element) => (element ? element.getBoundingClientRect() : null);
+  const overlaps = (a, b) => a !== null && b !== null && !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
+  const round = (r) => (r ? [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)] : null);
+  const toast = box(document.querySelector("[data-slot=toast-viewport] > [data-position]"));
+  const dock = box(document.querySelector("[data-testid=decision-dock]"));
+  const composer = box(document.querySelector("[data-testid=composer]"));
+  const pill = box(document.querySelector("[data-testid=chat-pill]"));
+  return {
+    text: document.querySelector("[data-slot=toast-viewport] [data-slot=toast-title]")?.textContent ?? null,
+    toast: round(toast),
+    width: innerWidth,
+    overDock: overlaps(toast, dock),
+    overComposer: overlaps(toast, composer),
+    overPill: overlaps(toast, pill),
+    pill: round(pill),
+  };
+}
+
 /** What the checks read about the dock, the feed and the composer. */
 function dockState() {
   const q = (selector) => document.querySelector(selector);
@@ -251,6 +271,19 @@ try {
   type Report = { readonly evals?: ReadonlyArray<unknown>; readonly error?: string; readonly pageErrors?: ReadonlyArray<string> };
   const json = (label: string, body: string): Step => ({ eval: `JSON.stringify({ label: ${JSON.stringify(label)}, value: (() => { ${body} })() })` });
   const state = (label: string) => json(label, `return (${dockState.toString()})();`);
+  // A toast over a docked approval (the owner, 2026-10-20: toasts sat on the dock and the composer):
+  // a long press on a message, Copy, and the toast it shows, measured and shot.
+  const toastOverDock = (size: string): ReadonlyArray<Step> => [
+    { touch: true },
+    { tap: "[data-testid=chat-feed] [data-hold]", holdMs: 700 },
+    waitUntil("document.querySelector('[data-testid=sheet-message-copy]')", 5_000),
+    { sleep: 500 },
+    { tap: "[data-testid=sheet-message-copy]" },
+    waitUntil("document.querySelector('[data-slot=toast-viewport] > [data-position]') && !document.querySelector('[data-testid=message-sheet]')", 8_000),
+    { sleep: 700 },
+    json(`toast-${size}`, `return (${toastPlacement.toString()})();`),
+    ...shots(`01b-toast-over-dock-${size}`),
+  ];
   const waitUntil = (expression: string, ms = 20_000): Step => ({
     eval: `new Promise((resolve) => { const started = Date.now(); const tick = () => { let ok = false; try { ok = Boolean(${expression}); } catch {} if (ok || Date.now() - started > ${ms}) resolve('noop'); else setTimeout(tick, 200); }; tick(); })`,
   });
@@ -297,6 +330,8 @@ try {
     ...settle("[data-testid=decision-dock]"),
     state("scout-1440"),
     ...shots("01-approval-docked-1440"),
+    ...toastOverDock("1440"),
+    { touch: false },
     // Scrolled to the top: the decision can't scroll away.
     { eval: "document.querySelector('[data-testid=chat-feed]')?.scrollTo({ top: 0 }), 'noop'" },
     { sleep: 600 },
@@ -358,6 +393,7 @@ try {
     ...settle("[data-testid=decision-dock]"),
     state("scout-390"),
     ...shots("05-approval-docked-390"),
+    ...toastOverDock("390"),
     // NIT 9: on a phone the target itself opens the full request: its "View full request" is inside that one button, no second control (QA v0.4 bug 5 wants the words shown).
     json("phone-link", "const link = document.querySelector('[data-testid=decision-dock] [data-testid=approval-view-request]'); return link ? (link.checkVisibility() && !link.closest('[data-testid=approval-target-toggle]')) : null;"),
     { tap: "[data-testid=decision-dock] [data-testid=approval-target-toggle]" },
@@ -402,6 +438,16 @@ try {
     { reducedMotion: false },
   ]);
   const w = (label: string) => (waiting.get(label) ?? null) as State | null;
+  for (const size of ["1440", "390"]) {
+    const placed = waiting.get(`toast-${size}`) as ReturnType<typeof toastPlacement> | undefined;
+    const [left, top, right] = placed?.toast ?? [0, 0, 0];
+    const inset = size === "1440" ? 32 : 16;
+    check(
+      `toasts (${size}): a toast over a docked approval sits at the top${size === "1440" ? " right" : ""}, under the chat's pill, clear of the dock and the composer`,
+      placed !== undefined && placed.toast !== null && !placed.overDock && !placed.overComposer && !placed.overPill && Math.abs(placed.width - right - inset) <= 1 && (size === "1440" || Math.abs(left - inset) <= 1) && top >= (placed.pill?.[3] ?? 0),
+      placed,
+    );
+  }
   const approvalIn = (value: State | null) => value?.cards.find((card) => card.kind === "approval") ?? null;
   const shown = (card: Card | null) => card !== null && card.target?.inView === true && card.deny.length === 1 && card.deny[0]!.inView && !card.deny[0]!.inMenu && !card.deny[0]!.disabled && card.allow.length === 1 && card.allow[0]!.inView && !card.allow[0]!.inMenu;
   for (const size of ["1440", "390"]) {

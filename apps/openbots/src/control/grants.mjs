@@ -226,7 +226,7 @@ async function applyUnlocked(paths, botId, allowlist, { dev }) {
     throw error;
   }
   const { config, problem } = readExecutorConfig(paths, { dev });
-  if (config === null) throw new GuardError(409, problem ?? "Executor is not set up (openbots executor setup)");
+  if (config === null) throw new GuardError(409, problem ?? "Apps aren't set up yet: connect one on Connect apps first");
   // A held-back slug (appQuarantine.mjs) is installed for no Bot; the saved allowlist keeps it.
   const apps = withoutQuarantined(paths, allowlist.apps);
   // Without the sandbox, approving any shell command hands out the Executor key: no acting grant

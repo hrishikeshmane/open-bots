@@ -10,7 +10,7 @@ import { Button } from "@open-bots/bot-ui/components/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { SettingsGroup } from "@open-bots/bot-ui/components/SettingsGroup";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
-import { showToast } from "@open-bots/bot-ui/components/toast";
+import { toast } from "~/lib/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { EllipsisIcon, ShieldCheckIcon, SlidersHorizontalIcon } from "lucide-react";
@@ -56,7 +56,7 @@ export function useOneTapCreate() {
       options.onCreated?.(slug);
       // Straight into its chat: a Bot that needs an app asks there (the connect-app card), no Apps detour.
       void navigate({ to: `/bots/${slug}` });
-      showToast(`Created ${name}`, "info", { label: "Undo", run: () => void undoCreate(slug, name, environmentId) });
+      toast({ title: `Created ${name}`, actionProps: { children: "Undo", onClick: () => void undoCreate(slug, name, environmentId) } });
     } catch (cause) {
       setError(cause instanceof PlanError ? cause.message : String(cause));
     } finally {
@@ -73,16 +73,16 @@ export function useOneTapCreate() {
       found = lastBotRecord(slug);
     }
     if (found === null) {
-      showToast(`Couldn't undo: ${name} isn't listed yet`, "error", undefined, "Delete it from its Edit page.");
+      toast({ type: "error", title: `Couldn't undo: ${name} isn't listed yet`, description: "Delete it from its Edit page." });
       return;
     }
     const result = await deleteBot({ environmentId, control, record: found.record, roots: knownBotRoots(environmentId) ?? [directory.root ?? ""] });
     if (!result.ok) {
-      showToast(`Couldn't undo ${name}`, "error", undefined, result.error);
+      toast({ type: "error", title: `Couldn't undo ${name}`, description: result.error });
       return;
     }
     void navigate({ to: "/" });
-    showToast(`Removed ${name}`);
+    toast({ title: `Removed ${name}` });
   };
   // Loaded, with a provider for Bots but none that can run one now: the Bots aren't signed in (v0.5 QA bug 9).
   const signedOut = providers.loaded && providers.choices.length > 0 && providers.defaultModel === null;

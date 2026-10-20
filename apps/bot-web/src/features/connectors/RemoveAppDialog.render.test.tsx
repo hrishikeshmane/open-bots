@@ -51,7 +51,7 @@ const $ = (testId: string) => document.querySelector<HTMLElement>(`[data-testid=
 describe("Remove an app", () => {
   it("says when another app shares the slug: its Bots lose it too", async () => {
     await render(["Wiki Mirror"]);
-    expect($("remove-app-twins")?.textContent).toBe(" Wiki Mirror has the same name in Executor (team-wiki), so its Bots lose it too.");
+    expect($("remove-app-twins")?.textContent).toBe(" Wiki Mirror has the same name (team-wiki), so its Bots lose it too.");
     await act(async () => root?.unmount());
     await render([]);
     expect($("remove-app-twins")).toBeNull();

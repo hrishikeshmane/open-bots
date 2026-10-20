@@ -378,7 +378,8 @@ project roots. Code: `apps/openbots/src/control/`; typed client: `@open-bots/bot
 | `POST /v1/executor/connections` `{ app, requirement }` | a one-use Executor connect link (`/account-connect/<con_…>#token=…`, Executor's own page) / `GET …/:id` polls it (a completed one regenerates the Bots it unlocks) / `POST …/:id/cancel` |
 | `POST /v1/executor/disconnect` `{ app, requirement, account }` | unlink, and delete the account when no other app uses it (`revocation: "manual"`: revoke at the service too) |
 | `POST /v1/executor/dashboard-link` `{ path }` | a one-use pairing link into Executor's dashboard (`/apps/add` to add catalog apps) |
-| `POST /v1/executor/turn-on` `{}` | Turn on apps (v0.4 M10): `executorCli.mjs` `turnOnExecutor` (the `executor setup` + `start` path; managed unless one is set up) in the background, one at a time; `GET /v1/executor` adds `turnOn` (`{ state: idle\|starting\|on\|failed, error, at }`). A DEV launcher with `OPEN_BOTS_DEV_EXECUTOR=fake` turns on the fake (QA) |
+| `POST /v1/executor/turn-on` `{}` | Set up apps (the first Connect; one tap): `executorCli.mjs` `turnOnExecutor` (the `executor setup` + `start` path, installing the pinned release; managed unless one is set up) in the background, one at a time; `GET /v1/executor` adds `turnOn` (`{ state: idle\|starting\|on\|failed, error, at, progress, reason: host\|install\|start }`). A DEV launcher with `OPEN_BOTS_DEV_EXECUTOR=fake` turns on the fake (QA), `unsupported` answers as an old glibc |
+| `POST /v1/executor/remote` `{host}` | Use another computer (user@host): `executorRemote.mjs` checks the host and answers `{ state: "coming_soon", host, message }`; contacts nothing |
 | `GET /v1/executor/available` | Executor's own catalog (`/dashboard/api/catalog`, fed by `EXECUTOR_CATALOG_URL`: `executor setup --catalog-url`, a feed you trust: its apps are code Executor runs next to the sign-ins; empty without one): `{ entries: [{ id, package, name, description, category, auth, added }], custom: ["mcp"] }`, no remote icons (`executorApps.mjs`) |
 | `POST /v1/executor/apps` `{ entry, name? }`, `POST /v1/executor/apps/custom` `{ name, url }` | add a catalog entry (`/dashboard/api/catalog/import`) or an MCP server URL (`/dashboard/api/apps/import`; https, or http on loopback; no credentials, query, fragment, link-local/metadata address or OpenBots/Executor port, also after one DNS lookup; 4 KiB). Grants nothing: a slug a Bot's saved grant names is refused (`slug_granted`) and an app Executor slugged onto one is deleted again. Codes `name_taken`, `import_failed`, `https_required`, `blocked_address`, `launcher_port`, `bad_url`; `app_held` (502) when Executor slugged it onto a granted name and the delete failed: the slug goes into `control/app-quarantine.json` (`appQuarantine.mjs`), every grant is installed without it and every ensure pauses an entry that carries it (`paused: "app_held"`). A local app (`http://` loopback) adds its exact origin to executor.json `localOrigins` and restarts the managed Executor: it runs with `EXECUTOR_URL_ALLOW_LOOPBACK_HTTP=false` and `EXECUTOR_URL_ALLOW_HTTP_ORIGINS` (those origins only) |
 | `POST /v1/executor/held/release` `{ slug }` | a held-back slug back, once Executor no longer lists that app (409 `still_there` before); `GET /v1/executor` `heldApps` lists them |
@@ -1091,6 +1092,28 @@ export default defineFeature({
   the next send takes the attempt past both that and the last intro run's (a send that may not have
   reached T3 keeps its ids); a refused first send isn't resent by itself until the chat is opened
   again (or the toast's Retry), so a refusal never loops.
+- **OpenBot, the first Bot (first-run UX)** (bot-kit `OPENBOT_TEMPLATE`, `bots/firstRun.ts`; bot-web
+  `features/bots/OpenBotStarter.tsx`, `features/chat/FirstRun.tsx`): the first time a computer's browser
+  lands on `/` or `/welcome` with the directory read, no Bots and a default model, it makes OpenBot
+  (template `openbot`: a general assistant, no apps required, no routines; not in the New Bot gallery)
+  and opens its chat; once per browser (prefs `welcome.openBotAt`), so a deleted OpenBot is not made
+  again. Home and setup wait quietly meanwhile ("Setting up OpenBot…"). It gets no intro turn: its
+  first messages are OpenBots' own feed rows (`first-run`, before the thread's rows), paced 600 ms
+  (`FIRST_RUN_PACE_MS`): hello → "What should I call you?" (Enter writes USER.md's `- Name:` line,
+  `withOwnerName`) → "Nice to meet you, <name>…" with a field prefilled OpenBot (Enter renames it
+  through the edit save, `renameBot`; it may be left) → "A little about me" → the Connect line → Gmail
+  and Google Calendar cards (Connect opens the Connect apps dialog; a host that can't run apps,
+  `appsHostProblem`, says so in one line). Progress is `BotState.firstRun` (`name` → `bot-name` →
+  `done`, `skipped` when the owner wrote first; a phone may change it), so a reload resumes and a done
+  one never replays. Zero model turns: the owner's first message is the first turn. Template Bots
+  keep their intro, under 60 words before its AskUserQuestion card (`INTRO_WORDS_BEFORE_QUESTIONS`).
+  A Bot's question is the question card unless it is an ACP form elicitation or its options would
+  remember a permission (t3-adapter `isPermissionRequest`: T3 ids an AskUserQuestion field by its
+  question text, so words in it are no evidence). QA: `node scripts/qa/ftux-e2e.ts [--t3-port 4971
+  --control-port 4972 --web-port 5371] [--shots DIR]` (private stack, fake agent and fake Executor:
+  landing, pacing, reload, USER.md, rename, Connect, one turn, no replay). Test ids `first-run`
+  (`data-bubble`), `first-run-field`, `first-run-answer`, `first-run-app` (`data-app`),
+  `first-run-connect`, `home-openbot`, `wizard-openbot`.
 - **Handoff deliveries go into a NEW side chat** of the receiving Bot (an answer into a new chat of
   the sender; `handoffWorker.mjs` `deliveryChat`, with the launcher's T3 session): after a detach T3
   resumes a chat's earlier conversation, which the delivery's start check refuses. The home chat
@@ -1148,7 +1171,7 @@ export default defineFeature({
   since simplify-v04 change 2, so a restarted intro is told by its new question card). Test ids: `intro-cut-off` (`data-attempt`), `intro-restart`,
   `delete-transcripts`, `delete-kept`, `bot-intro`, `skip-intro`,
   `skip-intro-note`, Settings `new-bot-intro`, chips `event-chip` (`data-icon`, `intro` for the
-  intro); a failed send is an error toast (`roster-notice`) with Retry (`toast-action`).
+  intro); a failed send is an error toast (T3's: `[data-slot=toast-viewport] > [data-position][data-type=error]`) with Retry (`[data-slot=toast-action]`).
 
 ## Honest routines and the cap on automatic work
 
@@ -1262,7 +1285,7 @@ evidence: FOUNDATION.md §14.
   Executor or sees its key. Design: `docs/build/CONNECTORS.md` §6.
 - **Executor lifecycle:** `openbots executor setup` (managed: keys minted in `<state>/executor/secrets`
   0600 and written once into a new data dir's `keys.json`, which Executor reads with
-  `EXECUTOR_KEY_STORAGE=file`, never from its environment; `executor@<pin>` supervised by
+  `EXECUTOR_KEY_STORAGE=file`, never from its environment; the pinned release (`executor-pin.json`) supervised by
   `src/sidecar.mjs` on loopback, dev port 4399, prod 4312,
   started and stopped with `openbots start`/`stop`, never by a T3 restart), `--external --url U
   --key-file F` (you run it, e.g. as its own Unix user), `--fake` (dev QA: connectors-mcp's
@@ -1304,18 +1327,30 @@ evidence: FOUNDATION.md §14.
   BotState `knownDestinations` (16-hex SHA-256 of the launcher's per-install salt, `GET /v1/bots`
   `destinationSalt`, and the key; no addresses; `rememberSentDestinations` in `~/lib/bots`).
   `roomSendNeedsOwnerTap` is the rooms hook (TODO M3).
-- **Apps from the UI (v0.4 M10):** Connect apps (`features/connectors/AppsStart.tsx`) shows what apps
-  are, bot-kit `appsSetupSteps` (turn on, connect an account, give a Bot access), `APPS_SAFETY_LINE` and
-  Turn on apps (`turnOnApps()`; a phone credential sees "Turn on apps from your computer"); once on, Add an
-  app (`useAvailableApps`, `addCatalogApp`, `addCustomApp`, bot-kit `customAppUrlProblem`) and Open
-  Executor as an advanced link. One-tap presets (bot-kit `MCP_PRESETS`: Notion, Linear, Atlassian, each URL
-  from the vendor's docs, cited there) only fill Add a custom app's form. The chat's app card offers Turn on apps while apps are off. `openbots
-  setup` asks "Turn on connected apps?" (`--no-apps`). Test ids: `apps-start`, `apps-steps`, `apps-step`
-  (`data-step`, `data-current`, `data-done`), `apps-safety`, `apps-codex-note`, `turn-on-apps` (`data-state`),
-  `turn-on-apps-wait`, `turn-on-apps-error`, `turn-on-apps-phone`, `add-apps`, `catalog-entry` (`data-entry`),
-  `catalog-entry-add`, `catalog-entry-added`, `add-custom-app`, `custom-app-dialog`, `custom-app-name`,
-  `custom-app-url`, `custom-app-submit`, `custom-app-field-error`, `custom-app-error`, `app-added`,
-  `open-executor`, `app-request-turn-on`.
+- **Apps in one tap (2026-10-20; was v0.4 M10's Turn on apps):** Connect apps (`features/connectors/ConnectAppsPage.tsx`,
+  `AppsSetup.tsx`) is always the grid. The first Connect (a one-tap preset, bot-kit `MCP_PRESETS`: Notion, Linear,
+  Atlassian, each URL from the vendor's docs) or Add calls `ensureAppsOn()` (`~/lib/connectors`): the launcher's
+  `POST /v1/executor/turn-on` sets up a managed Executor and installs the pinned release in the background
+  (`executorFetch.mjs` `ensureExecutorRuntime`: `executor-pin.json` at the repo root, packaged beside `t3-pin.json`;
+  the release's SHA256SUMS must hash to `sumsSha256` and list the pinned archive sha256, the archive is checked
+  (size, sha256) before tar reads it from the same fd, no links, `executor --version` must say the pinned version,
+  then it is renamed into `<state>/executor/runtime/<version>-<platform>/`; anything failing installs nothing;
+  cache `$OPEN_BOTS_CACHE_DIR/executor/<sha256>.tgz`; offline `OPEN_BOTS_EXECUTOR_ARCHIVE`), then the connect goes on
+  (`startAppConnect`; with no click left to open a tab, the row offers Sign in as a link). `GET /v1/executor` `turnOn`
+  carries `progress` (download 0-90) and `reason` (`host`, `install`, `start`); bot-kit `appsSetupLine` is the one
+  quiet line, `appsElsewhere` the "Apps need another computer" line with Use another computer
+  (`POST /v1/executor/remote {host}`, `executorRemote.mjs`: checks user@host, answers `coming_soon`, contacts nothing).
+  The sidecar runs the release's binary (`managedCommand` needs `runtime`; never npx). A managed Executor that is down
+  starts again when Connect apps opens. No shell command and no "Executor" in the apps UI's words (only the sign-in
+  page is named); `openbots executor setup` stays the CLI path. Dev QA: `OPEN_BOTS_DEV_EXECUTOR=fake` (the fake,
+  its progress walked over `OPEN_BOTS_DEV_EXECUTOR_SETUP_MS`, default 2400) or `unsupported` (answers as glibc 2.26).
+  `openbots setup` asks "Turn on connected apps?" (`--no-apps`). Test ids: `apps-setting-up` (`data-progress`),
+  `apps-elsewhere` (`data-kind` host/install), `apps-retry`, `use-another-computer`, `remote-computer-dialog`,
+  `remote-host`, `remote-host-error`, `remote-connect`, `remote-result`, `add-apps`, `mcp-preset` (`data-preset`),
+  `mcp-preset-connect`, `mcp-preset-error`, `catalog-entry` (`data-entry`), `catalog-entry-add`, `catalog-entry-added`,
+  `add-custom-app`, `custom-app-dialog`, `custom-app-name`, `custom-app-url`, `custom-app-submit`,
+  `custom-app-field-error`, `custom-app-error`, `app-added`, `open-executor`, `open-sign-in`, `bot-apps-none`,
+  `app-request-turn-on` (the card's Set up apps).
 - **QA:** `node scripts/qa/connectors-e2e.ts [--t3-port 4981 --control-port 4982]` (a private throwaway
   stack, fake backend + mock API, 28 checks, cleans up);
   `node scripts/qa/connectors-editor-e2e.ts [--t3-port 4943 --control-port 4944 --web-port 5343]`
@@ -1443,7 +1478,7 @@ evidence: FOUNDATION.md §14.
   `plan-card`, `connection-notice`, `server-list`, `settings`, `roster`, `roster-section` (has
   `data-section`), `roster-row` and `roster-pin` (have `data-slug`, `data-status`), `roster-list`,
   `row-pin`, `row-more`, `row-menu`, `row-sheet`, `shortcut-sheet`, `stop-all-confirm`,
-  `section-dialog`, `roster-notice`, `details-identity`, `details-computer` (has `data-state`),
+  `section-dialog`, `details-identity`, `details-computer` (has `data-state`),
   `details-usage` (has `data-backfill`: `idle`/`loading`/`ready`/`too-large`/`error`, and `data-runs` once the count is
   complete), `usage-breakdown`, `usage-runs`, `usage-tokens`, `usage-input`, `usage-cache-writes`, `usage-output`,
   `usage-cache-reads`, `usage-token-notes`, `details-notifications` (has `data-push` once push is set up), `details-routines`, `routine-row` (has
@@ -1462,7 +1497,7 @@ evidence: FOUNDATION.md §14.
   `phone-offline`/`computer-unreachable`/`server-down`, and `data-waiting` when a push opened it for a
   Bot that waits), `connection-notice` `data-state="computer-unreachable"`, `card-link-closed`,
   `card-waiting` ("Waiting since 9:14 AM" under a card that has waited a minute); the
-  Update ready toast is a `roster-notice` with a `toast-action` Reload.
+  Update ready toast is a T3 toast (`[data-slot=toast-viewport] > [data-position]`, words in `[data-slot=toast-title]` and `[data-slot=toast-description]`) with a `[data-slot=toast-action]` Reload. Toasts are bot-web `~/lib/toast` (`toast({ type, title, description, actionProps })`, T3's `toastManager.add` with our timing).
 - **Phone loop QA (the installable app and Web Push):** build bot-web, then
   `node scripts/qa/phone-loop-e2e.ts [--t3-port 4841 --control-port 4842 --web-port 5241] [--shots DIR]`
   (about 4 minutes): a PRIVATE stack (scratch state, this checkout's launcher and built web app with

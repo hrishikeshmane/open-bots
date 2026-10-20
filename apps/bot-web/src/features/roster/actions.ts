@@ -13,11 +13,11 @@ import { pauseHandoffs, saveHandoffSettings } from "../../lib/handoffs";
 import { readPrefs, writePrefs } from "../../lib/prefs";
 import { markBotRead, updateBotState, type ActionResult } from "./botData";
 import { stopNotice, stoppableRows, unreadRows } from "./model";
-import { notify } from "./ui";
+import { toast } from "~/lib/toast";
 import { currentRoster } from "./useRoster";
 
 const failed = (what: string, result: ActionResult) => {
-  if (!result.ok) notify(`${what}: ${result.error}`, "error");
+  if (!result.ok) toast({ type: "error", title: `${what}: ${result.error}` });
   return result;
 };
 
@@ -33,7 +33,7 @@ export async function setPinned(row: Pick<RosterRow, "slug" | "name">, pinned: b
 /** Hides a Bot; the toast offers Undo (motion plan 008), which shows it again. */
 export async function hideBot(row: Pick<RosterRow, "slug" | "name">): Promise<ActionResult> {
   const result = await updateBotState(row.slug, { hidden: true });
-  if (result.ok) notify(`${row.name} is hidden. Hidden Bots lists it.`, "info", { label: "Undo", run: () => void unhideBot(row) });
+  if (result.ok) toast({ title: `${row.name} is hidden. Hidden Bots lists it.`, actionProps: { children: "Undo", onClick: () => void unhideBot(row) } });
   return failed(`Couldn't hide ${row.name}`, result);
 }
 
@@ -75,8 +75,8 @@ export async function markAllRead(rows: ReadonlyArray<RosterRow> = currentRoster
   const targets = unreadRows(rows);
   const results = await Promise.all(targets.map((row) => markBotRead(row.slug)));
   const failures = results.filter((result) => !result.ok).length;
-  if (failures > 0) notify(`Couldn't mark ${failures} of ${targets.length} Bots read.`, "error");
-  else if (targets.length > 0) notify(targets.length === 1 ? `${targets[0]!.name} marked read.` : `${targets.length} Bots marked read.`);
+  if (failures > 0) toast({ type: "error", title: `Couldn't mark ${failures} of ${targets.length} Bots read.` });
+  else if (targets.length > 0) toast({ title: targets.length === 1 ? `${targets[0]!.name} marked read.` : `${targets.length} Bots marked read.` });
 }
 
 /**
@@ -92,7 +92,7 @@ export async function stopBots(slugs: ReadonlyArray<string>): Promise<void> {
   const targets = stoppableRows(view.order).filter((row) => wanted.has(row.slug));
   if (environmentId === null) return;
   if (targets.length === 0) {
-    notify("Nothing to stop: those Bots are no longer working.");
+    toast({ title: "Nothing to stop: those Bots are no longer working." });
     return;
   }
   // A Stop also pauses handoffs (Fable as-built r1 F2), before anything stops: a chat the Stop makes
@@ -120,11 +120,11 @@ export async function stopBots(slugs: ReadonlyArray<string>): Promise<void> {
 export function showStopNotice(notice: ReturnType<typeof stopNotice>): void {
   const turnBackOn = notice.turnBackOn
     ? {
-        label: "Turn back on",
-        run: () => void saveHandoffSettings({ paused: false }).then((result) => notify(result.ok ? "Handoffs are on again." : `Couldn't turn handoffs back on: ${result.error}`, result.ok ? "info" : "error")),
+        children: "Turn back on",
+        onClick: () => void saveHandoffSettings({ paused: false }).then((result) => toast({ type: result.ok ? "info" : "error", title: result.ok ? "Handoffs are on again." : `Couldn't turn handoffs back on: ${result.error}` })),
       }
     : undefined;
-  notify(notice.title, notice.tone, turnBackOn, notice.description ?? undefined);
+  toast({ type: notice.tone, title: notice.title, description: notice.description ?? undefined, ...(turnBackOn ? { actionProps: turnBackOn } : {}) });
 }
 
 /** Waits (up to 10 s) for the shell to show the stopped run as finished, then marks the Bot read. */

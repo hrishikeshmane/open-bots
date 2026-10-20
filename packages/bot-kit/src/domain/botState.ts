@@ -196,6 +196,27 @@ export const BotIntro = Schema.Struct({
 });
 export type BotIntro = typeof BotIntro.Type;
 
+/** Where OpenBot's scripted first run is (bot-kit `bots/firstRun.ts`). */
+export const FIRST_RUN_STEPS = ["name", "bot-name", "done"] as const;
+
+/**
+ * OpenBot's first run: OpenBots' own scripted messages (no model turn) that ask the owner's name
+ * and the Bot's, then show what it can do. `name` and `bot-name` wait on an answer; `done` never
+ * plays again. `skipped`: the owner wrote to the Bot before answering. Only on OpenBot.
+ */
+export const BotFirstRun = Schema.Struct({
+  script: Schema.Literal("openbot"),
+  step: Schema.Literals(FIRST_RUN_STEPS),
+  /** The owner's answer to "What should I call you?" (also saved to USER.md). */
+  ownerName: Schema.optional(Line(80)),
+  /** The Bot's name the owner kept or chose. */
+  botName: Schema.optional(Line(80)),
+  skipped: Schema.optional(Schema.Boolean),
+  /** When it finished. */
+  at: Schema.optional(IsoDateTime),
+});
+export type BotFirstRun = typeof BotFirstRun.Type;
+
 const BotStateFields = Schema.Struct({
   stateVersion: Schema.Literal(BOT_STATE_VERSION),
   /** Local folder name; may differ from spec.id (uniqueSlug on collision). */
@@ -245,6 +266,7 @@ const BotStateFields = Schema.Struct({
    */
   knownDestinations: Schema.optional(Schema.Array(KnownDestinationId).check(Schema.isMaxLength(MAX_KNOWN_DESTINATION_IDS), Schema.isUnique())),
   intro: Schema.optional(BotIntro),
+  firstRun: Schema.optional(BotFirstRun),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });

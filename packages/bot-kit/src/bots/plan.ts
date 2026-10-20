@@ -501,6 +501,8 @@ export function newBotState(input: {
    * chat), false = skipped by the owner, absent = none (duplicates, imports).
    */
   readonly intro?: boolean;
+  /** OpenBot (templates OPENBOT_TEMPLATE): its scripted first run starts at the owner's name. */
+  readonly firstRun?: boolean;
 }): BotState {
   const { plan, now } = input;
   return decodeBotState({
@@ -533,6 +535,7 @@ export function newBotState(input: {
     memory: { audiences: {} },
     rooms: [],
     ...(input.intro === undefined ? {} : { intro: initialIntro(input.intro, now) }),
+    ...(input.firstRun === true ? { firstRun: { script: "openbot", step: "name" } } : {}),
     createdAt: now,
     updatedAt: now,
   });

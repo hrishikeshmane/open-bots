@@ -49,8 +49,12 @@ export interface Prefs {
    * starts from this. Added within v1: older documents read true.
    */
   readonly newBotIntro: boolean;
-  /** The first-run readiness checklist: when it was finished or skipped (ISO), null until then. */
-  readonly welcome: { readonly seenAt: string | null };
+  /**
+   * The first-run readiness checklist: when it was finished or skipped (ISO), null until then.
+   * `openBotAt`: when this browser made OpenBot for an install with no Bots (once: a Bot deleted
+   * later is not made again).
+   */
+  readonly welcome: { readonly seenAt: string | null; readonly openBotAt: string | null };
   /** Added in v1 without a version bump: older documents read the defaults. */
   readonly roster: RosterPrefs;
   /** Added in v1 without a version bump: older documents read the defaults. */
@@ -69,7 +73,7 @@ export const DEFAULT_PREFS: Prefs = Object.freeze({
   version: PREFS_VERSION,
   defaultModel: null,
   newBotIntro: true,
-  welcome: Object.freeze({ seenAt: null }),
+  welcome: Object.freeze({ seenAt: null, openBotAt: null }),
   roster: Object.freeze({ showRawT3Projects: false, sectionOrder: Object.freeze([]), pinOrder: Object.freeze([]) }),
   chat: Object.freeze({ tintedBubbles: false }),
 });
@@ -119,7 +123,7 @@ export function decodePrefs(value: unknown): Prefs {
     version: PREFS_VERSION,
     defaultModel: decodeModel(value.defaultModel),
     newBotIntro: typeof value.newBotIntro === "boolean" ? value.newBotIntro : DEFAULT_PREFS.newBotIntro,
-    welcome: { seenAt: nonEmpty(welcome.seenAt) ? welcome.seenAt : null },
+    welcome: { seenAt: nonEmpty(welcome.seenAt) ? welcome.seenAt : null, openBotAt: nonEmpty(welcome.openBotAt) ? welcome.openBotAt : null },
     roster: decodeRoster(value.roster),
     chat: { tintedBubbles: isRecord(value.chat) && typeof value.chat.tintedBubbles === "boolean" ? value.chat.tintedBubbles : DEFAULT_PREFS.chat.tintedBubbles },
   };

@@ -603,9 +603,8 @@ function mcpCheck(info: BotsProviderInfo | null, warnings: ReadonlyArray<Readine
  * when Bots could read its key or vault; a warning for host findings (Codex next to the vault).
  */
 export function executorCheck(input: Pick<ReadinessInput, "executor" | "cli">, info: BotsProviderInfo | null = null): ReadinessCheck {
-  const base = { id: "executor", group: "bots" as const, title: "Executor (apps)" };
+  const base = { id: "executor", group: "bots" as const, title: "Apps" };
   const probe = input.executor ?? { state: "missing" as const };
-  const setup = [`${input.cli} executor setup`, `${input.cli} executor start`];
   switch (probe.state) {
     case "missing":
       return check({ ...base, status: "off", summary: "Known with the launcher control API." });
@@ -622,9 +621,9 @@ export function executorCheck(input: Pick<ReadinessInput, "executor" | "cli">, i
     return check({
       ...base,
       status: "off",
-      summary: "Not set up: Bots work without apps. Connecting Gmail, Calendar or Slack needs it.",
-      hint: "The managed Executor runs next to the server on loopback, with keys the launcher keeps out of Bots' reach. Or point the launcher at an Executor you run yourself (--external).",
-      commands: setup,
+      summary: "Not set up: Bots work without apps.",
+      hint: "The first Connect on Connect apps sets them up on this computer, with keys kept out of Bots' reach.",
+      action: "connect-apps",
     });
   }
   const where = status.mode === "fake" ? "fake (dev)" : `${status.mode} · ${status.url?.replace(/^https?:\/\//, "") ?? ""}${status.version ? ` · executor ${status.version}` : ""}`;
@@ -647,9 +646,9 @@ export function executorCheck(input: Pick<ReadinessInput, "executor" | "cli">, i
       summary: `${where} · not answering${status.error ? ` (${status.error})` : ""}`,
       hint:
         status.mode === "managed"
-          ? `Start it; the launcher restarts it if it exits.${status.sidecar?.log ? ` Log: ${status.sidecar.log}` : ""}`
+          ? `Opening Connect apps starts it again.${status.sidecar?.log ? ` Log: ${status.sidecar.log}` : ""}`
           : "Start your Executor, or check the URL and key file the launcher was given.",
-      commands: status.mode === "managed" ? [`${input.cli} executor start`, `${input.cli} executor status`] : [`${input.cli} executor status`],
+      ...(status.mode === "managed" ? { action: "connect-apps" as const } : { commands: [`${input.cli} executor status`] }),
     });
   }
   const warnings = status.findings.filter((finding) => finding.level === "warn");

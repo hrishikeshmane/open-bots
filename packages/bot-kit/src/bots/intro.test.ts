@@ -57,7 +57,10 @@ describe("introMessage", () => {
     expect(text.split("\n")[0]).toBe("[open-bots intro]");
     expect(introBody(text)).not.toMatch(/open-bots/i);
     expect(text).toContain("from the Chief of Staff template");
-    expect(text).toContain("1. **Your role**, in 2–3 sentences");
+    expect(text).toContain("1. **Your role**, in 1–2 short sentences");
+    // Short before its questions, which come as T3's question card (never the approval card: policy.ts isPermissionRequest).
+    expect(text).toContain("Everything you write before your questions stays under 60 words");
+    expect(text).toContain("Ask them with your AskUserQuestion tool, in one call");
     expect(text).toContain("ask before anything that changes something or leaves this machine");
     expect(text).toContain("2. **Your apps**");
     expect(text).toContain("3. **2–3 short questions**");

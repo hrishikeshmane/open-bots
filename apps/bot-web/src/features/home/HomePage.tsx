@@ -10,7 +10,9 @@ import { ConnectionNotice } from "../connection/ConnectionNotice";
 import { StatusGlyph } from "../connection/ui";
 import { setupNextLine } from "../onboarding/readinessText";
 import { useReadiness } from "../onboarding/useReadiness";
+import { useOpenBotStart } from "../bots/OpenBotStarter";
 import { TemplateTiles } from "../bots/TemplateTiles";
+import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { homeEmptyCopy } from "./homeCopy";
 
 /**
@@ -45,6 +47,8 @@ export function HomePage() {
   const bots = useBotCount();
   const connected = environment !== null && health.state === "connected";
   const copy = homeEmptyCopy(bots);
+  // An install with no Bots opens into OpenBot (OpenBotStarter): a quiet wait, not the templates.
+  const openBot = useOpenBotStart();
   return (
     <>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain" data-testid="home">
@@ -66,7 +70,13 @@ export function HomePage() {
           ) : null}
           {connected ? <PlanWarning notice={plan} /> : null}
         </div>
-        {connected && bots === 0 && report.ready ? (
+        {connected && bots === 0 && openBot.due ? (
+          <div className="grid flex-1 place-items-center" data-testid="home-openbot">
+            <span className="flex items-center gap-2 text-[13px] text-muted-foreground">
+              <Spinner className="size-4" /> Setting up OpenBot…
+            </span>
+          </div>
+        ) : connected && bots === 0 && report.ready ? (
           // No Bots yet (setup skipped the first one): the templates straight away, one tap each (simplify-v04 §4).
           <div className="mx-auto grid w-full max-w-xl gap-4 px-4 py-10 sm:px-6" data-testid="home-empty" data-empty="no-bots">
             <div className="px-1">

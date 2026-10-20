@@ -36,7 +36,7 @@ import {
   type ThreadChatView,
   type ThreadId,
 } from "@open-bots/t3-adapter";
-import { showToast } from "@open-bots/bot-ui/components/toast";
+import { toast } from "~/lib/toast";
 import { randomUUID } from "@open-bots/bot-ui/lib/utils";
 import { startTransition, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 
@@ -301,14 +301,14 @@ export function useChat(
         // (Fable round 2). Readiness says what to do.
         const refusal = codexSendRefusal(codexBlockerRef.current);
         if (refusal !== null) {
-          showToast(refusal, "error");
+          toast({ type: "error", title: refusal });
           return false;
         }
       }
       if (isBot && botSlug !== null && current?.model.instanceId === CODEX_BOTS_INSTANCE_ID) {
         const planted = await codexFolderProblem(botSlug);
         if (planted !== null) {
-          showToast(`This Bot can't run on Codex right now: ${planted}`, "error");
+          toast({ type: "error", title: `This Bot can't run on Codex right now: ${planted}` });
           return false;
         }
       }
@@ -351,7 +351,7 @@ export function useChat(
       // message by id, so a second dispatch would not be refused). Say so; the text comes back.
       const failure = sendFailure(result);
       if (failure === "unknown") {
-        showToast(`Couldn't tell whether it reached the Bot (${result.error}). Check the chat before you send it again.`, "error");
+        toast({ type: "error", title: `Couldn't tell whether it reached the Bot (${result.error}). Check the chat before you send it again.` });
         return false;
       }
       // A steer T3 refused (the run is still starting, or its session is being replaced after a
@@ -364,17 +364,17 @@ export function useChat(
       if (dispatch === "steer" && failure === "refused" && current?.capabilities.queue !== false && stops.current === stopsAtStart) {
         const queued = await dispatchAs("queue", messageId);
         if (queued.ok) {
-          showToast("Couldn't steer it in yet, so it's queued for after this reply");
+          toast({ title: "Couldn't steer it in yet, so it's queued for after this reply" });
           return true;
         }
         if (sendFailure(queued) === "unknown") {
-          showToast(`Couldn't tell whether it reached the Bot (${queued.error}). Check the chat before you send it again.`, "error");
+          toast({ type: "error", title: `Couldn't tell whether it reached the Bot (${queued.error}). Check the chat before you send it again.` });
           return false;
         }
         reason = queued.error;
       }
       // Never silent: the composer gives the text back, this says why.
-      showToast(`Couldn't ${dispatch === "queue" ? "queue" : "send"} it: ${reason}`, "error");
+      toast({ type: "error", title: `Couldn't ${dispatch === "queue" ? "queue" : "send"} it: ${reason}` });
       return false;
     },
     [environmentId, threadId, latestChat, isBot, botSlug],
@@ -506,7 +506,7 @@ export function useChat(
       const targetRunId = latestChat()?.activity.activeRunId;
       if (!targetRunId) return;
       void runCommand(t3.thread.steerQueued, { environmentId, threadId, queuedRunId, targetRunId }).then((result) => {
-        if (!result.ok) showToast(`Couldn't send it now: ${result.error}`, "error");
+        if (!result.ok) toast({ type: "error", title: `Couldn't send it now: ${result.error}` });
       });
     },
     [environmentId, threadId, latestChat],

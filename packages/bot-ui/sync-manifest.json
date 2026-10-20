@@ -86,6 +86,12 @@
       "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
     },
     {
+      "upstream": "components/ui/anchoredCopyToast.ts",
+      "local": "src/components/anchoredCopyToast.ts",
+      "mode": "copy",
+      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+    },
+    {
       "upstream": "components/AnimatedHeight.tsx",
       "local": "src/components/AnimatedHeight.tsx",
       "mode": "copy",
@@ -312,6 +318,26 @@
     {
       "upstream": "components/ui/textarea.tsx",
       "local": "src/components/textarea.tsx",
+      "mode": "copy",
+      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+    },
+    {
+      "upstream": "components/ui/toast.logic.ts",
+      "local": "src/components/toast.logic.ts",
+      "mode": "adapted",
+      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "note": "shouldRenderThreadScopedToast dropped (it took T3 contracts' thread refs); the rest as upstream"
+    },
+    {
+      "upstream": "components/ui/toast.tsx",
+      "local": "src/components/toast.tsx",
+      "mode": "adapted",
+      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "note": "as upstream (ToastProvider top-right, AnchoredToastProvider, stacking, swipe, visible-time auto-dismiss); the thread-scoped filter (threadRef/threadId, useActiveThreadRefFromRoute: T3's router and composer-draft store) dropped, every toast shows; MorphIcon swapped for the same lucide-react icons"
+    },
+    {
+      "upstream": "components/ui/toastHelpers.ts",
+      "local": "src/components/toastHelpers.ts",
       "mode": "copy",
       "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
     },

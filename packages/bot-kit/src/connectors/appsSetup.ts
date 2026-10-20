@@ -1,19 +1,19 @@
 /**
- * Apps from nothing, in the web app (v0.4 M10): the three steps the Connect apps page shows
- * (turn on, connect an account, give a Bot access), where Executor is in turning on, a custom
- * app's URL checked as you type, and the launcher's refusals in words. Pure; the launcher checks
- * every one of these again (executorApps.mjs) and decides alone.
+ * Apps from nothing, in the web app (one tap, 2026-10-20): the first Connect or Add sets apps up in
+ * the background (the launcher installs and starts Executor), so this says where that is (setting
+ * up, its progress, or this computer can't run them), checks a custom app's URL as you type, and
+ * puts the launcher's refusals in words. Pure; the launcher checks every one of these again
+ * (executorApps.mjs) and decides alone. Words a person reads never say "Executor" (only the
+ * sign-in page is named for what it is).
  */
-import type { CatalogApp, ConnectorsOverview, ExecutorStatus } from "../control/index.ts";
+import type { ExecutorStatus } from "../control/index.ts";
 
 /** The safety model in one line, wherever apps are introduced. */
 export const APPS_SAFETY_LINE = "Reads run. Writes, sends and deletes ask you first. Move money is off.";
-/** What apps are, in one sentence. */
-export const APPS_INTRO = "Apps let a Bot use your accounts, like Notion, Linear or Jira, through Executor: a vault on this computer that keeps your sign-ins, so neither OpenBots nor your Bots ever see a password or token.";
-/** What Add a custom app takes, said as it is (Executor ships no catalog of its own). */
-export const CUSTOM_APPS_LINE = "Add any app with an MCP server; a few are one tap.";
-/** Apps with no vendor MCP server one can just add: Executor's own dashboard sets them up. */
-export const NO_PRESET_LINE = "Gmail, Google Calendar, Slack or GitHub: set them up in Executor (Open Executor), since each needs an app registered with the vendor.";
+/** Apps with no vendor MCP server one can just add: the apps dashboard (Connect apps' "⋯") sets them up. */
+export const NO_PRESET_LINE = "Gmail, Google Calendar, Slack or GitHub: set them up in the apps dashboard (Connect apps › ⋯), since each needs an app registered with the vendor.";
+/** Where sign-ins live, said once (the trust line's tooltip). */
+export const SIGN_INS_LINE = "Sign-ins stay on your computer; OpenBots and your Bots never see a password or token.";
 
 /**
  * One-tap custom apps (review r-m10 finding 2): remote MCP servers the vendor itself runs, signed
@@ -37,8 +37,8 @@ export const MCP_PRESETS: ReadonlyArray<{ readonly id: string; readonly name: st
 export const CODEX_NO_APPS = "Apps work with Claude Bots. Codex Bots can't use apps yet.";
 
 /**
- * Executor as Turn on apps sees it: `off` (not set up), `starting` (Turn on running), `down` (set
- * up, not answering: Turn on starts it again), `failed` (the last Turn on failed), `on`.
+ * Apps as the one-tap setup sees them: `off` (not set up), `starting` (setting up now), `down` (set
+ * up, not answering: the next Connect starts it again), `failed` (the last setup failed), `on`.
  */
 export type AppsPower = "off" | "starting" | "down" | "failed" | "on";
 
@@ -51,7 +51,7 @@ export function appsPower(status: ExecutorStatus | null): AppsPower {
 }
 
 /**
- * Why Turn on apps can't work on this computer (the launcher's words), or null. Only for an
+ * Why apps can't run on this computer (the launcher's words, for a tooltip), or null. Only for an
  * Executor the launcher would run: not set up, or managed.
  */
 export function appsHostProblem(status: ExecutorStatus | null): string | null {
@@ -59,7 +59,7 @@ export function appsHostProblem(status: ExecutorStatus | null): string | null {
   return !status.configured || status.mode === "managed" ? status.hostProblem : null;
 }
 
-/** Turn on apps can fix it from the web app: not set up, or a managed Executor that isn't answering. */
+/** The launcher can set apps up (or start them again) here: not set up, or its own Executor down. */
 export function canTurnOn(status: ExecutorStatus | null): boolean {
   if (appsHostProblem(status) !== null) return false;
   const power = appsPower(status);
@@ -68,31 +68,34 @@ export function canTurnOn(status: ExecutorStatus | null): boolean {
   return power === "down" && status?.mode === "managed";
 }
 
-export interface AppsStep {
-  readonly id: "turn-on" | "connect" | "grant";
-  readonly title: string;
-  readonly detail: string;
-  readonly done: boolean;
+/** "Setting up apps… 40%" while the launcher sets them up, else null. */
+export function appsSetupLine(status: ExecutorStatus | null): string | null {
+  if (status?.turnOn?.state !== "starting") return null;
+  const progress = status.turnOn.progress;
+  return typeof progress === "number" && progress > 0 ? `Setting up apps… ${Math.min(99, Math.round(progress))}%` : "Setting up apps…";
 }
 
 /**
- * The three steps, each done from facts: Executor answers; an app has a signed-in account; a
- * Bot's saved grant names an app. `current` is the first step not done (null: all done).
+ * Apps need another computer: this one can't run them (`host`: its system is too old) or setting
+ * them up here failed (`install`: the download or its check; `retry` is offered). The one plain
+ * line Connect apps shows over the grid, with "Use another computer". `detail`: the launcher's words.
  */
-export function appsSetupSteps(input: {
-  readonly status: ExecutorStatus | null;
-  readonly apps: ReadonlyArray<CatalogApp> | null;
-  readonly overview: ConnectorsOverview | null;
-}): { readonly steps: ReadonlyArray<AppsStep>; readonly current: AppsStep["id"] | null } {
-  const on = appsPower(input.status) === "on";
-  const connected = on && (input.apps ?? []).some((app) => app.state === "connected");
-  const granted = (input.overview?.bots ?? []).some((bot) => (bot.allowlist?.apps.length ?? 0) > 0);
-  const steps: ReadonlyArray<AppsStep> = [
-    { id: "turn-on", title: "Turn on apps", detail: "Runs Executor on this computer. Nothing is connected yet.", done: on },
-    { id: "connect", title: "Connect an account", detail: "Sign in on Executor's own page. OpenBots never sees the password.", done: connected },
-    { id: "grant", title: "Give a Bot access", detail: "On the Bot's Apps page, or when it asks in a chat. Read only to start.", done: granted },
-  ];
-  return { steps, current: steps.find((step) => !step.done)?.id ?? null };
+export function appsElsewhere(status: ExecutorStatus | null): { readonly kind: "host" | "install"; readonly line: string; readonly detail: string; readonly retry: boolean } | null {
+  if (status === null || appsPower(status) === "starting" || appsPower(status) === "on") return null;
+  const hostProblem = appsHostProblem(status);
+  if (hostProblem !== null) return { kind: "host", line: "Apps need another computer: this one's system is too old to run them.", detail: hostProblem, retry: false };
+  if (status.turnOn?.state === "failed" && (status.turnOn.reason === "install" || status.turnOn.reason === "host")) {
+    return { kind: "install", line: "Apps couldn't be set up on this computer, so they need another one.", detail: status.turnOn.error ?? "", retry: true };
+  }
+  return null;
+}
+
+/** `user@host` as typed in "Use another computer" (null: it can be sent; the launcher checks it again). */
+export function remoteHostProblem(raw: string): string | null {
+  const value = raw.trim();
+  if (value.length === 0) return "Type the computer as user@host.";
+  if (!/^(?:[a-z_][a-z0-9_.-]{0,31}@)?[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/i.test(value) || value.includes("..")) return "Type it as user@host, like me@desktop.local.";
+  return null;
 }
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
@@ -115,33 +118,33 @@ export function customAppUrlProblem(raw: string): string | null {
   if (url.protocol !== "https:" && url.protocol !== "http:") return "Use an https:// address.";
   if (url.protocol === "http:" && !LOOPBACK.has(url.hostname)) return "Use https://. Plain http:// works only for a server on this computer.";
   if (url.protocol === "https:" && LOOPBACK.has(url.hostname)) return "For a server on this computer use http://127.0.0.1:<port>.";
-  if (url.username || url.password) return "Leave the user name and password out of the URL. Executor asks for a sign-in if the server needs one.";
+  if (url.username || url.password) return "Leave the user name and password out of the URL. You're asked to sign in if the server needs one.";
   if (url.search || url.hash) return "Leave the query and fragment (after ? or #) out of the URL.";
   return null;
 }
 
 /** What adding a local app lets Executor do, said once it is added. */
 export function localOriginLine(origin: string): string {
-  return `Executor may now reach ${origin} on this computer, and no other address here.`;
+  return `Apps may now reach ${origin} on this computer, and no other address here.`;
 }
 
 /** The launcher's refusal of an added app, in the page's words (by its `code`; else its message). */
 export function addAppErrorText(error: { readonly code?: string | undefined; readonly error: string }): string {
   switch (error.code) {
     case "name_taken":
-      return "Executor has an app with this name already. Choose another name.";
+      return "An app with this name is already added. Choose another name.";
     case "https_required":
       return "Use https://. Plain http:// works only for a server on this computer.";
     case "blocked_address":
       return "That address isn't allowed (link-local or a cloud metadata service).";
     case "launcher_port":
-      return "That port on this computer belongs to OpenBots, Executor or another app server, not an app.";
+      return "That port on this computer belongs to OpenBots or another app server, not an app.";
     case "bad_url":
       return "That URL can't be used. Check it and try again.";
     case "entry_missing":
-      return "That app isn't in Executor's catalog any more. Refresh the list.";
+      return "That app isn't in the catalog any more. Refresh the list.";
     case "executor_off":
-      return "Turn on apps first.";
+      return "Apps aren't set up yet. Try again in a moment.";
     case "local_only":
       return "Add apps from your computer.";
     default:

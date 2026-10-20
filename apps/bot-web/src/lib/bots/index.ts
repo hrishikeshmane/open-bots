@@ -26,6 +26,7 @@
  *                            createBot({ …, intro }) records the creation intro as pending/skipped
  *   sendIntro({ record, … }) sends a pending creation intro once (features/bots IntroSender, when
  *                            the owner first opens the chat) and records it in BotState
+ *   storeFirstRun / renameBot  OpenBot's scripted first run (bot-kit `bots/firstRun.ts`) and its rename
  *   restartIntro({ … })      starts an intro again that a restart or Stop cut off (the chat's
  *                            "Restart intro", only then: bot-kit `introCutOff`)
  *   restartBotSessions(…) / restartSessionsForEdit(slug, path)
@@ -53,11 +54,13 @@ export {
   switchBotModel,
   placeBot,
   rememberSentDestinations,
+  renameBot,
   restartIntro,
   saveBot,
   sendIntro,
   setHiddenBySlug,
   setPlacementBySlug,
+  storeFirstRun,
   updateBotState,
   type ActionResult,
   type BotPlacementPatch,

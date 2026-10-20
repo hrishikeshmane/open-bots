@@ -1,9 +1,8 @@
 /**
  * The roster's overlay (registry `overlays`, mounted once in the shell): keeps `currentRoster()`
  * fresh for shortcuts and palette commands whatever is on screen, and renders the dialogs those
- * commands open: the shortcut sheet, the Stop all confirmation, the new-section and tag prompt,
- * and the toasts for action results (bot-ui Toaster: they rise from the bottom, above the chat's
- * composer). It builds the roster without previews (previews.ts).
+ * commands open: the shortcut sheet, the Stop all confirmation, the new-section and tag prompt.
+ * (Toasts are T3's, mounted in app/App.tsx.) It builds the roster without previews (previews.ts).
  */
 import {
   AlertDialog,
@@ -18,7 +17,6 @@ import { SECTION_MAX, TAG_MAX } from "@open-bots/bot-kit/domain";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Input } from "@open-bots/bot-ui/components/input";
-import { Toaster } from "@open-bots/bot-ui/components/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useEffect, useMemo, useState } from "react";
 
@@ -42,7 +40,6 @@ export function RosterOverlay() {
       <ShortcutSheet />
       <StopAllDialog />
       <TextPromptDialog />
-      <Toaster />
     </>
   );
 }

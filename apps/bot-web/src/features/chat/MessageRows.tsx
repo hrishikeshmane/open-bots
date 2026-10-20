@@ -15,7 +15,7 @@ import { quoteOf, REACTIONS, reactionKey, splitQuote, type BotFeedRow, type Reac
 import { AssistantBody, UserBubble } from "@open-bots/bot-ui/chat/FeedRows";
 import { MessageToolbar, QuoteCard, ReactionPill, ReactionRow, type MessageTime } from "@open-bots/bot-ui/chat/MessageActions";
 import { Drawer, DrawerContent, DrawerHandle, DrawerPopup, DrawerTitle } from "@open-bots/bot-ui/components/drawer";
-import { showToast } from "@open-bots/bot-ui/components/toast";
+import { toast } from "~/lib/toast";
 import { CopyIcon, PencilIcon, QuoteIcon, RotateCcwIcon, TextSelectIcon } from "lucide-react";
 import { createContext, use, useEffect, useMemo, useState, type ReactNode } from "react";
 
@@ -221,7 +221,7 @@ export function UserMessage(props: { readonly row: UserRow; readonly environment
             onOpen={
               actions
                 ? () => {
-                    if (!actions.onOpenQuote(split.quote!, row.key)) showToast("That message isn't loaded here. Scroll up to find it.");
+                    if (!actions.onOpenQuote(split.quote!, row.key)) toast({ title: "That message isn't loaded here. Scroll up to find it." });
                   }
                 : undefined
             }
@@ -342,7 +342,7 @@ function MessageSheet(props: { readonly actions: MessageActions; readonly target
                   icon={<CopyIcon />}
                   onClick={() =>
                     run(() => {
-                      void copyText(target.copyText).then((ok) => showToast(ok ? "Copied" : "Couldn't copy here", ok ? "info" : "error"));
+                      void copyText(target.copyText).then((ok) => toast({ type: ok ? "info" : "error", title: ok ? "Copied" : "Couldn't copy here" }));
                     })
                   }
                   testId="sheet-message-copy"

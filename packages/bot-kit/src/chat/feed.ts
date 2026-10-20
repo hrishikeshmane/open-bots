@@ -39,6 +39,7 @@ import type {
   ThreadChatView,
 } from "@open-bots/t3-adapter/types";
 
+import type { FirstRunBubble } from "../bots/firstRun.ts";
 import { introAttemptOf, isIntroMessage } from "../bots/intro.ts";
 import { EDIT_GRANT_INSTANCE_ID } from "@open-bots/t3-adapter/editGrant";
 import { approvalActions, approvalKindLabel, approvalOutcomeLabel, approvalRequestView, webCallTitle, type ApprovalAction, type ApprovalRequestView } from "./approvals.ts";
@@ -73,6 +74,15 @@ export type ChipIcon = "routine" | "routine-created" | "memory" | "notice" | "st
 
 export type BotFeedRow =
   | { readonly kind: "caption"; readonly key: string; readonly text: string }
+  | ({
+      /**
+       * OpenBot's scripted first run (bots/firstRun.ts): OpenBots' own words, never the model's.
+       * The deriver never makes one; the chat puts them before the thread's rows.
+       */
+      readonly kind: "first-run";
+      readonly key: string;
+      readonly bubble: FirstRunBubble;
+    } & BotRowLayout)
   | {
       readonly kind: "user";
       readonly key: string;

@@ -1,173 +1,161 @@
 /**
- * Apps from nothing, all in the web app (v0.4 M10): Turn on apps (the launcher sets up and
- * starts Executor; a phone is told to do it from the computer), the three steps with the safety
- * model in one line, and adding apps inside OpenBots (Executor's own catalog, or a custom MCP
- * server). Adding an app gives it to no Bot: that stays the Bot's Apps page or a chat's card.
+ * Apps in one tap (2026-10-20, the owner: "Why do I have to run commands?"). Connect apps always
+ * shows the grid; the first Connect or Add sets apps up in the background (`ensureAppsOn`: the
+ * launcher installs the pinned Executor release and starts it), one quiet line says how far that
+ * is (`AppsSetupLine`), and a computer that can't run apps gets one plain line and "Use another
+ * computer" (`UseAnotherComputerDialog`; running them there is coming soon). Adding apps inside
+ * OpenBots: the one-tap vendor apps (bot-kit MCP_PRESETS: Add puts the app in and goes straight to
+ * its sign-in), the catalog feed when one is set, or a custom MCP server. Adding an app gives it to
+ * no Bot: that stays the Bot's Apps page or a chat's card. No command anywhere.
  */
-import { addAppErrorText, APPS_INTRO, APPS_SAFETY_LINE, appsHostProblem, appsPower, canTurnOn, CODEX_NO_APPS, CUSTOM_APPS_LINE, customAppUrlProblem, localOriginLine, MCP_PRESETS, NO_PRESET_LINE, type AppsStep } from "@open-bots/bot-kit/connectors";
-import type { AvailableAppEntry, ExecutorStatus } from "@open-bots/bot-kit/control";
+import { addAppErrorText, appsElsewhere, appsSetupLine, customAppUrlProblem, localOriginLine, MCP_PRESETS, NO_PRESET_LINE, remoteHostProblem } from "@open-bots/bot-kit/connectors";
+import type { AvailableAppEntry, CatalogApp, ExecutorStatus } from "@open-bots/bot-kit/control";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Input } from "@open-bots/bot-ui/components/input";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { CheckIcon, ExternalLinkIcon, PlusIcon, SearchIcon } from "lucide-react";
+import { ExternalLinkIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { useIsPhoneCredential } from "../../connection/control";
-import { launcherCli } from "../../connection/launcherCli";
-import { addCatalogApp, addCustomApp, executorDashboardLink, refreshConnectors, releaseHeldApp, turnOnApps, useAvailableApps } from "../../lib/connectors";
-import { CommandLine, PHONE_INPUT } from "../connection/ui";
+import { addCatalogApp, addCustomApp, connectRemoteComputer, ensureAppsOn, executorDashboardLink, readConnectorCatalog, releaseHeldApp, turnOnApps, useAvailableApps } from "../../lib/connectors";
+import { PHONE_INPUT } from "../connection/ui";
 import { AppMark, PHONE_TAP, Section, SmallButton } from "./parts";
+import { startAppConnect } from "./useConnectFlow";
 
 /**
- * "Turn on apps", or on a phone "Turn on apps from your computer" (the launcher's route is
- * computer only). Waits while Executor starts (a first start downloads it) and says why it failed.
+ * While apps set up: "Setting up apps… 40%". A computer that can't run them (or whose setup failed):
+ * one plain line, "Use another computer" and, after a failed download, Try again. Else nothing.
  */
-export function TurnOnApps(props: { readonly status: ExecutorStatus | null; readonly size?: "default" | "sm"; readonly label?: string }) {
-  const phone = useIsPhoneCredential();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const power = appsPower(props.status);
-  const starting = busy || power === "starting";
-  if (phone) {
+export function AppsSetupLine(props: { readonly status: ExecutorStatus | null }) {
+  const [remote, setRemote] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const setting = appsSetupLine(props.status);
+  const elsewhere = appsElsewhere(props.status);
+  if (setting !== null) {
     return (
-      <p className="text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="turn-on-apps-phone">
-        Turn on apps from your computer.
+      <p className="inline-flex items-center gap-2 px-1 text-xs text-muted-foreground" data-progress={props.status?.turnOn?.progress ?? 0} data-testid="apps-setting-up" role="status">
+        <Spinner className="size-3.5" /> {setting}
       </p>
     );
   }
-  // This computer can't run Executor (an old glibc): say so plainly instead of a button that fails.
-  const hostProblem = appsHostProblem(props.status);
-  if (hostProblem !== null && !starting) {
-    return (
-      <p className="text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="turn-on-apps-unsupported">
-        {hostProblem}.
-      </p>
-    );
-  }
-  if (!starting && !canTurnOn(props.status)) return null;
-  const run = async () => {
-    setBusy(true);
-    setError(null);
-    const result = await turnOnApps();
-    setBusy(false);
-    if (!result.ok) setError(addAppErrorText(result));
-  };
-  const failure = error ?? (power === "failed" ? (props.status?.turnOn?.error ?? null) : null);
+  if (elsewhere === null) return null;
   return (
-    <div className="grid justify-items-start gap-2">
-      <Button className={PHONE_TAP} data-state={starting ? "starting" : power} data-testid="turn-on-apps" disabled={starting} onClick={() => void run()} size={props.size ?? "default"}>
-        {starting ? <Spinner className="size-4" /> : null}
-        {starting ? "Turning on apps…" : (props.label ?? (power === "off" ? "Turn on apps" : "Start apps again"))}
-      </Button>
-      {starting ? (
-        <p className="text-[12px] text-muted-foreground max-md:text-[13.5px]" data-testid="turn-on-apps-wait" role="status">
-          Starting Executor. The first time takes a minute.
-        </p>
-      ) : failure ? (
-        <p className="text-[12px] text-destructive-foreground max-md:text-[13.5px]" data-testid="turn-on-apps-error" role="alert">
-          {failure}
-        </p>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-1" data-kind={elsewhere.kind} data-testid="apps-elsewhere">
+      <p className="min-w-0 flex-1 text-xs text-muted-foreground max-md:text-[13.5px]" title={elsewhere.detail || undefined}>
+        {elsewhere.line}
+      </p>
+      {elsewhere.retry ? (
+        <SmallButton
+          data-testid="apps-retry"
+          disabled={retrying}
+          onClick={() => {
+            setRetrying(true);
+            void turnOnApps().finally(() => setRetrying(false));
+          }}
+          variant="ghost"
+        >
+          {retrying ? <Spinner className="size-3.5" /> : null} Try again
+        </SmallButton>
       ) : null}
+      <SmallButton className="rounded-full" data-testid="use-another-computer" onClick={() => setRemote(true)} variant="secondary">
+        Use another computer
+      </SmallButton>
+      <UseAnotherComputerDialog onOpenChange={setRemote} open={remote} />
     </div>
   );
 }
 
-/** The three steps as a short numbered list; done ones get a check, the current one is strong. */
-export function AppsSteps(props: { readonly steps: ReadonlyArray<AppsStep>; readonly current: AppsStep["id"] | null; readonly compact?: boolean }) {
+/** "Use another computer": a host (user@host) and Connect. Running apps there is coming soon; the launcher says so. */
+export function UseAnotherComputerDialog(props: { readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
+  const [host, setHost] = useState("");
+  const [touched, setTouched] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [answer, setAnswer] = useState<{ readonly tone: "info" | "error"; readonly text: string } | null>(null);
+  const problem = remoteHostProblem(host);
+  const close = (open: boolean) => {
+    if (busy) return;
+    props.onOpenChange(open);
+    if (!open) {
+      setHost("");
+      setTouched(false);
+      setAnswer(null);
+    }
+  };
+  const submit = async () => {
+    setTouched(true);
+    if (problem) return;
+    setBusy(true);
+    setAnswer(null);
+    const result = await connectRemoteComputer(host.trim());
+    setBusy(false);
+    setAnswer(result.ok ? { tone: "info", text: result.value.message } : { tone: "error", text: result.error });
+  };
+  const id = useId();
   return (
-    <ol className={cn("grid gap-3", props.compact && "gap-2.5 sm:grid-cols-3")} data-testid="apps-steps">
-      {props.steps.map((step, index) => {
-        const current = step.id === props.current;
-        return (
-          <li className="grid grid-cols-[22px_minmax(0,1fr)] items-start gap-2.5" data-current={current || undefined} data-done={step.done || undefined} data-step={step.id} data-testid="apps-step" key={step.id}>
-            <span
-              aria-hidden="true"
-              className={cn(
-                "mt-px grid size-[22px] place-items-center rounded-full text-[11.5px] font-semibold tabular-nums",
-                step.done ? "bg-success/12 text-success-foreground" : current ? "bg-strong text-canvas" : "bg-control text-muted-foreground",
-              )}
-            >
-              {step.done ? <CheckIcon className="size-3.5" strokeWidth={2.5} /> : index + 1}
-            </span>
-            <span className="grid min-w-0 gap-0.5">
-              <span className={cn("text-[13.5px] font-medium max-md:text-[15px]", step.done ? "text-muted-foreground" : "text-strong")}>
-                {step.title}
-                <span className="sr-only">{step.done ? " (done)" : current ? " (next)" : ""}</span>
-              </span>
-              {props.compact && step.done ? null : <span className="text-[12px] text-muted-foreground max-md:text-[13.5px]">{step.detail}</span>}
-            </span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-/**
- * This computer can't run Executor (an old glibc): the one way that works, an Executor run elsewhere,
- * as a command to copy and Check again (QA MVP: the steps and five paragraphs, with no action).
- */
-function AppsHostProblem(props: { readonly problem: string }) {
-  const [checking, setChecking] = useState(false);
-  return (
-    <section className="grid gap-4 rounded-xl border border-border-soft bg-surface px-6 py-7 shadow-card max-md:px-5" data-testid="apps-start" data-host-problem="">
-      <div className="grid max-w-xl gap-2">
-        <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-strong">Connect your apps</h2>
-        <p className="text-[13.5px] leading-relaxed text-muted-foreground max-md:text-[15px]" data-testid="turn-on-apps-unsupported">
-          {props.problem}. Run Executor on a newer system (or as its own user there), then point OpenBots at it:
-        </p>
-      </div>
-      <CommandLine command={`${launcherCli().cli} executor setup --external --url <its URL> --key-file <its key file>`} />
-      <div>
-        <Button
-          className={PHONE_TAP}
-          data-testid="apps-check-again"
-          disabled={checking}
-          onClick={() => {
-            setChecking(true);
-            void refreshConnectors().finally(() => setChecking(false));
+    <Dialog onOpenChange={close} open={props.open}>
+      <DialogPopup className="max-w-md" data-testid="remote-computer-dialog">
+        <form
+          className="contents"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submit();
           }}
-          size="sm"
-          variant="outline"
         >
-          {checking ? <Spinner className="size-4" /> : null} Check again
-        </Button>
-      </div>
-    </section>
-  );
-}
-
-/** Before Executor answers: what apps are, the three steps, the safety line, one button. */
-export function AppsStart(props: { readonly status: ExecutorStatus | null; readonly steps: ReadonlyArray<AppsStep>; readonly current: AppsStep["id"] | null }) {
-  const phone = useIsPhoneCredential();
-  const hostProblem = appsHostProblem(props.status);
-  if (hostProblem !== null && !phone && appsPower(props.status) !== "starting") return <AppsHostProblem problem={hostProblem} />;
-  return (
-    <section className="grid gap-6 rounded-xl border border-border-soft bg-surface px-6 py-7 shadow-card max-md:px-5" data-testid="apps-start">
-      <div className="grid max-w-xl gap-2">
-        <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-strong">Connect your apps</h2>
-        <p className="text-[13.5px] leading-relaxed text-muted-foreground max-md:text-[15px]">{APPS_INTRO}</p>
-      </div>
-      <AppsSteps current={props.current} steps={props.steps} />
-      <p className="text-[12.5px] text-foreground max-md:text-[14px]" data-testid="apps-safety">
-        {APPS_SAFETY_LINE}
-      </p>
-      <TurnOnApps status={props.status} />
-      <p className="text-[12px] text-muted-foreground max-md:text-[13px]" data-testid="apps-start-presets">
-        {CUSTOM_APPS_LINE} {MCP_PRESETS.map((preset) => preset.name.split(" ")[0]).join(", ")} are one tap. {NO_PRESET_LINE}
-      </p>
-      <p className="text-[12px] text-faint max-md:text-[13px]" data-testid="apps-codex-note">
-        {CODEX_NO_APPS}
-      </p>
-    </section>
+          <DialogHeader>
+            <DialogTitle className="text-lg">Use another computer</DialogTitle>
+            <DialogDescription>Apps run on a computer you sign in to with SSH. Sign-ins stay on that computer.</DialogDescription>
+          </DialogHeader>
+          <div className={cn("grid gap-1.5 px-6", PHONE_INPUT)}>
+            <label className="text-[13px] font-medium text-strong max-md:text-[15px]" htmlFor={id}>
+              Computer
+            </label>
+            <Input autoCapitalize="none" autoComplete="off" data-testid="remote-host" id={id} maxLength={300} onChange={(event) => setHost(event.currentTarget.value)} placeholder="me@desktop.local" spellCheck={false} value={host} />
+            {touched && problem ? (
+              <p className="text-[12px] text-destructive-foreground max-md:text-[13.5px]" data-testid="remote-host-error">
+                {problem}
+              </p>
+            ) : null}
+            {answer ? (
+              <p className={cn("text-[13px]", answer.tone === "error" ? "text-destructive-foreground" : "text-muted-foreground")} data-testid="remote-result" role={answer.tone === "error" ? "alert" : "status"}>
+                {answer.text}
+              </p>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button disabled={busy} onClick={() => close(false)} type="button" variant="ghost">
+              {answer?.tone === "info" ? "Done" : "Cancel"}
+            </Button>
+            <Button data-testid="remote-connect" disabled={busy} type="submit">
+              {busy ? <Spinner className="size-4" /> : null} Connect
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogPopup>
+    </Dialog>
   );
 }
 
 /**
- * "Add an app": Executor's own catalog (search once it's long), Add on each, and Add a custom
- * app. `onAdded(slug)` lets the page point at the new row ("Connect it below").
+ * One tap from a preset or an added app's tile: apps set up if they aren't, the app added, then
+ * straight to its sign-in page (Notion, Linear and Atlassian sign in with OAuth).
+ */
+async function connectPreset(preset: (typeof MCP_PRESETS)[number]): Promise<{ readonly error: string | null; readonly name?: string; readonly needsAccount?: boolean }> {
+  const on = await ensureAppsOn();
+  if (!on.ok) return { error: on.error };
+  const added = await addCustomApp(preset.name, preset.url);
+  if (!added.ok) return { error: addAppErrorText(added) };
+  const app: CatalogApp | undefined = (await readConnectorCatalog())?.apps.find((candidate) => candidate.id === added.value.app.id || candidate.slug === added.value.app.slug);
+  const requirement = app?.requirements[0]?.name ?? null;
+  if (app && requirement && added.value.app.needsAccount) await startAppConnect(app, requirement);
+  return { error: null, name: added.value.app.name, needsAccount: added.value.app.needsAccount };
+}
+
+/**
+ * "Add an app": the one-tap vendor apps (Connect: set up, add, sign in), the catalog feed once apps
+ * are on (search once it's long), and Add a custom app. `onAdded(slug)` lets the page point at the
+ * new row ("Connect it below"). Shown before apps are set up too: the first tap sets them up.
  */
 export function AddApps(props: {
   readonly status: ExecutorStatus;
@@ -178,14 +166,26 @@ export function AddApps(props: {
 }) {
   // Adding apps is the computer's (the launcher's routes are admin): a phone isn't offered it.
   const phone = useIsPhoneCredential();
-  const available = useAvailableApps(!phone);
+  const on = props.status.configured && props.status.reachable;
+  const available = useAvailableApps(!phone && on);
   const listing = "value" in available ? available.value : null;
   const [ownQuery, setQuery] = useState("");
   const query = props.query ?? ownQuery;
   /** The custom app form, open (empty, or filled from a preset). */
   const [custom, setCustom] = useState<{ readonly name: string; readonly url: string } | null>(null);
   const entries = (listing?.entries ?? []).filter((entry) => `${entry.name} ${entry.description} ${entry.category ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()));
-  const realExecutor = props.status.mode !== "fake" && props.status.reachable;
+  const realExecutor = props.status.mode !== "fake" && on;
+  /** The preset being connected (one tap), and a preset's failure. */
+  const [connecting, setConnecting] = useState<string | null>(null);
+  const [presetError, setPresetError] = useState<{ readonly id: string; readonly text: string } | null>(null);
+  const connect = async (preset: (typeof MCP_PRESETS)[number]) => {
+    setConnecting(preset.id);
+    setPresetError(null);
+    const result = await connectPreset(preset);
+    setConnecting(null);
+    if (result.error !== null) return setPresetError({ id: preset.id, text: result.error });
+    if (result.name !== undefined) props.onAdded(result.name, result.needsAccount ?? false);
+  };
   // A preset Executor's catalog lists, or one added already, isn't offered twice.
   const taken = new Set([...(listing?.entries ?? []).map((entry) => entry.name.toLowerCase()), ...(props.existing ?? []).map((name) => name.toLowerCase())]);
   const presets = MCP_PRESETS.filter((preset) => !taken.has(preset.name.toLowerCase()) && !taken.has(preset.id) && preset.name.toLowerCase().includes(query.trim().toLowerCase()));
@@ -221,14 +221,14 @@ export function AddApps(props: {
           />
         </label>
       ) : null}
-      {listing === null ? (
+      {!on ? null : listing === null ? (
         available.status === "error" ? (
           <p className="col-span-full py-3 text-[13px] text-destructive-foreground" role="alert">
             {available.error}
           </p>
         ) : (
           <p className="col-span-full inline-flex items-center gap-2 py-3 text-[13px] text-muted-foreground">
-            <Spinner className="size-4" /> Loading Executor's catalog
+            <Spinner className="size-4" /> Loading the catalog
           </p>
         )
       ) : listing.entries.length === 0 ? null : entries.length === 0 ? (
@@ -241,7 +241,7 @@ export function AddApps(props: {
       )}
       {/* One tap: vendor-run MCP servers that sign in with OAuth (bot-kit MCP_PRESETS, each from the vendor's docs). */}
       {presets.map((preset) => (
-        <div className="grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 py-2.5" data-preset={preset.id} data-testid="mcp-preset" key={preset.id}>
+        <div className="grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-2.5" data-preset={preset.id} data-testid="mcp-preset" key={preset.id}>
           <AppMark className="rounded-xl" slug={preset.id} size={40} />
           <div className="min-w-0">
             <div className="truncate text-sm font-medium text-strong">{preset.name}</div>
@@ -249,14 +249,19 @@ export function AddApps(props: {
               Run by {preset.name.split(" ")[0]} · sign in with your account
             </div>
           </div>
-          <SmallButton aria-label={`Add ${preset.name}`} className="rounded-full" data-testid="mcp-preset-add" onClick={() => setCustom({ name: preset.name, url: preset.url })} variant="secondary">
-            Add
+          <SmallButton aria-label={`Connect ${preset.name}`} className="rounded-full" data-testid="mcp-preset-connect" disabled={connecting !== null} onClick={() => void connect(preset)} variant="secondary">
+            {connecting === preset.id ? <Spinner className="size-3.5" /> : null} {connecting === preset.id ? "Connecting…" : "Connect"}
           </SmallButton>
+          {presetError?.id === preset.id ? (
+            <p className="col-span-2 col-start-2 text-xs text-destructive-foreground" data-testid="mcp-preset-error" role="alert">
+              {presetError.text}
+            </p>
+          ) : null}
         </div>
       ))}
       {realExecutor ? (
         <div className="col-span-full pt-1">
-          <OpenExecutor />
+          <OpenDashboard />
         </div>
       ) : null}
       <CustomAppDialog initial={custom} key={custom === null ? "closed" : `${custom.name}|${custom.url}`} onAdded={props.onAdded} onOpenChange={(open) => (open ? undefined : setCustom(null))} open={custom !== null} />
@@ -339,6 +344,7 @@ function CustomAppDialog(props: {
   const [url, setUrl] = useState(props.initial?.url ?? "");
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [stage, setStage] = useState<"setup" | "check">("check");
   const [error, setError] = useState<string | null>(null);
   const urlProblem = customAppUrlProblem(url);
   const nameProblem = name.trim().length === 0 ? "Give it a name." : null;
@@ -357,6 +363,14 @@ function CustomAppDialog(props: {
     if (urlProblem || nameProblem) return;
     setBusy(true);
     setError(null);
+    // One tap: the first Add sets apps up first (the page shows how far).
+    setStage("setup");
+    const on = await ensureAppsOn();
+    setStage("check");
+    if (!on.ok) {
+      setBusy(false);
+      return setError(on.error);
+    }
     const result = await addCustomApp(name, url);
     setBusy(false);
     if (!result.ok) return setError(addAppErrorText(result));
@@ -379,7 +393,7 @@ function CustomAppDialog(props: {
           <DialogHeader>
             <DialogTitle className="text-lg">Add a custom app</DialogTitle>
             <DialogDescription>
-              Any app with an MCP server. Executor checks the server first, and asks you to sign in if it needs one. No Bot gets it until you give it access.
+              Any app with an MCP server. OpenBots checks the server first, and you sign in if it needs one. No Bot gets it until you give it access.
             </DialogDescription>
           </DialogHeader>
           <div className={cn("grid gap-4 px-6", PHONE_INPUT)}>
@@ -413,7 +427,7 @@ function CustomAppDialog(props: {
               Cancel
             </Button>
             <Button data-testid="custom-app-submit" disabled={busy} type="submit">
-              {busy ? <Spinner className="size-4" /> : null} {busy ? "Checking server…" : "Add app"}
+              {busy ? <Spinner className="size-4" /> : null} {busy ? (stage === "setup" ? "Setting up apps…" : "Checking server…") : "Add app"}
             </Button>
           </DialogFooter>
         </form>
@@ -443,14 +457,14 @@ export function HeldApps(props: { readonly status: ExecutorStatus }) {
       {held.map((app) => (
         <div className="grid gap-1.5" data-slug={app.slug} data-testid="held-app" key={app.slug}>
           <span>
-            <span className="font-semibold">Remove “{app.name}” in Executor.</span> It took the name {app.slug}, which a Bot's grant uses, and OpenBots couldn't remove it. Until you do, no Bot gets {app.slug}.
+            <span className="font-semibold">Remove “{app.name}” in the apps dashboard.</span> It took the name {app.slug}, which a Bot's grant uses, and OpenBots couldn't remove it. Until you do, no Bot gets {app.slug}.
           </span>
           {app.slug === "*" ? null : (
             <span className="flex flex-wrap items-center gap-2">
               <SmallButton data-testid="held-app-check" disabled={busy !== null} onClick={() => void check(app.slug)} variant="outline">
                 {busy === app.slug ? <Spinner className="size-3.5" /> : null} I removed it, check again
               </SmallButton>
-              {props.status.mode !== "fake" && props.status.reachable ? <OpenExecutor /> : null}
+              {props.status.mode !== "fake" && props.status.reachable ? <OpenDashboard /> : null}
             </span>
           )}
         </div>
@@ -461,7 +475,7 @@ export function HeldApps(props: { readonly status: ExecutorStatus }) {
 }
 
 /** Advanced: Executor's own dashboard (a one-use pairing link), for what OpenBots doesn't do. */
-export function OpenExecutor() {
+export function OpenDashboard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const open = async () => {
@@ -480,7 +494,7 @@ export function OpenExecutor() {
     <span className="inline-flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
       <span>Advanced:</span>
       <button className="inline-flex items-center gap-1 underline underline-offset-2 hover:text-foreground disabled:opacity-60 max-md:min-h-11" data-testid="open-executor" disabled={busy} onClick={() => void open()} type="button">
-        Open Executor <ExternalLinkIcon aria-hidden="true" className="size-3" />
+        Open the apps dashboard <ExternalLinkIcon aria-hidden="true" className="size-3" />
       </button>
       {error ? <span className="text-destructive-foreground">{error}</span> : null}
     </span>

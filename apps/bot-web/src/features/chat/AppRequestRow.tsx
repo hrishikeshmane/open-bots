@@ -2,11 +2,12 @@
  * App cards in a Bot's chat (docs/hld/connect-from-chat.md): a Bot asking for an app (its
  * `openbots-app` block), or a failed connector call whose app needs signing in again. The card
  * opens the owner's own grant editor for that one app (AppGrantDialog: read only to start, the
- * sandbox and an imported Bot's ceiling as on Bot settings → Apps), or Executor's sign-in. After a
+ * sandbox and an imported Bot's ceiling as on Bot settings → Apps), or the sign-in page. Apps not
+ * set up yet: one tap sets them up here (the card shows how far). After a
  * save the Bot's sessions restart (RC-02), so its next turn has the app; Continue says so to it.
  * The block itself grants nothing.
  */
-import { accessList, addAppErrorText, appsHostProblem, canTurnOn, connectorApp, continueMessage, parseAppRequest, type AppRequestState } from "@open-bots/bot-kit/connectors";
+import { accessList, addAppErrorText, appsElsewhere, appsSetupLine, canTurnOn, connectorApp, continueMessage, parseAppRequest, type AppRequestState } from "@open-bots/bot-kit/connectors";
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import type { ToolClassName } from "@open-bots/bot-kit/control";
 import { AppRequestCard, type AppRequestAction, type AppRequestCardProps } from "@open-bots/bot-ui/chat/AppRequestCard";
@@ -54,7 +55,7 @@ export function AppRequestRow(props: { readonly row: AppRow; readonly context: A
   // Continue is for what this card did (its Save or its sign-in), never an app the Bot already had.
   const [signedInHere, setSignedInHere] = useState(false);
   const acted = saved !== null || signedInHere;
-  // Apps off: Turn on apps right here (the launcher's route is computer only).
+  // Apps not set up: one tap sets them up right here (the launcher's route is computer only).
   const phone = useIsPhoneCredential();
   const executor = useExecutor();
   const executorStatus = "value" in executor ? executor.value : null;
@@ -107,7 +108,7 @@ export function AppRequestRow(props: { readonly row: AppRow; readonly context: A
   const signIn: AppRequestAction | null =
     app !== null && requirement !== null
       ? flow.flow.status === "starting" || flow.flow.status === "waiting"
-        ? { label: flow.flow.status === "starting" ? "Opening Executor…" : "Finish in the Executor tab", onClick: () => void flow.cancel(), tone: "secondary", busy: true, testId: "app-request-signing-in" }
+        ? { label: flow.flow.status === "starting" ? "Opening sign-in…" : "Finish signing in in the new tab", onClick: () => void flow.cancel(), tone: "secondary", busy: true, testId: "app-request-signing-in" }
         : { label: state?.kind === "reconnect" ? "Reconnect" : signInLabel, onClick: () => void flow.start(), tone: "primary", testId: state?.kind === "reconnect" ? "app-request-reconnect" : "app-request-sign-in" }
       : null;
 
@@ -136,17 +137,17 @@ export function AppRequestRow(props: { readonly row: AppRow; readonly context: A
       case "no-executor": {
         const openApps: AppRequestAction = { label: "Open Connect apps", onClick: () => void navigate({ to: "/apps" }), tone: phone || !canTurnOn(executorStatus) ? "secondary" : "ghost", testId: "app-request-open-apps" };
         const starting = turning || executorStatus?.turnOn?.state === "starting";
-        const hostProblem = appsHostProblem(executorStatus);
-        view = hostProblem !== null && !starting
-          ? { title, subtitle: "Apps can't run on this computer", line: `${hostProblem}.`, tone: "blocked", actions: [] }
+        const elsewhere = starting ? null : appsElsewhere(executorStatus);
+        view = elsewhere !== null
+          ? { title, subtitle: "Apps need another computer", line: elsewhere.line, tone: "blocked", actions: [{ ...openApps, tone: "secondary" }] }
           : phone
-          ? { title, subtitle: "Apps aren't turned on yet", line: `${state.line} Turn on apps from your computer.`, tone: "blocked", actions: [] }
+          ? { title, subtitle: "Apps aren't set up yet", line: `${state.line} Set them up from your computer.`, tone: "blocked", actions: [] }
           : {
               title,
-              subtitle: starting ? "Starting Executor. The first time takes a minute." : "Apps aren't turned on yet",
+              subtitle: starting ? (appsSetupLine(executorStatus) ?? "Setting up apps…") : "Apps aren't set up yet",
               line: state.line,
               tone: "blocked",
-              actions: canTurnOn(executorStatus) || starting ? [{ label: starting ? "Turning on apps…" : "Turn on apps", onClick: () => void turnOn(), tone: "primary", busy: starting, testId: "app-request-turn-on" }, openApps] : [openApps],
+              actions: canTurnOn(executorStatus) || starting ? [{ label: starting ? "Setting up apps…" : "Set up apps", onClick: () => void turnOn(), tone: "primary", busy: starting, testId: "app-request-turn-on" }, openApps] : [openApps],
             };
         break;
       }
@@ -167,7 +168,7 @@ export function AppRequestRow(props: { readonly row: AppRow; readonly context: A
       case "reconnect":
         view = {
           title,
-          subtitle: state.kind === "reconnect" ? "Sign in again in Executor; OpenBots never sees your password" : "Sign in in Executor; OpenBots never sees your password",
+          subtitle: state.kind === "reconnect" ? "Sign in again on the sign-in page; OpenBots never sees your password" : "Sign in on the sign-in page; OpenBots never sees your password",
           line: flow.flow.status === "failed" ? flow.flow.error : state.line,
           tone: "attention",
           actions: signIn ? [signIn] : [],

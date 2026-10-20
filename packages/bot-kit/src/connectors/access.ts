@@ -86,7 +86,7 @@ const PAUSE_TEXT: Readonly<Record<AccessPause, string>> = {
   sandbox: "Apps paused: sandbox off",
   mcp_json_changed: "Apps paused: .mcp.json edited",
   above_ceiling: "Apps paused: more than this imported Bot asked for",
-  app_held: "Apps paused: an app in Executor took one of their names",
+  app_held: "Apps paused: another app took one of their names",
   not_installed: "Apps paused: not installed",
 };
 

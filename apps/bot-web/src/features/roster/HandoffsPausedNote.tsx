@@ -11,7 +11,7 @@ import { useState } from "react";
 
 import { useIsPhoneCredential } from "../../connection/control";
 import { saveHandoffSettings, useHandoffSettings } from "../../lib/handoffs";
-import { notify } from "./ui";
+import { toast } from "~/lib/toast";
 
 export function HandoffsPausedNote(props: { readonly phone?: boolean }) {
   const settings = useHandoffSettings();
@@ -22,7 +22,7 @@ export function HandoffsPausedNote(props: { readonly phone?: boolean }) {
     setBusy(true);
     void saveHandoffSettings({ paused: false }).then((result) => {
       setBusy(false);
-      if (!result.ok) notify(`Couldn't turn handoffs back on: ${result.error}`, "error");
+      if (!result.ok) toast({ type: "error", title: `Couldn't turn handoffs back on: ${result.error}` });
     });
   };
   return (

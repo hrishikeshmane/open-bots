@@ -33,6 +33,11 @@ export interface BotTemplate {
 }
 
 const HOUR = 60 * 60_000;
+const BLANK_INTRO_TOPICS_LIST: ReadonlyArray<string> = [
+  "what the owner wants help with first",
+  "how they like answers (short or detailed) and when to check in",
+  "anything the Bot should never do or touch",
+];
 const WEEKDAYS = [1, 2, 3, 4, 5] as const;
 
 export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
@@ -256,16 +261,56 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
   },
 ];
 
+/**
+ * OpenBot, the first Bot (first-run UX): what an install with no Bots opens into. A general
+ * personal assistant, no apps required, no routines, the standard safety rules (OPEN_BOTS_RULES
+ * come with every Bot). Its first messages are OpenBots' own scripted rows (firstRun.ts), not an
+ * intro turn. Not in the New Bot gallery (BOT_TEMPLATES); `findTemplate("openbot")` finds it.
+ */
+export const OPENBOT_TEMPLATE: BotTemplate = {
+  id: "openbot",
+  name: "OpenBot",
+  tagline: "Your assistant for work and everyday life.",
+  description:
+    "A personal assistant that helps with your work and everyday life: answers, drafts, plans and follow-ups. With your apps it can read your mail and calendar. It asks before anything leaves.",
+  // The OpenBots mark: the violet squircle.
+  avatar: { shape: "squircle", color: "#7c6cf2" },
+  identity: { creature: "helper", vibe: "warm, quick, plain-spoken" },
+  persona: {
+    soul: [
+      "You are a friendly, capable personal assistant. You help with whatever the owner needs: questions, writing, plans, errands and follow-ups.",
+      "",
+      "You are brief by default. You answer first, then the detail, and you ask one clear question when something is unclear.",
+      "",
+      "You take things off the owner's plate: when you can do the next step yourself, you offer to.",
+    ].join("\n"),
+    rules: [
+      "- Call the owner by the name in USER.md.",
+      "- Answer first, then the detail. Keep it short unless asked for more.",
+      "- Draft anything that leaves this machine (emails, messages, posts, invites); send only after the owner approves.",
+      "- When the owner asks for something that needs an app you don't have (email, calendar), say which one and that they can connect it in Connect apps.",
+      "- Keep durable facts in MEMORY.md and what you learn about the owner in USER.md.",
+      "- Red lines: no purchases, no calendar changes and no messages to new people without asking first.",
+    ].join("\n"),
+    userTemplate: ["- Name:", "- Time zone and working hours:", "- How I like answers (short or detailed):"].join("\n"),
+  },
+  starterRoutines: [],
+  requiredConnectors: [
+    { app: "gmail", classes: ["read", "write"], reason: "Reads your inbox and drafts replies; nothing is sent without your approval.", optional: true },
+    { app: "google-calendar", classes: ["read"], reason: "Reads your calendar to plan your day.", optional: true },
+  ],
+  section: "Daily",
+  pinned: true,
+  introTopics: BLANK_INTRO_TOPICS_LIST,
+};
+
 export function findTemplate(id: string | null | undefined): BotTemplate | undefined {
-  return id ? BOT_TEMPLATES.find((template) => template.id === id) : undefined;
+  if (!id) return undefined;
+  return id === OPENBOT_TEMPLATE.id ? OPENBOT_TEMPLATE : BOT_TEMPLATES.find((template) => template.id === id);
 }
 
 /** What a blank Bot asks about in its intro turn (a template has its own `introTopics`). */
-export const BLANK_INTRO_TOPICS: ReadonlyArray<string> = [
-  "what the owner wants help with first",
-  "how they like answers (short or detailed) and when to check in",
-  "anything the Bot should never do or touch",
-];
+export const BLANK_INTRO_TOPICS: ReadonlyArray<string> = BLANK_INTRO_TOPICS_LIST;
 
 /** A blank Bot's starting persona: enough structure to edit, nothing to delete. */
 export const BLANK_PERSONA = {
