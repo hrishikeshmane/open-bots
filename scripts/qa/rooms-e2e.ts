@@ -15,7 +15,8 @@
 //      of its Bot planted (the room host and the rules answerer leave seats alone);
 //   6. a message typed straight into a seat is logged as outside the room, never routed;
 //   7. the budget pauses the room (a card in the feed, the composer refuses), Raise and resume continues;
-//      a message whose last turn reaches the budget exactly pauses it then, with the card;
+//      a message whose last turn reaches the budget exactly pauses it then, with the card; a message over a
+//      budget lowered below the day's spend pauses it with the same card and waits under it;
 //   8. Stop room while a member works: its run is interrupted, the rest dropped, the next message resumes;
 //   9. isolation as generated: every seat's settings deny the projects dir, its siblings and other
 //      rooms in both layers; no .mcp.json; the room log is in the control dir;
@@ -232,6 +233,7 @@ try {
           return queue ? { inDock: queue.closest('[data-testid=room-dock]') !== null, outsideCard: queue.closest('[data-testid=room-card]') === null, belowCard: card !== null && (card.compareDocumentPosition(queue) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, messages: [...queue.querySelectorAll('[data-testid=room-queued-message]')].map((node) => node.textContent) } : null;
         })(),
         budgetCard: document.querySelector('[data-testid=room-budget-card]') !== null,
+        toast: document.querySelector('[data-testid=roster-notice]')?.textContent ?? null,
         budgetSubtitle: document.querySelector('[data-testid=room-budget-card] h3 + p')?.textContent ?? null,
         composer: document.querySelectorAll('[data-testid=composer]').length,
         input: document.querySelector('[data-testid=composer-input]')?.getAttribute('placeholder') ?? null,
@@ -253,6 +255,7 @@ try {
     cards: Array<{ actions: Array<string>; tones: Array<string | null>; note: string | null; asker: string | null; docked: boolean; inView: boolean }>;
     queued: { inDock: boolean; belowCard: boolean; messages: Array<string> } | null;
     budgetCard: boolean;
+    toast: string | null;
     budgetSubtitle: string | null;
     composer: number;
     input: string | null;
@@ -532,6 +535,33 @@ try {
   check("7: the turn that reaches the budget exactly pauses the room then, and its card shows before any send (v0.5 QA bug 6)", atBudget !== null && atBudget.budget.spent === exact && ex7b.some((line) => line.kind === "reply") && exactFeed?.budgetCard === true && exactFeed.state === "paused", { room: atBudget, ex7b, exactFeed });
   await settled(() => control.rooms.update(slug, { budget: 2_000_000 }));
   check("7: raised, the room resumes", (await settled(() => control.rooms.resume(slug))).ok, await view(slug));
+
+  // A budget lowered below today's spend, then a message from the composer: the room pauses with the same
+  // card and the message waits under it, no toast over the composer; Raise and resume sends it (QA MVP).
+  await idleRoom(slug);
+  room = await view(slug);
+  const below = Math.max(10_000, Math.floor((room.budget.spent - 1000) / 1000) * 1000);
+  check("7: a budget below today's spend is saved, the room still active", (await settled(() => control.rooms.update(slug, { budget: below }))).ok && (await view(slug)).state === "active", { below, spent: room.budget.spent });
+  const overView = browse("over-budget", [
+    ...openRoom(slug, "[data-testid=composer-input]"),
+    { type: ["[data-testid=composer-input]", "@Writer one more line, please."] },
+    { press: "Enter" },
+    { waitFor: "[data-testid=room-budget-card]" },
+    { sleep: 800 },
+    feedJson("over"),
+    ...both("07f-over-budget-send-1440"),
+    { viewport: [390, 844] },
+    ...openRoom(slug, "[data-testid=room-budget-card]"),
+    ...both("07g-over-budget-send-390"),
+  ]);
+  const overFeed = overView.get("over") as Feed | undefined;
+  const overRoom = await view(slug);
+  check("7: over the budget a message pauses the room with its card and waits under it; no toast (QA MVP)", overFeed?.budgetCard === true && overFeed.toast === null && overFeed.queued?.messages.some((text) => /one more line/.test(text ?? "")) === true && overRoom.state === "paused" && overRoom.pausedReason === "budget", { overFeed, room: overRoom });
+  await settled(() => control.rooms.update(slug, { budget: 2_000_000 }));
+  check("7: raised and resumed, the waiting message goes to Writer", (await settled(() => control.rooms.resume(slug))).ok, await view(slug));
+  const waited = (await lines(slug)).find((line) => line.kind === "owner" && /one more line/.test(line.text));
+  const sentOn = waited ? await waitFor("Writer's reply to the waiting message", async () => (await exchange(slug, waited.id)).find((line) => line.kind === "reply" && line.author.kind === "bot" && line.author.slug === "writer")) : null;
+  check("7: …and Writer answers it", sentOn !== null, waited ? await exchange(slug, waited.id) : "no owner line");
 
   // ---- 8. Stop room -------------------------------------------------------------------------------------------
   await idleRoom(slug);

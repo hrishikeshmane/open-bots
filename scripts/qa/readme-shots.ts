@@ -12,8 +12,11 @@
 //      ("[ROUTINE_FAILURE]") and a few messages: a reply with a table, a file change waiting for
 //      Allow, a command waiting in another Bot, an unread reply. Shots: the hero chat (1440 dark),
 //      the approval card, the details pane, the quiet home, the phone home and chat (390 dark), a room
-//      of three of them (1440 and 390 dark: two mentioned, then the lead), and Connect apps on the
-//      fake Executor (Gmail and Calendar signed in, Slack not).
+//      of three of them (1440 and 390 dark: two mentioned, then the lead; the desktop one with the room's
+//      menu open on its 1M budget), Connect apps on the fake Executor (Gmail and Calendar signed in,
+//      Slack not), a handoff (its card, then its answer waiting), an app request and its grant dialog
+//      (1440 light), the routines in the Bot panel and Settings › This device on a phone (a stub
+//      PushManager and push service, as phone-loop-e2e.ts has).
 //   2. A normal-mode stack (no claude on PATH) for the setup wizard on a fresh install, before Set up, and
 //      the installed app's saved copy at 390 once OpenBots is stopped (its service worker on).
 //   Scratch ports and paths show as a default install shows them (127.0.0.1:4773/:4779,
@@ -21,6 +24,7 @@
 //
 //   node scripts/qa/readme-shots.ts --out /tmp/readme-shots [--t3-port 4861 --control-port 4862 --web-port 5261] [--keep]
 import { execFileSync } from "node:child_process";
+import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as os from "node:os";
@@ -33,7 +37,7 @@ import { newRoomMessageId } from "../../packages/bot-kit/src/control/rooms.ts";
 import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 // @ts-ignore: plain JS helpers
-import { findNativeClaude } from "../lib/nativeClaude.mjs";
+import { findNativeClaude, nativeClaudeBin } from "../lib/nativeClaude.mjs";
 // @ts-ignore: plain JS helpers
 import { launchChrome } from "./cdp.mjs";
 
@@ -112,6 +116,10 @@ const REPLIES: ReadonlyArray<{ readonly when: RegExp; readonly reply: () => Repl
   },
   // A room's wake: the envelope names the seat ("you=@Name"), so each member gets its own line.
   {
+    when: /<room-[0-9a-f]+[^>]*>[\s\S]*you=@\S*Chief[\s\S]*Who books the flights/,
+    reply: () => ({ text: "I will, once you approve the dates. Nothing is booked until then." }),
+  },
+  {
     when: /<room-[0-9a-f]+[^>]*>[\s\S]*you=@\S*Research[\s\S]*Lisbon/,
     reply: () => ({ text: "Lisbon fits. Three venues near the old town hold 8 people on Nov 12-14, and every office flies in under four hours. The best one is 410 EUR a night with a meeting room." }),
   },
@@ -125,8 +133,36 @@ const REPLIES: ReadonlyArray<{ readonly when: RegExp; readonly reply: () => Repl
   },
   {
     when: /Where should we hold the offsite/,
-    reply: () => ({ text: "Lisbon works best: three venues within walking distance of the old town, and flights from all three offices are under four hours. Porto is cheaper but has one direct flight a day from Berlin." }),
+    reply: () => ({
+      text: [
+        "Lisbon works best: three venues within walking distance of the old town, and flights from all three offices are under four hours.",
+        "",
+        "I'll ask Inbox Triage to draft the email to Ana. Nothing goes out until you say so.",
+        "",
+        "```openbots-handoff",
+        JSON.stringify({ to: "inbox-triage", task: "Draft an email to Ana with the offsite plan below. Don't send it.", context: "Lisbon, Nov 12-14, 8 people.\nVenue shortlist: Palácio Chiado, LX Factory, Hotel Avenida.\nBudget: about 1,200 EUR a person.", reply: true }),
+        "```",
+      ].join("\n"),
+    }),
   },
+  // The handoff as Inbox Triage gets it (an envelope the launcher wrote), then the app request.
+  {
+    when: /<handoff-[^>]*>[\s\S]*Draft an email to Ana/,
+    reply: () => ({ text: "Here's a draft for Ana. I didn't send it.\n\n> Hi Ana,\n>\n> Here's the plan for the offsite: Lisbon, Nov 12-14, for the 8 of us. The shortlist is Palácio Chiado, LX Factory and Hotel Avenida, at about 1,200 EUR a person.\n>\n> Could you hold those dates?" }),
+  },
+  {
+    when: /Check my Gmail for new receipts/,
+    reply: () => ({ text: `I can't reach Gmail yet: give me read access and I'll file the new receipts.\n\n\`\`\`openbots-app\n${JSON.stringify({ app: "gmail", why: "To find receipts in your mail and file them by month. I won't send anything.", access: ["read"] })}\n\`\`\`` }),
+  },
+];
+// Chat titles (a call with no tools), from the chat's first message.
+const TITLES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/Draft an email to Ana/, "Email to Ana"],
+  [/offsite/i, "Offsite venue"],
+  [/Gmail for new receipts/, "New receipts"],
+  [/travel in September/, "September travel"],
+  [/October's receipts/, "October receipts"],
+  [/morning brief/i, "Morning brief"],
 ];
 const textOf = (content: unknown): string =>
   typeof content === "string" ? content : Array.isArray(content) ? content.map((block) => (block && typeof block === "object" && (block as { type?: unknown }).type === "text" ? String((block as { text?: unknown }).text ?? "") : "")).join("\n") : "";
@@ -151,7 +187,8 @@ const stub = http.createServer((req, res) => {
     const lastIsToolResult = Array.isArray(messages.at(-1)?.content) && (messages.at(-1)!.content as Array<{ type?: string }>).some((block) => block?.type === "tool_result");
     const hasTools = Array.isArray(body.tools) && body.tools.length > 0;
     const scripted = last ? REPLIES.find((entry) => entry.when.test(textOf(last.content))) : undefined;
-    const reply: Reply = !hasTools ? { text: "Today's plan" } : lastIsToolResult ? { text: "Done." } : scripted ? scripted.reply() : { text: "On it." };
+    const title = () => TITLES.find(([when]) => messages.some((message) => when.test(textOf(message.content))))?.[1] ?? "Today's plan";
+    const reply: Reply = !hasTools ? { text: title() } : lastIsToolResult ? { text: "Done." } : scripted ? scripted.reply() : { text: "On it." };
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
     const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     const usage = { input_tokens: 1800, output_tokens: 240, cache_creation_input_tokens: 0, cache_read_input_tokens: 9000 };
@@ -186,6 +223,45 @@ const STUB_ENV: Record<string, string> = {
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
 };
 
+// ---- Web Push for Settings › This device: a push service that takes anything, and the browser's
+// PushManager answering with its endpoint and a key (phone-loop-e2e.ts checks the real thing).
+const pushService = http.createServer((req, res) => {
+  req.resume();
+  req.on("end", () => res.writeHead(201).end());
+});
+const pushOrigin = await new Promise<string>((resolve) => pushService.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(pushService.address() as { port: number }).port}`)));
+const device = crypto.createECDH("prime256v1");
+device.generateKeys();
+const PUSH_STUB = `(() => {
+  const KEY = ${JSON.stringify({ p256dh: device.getPublicKey().toString("base64url"), auth: crypto.randomBytes(16).toString("base64url") })};
+  const ENDPOINT = ${JSON.stringify(`${pushOrigin}/push/readme-shots`)};
+  const toBytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
+  const toB64 = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+  const make = (serverKey) => ({
+    endpoint: ENDPOINT,
+    expirationTime: null,
+    options: { applicationServerKey: toBytes(serverKey).buffer, userVisibleOnly: true },
+    getKey: (name) => toBytes(KEY[name]).buffer,
+    toJSON: () => ({ endpoint: ENDPOINT, expirationTime: null, keys: KEY }),
+    unsubscribe: async () => { localStorage.removeItem("shots:push-key"); return true; },
+  });
+  try {
+    Object.defineProperty(Notification, "permission", { get: () => "granted", configurable: true });
+    Notification.requestPermission = async () => "granted";
+  } catch {}
+  if (typeof PushManager === "undefined") return;
+  PushManager.prototype.subscribe = async function (options) {
+    const key = options.applicationServerKey;
+    const b64 = toB64(key instanceof Uint8Array ? key : new Uint8Array(key));
+    localStorage.setItem("shots:push-key", b64);
+    return make(b64);
+  };
+  PushManager.prototype.getSubscription = async function () {
+    const b64 = localStorage.getItem("shots:push-key");
+    return b64 ? make(b64) : null;
+  };
+})();`;
+
 // ---- scratch state, the server's name ------------------------------------------------------------
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-readme-shots-")));
 fs.chmodSync(scratch, 0o700);
@@ -204,7 +280,9 @@ fs.mkdirSync(devState, { mode: 0o700 });
 if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(devState, "tools"), { recursive: true });
 // OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW: the room host reads no seat turn's tokens today (the script client's
 // threadUsage keeps only numeric tokens), so without it the room pauses after two turns, before its shot.
-const devEnv = { ...baseEnv(), ...STUB_ENV, PATH: `${bin}:${path.dirname(native.path)}:${systemPath}`, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW: "1000", OPEN_BOTS_DEV_DIR: devState, OPEN_BOTS_T3_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web };
+// `claude` is the native binary itself (nativeClaudeBin refuses otherwise): never a wrapper on PATH.
+const claudeBin = nativeClaudeBin(native.path, path.join(scratch, "claude-bin"), `${bin}:${systemPath}`);
+const devEnv = { ...baseEnv(), ...STUB_ENV, PATH: `${bin}:${claudeBin}:${systemPath}`, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW: "1000", OPEN_BOTS_DEV_DIR: devState, OPEN_BOTS_WEBPUSH_TEST_SERVICE: pushOrigin, OPEN_BOTS_T3_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web };
 const prodState = path.join(scratch, "prod");
 fs.mkdirSync(prodState, { mode: 0o700 });
 if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(prodState, "tools"), { recursive: true });
@@ -218,13 +296,14 @@ const t3Url = `http://127.0.0.1:${ports.t3}`;
 const t3 = (...scopes: Array<string>) => ({ url: t3Url, token: (JSON.parse(dev("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token });
 const operate = () => t3("orchestration:operate", "orchestration:read");
 
-let chrome: { newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => Promise<void> } | null = null;
+let chrome: { send: (method: string, params?: Record<string, unknown>) => Promise<unknown>; newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => Promise<void> } | null = null;
 type Page = {
   goto: (url: string) => Promise<unknown>;
   waitFor: (selector: string, options?: { timeout?: number }) => Promise<unknown>;
   evaluate: (expression: string) => Promise<unknown>;
   click: (selector: string) => Promise<void>;
   screenshot: (file: string) => Promise<string>;
+  send: (method: string, params?: Record<string, unknown>) => Promise<unknown>;
   close: () => Promise<void>;
 };
 let devUp = false;
@@ -245,7 +324,8 @@ const rectOf = async (page: Page, selector: string, pad = 0) =>
 try {
   // ---- 1. the dev stack on the stub ------------------------------------------------------------------
   say(`dev stack: server :${ports.t3}, launcher :${ports.control}, web :${ports.web}; stub ${stubUrl}; Claude ${native.version}; state ${scratch}`);
-  dev("start", "--with-claude", "--port", ports.t3, "--web-port", ports.web, "--control-port", ports.control);
+  // The service worker on, as an installed app has it (Settings › This device needs it).
+  dev("start", "--with-claude", "--service-worker", "--port", ports.t3, "--web-port", ports.web, "--control-port", ports.control);
   devUp = true;
   const control = makeControlClient({ url: `http://127.0.0.1:${ports.control}`, token: fs.readFileSync(path.join(devState, "control", "token"), "utf8").trim() });
   const ensured = await control.ensureBotsProvider();
@@ -257,7 +337,7 @@ try {
   fs.writeFileSync(settingsFile, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
   const info = await control.ensureBotsProvider();
   if (!info.ok) throw new Error(`ensure: ${info.error}`);
-  const environment = [...info.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: `${path.dirname(native.path)}:${entry.value}` } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))];
+  const environment = [...info.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: `${nativeClaudeBin(native.path, claudeBin, entry.value)}:${entry.value}` } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))];
   await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.upsertProviderInstance("claude-bots", botsProviderInstanceConfig(info.value.configDir, environment, true)));
   await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.refreshProvider("claude-bots"));
   say(`bots models: ${JSON.stringify(info.value.models)}`);
@@ -274,6 +354,9 @@ try {
   const TEMPLATES = ["chief-of-staff", "inbox-triage", "research-analyst", "expense-manager"];
   for (const template of TEMPLATES) {
     await page.goto(`${web}/bots/new`);
+    // Customize is in the row's "⋯" (the whole row is Create).
+    await page.waitFor(`[data-testid=template-more-${template}]`);
+    await page.click(`[data-testid=template-more-${template}]`);
     await page.waitFor(`[data-testid=template-customize-${template}]`);
     await page.click(`[data-testid=template-customize-${template}]`);
     await page.waitFor("[data-testid=create-bot]");
@@ -350,14 +433,64 @@ try {
     await quiet("chief-of-staff");
   } else say("no Morning brief routine found");
 
+  // The fake Executor (dev only, no sign-in): Gmail and Calendar signed in, Slack not. After the Bots
+  // are made, so no template gets an app; before the chats, so the app request can be answered.
+  const fixture = JSON.parse(fs.readFileSync(path.join(repo, "packages/connectors-mcp/integration/fake-executor.json"), "utf8")) as { apps: Array<Record<string, unknown>>; accountInfo: Record<string, Record<string, unknown>> };
+  fixture.apps = fixture.apps.filter((app) => ["gmail", "google-calendar", "slack"].includes(String(app.slug)));
+  fixture.accountInfo.acc_fake_work_mail = { ...fixture.accountInfo.acc_fake_work_mail, label: "alex@example.com" };
+  const fixtureFile = path.join(scratch, "executor-fixture.json");
+  fs.writeFileSync(fixtureFile, JSON.stringify(fixture));
+  dev("executor", "setup", "--fake", "--fixture", fixtureFile);
+  await until("the fake Executor answers", () => control.executor(), (read) => read.ok && read.value.configured && read.value.reachable, 60_000);
+
   // Conversations.
   const send = (slug: string, text: string) => withT3Script(operate(), (client) => client.send(states[slug]!.homeThreadId, text));
   await send("research-analyst", "Where should we hold the offsite? Lisbon or Porto, 8 people, mid November.");
   await send("expense-manager", "How much did we spend on travel in September?");
-  await send("inbox-triage", "Make a folder for October's receipts.");
-  await cardIn("inbox-triage");
   await quiet("research-analyst");
   await quiet("expense-manager");
+  await send("expense-manager", "Check my Gmail for new receipts.");
+  await quiet("expense-manager");
+
+  const devSwaps = [[devState, "~/.openbots"]] as const;
+  // The handoff: its card in Research Analyst's chat, Send once, then Inbox Triage's answer waiting.
+  const handoffShot = async (file: string, above: number) => {
+    await sleep(1500);
+    await asDefaultInstall(page, devSwaps);
+    const full = path.join(os.tmpdir(), `readme-shots-handoff-${process.pid}.png`);
+    await page.screenshot(full);
+    // A waiting card is docked above the composer; its answer is in the feed, under the reply that handed it off.
+    const box = (await page.evaluate(`(() => { const card = document.querySelector('[data-testid=handoff-card]'); if (!card) return null; const r = card.getBoundingClientRect(); const top = Math.max(0, r.y - ${above}); return { x: Math.max(0, r.x - 16), y: top, width: r.width + 32, height: r.bottom - top + 16 }; })()`)) as { x: number; y: number; width: number; height: number } | null;
+    if (box) crop(full, path.join(out, file), box);
+    fs.rmSync(full, { force: true });
+  };
+  await page.goto(`${web}/bots/research-analyst`);
+  await page.waitFor("[data-testid=handoff-card] [data-action=send]", { timeout: 60_000 });
+  await handoffShot("handoff-01-card-1440-dark.png", 16);
+  await page.click("[data-testid=handoff-card] [data-action=send]");
+  await page.waitFor("[data-testid=handoff-card] [data-action=send-answer]", { timeout: 180_000 });
+  await handoffShot("handoff-02-answer-waits-1440-dark.png", 100);
+
+  // The app request and its grant dialog, in the light theme.
+  const light = await chrome!.newPage({ width: 1440, height: 900, dark: false });
+  await light.goto(`${web}/bots/expense-manager`);
+  await light.waitFor("[data-testid=app-request-card]", { timeout: 30_000 });
+  await sleep(2000);
+  const lightFull = path.join(os.tmpdir(), `readme-shots-light-${process.pid}.png`);
+  await light.screenshot(lightFull);
+  const request = (await light.evaluate(`(() => { const card = document.querySelector('[data-testid=app-request-card]'); if (!card) return null; const r = card.getBoundingClientRect(); const top = Math.max(0, r.y - 110); return { x: Math.max(0, r.x - 16), y: top, width: r.width + 32, height: r.bottom - top + 16 }; })()`)) as { x: number; y: number; width: number; height: number } | null;
+  if (request) crop(lightFull, path.join(out, "connect-01b-app-request-card-1440-light.png"), request);
+  await light.click("[data-testid=app-request-give]");
+  await light.waitFor("[data-testid=app-grant-dialog]", { timeout: 30_000 });
+  await sleep(1500);
+  await light.screenshot(lightFull);
+  const grant = await rectOf(light, "[data-testid=app-grant-dialog]", 16);
+  if (grant) crop(lightFull, path.join(out, "connect-02b-grant-dialog-1440-light.png"), grant);
+  fs.rmSync(lightFull, { force: true });
+  await light.close();
+
+  await send("inbox-triage", "Make a folder for October's receipts.");
+  await cardIn("inbox-triage");
   await send("chief-of-staff", "What does my day look like?");
   await quiet("chief-of-staff");
   await send("chief-of-staff", "Yes, save it as today's plan.");
@@ -365,19 +498,28 @@ try {
   await sleep(2000);
 
   // ---- shots: desktop ------------------------------------------------------------------------------
-  const devSwaps = [[devState, "~/.openbots"]] as const;
   await page.goto(`${web}/bots/chief-of-staff`);
   await page.waitFor("[data-testid=approval-card]", { timeout: 30_000 });
   await sleep(4000);
+  // As tall as the chat (up to 1100), so no line scrolls under the floating pill.
+  const overflow = (await page.evaluate("Math.max(0, ...[...document.querySelectorAll('*')].filter((el) => /auto|scroll/.test(getComputedStyle(el).overflowY)).map((el) => el.scrollHeight - el.clientHeight))")) as number;
+  if (overflow > 0) {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: Math.min(1100, 900 + overflow + 24), deviceScaleFactor: 1, mobile: false });
+    await sleep(1500);
+  }
   await asDefaultInstall(page, devSwaps);
   await sleep(300);
   const hero = path.join(out, "web-chat-approval-1440-dark.png");
   await page.screenshot(hero);
   const card = await rectOf(page, "[data-testid=approval-card]", 12);
   if (card) crop(hero, path.join(out, "approval-card-1440-dark.png"), card);
-  // The Bot panel is closed at rest (simplify-v04 change 1), so the hero has none: open it for its own crop.
-  await page.click("[aria-label='Toggle details']");
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  // The Bot panel is closed at rest (simplify-v04 change 1), so the hero has none: the chat's pill
+  // opens it (calm-ui §1.3) for its own crop, with its More fold open (§1.8) for usage and routines.
+  await page.click("[data-testid=bot-pill]");
   await page.waitFor("[data-testid=details-pane]", { timeout: 30_000 });
+  await page.waitFor("[data-testid=details-more-toggle]", { timeout: 30_000 });
+  await page.evaluate("document.querySelectorAll('[data-testid=details-more]:not([data-open]) [data-testid=details-more-toggle]').forEach((toggle) => toggle.click())");
   await sleep(2000);
   await asDefaultInstall(page, devSwaps);
   await sleep(300);
@@ -385,6 +527,12 @@ try {
   await page.screenshot(withPanel);
   const details = await rectOf(page, "[data-testid=details-pane]");
   if (details) crop(withPanel, path.join(out, "details-pane-1440-dark.png"), details);
+  // Its routines (routines.md): the More fold scrolled to them.
+  await page.evaluate("document.querySelector('[data-testid=details-routines]')?.scrollIntoView({ block: 'center' })");
+  await sleep(800);
+  await page.screenshot(withPanel);
+  const routinesBox = await rectOf(page, "[data-testid=details-routines]", 12);
+  if (details && routinesBox) crop(withPanel, path.join(out, "details-routines-1440-dark.png"), { x: details.x, y: routinesBox.y, width: details.width, height: routinesBox.height });
   fs.rmSync(withPanel, { force: true });
   say(`texts: ${JSON.stringify(await page.evaluate("[document.querySelector('[data-testid=account-row]')?.innerText, document.querySelector('[data-testid=composer]')?.innerText, document.querySelector('[data-testid=details-usage]')?.innerText, document.querySelector('[data-testid=details-routines]')?.innerText]"))}`);
 
@@ -427,32 +575,54 @@ try {
   await page.goto(`${web}/rooms/${room.slug}`);
   await page.waitFor("[data-testid=room-feed]", { timeout: 30_000 });
   await sleep(3500);
-  await page.screenshot(path.join(out, "room-1440-dark.png"));
+  // The phone first: the turn below adds a line its screen has no room for.
   await phone.goto(`${web}/rooms/${room.slug}`);
   await phone.waitFor("[data-testid=room-feed]", { timeout: 30_000 });
   await sleep(3500);
   await phone.screenshot(path.join(out, "phone-room-390-dark.png"));
+  // While the lead works, the line under the composer has the day's cost against the 1M budget.
+  const before = await replies();
+  const asked = await control.rooms.post(room.slug, { id: newRoomMessageId(Date.now(), (count) => crypto.getRandomValues(new Uint8Array(count))), text: "Who books the flights?" });
+  if (!asked.ok) throw new Error(`room post: ${asked.error}`);
+  await until("the room's cost line", () => page.evaluate("document.body.innerText.includes(' of 1M today')") as Promise<boolean>, (shown) => shown === true, 60_000);
+  await sleep(300);
+  await page.screenshot(path.join(out, "room-1440-dark.png"));
+  await until(`${before + 1} room replies`, replies, (count) => count > before, 180_000);
   say(`room texts: ${JSON.stringify(await page.evaluate("document.querySelector('[data-testid=room-feed]')?.innerText"))}`);
   await phone.close();
 
-  // Connect apps on the fake Executor (dev only, no sign-in): Gmail and Calendar signed in, Slack not.
-  const fixture = JSON.parse(fs.readFileSync(path.join(repo, "packages/connectors-mcp/integration/fake-executor.json"), "utf8")) as { apps: Array<Record<string, unknown>>; accountInfo: Record<string, Record<string, unknown>> };
-  fixture.apps = fixture.apps.filter((app) => ["gmail", "google-calendar", "slack"].includes(String(app.slug)));
-  fixture.accountInfo.acc_fake_work_mail = { ...fixture.accountInfo.acc_fake_work_mail, label: "alex@example.com" };
-  const fixtureFile = path.join(scratch, "executor-fixture.json");
-  fs.writeFileSync(fixtureFile, JSON.stringify(fixture));
-  dev("executor", "setup", "--fake", "--fixture", fixtureFile);
-  await until("the fake Executor answers", () => control.executor(), (read) => read.ok && read.value.configured && read.value.reachable, 60_000);
-  await page.goto(`${web}/apps`);
-  await page.waitFor("[data-testid=app-row]", { timeout: 30_000 });
+  // Settings › This device on a phone, pushes turned on.
+  await chrome!.send("Browser.grantPermissions", { origin: web, permissions: ["notifications"] });
+  const device390 = await chrome!.newPage({ width: 390, height: 844, dark: true });
+  await device390.send("Page.addScriptToEvaluateOnNewDocument", { source: PUSH_STUB });
+  await device390.goto(`${web}/settings#this-device`);
+  await device390.waitFor("[data-testid=device-push]", { timeout: 30_000 });
+  await device390.evaluate("navigator.serviceWorker.ready.then(() => true)");
+  await sleep(1500);
+  await device390.click("[data-testid=device-push]");
+  await device390.waitFor("[data-testid=device-reply-offer]", { timeout: 30_000 });
+  await sleep(1500);
+  await device390.evaluate(`document.querySelector("[data-testid=settings-this-device]")?.scrollIntoView({ block: "start" })`);
+  await sleep(500);
+  await device390.screenshot(path.join(out, "this-device-390-dark.png"));
+  await device390.close();
+
+  // Connect apps as the sidebar pill opens it: a dialog over the app.
+  await page.goto(`${web}/`);
+  await page.waitFor("[data-testid=connect-apps]", { timeout: 30_000 });
+  await sleep(1500);
+  await page.click("[data-testid=connect-apps]");
+  await page.waitFor("[data-testid=connect-apps-dialog] [data-testid=app-row]", { timeout: 30_000 });
   await sleep(2500);
+  // No focus ring on the control the dialog focused first (a mouse open shows none).
+  await page.evaluate("document.activeElement?.blur()");
   // A managed Executor's line on a default install (the fake one names itself as dev-only).
   await asDefaultInstall(page, [...devSwaps, ["Fake Executor (dev)", "Executor · 127.0.0.1:4312"]]);
   await sleep(300);
   const apps = path.join(out, "connect-apps-full-1440-dark.png");
   await page.screenshot(apps);
-  const appsPane = await rectOf(page, "[data-testid=main-pane]");
-  if (appsPane) crop(apps, path.join(out, "connect-apps-1440-dark.png"), { x: appsPane.x, y: 0, width: appsPane.width, height: 720 });
+  const appsDialog = await rectOf(page, "[data-testid=connect-apps-dialog]", 24);
+  if (appsDialog) crop(apps, path.join(out, "connect-apps-1440-dark.png"), appsDialog);
   await page.close();
   dev("stop");
   devUp = false;
@@ -511,6 +681,7 @@ try {
     }
   }
   stub.close();
+  pushService.close();
   if (!values.keep) {
     execFileSync("chmod", ["-R", "u+w", scratch]);
     fs.rmSync(scratch, { recursive: true, force: true });

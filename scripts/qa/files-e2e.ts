@@ -396,9 +396,12 @@ try {
     { eval: "[...document.querySelectorAll('[data-testid=assistant-message]')].at(-1)?.scrollIntoView({ block: 'center' }), 'noop'" },
     { sleep: 400 },
     { screenshot: path.join(out, "08-reply-cards-1440-light.png") },
-    // The Bot panel is closed at rest (simplify-v04 change 1): open it.
-    { click: "[aria-label='Toggle details']" },
+    // The Bot panel is closed at rest (simplify-v04 change 1): the chat's pill opens it (calm-ui §1.3),
+    // and Files sits under its More fold (§1.8).
+    { click: "[data-testid=bot-pill]" },
     waitFor("document.querySelector('[data-testid=details-files] [data-testid=file-row]')"),
+    { eval: "document.querySelectorAll('[data-testid=details-more]:not([data-open]) [data-testid=details-more-toggle]').forEach((toggle) => toggle.click()), 'noop'" },
+    { sleep: 400 },
     { eval: "document.querySelector('[data-testid=details-files]')?.scrollIntoView({ block: 'center' }), 'noop'" },
     { sleep: 500 },
     json("details", "const section = document.querySelector('[data-testid=details-files]'); return section ? [...section.querySelectorAll('[data-testid=file-row]')].map((row) => row.getAttribute('data-path')) : null;"),

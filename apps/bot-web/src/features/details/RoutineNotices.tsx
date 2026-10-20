@@ -2,7 +2,7 @@
  * The Routines block's notices: the launcher's "Paused automatic work" card (Keep paused /
  * Raise to N and resume; bot-kit `limitCard`) and a missed slot's "Missed 7:30 AM · Run now"
  * line (bot-kit `missedRun`: T3 skips fixed-time runs more than 10 minutes late and says nothing).
- * Both drop in (enter-drop) when they appear while the Routines block is open, never when it opens.
+ * Both are full-bleed rows of the Routines card, and drop in (enter-drop) when they appear while it is open, never when it opens.
  */
 import { limitCard, type BotLimitsResponse } from "@open-bots/bot-kit/limits";
 import { routineTitle, sinceAt, type MissedRun } from "@open-bots/bot-kit/routines";
@@ -18,7 +18,7 @@ import { runCommand } from "../../lib/commands";
 import { formatWhen, keepPaused, raiseAndResume } from "../../lib/limits";
 import { useHostModels } from "../connection/launcher";
 
-const PHONE_TAP = "max-md:h-11 max-md:px-4 max-md:text-[14px]";
+const PHONE_TAP = "max-md:h-11 max-md:px-4 max-md:text-sm";
 
 /** Today's pause, with the owner's two choices. Renders nothing without a pause (or after Keep paused). */
 export function LimitCard(props: { readonly slug: string; readonly limits: BotLimitsResponse; readonly nowMs: number }) {
@@ -35,11 +35,11 @@ export function LimitCard(props: { readonly slug: string; readonly limits: BotLi
     if (!result.ok) setError(result.error);
   };
   return (
-    <div className="mb-2 grid gap-2 rounded-lg bg-warning-surface px-3 py-2.5 text-[12.5px] max-md:text-[13.5px] in-data-[routines-ready]:enter-drop" data-testid="limit-card" role="status">
+    <div className="grid gap-2 bg-warning-surface px-3 py-3 text-xs sm:px-4 in-data-[routines-ready]:enter-drop" data-testid="limit-card" role="status">
       <div className="flex items-start gap-2">
         <GaugeIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-warning-foreground" />
         <div className="grid min-w-0 gap-0.5">
-          <span className="font-medium text-strong" data-testid="limit-card-title">
+          <span className="text-sm font-medium text-foreground" data-testid="limit-card-title">
             {card.title}
           </span>
           <span className="text-foreground/80">{card.body}</span>
@@ -83,8 +83,8 @@ export function MissedLine(props: { readonly environmentId: EnvironmentId; reado
   };
   if (props.quiet) {
     return (
-      <div className="mb-1.5 flex min-w-0 flex-col gap-1 in-data-[routines-ready]:enter-drop" data-quiet="" data-routine-id={props.routine.id} data-testid="routine-missed">
-        <div className="flex min-w-0 items-center gap-2 rounded-full bg-control py-0.5 ps-3 pe-0.5 text-xs text-muted-foreground max-md:text-[13px]">
+      <div className="flex min-w-0 flex-col gap-1 px-3 py-2 sm:px-4 in-data-[routines-ready]:enter-drop" data-quiet="" data-routine-id={props.routine.id} data-testid="routine-missed">
+        <div className="flex min-w-0 items-center gap-2 rounded-full bg-control py-0.5 ps-3 pe-0.5 text-xs text-muted-foreground">
           {/* Short, so the routine's name fits the pane: the tooltip says why, the row's marker says when. */}
           <span className="flex min-w-0 flex-1 items-baseline gap-1" title={`${routineTitle(props.routine.title)} missed ${when}${props.missed.count > 1 ? ` (${props.missed.count} runs)` : ""}: the computer was off or asleep, so the server skipped it. Turn on Catch up on start in the routine to run it once when OpenBots starts.`}>
             <span className="min-w-0 truncate">{routineTitle(props.routine.title)}</span>
@@ -99,7 +99,7 @@ export function MissedLine(props: { readonly environmentId: EnvironmentId; reado
     );
   }
   return (
-    <div className="mb-1.5 grid gap-1 rounded-lg bg-warning-surface px-2.5 py-1.5 text-xs text-strong max-md:text-[13.5px] in-data-[routines-ready]:enter-drop" data-routine-id={props.routine.id} data-testid="routine-missed">
+    <div className="grid gap-1 bg-warning-surface px-3 py-3 text-xs text-foreground sm:px-4 in-data-[routines-ready]:enter-drop" data-routine-id={props.routine.id} data-testid="routine-missed">
       <div className="flex items-center gap-2">
         <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
         <span className="min-w-0 flex-1" title="The server skips a fixed-time run more than 10 minutes late (it was off or asleep) and says nothing.">

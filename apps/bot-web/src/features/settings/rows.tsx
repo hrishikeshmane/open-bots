@@ -1,48 +1,48 @@
-/** Settings page building blocks: a titled card of rows (T3's SettingsGroup), a row, a whole-row switch. */
-import { SettingsGroup } from "@open-bots/bot-ui/components/SettingsGroup";
+/**
+ * Settings page building blocks on T3's settings layout (bot-ui `settingsLayout`, an adapted copy of
+ * T3's): a titled group of rows (SettingsSection over SettingsGroup), a row (SettingsRow), and a row
+ * whose whole area toggles its switch.
+ */
+import { SettingsRow, SettingsSection } from "@open-bots/bot-ui/components/settingsLayout";
 import { Switch } from "@open-bots/bot-ui/components/switch";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useLocation } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { Children, type ReactNode } from "react";
 
 import { PHONE_HIT } from "../connection/ui";
 
+/**
+ * A section: T3's title (`text-sm text-foreground/70`) over one group of rows. No paragraph under
+ * the title (T3 has none): what a row does is its own one line. `data-settings-section`: the
+ * group is the section's last child (QA counts its rows).
+ */
 export function Section(props: {
   readonly id: string;
   readonly title: string;
-  readonly description?: ReactNode;
   readonly actions?: ReactNode;
   readonly children: ReactNode;
   readonly className?: string;
 }) {
   return (
-    <section className={cn("grid scroll-mt-4 gap-2", props.className)} data-testid={`settings-${props.id}`} id={props.id}>
-      <div className="flex items-end gap-3 px-1 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
-        <div className="min-w-0 flex-1">
-          <h2 className="text-[13px] font-semibold text-strong max-md:text-[15px]">{props.title}</h2>
-          {props.description ? <p className="text-[12px] text-muted-foreground max-md:text-[13.5px]">{props.description}</p> : null}
-        </div>
-        {props.actions}
-      </div>
-      <SettingsGroup className="grid grid-cols-[minmax(0,1fr)] overflow-hidden" data-settings-group="">
-        {props.children}
-      </SettingsGroup>
-    </section>
+    <SettingsSection
+      className={cn("min-w-0 scroll-mt-4 outline-none", props.className)}
+      data-settings-section=""
+      data-testid={`settings-${props.id}`}
+      headerAction={props.actions}
+      id={props.id}
+      title={props.title}
+    >
+      {props.children}
+    </SettingsSection>
   );
 }
 
+/** T3's SettingsRow; `children` go under the title and control (a form, a list), padded as T3's are. */
 export function Row(props: { readonly title: ReactNode; readonly description?: ReactNode; readonly control?: ReactNode; readonly children?: ReactNode; readonly className?: string | undefined; readonly testId?: string }) {
   return (
-    <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-2.5 px-4 py-3 max-md:py-3.5", props.className)} data-testid={props.testId}>
-      <div className="flex min-w-0 items-center gap-4 max-sm:flex-wrap">
-        <div className="min-w-0 flex-1">
-          <div className="text-[13px] font-medium text-strong max-md:text-[15px]">{props.title}</div>
-          {props.description ? <div className="text-[12px] text-muted-foreground max-md:text-[13.5px]">{props.description}</div> : null}
-        </div>
-        {props.control}
-      </div>
-      {props.children}
-    </div>
+    <SettingsRow className={cn("min-w-0", props.className)} control={props.control} data-testid={props.testId} description={props.description} title={props.title}>
+      {Children.toArray(props.children).length > 0 ? <div className="mt-3 min-w-0 pb-2.5">{props.children}</div> : null}
+    </SettingsRow>
   );
 }
 
@@ -58,24 +58,24 @@ export function SwitchRow(props: {
 }) {
   return (
     <label
-      className={cn(
-        "flex min-w-0 cursor-pointer items-center gap-4 px-4 py-3 hover:bg-row-hover max-md:min-h-14 max-md:py-3.5",
-        props.disabled && "cursor-not-allowed opacity-56 hover:bg-transparent",
-      )}
+      className={cn("block cursor-pointer first:rounded-t-xl last:rounded-b-xl hover:bg-row-hover", props.disabled && "cursor-not-allowed opacity-56 hover:bg-transparent")}
       data-testid={props.testId ? `${props.testId}-row` : undefined}
     >
-      <span className="min-w-0 flex-1">
-        <span className="block text-[13px] font-medium text-strong max-md:text-[15px]">{props.title}</span>
-        <span className="block text-[12px] text-muted-foreground max-md:text-[13.5px]">{props.description}</span>
-      </span>
-      <Switch
-        aria-label={props.title}
-        checked={props.checked}
-        className={PHONE_HIT}
-        data-testid={props.testId}
-        disabled={props.disabled}
-        onCheckedChange={props.onCheckedChange}
-        size={props.size ?? "default"}
+      <SettingsRow
+        className="rounded-none"
+        control={
+          <Switch
+            aria-label={props.title}
+            checked={props.checked}
+            className={PHONE_HIT}
+            data-testid={props.testId}
+            disabled={props.disabled}
+            onCheckedChange={props.onCheckedChange}
+            size={props.size ?? "default"}
+          />
+        }
+        description={props.description}
+        title={props.title}
       />
     </label>
   );

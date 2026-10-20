@@ -73,15 +73,15 @@ function AddPhonePanel(props: { readonly code: DeviceCode; readonly onDone: () =
   const seconds = Math.floor((left % 60_000) / 1000);
   const expired = left === 0;
   return (
-    <div className="grid justify-items-center gap-3 px-4 py-5 text-center enter-rise" data-testid="add-phone-panel">
+    <div className="grid justify-items-center gap-3 px-3 py-5 text-center enter-rise sm:px-4" data-testid="add-phone-panel">
       <div className={cn("rounded-xl border border-border-soft bg-white p-2 transition-opacity", expired && "opacity-30")}>
         <QrSvg size={176} value={props.code.link} />
       </div>
-      <p className="max-w-xs text-[13px] text-muted-foreground max-md:text-[14px]">Scan it with your phone's camera. In the installed app, enter the code instead.</p>
-      <p className="font-mono text-[22px] font-semibold tracking-[0.12em] text-strong tabular-nums" data-testid="add-phone-code">
+      <p className="max-w-xs text-sm text-muted-foreground">Scan it with your phone's camera. In the installed app, enter the code instead.</p>
+      <p className="font-mono text-2xl font-semibold tracking-[0.12em] text-strong tabular-nums" data-testid="add-phone-code">
         {props.code.code}
       </p>
-      <p className={cn("text-[12px] tabular-nums", expired ? "text-warning-foreground" : "text-faint")} data-testid="add-phone-expires" role="status">
+      <p className={cn("text-xs tabular-nums", expired ? "text-warning-foreground" : "text-faint")} data-testid="add-phone-expires" role="status">
         {expired ? "This code ran out. Make a new one." : `One use · expires in ${minutes}:${String(seconds).padStart(2, "0")}`}
       </p>
       <Button className={PHONE_TAP} onClick={props.onDone} size="xs" variant="outline">
@@ -105,7 +105,7 @@ function RemoteRow(props: { readonly remote: RemoteStatus | null; readonly error
         }
         description={
           <>
-            On, for your devices on your tailnet: <span className="font-mono text-[11.5px]" data-testid="remote-address">{remote.urls.web}</span>
+            On, for your devices on your tailnet: <span className="font-mono text-xs" data-testid="remote-address">{remote.urls.web}</span>
           </>
         }
         testId="remote-status"
@@ -114,7 +114,7 @@ function RemoteRow(props: { readonly remote: RemoteStatus | null; readonly error
     );
   }
   return (
-    <Row description={remote.off?.reason ? `Off: ${remote.off.reason}` : "Off. Reach OpenBots from your phone over Tailscale: run this on this computer."} testId="remote-status" title="Remote access">
+    <Row description={remote.off?.reason ? `Off: ${remote.off.reason}` : "Off. To reach OpenBots from your phone over Tailscale, run this here."} testId="remote-status" title="Remote access">
       <CommandLine command={cli.phoneUrlCommand} />
     </Row>
   );
@@ -123,11 +123,11 @@ function RemoteRow(props: { readonly remote: RemoteStatus | null; readonly error
 function PhoneRow(props: { readonly device: DeviceView; readonly now: number; readonly onRevoke: (device: DeviceView) => void; readonly busy: boolean }) {
   const [confirm, setConfirm] = useState(false);
   return (
-    <div className="flex items-center gap-3 px-4 py-3 max-md:py-3.5" data-device={props.device.id} data-testid="phone-row">
+    <div className="flex items-center gap-3 px-3 py-3 sm:px-4" data-device={props.device.id} data-testid="phone-row">
       <SmartphoneIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[13px] font-medium text-strong max-md:text-[15px]">{props.device.label}</p>
-        <p className="text-[12px] text-muted-foreground max-md:text-[13.5px]">
+        <p className="truncate text-sm font-medium text-foreground">{props.device.label}</p>
+        <p className="text-xs text-muted-foreground/80">
           Paired {ago(props.device.createdAt, props.now)} · last seen {ago(props.device.lastSeenAt, props.now) ?? "never"}
         </p>
       </div>
@@ -233,7 +233,7 @@ function ComputerDevices() {
               Add a phone
             </Button>
           }
-          description={on ? "A one-time code, as a QR code for your phone's camera. It works once, for 10 minutes." : "Turn on remote access first."}
+          description={on ? "A QR code that works once, for 10 minutes." : "Turn on remote access first."}
           title="Pair a phone"
         />
       )}
@@ -258,12 +258,12 @@ function ComputerDevices() {
               </Button>
             )
           }
-          description="Every phone is signed out of OpenBots and its server, and stops getting pushes."
+          description="Signs every phone out and stops their pushes."
           title="Lost a phone?"
         />
       ) : null}
       {message ? (
-        <p className="px-4 py-2.5 text-[12px] text-muted-foreground max-md:text-[13.5px]" data-testid="devices-message" role="status">
+        <p className="px-3 py-2.5 text-xs text-muted-foreground sm:px-4" data-testid="devices-message" role="status">
           {message}
         </p>
       ) : null}
@@ -293,7 +293,7 @@ function ThisPhone() {
   return (
     <>
       <Row
-        description={device ? `Paired ${ago(device.createdAt, now)}. It can chat with your Bots and answer them; what they may do is changed on your computer.` : self?.status === "error" ? self.error : "Checking…"}
+        description={device ? `Paired ${ago(device.createdAt, now)}. What Bots may do is set on your computer.` : self?.status === "error" ? self.error : "Checking…"}
         testId="this-phone"
         title={device?.label ?? "This phone"}
       />
@@ -314,7 +314,7 @@ function ThisPhone() {
             </Button>
           )
         }
-        description={error ?? "Signs this phone out of OpenBots and its server, and stops its pushes. Pair it again from your computer."}
+        description={error ?? "Signs this phone out and stops its pushes."}
         title="Sign out"
       />
     </>
@@ -324,7 +324,7 @@ function ThisPhone() {
 export function DevicesSettings() {
   const phone = useIsPhoneCredential();
   return (
-    <Section description={phone ? "This phone, paired with your computer over remote access." : "Phones that reach OpenBots over remote access (Tailscale, your tailnet only)."} id="devices" title="Devices">
+    <Section id="devices" title="Devices">
       {phone ? <ThisPhone /> : <ComputerDevices />}
     </Section>
   );

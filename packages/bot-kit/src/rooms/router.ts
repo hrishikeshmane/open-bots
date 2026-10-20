@@ -139,6 +139,9 @@ function startChain(rootId: string, mentions: ReadonlyArray<string>, ctx: Router
   };
 }
 
+const budgetPauseText = (ctx: RouterContext) => `This room used its ${Math.round(ctx.budget / 1000)}k tokens for today.`;
+const budgetRefusal = (ctx: RouterContext) => `${budgetPauseText(ctx)} Raise its budget to keep going.`;
+
 /**
  * Wakes the next member when nothing runs, the room isn't paused and the budget allows. A message
  * whose last turn reached the budget pauses the room right then (v0.5 QA bug 6), not on the next send.
@@ -159,7 +162,7 @@ function advance(router: RouterState, ctx: RouterContext, log: Array<LogDraft>):
       const [next, ...rest] = state.queue;
       if (next === undefined) {
         if (ended !== null && overBudget(state, ctx)) {
-          log.push(event("budget", `This room used its ${Math.round(ctx.budget / 1000)}k tokens for today.`, { rootId: ended.rootId, round: 0 }));
+          log.push(event("budget", budgetPauseText(ctx), { rootId: ended.rootId, round: 0 }));
           return { router: { ...state, state: "paused", pausedReason: "budget" }, wake: null };
         }
         return { router: state, wake: null };
@@ -168,7 +171,7 @@ function advance(router: RouterState, ctx: RouterContext, log: Array<LogDraft>):
       continue;
     }
     if (overBudget(state, ctx)) {
-      log.push(event("budget", `This room used its ${Math.round(ctx.budget / 1000)}k tokens for today.`, { rootId: chain.rootId, round: chain.pending[0]!.round }));
+      log.push(event("budget", budgetPauseText(ctx), { rootId: chain.rootId, round: chain.pending[0]!.round }));
       return { router: { ...state, state: "paused", pausedReason: "budget" }, wake: null };
     }
     const [turn, ...pending] = chain.pending;
@@ -182,21 +185,38 @@ export function ownerRefusal(router: RouterState, ctx: RouterContext): string | 
   if (router.state === "paused" && router.pausedReason === "members") return "Add a Bot to keep this room going.";
   if (router.state === "paused" && router.pausedReason === "store") return "OpenBots couldn't read this room's spending, so it paused.";
   if (router.state === "paused" && router.pausedReason === "usage") return `${USAGE_PAUSE_TEXT} Resume it from the room's menu.`;
-  if (overBudget(router, ctx)) return `This room used its ${Math.round(ctx.budget / 1000)}k tokens for today. Raise its budget to keep going.`;
+  if (overBudget(router, ctx)) return budgetRefusal(ctx);
   if (ctx.members.length < MIN_ROOM_BOTS) return "Add a Bot to keep this room going.";
   if (router.queue.length >= MAX_QUEUED_MESSAGES) return "Too many messages are waiting: let the room catch up.";
   return null;
 }
 
 /**
- * The owner wrote. `mentions`: resolved slugs (scanMentions). A stopped room resumes; a room over
- * its budget, closed or short of Bots refuses (nothing logged).
+ * The owner wrote. `mentions`: resolved slugs (scanMentions). A stopped room resumes; a closed room
+ * or one short of Bots refuses (nothing logged), and so does a budget pause (its card is up, the
+ * composer off). Over its budget while active (a budget lowered below today's spend) the message
+ * waits in the queue and the room pauses with the same card: Raise and resume sends it (QA MVP: it
+ * was refused, a toast over the composer and no card).
  */
 export function onOwnerMessage(router: RouterState, input: { readonly id: string; readonly text: string; readonly mentions: ReadonlyArray<string> }, ctx: RouterContext): RouterStep {
   const refused = ownerRefusal(router, ctx);
-  if (refused !== null) return { router, log: [], wake: null, interrupt: null, refused };
   const mentions = input.mentions.filter((slug) => ctx.members.some((member) => member.slug === slug));
   const log: Array<LogDraft> = [{ id: input.id, kind: "owner", author: { kind: "owner" }, text: input.text, mentions, causation: { rootId: input.id, round: 0 } }];
+  const budgetPaused = router.state === "paused" && router.pausedReason === "budget";
+  if (refused !== null && refused === budgetRefusal(ctx) && !budgetPaused && ctx.members.length >= MIN_ROOM_BOTS && router.queue.length < MAX_QUEUED_MESSAGES) {
+    const queue = [...router.queue, { id: input.id as RoomChain["rootId"], mentions: mentions as Array<RoomTurn["slug"]> }];
+    const budget = budgetToday(router.budget, ctx.today);
+    // A turn still running (or a stopped one finishing) ends first: its end pauses the room, card and all.
+    // A stopped room goes on as a write after Stop does, so that end reaches the budget check (review r-mvp-polish).
+    if (router.chain?.current) {
+      const { pausedReason: _reason, ...rest } = router;
+      const going = router.state === "paused" && router.pausedReason === "stopped" ? { ...rest, state: "active" as const } : router;
+      return { router: { ...going, budget, queue }, log, wake: null, interrupt: null };
+    }
+    log.push(event("budget", budgetPauseText(ctx), { rootId: input.id, round: 0 }));
+    return { router: { ...router, budget, state: "paused", pausedReason: "budget", queue }, log, wake: null, interrupt: null };
+  }
+  if (refused !== null) return { router, log: [], wake: null, interrupt: null, refused };
   let state: RouterState = { ...router, budget: budgetToday(router.budget, ctx.today) };
   if (state.state === "paused") {
     const { pausedReason: _reason, ...rest } = state;
@@ -332,7 +352,7 @@ function stoppedText(ctx: RouterContext, slugs: ReadonlyArray<string>, queued: n
 export function onResume(router: RouterState, ctx: RouterContext): RouterStep {
   if (router.state !== "paused") return { router, log: [], wake: null, interrupt: null };
   if (router.pausedReason === "members" && ctx.members.length < MIN_ROOM_BOTS) return { router, log: [], wake: null, interrupt: null, refused: "Add a Bot to keep this room going." };
-  if (overBudget(router, ctx)) return { router, log: [], wake: null, interrupt: null, refused: `This room used its ${Math.round(ctx.budget / 1000)}k tokens for today. Raise its budget to keep going.` };
+  if (overBudget(router, ctx)) return { router, log: [], wake: null, interrupt: null, refused: budgetRefusal(ctx) };
   const { pausedReason: _reason, ...paused } = router;
   // A resume after a usage pause starts the count again.
   const rest = router.pausedReason === "usage" && paused.budget ? { ...paused, budget: { ...paused.budget, estimatedInRow: 0 } } : paused;

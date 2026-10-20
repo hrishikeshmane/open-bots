@@ -115,7 +115,7 @@ if (only.has("suite")) {
   fs.cpSync(path.join(repoRoot, "apps", "openbots", "test"), path.join(pkg, "test"), { recursive: true });
   fs.symlinkSync(path.join(repoRoot, "apps", "openbots", "node_modules"), path.join(pkg, "node_modules"));
   const tests = fs.readdirSync(path.join(pkg, "test")).filter((name) => name.endsWith(".test.mjs")).map((name) => path.join("test", name));
-  const suite = spawnSync(process.execPath, ["--test", "--test-timeout=180000", ...tests], { cwd: pkg, encoding: "utf8", env: { ...process.env, OPEN_BOTS_GENTLE: "1" } });
+  const suite = spawnSync(process.execPath, ["--import", "./test/standInPath.mjs", "--test", "--test-timeout=180000", ...tests], { cwd: pkg, encoding: "utf8", env: { ...process.env, OPEN_BOTS_GENTLE: "1" } });
   const summary = (suite.stdout.match(/^ℹ (tests|pass|fail) \d+$/gm) ?? []).join(", ");
   if (suite.status !== 0) fs.writeFileSync(path.join(scratch, "suite.log"), `${suite.stdout}\n${suite.stderr}`);
   check("the launcher suite passes against the packed launcher", suite.status === 0, `${summary}${suite.status !== 0 ? ` (log: ${path.join(scratch, "suite.log")})` : ""}`);

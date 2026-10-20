@@ -10,26 +10,44 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@open-bots/bo
 import { Input } from "@open-bots/bot-ui/components/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@open-bots/bot-ui/components/select";
 import { Switch } from "@open-bots/bot-ui/components/switch";
+import { SettingsRow, SettingsSection } from "@open-bots/bot-ui/components/settingsLayout";
 import { Textarea } from "@open-bots/bot-ui/components/textarea";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { ChevronRightIcon, InfoIcon, LockIcon } from "lucide-react";
 import { useId, type ReactNode } from "react";
 
 import { PHONE_HIT, PHONE_INPUT, PHONE_SELECT } from "../connection/ui";
-import { AvatarButton, AvatarPicker, BotAvatar } from "./Avatar";
+import { AvatarButton } from "./Avatar";
 import type { ProviderChoice } from "./providers";
 
-/** A titled block, like the mockup's details blocks (`.blk-h` + content). */
-export function FormSection(props: { readonly title: string; readonly aside?: ReactNode; readonly children: ReactNode; readonly className?: string; readonly testId?: string }) {
+/**
+ * A titled group of the form, on T3's settings layout (SettingsSection: a `text-sm` title over a
+ * SettingsGroup, no eyebrow and no shadow card). Its children are rows: `FormBlock`s of fields, or
+ * `FormRow`s; the group draws the lines between them.
+ */
+/** `inset`: free content (lists, text, a file block) padded as T3's SettingsRow; rows (FormBlock, FormRow) pad themselves. */
+export function FormSection(props: { readonly title: string; readonly aside?: ReactNode; readonly children: ReactNode; readonly className?: string; readonly testId?: string; readonly inset?: boolean }) {
   return (
-    <section className={cn("grid min-w-0 grid-cols-1 grid-rows-[auto_1fr] gap-2", props.className)} data-testid={props.testId}>
-      <div className="flex items-center px-1 text-xs font-medium text-faint max-md:text-[13px]">
-        <h2>{props.title}</h2>
-        {props.aside ? <div className="ms-auto font-normal text-muted-foreground">{props.aside}</div> : null}
-      </div>
-      <div className="grid min-w-0 grid-cols-1 content-start gap-4 rounded-xl border border-border-soft bg-surface p-4 shadow-card">{props.children}</div>
-    </section>
+    <SettingsSection
+      className={cn("min-w-0", props.className)}
+      data-testid={props.testId}
+      headerAction={props.aside ? <span className="text-xs text-muted-foreground">{props.aside}</span> : undefined}
+      title={props.title}
+    >
+      {props.inset ? <FormBlock>{props.children}</FormBlock> : props.children}
+    </SettingsSection>
   );
+}
+
+/** One row of fields inside a FormSection, padded as T3's SettingsRow. */
+export function FormBlock(props: { readonly children: ReactNode; readonly className?: string }) {
+  return <div className={cn("grid min-w-0 grid-cols-1 content-start gap-3 px-3 py-3.5 sm:px-4", props.className)}>{props.children}</div>;
+}
+
+/** T3's SettingsRow in a form: a title, one line and a control (a switch). `label`: the whole row toggles it. */
+export function FormRow(props: { readonly title: string; readonly description?: ReactNode; readonly control: ReactNode; readonly label?: boolean }) {
+  const row = <SettingsRow className="rounded-none" control={props.control} description={props.description} title={props.title} />;
+  return props.label ? <label className="block cursor-pointer first:rounded-t-xl last:rounded-b-xl hover:bg-row-hover">{row}</label> : row;
 }
 
 export function Field(props: {
@@ -42,9 +60,9 @@ export function Field(props: {
 }) {
   const id = useId();
   return (
-    <div className={cn("grid content-start gap-1.5", props.className)}>
+    <div className={cn("grid min-w-0 content-start gap-1.5", props.className)}>
       <div className="flex items-baseline gap-2">
-        <label className="text-[13px] font-medium text-strong max-md:text-[15px]" htmlFor={id}>
+        <label className="text-sm font-medium text-foreground" htmlFor={id}>
           {props.label}
         </label>
         {props.trailing ? <span className="ms-auto text-xs text-faint">{props.trailing}</span> : null}
@@ -55,13 +73,12 @@ export function Field(props: {
           {props.error}
         </p>
       ) : props.hint ? (
-        <p className="text-xs text-muted-foreground">{props.hint}</p>
+        <p className="text-xs text-muted-foreground/80">{props.hint}</p>
       ) : null}
     </div>
   );
 }
 
-const FileTag = (props: { readonly children: ReactNode }) => <code className="font-mono text-[11px] text-faint">{props.children}</code>;
 
 export function BotForm(props: {
   readonly draft: BotDraft;
@@ -115,7 +132,7 @@ export function BotForm(props: {
     </Field>
   );
   const roleField = (
-    <Field error={issues.role} hint="Under the name; shared in exports." label="Role">
+    <Field error={issues.role} label="Role">
       {(id) => (
         <Input
           aria-invalid={issues.role ? true : undefined}
@@ -131,7 +148,7 @@ export function BotForm(props: {
     </Field>
   );
   const descriptionField = (
-    <Field error={issues.description} hint="One or two lines on the Bot's profile." label="What it does">
+    <Field error={issues.description} label="What it does">
       {(id) => (
         <Textarea
           aria-invalid={issues.description ? true : undefined}
@@ -209,35 +226,33 @@ export function BotForm(props: {
   const modelNotes = (
     <>
       {props.modelNote ? (
-        <p className="flex items-start gap-2 text-xs text-muted-foreground max-md:text-[13px]" data-testid="bot-model-note">
+        <p className="flex items-start gap-2 text-xs text-muted-foreground/80" data-testid="bot-model-note">
           <InfoIcon className="mt-px size-3.5 shrink-0" />
           <span>{props.modelNote}</span>
         </p>
       ) : null}
-      <p className="text-xs text-muted-foreground max-md:text-[13px]" data-testid="bot-routines-model">
-        Its routines run on this model too, so each run costs what a turn on it does.
+      <p className="text-xs text-muted-foreground/80" data-testid="bot-routines-model">
+        Its routines run on this model too.
       </p>
       {/* One line, one vocabulary (simplify-v04 change 3): "Asks first" in headers, "asks before it acts" in sentences. */}
-      <p className="flex items-start gap-2 text-xs text-muted-foreground max-md:text-[13px]" data-testid="bot-runtime-mode">
+      <p className="flex items-start gap-2 text-xs text-muted-foreground/80" data-testid="bot-runtime-mode">
         <LockIcon className="mt-px size-3.5 shrink-0" />
-        <span>It asks before it acts: anything that changes something waits for your approval.</span>
+        <span>It asks before it acts; changes wait for your OK.</span>
       </p>
     </>
   );
   const persona = (
-    <FormSection aside={<span className="text-faint">Read-only to the Bot</span>} title="Persona">
-      <Field
-        error={issues.rules}
-        hint="Standing orders and red lines. Saved changes apply from the Bot's next turn."
-        label="Operating rules"
-        trailing={<FileTag>AGENTS.md</FileTag>}
-      >
+    // Two plain fields in T3's Textarea (font-sans): no file tags, asides or helper lines (design
+    // review r2, 2). Save says when a change applies ("Saved · applies from its next turn").
+    <FormSection title="Persona">
+      <FormBlock>
+      <Field error={issues.rules} label="Operating rules">
         {(id) => (
           <Textarea
             aria-invalid={issues.rules ? true : undefined}
             // No font size on the persona fields: the Textarea's own (16px on phones, 14px from
             // sm) keeps iOS from zooming in; a smaller one here won on phones (B2).
-            className="font-mono"
+            className="font-sans"
             data-testid="bot-rules"
             id={id}
             onChange={(event) => onChange({ rules: event.currentTarget.value })}
@@ -246,11 +261,11 @@ export function BotForm(props: {
           />
         )}
       </Field>
-      <Field error={issues.soul} hint="Voice, values and boundaries." label="Soul" trailing={<FileTag>SOUL.md</FileTag>}>
+      <Field error={issues.soul} label="Soul">
         {(id) => (
           <Textarea
             aria-invalid={issues.soul ? true : undefined}
-            className="font-mono"
+            className="font-sans"
             data-testid="bot-soul"
             id={id}
             onChange={(event) => onChange({ soul: event.currentTarget.value })}
@@ -260,11 +275,12 @@ export function BotForm(props: {
           />
         )}
       </Field>
+      </FormBlock>
     </FormSection>
   );
   const roster = (
     <FormSection title="Roster">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <FormBlock className="sm:grid-cols-2">
         <Field error={issues.section} hint={props.sectionHint ?? "Groups Bots in the sidebar."} label="Section">
           {(id) => (
             <>
@@ -287,7 +303,7 @@ export function BotForm(props: {
             </>
           )}
         </Field>
-        <Field error={issues.tag} hint="A chip by the name in your roster. Never exported." label="Tag">
+        <Field error={issues.tag} hint="A chip by the name. Never exported." label="Tag">
           {(id) => (
             <Input
               aria-invalid={issues.tag ? true : undefined}
@@ -301,12 +317,13 @@ export function BotForm(props: {
             />
           )}
         </Field>
-      </div>
-      <label className="flex items-center gap-3 text-[13px] max-md:min-h-11 max-md:text-[15px]">
-        <Switch checked={draft.pinned} className={PHONE_HIT} data-testid="bot-pinned" onCheckedChange={(checked) => onChange({ pinned: checked })} />
-        <span className="font-medium text-strong">Pinned</span>
-        <span className="text-muted-foreground">Keeps it at the top of the roster.</span>
-      </label>
+      </FormBlock>
+      <FormRow
+        control={<Switch aria-label="Pinned" checked={draft.pinned} className={PHONE_HIT} data-testid="bot-pinned" onCheckedChange={(checked) => onChange({ pinned: checked })} />}
+        description="Keeps it at the top of the roster."
+        label
+        title="Pinned"
+      />
     </FormSection>
   );
 
@@ -314,37 +331,41 @@ export function BotForm(props: {
     // Create (simplify-v04 change 8): name, what it does, one avatar button and the model; the rest under More options.
     const showProvider = props.providers.length > 1;
     return (
-      <div className="grid gap-6" data-testid="bot-form">
+      <div className="grid gap-8" data-testid="bot-form">
         <FormSection title="Identity">
-          <div className="flex items-start gap-3">
-            <AvatarButton avatar={draft.avatar} onChange={(avatar) => onChange({ avatar: { ...draft.avatar, ...avatar } })} />
-            <div className="grid min-w-0 flex-1 gap-3">
-              {nameField}
-              {descriptionField}
+          <FormBlock>
+            <div className="flex items-start gap-3">
+              <AvatarButton avatar={draft.avatar} onChange={(avatar) => onChange({ avatar: { ...draft.avatar, ...avatar } })} />
+              <div className="grid min-w-0 flex-1 gap-3">
+                {nameField}
+                {descriptionField}
+              </div>
             </div>
-          </div>
-          {issues.avatar ? <p className="text-xs text-destructive-foreground" role="alert">{issues.avatar}</p> : null}
-          {modelField}
-          {modelNotes}
+            {issues.avatar ? <p className="text-xs text-destructive-foreground" role="alert">{issues.avatar}</p> : null}
+          </FormBlock>
+          <FormBlock>
+            {modelField}
+            {modelNotes}
+          </FormBlock>
         </FormSection>
         <Collapsible data-testid="more-options">
           <CollapsibleTrigger
-            className="flex min-h-9 items-center gap-1.5 rounded-md px-1 text-[13px] font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:text-[15px] [&[data-panel-open]>svg]:rotate-90"
+            className="flex min-h-9 min-w-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 sm:px-4 [&[data-panel-open]>svg]:rotate-90"
             data-testid="more-options-toggle"
           >
-            <ChevronRightIcon className="size-3.5 transition-transform motion-reduce:transition-none" />
+            <ChevronRightIcon className="size-4 shrink-0 transition-transform motion-reduce:transition-none" />
             More options
-            <span className="font-normal text-faint">Role, persona{showProvider ? ", provider" : ""}, roster{props.moreOptions ? ", first chat" : ""}</span>
+            <span className="truncate text-xs font-normal text-faint">Role, persona{showProvider ? ", provider" : ""}, roster{props.moreOptions ? ", first chat" : ""}</span>
           </CollapsibleTrigger>
           <CollapsiblePanel>
-            <div className="grid gap-6 pt-4">
+            <div className="grid gap-8 pt-6">
               <FormSection title="Role">
-                {roleField}
+                <FormBlock>{roleField}</FormBlock>
               </FormSection>
               {persona}
               {showProvider ? (
                 <FormSection title="Provider">
-                  {providerField}
+                  <FormBlock>{providerField}</FormBlock>
                 </FormSection>
               ) : null}
               {roster}
@@ -357,13 +378,12 @@ export function BotForm(props: {
   }
 
   return (
-    <div className="grid gap-6" data-testid="bot-form">
+    <div className="grid gap-8" data-testid="bot-form">
       <FormSection title="Identity">
-        <div className="flex items-start gap-4">
-          {/* Phones give the fields the full width; the picker below shows the choice. */}
-          <div className="grid size-16 shrink-0 place-items-center rounded-2xl bg-control max-sm:hidden">
-            <BotAvatar color={draft.avatar.color} shape={draft.avatar.shape} size={48} />
-          </div>
+        {/* One avatar button (calm-ui §1.8), as the short form has: the picker opens from it. */}
+        <FormBlock>
+        <div className="flex items-start gap-3">
+          <AvatarButton avatar={draft.avatar} onChange={(avatar) => onChange({ avatar: { ...draft.avatar, ...avatar } })} />
           <div className="grid min-w-0 flex-1 gap-3">
             <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_11rem]">
               {nameField}
@@ -372,19 +392,20 @@ export function BotForm(props: {
             {descriptionField}
           </div>
         </div>
-        <Field error={issues.avatar} label="Avatar">
-          {() => <AvatarPicker color={draft.avatar.color} onChange={(avatar) => onChange({ avatar: { ...draft.avatar, ...avatar } })} shape={draft.avatar.shape} />}
-        </Field>
+        {issues.avatar ? <p className="text-xs text-destructive-foreground" role="alert">{issues.avatar}</p> : null}
+        </FormBlock>
       </FormSection>
 
       {persona}
 
       <FormSection title="Runs on">
-        <div className="grid gap-3 sm:grid-cols-2">
-          {providerField}
-          {modelField}
-        </div>
-        {modelNotes}
+        <FormBlock>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {providerField}
+            {modelField}
+          </div>
+          {modelNotes}
+        </FormBlock>
       </FormSection>
 
       {roster}

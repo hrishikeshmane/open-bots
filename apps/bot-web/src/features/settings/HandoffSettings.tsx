@@ -76,13 +76,13 @@ export function HandoffSettings() {
   ));
   return (
     <>
-      <Section description="Bots can hand requests to each other; you allow each one (or a pair, with Always allow), and every answer waits for you before it goes back." id="handoffs" title="Handoffs">
+      <Section id="handoffs" title="Handoffs">
         <SwitchRow
           checked={settings?.paused === true}
           description={
             settings?.pausedBy === "stop"
-              ? "Paused for all Bots when you stopped a Bot. Handoffs you allowed wait, and go once you turn this off."
-              : "Nothing is handed over while this is on. Handoffs you allowed wait, and go once you turn it off."
+              ? "Paused for all Bots when you stopped a Bot. Allowed handoffs wait until you turn this off."
+              : "Each handoff, and each answer back, waits for your OK. On: none go."
           }
           disabled={settings === null || phone}
           onCheckedChange={(paused) => void save({ paused })}
@@ -90,15 +90,15 @@ export function HandoffSettings() {
           title="Pause handoffs"
         />
         {error ? (
-          <p className="px-4 py-2 text-xs text-error-foreground" data-testid="handoffs-settings-error" role="alert">
+          <p className="px-3 py-2 text-xs text-error-foreground sm:px-4" data-testid="handoffs-settings-error" role="alert">
             {error}
           </p>
         ) : phone ? (
-          <p className="px-4 py-2 text-xs text-muted-foreground">Change these on your computer.</p>
+          <p className="px-3 py-2 text-xs text-muted-foreground sm:px-4">Change these on your computer.</p>
         ) : null}
         {/* Quiet: nothing is wrong yet, but a busy install should hear of it before handoffs stop (QA v0.5). */}
         {ledgerWarning ? (
-          <p className="px-4 py-2 text-xs text-muted-foreground" data-testid="handoffs-ledger-warning">
+          <p className="px-3 py-2 text-xs text-muted-foreground sm:px-4" data-testid="handoffs-ledger-warning">
             {ledgerWarning}
           </p>
         ) : null}

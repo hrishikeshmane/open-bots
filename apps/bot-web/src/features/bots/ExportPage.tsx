@@ -27,9 +27,9 @@ import { DirectoryGate, Notice } from "./parts";
 
 const NEVER = [
   ["Memory", "USER.md, MEMORY.md and memory/: what the Bot learned about you"],
-  ["Local state", "placement, labels, routine bindings, grants"],
-  ["Connected apps", "accounts and keys stay in Executor"],
-  ["Chats", "every chat stays on this server"],
+  ["This computer's settings", "where it sits, its labels, routine times, app grants"],
+  ["Connected apps", "sign-ins and keys stay on this computer"],
+  ["Chats", "every chat stays on this computer"],
   ["Secrets", "the export is refused if it finds one"],
 ] as const;
 
@@ -39,7 +39,7 @@ export function ExportPage() {
   return (
     <>
       <PageHeader noDetailsToggle subtitle={record?.spec ? `${record.spec.id} · v${record.spec.version}` : undefined} title={record?.spec ? `Export ${record.spec.name}` : "Export Bot"} />
-      <PageBody className="max-w-3xl">
+      <PageBody>
         <DirectoryGate directory={directory}>
           {record?.spec ? (
             <ExportView directory={directory} record={record} />
@@ -139,7 +139,7 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
       ) : null}
 
       <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
-        <FormSection title="Included">
+        <FormSection inset title="Included">
           <ul className="grid gap-1.5 text-[13px] max-md:text-[15px]">
             <Included>Identity: name, description, avatar</Included>
             <Included>Persona: operating rules and soul</Included>
@@ -154,7 +154,7 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
             ) : null}
           </ul>
           <div className="grid gap-1">
-            <div className="text-xs font-medium text-faint">Routines (import paused)</div>
+            <div className="pt-1 text-xs font-medium text-muted-foreground">Routines, paused when imported</div>
             {candidates.length === 0 ? (
               <p className="text-[13px] text-muted-foreground">No routines.</p>
             ) : (
@@ -182,7 +182,7 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
             )}
           </div>
         </FormSection>
-        <FormSection title="Never included">
+        <FormSection inset title="Never included">
           <ul className="grid gap-2 text-[13px] max-md:text-[15px]" data-testid="export-never">
             {NEVER.map(([title, detail]) => (
               <li className="grid grid-cols-[16px_minmax(0,1fr)] gap-2" key={title}>
@@ -197,7 +197,7 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
       </div>
 
       {result.ok && blocked === null ? (
-        <FormSection
+        <FormSection inset
           aside={<span className="font-mono text-[11px]">{(result.text.length / 1024).toFixed(1)} KiB</span>}
           title="File"
         >

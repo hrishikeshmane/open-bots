@@ -13,13 +13,15 @@
 import { composerKeyAction, composerPlaceholder, dispatchLabel, lastSentText, resolveDispatch, splitQuote, withQuote } from "@open-bots/bot-kit/chat";
 import { formatFileSize, MAX_FILES_PER_MESSAGE, MAX_UPLOAD_BYTES, withFileTrailers, type FileEntry } from "@open-bots/bot-kit/files";
 import { ComposerControl, ComposerControlChevron, ComposerControlIcon } from "@open-bots/bot-ui/chat/ComposerControl";
+import { ComposerSendButton, ComposerStopButton, StopGlyph } from "@open-bots/bot-ui/chat/ComposerPrimaryActions";
+import { ComposerSurface } from "@open-bots/bot-ui/chat/ComposerSurface";
 import { QuoteCard } from "@open-bots/bot-ui/chat/MessageActions";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { Kbd } from "@open-bots/bot-ui/components/kbd";
 import { Menu, MenuGroup, MenuGroupLabel, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@open-bots/bot-ui/components/tooltip";
 import { cn, isMacPlatform } from "@open-bots/bot-ui/lib/utils";
-import { ArrowUpIcon, FileIcon, PlusIcon, ShieldAlertIcon, ShieldCheckIcon, SparklesIcon, SquareIcon, XIcon } from "lucide-react";
+import { FileIcon, PlusIcon, ShieldAlertIcon, ShieldCheckIcon, SparklesIcon, XIcon } from "lucide-react";
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import type { UploadOutcome } from "../../lib/files";
@@ -200,8 +202,7 @@ export const Composer = memo(forwardRef<
     if (props.draftKey && !props.disabled && takeComposerFocus(props.draftKey)) field.current?.focus({ preventScroll: true });
   }, [props.draftKey, props.disabled]);
 
-  // Auto-grow up to 40% of the viewport (the pill turns into a rounded box when it wraps).
-  const [multiline, setMultiline] = useState(false);
+  // Auto-grow up to 40% of the viewport (T3's surface keeps its radius as it grows).
   useLayoutEffect(() => {
     const element = field.current;
     if (!element) return;
@@ -209,7 +210,6 @@ export const Composer = memo(forwardRef<
     const max = Math.round(window.innerHeight * 0.4);
     element.style.height = `${Math.min(element.scrollHeight, max)}px`;
     element.style.overflowY = element.scrollHeight > max ? "auto" : "hidden";
-    setMultiline(element.scrollHeight > 30);
   }, [text, props.phone]);
 
   const dispatch = resolveDispatch({ running: props.running, alternate: false, canSteer: props.canSteer });
@@ -453,7 +453,7 @@ export const Composer = memo(forwardRef<
         // QA-040). Chrome takes text-overflow from the textarea; typed text still wraps.
         "block w-full resize-none bg-transparent text-ellipsis text-foreground outline-none placeholder:overflow-hidden placeholder:whitespace-nowrap placeholder:text-faint placeholder:[text-overflow:inherit] disabled:cursor-not-allowed",
         // 16px on touch screens too (a landscape phone or an iPad gets this branch): iOS zooms into smaller fields.
-        props.phone ? "min-h-6 py-[15px] text-base leading-6" : "min-h-6 text-[14.5px] leading-6 pointer-coarse:text-base",
+        props.phone ? "min-h-6 py-0.5 text-base leading-6" : "min-h-6 text-sm leading-6 pointer-coarse:text-base",
       )}
       data-testid="composer-input"
       // Typed text runs in its own direction (Arabic right-to-left, B7).
@@ -506,29 +506,17 @@ export const Composer = memo(forwardRef<
       </div>
     ) : null;
 
-  const stopButton = (size: "sm" | "lg") => (
+  // T3's round stop and send buttons (bot-ui ComposerPrimaryActions, adapted copies), with T3's
+  // 44px hit area under a finger (its ui/button's pointer-coarse ::after).
+  // `relative` (T3's ui/button has it): without it the ::after sits on the composer and widened the
+  // page at 390 while Stop showed (QA MVP P2: 537 px).
+  const COARSE_HIT = "relative pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11";
+  const stopButton = (
     <Tooltip>
-      <TooltipTrigger
-        render={
-          <button
-            aria-label="Stop"
-            className={cn(
-              "press grid shrink-0 place-items-center rounded-full",
-              size === "lg" ? "size-11" : "size-8",
-              text.trim() ? "bg-control text-strong hover:bg-row-hover" : "bg-primary text-primary-foreground",
-            )}
-            data-testid="composer-stop"
-            onClick={props.onStop}
-            type="button"
-          />
-        }
-      >
+      <TooltipTrigger render={<ComposerStopButton aria-label="Stop" className={cn("press", COARSE_HIT)} data-testid="composer-stop" onClick={props.onStop} />}>
         {/* When a run starts the square sharpens in (the blur bridges arrow → square); Send comes
             back instantly. Not on first render: the chat view sets data-chat-ready once loaded. */}
-        <SquareIcon
-          className="size-3 transition-[opacity,scale,filter] duration-(--duration-reveal) ease-out in-data-[chat-ready]:starting:opacity-0 in-data-[chat-ready]:motion-safe:starting:scale-90 in-data-[chat-ready]:motion-safe:starting:blur-[2px]"
-          fill="currentColor"
-        />
+        <StopGlyph className="transition-[opacity,scale,filter] duration-(--duration-reveal) ease-out in-data-[chat-ready]:starting:opacity-0 in-data-[chat-ready]:motion-safe:starting:scale-90 in-data-[chat-ready]:motion-safe:starting:blur-[2px]" />
       </TooltipTrigger>
       <TooltipPopup>
         Stop <Kbd>{mod}.</Kbd>
@@ -536,22 +524,18 @@ export const Composer = memo(forwardRef<
     </Tooltip>
   );
 
-  const sendButton = (size: "sm" | "lg") => (
-    <button
+  const sendButton = (
+    <ComposerSendButton
       aria-label={dispatchLabel(dispatch)}
-      className={cn(
-        "press grid shrink-0 place-items-center rounded-full disabled:opacity-40",
-        size === "lg" ? "size-11 bg-send-soft text-send-soft-fg [&_svg]:size-4.5" : "size-8 bg-primary text-primary-foreground [&_svg]:size-4",
-      )}
+      busy={sending}
+      className={COARSE_HIT}
       data-dispatch={dispatch}
       data-testid="composer-send"
       disabled={!canSend}
+      mode={dispatch === "start" ? "send" : dispatch}
       onClick={() => void send(false)}
       title={sendTitle}
-      type="button"
-    >
-      <ArrowUpIcon strokeWidth={2.25} />
-    </button>
+    />
   );
 
   const modeLabel = RUNTIME_MODE_LABELS[props.runtimeMode] ?? props.runtimeMode;
@@ -571,65 +555,9 @@ export const Composer = memo(forwardRef<
     : {};
   const ModeIcon = props.runtimeMode === "approval-required" ? ShieldCheckIcon : ShieldAlertIcon;
 
-  if (props.phone) {
-    return (
-      <div className="flex flex-col gap-2">
-        {props.above}
-        {quoteCard}
-        {thumbnails}
-        <div className={DOCK_FRAME}>
-        {props.dock}
-        <div
-          className={cn(
-            "relative z-20 flex items-end gap-1 border border-composer-border-phone bg-surface ps-3.5 pe-[7px] shadow-composer",
-            multiline ? "rounded-[28px] py-[5px]" : "h-14 items-center rounded-full",
-          )}
-          data-testid="composer"
-          {...dropProps}
-        >
-          {mentionList}
-          {canAttach ? (
-            <button aria-label={attachLabel} className="-ms-2 grid size-11 shrink-0 place-items-center text-strong [&_svg]:size-5" data-testid="composer-attach" onClick={() => files.current?.click()} type="button">
-              <PlusIcon />
-            </button>
-          ) : (
-            <span aria-hidden="true" className="w-1" />
-          )}
-          <div className="min-w-0 flex-1">{textarea}</div>
-          {showStop ? stopButton("lg") : null}
-          {!showStop || text.trim() || images.length > 0 || docs.length > 0 ? sendButton("lg") : null}
-          {fileInput}
-        </div>
-        </div>
-        {props.footer ? <div className="px-3 text-center text-xs text-muted-foreground">{props.footer}</div> : null}
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-2">
-      {props.above}
-      <div className={DOCK_FRAME}>
-      {props.dock}
-      <div
-        className="relative z-20 rounded-3xl border border-composer-border bg-surface pt-3.5 pe-3 pb-2.5 ps-[18px] shadow-composer focus-within:border-[color-mix(in_srgb,var(--bot)_55%,var(--border))]"
-        data-testid="composer"
-        {...dropProps}
-        onClick={(event) => {
-          if (event.target === event.currentTarget) field.current?.focus();
-        }}
-      >
-        {mentionList}
-        {quoteCard}
-        {thumbnails}
-        {textarea}
-        <div className="-ms-2 mt-2 flex items-center gap-1">
-          {canAttach ? (
-            <IconButton data-testid="composer-attach" label={attachLabel} onClick={() => files.current?.click()}>
-              <PlusIcon />
-            </IconButton>
-          ) : null}
-          {props.model ? (
+  // A Bot's model is its own (Edit changes it for all its chats), so a Bot's chat shows no model
+  // control at all (calm-ui §1.6: the Bot panel names it); a raw chat keeps T3's picker.
+  const modelChip = props.model && props.onModel ? (
           <Menu>
             <MenuTrigger
               disabled={modelLocked !== null}
@@ -645,7 +573,7 @@ export const Composer = memo(forwardRef<
                 >
                   <ComposerControlIcon icon={SparklesIcon} size="xs" />
                   {props.model?.label}
-                  {props.onModel && (props.model?.choices.length ?? 0) > 1 ? <ComposerControlChevron size="xs" /> : null}
+                  {(props.model?.choices.length ?? 0) > 1 ? <ComposerControlChevron size="xs" /> : null}
                 </ComposerControl>
               }
             />
@@ -668,12 +596,113 @@ export const Composer = memo(forwardRef<
               </MenuGroup>
             </MenuPopup>
           </Menu>
+  ) : null;
+  const sendControls = (
+    <span className="ms-auto flex items-center gap-1">
+      {props.running && text.trim() && !props.placeholder && !props.phone ? (
+        <span className="me-1 hidden text-2xs text-faint lg:inline">
+          ↵ {dispatchLabel(dispatch).toLowerCase()} · {mod}↵ {dispatchLabel(alternate).toLowerCase()}
+        </span>
+      ) : null}
+      {showStop ? stopButton : null}
+      {!showStop || text.trim() || images.length > 0 || docs.length > 0 ? sendButton : null}
+    </span>
+  );
+  const startMention = () => {
+    const next = text === "" || /\s$/u.test(text) ? `${text}@` : `${text} @`;
+    setText(next);
+    setCaret(next.length);
+    requestAnimationFrame(() => {
+      field.current?.focus();
+      field.current?.setSelectionRange(next.length, next.length);
+    });
+  };
+  const focusField = (event: React.MouseEvent) => {
+    if (event.target === event.currentTarget) field.current?.focus();
+  };
+  // Under the composer, the room's "Goes to …" (props.footer): one quiet line, outside the surface.
+  const footerLine = props.footer ? (
+    <div className="px-3 text-center text-xs text-muted-foreground" data-testid="composer-footer">
+      {props.footer}
+    </div>
+  ) : null;
+
+  // Nothing but writing (a Bot's chat, a room, every phone): T3's ComposerSurface with one row,
+  // "+" at the start and send at the end (Grok's pill); it opens into T3's box when the text wraps
+  // or a quote or a file rides along (calm-ui §1.6).
+  if (props.phone || (!modelChip && props.runtimeLocked)) {
+    return (
+      <div className="flex flex-col gap-2">
+        {props.above}
+        <div className={DOCK_FRAME}>
+          {props.dock}
+          <ComposerSurface.Shell>
+            <ComposerSurface.Host>
+              <ComposerSurface.Main>
+                <div className="relative p-1.5" data-model={props.model?.label} data-testid="composer" {...dropProps} onClick={focusField}>
+                  {mentionList}
+                  {quoteCard !== null || thumbnails !== null ? (
+                    <div className="px-2 pt-1 pb-2">
+                      {quoteCard}
+                      {thumbnails}
+                    </div>
+                  ) : null}
+                  <div className="flex items-end gap-1.5" onClick={focusField}>
+                    {canAttach ? (
+                      <IconButton className={cn("size-8 rounded-full", COARSE_HIT)} data-testid="composer-attach" label={attachLabel} onClick={() => files.current?.click()}>
+                        <PlusIcon />
+                      </IconButton>
+                    ) : props.mentions ? (
+                      // A room takes no files: its "+" (the 1:1's place) starts an @mention, which opens the member list.
+                      <IconButton className={cn("size-8 rounded-full", COARSE_HIT)} data-testid="composer-mention" label="Mention a Bot" onClick={startMention}>
+                        <PlusIcon />
+                      </IconButton>
+                    ) : (
+                      <span aria-hidden="true" className="w-1.5" />
+                    )}
+                    <div className="min-w-0 flex-1 py-1">{textarea}</div>
+                    {sendControls}
+                  </div>
+                  {fileInput}
+                </div>
+              </ComposerSurface.Main>
+            </ComposerSurface.Host>
+          </ComposerSurface.Shell>
+        </div>
+        {footerLine}
+      </div>
+    );
+  }
+
+  // A raw chat: T3's two-row box on the same surface, its model and mode controls in the second row.
+  return (
+    <div className="flex flex-col gap-2">
+      {props.above}
+      <div className={DOCK_FRAME}>
+      {props.dock}
+      <ComposerSurface.Shell>
+      <ComposerSurface.Host>
+      <ComposerSurface.Main>
+      <div
+        className="relative pt-3.5 pe-3 pb-2.5 ps-4.5"
+        data-model={props.model?.label}
+        data-testid="composer"
+        {...dropProps}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) field.current?.focus();
+        }}
+      >
+        {mentionList}
+        {quoteCard}
+        {thumbnails}
+        {textarea}
+        <div className="-ms-2 mt-2 flex items-center gap-1">
+          {canAttach ? (
+            <IconButton data-testid="composer-attach" label={attachLabel} onClick={() => files.current?.click()}>
+              <PlusIcon />
+            </IconButton>
           ) : null}
-          {props.footer ? (
-            <span className="ms-1 min-w-0 truncate text-[12px] text-muted-foreground" data-testid="composer-footer">
-              {props.footer}
-            </span>
-          ) : null}
+          {modelChip}
           {/* A Bot always asks first: its chat header says so, and a menu that can't change it is gone
               (simplify-v04 change 2). A raw chat's mode is a real choice, so it keeps the menu. */}
           {props.runtimeLocked ? null : (
@@ -701,19 +730,15 @@ export const Composer = memo(forwardRef<
               </MenuPopup>
             </Menu>
           )}
-          <span className="ms-auto flex items-center gap-1">
-            {props.running && text.trim() && !props.placeholder ? (
-              <span className="me-1 hidden text-[11.5px] text-faint lg:inline">
-                ↵ {dispatchLabel(dispatch).toLowerCase()} · {mod}↵ {dispatchLabel(alternate).toLowerCase()}
-              </span>
-            ) : null}
-            {showStop ? stopButton("sm") : null}
-            {!showStop || text.trim() || images.length > 0 || docs.length > 0 ? sendButton("sm") : null}
-          </span>
+          {sendControls}
         </div>
         {fileInput}
       </div>
+      </ComposerSurface.Main>
+      </ComposerSurface.Host>
+      </ComposerSurface.Shell>
       </div>
+      {footerLine}
     </div>
   );
 }));

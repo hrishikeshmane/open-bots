@@ -46,7 +46,7 @@ export function ActivityPage() {
         subtitle="Every connector call, refusals included. Inputs are never logged."
         title={`${name} · Activity`}
       />
-      <PageBody className="max-w-3xl">
+      <PageBody>
         {audit.status === "no-control" ? (
           <Notice title="Pair with the launcher">The activity log is read through the OpenBots launcher.</Notice>
         ) : page === null ? (

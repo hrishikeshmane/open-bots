@@ -619,7 +619,7 @@ export function MemoryPage() {
   return (
     <>
       <Header bot={bot} slug={slug} />
-      <PageBody className="max-w-5xl">
+      <PageBody width="wide">
         {bot ? (
           <MemoryBody bot={bot} />
         ) : state.status === "loading" ? (

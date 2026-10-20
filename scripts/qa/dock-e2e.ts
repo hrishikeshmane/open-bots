@@ -91,6 +91,21 @@ function dockState() {
   const input = q("[data-testid=composer-input]");
   return {
     path: location.pathname,
+    // The composer and the docked card against the viewport (QA MVP: Stop's 44px hit area, an unpositioned
+    // ::after, pushed the composer 160px wide and the page to 537 at 390). Measured on the composer itself:
+    // the app shell's overflow-x-clip keeps the page's own width at the viewport's whatever is inside.
+    width: (() => {
+      const composer = q("[data-testid=composer]");
+      const box = composer?.getBoundingClientRect() ?? null;
+      const dockBox = dock?.getBoundingClientRect() ?? null;
+      return {
+        inner: innerWidth,
+        composerRight: box === null ? null : Math.round(box.right),
+        composerOverflow: composer === null ? null : composer.scrollWidth - composer.clientWidth,
+        dockRight: dockBox === null ? null : Math.round(dockBox.right),
+        cardsRight: all("[data-testid=decision-dock] [data-dock-item]").reduce((most, item) => Math.max(most, Math.round(item.getBoundingClientRect().right)), 0),
+      };
+    })(),
     dock: dock ? { count: Number(dock.getAttribute("data-count")), inView: inView(dock) } : null,
     cards: all("[data-testid=decision-dock] [data-dock-item]").map((item) => {
       const target = item.querySelector("[data-testid=approval-target]");
@@ -398,6 +413,12 @@ try {
     check(`I2 (${size}): Deny comes before Allow once in the tab order, Always allow is no button on the card`, scout?.firstTab === "decline" && approvalIn(scout)?.always.length === 0, scout && { first: scout.firstTab, always: approvalIn(scout)?.always });
     const chief = w(`chief-${size}`);
     const front = chief?.cards.find((card) => card.front) ?? null;
+    const widths = [scout?.width, chief?.width, w(`chief-${size}-expanded`)?.width];
+    check(
+      `I7 (${size}): with decisions docked (Stop showing) the composer and the card stay inside the viewport, nothing spilling out of the composer`,
+      widths.every((width) => width !== undefined && width.inner === Number(size) && width.composerRight !== null && width.composerRight <= width.inner && width.composerOverflow !== null && width.composerOverflow <= 1 && width.dockRight !== null && width.dockRight <= width.inner && width.cardsRight <= width.inner),
+      widths,
+    );
     check(`several stack (${size}): two decisions, the first in front with "1 of 2", the other "2 of 2" peeking (B6)`, chief?.dock?.count === 2 && chief.cards.length === 2 && front !== null && front.count === "1 of 2" && chief.cards.filter((card) => !card.front).every((card) => card.countText === "2 of 2") && chief.peek, chief && { dock: chief.dock, cards: chief.cards.map((card) => [card.kind, card.front, card.count, card.countText]), peek: chief.peek });
     check(`I2 (${size}): the handoff in front shows Send once and Don't send, both visible, Don't send not in "⋯"`, front?.kind === "handoff" && front.allow[0]?.inView === true && front.deny[0]?.inView === true && front.deny[0]?.inMenu === false && front.always.length === 0, front);
     const expanded = w(`chief-${size}-expanded`);

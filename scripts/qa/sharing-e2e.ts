@@ -208,10 +208,13 @@ try {
   // ---- c: outcome-framed template cards ------------------------------------------------------
   await page.goto(`${web}/bots/new`);
   await page.waitFor("[data-testid=template-tiles]");
-  const cards = (await page.evaluate(`[...document.querySelectorAll('[data-testid^=template-create-]')].map((tile) => ({ id: tile.getAttribute('data-testid'), does: tile.querySelector('[data-testid=template-does]')?.innerText, runs: tile.querySelector('[data-testid=template-runs]')?.innerText, apps: tile.querySelector('[data-testid=template-apps]')?.innerText, waits: tile.querySelector('[data-testid=template-waits]')?.innerText }))`)) as Array<Record<string, string | undefined>>;
-  check("c: every template card says what it does, when it runs and which apps", cards.length === BOT_TEMPLATES.length && cards.every((card) => card.does && card.runs && card.apps), cards);
-  check("c: and that nothing sends until you approve it", cards.every((card) => card.waits?.trim() === "Nothing sends until you approve it."), cards.map((card) => card.waits));
-  check("c: the chief of staff card", cards[0]?.runs === "Weekdays at 7:30 AM · 2 more" && cards[0]?.apps === "Gmail, Google Calendar, Slack", cards[0]);
+  // calm-ui §1.8: one row per template: what it does; when it runs and its apps are the row's tooltip
+  // and name (no third line, QA MVP); the promise is said once for the page.
+  const cards = (await page.evaluate(`[...document.querySelectorAll('[data-testid^=template-create-]')].map((button) => { const row = button.closest('[data-slot=settings-row]'); return { id: button.getAttribute('data-testid'), does: row?.querySelector('[data-testid=template-does]')?.innerText, runs: button.dataset.runs, apps: button.dataset.apps, title: button.title, label: button.getAttribute('aria-label') }; })`)) as Array<Record<string, string | undefined>>;
+  const promises = (await page.evaluate(`[...document.querySelectorAll('[data-testid=template-waits]')].map((node) => node.innerText.trim())`)) as Array<string>;
+  check("c: every template row says what it does; when it runs and which apps are its tooltip and name", cards.length === BOT_TEMPLATES.length && cards.every((card) => card.does && card.runs && card.apps && card.title?.startsWith(`${card.runs} · ${card.apps}`) && card.label?.includes(`When: ${card.runs}`)), cards);
+  check("c: and the page says once that nothing sends until you approve it", JSON.stringify(promises) === JSON.stringify(["Nothing sends until you approve it."]), promises);
+  check("c: the chief of staff row", cards[0]?.runs === "Weekdays at 7:30 AM · 2 more" && cards[0]?.apps === "Gmail, Google Calendar, Slack", cards[0]);
   await shot(page, "templates-1440");
 
   // ---- b: unsigned, unproven and tampered files ------------------------------------------------

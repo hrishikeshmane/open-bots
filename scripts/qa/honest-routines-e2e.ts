@@ -181,7 +181,8 @@ try {
     usage: document.querySelector('[data-testid=limits-usage]')?.textContent ?? null,
   })`;
   const ready = "[data-testid=limit-card]";
-  const toRoutines = { eval: "document.querySelector('[data-testid=details-routines]')?.scrollIntoView({ block: 'start' }), 'noop'" };
+  // Routines sit under the Bot panel's More fold (calm-ui §1.8): open it (desktop pane or phone drawer), then scroll.
+  const toRoutines = { eval: "(async () => { document.querySelectorAll('[data-testid=details-more]:not([data-open]) [data-testid=details-more-toggle]').forEach((toggle) => toggle.click()); await new Promise((resolve) => setTimeout(resolve, 400)); document.querySelector('[data-testid=details-routines]')?.scrollIntoView({ block: 'start' }); return 'noop'; })()" };
   // The .dark class too: after a switch to the phone viewport the emulated color scheme alone didn't take.
   const theme = (dark: boolean) => [{ dark }, { eval: `document.documentElement.classList.toggle('dark', ${dark}), 'noop'` }];
   const shots = (name: string) => [{ screenshot: path.join(out, `${name}-light.png`) }, ...theme(true), { sleep: 400 }, { screenshot: path.join(out, `${name}-dark.png`) }, ...theme(false), { sleep: 300 }];

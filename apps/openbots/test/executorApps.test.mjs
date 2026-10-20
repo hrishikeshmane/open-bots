@@ -11,8 +11,8 @@ import { after, before, describe, it } from "node:test";
 
 import { controlPaths } from "../src/control/config.mjs";
 import { putAllowlist } from "../src/control/connectors.mjs";
-import { installFakeFixture, validateCatalogUrl, validateExecutorConfig, writeExecutorConfig } from "../src/control/executor.mjs";
-import { slugOfName, validateAppName, validateSourceUrl } from "../src/control/executorApps.mjs";
+import { installFakeFixture, readExecutorConfig, readFakeFixture, validateCatalogUrl, validateExecutorConfig, writeExecutorConfig, writeFakeFixture } from "../src/control/executor.mjs";
+import { removeApp, slugOfName, validateAppName, validateSourceUrl } from "../src/control/executorApps.mjs";
 import { managedCommand } from "../src/control/executorSidecar.mjs";
 import { ROUTE_SCOPES } from "../src/control/scopes.mjs";
 import { startControlServer } from "../src/control/server.mjs";
@@ -121,7 +121,7 @@ describe("custom app URLs and names", () => {
   });
 
   it("every new route is admin (computer only)", () => {
-    for (const route of ["POST /v1/executor/turn-on", "GET /v1/executor/available", "POST /v1/executor/apps", "POST /v1/executor/apps/custom"]) assert.equal(ROUTE_SCOPES[route], "admin", route);
+    for (const route of ["POST /v1/executor/turn-on", "GET /v1/executor/available", "POST /v1/executor/apps", "POST /v1/executor/apps/custom", "POST /v1/executor/apps/remove"]) assert.equal(ROUTE_SCOPES[route], "admin", route);
   });
 });
 
@@ -361,6 +361,47 @@ describe("adding apps on the fake Executor (dev QA)", () => {
     assert.equal(bySlug.notion.state, "not_connected");
     assert.equal(bySlug["team-wiki"].state, "connected");
     assert.deepEqual(Object.fromEntries(bySlug["team-wiki"].tools.map((tool) => [tool.name, tool.class])), { team_wiki_items_list: "read", team_wiki_items_create: "write" });
+  });
+
+  it("removes an app (a custom one had no way out, QA MVP): each Bot granted it loses it first, then Executor deletes it", async () => {
+    const config = readExecutorConfig(m.paths, { dev: true }).config;
+    const wiki = readFakeFixture(config).apps.find((app) => app.slug === "team-wiki");
+    assert.ok(wiki, "the custom app from the test above");
+    putAllowlist(m.paths.connectorsDir, "scout", { version: 1, apps: [{ slug: "team-wiki", classes: ["read"] }, { slug: "github", classes: ["read"] }] });
+    putAllowlist(m.paths.connectorsDir, "chief", { version: 1, apps: [{ slug: "github", classes: ["read"] }] });
+    const applied = [];
+    const result = await removeApp(m.paths, config, { id: wiki.id }, { apply: async (_paths, botId, grant) => void applied.push([botId, grant.apps.map((app) => app.slug)]) });
+    assert.deepEqual(result, { removed: { id: wiki.id, slug: "team-wiki", name: "Team Wiki" }, bots: ["scout"], failed: [] });
+    assert.deepEqual(applied, [["scout", ["github"]]], "only the Bot granted it, without it");
+    assert.equal(readFakeFixture(config).apps.some((app) => app.id === wiki.id), false);
+    // Gone already, or no id: said so, nothing else changes.
+    await assert.rejects(removeApp(m.paths, config, { id: wiki.id }), /isn't in Executor any more/);
+    await assert.rejects(removeApp(m.paths, config, {}), /body must be \{ id \}/);
+    await assert.rejects(removeApp(m.paths, null, { id: "x" }), /Turn on apps first/);
+    // Over HTTP too (admin): an unknown id is a 404.
+    assert.equal((await post("/v1/executor/apps/remove", { id: "app_nope" })).status, 404);
+  });
+
+  it("a delete Executor refuses after the Bots lost the app answers 502 and still names them (review r-mvp-polish)", async () => {
+    const config = readExecutorConfig(m.paths, { dev: true }).config;
+    assert.equal((await post("/v1/executor/apps/custom", { name: "Team Notes", url: "https://notes.example.com/mcp" })).status, 200);
+    const notes = readFakeFixture(config).apps.find((app) => app.slug === "team-notes");
+    writeFakeFixture(config, { ...readFakeFixture(config), failDelete: true });
+    putAllowlist(m.paths.connectorsDir, "scout", { version: 1, apps: [{ slug: "team-notes", classes: ["read"] }] });
+    const applied = [];
+    await assert.rejects(
+      removeApp(m.paths, config, { id: notes.id }, { apply: async (_paths, botId) => void applied.push(botId) }),
+      (error) => error.status === 502 && error.code === "delete_failed" && JSON.stringify(error.detail) === JSON.stringify({ app: { id: notes.id, slug: "team-notes", name: "Team Notes" }, bots: ["scout"], failed: [] }),
+    );
+    assert.deepEqual(applied, ["scout"], "the Bot lost it first");
+    assert.ok(readFakeFixture(config).apps.some((app) => app.id === notes.id), "the app stays in Executor");
+    // The route sends the detail with the error (no Bot names the app now: none lost it).
+    putAllowlist(m.paths.connectorsDir, "scout", { version: 1, apps: [{ slug: "github", classes: ["read"] }] });
+    const refused = await post("/v1/executor/apps/remove", { id: notes.id });
+    assert.equal(refused.status, 502);
+    assert.equal(refused.json.code, "delete_failed");
+    assert.deepEqual(refused.json.detail, { app: { id: notes.id, slug: "team-notes", name: "Team Notes" }, bots: [], failed: [] });
+    writeFakeFixture(config, { ...readFakeFixture(config), failDelete: false });
   });
 });
 

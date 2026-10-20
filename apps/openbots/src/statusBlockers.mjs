@@ -3,11 +3,11 @@
 // status stays fast and needs no server session:
 //   sandbox  the same trial the Bots' readiness runs (bwrap sandboxes, socat relays), unless the
 //            owner made the sandbox optional; macOS: Claude Code's own, not checked here
-//   sign-in  the Bots' config dir has no login file and no cloud, API-key or token sign-in is set for
-//            the service (Bedrock, Vertex, ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN) or in the bots
-//            settings.json (`apiKeyHelper`, or its `env`); the server's own probe is what the web
-//            app shows, this is the hint. macOS keeps the login in the keychain: not judged there;
-//            nor on a dev stack (the fake agent)
+//   sign-in  the server's own last probe (its status cache, what the web app shows) doesn't say
+//            signed in, the Bots' config dir has no login file and no cloud, API-key or token sign-in
+//            is set for the service (Bedrock, Vertex, ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN) or
+//            in the bots settings.json (`apiKeyHelper`, or its `env`). macOS keeps the login in the
+//            keychain: not judged there; nor on a dev stack (the fake agent)
 //   bots-off the server's settings have the Bots' instance turned off (`enabled: false`): set up,
 //            but nothing runs; `openbots setup` turns it back on; not on a dev stack (off unless
 //            --with-claude, by design)
@@ -37,6 +37,18 @@ function settingsSignIn(claudeBotsDir) {
   }
 }
 
+/**
+ * The server's own last answer on the Bots' sign-in: "authenticated", "unauthenticated" or null (no
+ * probe recorded, or "unknown"). The server keeps each instance's last probe in `<t3Home>/caches/<id>.json`.
+ */
+export function serverBotsAuth(layout) {
+  // The settings files' guarded read (t3Settings.mjs): never follows a link, never blocks on a FIFO, capped.
+  const cached = readT3Settings(path.join(layout.t3Home, "caches", "claude-bots.json"));
+  if (cached?.instanceId !== "claude-bots" || cached?.driver !== "claudeAgent") return null;
+  const status = cached?.auth?.status;
+  return status === "authenticated" || status === "unauthenticated" ? status : null;
+}
+
 /** The server's settings have the Bots' instance (`claude-bots`) and it is turned off. */
 export function botsTurnedOff(layout) {
   const instance = readT3Settings(path.join(layout.t3Home, "userdata", "settings.json"))?.providerInstances?.["claude-bots"];
@@ -63,7 +75,8 @@ export function statusBlockers(layout, { env = process.env, platform = process.p
     if (tooLong !== null) blockers.push({ id: "sandbox", text: `the sandbox isn't ready: ${tooLong}` });
     else if (!support.available) blockers.push({ id: "sandbox", text: `the sandbox isn't ready (${support.missing.join(", ")}): \`openbots tools install\` or \`openbots setup\`` });
   }
-  // A dev stack runs the fake agent unless asked: no sign-in to need.
+  // A dev stack runs the fake agent unless asked: no sign-in to need. The server's own probe saying
+  // signed in settles it (a Bedrock login through a `claude` wrapper has no file to see, QA MVP).
   if (platform !== "darwin" && !layout.dev) {
     const saved = serviceEnv !== undefined ? serviceEnv : (() => {
       try {
@@ -74,7 +87,7 @@ export function statusBlockers(layout, { env = process.env, platform = process.p
     })();
     const inherited = INHERITED_SIGN_IN.some((name) => Boolean(env[name]) || Boolean(saved[name]));
     if (!fs.existsSync(paths.claudeBotsDir)) blockers.push({ id: "sign-in", text: "the Bots aren't set up yet: `openbots setup`" });
-    else if (!inherited && !fs.existsSync(path.join(paths.claudeBotsDir, ".credentials.json")) && !settingsSignIn(paths.claudeBotsDir)) {
+    else if (!inherited && serverBotsAuth(layout) !== "authenticated" && !fs.existsSync(path.join(paths.claudeBotsDir, ".credentials.json")) && !settingsSignIn(paths.claudeBotsDir)) {
       blockers.push({ id: "sign-in", text: `the Bots aren't signed in: \`CLAUDE_CONFIG_DIR=${paths.claudeBotsDir} claude auth login\`` });
     }
   }

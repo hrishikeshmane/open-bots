@@ -249,8 +249,8 @@ try {
     until(`${q("[data-testid=sandbox-notice]")}?.textContent.includes('paused') && ${q("[data-testid=needs-sandbox]")} !== null`), // 15
     { eval: `${q(`${card("gmail")} [data-testid=grant-class][data-class=read] [data-testid=class-consequence]`)}?.textContent ?? 'none'` }, // 16
     ...photo("paused"),
-    // The Bot panel is closed at rest (simplify-v04 change 1): a click opens it (a click adds no eval).
-    ...(values.shots === undefined ? [] : [{ goto: `${web}/bots/${slug}` }, { click: "[aria-label='Toggle details']" }, { waitFor: "[data-testid=apps-details-paused]" }, { eval: "document.querySelector('[data-testid=apps-details]')?.scrollIntoView({ block: 'start' }) ?? 'none'" }, ...photo("paused-details", { phone: false }), { goto: page }, { waitFor: "[data-testid=grant-editor]" }, { waitFor: "[data-testid=needs-sandbox]" }]),
+    // The Bot panel is closed at rest (simplify-v04 change 1): the chat pill opens it (a click adds no eval).
+    ...(values.shots === undefined ? [] : [{ goto: `${web}/bots/${slug}` }, { waitFor: "[data-testid=bot-pill]" }, { click: "[data-testid=bot-pill]" }, { waitFor: "[data-testid=apps-details-paused]" }, { eval: "document.querySelector('[data-testid=apps-details]')?.scrollIntoView({ block: 'start' }) ?? 'none'" }, ...photo("paused-details", { phone: false }), { goto: page }, { waitFor: "[data-testid=grant-editor]" }, { waitFor: "[data-testid=needs-sandbox]" }]),
     { click: "[data-testid=make-read-only]" },
     { sleep: 300 },
     { click: "[data-testid=save-grants]" },
@@ -337,7 +337,8 @@ try {
     { goto: `${web}/apps` },
     { waitFor: "[data-testid=app-bots] a" },
     { sleep: 600 },
-    measure(["button[aria-label=Refresh]", "[data-testid=app-bots] a", "[data-testid=disconnect-app]", "[data-testid=connect-app]"]),
+    // Refresh is in the header's "⋯" and Disconnect in each tile's "⋯" (calm-ui §1.7): their menus' triggers.
+    measure(["[data-testid=apps-menu]", "[data-testid=app-bots] a", "[data-testid=app-more]", "[data-testid=connect-app]"]),
     { goto: page },
     { waitFor: card("gmail") },
     { sleep: 600 },

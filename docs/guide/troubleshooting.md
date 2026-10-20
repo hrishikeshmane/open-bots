@@ -40,8 +40,8 @@ Run `npm run verify:codex-bots-offline` in the checkout (about a minute, no mode
 again after every Codex update.
 
 **A Bot's routines are paused.**
-Routines from templates and imports start paused; resume them in the details pane. If the Bot hit
-its daily cap on automatic work, its Routines section offers **Raise to N and resume**.
+Routines from templates and imports start paused; resume them in the Bot's panel (under
+**More**, **Routines**). If the Bot hit its daily cap on automatic work, its Routines section offers **Raise to N and resume**.
 
 **`openbots: command not found`.**
 Add `export PATH="$HOME/.local/bin:$PATH"` to your shell's rc file and open a new shell.

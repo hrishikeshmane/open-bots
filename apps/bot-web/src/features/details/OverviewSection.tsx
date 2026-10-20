@@ -1,6 +1,6 @@
 /**
- * The mockup's first list: Computer (status, opens the computer view; only once Bots have one), Usage this week (the
- * Bot's runs and plan share, with a breakdown), Notifications (the launcher's per-Bot push switch).
+ * Usage and notifications, the first card under More: Computer (status, opens the computer view; only once Bots have
+ * one), Usage this week (the Bot's runs and plan share, with a breakdown), Notifications (the launcher's per-Bot push switch).
  */
 import { useAtomValue } from "@effect/atom-react";
 import { botPushOn } from "@open-bots/bot-kit/notify";
@@ -9,6 +9,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "@open-bots/bot-ui/compone
 import { Switch } from "@open-bots/bot-ui/components/switch";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { BellIcon, ChevronRightIcon, MonitorIcon, SparklesIcon } from "lucide-react";
+import { useState } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
 import { t3 } from "../../connection/client";
@@ -19,7 +20,7 @@ import { computerStatus } from "./computerStatus";
 import { useSelectedBot } from "./useSelectedBot";
 import type { DetailsBot } from "./useDetailsBot";
 import { useBotUsage } from "./useBotUsage";
-import { browserZone, RowButton, RowList, RowStatic, UsageMeter, useMinuteNow } from "./ui";
+import { browserZone, PaneSection, RowButton, RowList, RowStatic, UsageMeter, useMinuteNow } from "./ui";
 
 function ComputerRow(props: { readonly bot: DetailsBot; readonly nowMs: number }) {
   const navigate = useNavigate();
@@ -36,7 +37,7 @@ function ComputerRow(props: { readonly bot: DetailsBot; readonly nowMs: number }
     <RowButton
       data-state={status.live ? "live" : "idle"}
       data-testid="details-computer"
-      end={<ChevronRightIcon className="size-3 text-faint" />}
+      end={<ChevronRightIcon className="size-4 text-muted-foreground" />}
       icon={<MonitorIcon />}
       onClick={() => void navigate({ to: "/bots/$slug/computer", params: { slug: props.bot.slug } })}
       subtitle={
@@ -51,7 +52,9 @@ function ComputerRow(props: { readonly bot: DetailsBot; readonly nowMs: number }
 }
 
 function UsageRow(props: { readonly bot: DetailsBot; readonly nowMs: number }) {
-  const { usage, meter, estimating, summaryError, counting, historyError, backfill } = useBotUsage(props.bot.environmentId, props.bot.homeThread?.id ?? null, props.nowMs);
+  // The host-wide summary (the share) is asked for once the breakdown opens: Usage is open.
+  const [opened, setOpened] = useState(false);
+  const { usage, meter, estimating, summaryError, counting, historyError, backfill } = useBotUsage(props.bot.environmentId, props.bot.homeThread?.id ?? null, props.nowMs, opened);
   const runs = runsPhrase(usage);
   // "+": the tokens (and the share) are a lower bound; the breakdown says why.
   const plus = tokensPartial(usage) ? "+" : "";
@@ -69,7 +72,7 @@ function UsageRow(props: { readonly bot: DetailsBot; readonly nowMs: number }) {
             capitalize(runs);
   const title = usage.week.basis === "plan" ? "Usage this week" : "Usage, last 7 days";
   return (
-    <Popover>
+    <Popover onOpenChange={(open) => (open ? setOpened(true) : undefined)}>
       <PopoverTrigger
         render={
           <RowButton
@@ -94,9 +97,9 @@ function Line(props: { readonly label: string; readonly value: string; readonly 
   return (
     <div className="grid grid-cols-[auto_1fr] items-baseline gap-x-3" data-testid={props.testId}>
       <dt className="text-muted-foreground">{props.label}</dt>
-      <dd className="text-end text-strong tabular-nums">
+      <dd className="text-end text-foreground tabular-nums">
         {props.value}
-        {props.note ? <span className="block text-[11.5px] text-muted-foreground">{props.note}</span> : null}
+        {props.note ? <span className="block text-2xs text-muted-foreground">{props.note}</span> : null}
       </dd>
     </div>
   );
@@ -134,9 +137,9 @@ function UsageBreakdown(props: {
     .filter(Boolean)
     .join(" · ");
   return (
-    <div className="grid gap-3 text-[12.5px]" data-testid="usage-breakdown">
+    <div className="grid gap-3 text-xs" data-testid="usage-breakdown">
       <div>
-        <div className="text-[13px] font-semibold text-strong">{usage.week.basis === "plan" ? "This week" : "The last 7 days"}</div>
+        <div className="text-sm font-medium text-foreground">{usage.week.basis === "plan" ? "This week" : "The last 7 days"}</div>
         <div className="text-muted-foreground">This Bot's home chat and its routines</div>
       </div>
       <dl className="grid gap-1.5">
@@ -164,11 +167,11 @@ function UsageBreakdown(props: {
         {usage.sharePercent !== null ? <Line label="This Bot" note={partial ? "estimate, from the tokens above: at least this" : "estimate"} testId="usage-share" value={`≈${formatPercent(usage.sharePercent)}${partial ? "+" : ""} of the plan`} /> : null}
       </dl>
       {notes.length > 0 ? (
-        <p className="text-[11.5px] leading-relaxed text-muted-foreground" data-testid="usage-token-notes">
+        <p className="text-2xs leading-relaxed text-muted-foreground" data-testid="usage-token-notes">
           The tokens are a lower bound: {notes.join("; ")}.
         </p>
       ) : null}
-      <p className="border-t border-border-soft pt-2.5 text-[11.5px] leading-relaxed text-muted-foreground">
+      <p className="border-t border-border/50 pt-2.5 text-2xs leading-relaxed text-muted-foreground">
         Replies and tokens are the server's records for this Bot (main agent; {usage.subagentTurns > 0 ? `${usage.subagentTurns} ${usage.subagentTurns === 1 ? "reply" : "replies"} also ran subagents, not counted` : "subagents not counted"}).{" "}
         {usage.planUsedPercent === null
           ? meter?.note
@@ -187,36 +190,23 @@ function UsageBreakdown(props: {
 }
 
 /**
- * A Bot's notifications are the launcher's pushes (ntfy; Web Push later, docs/hld/phone-loop.md):
- * its switch is the launcher's `mutedBots`, kept while push isn't set up too, so it holds once it is.
+ * A Bot's notifications are the launcher's pushes (ntfy or Web Push, docs/hld/phone-loop.md): its
+ * switch is the launcher's `mutedBots`. While push isn't set up nothing can arrive, so the switch
+ * is off and disabled, with one line on how to set it up (the stored choice holds for when it is).
  * Nothing here notifies from the browser itself (research 18 bug 1).
  */
-function NotificationsRow(props: { readonly bot: DetailsBot }) {
+export function NotificationsRow(props: { readonly bot: Pick<DetailsBot, "slug" | "name"> }) {
   const push = usePush();
   const pushInfo = "value" in push ? push.value : null;
-  // Not set up: one link that says so (simplify §0 cut "On · push isn't set up yet, set up push in Settings").
-  const settings = (
-    <Link className="underline decoration-border underline-offset-2 hover:text-foreground max-md:inline-flex max-md:min-h-11 max-md:items-center" data-testid="details-notifications-settings" hash="notifications" to="/settings">
-      Push isn't set up
-    </Link>
-  );
-  if (pushInfo === null) {
-    return (
-      <RowStatic
-        data-testid="details-notifications"
-        icon={<BellIcon />}
-        subtitle={push.status === "loading" ? "Loading…" : settings}
-        heading="Notifications"
-        wrapSubtitle
-      />
-    );
-  }
-  const on = botPushOn(pushInfo.config, props.bot.slug);
   // Set up means ntfy on with a topic, or any browser subscribed to Web Push (This device).
-  const delivering = pushInfo.configured || (pushInfo.webPush?.subscriptions.length ?? 0) > 0;
+  const configured = pushInfo?.configured === true;
+  const delivering = configured || (pushInfo?.webPush?.subscriptions.length ?? 0) > 0;
+  const on = pushInfo !== null && delivering && botPushOn(pushInfo.config, props.bot.slug);
+  const loading = pushInfo === null && push.status === "loading";
   return (
     <RowStatic
       data-push={on ? "on" : "off"}
+      data-push-setup={delivering ? "ready" : loading ? "loading" : "none"}
       data-testid="details-notifications"
       end={
         <Switch
@@ -224,14 +214,28 @@ function NotificationsRow(props: { readonly bot: DetailsBot }) {
           checked={on}
           className="relative max-md:pointer-coarse:after:absolute max-md:pointer-coarse:after:-inset-3.5"
           data-testid="details-notifications-switch"
+          disabled={!delivering}
           onCheckedChange={(checked) => void setBotPush(props.bot.slug, checked)}
         />
       }
       icon={<BellIcon />}
-      subtitle={!on ? "Muted for this Bot" : pushInfo.configured ? "Pushes to your phone" : delivering ? "Pushes to your devices" : settings}
+      subtitle={
+        delivering ? (
+          !on ? "Muted for this Bot" : configured ? "Pushes to your phone" : "Pushes to your devices"
+        ) : loading ? (
+          "Loading…"
+        ) : (
+          <>
+            Set up push in{" "}
+            <Link className="underline decoration-border underline-offset-2 hover:text-foreground max-md:inline-flex max-md:min-h-11 max-md:items-center" data-testid="details-notifications-settings" hash="notifications" to="/settings">
+              Settings › Notifications
+            </Link>
+          </>
+        )
+      }
       heading="Notifications"
-      // Not set up, the line carries the Settings link: it wraps rather than truncating the link away.
-      wrapSubtitle={on && !delivering}
+      // The set-up line carries the Settings link: it wraps rather than truncating the link away.
+      wrapSubtitle={!delivering}
     />
   );
 }
@@ -241,10 +245,12 @@ export function OverviewSection(props: DetailsSectionProps) {
   const nowMs = useMinuteNow();
   if (state.status !== "ready") return null;
   return (
-    <RowList>
-      <ComputerRow bot={state.bot} nowMs={nowMs} />
-      <UsageRow bot={state.bot} nowMs={nowMs} />
-      <NotificationsRow bot={state.bot} />
-    </RowList>
+    <PaneSection hideTitle title="Usage and notifications">
+      <RowList variant="divided">
+        <ComputerRow bot={state.bot} nowMs={nowMs} />
+        <UsageRow bot={state.bot} nowMs={nowMs} />
+        <NotificationsRow bot={state.bot} />
+      </RowList>
+    </PaneSection>
   );
 }

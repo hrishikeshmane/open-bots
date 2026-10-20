@@ -13,28 +13,28 @@ export function useSelectedBot(selection: ShellSelection): DetailsBotState {
 export function DetailsLoading(props: { readonly state: DetailsBotState }) {
   if (props.state.status === "loading") {
     return (
-      <div aria-busy="true" className="flex flex-col gap-3 max-md:items-center" data-testid="details-loading">
+      <div aria-busy="true" className="flex flex-col gap-3 px-3 sm:px-4 max-md:items-center" data-testid="details-loading">
         <Skeleton className="size-13 rounded-2xl max-md:size-21" />
         <Skeleton className="h-4 w-32" />
         <Skeleton className="h-3 w-44" />
       </div>
     );
   }
-  if (props.state.status === "missing") return <p className="text-[13px] text-muted-foreground">This Bot isn't on this server.</p>;
+  if (props.state.status === "missing") return <p className="px-3 text-sm text-muted-foreground sm:px-4">This Bot isn't on this server.</p>;
   if (props.state.status === "invalid") {
     return (
-      <div className="grid gap-1.5 text-[13px] max-md:text-[15px]" data-testid="details-invalid">
-        <p className="font-medium text-strong">This Bot's bot.json is invalid</p>
-        <p className="font-mono text-[11.5px] break-words text-muted-foreground max-md:text-[12.5px]">{props.state.problem.replace(/^bot\.json is invalid: /, "")}</p>
+      <div className="grid gap-1.5 px-3 text-sm sm:px-4" data-testid="details-invalid">
+        <p className="font-medium text-foreground">This Bot's bot.json is invalid</p>
+        <p className="font-mono text-xs break-words text-muted-foreground">{props.state.problem.replace(/^bot\.json is invalid: /, "")}</p>
         {props.state.slug !== "" ? (
-          <Link className="w-fit text-strong underline decoration-border underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:items-center" params={{ slug: props.state.slug }} to="/bots/$slug/edit">
+          <Link className="w-fit text-foreground underline decoration-border underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:items-center" params={{ slug: props.state.slug }} to="/bots/$slug/edit">
             Repair it in Edit
           </Link>
         ) : null}
       </div>
     );
   }
-  if (props.state.status === "no-server") return <p className="text-[13px] text-muted-foreground">Connect a server to see this Bot.</p>;
-  if (props.state.status === "unpaired") return <p className="text-[13px] text-muted-foreground">Pair with this server's launcher to see this Bot's details.</p>;
+  if (props.state.status === "no-server") return <p className="px-3 text-sm text-muted-foreground sm:px-4">Connect a server to see this Bot.</p>;
+  if (props.state.status === "unpaired") return <p className="px-3 text-sm text-muted-foreground sm:px-4">Pair with this server's launcher to see this Bot's details.</p>;
   return null;
 }

@@ -46,6 +46,8 @@ function render(props: { readonly phone: boolean; readonly runtimeLocked: boolea
         runtimeMode: "approval-required",
         runtimeLocked: props.runtimeLocked,
         onRuntimeMode: () => undefined,
+        // A raw chat picks its model; a Bot's is its own.
+        ...(props.runtimeLocked ? {} : { onModel: () => undefined }),
       }),
     ),
   );
@@ -66,7 +68,9 @@ describe("the composer at rest", () => {
     const view = render({ phone: false, runtimeLocked: true });
     expect(view.querySelector("[data-testid=mode-chip]")).toBeNull();
     expect(view.textContent ?? "").not.toMatch(/Ask first|Supervised/);
-    expect(view.querySelector("[data-testid=model-chip]")).not.toBeNull();
+    // Nor a model control that can't change it (calm-ui §1.6): the Bot panel names its model.
+    expect(view.querySelector("[data-testid=model-chip]")).toBeNull();
+    expect(view.querySelector("[data-testid=composer]")?.getAttribute("data-model")).toMatch(/^Sonnet/);
   });
 
   it("keeps the mode menu in a raw chat, where it changes something", () => {
@@ -77,7 +81,7 @@ describe("the composer at rest", () => {
   });
 
   it("draws the model as T3's ghost composer control, not a filled chip", () => {
-    const chip = render({ phone: false, runtimeLocked: true }).querySelector("[data-testid=model-chip]")!;
+    const chip = render({ phone: false, runtimeLocked: false }).querySelector("[data-testid=model-chip]")!;
     expect(chip.getAttribute("aria-label")?.startsWith("Model: Sonnet")).toBe(true);
     expect(chip.querySelector("[data-composer-control-icon]")).not.toBeNull();
   });

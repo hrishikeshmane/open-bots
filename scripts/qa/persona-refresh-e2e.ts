@@ -173,6 +173,7 @@ const saveRules = (slug: string, rules: string, label: string): ReadonlyArray<St
   until(`${label}.saved`, `${q("[data-testid=saved]")}?.textContent ?? false`),
   probe(`${label}.restart`, `${q("[data-testid=saved]")}?.dataset.restart ?? null`),
   probe(`${label}.hint`, `[...document.querySelectorAll('p, span, div')].map((el) => el.textContent).find((text) => text?.startsWith('Standing orders and red lines')) ?? null`),
+  probe(`${label}.everyTurn`, `/every turn/i.test(document.querySelector('[data-testid=bot-form]')?.textContent ?? '')`),
 ];
 
 let vite: ChildProcess | null = null;
@@ -260,7 +261,9 @@ try {
   check("B0 the thread has a live session before the save", (await liveSessions(threadId)) > 0);
   const rulesB = `- Be brief.\n${RULE_A}\n${RULE_B}`;
   const b = browse("idle-save", [...paired(), ...saveRules(slug, rulesB, "b"), { sleep: 400 }, ...shoot("1-saved-idle"), probe("b.pending", pending)]);
-  check("B1 the form hint no longer promises every turn", b.get("b.hint") === "Standing orders and red lines. Saved changes apply from the Bot's next turn.", b.get("b.hint"));
+  // The persona fields carry no helper line now (design review r2): nothing on the form promises
+  // every turn, and Save says when the change applies (the next check).
+  check("B1 the form never promises every turn", b.get("b.hint") === null && b.get("b.everyTurn") === false, [b.get("b.hint"), b.get("b.everyTurn")]);
   check('B1 Save says "Saved · applies from its next turn"', b.get("b.saved") === "Saved · applies from its next turn" && b.get("b.restart") === "applied", [b.get("b.saved"), b.get("b.restart")]);
   check("B1 nothing waits in the browser", b.get("b.pending") === 0, b.get("b.pending"));
   check("B1 AGENTS.md has the new rule", agentsMd().includes(RULE_B));

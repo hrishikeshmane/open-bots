@@ -127,7 +127,8 @@ try {
   const theme = (dark: boolean) => [{ dark }, { eval: `document.documentElement.classList.toggle('dark', ${dark}), 'noop'` }];
   const shots = (name: string) => [{ screenshot: path.join(out, `${name}-light.png`) }, ...theme(true), { sleep: 400 }, { screenshot: path.join(out, `${name}-dark.png`) }, ...theme(false), { sleep: 300 }];
   const read = "JSON.stringify({ marker: document.querySelector('[data-testid=routine-row]')?.dataset.marker ?? null, label: document.querySelector('[data-testid=routine-marker]')?.textContent ?? null, line: document.querySelector('[data-testid=routine-missed]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null })";
-  const toRoutines = { eval: "document.querySelector('[data-testid=details-routines]')?.scrollIntoView({ block: 'start' }), 'noop'" };
+  // Routines sit under the Bot panel's More fold (calm-ui §1.8): open it (desktop pane or phone drawer), then scroll.
+  const toRoutines = { eval: "(async () => { document.querySelectorAll('[data-testid=details-more]:not([data-open]) [data-testid=details-more-toggle]').forEach((toggle) => toggle.click()); await new Promise((resolve) => setTimeout(resolve, 400)); document.querySelector('[data-testid=details-routines]')?.scrollIntoView({ block: 'start' }); return 'noop'; })()" };
   const steps = [
     { goto: link },
     { waitFor: "[data-testid=app-shell]" },

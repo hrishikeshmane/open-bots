@@ -22,20 +22,22 @@ import {
   type BotTemplate,
 } from "@open-bots/bot-kit/bots";
 import { Button } from "@open-bots/bot-ui/components/button";
+import { SettingsSection } from "@open-bots/bot-ui/components/settingsLayout";
+import { WorkspacePageContainer } from "@open-bots/bot-ui/components/WorkspacePageContainer";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { Switch } from "@open-bots/bot-ui/components/switch";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { MIN_ROOM_BOTS } from "@open-bots/bot-kit/rooms";
-import { ArrowLeftIcon, FileUpIcon, PlusIcon, UsersIcon } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ArrowLeftIcon, ChevronRightIcon, FileUpIcon, PlusIcon, UsersIcon } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { PageBody, PageHeader } from "../../app/shell/PageHeader";
+import { PageHeader } from "../../app/shell/PageHeader";
 import { CREATED_WITH } from "../../app/version";
 import { launcherControlClient } from "../../connection/control";
 import { usePrefs } from "../../lib/prefs";
 import { PHONE_HIT, PHONE_TAP } from "../connection/ui";
-import { BotForm, FormSection } from "./BotForm";
+import { BotForm, FormRow, FormSection } from "./BotForm";
 import { createBot, useBotDirectory } from "../../lib/bots";
 import { ActionBar, ChordHint, DirectoryGate, HiddenCharsAlert, isSubmitChord, sameNameHint } from "./parts";
 import { TemplateTiles } from "./TemplateTiles";
@@ -58,11 +60,14 @@ export function NewBotPage() {
         subtitle={showForm ? (template ? `From the ${template.name} template` : "Blank") : undefined}
         title="New Bot"
       />
-      <PageBody className="max-w-3xl">
-        <DirectoryGate directory={directory}>
-          {showForm ? <NewBotForm key={template?.id ?? "blank"} template={template} /> : <TemplateGallery />}
-        </DirectoryGate>
-      </PageBody>
+      {/* T3's page container (WorkspacePageContainer), scrolling under the header. */}
+      <div className="topbar-scroll-fade min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <WorkspacePageContainer>
+          <DirectoryGate directory={directory}>
+            {showForm ? <NewBotForm key={template?.id ?? "blank"} template={template} /> : <TemplateGallery />}
+          </DirectoryGate>
+        </WorkspacePageContainer>
+      </div>
     </>
   );
 }
@@ -90,44 +95,37 @@ function TemplateGallery() {
   }, []);
 
   return (
-    <div className="grid gap-4" data-testid="template-gallery">
-      <div className="px-1">
-        <h2 className="text-[15px] font-semibold text-strong max-md:text-[17px]">Start from a template</h2>
-        <p className="text-[13px] text-muted-foreground max-md:text-[15px]">One tap creates it and opens its chat.</p>
-      </div>
-      <TemplateTiles autoFocus keys />
-      <Link
-        className="grid grid-cols-[44px_minmax(0,1fr)] items-center gap-3 rounded-xl border border-dashed border-border p-3 text-left outline-none transition-colors hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring max-md:p-3.5"
-        data-testid="template-blank"
-        title="Start blank (B)"
-        to="/bots/new/blank"
-      >
-        <span className="grid size-11 place-items-center rounded-xl bg-control text-muted-foreground">
-          <PlusIcon className="size-5" />
-        </span>
-        <span className="grid min-w-0">
-          <span className="text-[14px] font-semibold text-strong max-md:text-[16px]">Start blank</span>
-          <span className="text-[13px] text-muted-foreground max-md:text-[14px]">Name, persona and model; nothing else.</span>
-        </span>
-      </Link>
-      {/* The quiet way into New room besides ⌘K (v0.5 QA design note): where you go to make
-          something, and only once there are Bots enough for one. Nothing on the resting screens. */}
-      {visibleBots >= MIN_ROOM_BOTS ? (
-        <Link
-          className="grid grid-cols-[44px_minmax(0,1fr)] items-center gap-3 rounded-xl border border-dashed border-border p-3 text-left outline-none transition-colors hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring max-md:p-3.5"
-          data-testid="template-new-room"
-          to="/rooms/new"
-        >
-          <span className="grid size-11 place-items-center rounded-xl bg-control text-muted-foreground">
-            <UsersIcon className="size-5" />
-          </span>
-          <span className="grid min-w-0">
-            <span className="text-[14px] font-semibold text-strong max-md:text-[16px]">New room</span>
-            <span className="text-[13px] text-muted-foreground max-md:text-[14px]">Two to four of your Bots in one conversation.</span>
-          </span>
-        </Link>
-      ) : null}
+    <div className="grid min-w-0 gap-8" data-testid="template-gallery">
+      {/* T3's settings layout: a section title over one group of rows (the tiles are those rows). */}
+      <SettingsSection title="Start from a template" variant="plain">
+        <TemplateTiles autoFocus keys />
+      </SettingsSection>
+      <SettingsSection title="Or start your own">
+        <OwnRow description="Name, persona and model; nothing else." icon={<PlusIcon />} testId="template-blank" title="Start blank" titleHint="Start blank (B)" to="/bots/new/blank" />
+        {/* The quiet way into New room besides ⌘K (v0.5 QA design note): where you go to make
+            something, and only once there are Bots enough for one. Nothing on the resting screens. */}
+        {visibleBots >= MIN_ROOM_BOTS ? <OwnRow description="Two to four of your Bots in one conversation." icon={<UsersIcon />} testId="template-new-room" title="New room" to="/rooms/new" /> : null}
+      </SettingsSection>
     </div>
+  );
+}
+
+/** A row that opens a page: T3's SettingsRow type, the whole row the link. */
+function OwnRow(props: { readonly title: string; readonly description: string; readonly icon: ReactNode; readonly testId: string; readonly to: string; readonly titleHint?: string }) {
+  return (
+    <Link
+      className="flex min-w-0 items-center gap-3 px-3 py-3 text-left outline-none transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-4"
+      data-testid={props.testId}
+      title={props.titleHint}
+      to={props.to}
+    >
+      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-control text-muted-foreground [&_svg]:size-4">{props.icon}</span>
+      <span className="min-w-0 flex-1 space-y-1">
+        <span className="block text-sm font-medium text-foreground">{props.title}</span>
+        <span className="block text-xs leading-normal text-muted-foreground/80">{props.description}</span>
+      </span>
+      <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+    </Link>
   );
 }
 
@@ -224,13 +222,12 @@ function NewBotForm(props: { readonly template: BotTemplate | undefined }) {
         modelNote={providers.unavailableNote(draft.model) ?? (sameModel(draft.model, providers.defaultModel) ? providers.defaultNote : null)}
         moreOptions={
           <FormSection testId="bot-intro" title="First chat">
-            <label className="flex items-center gap-3 text-[13px] max-md:min-h-11 max-md:text-[15px]">
-              <Switch checked={skipIntro} className={PHONE_HIT} data-testid="skip-intro" onCheckedChange={setSkipIntro} />
-              <span className="shrink-0 font-medium text-strong">Skip intro</span>
-              <span className="text-muted-foreground" data-testid="skip-intro-note">
-                {skipIntro ? "Its chat opens empty." : "When you first open its chat, it sums up its role and apps and asks you 2–3 questions."}
-              </span>
-            </label>
+            <FormRow
+              control={<Switch aria-label="Skip intro" checked={skipIntro} className={PHONE_HIT} data-testid="skip-intro" onCheckedChange={setSkipIntro} />}
+              description={<span data-testid="skip-intro-note">{skipIntro ? "Its chat opens empty." : "It sums up its role and asks you 2–3 questions."}</span>}
+              label
+              title="Skip intro"
+            />
           </FormSection>
         }
         nameHint={sameNameHint(botsNamed(draft.name, directory.records))}
@@ -240,17 +237,18 @@ function NewBotForm(props: { readonly template: BotTemplate | undefined }) {
         sections={sectionsInUse(directory.records)}
       />
       {props.template ? (
-        <p className="mt-4 px-1 text-[13px] text-muted-foreground max-md:text-[14px]" data-testid="template-starts-with">
+        <p className="mt-4 px-3 text-xs text-muted-foreground sm:px-4" data-testid="template-starts-with">
           Starts with {props.template.starterRoutines.length} routine{props.template.starterRoutines.length === 1 ? "" : "s"}, paused
           {props.template.requiredConnectors.length > 0 ? ` · works best with ${props.template.requiredConnectors.map((connector) => appName(connector.app)).join(", ")}; nothing is connected now` : ""}.
         </p>
       ) : null}
       {providers.choices.length === 0 ? (
-        <p className="mt-4 text-[13px] text-warning-foreground" data-testid="no-provider">
+        <p className="mt-4 px-3 text-xs text-warning-foreground sm:px-4" data-testid="no-provider">
           No provider can run Bots here yet: sign your Bots in to Claude, then reload.
         </p>
       ) : null}
       <ActionBar
+        className="-mx-5 px-5 sm:-mx-6 sm:px-6"
         error={error}
         start={
           <Button className={PHONE_TAP} render={<Link to="/bots/new" />} size="sm" variant="ghost">

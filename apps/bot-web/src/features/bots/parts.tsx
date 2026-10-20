@@ -135,11 +135,11 @@ export function ConnectorList(props: { readonly connectors: ReadonlyArray<Connec
 }
 
 /** The bottom bar of a form page: secondary actions left, the primary on the right with its chord. */
-export function ActionBar(props: { readonly children: ReactNode; readonly start?: ReactNode; readonly error?: string | null }) {
+export function ActionBar(props: { readonly children: ReactNode; readonly start?: ReactNode; readonly error?: string | null; readonly className?: string }) {
   return (
-    <div className="sticky bottom-0 z-10 -mx-4 mt-6 bg-canvas/92 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 max-md:pb-[calc(env(safe-area-inset-bottom)+12px)]">
+    <div className={cn("sticky bottom-0 z-10 -mx-4 mt-6 bg-canvas/92 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 max-md:pb-[calc(env(safe-area-inset-bottom)+12px)]", props.className)}>
       {props.error ? (
-        <p className="mb-2 text-[13px] text-destructive-foreground" data-testid="action-error" role="alert">
+        <p className="mb-2 text-sm text-destructive-foreground" data-testid="action-error" role="alert">
           {props.error}
         </p>
       ) : null}

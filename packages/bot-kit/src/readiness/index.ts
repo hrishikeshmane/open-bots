@@ -425,8 +425,8 @@ function botsInstanceCheck(input: ReadinessInput, info: BotsProviderInfo | null)
     return check({
       ...base,
       status: "todo",
-      summary: `"${bots.instanceId}" needs its own Claude config dir and settings (deny/ask rules, MCP allowlist).`,
-      hint: "Set up creates the dir and settings through the launcher and registers the instance with the server. Your ~/.claude is never touched.",
+      summary: "Your Bots need Claude settings of their own: what they may do and which apps they reach.",
+      hint: "Set up makes them and tells the chat server about them. Your own ~/.claude is never touched.",
       action: "ensure-bots",
     });
   }
@@ -434,8 +434,8 @@ function botsInstanceCheck(input: ReadinessInput, info: BotsProviderInfo | null)
     return check({
       ...base,
       status: "todo",
-      summary: `The server has no "${bots.instanceId}" instance yet.`,
-      hint: info === null ? "Set up needs the launcher control API (see above)." : "Set up registers it with the server (driver claudeAgent, its own CLAUDE_CONFIG_DIR).",
+      summary: "Your Bots aren't set up on the chat server yet.",
+      hint: info === null ? "Set up needs the launcher control API (see above)." : "Set up adds them, with Claude settings of their own (never your ~/.claude).",
       action: info === null ? null : "ensure-bots",
     });
   }
@@ -472,7 +472,7 @@ function botsLoginCheck(input: ReadinessInput, info: BotsProviderInfo | null): R
   const base = { id: "bots-login", group: "bots" as const, title: "Bots login", blocking: true };
   const login = info?.loginCommand ? [info.loginCommand, "/login"] : [];
   if (input.connection.state !== "connected") return check({ ...base, status: connecting(input) ? "pending" : "off", summary: "Known once connected." });
-  if (!bots.configured) return check({ ...base, status: "off", summary: "Checked once the instance exists." });
+  if (!bots.configured) return check({ ...base, status: "off", summary: "Checked once the Bots are set up." });
   if (!bots.enabled && info?.devWithClaude === false) return check({ ...base, status: "off", summary: "Checked once the launcher runs with --with-claude (real Claude is off in this dev launcher)." });
   if (bots.authenticated) return check({ ...base, status: "ok", summary: describeLogin(bots) });
   if (bots.authStatus === "unauthenticated") {

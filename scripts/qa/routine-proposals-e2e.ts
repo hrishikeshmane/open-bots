@@ -195,6 +195,9 @@ try {
     json("details", "return [...document.querySelectorAll('[data-testid=routine-row]')].map((row) => row.textContent);"),
     json("zone-label", "return document.querySelector('[data-testid=routines-zone]')?.textContent ?? null;"),
     json("pwned", "return window.__pwned ?? null;"),
+    // Routines sit under the Bot panel's More fold (calm-ui §1.8): open it for the shot.
+    { eval: "document.querySelectorAll('[data-testid=details-more]:not([data-open]) [data-testid=details-more-toggle]').forEach((toggle) => toggle.click()), 'noop'" },
+    { sleep: 400 },
     { eval: "document.querySelector('[data-testid=details-routines]')?.scrollIntoView({ block: 'center' }), 'noop'" },
     { sleep: 500 },
     { screenshot: path.join(out, "03-details-1440-dark.png") },

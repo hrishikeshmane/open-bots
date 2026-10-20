@@ -294,7 +294,7 @@ try {
   const rosterJson = (label: string) =>
     json(
       label,
-      `return { title: document.title, rows: Object.fromEntries([...document.querySelectorAll('[data-testid=roster-row]')].map((row) => [row.getAttribute('data-slug'), { status: row.getAttribute('data-status'), line: row.querySelector('[data-testid=roster-status-line]')?.textContent ?? null, word: row.querySelector('[data-testid=roster-status-word]')?.textContent ?? null }])) };`,
+      `return { title: document.title, rows: Object.fromEntries([...document.querySelectorAll('[data-testid=roster-row]')].map((row) => [row.getAttribute('data-slug'), { status: row.getAttribute('data-status'), line: row.querySelector('[data-testid=roster-status-line]')?.textContent ?? null, word: row.querySelector('[data-testid=roster-status-word]')?.textContent ?? null, badge: row.querySelector('[data-badge]')?.getAttribute('data-badge') ?? null }])) };`,
     );
   const rowSays = (slug: string, text: string) => `[...document.querySelectorAll('[data-testid=roster-row][data-slug=${slug}] [data-testid=roster-status-line]')].some((line) => line.textContent === ${JSON.stringify(text)})`;
   /** The roster in both themes at 1440 (the sidebar) and 390 (the phone home), then back to 1440. */
@@ -318,15 +318,16 @@ try {
     { viewport: [1440, 900] },
     ...dark,
   ];
-  type Roster = { title: string; rows: Record<string, { status: string | null; line: string | null; word: string | null }> };
+  // calm-ui §1.1: the row's state is its face's badge, said in words by its line (no status word).
+  type Roster = { title: string; rows: Record<string, { status: string | null; line: string | null; word: string | null; badge: string | null }> };
   // The phone chat header (QA v0.2: "Research An…", "No a…" at 390): the name whole, the access words only with room.
   const headerJson = (label: string) =>
     json(
       label,
       `const name = document.querySelector('[data-testid=chat-header-name]'); const access = document.querySelector('[data-testid=chat-access]'); const back = document.querySelector('[data-testid=chat-back]'); const pill = document.querySelector('[data-testid=bot-pill]')?.parentElement;
-       return { name: name?.textContent ?? null, nameWhole: name ? name.scrollWidth <= name.clientWidth + 1 : null, accessRow: !!access?.closest('[data-testid=chat-safety-row]') && !access?.closest('[data-testid=bot-pill]'), accessWords: access?.textContent ?? null, accessLabel: access?.getAttribute('aria-label') ?? null, accessCut: [...(access?.querySelectorAll('span') ?? [])].some((node) => node.getAttribute('aria-hidden') !== 'true' && node.scrollWidth > node.clientWidth + 1), back: back !== null && back.getBoundingClientRect().width >= 44, inside: pill ? pill.getBoundingClientRect().left >= 0 && pill.getBoundingClientRect().right <= window.innerWidth - 16 : null };`,
+       return { name: name?.textContent ?? null, nameWhole: name ? name.scrollWidth <= name.clientWidth + 1 : null, accessRow: !!access?.closest('[data-testid=chat-pill]') && !access?.closest('[data-testid=bot-pill]'), accessQuiet: access?.hasAttribute('data-quiet') ?? false, accessWords: access?.textContent ?? null, accessLabel: access?.getAttribute('aria-label') ?? null, accessCut: [...(access?.querySelectorAll('span') ?? [])].some((node) => node.getAttribute('aria-hidden') !== 'true' && !node.classList.contains('sr-only') && node.scrollWidth > node.clientWidth + 1), back: back !== null && back.getBoundingClientRect().width >= 44, inside: pill ? pill.getBoundingClientRect().left >= 0 && pill.getBoundingClientRect().right <= window.innerWidth - 16 : null };`,
     );
-  type Header = { name: string | null; nameWhole: boolean | null; accessRow: boolean; accessWords: string | null; accessLabel: string | null; accessCut: boolean; back: boolean; inside: boolean | null };
+  type Header = { name: string | null; nameWhole: boolean | null; accessRow: boolean; accessQuiet: boolean; accessWords: string | null; accessLabel: string | null; accessCut: boolean; back: boolean; inside: boolean | null };
   const cardJson = (label: string) =>
     json(
       label,
@@ -432,18 +433,18 @@ try {
     rosterWaits,
   );
   const rosterWaits390 = first.get("20-roster-handoff-waits-390") as Roster | undefined;
-  check("1r: on a phone's home too, with the word Handoff", rosterWaits390?.rows[A]?.status === "needs-you" && rosterWaits390.rows[A]?.line === "Waits for you · Handoff to Inbox Concierge" && rosterWaits390.rows[A]?.word === "Handoff", rosterWaits390);
+  check("1r: on a phone's home too, the face badged and the line saying Handoff", rosterWaits390?.rows[A]?.status === "needs-you" && rosterWaits390.rows[A]?.line === "Waits for you · Handoff to Inbox Concierge" && rosterWaits390.rows[A]?.badge === "needs-you", rosterWaits390);
   const header390 = first.get("header-390") as Header | undefined;
   check(
-    "1h: at 390 the chat header shows \"Research Analyst\" whole beside the back button, and the safety line's words only whole (no \"Research An…\", \"No a…\"), inside the screen",
+    "1h: at 390 the chat pill shows \"Research Analyst\" whole beside the back button, and no visible safety words cut (no \"Research An…\", \"No a…\"), inside the screen",
     header390?.name === "Research Analyst" && header390.nameWhole === true && !header390.accessCut && header390.back && header390.inside === true,
     header390,
   );
   const header340 = first.get("header-340") as Header | undefined;
   check(
-    // simplify-v04 change 3: the safety line has its own row under the pill, so neither gives way.
-    "1h: at 340 the name stays whole and the safety line keeps its words, 'Asks first · No apps', on its own row under the pill",
-    header340?.name === "Research Analyst" && header340.nameWhole === true && header340.accessRow && header340.accessWords === "Asks first · No apps" && /No apps/i.test(header340.accessLabel ?? "") && !header340.accessCut && header340.back && header340.inside === true,
+    // calm-ui §1.3: the safety line rides in the pill as a shield named "Asks first · No apps", so the name never gives way.
+    "1h: at 340 the name stays whole and the pill's shield is named 'Asks first · No apps', beside the name",
+    header340?.name === "Research Analyst" && header340.nameWhole === true && header340.accessRow && header340.accessQuiet && header340.accessWords === "Asks first · No apps" && /No apps/i.test(header340.accessLabel ?? "") && !header340.accessCut && header340.back && header340.inside === true,
     header340,
   );
   const shownFirst = ((first.get("cards") as Array<Card> | undefined) ?? [])[0];
@@ -503,7 +504,7 @@ try {
   check("1 (as built): B's home chat shows a chip, Handoff from Research Analyst … in its own chat · Open, to that chat, and no peer bubble", homeChip.some((chip) => chip.text.includes("Handoff from Research Analyst") && /its own chat/.test(chip.text) && (chip.href ?? "").endsWith(chatPathSegment(chat1))) && receiver.get("home-peers") === 0, { homeChip, peers: receiver.get("home-peers") });
   const rosterWorking = receiver.get("roster-working") as Roster | undefined;
   check("1r: while Inbox Concierge works on it, Research Analyst's row says it waits for Inbox Concierge's answer, instead of idle", rosterWorking?.rows[A]?.line === "Waiting for Inbox Concierge's answer" && rosterWorking.rows[A]?.status === "idle", rosterWorking);
-  check("1r: while its handoff chat has a card waiting, Inbox Concierge's row needs you, as a Bot's does when a card waits (v0.5 QA bug 7)", rosterWorking?.rows[B]?.status === "needs-you" && rosterWorking.rows[B]?.line === "Waits for you · From Research Analyst" && rosterWorking.rows[B]?.word === "Handoff", rosterWorking?.rows[B]);
+  check("1r: while its handoff chat has a card waiting, Inbox Concierge's row needs you, as a Bot's does when a card waits (v0.5 QA bug 7)", rosterWorking?.rows[B]?.status === "needs-you" && rosterWorking.rows[B]?.line === "Waits for you · From Research Analyst" && rosterWorking.rows[B]?.badge === "needs-you", rosterWorking?.rows[B]);
   const peers = (receiver.get("peers") as Array<Peer> | undefined) ?? [];
   check("1: B's chat shows the delivery as a peer bubble from Research Analyst, the task as approved", peers.length === 1 && peers[0]!.label === "handed this over" && peers[0]!.text === r1.task && (peers[0]!.consent ?? "").startsWith("Allowed by you"), peers);
   const found = ((receiver.get("search") as Array<string> | undefined) ?? []).filter((option) => option.startsWith("Inbox Concierge"));
@@ -593,7 +594,7 @@ try {
     rosterAnswer,
   );
   const rosterAnswer390 = back.get("21-roster-answer-waits-390") as Roster | undefined;
-  check("2r: on a phone's home too", rosterAnswer390?.rows[B]?.status === "needs-you" && rosterAnswer390.rows[B]?.word === "Handoff" && rosterAnswer390.rows[A]?.line === "Waiting for Inbox Concierge's answer", rosterAnswer390);
+  check("2r: on a phone's home too", rosterAnswer390?.rows[B]?.status === "needs-you" && rosterAnswer390.rows[B]?.badge === "needs-you" && rosterAnswer390.rows[A]?.line === "Waiting for Inbox Concierge's answer", rosterAnswer390);
   const waiting = ((back.get("waiting") as Array<Card> | undefined) ?? [])[0];
   const answerButtons = back.get("answer-buttons-390") as { count: number; width: number; out: Array<unknown> } | undefined;
   check("2: at 390 every button of the held answer stays inside the viewport, its label whole", answerButtons !== undefined && answerButtons.count >= 2 && answerButtons.out.length === 0, answerButtons);

@@ -102,7 +102,7 @@ export function FilesPage() {
         }}
         slug={slug}
       />
-      <PageBody className="max-w-3xl">
+      <PageBody>
         {bot ? (
           <div className="grid gap-8" data-testid="files-page">
             <Area area="out" empty={`Nothing yet. When ${bot.name} makes a file for you, it lands in out/ and shows here.`} hint="out/" list={out.list} slug={slug} title={`From ${bot.name}`} />

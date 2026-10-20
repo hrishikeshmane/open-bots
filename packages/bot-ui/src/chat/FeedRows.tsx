@@ -155,7 +155,7 @@ export const AssistantBody = memo(function AssistantBody(props: { readonly text:
   );
 });
 
-/** The user's bubble, tinted with the Bot's color (mockup `.user`). */
+/** The user's bubble (T3's `rounded-2xl bg-message`, calm-ui §1.4): neutral, or the Bot's tint when Settings asks. */
 export const UserBubble = memo(function UserBubble(props: {
   readonly text: string;
   readonly steered?: boolean | undefined;
@@ -190,7 +190,7 @@ export const UserBubble = memo(function UserBubble(props: {
       <div
         {...props.holdProps}
         className={cn(
-          "max-w-[72%] rounded-[18px_18px_6px_18px] bg-user-bubble px-3.5 py-2.5 text-[14.5px] leading-[1.55] break-words whitespace-pre-wrap text-strong max-md:max-w-[82%] max-md:text-base",
+          "max-w-[72%] rounded-2xl bg-user-bubble px-3.5 py-2.5 text-sm leading-[1.6] break-words whitespace-pre-wrap text-strong max-md:max-w-[82%] max-md:text-base",
           props.local === "sending" && "opacity-75",
         )}
         // The text reads in its own direction (an Arabic message right-to-left, B7).

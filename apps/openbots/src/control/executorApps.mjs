@@ -11,6 +11,7 @@
 //                                          OAuth) before it saves anything. OpenAPI and GraphQL are
 //                                          not sources Executor imports: its own page sends those
 //                                          to an agent that writes the app.
+//   DELETE /v1/apps/:id?owner=local         removes an app (Remove in its tile's "⋯")
 // Nothing here touches a grant: an added app reaches no Bot until the owner grants it on the
 // Bot's Apps page. One guard keeps it so: a grant names apps by slug, so a new app whose slug a
 // Bot's saved grant already names (an app removed and added back, a look-alike name) is refused
@@ -21,7 +22,7 @@ import * as net from "node:net";
 
 import { quarantineSlug, readQuarantine, releaseSlug } from "./appQuarantine.mjs";
 import { connectorBotIds, getAllowlist, installedApps, readInstalled } from "./connectors.mjs";
-import { refreshGrants } from "./grants.mjs";
+import { applyGrants, refreshGrants } from "./grants.mjs";
 import { launcherPorts } from "./endpoints.mjs";
 import { executorRequest, invalidateCatalog, probeExecutor, readFakeFixture, writeExecutorConfig, writeFakeFixture } from "./executor.mjs";
 import { startSidecar, stopSidecar } from "./executorSidecar.mjs";
@@ -356,6 +357,60 @@ export async function addCustomApp(paths, config, body, { lookup, refresh } = {}
   }
   if (!isRecord(app) || typeof app.id !== "string" || typeof app.slug !== "string") throw new GuardError(502, "Executor added no app");
   return { ...(await settle(paths, config, app, { dev: paths.dev === true, ...(refresh ? { refresh } : {}) })), ...local };
+}
+
+/**
+ * POST /v1/executor/apps/remove { id }: removes an app from Executor (QA MVP: a custom app had no
+ * way out). Every Bot granted it loses it first (its grant is applied without the app, or revoked
+ * when it was the last), so no adapter keeps a grant to an app that is gone; a Bot whose grant
+ * couldn't be applied keeps no manifest (its adapter refuses every call) until it is. Then the delete.
+ * `{ removed: { id, slug, name }, bots, failed }`; a failed delete is a 502 `delete_failed` whose
+ * `detail` is `{ app, bots, failed }`. Grants name apps by slug: another app on the same slug (two in
+ * Executor under one name) loses its Bots too (the page says so before).
+ */
+export async function removeApp(paths, config, body, { apply = applyGrants } = {}) {
+  if (config === null) throw new GuardError(409, "Turn on apps first", "executor_off");
+  const id = isRecord(body) && typeof body.id === "string" && body.id.length > 0 && body.id.length <= 200 ? body.id : null;
+  if (id === null) throw new GuardError(400, "body must be { id }");
+  const listed = config.mode === "fake" ? readFakeFixture(config).apps : await executorRequest(config, "GET", "/v1/apps?owner=local");
+  if (!Array.isArray(listed)) throw new GuardError(502, "Executor didn't list its apps: nothing was removed.", "no_listing");
+  const app = listed.find((candidate) => isRecord(candidate) && candidate.id === id);
+  if (app === undefined) throw new GuardError(404, "That app isn't in Executor any more: refresh the list.", "app_missing");
+  const bots = [];
+  const failed = [];
+  // What a Bot's grant names, and what its running adapter was installed with (`botsCarrying`: can't tell counts as carrying it).
+  const carrying = new Set(botsCarrying(paths, app.slug));
+  for (const botId of connectorBotIds(paths.connectorsDir)) {
+    let allowlist;
+    try {
+      allowlist = getAllowlist(paths.connectorsDir, botId);
+      if (allowlist !== null && !Array.isArray(allowlist?.apps)) allowlist = undefined;
+    } catch {
+      allowlist = undefined; // can't tell what it names: no manifest until it is applied again
+    }
+    const named = allowlist !== null && allowlist !== undefined && allowlist.apps.some((entry) => entry?.slug === app.slug);
+    if (!named && !carrying.has(botId) && allowlist !== undefined) continue;
+    try {
+      if (allowlist === undefined) throw new Error("its grant can't be read");
+      if (allowlist === null) throw new Error("its installed grant has the app but no saved grant");
+      await apply(paths, botId, { ...allowlist, apps: allowlist.apps.filter((entry) => entry.slug !== app.slug) }, { dev: paths.dev === true });
+      bots.push(botId);
+    } catch (error) {
+      dropManifest(paths, botId);
+      failed.push({ botId, error: error?.message ?? String(error) });
+    }
+  }
+  try {
+    await deleteApp(config, id);
+  } catch (error) {
+    // The Bots already lost it (fail closed): the answer still names them, and the app stays in Executor.
+    invalidateCatalog();
+    const refused = new GuardError(502, `Executor didn't remove ${app.name} (${error?.message ?? error}). Bots granted it lost it already; remove it in Executor, or try again.`, "delete_failed");
+    refused.detail = { app: { id, slug: app.slug, name: app.name }, bots, failed };
+    throw refused;
+  }
+  invalidateCatalog();
+  return { removed: { id, slug: app.slug, name: app.name }, bots, failed };
 }
 
 /** Held-back apps for the page: `[{ slug, appId, name, at }]` (GET /v1/executor `heldApps`). */

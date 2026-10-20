@@ -20,6 +20,19 @@
       "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
     },
     {
+      "upstream": "components/chat/ComposerPrimaryActions.tsx",
+      "local": "src/chat/ComposerPrimaryActions.tsx",
+      "mode": "adapted",
+      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "note": "the send and stop buttons as upstream (markup, classes, SVGs); the pending-action menu, stage backdrop art, compact-history toggle and dispatch logic dropped"
+    },
+    {
+      "upstream": "components/chat/ComposerSurface.tsx",
+      "local": "src/chat/ComposerSurface.tsx",
+      "mode": "copy",
+      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+    },
+    {
       "upstream": "components/files/BrowserDocumentFrame.tsx",
       "local": "src/chat/HtmlRenderDocument.tsx",
       "mode": "adapted",
@@ -260,6 +273,13 @@
       "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
     },
     {
+      "upstream": "components/settings/settingsLayout.tsx",
+      "local": "src/components/settingsLayout.tsx",
+      "mode": "adapted",
+      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "note": "SettingsSection, SettingsRow, SettingsUnavailableGroup as upstream; the settings-search targets and the project/environment scope (inheritance, reset, inert permission control) dropped; `disabled` sets aria-disabled"
+    },
+    {
       "upstream": "components/ui/sheet.tsx",
       "local": "src/components/sheet.tsx",
       "mode": "copy",
@@ -316,6 +336,18 @@
     {
       "upstream": "components/ui/wizard.tsx",
       "local": "src/components/wizard.tsx",
+      "mode": "copy",
+      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+    },
+    {
+      "upstream": "components/WorkspaceBreadcrumb.tsx",
+      "local": "src/components/WorkspaceBreadcrumb.tsx",
+      "mode": "copy",
+      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+    },
+    {
+      "upstream": "components/WorkspacePageContainer.tsx",
+      "local": "src/components/WorkspacePageContainer.tsx",
       "mode": "copy",
       "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
     },

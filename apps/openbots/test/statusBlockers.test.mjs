@@ -1,5 +1,6 @@
 // `openbots status` leads with what blocks Bots (QA v0.4): the sandbox, the sign-in, Executor.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -44,6 +45,39 @@ describe("status blockers", () => {
     fs.rmSync(settings);
     fs.writeFileSync(path.join(paths.claudeBotsDir, ".credentials.json"), "{}");
     assert.deepEqual(blockers(), []);
+  });
+
+  it("takes the server's own probe saying signed in: a Bedrock login through a `claude` wrapper has no file to see (QA MVP)", () => {
+    fs.mkdirSync(paths.claudeBotsDir, { recursive: true });
+    fs.rmSync(path.join(paths.claudeBotsDir, ".credentials.json"), { force: true });
+    const cache = path.join(layout.t3Home, "caches", "claude-bots.json");
+    fs.mkdirSync(path.dirname(cache), { recursive: true });
+    const write = (auth, identity = { instanceId: "claude-bots", driver: "claudeAgent" }) => fs.writeFileSync(cache, JSON.stringify({ ...identity, auth }));
+    assert.equal(blockers()[0]?.id, "sign-in");
+    write({ status: "authenticated", type: "bedrock", label: "Amazon Bedrock" });
+    assert.deepEqual(blockers(), []);
+    write({ status: "unauthenticated" });
+    assert.equal(blockers()[0]?.id, "sign-in");
+    write({ status: "unknown" });
+    assert.equal(blockers()[0]?.id, "sign-in");
+    // Only the Bots' own instance counts.
+    write({ status: "authenticated" }, { instanceId: "claude-bots", driver: "codex" });
+    assert.equal(blockers()[0]?.id, "sign-in");
+    fs.writeFileSync(cache, "not json");
+    assert.equal(blockers()[0]?.id, "sign-in");
+    fs.rmSync(cache);
+    // Read as the settings files are (review r-mvp-polish): a link to a signed-in answer isn't followed,
+    // and a FIFO in its place is no answer and doesn't hang status.
+    const elsewhere = path.join(root, "elsewhere.json");
+    fs.writeFileSync(elsewhere, JSON.stringify({ instanceId: "claude-bots", driver: "claudeAgent", auth: { status: "authenticated" } }));
+    fs.symlinkSync(elsewhere, cache);
+    assert.equal(blockers()[0]?.id, "sign-in");
+    fs.rmSync(cache);
+    execFileSync("mkfifo", [cache]);
+    const started = Date.now();
+    assert.equal(blockers()[0]?.id, "sign-in");
+    assert.ok(Date.now() - started < 2000, "a FIFO doesn't block");
+    fs.rmSync(cache);
   });
 
   it("says in one line when the server has the Bots turned off, and what turns them on; on, nothing (QA v0.5)", () => {

@@ -19,6 +19,7 @@ import {
   AlertDialogTitle,
 } from "@open-bots/bot-ui/components/alert-dialog";
 import { Button } from "@open-bots/bot-ui/components/button";
+import { SettingsSection } from "@open-bots/bot-ui/components/settingsLayout";
 import { Input } from "@open-bots/bot-ui/components/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
@@ -41,12 +42,13 @@ import { botChatOfPath } from "../../lib/presence";
 import { draftKey, requestComposerFocus } from "../chat/composerDraft";
 import { runHeadings } from "./runWhen";
 import { useSelectedBot } from "./useSelectedBot";
-import { BlockHeading, RowBody, RowList, useMinuteNow } from "./ui";
+import { RowBody, RowList, useMinuteNow } from "./ui";
 
 /** The owner's side chats shown before "Show all". */
 const FIRST_CHATS = 6;
 
-const ROW = "grid w-full grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-lg px-2 py-[7px] text-start max-md:min-h-11 max-md:py-2.5";
+/** ui.tsx's plain row, on the section header's inset (px-3, sm:px-4) so icons line up under "Chats". */
+const ROW = "grid w-full grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-3 rounded-lg px-3 py-1.5 text-start sm:px-4 max-md:min-h-11 max-md:py-2.5";
 
 function whenText(iso: string, nowMs: number): string {
   const at = new Date(iso);
@@ -149,7 +151,7 @@ export function ChatRow(props: {
             void submit();
           }}
         >
-          <span aria-hidden="true" className="grid place-items-center text-muted-foreground [&_svg]:size-3.5 max-md:[&_svg]:size-4">
+          <span aria-hidden="true" className="grid place-items-center text-muted-foreground [&_svg]:size-4">
             {icon}
           </span>
           <Input
@@ -292,7 +294,7 @@ function RoutineGroup(props: {
         testId={single ? "chat-row" : "chat-group-row"}
       />
       {unfolded && !single ? (
-        <RowList className="ms-4 mt-0.5 mb-1" label={`${group.title} runs` /* run-copy-ok: a routine's runs ("Morning brief runs") */}>
+        <RowList className="mx-0 ms-4 mt-0.5 mb-1" label={`${group.title} runs` /* run-copy-ok: a routine's runs ("Morning brief runs") */}>
           {group.runs.map((chat, index) => (
             <ChatRow
               actions={props.actions}
@@ -411,13 +413,17 @@ export function ChatsSection(props: DetailsSectionProps) {
   const own = all ? grouped.own : grouped.own.slice(0, FIRST_CHATS);
   const row = (chat: BotChat) => <ChatRow actions={actions} chat={chat} current={currentId === chat.threadId} key={chat.threadId} nowMs={nowMs} onOpen={() => open(chat)} />;
   return (
-    <div data-testid="details-chats">
-      <BlockHeading title="Chats">
-        <Button aria-label="New chat" className="-me-1.5 text-muted-foreground max-md:size-11" data-testid="chat-new" disabled={starting || opening !== null} onClick={() => void start()} size="icon-xs" variant="ghost">
+    <SettingsSection
+      data-testid="details-chats"
+      headerAction={
+        <Button aria-label="New chat" className="-me-1.5 text-muted-foreground" data-testid="chat-new" disabled={starting || opening !== null} onClick={() => void start()} size="icon-xs" variant="ghost">
           <PlusIcon />
         </Button>
-      </BlockHeading>
-      <RowList label="Chats">
+      }
+      title="Chats"
+      variant="plain"
+    >
+      <RowList className="mx-0" label="Chats">
         <ChatRow actions={null} chat={home} current={currentId === home.threadId} heading="Home chat" nowMs={nowMs} onOpen={() => open(home)} subtitle={whenText(home.activityAt, nowMs)} />
         {starting || opening !== null ? (
           // At once: the chat appears here while the server makes it.
@@ -425,7 +431,7 @@ export function ChatsSection(props: DetailsSectionProps) {
             <span className="grid place-items-center">
               <Spinner className="size-3.5" />
             </span>
-            <span className="text-[13px] max-md:text-[15.5px]">New chat…</span>
+            <span className="text-sm">New chat…</span>
             <span />
           </div>
         ) : null}
@@ -437,16 +443,16 @@ export function ChatsSection(props: DetailsSectionProps) {
         {grouped.handoffs !== null ? <RoutineGroup actions={actions} currentId={currentId} fromOf={fromOf} group={{ ...grouped.handoffs, routineId: "handoffs", title: "Handoffs" }} handoffs key="handoffs" nowMs={nowMs} open={open} /> : null}
       </RowList>
       {grouped.own.length > FIRST_CHATS ? (
-        <button className="mt-1 px-0 text-xs text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-[13.5px]" data-testid="chats-all" onClick={() => setAll(!all)} type="button">
+        <button className="px-3 text-xs text-muted-foreground hover:text-foreground sm:px-4 max-md:min-h-11" data-testid="chats-all" onClick={() => setAll(!all)} type="button">
           {all ? "Show fewer" : `Show all ${grouped.own.length}`}
         </button>
       ) : null}
       {/* No explainer under the list (simplify-v04 change 2): "+" starts one, and a new side chat says what it is. */}
       {grouped.archived.length > 0 ? (
-        <div className="mt-2">
+        <div className="pt-1">
           <button
             aria-expanded={showArchived}
-            className="flex items-center gap-1 text-xs text-faint hover:text-muted-foreground max-md:min-h-11 max-md:text-[13px]"
+            className="flex items-center gap-1 px-3 text-xs text-muted-foreground hover:text-foreground sm:px-4 max-md:min-h-11"
             data-testid="chats-archived-toggle"
             onClick={() => setShowArchived(!showArchived)}
             type="button"
@@ -454,11 +460,11 @@ export function ChatsSection(props: DetailsSectionProps) {
             <ChevronRightIcon aria-hidden="true" className={cn("size-3 transition-transform duration-150 ease-out motion-reduce:transition-none", showArchived && "rotate-90")} />
             Archived ({grouped.archived.length})
           </button>
-          {showArchived ? <RowList label="Archived chats">{grouped.archived.map(row)}</RowList> : null}
+          {showArchived ? <RowList className="mx-0" label="Archived chats">{grouped.archived.map(row)}</RowList> : null}
         </div>
       ) : null}
       {note ? (
-        <div className={cn("mt-1.5 text-xs max-md:text-[13.5px]", note.tone === "error" ? "text-error-foreground" : "text-muted-foreground")} data-testid="chats-note" role={note.tone === "error" ? "alert" : "status"}>
+        <div className={cn("px-3 text-xs sm:px-4", note.tone === "error" ? "text-error-foreground" : "text-muted-foreground")} data-testid="chats-note" role={note.tone === "error" ? "alert" : "status"}>
           <p>
             {note.text}
             {note.detail ? (
@@ -477,7 +483,7 @@ export function ChatsSection(props: DetailsSectionProps) {
             ) : null}
           </p>
           {note.detail && showKept ? (
-            <ul className="mt-1 grid gap-0.5 ps-3 break-words text-faint" data-testid="chats-note-kept">
+            <ul className="mt-1 grid gap-0.5 ps-3 break-words text-muted-foreground/80" data-testid="chats-note-kept">
               {note.detail.map((line) => (
                 <li className="list-disc" key={line}>
                   {line}
@@ -504,6 +510,6 @@ export function ChatsSection(props: DetailsSectionProps) {
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
-    </div>
+    </SettingsSection>
   );
 }

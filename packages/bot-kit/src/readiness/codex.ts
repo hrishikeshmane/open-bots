@@ -61,7 +61,7 @@ export function codexReadinessChecks(input: CodexReadinessInput): ReadonlyArray<
   if (probe.state === "missing") {
     return [
       check({ ...instance, status: "off", summary: "Codex Bots need the launcher control API (pair with the launcher)." }),
-      check({ ...login, status: "off", summary: "Checked once the instance exists." }),
+      check({ ...login, status: "off", summary: "Checked once Codex Bots are set up." }),
       check({ ...sandbox, status: "off", summary: "Checked by the launcher." }),
       check({ ...approvals, status: "off", summary: "Checked by the launcher." }),
     ];
@@ -77,9 +77,9 @@ export function codexReadinessChecks(input: CodexReadinessInput): ReadonlyArray<
   const out: ReadinessCheck[] = [];
   const where = info?.codexHome ? ` · ${info.codexHome}` : "";
   if (info !== null && !info.configPresent) {
-    out.push(check({ ...instance, status: "todo", summary: "codex-bots needs its own CODEX_HOME and config (read denies, approvals, no apps).", hint: "Set up writes it through the launcher, then registers the instance with the server. Your ~/.codex is never touched.", action: "ensure-codex-bots" }));
+    out.push(check({ ...instance, status: "todo", summary: "Codex Bots need Codex settings of their own: what they may read, approvals, no apps.", hint: "Set up makes them and tells the chat server about them. Your own ~/.codex is never touched.", action: "ensure-codex-bots" }));
   } else if (!status.configured) {
-    out.push(check({ ...instance, status: "todo", summary: `The server has no "${status.instanceId}" instance yet.`, hint: "Set up registers it (driver codex, its own CODEX_HOME, the managed launch args).", action: "ensure-codex-bots" }));
+    out.push(check({ ...instance, status: "todo", summary: "Codex Bots aren't set up on the chat server yet.", hint: "Set up adds them, with Codex settings of their own (never your ~/.codex).", action: "ensure-codex-bots" }));
   } else if (!status.enabled && info?.devWithCodex === false) {
     // A dev launcher without --with-codex keeps real Codex off on purpose: Set up keeps it off too.
     out.push(check({ ...instance, status: "off", summary: `"${status.instanceId}" is off: this dev launcher runs without real Codex.`, hint: "Restart the launcher with --with-codex to run Codex Bots (then restart without it). Set up keeps it off." }));
@@ -93,7 +93,7 @@ export function codexReadinessChecks(input: CodexReadinessInput): ReadonlyArray<
     out.push(check({ ...instance, status: "ok", summary: `${status.instanceId}${where}` }));
   }
 
-  if (!status.configured) out.push(check({ ...login, status: "off", summary: "Checked once the instance exists." }));
+  if (!status.configured) out.push(check({ ...login, status: "off", summary: "Checked once Codex Bots are set up." }));
   else if (!status.enabled && info?.devWithCodex === false) out.push(check({ ...login, status: "off", summary: "Checked once the launcher runs with --with-codex (real Codex is off in this dev launcher)." }));
   else if (status.authenticated) out.push(check({ ...login, status: "ok", summary: describe(status) }));
   else if (status.authStatus === "unauthenticated") {

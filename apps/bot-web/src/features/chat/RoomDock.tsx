@@ -11,6 +11,7 @@ import { DockedCard } from "@open-bots/bot-ui/chat/ChatCard";
 import { ComposerBannerStack, type ComposerBannerStackContent } from "@open-bots/bot-ui/chat/ComposerBannerStack";
 import { PendingApproval } from "@open-bots/bot-ui/chat/PendingApproval";
 import { PendingUserInput } from "@open-bots/bot-ui/chat/PendingUserInput";
+import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { ChatAnswers } from "@open-bots/t3-adapter/types";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -88,7 +89,11 @@ export function RoomDock(props: {
   return (
     <div
       aria-label={decisions.length === 1 ? "Waiting on you" : `${decisions.length} decisions waiting on you`}
-      className="relative [&_[data-composer-banner-stack-expanded-items]>div]:max-h-(--dock-room) [&_[data-composer-banner-stack-expanded-items]>div]:overflow-y-auto"
+      className={cn(
+        "relative [&_[data-composer-banner-stack-expanded-items]>div]:max-h-(--dock-room) [&_[data-composer-banner-stack-expanded-items]>div]:overflow-y-auto",
+        // With the queue below it, the card is whole (rounded, no fade at its foot): nothing covers its tucked edge.
+        props.after && "[&_[data-composer-banner-surface=attached]]:before:rounded-b-2xl [&_[data-composer-banner-surface=attached]]:before:mask-none",
+      )}
       data-count={decisions.length}
       data-testid="room-dock"
       onClickCapture={(event) => {
@@ -102,9 +107,10 @@ export function RoomDock(props: {
       style={{ "--dock-room": `${dockRoom(viewportHeight, props.phone)}px` } as React.CSSProperties}
     >
       <ComposerBannerStack items={items} key={props.roomSlug} />
-      {/* Over the card's tucked edge, as the composer is (the attachment's -mb), then a gap to the composer (QA v0.6). */}
+      {/* Below the card, whole, after a small gap (QA MVP: over the card's tucked edge it hid the
+          card's bottom), then a gap to the composer (QA v0.6). */}
       {props.after ? (
-        <div className="relative z-20 mb-2" data-testid="room-dock-after">
+        <div className="relative z-20 mt-[calc(1.5rem+1px)] mb-2" data-testid="room-dock-after">
           {props.after}
         </div>
       ) : null}

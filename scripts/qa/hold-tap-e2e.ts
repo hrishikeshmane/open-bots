@@ -90,6 +90,8 @@ try {
   }
   const chief = await makeBot("chief", "Chief of Staff", "#7c6cf2", true);
   const scout = await makeBot("scout", "Scout", "#0f9d8a", false);
+  // A second pin: the phone home shows the pins grid from two pins on (a lone pin is a list row).
+  await makeBot("inbox", "Inbox Triage", "#e8590c", true);
   // One echoed turn, so the chat has a message to press on.
   await withT3Script(t3(), (client) => client.send(chief.threadId, MESSAGE));
   for (const started = Date.now(); ; ) {

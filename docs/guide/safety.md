@@ -181,7 +181,9 @@ What the chat server still sends, with no switch for it:
   account's usage credits. Both use your own sign-in, refreshed first when it is due; nothing
   else goes out from a check (Bots' Codex runs with its analytics and OpenTelemetry export off).
 - **Usage prices**: when you open Usage, one plain download of LiteLLM's public model price list
-  from GitHub, at most once a day.
+  from GitHub (raw.githubusercontent.com, else api.github.com), at most once a day. Nothing else
+  asks for it (New Bot, Edit and a Bot's panel don't); when it can't be fetched, OpenBots shows the
+  last numbers it had and doesn't ask again for a day.
 - **Pull requests**: for a chat on a git branch of a GitHub repository, the server looks up its pull
   request with your GitHub sign-in (`GH_TOKEN`, `GITHUB_TOKEN` or `gh`) every minute or two until
   the chat is archived. Bot folders aren't git repositories, so Bots' chats never do this.

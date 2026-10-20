@@ -47,7 +47,8 @@ import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { CopyIcon, EllipsisIcon, EyeIcon, EyeOffIcon, FileDownIcon, FileWarningIcon, MessageCircleIcon, ShieldAlertIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { PageBody, PageHeader } from "../../app/shell/PageHeader";
+import { PageHeader } from "../../app/shell/PageHeader";
+import { WorkspacePageContainer } from "@open-bots/bot-ui/components/WorkspacePageContainer";
 import { CREATED_WITH } from "../../app/version";
 import { t3 } from "../../connection/client";
 import { launcherControlClient } from "../../connection/control";
@@ -95,10 +96,12 @@ export function EditBotPage(props: { readonly intent?: EditIntent }) {
             {record?.spec ? <EditActionsMenu directory={directory} record={record} /> : null}
           </>
         }
-        subtitle={record ? <span className="font-mono text-[11.5px]">{record.workspaceRoot}</span> : undefined}
-        title={record ? `Edit ${name}` : "Edit Bot"}
+        // The folder is plumbing (calm-ui §1.8): the title's tooltip has it.
+        title={record ? <span title={record.workspaceRoot}>{`Edit ${name}`}</span> : "Edit Bot"}
       />
-      <PageBody className="max-w-3xl">
+      {/* T3's page container (WorkspacePageContainer), scrolling under the header. */}
+      <div className="topbar-scroll-fade min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <WorkspacePageContainer>
         <DirectoryGate directory={directory}>
           {record?.spec ? (
             // A Bot deleted and made again elsewhere (a new project) is a new form.
@@ -111,7 +114,8 @@ export function EditBotPage(props: { readonly intent?: EditIntent }) {
             </Notice>
           )}
         </DirectoryGate>
-      </PageBody>
+        </WorkspacePageContainer>
+      </div>
     </>
   );
 }
@@ -459,12 +463,13 @@ function EditForm(props: {
         sections={sectionsInUse(directory.records)}
       />
       <ActionBar
+        className="-mx-5 px-5 sm:-mx-6 sm:px-6"
         error={error}
         start={
           needsReview ? (
-            <span className="text-[13px] text-warning-foreground">Tick “I've checked these fields” at the top to save.</span>
+            <span className="text-sm text-warning-foreground">Tick “I've checked these fields” at the top to save.</span>
           ) : saved ? (
-            <span className="text-[13px] text-success-foreground" data-restart={restartState(savedRestart)} data-testid="saved">
+            <span className="text-sm text-success-foreground" data-restart={restartState(savedRestart)} data-testid="saved">
               {savedNote ? `Saved · ${savedNote}` : "Saved"}
             </span>
           ) : null

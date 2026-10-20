@@ -13,17 +13,18 @@
 //   2. nothing unbuilt is on screen: no Computer link, no mic, no "Idle", no approval-mode menu in a
 //      Bot's composer, no server card, no "N projects", no server version in the account panel, no
 //      theme button in the footer (the theme once, in the account menu), readiness at most once;
-//   3. "Asks first · <apps>" in every chat header (home chats, a side chat; 1440 and 390);
-//   4. status as words: no colour dot but unread in the roster, "Approval"/"Handoff" words; section
-//      headings only once sections exist; one-row footer with a Settings gear; Hidden Bots and Connect
-//      apps only when they have something; the Home is an empty state; the phone home has no second
-//      search;
+//   3. "Asks first · <apps>" in every chat's pill (home chats, a side chat; 1440 and 390): a shield
+//      named by it while the Bot simply asks first, its words in full once a rule acts (calm-ui §1.3);
+//   4. the roster's state is the face's badge (calm-ui §1.1), said in words by the row's line and
+//      accessible name: no status word, time, tag or dot at rest; section headings only once sections
+//      exist; the footer is your avatar and the Connect apps pill; Hidden Bots only when it has
+//      something; the Home is an empty state; the phone home has no second search;
 // and the binding safety invariants (simplify §6, plan §5), each an explicit check:
 //   S1 a pending decision stays visible until it's answered (card, roster word, header word, title);
 //   S2 Deny is never hidden in "⋯" (approval Deny, handoff Don't send: visible buttons);
 //   S3 Always-allow names its exact scope ("Always allow Chief of Staff → Inbox Triage"), in "⋯"
 //      since M5 (simplify-v04 change 5; scripts/qa/dock-e2e.ts checks the dock itself);
-//   S4 "Asks first" shows in every chat header;
+//   S4 "Asks first" is in every chat's pill (the shield's name; in words whenever a rule acts);
 //   S5 a red sandbox never hides only in Advanced (Home's banner names it, outside Settings);
 //   S6 rule-driven actions and provenance never fold ("Sent by your rule", the peer label).
 // Element counts (each visible control once, plus text, icons and dots outside controls; message text
@@ -139,7 +140,8 @@ function countAtoms(rootSelector, full) {
 function settingsState() {
   const vis = (element) => !!element && element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && element.getBoundingClientRect().height > 1;
   const page = document.querySelector("[data-testid=settings]");
-  const groups = [...(page?.querySelectorAll("[data-settings-group]") ?? [])].filter(vis);
+  // T3's SettingsSection: its rows are the group, the section's last child (calm-ui: Settings on T3's layout).
+  const groups = [...(page?.querySelectorAll("[data-settings-section] > :last-child") ?? [])].filter(vis);
   const groupRows = groups.reduce((sum, group) => sum + [...group.children].filter(vis).length, 0);
   const folds = [...(page?.querySelectorAll("[data-testid^=fold-]") ?? [])].filter(vis);
   return {
@@ -195,7 +197,8 @@ function pageState() {
     title: document.title,
     pane: vis(q("[data-testid=details-pane]")),
     drawer: vis(q("[data-testid=details-drawer]")),
-    toggles: all('[aria-label="Toggle details"]').filter(vis).map((element) => element.getAttribute("aria-pressed")),
+    // The panel's toggles: the chat pill (calm-ui §1.3: no header bar, the pill opens the panel) and the panel's own.
+    toggles: all('[aria-label="Toggle details"], [data-testid=chat-header] [data-testid=bot-pill]').filter(vis).map((element) => element.getAttribute("aria-pressed")),
     serverDetails: !!q("[data-testid=server-details]"),
     homeCounts: !!q("[data-testid=home-counts]"),
     homePlan: vis(q("[data-testid=home-plan]")),
@@ -219,15 +222,26 @@ function pageState() {
     rows: Object.fromEntries(
       all("[data-testid=roster-row]")
         .filter(vis)
-        .map((row) => [row.getAttribute("data-slug"), { status: row.getAttribute("data-status"), word: text(row.querySelector("[data-testid=roster-status-word]")) || null, line: text(row.querySelector("[data-testid=roster-status-line]")) }]),
+        .map((row) => [
+          row.getAttribute("data-slug"),
+          {
+            status: row.getAttribute("data-status"),
+            word: text(row.querySelector("[data-testid=roster-status-word]")) || null,
+            line: text(row.querySelector("[data-testid=roster-status-line]")),
+            // The face's badge (calm-ui §1.1), and the row's accessible name, which says the state in words.
+            badge: row.querySelector("[data-badge]")?.getAttribute("data-badge") ?? null,
+            label: row.querySelector("a")?.getAttribute("aria-label") ?? row.getAttribute("aria-label"),
+            extras: row.querySelectorAll("[data-testid=roster-status-word], [data-testid=roster-label], time, [data-status-dot]").length,
+          },
+        ]),
     ),
     phoneSearchIcon: vis(q('[data-testid=home-bar] [aria-label="Search and commands"]')),
     phoneSearchEntry: vis(q("[data-testid=phone-search-entry]")),
-    safety: all("[data-testid=chat-access]").filter(vis).map((element) => ({ text: text(element), inView: inView(element), title: element.getAttribute("title"), label: element.getAttribute("aria-label"), opens: element.getAttribute("data-opens") })),
+    safety: all("[data-testid=chat-access]").filter(vis).map((element) => ({ text: text(element), inView: inView(element), title: element.getAttribute("title"), label: element.getAttribute("aria-label"), opens: element.getAttribute("data-opens"), quiet: element.hasAttribute("data-quiet"), inPill: !!element.closest("[data-testid=chat-pill]") })),
     // The phone header: the safety row must sit in the solid part, above the 18px fade.
     phoneHeader: (() => {
       const header = q("[data-testid=chat-phone-header]");
-      const row = q("[data-testid=chat-safety-row]");
+      const row = q("[data-testid=chat-phone-header] [data-testid=chat-access]");
       if (!header || !row) return null;
       return { solidBottom: header.getBoundingClientRect().bottom - 18, rowBottom: row.getBoundingClientRect().bottom, background: getComputedStyle(header).backgroundImage };
     })(),
@@ -250,7 +264,8 @@ function pageState() {
       return section ? { inView: inView(section) || (section.getBoundingClientRect().top >= 0 && section.getBoundingClientRect().top < innerHeight), focused: document.activeElement === section } : null;
     })(),
     doneHeight: q("[data-testid=details-drawer]") ? Math.round(q("[data-testid=sheet-done]")?.getBoundingClientRect().height ?? 0) : null,
-    chatStatus: all("[data-testid=chat-status]").filter(vis).map(text),
+    // The pill's face badge (calm-ui §1.3): its word is its name; none at rest.
+    chatStatus: all("[data-testid=chat-status][data-tone]").filter(vis).map(text),
     idleWord: /\bIdle\b/.test(text(main)),
     computerLinks: all('a[href*="/computer"]').filter(vis).length,
     computerRow: !!q("[data-testid=details-computer]"),
@@ -477,12 +492,12 @@ try {
     ...screen("chat-approval-1440", `${web}/bots/${SCOUT}`, "[data-testid=approval-card]"),
     ...screen("chat-handoff-1440", `${web}/bots/${CHIEF}`, "[data-testid=handoff-card]"),
     // The Bot panel, every element down its whole scroll (simplify §0's "Bot panel ~19"), then closed again.
-    { click: '[aria-label="Toggle details"]' },
+    { click: "[data-testid=chat-header] [data-testid=bot-pill]" },
     { waitFor: "[data-testid=details-pane] [data-testid=details-identity]" },
     { sleep: 1_200 },
     json("count:panel-full-1440", `return (${countAtoms.toString()})("[data-testid=details-pane]", true);`),
     ...shots("08b-panel-full-1440"),
-    { click: '[aria-label="Toggle details"]' },
+    { click: "[data-testid=chat-header] [data-testid=bot-pill]" },
     { sleep: 600 },
     { viewport: [390, 844] },
     { goto: `${web}/` },
@@ -514,46 +529,47 @@ try {
   check("2: Home shows no server card, no project/chat counts, no plan line and no ⌘K hint", home !== null && !home.serverDetails && !home.homeCounts && !home.projectsText && !home.homePlan && !home.kbdHint, home && { server: home.serverDetails, counts: home.homeCounts, plan: home.homePlan, kbd: home.kbdHint });
   check("4: Home is a quiet empty state with one action (T3's Empty)", (home?.homeEmpty ?? "").startsWith("Pick a Bot to chat with") && /New Bot/.test(home?.homeEmpty ?? ""), home?.homeEmpty);
   check("2: the theme button is gone from the footer", home?.themeToggle === 0, home?.themeToggle);
-  check("4: the footer is one account row with a Settings gear (Hidden Bots and Connect apps have nothing to show)", home !== null && home.accountRow && home.settingsGear && !home.hiddenFooter && !home.connectApps, home && { footer: home.footer, gear: home.settingsGear, hidden: home.hiddenFooter, apps: home.connectApps });
+  check("4: the footer is your avatar and one Connect apps pill (calm-ui §1.1: Settings is the avatar's menu; Hidden Bots has nothing to show)", home !== null && home.accountRow && home.connectApps && !home.settingsGear && !home.hiddenFooter, home && { footer: home.footer, gear: home.settingsGear, hidden: home.hiddenFooter, apps: home.connectApps });
   check("4: the account row is one line while all is well (no 'No plan meter', no green dot)", home !== null && !/No plan meter/.test(home.accountRowText) && !home.healthDot, home && { text: home.accountRowText, dot: home.healthDot });
   check("4: no section heading until you make sections", home?.headings.length === 0, home?.headings);
   check("4: no colour dot in the roster but unread", (home?.dots ?? ["?"]).every((dot) => dot === "unread"), home?.dots);
-  check("4: status as words: Research Scout 'Approval', Chief of Staff 'Handoff'", home?.rows[SCOUT]?.word === "Approval" && home.rows[CHIEF]?.word === "Handoff" && home.rows[INBOX]?.word === null, home?.rows);
-  check(
-    "4: the word sits on the name's line, so the status line under it keeps the row's width",
-    [SCOUT, CHIEF].every((slug) => home?.rowLines[slug]?.wordOnNameLine === true && home.rowLines[slug]?.wordAboveLine === true),
-    home?.rowLines,
-  );
+  // calm-ui §1.1: the state is the face's badge, named in words by the line and the row's accessible name (never colour alone).
+  const badged = (value: State | null, slug: string, words: RegExp) => value?.rows[slug]?.badge === "needs-you" && words.test(value.rows[slug]?.label ?? "") && (value.rows[slug]?.line ?? "") !== "";
+  check("4/S1: needs-you is the face's badge, said in words by the row's name and line: Research Scout (approval), Chief of Staff (handoff); Inbox Triage none", badged(home, SCOUT, /needs you/i) && badged(home, CHIEF, /needs you/i) && /handoff/i.test(home!.rows[CHIEF]!.line) && home!.rows[INBOX]?.badge === null, home?.rows);
+  check("4: a row at rest shows no status word, time, tag or dot (calm-ui §1.1)", Object.values(home?.rows ?? { none: { extras: 1 } }).every((row) => row.extras === 0), home?.rows);
   check(
     `S5: the sandbox is ${sandboxRed ? "red, and Home's one banner names it, outside Settings" : "green here; the one banner shows only while something blocks"}`,
     sandboxRed === null ? false : sandboxRed ? home!.readiness.length === 1 && /sandbox/i.test(home!.readiness[0] ?? "") : home!.readiness.length <= 1,
     home?.readiness,
   );
   const idleChat = at("chat-idle-1440");
-  check("1: a Bot's chat opens with the Bot panel closed, its toggle in the header", idleChat !== null && !idleChat.pane && JSON.stringify(idleChat.toggles) === '["false"]', idleChat && { pane: idleChat.pane, toggles: idleChat.toggles });
-  check("3/S4: the chat header says 'Asks first · No apps'", idleChat?.safety.length === 1 && idleChat.safety[0]!.text === "Asks first · No apps" && idleChat.safety[0]!.inView, idleChat?.safety);
+  check("1: a Bot's chat opens with the Bot panel closed, the pill toggles it", idleChat !== null && !idleChat.pane && JSON.stringify(idleChat.toggles) === '["false"]', idleChat && { pane: idleChat.pane, toggles: idleChat.toggles });
+  // calm-ui §1.3: the safety line rides in the pill, a shield while the Bot simply asks first; its
+  // words are the shield's name and tooltip (they show in full once a rule or grant acts without asking: S3/S4 below).
+  const pillSafety = (value: State | null) => value?.safety.length === 1 && value.safety[0]!.inPill && value.safety[0]!.inView && value.safety[0]!.quiet && value.safety[0]!.text === "Asks first · No apps" && /^Asks first\. Asks before it changes or sends anything/.test(value.safety[0]!.label ?? "") && /Asks before it changes or sends anything/.test(value.safety[0]!.title ?? "");
+  check("3/S4: the chat pill carries 'Asks first · No apps' (its shield's name and tooltip), in view", pillSafety(idleChat), idleChat?.safety);
   check("2: at rest no status word, no 'Idle', no Computer link", idleChat !== null && idleChat.chatStatus.length === 0 && !idleChat.idleWord && idleChat.computerLinks === 0, idleChat && { status: idleChat.chatStatus, idle: idleChat.idleWord, computer: idleChat.computerLinks });
-  check("2: the composer has no mic and no approval-mode menu; the model is a ghost control", idleChat !== null && idleChat.mic === 0 && !idleChat.modeChip && idleChat.modelChip, idleChat && { mic: idleChat.mic, mode: idleChat.modeChip, model: idleChat.modelChip });
+  check("2: the composer has no mic, no approval-mode menu and no model chip (a Bot's model is its own: calm-ui §1.6)", idleChat !== null && idleChat.mic === 0 && !idleChat.modeChip && !idleChat.modelChip, idleChat && { mic: idleChat.mic, mode: idleChat.modeChip, model: idleChat.modelChip });
   const approval = at("chat-approval-1440");
-  check("S1: the pending approval shows in view, with the header's 'Needs you' and the roster's 'Approval'", approval?.approval.length === 1 && approval.approval[0]!.inView && JSON.stringify(approval.chatStatus) === '["Needs you"]' && approval.rows[SCOUT]?.word === "Approval", approval && { cards: approval.approval, status: approval.chatStatus, row: approval.rows[SCOUT] });
+  check("S1: the pending approval shows in view, with the pill's 'Needs you' badge and the roster's", approval?.approval.length === 1 && approval.approval[0]!.inView && JSON.stringify(approval.chatStatus) === '["Needs you"]' && badged(approval, SCOUT, /needs you/i), approval && { cards: approval.approval, status: approval.chatStatus, row: approval.rows[SCOUT] });
   check("S1: …and the tab title counts it", /^\(\d+\) /.test(approval?.title ?? ""), approval?.title);
   const denyOf = (value: State | null) => value?.approval[0]?.deny[0];
   check("S2: Deny is a visible button on the card, never in a menu (1440)", denyOf(approval)?.visible === true && denyOf(approval)?.inMenu === false && !denyOf(approval)?.disabled && approval!.approval[0]!.allow[0]?.visible === true, approval?.approval[0]);
   check("S3: no Always allow here without its exact scope", (approval?.approval[0]?.always ?? []).every((entry) => /^Saves a rule for exactly: ./.test(entry.title ?? "")), approval?.approval[0]?.always);
-  check("3/S4: …its header says 'Asks first · No apps' too", approval?.safety[0]?.text === "Asks first · No apps", approval?.safety);
+  check("3/S4: …its pill carries 'Asks first · No apps' too", pillSafety(approval), approval?.safety);
   const handoff = at("chat-handoff-1440");
   const card = handoff?.handoff.find((entry) => entry.state !== "done") ?? null;
   const action = (name: string) => card?.actions.find((entry) => entry.action === name) ?? null;
   check("S3: Always allow is no button beside Send once: it waits in \"⋯\" (its scoped label is checked below)", action("always") === null && card?.menus === 1, card && { actions: card.actions, menus: card.menus });
   check("S2: Don't send is a visible button beside Send once, never in a menu", action("decline")?.visible === true && action("decline")?.inMenu === false && action("send")?.visible === true, card?.actions);
-  check("3/S4: Chief's header says 'Asks first · No apps'", handoff?.safety[0]?.text === "Asks first · No apps", handoff?.safety);
-  check("S1: a handoff waiting on you makes Chief's header say 'Needs you'", JSON.stringify(handoff?.chatStatus) === '["Needs you"]', handoff?.chatStatus);
+  check("3/S4: Chief's pill carries 'Asks first · No apps'", pillSafety(handoff), handoff?.safety);
+  check("S1: a handoff waiting on you badges Chief's pill 'Needs you'", JSON.stringify(handoff?.chatStatus) === '["Needs you"]', handoff?.chatStatus);
   const phoneHome = at("home-390");
   check("4: the phone home has one search (the field), not an icon too", phoneHome !== null && !phoneHome.phoneSearchIcon && phoneHome.phoneSearchEntry, phoneHome && { icon: phoneHome.phoneSearchIcon, field: phoneHome.phoneSearchEntry });
-  check("4: the phone home keeps its words: 'Approval' and 'Handoff'", phoneHome?.rows[SCOUT]?.word === "Approval" || Object.values(phoneHome?.rows ?? {}).some((row) => row.word === "Approval"), phoneHome?.rows);
+  check("4/S1: the phone home badges the Bots that need you, said in words by the row's name and line", Object.entries(phoneHome?.rows ?? {}).some(([slug]) => badged(phoneHome, slug, /needs you/i)) && Object.values(phoneHome?.rows ?? { none: { extras: 1 } }).every((row) => row.extras === 0), phoneHome?.rows);
   for (const label of ["chat-idle-390", "chat-approval-390", "chat-handoff-390"]) {
     const value = at(label);
-    check(`3/S4: ${label}: the phone header says 'Asks first · No apps', in view`, value?.safety.length === 1 && value.safety[0]!.text === "Asks first · No apps" && value.safety[0]!.inView, value?.safety);
+    check(`3/S4: ${label}: the phone's pill carries 'Asks first · No apps', in view`, pillSafety(value), value?.safety);
     check(`2: ${label}: no mic, no Computer button`, value !== null && value.mic === 0 && value.computerLinks === 0, value && { mic: value.mic, computer: value.computerLinks });
   }
   const phoneApproval = at("chat-approval-390");
@@ -568,7 +584,7 @@ try {
     // From the keyboard: Enter on the focused toggle opens it, and the focus moves to the panel's toggle; again closes it.
     // A keyboard activation is a click with detail 0 on the focused button, which element.click()
     // makes (browser.mjs's press sends Enter without a key code, so it activates nothing).
-    { eval: "document.querySelector('[aria-label=\"Toggle details\"]')?.focus(), 'noop'" },
+    { eval: "document.querySelector('[data-testid=chat-header] [data-testid=bot-pill]')?.focus(), 'noop'" },
     { eval: "document.activeElement?.click(), 'noop'" },
     { waitFor: "[data-testid=details-pane]" },
     { sleep: 500 },
@@ -576,7 +592,7 @@ try {
     { eval: "document.activeElement?.click(), 'noop'" },
     { sleep: 600 },
     state("panel-enter-closed"),
-    { click: '[aria-label="Toggle details"]' },
+    { click: "[data-testid=chat-header] [data-testid=bot-pill]" },
     { waitFor: "[data-testid=details-pane]" },
     { sleep: 900 },
     state("panel-open"),
@@ -664,17 +680,17 @@ try {
     ...shots("14-account-popover-1440"),
   ]);
   const p = (label: string) => (panel.get(label) ?? null) as State | null;
-  check("1: the toggle opens the Bot panel; the toggle moves into the panel's header (one toggle, pressed)", p("panel-closed")?.pane === false && p("panel-open")?.pane === true && JSON.stringify(p("panel-open")?.toggles) === '["true"]', { closed: p("panel-closed")?.toggles, open: p("panel-open")?.toggles });
+  check("1: the pill opens the Bot panel; the panel's header has its toggle (both pressed)", p("panel-closed")?.pane === false && JSON.stringify(p("panel-closed")?.toggles) === '["false"]' && p("panel-open")?.pane === true && JSON.stringify(p("panel-open")?.toggles) === '["true","true"]', { closed: p("panel-closed")?.toggles, open: p("panel-open")?.toggles });
   check(
-    "1: from the keyboard, Enter on the toggle opens the panel and the focus moves to the panel's toggle; Enter again closes it, focus back on the header's",
-    p("panel-enter-open")?.pane === true && p("panel-enter-open")?.focused === "Toggle details" && p("panel-enter-open")?.focusedPressed === "true" && p("panel-enter-closed")?.pane === false && p("panel-enter-closed")?.focused === "Toggle details" && p("panel-enter-closed")?.focusedPressed === "false",
+    "1: from the keyboard, Enter on the pill opens the panel (the focus stays on the pill, pressed); Enter again closes it",
+    p("panel-enter-open")?.pane === true && p("panel-enter-open")?.focused === "Inbox Triage profile" && p("panel-enter-open")?.focusedPressed === "true" && p("panel-enter-closed")?.pane === false && p("panel-enter-closed")?.focused === "Inbox Triage profile" && p("panel-enter-closed")?.focusedPressed === "false",
     { open: p("panel-enter-open") && { pane: p("panel-enter-open")!.pane, focused: p("panel-enter-open")!.focused, pressed: p("panel-enter-open")!.focusedPressed }, closed: p("panel-enter-closed") && { pane: p("panel-enter-closed")!.pane, focused: p("panel-enter-closed")!.focused, pressed: p("panel-enter-closed")!.focusedPressed } },
   );
   check("1: ⌘\\ closes it, and a stored 'open' survives a reload", p("panel-key-closed")?.pane === false && p("panel-reloaded")?.pane === true, { key: p("panel-key-closed")?.pane, reloaded: p("panel-reloaded")?.pane });
   check("1: Home, New Bot and Settings have no panel and no toggle, even with it stored open (and ⌘\\ does nothing there)", ["panel-home", "panel-home-key", "panel-new-bot", "panel-settings"].every((label) => p(label)?.pane === false && p(label)?.toggles.length === 0), ["panel-home", "panel-home-key", "panel-new-bot", "panel-settings"].map((label) => [label, p(label)?.pane, p(label)?.toggles]));
   check("2: the Bot panel has no Computer row", p("panel-open")?.computerRow === false, p("panel-open")?.computerRow);
-  check("3/S4: a side chat's header says 'Asks first · No apps' (1440)", p("side-chat-1440")?.path.includes("/chats/") === true && p("side-chat-1440")?.safety[0]?.text === "Asks first · No apps", { path: p("side-chat-1440")?.path, safety: p("side-chat-1440")?.safety });
-  check("3/S4: …and on a phone", p("side-chat-390")?.path.includes("/chats/") === true && p("side-chat-390")?.safety[0]?.text === "Asks first · No apps" && p("side-chat-390")!.safety[0]!.inView, { path: p("side-chat-390")?.path, safety: p("side-chat-390")?.safety });
+  check("3/S4: a side chat's pill carries 'Asks first · No apps' (1440)", p("side-chat-1440")?.path.includes("/chats/") === true && pillSafety(p("side-chat-1440")), { path: p("side-chat-1440")?.path, safety: p("side-chat-1440")?.safety });
+  check("3/S4: …and on a phone", p("side-chat-390")?.path.includes("/chats/") === true && pillSafety(p("side-chat-390")), { path: p("side-chat-390")?.path, safety: p("side-chat-390")?.safety });
   check("1: a tablet opens the panel as T3's right sheet with ⌘\\, Done closes it; closed by default", p("tablet-closed")?.drawer === false && p("tablet-open")?.drawer === true && p("tablet-done")?.drawer === false, { closed: p("tablet-closed")?.drawer, open: p("tablet-open")?.drawer, done: p("tablet-done")?.drawer });
   check("1: a touch tablet's Done is a 44px target", (p("tablet-open")?.doneHeight ?? 0) >= 44, p("tablet-open")?.doneHeight);
   check("1: a phone opens the Bot sheet from the name", p("phone-sheet")?.drawer === true, p("phone-sheet")?.drawer);
@@ -718,8 +734,8 @@ try {
     state("always-tapped"),
   ]);
   const d = (label: string) => (decide.get(label) ?? null) as State | null;
-  check("S1: away and back, Research Scout's row still says 'Approval'", d("away")?.rows[SCOUT]?.word === "Approval", d("away")?.rows[SCOUT]);
-  check("S1: scrolled away from the card, the header still says 'Needs you' and the roster 'Approval'; the card is still there", JSON.stringify(d("scrolled")?.chatStatus) === '["Needs you"]' && d("scrolled")?.rows[SCOUT]?.word === "Approval" && (d("scrolled")?.approval.length ?? 0) === 1, d("scrolled") && { status: d("scrolled")!.chatStatus, row: d("scrolled")!.rows[SCOUT], cards: d("scrolled")!.approval.length });
+  check("S1: away and back, Research Scout's row still badges it and says so in words", badged(d("away"), SCOUT, /needs you/i), d("away")?.rows[SCOUT]);
+  check("S1: scrolled away from the card, the pill still badges 'Needs you' and the roster too; the card is still there", JSON.stringify(d("scrolled")?.chatStatus) === '["Needs you"]' && badged(d("scrolled"), SCOUT, /needs you/i) && (d("scrolled")?.approval.length ?? 0) === 1, d("scrolled") && { status: d("scrolled")!.chatStatus, row: d("scrolled")!.rows[SCOUT], cards: d("scrolled")!.approval.length });
   // The tab's count is every Bot's: Chief's handoff still waits, so it goes from 2 to 1.
   const waitingCount = (value: State | null) => Number(/^\((\d+)\) /.exec(value?.title ?? "")?.[1] ?? 0);
   check(
@@ -799,8 +815,8 @@ try {
   check("S6: provenance: Inbox Triage's chats label each handed-over message, visible, never folded", peerChats.length === 2 && inboxPeers.length >= 2 && inboxPeers.every((peer) => peer.labelVisible && peer.label !== "" && !peer.folded), { chats: peerChats.length, peers: inboxPeers });
   const chiefLine = (rules.get("rule-chief-line") ?? null) as State | null;
   check(
-    "S3/S4: 'Asks first' never overclaims: Chief's line counts its saved rule ('Asks first · 1 rule · No apps') and its tap opens Rules",
-    chiefLine?.safety[0]?.text === "Asks first · 1 rule · No apps" && chiefLine.safety[0]?.opens === "rules" && /except what 1 saved rule allows/.test(chiefLine.safety[0]?.title ?? ""),
+    "S3/S4: 'Asks first' never overclaims: Chief's pill counts its saved rule in visible words ('Asks first · 1 rule · No apps', not the shield alone) and its tap opens Rules",
+    chiefLine?.safety[0]?.text === "Asks first · 1 rule · No apps" && chiefLine.safety[0]?.quiet === false && chiefLine.safety[0]?.opens === "rules" && /except what 1 saved rule allows/.test(chiefLine.safety[0]?.title ?? ""),
     chiefLine?.safety,
   );
   check("…and its accessible name says 'No apps' once", (chiefLine?.safety[0]?.label?.match(/No apps/g) ?? []).length === 1, chiefLine?.safety[0]?.label);
@@ -848,7 +864,7 @@ try {
     { waitFor: "[data-testid=template-tiles]" },
     ...dark,
     { sleep: 1_200 },
-    json("new-bot", "return { tiles: document.querySelectorAll('[data-testid^=template-create-]').length, customize: document.querySelectorAll('[data-testid^=template-customize-]').length, form: !!document.querySelector('[data-testid=new-bot-form]'), kbd: document.querySelectorAll('[data-testid=template-gallery] kbd').length };"),
+    json("new-bot", "return { tiles: document.querySelectorAll('[data-testid^=template-create-]').length, customize: document.querySelectorAll('[data-testid^=template-more-]').length, form: !!document.querySelector('[data-testid=new-bot-form]'), kbd: document.querySelectorAll('[data-testid=template-gallery] kbd').length };"),
     countIn("count:new-bot-1440", "[data-testid=main-pane]", true),
     ...shots("m5b-new-bot-1440"),
     { goto: `${web}/bots/new/inbox-triage` },
@@ -920,10 +936,14 @@ try {
     const phoneWizard = (m5b.get("wizard-390") ?? null) as WizardState | null;
     check("7: at 390 the wizard fits the screen", phoneWizard?.shown === true && phoneWizard.fits === true, phoneWizard);
   }
-  check(`8: New Bot at 1440 has ${m5bCounts["new-bot-1440"]?.total} elements (four tiles, Customize each, Start blank, and New room once there are two Bots: v0.5)`, (m5bCounts["new-bot-1440"]?.total ?? 99) <= 16, m5bCounts["new-bot-1440"]?.items);
+  // Re-baselined for calm-ui §1.8: each template is now a row whose name and lines sit outside its
+  // buttons (the counter took a 7-line card as one control), plus two section titles and the one
+  // promise. The owner asked for the "when · apps" line back (one per row); the counter takes it and
+  // its two parts as three.
+  check(`8: New Bot at 1440 has ${m5bCounts["new-bot-1440"]?.total} elements (four template rows: face, name, two lines, Customize, Create; Start blank, New room; the promise once)`, (m5bCounts["new-bot-1440"]?.total ?? 99) <= 41, m5bCounts["new-bot-1440"]?.items);
   check(`8: the short form has ${m5bCounts["customize-1440"]?.total} elements (the full form was ~60 by hand)`, (m5bCounts["customize-1440"]?.total ?? 99) <= 24, m5bCounts["customize-1440"]?.items);
   const gallery = m5b.get("new-bot") as { tiles: number; customize: number; form: boolean; kbd: number } | undefined;
-  check("8: New Bot shows four one-tap tiles with Customize, no form, no key hints", gallery?.tiles === 4 && gallery.customize === 4 && !gallery.form && gallery.kbd === 0, gallery);
+  check("8: New Bot shows four one-tap rows, each with Customize in its ⋯, no form, no key hints", gallery?.tiles === 4 && gallery.customize === 4 && !gallery.form && gallery.kbd === 0, gallery);
   const form = m5b.get("form") as { fields: Array<string>; hidden: Array<string>; more: boolean; asks: string | null } | undefined;
   check("8: Customize: name, what it does, one avatar button and the model; the rest under More options", form?.fields.length === 4 && form.hidden.length === 0 && form.more, form);
   check("8/S4: the form keeps its one 'asks before it acts' line", /asks before it acts/.test(form?.asks ?? ""), form?.asks);

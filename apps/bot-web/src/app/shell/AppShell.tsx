@@ -156,7 +156,8 @@ export function AppShell() {
   return (
     <ShellContext value={state}>
       <div
-        className="grid h-dvh bg-canvas"
+        // overflow-x-clip: nothing in the app widens the page past the viewport (QA MVP: a docked card at 390).
+        className="grid h-dvh overflow-x-clip bg-canvas surface-grain"
         data-layout={mode}
         data-testid="app-shell"
         style={{ gridTemplateColumns: columns }}
@@ -173,10 +174,10 @@ export function AppShell() {
           </main>
         ) : null}
         {showDetailsColumn ? (
-          // T3's panel frame; its header row lines up with the page header (52px) and holds the toggle.
+          // T3's panel frame; its header row holds only the toggle, borderless (calm-ui §1.8: no bar).
           <aside
             aria-label="Details"
-            className="min-h-0 border-s border-border-soft bg-canvas [&_[data-surface-subheader]]:h-(--topbar-height) [&_[data-surface-subheader]]:border-border-soft [&_[data-surface-subheader]]:bg-canvas"
+            className="min-h-0 border-s border-border-soft bg-canvas [&_[data-surface-subheader]]:h-12 [&_[data-surface-subheader]]:border-transparent [&_[data-surface-subheader]]:bg-canvas"
           >
             <DiffPanelShell
               header={

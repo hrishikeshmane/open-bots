@@ -39,6 +39,7 @@ import { ensureSandboxTools, UNSUPPORTED } from "./toolsCli.mjs";
 import { turnOnExecutor } from "./executorCli.mjs";
 import { detectKind, serviceWords } from "./service.mjs";
 import { hostEnvFile, mergeServiceEnv, readServiceEnv, serviceEnvChanges, serviceEnvFile, servicePath, writeServiceEnv } from "./serviceEnv.mjs";
+import { serverBotsAuth } from "./statusBlockers.mjs";
 import { readT3Settings } from "./t3Settings.mjs";
 
 /** Claude's own installer, the command T3's onboarding offers (providerReadiness.logic.ts NATIVE_INSTALL_COMMANDS.claudeAgent.posix). */
@@ -318,7 +319,7 @@ export async function runSetup(ctx) {
       skip("Signed in", "not yet");
       nexts.push(`sign the Bots in: ${loginCommand}`);
     }
-  } else if (check) skip("Signed in", "checked by `openbots setup` (it reads the server's probe)");
+  } else if (check) skip("Signed in", "not yet, as far as the server last checked");
 
   // 3b. Connected apps (v0.4 M10): Executor, the vault Bots reach apps through, set up and started
   // the way `openbots executor setup` and `start` do (turnOnExecutor). The web app's Connect apps
@@ -458,7 +459,8 @@ function botsReport(ctx, paths) {
   if (!instance?.config?.homePath) return { configDir: null, problem: "not yet (setup does it)" };
   // Set up only while the server has them on (QA v0.5): off, nothing runs.
   if (instance.enabled === false) return { configDir: null, problem: "turned off on the server; `openbots setup` turns them on" };
-  return { configDir: instance.config.homePath, authenticated: false };
+  // The server's own last probe, read from its cache (no session in a check).
+  return { configDir: instance.config.homePath, authenticated: serverBotsAuth(ctx.layout) === "authenticated", authLabel: null };
 }
 
 /** A POST to this install's launcher API with its token (verifyTargets ran first). */
@@ -501,14 +503,22 @@ async function setUpBots(ctx, paths, { changes, refresh = false }) {
         await withT3Script(options, (t3) => t3.upsertProviderInstance(kit.BOTS_PROVIDER_INSTANCE_ID, kit.botsProviderInstanceConfig(info.configDir, environment, true)));
         changes.push("Bots' instance");
       }
-      if (refresh || !configured) await withT3Script(options, (t3) => t3.refreshProvider(kit.BOTS_PROVIDER_INSTANCE_ID)).catch(() => {});
-      // The probe runs in the background: read until it settles (or 45 s).
+      // A server that just started answers with its cached last probe first (QA MVP: "not yet" for a
+      // Bedrock login that worked): signed in settles it; anything else waits for a probe that
+      // finished after this asked (or 45 s).
+      const asked = Date.now();
+      let probing = refresh || !configured;
+      if (probing) await withT3Script(options, (t3) => t3.refreshProvider(kit.BOTS_PROVIDER_INSTANCE_ID)).catch(() => {});
       let status = null;
-      const deadline = Date.now() + 45_000;
+      const deadline = asked + 45_000;
       while (Date.now() < deadline) {
         const providers = await withT3Script(options, (t3) => t3.providers);
         status = kit.botsProviderStatus({ providers }, kit.BOTS_PROVIDER_INSTANCE_ID);
-        if (status.configured && status.authStatus !== null && status.status !== "pending") break;
+        if (probeSettled(status, providers.find((provider) => provider.instanceId === kit.BOTS_PROVIDER_INSTANCE_ID)?.checkedAt, asked)) break;
+        if (!probing && status.configured) {
+          probing = true;
+          await withT3Script(options, (t3) => t3.refreshProvider(kit.BOTS_PROVIDER_INSTANCE_ID)).catch(() => {});
+        }
         await new Promise((resolve) => setTimeout(resolve, 1_500));
       }
       return { configDir: info.configDir, authenticated: status?.authenticated === true, authLabel: status?.authLabel ?? status?.authType ?? null, problem: null };
@@ -522,6 +532,17 @@ async function setUpBots(ctx, paths, { changes, refresh = false }) {
   } catch (error) {
     return { configDir: null, authenticated: false, problem: `couldn't set them up (${error?.message ?? error}); Set up in the web app's setup wizard (or Settings › Advanced › Diagnostics) does the same` };
   }
+}
+
+/**
+ * Setup's wait on the server's sign-in probe is over: it says signed in, or it answered from a probe
+ * that finished at or after `asked` (ms), so a cached old answer isn't taken.
+ */
+export function probeSettled(status, checkedAt, asked) {
+  if (!status?.configured) return false;
+  if (status.authenticated) return true;
+  const checked = Date.parse(checkedAt ?? "");
+  return status.authStatus !== null && Number.isFinite(checked) && checked >= asked;
 }
 
 /** A 10-minute session with SETUP_SCOPES from the server's own CLI (`openbots token` does the same), revoked after. */

@@ -313,8 +313,8 @@ try {
   const access = browse([
     until(q("[data-testid=chat-access]")),
     { eval: text("[data-testid=chat-access]") },
-    // The Bot panel is closed at rest (simplify-v04 change 1): open it for the identity line.
-    { click: "[aria-label='Toggle details']" },
+    // The Bot panel is closed at rest (simplify-v04 change 1): the chat pill opens it for the identity line.
+    { click: "[data-testid=bot-pill]" },
     until(q("[data-testid=details-access]")),
     { eval: text("[data-testid=details-access]") },
     until(`${q(`[data-testid=roster-row][data-slug="${slug}"] a`)}?.title`),
@@ -322,8 +322,8 @@ try {
     ...photo("can-access"),
     { viewport: PHONE },
     { sleep: 900 },
-    // The safety line is its own row under the pill now (simplify-v04 change 3), not half of it.
-    { eval: `(() => { const access = ${q("[data-testid=chat-access]")}; return (access?.closest('[data-testid=chat-safety-row]') && !access.closest('[data-testid=bot-pill]') ? 'row ' : 'not-row ') + (access?.textContent ?? 'missing'); })()` },
+    // The safety line rides in the chat pill beside the name (calm-ui §1.3), its own control, not the name's.
+    { eval: `(() => { const access = ${q("[data-testid=chat-access]")}; return (access?.closest('[data-testid=chat-pill]') && !access.closest('[data-testid=bot-pill]') ? 'row ' : 'not-row ') + (access?.textContent ?? 'missing'); })()` },
     // Its 44px target is the control's coarse-pointer extension (::after), so measure under touch.
     { touch: true },
     { eval: `(() => { const access = ${q("[data-testid=chat-access]")}; return String(Math.round(Math.max(access.getBoundingClientRect().height, parseFloat(getComputedStyle(access, '::after').minHeight) || 0))); })()` },
@@ -337,8 +337,9 @@ try {
   const [header, details, tooltip, pill, pillHeight, focused, inView] = evalsOf(access, "access");
   check("chat header: the compact form, after Asks first", header === "Asks first · Gmail · Slack", header);
   check("details identity: the full line", details === "Can access: Gmail (reads freely; asks before changing or sending) · Slack (reads freely; asks before posting)", details);
-  check("roster tooltip: name and the line", tooltip === "Chief of Staff · Can access: Gmail (reads freely; asks before changing or sending) · Slack (reads freely; asks before posting)", tooltip);
-  check("phone: the safety line is its own row under the Bot pill", pill === "row Asks first · Gmail · Slack", pill);
+  // calm-ui §1.1: the row's tooltip is name · (state) · (tag) · time · the line.
+  check("roster tooltip: name and the line", (tooltip ?? "").startsWith("Chief of Staff · ") && (tooltip ?? "").endsWith(" · Can access: Gmail (reads freely; asks before changing or sending) · Slack (reads freely; asks before posting)"), tooltip);
+  check("phone: the safety line is its own control in the Bot pill", pill === "row Asks first · Gmail · Slack", pill);
   check("phone: it's a 44px tap target", Number(pillHeight) >= 44, pillHeight);
   check("phone: tapping Can access lands on the Apps section, focused", focused === "connectors.apps", focused);
   check("phone: …and in view, not at the sheet's top", inView.startsWith("true"), inView);

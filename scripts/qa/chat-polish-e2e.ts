@@ -8,7 +8,8 @@
 //     copy, Send again, and Edit on your last message;
 //   - a quote-reply: the quote waits above the composer, goes to the model as Markdown quote lines,
 //     shows as a card in the bubble, and the card jumps to the quoted reply and rings it;
-//   - your bubbles take the Bot's color; Settings › Appearance › Colored bubbles off makes them gray;
+//   - your bubbles are T3's neutral gray by default (calm-ui §1.4); Settings › Appearance › Colored
+//     bubbles on gives them the Bot's color;
 //   - Send again: a double click sends once; while the Bot works it queues (never steers); Edit never
 //     writes over what you're typing;
 //   - on a phone a long press opens the sheet (time, reactions at 44 px and more, quote, copy what it
@@ -226,7 +227,7 @@ try {
     showToolbar(rowOf("user", "-2")),
     { sleep: 300 },
     { screenshot: path.join(out, "07-chat-1440-light.png") },
-    // Colored bubbles off (Settings › Appearance).
+    // Colored bubbles on (Settings › Appearance; off by default since calm-ui §1.4).
     { goto: `${web}/settings` },
     waitFor("document.querySelector('[data-testid=tinted-bubbles]')"),
     ...theme(false),
@@ -240,10 +241,10 @@ try {
     waitFor("document.querySelectorAll('[data-testid=assistant-message]').length >= 4"),
     ...theme(false),
     { sleep: 800 },
-    { ...bubbleColor, eval: bubbleColor.eval.replace('"bubble-color"', '"bubble-plain"') },
+    { ...bubbleColor, eval: bubbleColor.eval.replace('"bubble-color"', '"bubble-tinted"') },
     { eval: `${rowOf("user", "-1")}?.scrollIntoView({ block: 'center' }), 'noop'` },
     { sleep: 300 },
-    { screenshot: path.join(out, "09-plain-bubbles-1440-light.png") },
+    { screenshot: path.join(out, "09-colored-bubbles-1440-light.png") },
     // The phone: a long press opens the sheet.
     { viewport: [390, 844] },
     ...theme(true),
@@ -340,11 +341,11 @@ try {
     if (srgb) return srgb.slice(1).map((part) => Math.round(Number(part) * 255));
     return (/rgba?\((\d+), (\d+), (\d+)/u.exec(text) ?? []).slice(1).map(Number);
   };
-  const [r = 0, g = 0, b = 0] = rgb(seen.get("bubble-color"));
-  check("your bubble takes the Bot's color (a red Bot: a red tint)", r > g + 8 && r > b + 8, seen.get("bubble-color"));
-  check("Settings › Appearance › Colored bubbles is saved", JSON.stringify(seen.get("pref")) === JSON.stringify({ tintedBubbles: false }), seen.get("pref"));
-  const [pr = 0, pg = 0, pb = 0] = rgb(seen.get("bubble-plain"));
-  check("…and with it off your bubble is gray", Math.max(pr, pg, pb) - Math.min(pr, pg, pb) <= 3, seen.get("bubble-plain"));
+  const [pr = 0, pg = 0, pb = 0] = rgb(seen.get("bubble-color"));
+  check("by default your bubble is T3's neutral gray, not the Bot's color (calm-ui §1.4)", Math.max(pr, pg, pb) - Math.min(pr, pg, pb) <= 3, seen.get("bubble-color"));
+  check("Settings › Appearance › Colored bubbles on is saved", JSON.stringify(seen.get("pref")) === JSON.stringify({ tintedBubbles: true }), seen.get("pref"));
+  const [r = 0, g = 0, b = 0] = rgb(seen.get("bubble-tinted"));
+  check("…and with it on your bubble takes the Bot's color (a red Bot: a red tint)", r > g + 8 && r > b + 8, seen.get("bubble-tinted"));
   check("a phone shows no hover toolbar", seen.get("phone-toolbar") === 0, seen.get("phone-toolbar"));
   const sheet = seen.get("sheet") as { time: string | null; picks: Array<number>; rows: Array<[string, number]>; text: string } | null | undefined;
   check("a long press opens the sheet with the time, six reactions, Quote, Copy and Select text", sheet !== null && sheet !== undefined && /\d{1,2}:\d{2}/u.test(sheet.time ?? "") && sheet.picks.length === 6 && JSON.stringify(sheet.rows.map((row) => row[0])) === JSON.stringify(["Quote in reply", "Copy", "Select text"]), sheet);

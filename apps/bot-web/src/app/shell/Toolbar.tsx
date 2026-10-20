@@ -31,7 +31,8 @@ export function ToolbarButton(props: {
     <Button
       aria-label={props.label}
       // size-11! keeps 44px between Tailwind's sm (640px) and the phone cutoff (768px).
-      className={cn(phone && "size-11! rounded-full bg-surface text-strong shadow-float [&_svg]:size-5", props.className)}
+      // Desktop: Grok's round 32px buttons in T3's control colours (calm-ui §1.1).
+      className={cn(phone ? "size-11! rounded-full bg-surface text-strong shadow-float [&_svg]:size-5" : "size-8 rounded-full bg-control text-muted-foreground hover:bg-row-hover hover:text-foreground", props.className)}
       onClick={props.onClick}
       size={phone ? "icon-xl" : "icon-sm"}
       title={props.title ?? props.label}
@@ -121,7 +122,7 @@ export function SidebarHeader() {
     );
   }
   return (
-    <div className="flex h-8 shrink-0 items-center gap-2 ps-2.5 pe-1" data-testid="brand-row">
+    <div className="flex h-9 shrink-0 items-center gap-2 ps-2.5 pe-0.5" data-testid="brand-row">
       {start.map((item) => (
         <item.component key={item.id} mode={mode} />
       ))}
@@ -129,11 +130,12 @@ export function SidebarHeader() {
         <BrandMark className="size-5" />
         <span className="truncate text-sm font-semibold tracking-tight text-strong">OpenBots</span>
       </Link>
-      <div className="ms-auto flex items-center gap-0.5">
+      {/* Search, then New (Grok's order): two round buttons and nothing else. */}
+      <div className="ms-auto flex items-center gap-1.5">
+        {search}
         {end.map((item) => (
           <item.component key={item.id} mode={mode} />
         ))}
-        {search}
       </div>
     </div>
   );

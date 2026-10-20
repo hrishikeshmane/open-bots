@@ -14,9 +14,10 @@ vi.mock("@open-bots/bot-ui/chat/FeedRows", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@open-bots/bot-ui/chat/FeedRows")>();
   return {
     ...actual,
-    BotRow: (props: ComponentProps<typeof actual.BotRow>) => {
+    // A reply row's body: rendered once per row render (1:1 replies have no BotRow gutter, calm-ui §1.4).
+    AssistantBody: (props: ComponentProps<typeof actual.AssistantBody>) => {
       counts.botRows += 1;
-      return createElement(actual.BotRow, props);
+      return createElement(actual.AssistantBody, props);
     },
   };
 });

@@ -55,18 +55,18 @@ function Field(props: { readonly label: string; readonly hint?: ReactNode; reado
   return (
     <div className="grid min-w-0 content-start gap-1.5">
       <div className="flex items-baseline gap-2">
-        <label className="text-[12.5px] font-medium text-strong max-md:text-[14px]" htmlFor={id}>
+        <label className="text-xs font-medium text-foreground" htmlFor={id}>
           {props.label}
         </label>
         {props.trailing ? <span className="ms-auto">{props.trailing}</span> : null}
       </div>
       {props.children(id)}
       {props.error ? (
-        <p className="text-[11.5px] text-destructive-foreground max-md:text-[13px]" data-code={props.error.code} data-reason={props.error.reason} data-testid="push-field-error" role="alert">
+        <p className="text-xs text-destructive-foreground" data-code={props.error.code} data-reason={props.error.reason} data-testid="push-field-error" role="alert">
           {props.error.text}
         </p>
       ) : props.hint ? (
-        <p className="text-[11.5px] text-muted-foreground max-md:text-[13px]">{props.hint}</p>
+        <p className="text-xs text-muted-foreground/80">{props.hint}</p>
       ) : null}
     </div>
   );
@@ -156,7 +156,7 @@ function ConnectionForm(props: { readonly info: NotificationsInfo; readonly onRe
     clearError("topic");
   };
   return (
-    <div className="grid gap-3 px-4 py-3.5" data-testid="push-connection">
+    <div className="grid gap-3 px-3 py-3.5 sm:px-4" data-testid="push-connection">
       <div className="grid gap-3 sm:grid-cols-2">
         <Field error={errors.server ?? null} hint="ntfy.sh, or your own ntfy server." label="Server">
           {(id) => (
@@ -183,7 +183,7 @@ function ConnectionForm(props: { readonly info: NotificationsInfo; readonly onRe
           hint={warning ? <span className="text-warning-foreground">{warning}</span> : "Subscribe to it in the ntfy app on your phone."}
           label="Topic"
           trailing={
-            <button className="inline-flex items-center gap-1 text-[11.5px] font-medium text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-[13px]" data-testid="push-generate-topic" onClick={generate} type="button">
+            <button className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground max-md:min-h-11" data-testid="push-generate-topic" onClick={generate} type="button">
               <RefreshCwIcon className="size-3" />
               Generate
             </button>
@@ -227,7 +227,7 @@ function ConnectionForm(props: { readonly info: NotificationsInfo; readonly onRe
         trailing={
           tokenSet ? (
             <button
-              className="text-[11.5px] font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground max-md:min-h-11 max-md:text-[13px]"
+              className="text-xs font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground max-md:min-h-11"
               data-testid="push-remove-token"
               disabled={busy !== null}
               onClick={() => void save({ token: null })}
@@ -271,10 +271,8 @@ function ConnectionForm(props: { readonly info: NotificationsInfo; readonly onRe
           size="sm"
         />
         <span className="min-w-0">
-          <span className="block text-[12.5px] font-medium text-strong max-md:text-[14px]">My ntfy server is on my own network</span>
-          <span className="block text-[11.5px] text-muted-foreground max-md:text-[13px]">
-            LAN, Tailscale or this machine. Without this the launcher refuses private and loopback addresses; cloud metadata addresses are always refused.
-          </span>
+          <span className="block text-xs font-medium text-foreground">My ntfy server is on my own network</span>
+          <span className="block text-xs text-muted-foreground/80">LAN, Tailscale or this machine. Off, private addresses are refused.</span>
         </span>
       </label>
       <div className="flex flex-wrap items-center gap-2">
@@ -301,10 +299,10 @@ function BotToggles(props: { readonly info: NotificationsInfo; readonly save: (p
   for (const record of bots) names.set(record.spec?.name ?? record.slug, (names.get(record.spec?.name ?? record.slug) ?? 0) + 1);
   const muted = bots.filter((record) => !botPushOn(props.info.config, record.slug)).length;
   return (
-    <div className="grid gap-1 px-4 py-3" data-testid="push-bots">
+    <div className="grid gap-1 px-3 py-3 sm:px-4" data-testid="push-bots">
       <div className="flex items-baseline gap-2 pb-1">
-        <span className="text-[13px] font-medium text-strong max-md:text-[15px]">Bots</span>
-        <span className="text-[11.5px] text-faint max-md:text-[13px]">{muted === 0 ? "All push" : `${muted} muted`}</span>
+        <span className="text-sm font-medium text-foreground">Bots</span>
+        <span className="text-xs text-faint">{muted === 0 ? "All push" : `${muted} muted`}</span>
       </div>
       <div className="grid gap-x-6 sm:grid-cols-2">
         {bots.map((record) => {
@@ -315,11 +313,11 @@ function BotToggles(props: { readonly info: NotificationsInfo; readonly save: (p
           return (
             <label className="-mx-2 flex min-w-0 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-row-hover max-md:min-h-12" data-slug={record.slug} data-testid="push-bot" key={record.slug}>
               <BotAvatar color={record.spec?.avatar.color ?? null} shape={record.spec?.avatar.shape ?? null} size={22} />
-              <span className="min-w-0 flex-1 truncate text-[13px] text-strong max-md:text-[15px]">
+              <span className="min-w-0 flex-1 truncate text-sm text-foreground">
                 {name}
-                {twin ? <span className="ms-1.5 font-mono text-[11px] text-faint">{record.slug}</span> : null}
+                {twin ? <span className="ms-1.5 font-mono text-2xs text-faint">{record.slug}</span> : null}
               </span>
-              <span className={cn("text-[11.5px] max-md:text-[13px]", on ? "text-faint" : "text-muted-foreground")}>{on ? "Pushes" : "Muted"}</span>
+              <span className={cn("text-xs", on ? "text-faint" : "text-muted-foreground")}>{on ? "Pushes" : "Muted"}</span>
               <Switch aria-label={`Push from ${name}`} checked={on} className={PHONE_HIT} disabled={phone && !on} onCheckedChange={(checked) => props.save({ mutedBots: withBotPush(props.info.config, record.slug, checked) })} size="sm" />
             </label>
           );
@@ -358,8 +356,8 @@ function QuietHoursRow(props: { readonly info: NotificationsInfo; readonly save:
       }
       description={
         quiet.enabled
-          ? `${quietHoursText(quiet, zone)}: pushes wait, and what still needs you when they end arrives as one push.`
-          : "Hold pushes overnight; what still needs you arrives as one push in the morning."
+          ? `${quietHoursText(quiet, zone)}: what still needs you arrives as one push after.`
+          : "Hold pushes overnight, then send one."
       }
       testId="push-quiet-row"
       title="Quiet hours"
@@ -367,7 +365,7 @@ function QuietHoursRow(props: { readonly info: NotificationsInfo; readonly save:
       {quiet.enabled && locked ? (
         <LocalOnlyNote />
       ) : quiet.enabled ? (
-        <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <Input aria-label="Quiet from" className={cn("w-28", PHONE_INPUT)} data-testid="push-quiet-start" onBlur={() => commit({ start })} onChange={(event) => setStart(event.currentTarget.value)} step={60} type="time" value={start} />
           <span>to</span>
           <Input aria-label="Quiet until" className={cn("w-28", PHONE_INPUT)} data-testid="push-quiet-end" onBlur={() => commit({ end })} onChange={(event) => setEnd(event.currentTarget.value)} step={60} type="time" value={end} />
@@ -389,10 +387,9 @@ export function PushSettings() {
   const save = (patch: PushConfigInput) => {
     void savePush(patch).then((result) => setMessage(result.ok ? null : { text: pushRefusalText(result).text, tone: "warn", code: result.code, reason: result.reason }));
   };
-  const description = "Sent by the launcher when a Bot needs you: through ntfy, and to the browsers under This device.";
   if (push.status === "no-control") {
     return (
-      <Section description={description} id="notifications" title="Push to your phone">
+      <Section id="notifications" title="Push to your phone">
         <Row description="Pair this browser with the launcher (a link from the pair command) to set up push." testId="push-no-control" title="Launcher control API" />
       </Section>
     );
@@ -400,7 +397,7 @@ export function PushSettings() {
   if (info === null) {
     const old = push.status === "error" && push.httpStatus === 404;
     return (
-      <Section description={description} id="notifications" title="Push to your phone">
+      <Section id="notifications" title="Push to your phone">
         <Row description={push.status === "error" ? (old ? "This launcher is older than push notifications: restart it from a current checkout." : push.error) : "Checking the launcher…"} title="Push" />
       </Section>
     );
@@ -413,12 +410,12 @@ export function PushSettings() {
   return (
     <>
       {/* This browser first: the push most people want (Notifications = push and This device, merged). */}
-      <Section description="Pushes to this browser, sent by the launcher and encrypted for it, even while OpenBots is closed." id="this-device" title="This device">
+      <Section id="this-device" title="This device">
         <DevicePushRows info={info} save={save} />
       </Section>
-      <Section description={phone ? "Sent by the launcher on your computer when a Bot needs you. Here you can make pushes quieter or say less." : description} id="notifications" title={phone ? "Pushes" : "What pushes say"}>
+      <Section id="notifications" title={phone ? "Pushes" : "What pushes say"}>
         {message ? (
-          <p className={cn("px-4 py-2.5 text-[12px] max-md:text-[13.5px]", message.tone === "ok" ? "text-success-foreground" : "text-destructive-foreground")} data-code={message.code} data-reason={message.reason} data-testid={message.tone === "ok" ? "push-message" : "push-error"} role={message.tone === "ok" ? "status" : "alert"}>
+          <p className={cn("px-3 py-2.5 text-xs sm:px-4", message.tone === "ok" ? "text-success-foreground" : "text-destructive-foreground")} data-code={message.code} data-reason={message.reason} data-testid={message.tone === "ok" ? "push-message" : "push-error"} role={message.tone === "ok" ? "status" : "alert"}>
             {message.text}
           </p>
         ) : null}
@@ -427,9 +424,9 @@ export function PushSettings() {
           description={
             config.privacy === "title-only"
               ? phone
-                ? "Pushes say only the Bot and what happened. Change this on your computer to add a summary."
-                : "Pushes say only the Bot and what happened: “Chief of Staff needs you”."
-              : "Off: pushes add a short summary, like “Wants to send an email”. Never message text, email contents, arguments or secrets."
+                ? "Only the Bot and what happened. Your computer can add a summary."
+                : "Only the Bot and what happened: “Chief of Staff needs you”."
+              : "Off: a short summary too, never message text or secrets."
           }
           disabled={phone && config.privacy === "title-only"}
           onCheckedChange={(checked) => save({ privacy: checked ? "title-only" : "summary" })}
@@ -438,12 +435,12 @@ export function PushSettings() {
         />
         <QuietHoursRow info={info} save={save} />
       </Section>
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5">
       <FoldedSettingsSection id="push-events" summary={`${events.filter(Boolean).length} of ${events.length} on`} targeted={targets.events} title="What gets pushed">
         <SwitchRow checked={config.events.needsYou} description="Approvals and questions waiting for you" onCheckedChange={(checked) => save({ events: { needsYou: checked } })} size="sm" disabled={phone && !(config.events.needsYou)} testId="push-event-needsYou" title="A Bot needs you" />
         <SwitchRow
         checked={config.events.needsYou && config.events.reminders !== false}
-        description="If nobody has seen the card: once 15 minutes after it arrived, once after 2 hours. Never while you're looking at that chat"
+        description="After 15 minutes and 2 hours, if nobody has seen it"
         disabled={!config.events.needsYou || (phone && !(config.events.needsYou && config.events.reminders !== false))}
         onCheckedChange={(checked) => save({ events: { reminders: checked } })}
         size="sm"
@@ -452,17 +449,17 @@ export function PushSettings() {
       />
         <SwitchRow
           checked={config.events.replyReady === true}
-          description="A Bot finished replying to you and you haven't seen it: the Bot's name only, never the reply"
+          description="Its name only, never the reply"
           onCheckedChange={(checked) => save({ events: { replyReady: checked } })}
           size="sm"
           disabled={phone && !(config.events.replyReady === true)}
           testId="push-event-replyReady"
           title="A Bot replied"
         />
-        <SwitchRow checked={config.events.routineDone} description="Scheduled and Run now; a silent routine never pushes" onCheckedChange={(checked) => save({ events: { routineDone: checked } })} size="sm" disabled={phone && !(config.events.routineDone)} testId="push-event-routineDone" title="A routine finished" />
+        <SwitchRow checked={config.events.routineDone} description="Scheduled or Run now; silent ones never push" onCheckedChange={(checked) => save({ events: { routineDone: checked } })} size="sm" disabled={phone && !(config.events.routineDone)} testId="push-event-routineDone" title="A routine finished" />
         <SwitchRow
           checked={config.events.failed}
-          description="In a routine or a chat you started, also when the Bot reports [ROUTINE_FAILURE]; the push names the kind of problem, never the Bot's words"
+          description="The kind of problem, never the Bot's words"
           onCheckedChange={(checked) => save({ events: { failed: checked } })}
           size="sm"
           disabled={phone && !(config.events.failed)}
@@ -471,7 +468,7 @@ export function PushSettings() {
         />
         <SwitchRow
           checked={config.events.limits !== false}
-          description="A reply hit your plan limit (with when it resets), or the daily cap paused a Bot's routines"
+          description="A plan limit, or the daily cap paused routines"
           onCheckedChange={(checked) => save({ events: { limits: checked } })}
           size="sm"
           disabled={phone && !(config.events.limits !== false)}
@@ -493,9 +490,9 @@ export function PushSettings() {
               testId="push-enabled"
               title="Push through ntfy"
             />
-            <div className="flex items-start gap-2 px-4 py-2.5" data-state={info.configured ? info.worker.state : "off"} data-testid="push-status" role="status">
+            <div className="flex items-start gap-2 px-3 py-2.5 sm:px-4" data-state={info.configured ? info.worker.state : "off"} data-testid="push-status" role="status">
               <span aria-hidden className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", status.tone === "ok" ? "bg-success" : status.tone === "warn" ? "bg-warning" : "bg-faint")} />
-              <span className={cn("min-w-0 text-[12px] max-md:text-[13.5px]", status.tone === "warn" ? "text-warning-foreground" : "text-muted-foreground")}>{status.text}</span>
+              <span className={cn("min-w-0 text-xs", status.tone === "warn" ? "text-warning-foreground" : "text-muted-foreground")}>{status.text}</span>
             </div>
             <ConnectionForm info={info} onResult={setMessage} />
           </FoldedSettingsSection>
@@ -515,7 +512,7 @@ export function PushSettings() {
               </SelectPopup>
             </Select>
           }
-          description="Per Bot. A burst within a few seconds arrives as one push."
+          description="Per Bot; a burst arrives as one push."
           title="At most"
         />
             <ClickOriginRow info={info} save={save} />
@@ -547,7 +544,7 @@ function ClickOriginRow(props: { readonly info: NotificationsInfo; readonly save
       }
       description={
         <>
-          <span className="font-mono text-[11.5px]" data-testid="push-click-origin">
+          <span className="font-mono text-xs" data-testid="push-click-origin">
             {current ?? "nowhere (no OpenBots address)"}
           </span>
           {differs ? <span> · this page is on {here}</span> : null}

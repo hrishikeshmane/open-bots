@@ -189,6 +189,46 @@ describe("RoomRouter", () => {
     expect(tomorrow.refused).toBeUndefined();
   });
 
+  it("a message over the budget (lowered below today's spend) pauses the room with its card and waits; Raise and resume sends it (QA MVP)", () => {
+    const roomy = { ...ctx, budget: 10_000 };
+    let step = onOwnerMessage(newRouter(ctx.today), { id: id(1), text: "x", mentions: ["researcher"] }, roomy);
+    step = reply(step.router, "a", 2, { tokens: 6000 }, roomy);
+    expect(step.router.state).toBe("active");
+    const lowered = { ...ctx, budget: 5000 };
+    const sent = onOwnerMessage(step.router, { id: id(3), text: "more", mentions: ["writer"] }, lowered);
+    expect(sent.refused).toBeUndefined();
+    expect(sent.wake).toBeNull();
+    expect(sent.log.map((line) => line.event?.code ?? line.kind)).toEqual(["owner", "budget"]);
+    expect(sent.log[1]).toMatchObject({ causation: { rootId: id(3) }, text: "This room used its 5k tokens for today." });
+    expect(sent.router).toMatchObject({ state: "paused", pausedReason: "budget", queue: [{ id: id(3), mentions: ["writer"] }] });
+    expect(onResume(sent.router, lowered).refused).toMatch(/Raise its budget/);
+    const raised = onResume(sent.router, { ...ctx, budget: 20_000 });
+    expect(raised.router.state).toBe("active");
+    expect(raised.wake?.slug).toBe("writer");
+    // With a turn still running, the message only waits: that turn's end pauses the room (nothing new wakes).
+    const running = onOwnerMessage(newRouter(ctx.today), { id: id(5), text: "x", mentions: ["researcher"] }, roomy);
+    const over = onOwnerMessage(running.router, { id: id(6), text: "more", mentions: [] }, { ...ctx, budget: 0 });
+    expect(over.refused).toBeUndefined();
+    expect(over.router.state).toBe("active");
+    expect(over.router.queue.map((queued) => queued.id)).toEqual([id(6)]);
+    expect(over.log.map((line) => line.kind)).toEqual(["owner"]);
+    // A stopped room whose stopped turn is still finishing: the message waits, and that turn's end
+    // pauses the room for its budget, card and all; nothing runs over budget (review r-mvp-polish).
+    const stopped = onStop(running.router, roomy);
+    expect(stopped.router).toMatchObject({ state: "paused", pausedReason: "stopped" });
+    const asked = onOwnerMessage(stopped.router, { id: id(7), text: "more", mentions: [] }, { ...ctx, budget: 0 });
+    expect(asked.refused).toBeUndefined();
+    expect(asked.wake).toBeNull();
+    const turnId = stopped.router.chain!.current!.id;
+    const ended = onTurnFinished(asked.router, { turnId, outcome: { kind: "timeout" } }, { ...ctx, budget: 0 });
+    expect(ended.wake).toBeNull();
+    expect(ended.router).toMatchObject({ state: "paused", pausedReason: "budget" });
+    expect(ended.log.some((line) => line.event?.code === "budget")).toBe(true);
+    expect(ended.router.chain?.rootId ?? ended.router.queue[0]?.id).toBe(id(7));
+    // Closed or short of Bots still refuses outright.
+    expect(onOwnerMessage({ ...step.router, state: "archived" }, { id: id(4), text: "x", mentions: [] }, lowered).refused).toBe("This room is closed.");
+  });
+
   it("pauses as soon as a message's last turn reaches the budget, not on the next send (v0.5 QA bug 6)", () => {
     const small = { ...ctx, budget: 3000 };
     let step = onOwnerMessage(newRouter(ctx.today), { id: id(1), text: "x", mentions: ["researcher", "writer"] }, small);

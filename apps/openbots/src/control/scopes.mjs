@@ -50,6 +50,7 @@ export const ROUTE_SCOPES = Object.freeze({
   "GET /v1/executor/available": "admin",
   "POST /v1/executor/apps": "admin",
   "POST /v1/executor/apps/custom": "admin",
+  "POST /v1/executor/apps/remove": "admin",
   "POST /v1/executor/held/release": "admin",
   "GET /v1/connectors": "read",
   "POST /v1/connectors/refresh": "admin",

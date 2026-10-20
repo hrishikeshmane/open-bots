@@ -648,6 +648,13 @@ export interface CatalogApp {
   readonly classes: Readonly<Record<ToolClassName, number>>;
 }
 
+/** POST /v1/executor/apps/remove: the app gone, the Bots that lost it (`failed`: their adapter refuses every call until re-granted). */
+export interface RemovedApp {
+  readonly removed: { readonly id: string; readonly slug: string; readonly name: string };
+  readonly bots: ReadonlyArray<string>;
+  readonly failed: ReadonlyArray<{ readonly botId: string; readonly error: string }>;
+}
+
 export interface ExecutorCatalog {
   readonly version: 1;
   /** False without Executor (no apps, mode null): a state, not an error. */
@@ -983,6 +990,8 @@ export type ControlResult<A> =
       readonly code?: string;
       /** Which refusal of that code, when the launcher says (push: `metadata`, `launcher_port`, `loopback`…). */
       readonly reason?: string;
+      /** What was done before the refusal, when the launcher says (Remove's `{ app, bots, failed }`). */
+      readonly detail?: Readonly<Record<string, unknown>>;
     };
 
 export interface ControlClientOptions {
@@ -1046,13 +1055,14 @@ export function makeControlClient(options: ControlClientOptions) {
     }
     const type = response.headers.get("content-type") ?? "";
     if (!response.ok) {
-      const body = type.includes("json") ? ((await response.json().catch(() => null)) as { error?: string; code?: string; reason?: string } | null) : null;
+      const body = type.includes("json") ? ((await response.json().catch(() => null)) as { error?: string; code?: string; reason?: string; detail?: unknown } | null) : null;
       return {
         ok: false,
         status: response.status,
         error: body?.error ?? `${method} ${path} failed (${response.status})`,
         ...(typeof body?.code === "string" ? { code: body.code } : {}),
         ...(typeof body?.reason === "string" ? { reason: body.reason } : {}),
+        ...(body?.detail !== null && typeof body?.detail === "object" && !Array.isArray(body.detail) ? { detail: body.detail as Record<string, unknown> } : {}),
       };
     }
     if (type.includes("json")) return { ok: true, value: (await response.json()) as A, etag: response.headers.get("etag") };
@@ -1289,6 +1299,8 @@ export function makeControlClient(options: ControlClientOptions) {
     addCatalogApp: (input: { readonly entry: string; readonly name?: string }) => call<AddedApp>("POST", "/v1/executor/apps", { json: input }),
     /** Adds a custom app from an MCP server URL (https, or http on this computer; grants it to no Bot). */
     addCustomApp: (input: { readonly name: string; readonly url: string }) => call<AddedApp>("POST", "/v1/executor/apps/custom", { json: input }),
+    /** Removes an app from Executor; every Bot granted it loses it first (a failed delete: 502 `delete_failed`, `detail` names them). */
+    removeApp: (id: string) => call<RemovedApp>("POST", "/v1/executor/apps/remove", { json: { id } }),
     /** Gives a held-back slug back once its app is gone from Executor (409 `still_there` before). */
     releaseHeldApp: (slug: string) => call<{ readonly released: string }>("POST", "/v1/executor/held/release", { json: { slug } }),
     /** A one-use pairing link into Executor's own dashboard (add apps from its catalog). */

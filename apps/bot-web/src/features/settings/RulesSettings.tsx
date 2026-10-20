@@ -73,20 +73,20 @@ export function RulesSettings() {
     return result.ok ? null : (result.error ?? "failed");
   };
   return (
-    <Section description={'Every "Always allow" your Bots have: each answers exactly what it shows, and Revoke stops it at the next card.'} id="rules" title="Rules">
-      <div className="grid gap-2 px-3 py-2.5" data-testid="settings-rules-list">
+    <Section id="rules" title="Rules">
+      <div className="grid gap-2 px-3 py-3 sm:px-4" data-testid="settings-rules-list">
         {problems.map((bot) => (
           <p className="text-xs text-error-foreground" data-testid="settings-rules-problem" key={bot.slug}>
             {bot.name}: {bot.error !== null ? `couldn't read its rules (${bot.error})` : `its rules answer nothing until this is fixed: ${bot.view?.problem}`}
           </p>
         ))}
         {list === null ? (
-          <p className="text-[13px] text-faint" data-testid="settings-rules-reading">
+          <p className="text-sm text-faint" data-testid="settings-rules-reading">
             Reading rules…
           </p>
         ) : rows.length === 0 ? (
-          <p className="text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="settings-rules-empty">
-            No saved rules. "Always allow" on a Bot's card saves one, for exactly what the card showed.
+          <p className="text-sm text-muted-foreground" data-testid="settings-rules-empty">
+            No saved rules. "Always allow" on a card saves one for exactly what it showed; Revoke stops it.
           </p>
         ) : (
           <RowList label="Saved rules of every Bot">

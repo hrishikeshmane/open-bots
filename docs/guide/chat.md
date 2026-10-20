@@ -12,9 +12,14 @@
 - Point at one of your messages (or long-press it on a phone) to quote, copy, react or **Send
   again**; on your last one, **Edit as a new message**. Nothing is taken back: both add a new
   message.
-- The details pane (**Ctrl+\\**) shows the Bot's apps, chats, routines, memory, files and usage.
+- The Bot's name sits in a small pill at the top of the chat. Tap it (or press **Ctrl+\\**) for the
+  Bot's panel: its profile and chats, then **More** for rules, usage, routines, memory, files and
+  apps.
+- The pill's shield means the Bot asks first. When something lets a Bot act without asking (a saved
+  rule, **Allow edits this session**, a paused app), the pill says so in words until you revoke it.
+  Tap it to see what.
 - Each Bot keeps what it learns in plain files: `MEMORY.md` (its notes) and `USER.md` (about you).
-  **Memory** in the details pane shows them, with search and edit.
+  **Memory** in the Bot's panel (under **More**) shows them, with search and edit.
 
 ## Approvals
 
@@ -44,7 +49,7 @@ waiting it says `1/N`, and the composer still works, so you can tell the Bot to 
 ## Side chats
 
 Besides its home chat, a Bot can have more chats: **New chat** (the **+** next to **Chats** in the
-details pane). A side chat has the same persona, memory, apps and rules, but doesn't see the home
+Bot's panel). A side chat has the same persona, memory, apps and rules, but doesn't see the home
 chat. Rename, archive or delete side chats there; the home chat can't be archived or deleted.
 Deleting a chat removes its messages; what the Bot saved to memory or files stays.
 
@@ -58,7 +63,7 @@ A routine can run in a fresh chat each time, so it doesn't fill the home chat
   takes them.
 - **Out:** a Bot saves files in its `out/` folder and links them in its reply. They show as file
   cards with **Preview** and **Download**.
-- The Bot's **Files** page (and the Files section in the details pane) lists both, newest first,
+- The Bot's **Files** page (and the Files section in the Bot's panel) lists both, newest first,
   with previews for images, PDF, text, Markdown and CSV. Everything else downloads.
 - A Bot may keep 200 MB and 300 files in `inbox/`.
 - Codex Bots write text files only ([Codex Bots](codex-bots.md)).

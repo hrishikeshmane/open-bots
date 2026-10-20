@@ -36,13 +36,13 @@ export function IdentitySection(props: DetailsSectionProps) {
   const model = modelLabel(info, bot.model);
   const sub = [bot.role, model].filter(Boolean).join(" · ");
   return (
-    <div className="group/ident relative flex flex-col gap-3 max-md:items-center max-md:gap-2.5 max-md:text-center" data-testid="details-identity">
+    <div className="group/ident relative flex flex-col gap-3 px-3 sm:px-4 max-md:items-center max-md:gap-2.5 max-md:text-center" data-testid="details-identity">
       <BotAvatar color={bot.color} label={bot.name} shape={bot.shape} size={phone ? 84 : 52} />
       {/* w-full: under the phone sheet's items-center a shrink-wrapped block clips on both sides (QA-038). */}
       <div className="w-full min-w-0">
         {/* The name identifies the Bot: it wraps (two lines here, three in the sheet), never cut silently (QA-041). */}
         <div
-          className="line-clamp-2 text-base font-semibold tracking-[-0.01em] [overflow-wrap:anywhere] text-strong max-md:line-clamp-3 max-md:text-xl"
+          className="line-clamp-2 text-base font-semibold [overflow-wrap:anywhere] text-foreground max-md:line-clamp-3 max-md:text-xl"
           data-testid="details-name"
           title={bot.name}
         >
@@ -50,7 +50,7 @@ export function IdentitySection(props: DetailsSectionProps) {
         </div>
         {sub ? (
           <div
-            className="mt-0.5 truncate text-[12.5px] text-muted-foreground max-md:text-sm"
+            className="mt-0.5 truncate text-xs text-muted-foreground max-md:text-sm"
             data-testid="details-sub"
             title={bot.model ? `${sub} (${bot.model.instanceId} · ${bot.model.model})` : sub}
           >
@@ -59,13 +59,13 @@ export function IdentitySection(props: DetailsSectionProps) {
         ) : null}
       </div>
       {/* Long URLs and email addresses break anywhere instead of running out of the pane. */}
-      {bot.description ? <p className="w-full text-[13px] leading-[1.55] [overflow-wrap:anywhere] text-muted-foreground max-md:text-[15px]">{bot.description}</p> : null}
+      {bot.description ? <p className="w-full text-sm leading-relaxed [overflow-wrap:anywhere] text-muted-foreground">{bot.description}</p> : null}
       {/* What it can do, at the top (simplify §6 rows 5 and 6, QA v0.4 B12): the chat header's line
           ("Asks first · 1 rule · Gmail"), then what it can reach from the launcher's grant (research 16
           §6 #4). A tap opens its Rules while it has some, else its Apps. */}
       <button
         className={cn(
-          "-mx-1 flex w-[calc(100%+0.5rem)] items-start gap-1.5 rounded-md px-1 py-0.5 text-start text-[12.5px] leading-[1.5] transition-colors hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none max-md:min-h-11 max-md:items-center max-md:justify-center max-md:text-center max-md:text-sm",
+          "-mx-1 flex w-[calc(100%+0.5rem)] items-start gap-1.5 rounded-md px-1 py-0.5 text-start text-xs leading-normal transition-colors hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none max-md:min-h-11 max-md:items-center max-md:justify-center max-md:text-center max-md:text-sm",
           line.tone === "default" ? "text-muted-foreground hover:text-foreground" : "text-warning-foreground",
         )}
         data-opens={line.opens ?? undefined}
@@ -74,7 +74,7 @@ export function IdentitySection(props: DetailsSectionProps) {
         title={line.description}
         type="button"
       >
-        {line.tone === "default" ? <ShieldCheckIcon aria-hidden="true" className="mt-[3px] size-3.5 shrink-0 max-md:mt-0" /> : <TriangleAlertIcon aria-hidden="true" className="mt-[3px] size-3.5 shrink-0 max-md:mt-0" />}
+        {line.tone === "default" ? <ShieldCheckIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 max-md:mt-0" /> : <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 max-md:mt-0" />}
         <span className="min-w-0 [overflow-wrap:anywhere]">
           <span className="block font-medium text-foreground" data-asks-first={line.asksFirst ? "" : undefined} data-testid="details-asks-first">
             {[line.mode, line.rules].filter(Boolean).join(" · ")}
@@ -90,7 +90,7 @@ export function IdentitySection(props: DetailsSectionProps) {
         <Button
           aria-label={`Edit ${bot.name}`}
           // Touch has no hover (B14): on a coarse pointer it always shows, as a 44px target.
-          className="absolute end-0 top-0 opacity-0 transition-opacity group-hover/ident:opacity-100 focus-visible:opacity-100 pointer-coarse:-end-2 pointer-coarse:-top-2 pointer-coarse:size-11 pointer-coarse:opacity-100"
+          className="absolute end-2 top-0 opacity-0 transition-opacity group-hover/ident:opacity-100 focus-visible:opacity-100 pointer-coarse:-end-2 pointer-coarse:-top-2 pointer-coarse:size-11 pointer-coarse:opacity-100"
           render={<Link params={{ slug: bot.slug }} to={EDIT_ROUTE} />}
           size="icon-sm"
           title="Edit name, persona and model"

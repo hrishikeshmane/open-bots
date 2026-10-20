@@ -317,6 +317,21 @@ try {
   const back = JSON.parse(fs.readFileSync(path.join(scratch, "connectors", scout.slug, "installed.json"), "utf8")) as { entry: { args: Array<string> } };
   check("ui: once it's gone from Executor, Check again gives Scout team-wiki back", back.entry.args[back.entry.args.indexOf("--apps") + 1]!.includes("team-wiki:read"), back.entry.args);
 
+  // A custom app comes out the way it went in (QA MVP: its tile had no "⋯"): Remove takes it from Scout first, then from Executor.
+  await page.goto(`${web}/apps`);
+  await page.waitFor("[data-testid=app-row][data-app=team-wiki] [data-testid=app-more]", { timeout: 20_000 });
+  await page.click("[data-testid=app-row][data-app=team-wiki] [data-testid=app-more]");
+  await page.waitFor("[data-testid=remove-app]");
+  await page.click("[data-testid=remove-app]");
+  await page.waitFor("[data-testid=remove-app-dialog]");
+  const removeWords = (await page.evaluate(`${q("[data-testid=remove-app-dialog]")}.textContent`)) as string;
+  await shoot("remove-app", "[data-testid=remove-app-dialog]");
+  await page.click("[data-testid=confirm-remove-app]");
+  await page.waitFor(() => !document.querySelector("[data-testid=remove-app-dialog]") && !document.querySelector("[data-testid=app-row][data-app=team-wiki]"), { timeout: 20_000 });
+  const afterRemove = await control.connectors(scout.slug);
+  const fixtureApps = (JSON.parse(fs.readFileSync(fakeFixture, "utf8")) as { apps: Array<{ slug: string }> }).apps.map((app) => app.slug);
+  check("ui: a custom app's \"⋯\" removes it: the dialog names Scout, Scout's grant no longer has it, Executor no longer lists it", /Scout/.test(removeWords) && afterRemove.ok && !JSON.stringify(afterRemove.value).includes("team-wiki") && !fixtureApps.includes("team-wiki"), { removeWords, grant: afterRemove.ok ? afterRemove.value.allowlist : afterRemove.error, fixtureApps });
+
   // The rest runs on its own fake Executor: Gmail never signed in, Slack about to expire.
   fakeExecutor(false);
   // Scout reads Slack already (granted while Slack was signed in), then Slack's sign-in expires.

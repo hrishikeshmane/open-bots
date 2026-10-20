@@ -71,7 +71,7 @@ export const DEFAULT_PREFS: Prefs = Object.freeze({
   newBotIntro: true,
   welcome: Object.freeze({ seenAt: null }),
   roster: Object.freeze({ showRawT3Projects: false, sectionOrder: Object.freeze([]), pinOrder: Object.freeze([]) }),
-  chat: Object.freeze({ tintedBubbles: true }),
+  chat: Object.freeze({ tintedBubbles: false }),
 });
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

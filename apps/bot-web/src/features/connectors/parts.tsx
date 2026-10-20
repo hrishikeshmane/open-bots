@@ -23,7 +23,7 @@ export const LINK_TAP = "max-md:inline-flex max-md:min-h-11 max-md:items-center"
 import { setUnsandboxedConnectors, type Loadable } from "../../lib/connectors";
 
 /** The app's brand tile, from its Executor slug. */
-export function AppMark(props: { readonly slug: string; readonly size?: 14 | 16 | 20; readonly className?: string }) {
+export function AppMark(props: { readonly slug: string; readonly size?: 14 | 16 | 20 | 32 | 40; readonly className?: string }) {
   return <AppTile app={connectorApp(props.slug)} className={props.className} size={props.size ?? 20} />;
 }
 
@@ -68,7 +68,26 @@ export function Notice(props: { readonly title: string; readonly children: React
 }
 
 /** A titled card of rows, like Settings. */
-export function Section(props: { readonly title: string; readonly description?: ReactNode; readonly actions?: ReactNode; readonly children: ReactNode; readonly testId?: string }) {
+export function Section(props: {
+  readonly title: string;
+  readonly description?: ReactNode;
+  readonly actions?: ReactNode;
+  readonly children: ReactNode;
+  readonly testId?: string;
+  /** Grok's apps grid (calm-ui §1.7): two columns of tiles on the page itself, no card around them. */
+  readonly grid?: boolean;
+}) {
+  if (props.grid) {
+    return (
+      <section className="grid gap-1.5" data-testid={props.testId}>
+        <div className="flex items-center gap-3 px-1">
+          <h2 className="min-w-0 flex-1 text-sm text-foreground/70">{props.title}</h2>
+          {props.actions}
+        </div>
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 sm:grid-cols-2">{props.children}</div>
+      </section>
+    );
+  }
   return (
     <section className="grid gap-2" data-testid={props.testId}>
       <div className="flex items-end gap-3 px-1 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">

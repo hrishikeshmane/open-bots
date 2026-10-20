@@ -20,6 +20,8 @@ After every T3 bump, run `npm run sync-ui` to list the upstream changes, then
 | `src/chat/ComposerBanner.tsx` | `apps/web/src/components/chat/ComposerBanner.tsx` | copy | `88d104a35f` |
 | `src/chat/ComposerBannerStack.tsx` | `apps/web/src/components/chat/ComposerBannerStack.tsx` | copy | `88d104a35f` |
 | `src/chat/ComposerControl.tsx` | `apps/web/src/components/chat/ComposerControl.tsx` | copy | `88d104a35f` |
+| `src/chat/ComposerPrimaryActions.tsx` | `apps/web/src/components/chat/ComposerPrimaryActions.tsx` | adapted | `88d104a35f` | the send and stop buttons as upstream (markup, classes, SVGs); the pending-action menu, stage backdrop art, compact-history toggle and dispatch logic dropped
+| `src/chat/ComposerSurface.tsx` | `apps/web/src/components/chat/ComposerSurface.tsx` | copy | `88d104a35f` |
 | `src/chat/HtmlRenderDocument.tsx` | `apps/web/src/components/files/BrowserDocumentFrame.tsx` | adapted | `88d104a35f` | HtmlRenderDocument only; theme is a prop instead of useHtmlRenderTheme
 | `src/chat/HtmlRenderFrame.tsx` | `apps/web/src/components/chat/HtmlRenderFrame.tsx` | adapted | `88d104a35f` | props only: src/failed/theme/onOpen replace the asset-URL hooks and ChatFileAttachment
 | `src/chat/PendingApproval.tsx` | `apps/web/src/components/chat/ComposerPendingApprovalPanel.tsx` | adapted | `88d104a35f` | with ComposerPendingApprovalActions.tsx; our approval rows and labels (bot-kit), Deny and Allow once visible, Always allow in the menu with its scope
@@ -59,6 +61,7 @@ After every T3 bump, run `npm run sync-ui` to list the upstream changes, then
 | `src/components/select.tsx` | `apps/web/src/components/ui/select.tsx` | copy | `88d104a35f` |
 | `src/components/separator.tsx` | `apps/web/src/components/ui/separator.tsx` | copy | `88d104a35f` |
 | `src/components/SettingsGroup.tsx` | `apps/web/src/components/settings/SettingsGroup.tsx` | copy | `88d104a35f` |
+| `src/components/settingsLayout.tsx` | `apps/web/src/components/settings/settingsLayout.tsx` | adapted | `88d104a35f` | SettingsSection, SettingsRow, SettingsUnavailableGroup as upstream; the settings-search targets and the project/environment scope (inheritance, reset, inert permission control) dropped; `disabled` sets aria-disabled
 | `src/components/sheet.tsx` | `apps/web/src/components/ui/sheet.tsx` | copy | `88d104a35f` |
 | `src/components/skeleton.tsx` | `apps/web/src/components/ui/skeleton.tsx` | copy | `88d104a35f` |
 | `src/components/spinner.tsx` | `apps/web/src/components/ui/spinner.tsx` | copy | `88d104a35f` |
@@ -69,6 +72,8 @@ After every T3 bump, run `npm run sync-ui` to list the upstream changes, then
 | `src/components/toggle.tsx` | `apps/web/src/components/ui/toggle.tsx` | copy | `88d104a35f` |
 | `src/components/tooltip.tsx` | `apps/web/src/components/ui/tooltip.tsx` | copy | `88d104a35f` |
 | `src/components/wizard.tsx` | `apps/web/src/components/ui/wizard.tsx` | copy | `88d104a35f` |
+| `src/components/WorkspaceBreadcrumb.tsx` | `apps/web/src/components/WorkspaceBreadcrumb.tsx` | copy | `88d104a35f` |
+| `src/components/WorkspacePageContainer.tsx` | `apps/web/src/components/WorkspacePageContainer.tsx` | copy | `88d104a35f` |
 | `src/hooks/useCopyToClipboard.ts` | `apps/web/src/hooks/useCopyToClipboard.ts` | copy | `88d104a35f` |
 | `src/hooks/useStableCallback.ts` | `apps/web/src/hooks/useStableCallback.ts` | copy | `88d104a35f` |
 | `src/lib/env.ts` | `apps/web/src/env.ts` | adapted | `88d104a35f` | isElectron is always false in bot-web

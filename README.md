@@ -68,23 +68,23 @@ Step by step: [Your phone](docs/guide/remote-access.md).
 ## Rooms
 
 A room is one conversation with 2 to 4 of your Bots.
-Press Ctrl+K and pick **New room…**. Name nobody and the lead answers. `@Name` wakes that Bot.
+Press Ctrl+K and pick **New room…**, or pick **New room** on the New Bot page. Name nobody and the lead answers. `@Name` wakes that Bot.
 Each Bot keeps its own folder and asks before it acts.
-A daily token budget caps the room. **Stop room** stops it.
+A daily token budget caps the room: 1M tokens by default. **Stop room** stops it.
 Claude Bots only for now. More: [Rooms](docs/guide/rooms.md).
 
-<img src="docs/showcase/room-1440-dark.png" width="560" alt="A room called Offsite: Research Analyst and Expense Manager answer a question about Lisbon in turn, then Chief of Staff, the lead">
+<img src="docs/showcase/room-1440-dark.png" width="560" alt="A room called Offsite: Research Analyst and Expense Manager answer a question about Lisbon in turn, then Chief of Staff, the lead, works on the next one; under the composer, 33k of the 1M daily budget used">
 
 ## Connect apps
 
-1. Open **Connect apps** in the account menu and press **Turn on apps**.
+1. Press **Connect apps** at the bottom of the sidebar, then **Turn on apps**.
 2. Add an app and press **Connect** to sign in.
-3. Give a Bot access in its **Apps** page, or from the chat when it asks.
+3. Give a Bot an app: tap its name at the top of its chat, then **More › Apps**. Or answer it in the chat when it asks.
 
 A new app starts read only. Writes, sends and deletes still ask.
 More: [Connected apps](docs/guide/connectors.md).
 
-<img src="docs/showcase/connect-apps-1440-dark.png" width="560" alt="Connect apps: Gmail and Google Calendar signed in, Slack ready to connect">
+<img src="docs/showcase/connect-apps-1440-dark.png" width="560" alt="Connect apps: Gmail and Google Calendar connected, Slack ready to connect, and Notion, GitHub, Linear and Atlassian to add">
 
 ## Safety
 

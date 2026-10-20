@@ -30,7 +30,7 @@ import {
 import { STATE_MARKER, hasStateMarker } from "../src/paths.mjs";
 import { purgeRefusal, runUninstall, uninstallPlan } from "../src/uninstall.mjs";
 import { fetchRelease, runUpdate, supervisorVersion } from "../src/update.mjs";
-import { handOffArgs, newerVersion, osRelease, sandboxPackagesCommand } from "../src/setup.mjs";
+import { handOffArgs, newerVersion, osRelease, probeSettled, sandboxPackagesCommand } from "../src/setup.mjs";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-install-test-"));
 after(() => {
@@ -495,5 +495,16 @@ describe("setup.mjs helpers", () => {
     assert.equal(newerVersion("0.4.0", "0.4.0"), false);
     assert.equal(newerVersion("0.4.0", "0.4.0-rc.1"), true);
     assert.deepEqual(osRelease('ID="amzn"\nVERSION_ID="2"\nPRETTY_NAME="Amazon Linux 2"\n'), { ID: "amzn", VERSION_ID: "2", PRETTY_NAME: "Amazon Linux 2" });
+  });
+
+  it("waits for the server's sign-in probe past a cached old answer, and takes signed in at once (QA MVP: Bedrock read \"not yet\")", () => {
+    const asked = Date.parse("2026-10-20T10:00:00.000Z");
+    const bots = (authStatus) => ({ configured: true, authenticated: authStatus === "authenticated", authStatus });
+    assert.equal(probeSettled(bots("authenticated"), "2026-10-19T08:00:00.000Z", asked), true);
+    assert.equal(probeSettled(bots("unauthenticated"), "2026-10-19T08:00:00.000Z", asked), false);
+    assert.equal(probeSettled(bots("unauthenticated"), "2026-10-20T10:00:01.000Z", asked), true);
+    assert.equal(probeSettled(bots("unknown"), "2026-10-20T10:00:01.000Z", asked), true);
+    assert.equal(probeSettled(bots("unauthenticated"), null, asked), false);
+    assert.equal(probeSettled({ configured: false, authenticated: false, authStatus: null }, "2026-10-20T10:00:01.000Z", asked), false);
   });
 });

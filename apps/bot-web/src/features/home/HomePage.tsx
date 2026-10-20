@@ -4,7 +4,6 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon, GaugeIcon, PlusIcon } from "lucide-react";
 
-import { PageHeader } from "../../app/shell/PageHeader";
 import { useBotCount } from "../../lib/bots";
 import { usePlanNotice } from "../../lib/limits";
 import { ConnectionNotice } from "../connection/ConnectionNotice";
@@ -37,7 +36,8 @@ function PlanWarning(props: { readonly notice: PlanNotice }) {
  * "/" on desktop and tablet (phones show the roster here instead, AppShell): a quiet empty state
  * on T3's Empty (simplify-v04 change 4, P11), with at most one banner above it, only while
  * something keeps Bots from running (readiness, the connection, the 80% plan warning). No
- * dashboard of plumbing, no ⌘K hint (the search button's tooltip and the `?` sheet have it).
+ * dashboard of plumbing, no ⌘K hint (the search button's tooltip and the `?` sheet have it), and
+ * no header bar (calm-ui §1.2: the sidebar already says where you are).
  */
 export function HomePage() {
   const { environment, health, report } = useReadiness();
@@ -47,25 +47,21 @@ export function HomePage() {
   const copy = homeEmptyCopy(bots);
   return (
     <>
-      <PageHeader title="Home" />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain" data-testid="home">
         <div className="mx-auto grid w-full max-w-(--chat-max-width) gap-4 px-4 pt-6 empty:hidden sm:px-6">
           <ConnectionNotice showNone />
           {/* Readiness once, and only while something keeps Bots from running (simplify-v04 change 2). */}
           {connected && !report.ready ? (
+            // A quiet row, not a card (design review 13): the glyph, what's next, a chevron.
             <Link
-              className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-border-soft bg-surface px-4 py-3 shadow-card hover:bg-row-hover"
+              className="flex min-w-0 items-center gap-2 self-center rounded-full px-3 py-1.5 text-xs text-muted-foreground hover:bg-row-hover hover:text-foreground"
               data-testid="home-readiness"
               to="/welcome"
             >
               <StatusGlyph status={report.blocked.some((item) => item.status === "error") ? "error" : "todo"} />
-              <span className="min-w-0">
-                <span className="block text-[13.5px] font-medium text-strong">
-                  Finish setting up
-                </span>
-                <span className="block truncate text-[12.5px] text-muted-foreground">{setupNextLine(report)}</span>
-              </span>
-              <ChevronRightIcon className="size-3.5 text-faint" />
+              <span className="font-medium text-foreground">Finish setting up</span>
+              <span className="min-w-0 truncate">{setupNextLine(report)}</span>
+              <ChevronRightIcon className="size-3.5 shrink-0 text-faint" />
             </Link>
           ) : null}
           {connected ? <PlanWarning notice={plan} /> : null}

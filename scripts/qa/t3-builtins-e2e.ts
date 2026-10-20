@@ -22,12 +22,15 @@
 //      (7a); with the user's own HOME (OPEN_BOTS_DEDICATED_HOME=0) it DOES write into the canary, so
 //      the check above can see it (7b).
 //
-//   node scripts/qa/t3-builtins-e2e.ts [--t3-port 4841 --control-port 4842] [--fake-only] [--skip-control] [--keep]
+//   node scripts/qa/t3-builtins-e2e.ts [--t3-port 4841 --control-port 4842] [--real-cli] [--skip-control] [--keep]
 //
-// The real `claude` and `codex` (T3's status probes only) run with the scratch $HOME: the Bedrock
-// login comes from the inherited environment, and the shared dev state's sandbox tools are copied in
-// (without them the required sandbox keeps claude-bots from starting, and T3 cannot verify its login).
-// --fake-only: no real CLI at all (steps 2-4 on the fake agent; no 5 or 7). --skip-control: no 7.
+// By default no real CLI runs (QA MVP: it probed the PATH `claude` and `codex`): stand-in `claude`
+// and `codex` come first on PATH (they answer `--version` and log every run), and steps 2-4 run on
+// the fake agent (no 5 or 7). `--real-cli` runs the real `claude` and `codex` (T3's status probes
+// only) with the scratch $HOME: the Bedrock login comes from the inherited environment, and the
+// shared dev state's sandbox tools are copied in (without them the required sandbox keeps
+// claude-bots from starting, and T3 cannot verify its login). `--fake-only` is the default's old
+// name. --skip-control: no 7.
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -52,6 +55,7 @@ const { values } = parseArgs({
     "t3-port": { type: "string", default: "4841" },
     "control-port": { type: "string", default: "4842" },
     "fake-only": { type: "boolean", default: false },
+    "real-cli": { type: "boolean", default: false },
     "skip-control": { type: "boolean", default: false },
     keep: { type: "boolean", default: false },
   },
@@ -59,7 +63,7 @@ const { values } = parseArgs({
 for (const port of [values["t3-port"]!, values["control-port"]!]) {
   if (["3773", "3774", "4773", "4779", "5174"].includes(port)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's T3; 4773/4779/5174 the shared dev server)`);
 }
-const fakeOnly = values["fake-only"] === true;
+const fakeOnly = values["real-cli"] !== true;
 
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -97,7 +101,17 @@ if (toolsCopied) {
   fs.copyFileSync(path.join(realLayout.toolsDir, "sandbox-tools.json"), path.join(state, "tools", "sandbox-tools.json"));
 }
 
+// Without --real-cli, stand-ins first on PATH: what T3 probes at start (`codex --version`) never reaches the host's own.
+const standIns = path.join(root, "stand-ins");
+const standInLog = path.join(root, "stand-ins.log");
+if (fakeOnly) {
+  fs.mkdirSync(standIns);
+  for (const [name, version] of [["claude", "2.1.296 (Claude Code)"], ["codex", "codex-cli 0.200.0"]] as const) {
+    fs.writeFileSync(path.join(standIns, name), `#!/bin/sh\nprintf '%s %s\\n' ${name} "$*" >> ${JSON.stringify(standInLog)}\nif [ "$1" = "--version" ]; then echo ${JSON.stringify(version)}; exit 0; fi\nexit 97\n`, { mode: 0o755 });
+  }
+}
 const env: Record<string, string> = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
+if (fakeOnly) env.PATH = `${standIns}:${env.PATH ?? "/usr/bin:/bin"}`;
 for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_SERVER_PORT", "OPEN_BOTS_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]) delete env[name];
 Object.assign(env, {
   HOME: home,
@@ -258,7 +272,7 @@ try {
     const botsView = await withT3Script(t3(), (client) => client.thread(botsThread));
     check("2 a thread starts on claude-bots (no turn sent)", typeof botsThread === "string" && botsView.messages.length === 0 && !botsView.running, { threadId: botsThread, messages: botsView.messages.length });
   } else {
-    note("--fake-only: claude-bots is not set up; no real claude or codex runs");
+    note("stand-ins only (no --real-cli): claude-bots is not set up; no real claude or codex runs");
   }
   const fakeThread = await withT3Script(t3(), (client) => client.launchThread({ projectId, title: "On the fake agent", model: FAKE, runtimeMode: "approval-required" }));
   const reply = await ask(fakeThread, "hello from the built-ins QA");
@@ -328,6 +342,10 @@ try {
   check("6 nothing under the scratch ~/.claude, ~/.claude.json, ~/.codex, ~/.mcp.json was created, changed or removed", canary.clean, canary);
   const strays = [...seen.values()].filter((entry) => !insideRoot(entry.configDir ?? undefined) || entry.configDir === home);
   check(`6 every claude/codex process the run started (${seen.size}) had its own config dir under the scratch state`, strays.length === 0 && (fakeOnly || seen.size > 0), { strays, seen: [...seen.values()].map((entry) => `${entry.name.slice(0, 80)} → ${entry.configDir}`) });
+  if (fakeOnly) {
+    const runs = fs.existsSync(standInLog) ? fs.readFileSync(standInLog, "utf8").trim().split("\n").filter(Boolean) : [];
+    check(`6 no real claude or codex ran: only the stand-ins, probed (${runs.length} runs: ${[...new Set(runs)].join("; ") || "none"})`, runs.every((line) => / --version$| --help$/.test(line)), runs);
+  }
 
   // ---- 7. control: a built-in with no home of its own writes into the canary ---------------------------
   // T3 runs with the dedicated $HOME (<state>/home, FOUNDATION §11h), so such a built-in writes into

@@ -23,7 +23,7 @@ import { useDetailsBot } from "./useDetailsBot";
 /**
  * F3, the Bot details pane (PLAN "F3 Details / profile pane"): identity, Chats (its home chat and
  * side chats, docs/hld/side-chats.md), Computer, Usage this week, Notifications, Routines and Memory, as details sections for a Bot selection (the shell
- * places them: desktop column, tablet drawer, phone sheet with Done). Plus two pages under the
+ * places them: desktop column, tablet drawer, phone sheet with Done; Profile and Chats open, the rest under "More"). Plus two pages under the
  * Bot: `/bots/:slug/memory` (every memory file: search, view, edit) and `/bots/:slug/computer`
  * (the Bot's browser, live). Routines are in the palette for the selected Bot.
  */
@@ -82,10 +82,11 @@ export default defineFeature({
   details: [
     { id: "details.identity", order: 20, title: "Profile", bare: true, when: isBot, component: IdentitySection },
     { id: "details.chats", order: 25, title: "Chats", bare: true, when: isBot, component: ChatsSection },
-    { id: "details.overview", order: 30, title: "Computer and usage", bare: true, when: isBot, component: OverviewSection },
+    { id: "details.overview", order: 30, title: "Usage and notifications", bare: true, when: isBot, component: OverviewSection },
     { id: "details.routines", order: 40, title: "Routines", bare: true, when: isBot, component: RoutinesSection },
     { id: "details.memory", order: 50, title: "Memory", bare: true, when: isBot, component: MemorySection },
-    // Rules sit in the panel's top block, under "Asks first" (simplify §6 row 6, QA v0.4 B12).
+    // Rules lead the panel's "More" fold (calm-ui §1.8); "Asks first" in Profile counts them and a tap
+    // opens the fold at them (revealDetailsSection); a paused rule opens it by itself (fold.tsx).
     { id: "details.rules", order: 22, title: "Rules", bare: true, when: isBot, component: RulesSection },
   ],
   commands: [

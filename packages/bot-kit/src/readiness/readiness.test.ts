@@ -286,6 +286,11 @@ describe("readinessReport", () => {
     expect(byId(notRegistered, "bots-instance")).toMatchObject({ status: "todo", action: "ensure-bots" });
     const withoutControl = readinessReport(input({ control: { state: "missing" }, bots: bots({ configured: false, authenticated: false }) }));
     expect(byId(withoutControl, "bots-instance")?.action).toBeNull();
+    // The setup wizard shows these: plain words, no instance ids (QA MVP).
+    for (const report of [noSettings, notRegistered]) {
+      for (const id of ["bots-instance", "bots-login"]) expect(byId(report, id)?.summary).not.toMatch(/claude-bots|instance|CLAUDE_CONFIG_DIR/);
+    }
+    expect(byId(notRegistered, "bots-instance")?.summary).toBe("Your Bots aren't set up on the chat server yet.");
     expect(byId(withoutControl, "control")).toMatchObject({ status: "warning", action: "pair-control", commands: ["npm run t3 -- pair --web-port 5177"] });
     expect(byId(withoutControl, "sandbox")).toMatchObject({ status: "unknown", blocking: true });
     // Without the launcher the sandbox cannot be verified: not ready, but not "failing" either.

@@ -33,12 +33,12 @@ export function RoutineZoneSection() {
     if (!result.ok) setError(result.error);
   };
   return (
-    <Section description="When routines run: on your clock, whatever the server's is." id="routines" title="Routines">
+    <Section id="routines" title="Routines">
       <Row
         description={
           clock.status === "no-control"
             ? "Pair with this server's launcher to keep a time zone for routines."
-            : `Routine times and proposals are ${saved} time unless a routine names its own zone.${info ? ` The server's clock is ${info.serverTimeZone}; OpenBots converts, daylight saving included.` : ""}`
+            : `Routines run on ${saved} time unless one names its own zone.${info && info.serverTimeZone !== saved ? ` The server is on ${info.serverTimeZone}.` : ""}`
         }
         testId="routine-zone-row"
         title="Time zone"

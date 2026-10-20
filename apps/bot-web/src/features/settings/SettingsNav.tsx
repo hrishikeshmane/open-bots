@@ -25,8 +25,8 @@ export function SettingsSidebarNav() {
   const current = settingsSectionOf(useLocation({ select: (location) => location.hash }));
   return (
     <div className="grid gap-0.5" data-testid="settings-nav">
-      <Link className="mb-2 flex h-8 items-center gap-2 rounded-lg px-2.5 text-[13px] text-muted-foreground hover:bg-row-hover hover:text-foreground" data-testid="settings-nav-back" to="/">
-        <ArrowLeftIcon className="size-3.5" />
+      <Link className="mb-2 flex h-8 items-center gap-2 rounded-lg px-2.5 text-sm text-muted-foreground hover:bg-row-hover hover:text-foreground" data-testid="settings-nav-back" to="/">
+        <ArrowLeftIcon className="size-4" />
         Back
       </Link>
       {SETTINGS_SECTIONS.map((section) => {
@@ -36,7 +36,7 @@ export function SettingsSidebarNav() {
           <Link
             aria-current={active ? "page" : undefined}
             className={cn(
-              "flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
               active ? "bg-row-active font-medium text-strong shadow-row" : "text-foreground hover:bg-row-hover",
             )}
             data-section={section.id}
@@ -46,7 +46,7 @@ export function SettingsSidebarNav() {
             key={section.id}
             to="/settings"
           >
-            <Icon className={cn("size-3.5 shrink-0", active ? "text-strong" : "text-muted-foreground")} />
+            <Icon className={cn("size-4 shrink-0", active ? "text-strong" : "text-muted-foreground")} />
             {section.title}
           </Link>
         );
@@ -74,7 +74,7 @@ export function SectionChips(props: { readonly current: SettingsSectionId }) {
           // The router marks every /settings link current (it ignores the hash): ours says which.
           data-current={section.id === props.current || undefined}
           className={cn(
-            "inline-flex min-h-11 shrink-0 items-center rounded-full px-4 text-[15px]",
+            "inline-flex min-h-11 shrink-0 items-center rounded-full px-4 text-sm",
             section.id === props.current ? "bg-strong text-canvas" : "bg-control text-foreground active:bg-row-hover",
           )}
           data-section={section.id}

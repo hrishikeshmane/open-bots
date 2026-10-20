@@ -1,13 +1,14 @@
 /**
  * The roster in the sidebar's main slot (docs/hld/mockup.html):
- *   desktop/tablet  sections (Daily / Projects / …, then "Bots"; headings once the user made one),
- *                   rows with a status word or the time (a dot only for unread), the Tag
- *                   chip and a one-line status; right-click or the hover "…" for row actions. Each
+ *   desktop/tablet  sections (Daily / Projects / …, then "Bots"; headings once the user made one,
+ *                   shown while the pointer is in the sidebar), rows with a big face (its badge
+ *                   carries the state), the name and one line (docs/design/calm-ui.md §1.1: no
+ *                   word, time, tag or dot at rest); right-click or the hover "…" for row actions. Each
  *                   row is one tab stop: ←/→ reach its Pin and More buttons, Shift+F10 or the
  *                   context-menu key opens the actions. On a touch screen (pointer: coarse) the
  *                   "…" always shows and a long-press opens the action sheet
- *   phone (home)    pinned Bots as big avatars with badges, then every other Bot by recency with
- *                   label chips, status words and times; long-press opens the action sheet
+ *   phone (home)    pinned Bots as big avatars with badges, then every other Bot by recency, a
+ *                   face, the name and one line; long-press opens the action sheet
  *
  * Motion (docs/design/motion/PLANS/005): rows glide to a new order with T3's own FLIP (bot-ui
  * `Sidebar.motion`, never on mount; skipped under reduced motion); while the pointer is in the
@@ -44,7 +45,7 @@ import { useReadiness } from "../onboarding/useReadiness";
 import { moveSectionBy, setPinned } from "./actions";
 import { HandoffsPausedNote } from "./HandoffsPausedNote";
 import { botPath, rowKey, STATUS_TEXT } from "./model";
-import { BADGE, dotMotion, rowDot, RosterAvatar, StatusDot, StatusSlot, WORD_TONE } from "./parts";
+import { BADGE, dotMotion, RosterAvatar } from "./parts";
 import { RowMenuPopup } from "./RowMenu";
 import { TemplateTiles } from "../bots/TemplateTiles";
 import { RowSheet } from "./RowSheet";
@@ -146,13 +147,17 @@ function DesktopRoster({ roster, ready }: { readonly roster: Roster; readonly re
   const current = selection.kind === "bot" ? selection.slug : null;
   // Headings only once the user made a section (simplify-v04 change 4).
   const headings = showsSectionHeadings(view);
+  // A hairline means "another group" only once there are two named groups to tell apart (one
+  // section beside the rest reads as noise: design review 14).
+  const lines = view.sections.filter((section) => section.name !== null).length >= 2;
   return (
     <div data-roster-ready={ready || undefined} data-testid="roster" onPointerEnter={hold} onPointerLeave={() => setHeld(null)}>
       <HandoffsPausedNote />
       {view.sections.map((section, index) => (
         // Mockup `.section { margin-top: 18px }` between sections.
-        <div className="mt-[18px] first:mt-0" data-section={section.title} data-testid="roster-section" key={section.id}>
-          {headings ? <SectionHeading first={index === 0} last={index === view.sectionNames.length - 1} section={section} /> : null}
+        // Groups split by a hairline at rest (the section's name is its tooltip).
+        <div className="mt-1 first:mt-0" data-section={section.title} data-testid="roster-section" key={section.id}>
+          {headings ? <SectionHeading first={index === 0} last={index === view.sectionNames.length - 1} line={lines && index > 0} section={section} /> : null}
           <SectionRows current={current} environmentId={roster.environmentId} now={now} onLongPress={setSheetFor} rows={rowsOf(section)} sections={view.sectionNames} />
         </div>
       ))}
@@ -172,7 +177,7 @@ function SectionRows(props: {
 }) {
   const attach = useRowMotion(orderKeyOf(props.rows));
   return (
-    <div className="relative grid gap-px" ref={attach}>
+    <div className="relative grid gap-0.5" ref={attach}>
       {props.rows.map((row) => (
         <DesktopRow
           active={row.slug === props.current}
@@ -188,10 +193,10 @@ function SectionRows(props: {
   );
 }
 
-function SectionHeading(props: { readonly section: RosterSectionView; readonly first: boolean; readonly last: boolean }) {
+function SectionHeading(props: { readonly section: RosterSectionView; readonly first: boolean; readonly last: boolean; readonly line: boolean }) {
   const { section } = props;
   const heading = (
-    <SidebarSectionHeading>
+    <SidebarSectionHeading first={!props.line} quiet title={section.title}>
       <span dir="auto">{section.title}</span>
     </SidebarSectionHeading>
   );
@@ -213,9 +218,6 @@ function SectionHeading(props: { readonly section: RosterSectionView; readonly f
     </ContextMenu>
   );
 }
-
-/** What the hover Pin and "⋯" cover goes invisible under them (a pointer that hovers; touch keeps "⋯" beside it). */
-const HOVER_HIDDEN = "not-pointer-coarse:group-hover/row:invisible not-pointer-coarse:group-focus-within/row:invisible not-pointer-coarse:group-has-[[data-popup-open]]/row:invisible";
 
 /** The row's controls in tab-and-arrow order: its link, then Pin and More. */
 const ROW_CONTROLS = "[data-row-control]";
@@ -267,46 +269,36 @@ function DesktopRow(props: {
           aria-keyshortcuts="Shift+F10"
           aria-label={`${[row.name, row.label, status.toLowerCase()].filter(Boolean).join(", ")}: ${row.statusLine}`}
           className={cn(
-            "grid w-full grid-cols-[26px_minmax(0,1fr)] items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-start outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:pe-11",
+            // Grok's row in T3's colours (calm-ui §1.1): a big face, the name and one line, nothing
+            // else at rest. The state is the badge on the face (named by the line and the label).
+            "grid w-full grid-cols-[36px_minmax(0,1fr)] items-center gap-3 rounded-xl px-2.5 py-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:pe-11",
             active ? "bg-row-active shadow-row" : "hover:bg-row-hover",
           )}
           data-access={access?.state}
           data-row-control=""
+          data-unread={row.unread || undefined}
           draggable={false}
           ref={linkRef}
-          title={access ? `${row.name} · ${access.line}` : undefined}
+          title={[row.name, row.statusWord, row.label, time, access?.line].filter(Boolean).join(" · ")}
           to={botPath(row.slug)}
         >
-          <RosterAvatar badge="none" row={row} size={26} />
+          <RosterAvatar badge="list" row={row} size={36} />
           <span className="min-w-0">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="min-w-0 truncate text-[13.5px] leading-normal font-medium text-strong" dir="auto">
-                {row.name}
-              </span>
-              {row.label ? (
-                // The Tag chip (BotState placement.label), as on the phone list (QA-004); the name wins.
-                <span className="max-w-[45%] min-w-[3.5em] shrink-[4] truncate rounded-[6px] bg-control px-1.5 text-[11.5px] leading-[18px] font-medium text-muted-foreground" data-testid="roster-label" dir="auto" title={row.label}>
-                  {row.label}
-                </span>
-              ) : null}
-              {/* T3's status slot (P3): the word when the row needs a glance (Approval, Question,
-                  Working, Failed), else the time; on the name line only, so the status line keeps
-                  the row's width. Pin and "⋯" take this corner on hover. */}
-              <span className={cn("ms-auto shrink-0 ps-1", HOVER_HIDDEN)} title={status || undefined}>
-                <StatusSlot row={row} time={time} />
-              </span>
+            <span className={cn("block min-w-0 truncate text-[14px] leading-normal text-strong", row.unread ? "font-semibold" : "font-medium")} dir="auto">
+              {row.name}
             </span>
-            {/* min-h: a line still loading keeps the row's height (mockup 53px pitch). */}
-            <span className="flex min-w-0 items-center gap-2">
-              <span
-                // A line that fills late (a preview arriving) fades in; later text swaps in place.
-                className={cn("block min-h-[1.5em] min-w-0 flex-1 truncate text-[12.5px] leading-normal text-muted-foreground transition-opacity duration-(--duration-enter) ease-out", !row.statusLine && "opacity-0")}
-                data-testid="roster-status-line"
-                dir="auto"
-              >
-                {row.statusLine}
-              </span>
-              <StatusDot className={HOVER_HIDDEN} status={rowDot(row)} />
+            {/* min-h: a line still loading keeps the row's height. Unread reads in the full colour. */}
+            <span
+              // A line that fills late (a preview arriving) fades in; later text swaps in place.
+              className={cn(
+                "block min-h-[1.5em] min-w-0 truncate text-[13px] leading-normal transition-opacity duration-(--duration-enter) ease-out",
+                row.unread ? "text-foreground" : "text-muted-foreground",
+                !row.statusLine && "opacity-0",
+              )}
+              data-testid="roster-status-line"
+              dir="auto"
+            >
+              {row.statusLine}
             </span>
           </span>
         </Link>
@@ -367,7 +359,8 @@ function PhoneHome({ roster, ready }: { readonly roster: Roster; readonly ready:
   const now = useMinute();
   const [sheetFor, setSheetFor] = useState<string | null>(null);
   const sheetRow = sheetFor === null ? null : (view.order.find((row) => row.slug === sheetFor) ?? null);
-  const recentMotion = useRowMotion(orderKeyOf(view.recent));
+  const listRows = view.pinnedShown.length === 1 ? [...view.pinnedShown, ...view.recent] : view.recent;
+  const recentMotion = useRowMotion(orderKeyOf(listRows));
   if (view.order.length === 0) return roster.status === "ready" ? <PhoneEmpty /> : <RosterNote phone roster={roster} />;
   return (
     <div className="-mx-2" data-roster-ready={ready || undefined} data-testid="roster">
@@ -375,7 +368,9 @@ function PhoneHome({ roster, ready }: { readonly roster: Roster; readonly ready:
       <div className="px-3 pt-3 empty:hidden">
         <PhoneReadiness />
       </div>
-      {view.pinnedShown.length > 0 ? (
+      {/* The pins grid from two pins on: a lone pin is the list's first row (a single 112px tile
+          above the list read as a bug: design review 12). */}
+      {view.pinnedShown.length > 1 ? (
         <div className="grid grid-cols-3 gap-2 px-4 pt-[18px] pb-2.5" data-testid="roster-pins">
           {view.pinnedShown.map((row) => (
             <PinTile key={row.slug} onActions={() => setSheetFor(row.slug)} row={row} />
@@ -384,7 +379,7 @@ function PhoneHome({ roster, ready }: { readonly roster: Roster; readonly ready:
         </div>
       ) : null}
       <div className="relative flex flex-col" data-testid="roster-list" ref={recentMotion}>
-        {view.recent.map((row) => (
+        {listRows.map((row) => (
           <PhoneRow environmentId={roster.environmentId} key={row.slug} now={now} onActions={() => setSheetFor(row.slug)} row={row} />
         ))}
       </div>
@@ -408,19 +403,17 @@ function PhoneReadiness() {
   const { environment, health, report } = useReadiness();
   if (environment === null || health.state !== "connected" || report.ready) return null;
   return (
+    // A quiet row, not a card (design review 13).
     <Link
-      className="grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border border-border-soft bg-surface px-4 py-3 shadow-card active:bg-row-hover"
+      className="flex min-h-11 min-w-0 items-center gap-2.5 rounded-xl px-2 text-sm text-muted-foreground active:bg-row-hover"
       data-testid="roster-readiness"
       to="/welcome"
     >
       <StatusGlyph status={report.blocked.some((item) => item.status === "error") ? "error" : "todo"} />
-      <span className="min-w-0">
-        <span className="block text-[15px] font-medium text-strong">
-          Finish setting up
-        </span>
-        <span className="block text-[13.5px] text-muted-foreground">{setupNextLine(report)}</span>
+      <span className="min-w-0 flex-1 truncate">
+        <span className="font-medium text-foreground">Finish setting up</span> · {setupNextLine(report)}
       </span>
-      <ChevronRightIcon className="size-4 text-faint" />
+      <ChevronRightIcon className="size-4 shrink-0 text-faint" />
     </Link>
   );
 }
@@ -491,13 +484,9 @@ function PinTile(props: { readonly row: RosterRow; readonly onActions: () => voi
         row={row}
         size={100}
       />
-      <span className="flex max-w-full flex-col items-center">
-        <span className={cn("max-w-full truncate text-[15px] text-strong", row.unread ? "font-semibold" : "font-medium")} data-testid="roster-pin-name" dir="auto">
-          {row.name}
-        </span>
-        <span className={cn("min-h-[1.5em] text-[13px] font-medium", WORD_TONE[row.status])} data-testid="roster-pin-word">
-          {row.statusWord ?? ""}
-        </span>
+      {/* The name only (Grok): the badge carries the state, the label names it. */}
+      <span className={cn("max-w-full truncate text-[15px] text-strong", row.unread ? "font-semibold" : "font-medium")} data-testid="roster-pin-name" dir="auto">
+        {row.name}
       </span>
     </Link>
   );
@@ -536,15 +525,15 @@ export function PhoneRow(props: { readonly row: RosterRow; readonly now: number;
   const { row } = props;
   const previewRef = usePreviewRequest(props.environmentId, row);
   const press = useLongPress(props.onActions);
-  const time = rowTime(row.activityAt, props.now);
   const status = STATUS_TEXT[row.status];
   return (
     <Link
       aria-label={[row.name, row.label, status.toLowerCase(), row.statusLine].filter(Boolean).join(", ")}
-      className="grid w-full touch-manipulation grid-cols-[48px_minmax(0,1fr)_auto] items-center gap-3.5 px-5 py-2.5 text-start select-none [-webkit-touch-callout:none] active:bg-row-hover focus-visible:bg-row-hover focus-visible:outline-none"
+      className="grid w-full touch-manipulation grid-cols-[48px_minmax(0,1fr)] items-center gap-3.5 px-5 py-2.5 text-start select-none [-webkit-touch-callout:none] active:bg-row-hover focus-visible:bg-row-hover focus-visible:outline-none"
       data-slug={row.slug}
       data-status={row.status}
       data-testid="roster-row"
+      data-unread={row.unread || undefined}
       draggable={false}
       ref={previewRef as React.Ref<HTMLAnchorElement>}
       to={botPath(row.slug)}
@@ -552,35 +541,21 @@ export function PhoneRow(props: { readonly row: RosterRow; readonly now: number;
     >
       <RosterAvatar badge="list" className="mx-px" row={row} size={46} />
       <span className="min-w-0">
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="min-w-0 truncate text-[16px] leading-normal font-semibold text-strong" dir="auto">
-            {row.name}
-          </span>
-          {row.label ? (
-            // The name wins (QA-039): the chip shrinks four times faster, down to a few letters.
-            <span className="max-w-[45%] min-w-[3.5em] shrink-[4] truncate rounded-[7px] bg-control px-2 py-px text-[13px] font-medium text-muted-foreground" data-testid="roster-label" dir="auto" title={row.label}>
-              {row.label}
-            </span>
-          ) : null}
+        {/* The name and one line (Grok): no tag, time, word or dot; unread reads bold. */}
+        <span className={cn("block min-w-0 truncate text-[16px] leading-normal text-strong", row.unread ? "font-semibold" : "font-medium")} dir="auto">
+          {row.name}
         </span>
         <span
-          className={cn("mt-px block min-h-[1.5em] truncate text-[14.5px] leading-normal text-muted-foreground transition-opacity duration-(--duration-enter) ease-out", !row.statusLine && "opacity-0")}
+          className={cn(
+            "mt-px block min-h-[1.5em] truncate text-[14.5px] leading-normal transition-opacity duration-(--duration-enter) ease-out",
+            row.unread ? "text-foreground" : "text-muted-foreground",
+            !row.statusLine && "opacity-0",
+          )}
           data-testid="roster-status-line"
           dir="auto"
         >
           {row.statusLine}
         </span>
-      </span>
-      <span className="flex flex-col items-end gap-1 self-start pt-[3px]">
-        {row.statusWord ? (
-          <span className={cn("text-[13.5px] font-medium", WORD_TONE[row.status])} data-testid="roster-status-word">
-            {row.statusWord}
-          </span>
-        ) : time ? (
-          <time className="text-[13.5px] whitespace-nowrap text-faint">{time}</time>
-        ) : null}
-        {/* Always mounted, in the same slot, so it fades in and out in place. */}
-        <StatusDot className="mt-0.5" status={!row.statusWord && row.unread ? "unread" : "idle"} />
       </span>
     </Link>
   );

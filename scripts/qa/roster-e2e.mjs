@@ -2,8 +2,8 @@
 // Roster end-to-end checks (F1) on a PRIVATE throwaway stack (this checkout's launcher, a scratch
 // state dir, its own ports; the shared :4773 is never touched) with the fake agent, in a fresh
 // headless profile against the web app the launcher serves from this checkout's build (`node
-// scripts/ws.mjs build @open-bots/bot-web` first): sections and states (status words, a dot only
-// for unread), ⌥↑/⌥↓, ⌘1…9, G H, ?, ⌘\ (the Bot panel, closed at rest), ⌘B, the fuzzy palette,
+// scripts/ws.mjs build @open-bots/bot-web` first): sections and states (the face badge, unread in bold),
+// ⌥↑/⌥↓, ⌘1…9, G H, ?, ⌘\ (the Bot panel, closed at rest), ⌘B, the fuzzy palette,
 // row actions (pin, read and unread through T3, a new section, a tag), Stop all with its
 // confirmation, the raw-projects toggle and the phone home. It makes the mockup's eight Bots there
 // with roster-bots.ts (`--placed`: their sections, pins and tags stored as BotState) and a second
@@ -117,11 +117,18 @@ try {
     check("pinned first in Daily, in pin order", `mine(document.querySelectorAll('[data-section="Daily"] [data-testid=roster-row]')).map((r) => r.dataset.slug)`, [chief, slug("inbox-triage"), slug("expense-manager")]),
     check("rows keep their height while a status line loads", `(() => { const heights = mine(document.querySelectorAll("[data-testid=roster-row]")).map((r) => Math.round(r.getBoundingClientRect().height)); return heights.every((h) => h === heights[0]) && heights[0] >= 52; })()`, true),
     check("needs you / working / idle states", `await until(() => row("${chief}").dataset.status === "needs-you" && row("${slug("talent-scout")}").dataset.status === "working" && row("${slug("meal-planner")}").dataset.status === "idle") && [row("${chief}").dataset.status, row("${slug("talent-scout")}").dataset.status, row("${slug("meal-planner")}").dataset.status]`, ["needs-you", "working", "idle"]),
-    // simplify-v04 change 4: the slot says the state in a word; a dot only for unread.
+    // calm-ui §1.1: no status word, time or dot at rest; the state is a badge on the face (needs you,
+    // working), unread is the name in bold, and the word stays in the row's tooltip and accessible name.
     check(
-      "status words in the slot (Approval, Working), a dot only for unread",
-      `["${chief}", "${slug("talent-scout")}", "${slug("apartment-hunter")}", "${slug("meal-planner")}"].map((s) => [row(s).querySelector("[data-testid=roster-status-word]")?.textContent ?? null, row(s).querySelector("[data-status-dot]")?.dataset.statusDot ?? null])`,
-      [["Approval", null], ["Working", null], [null, "unread"], [null, null]],
+      "the state is the face's badge (needs you, working), unread in bold, no status word or dot at rest",
+      `["${chief}", "${slug("talent-scout")}", "${slug("apartment-hunter")}", "${slug("meal-planner")}"].map((s, at) => [row(s).querySelector("[data-badge]")?.dataset.badge ?? null, at < 2 ? "badged" : row(s).querySelector("[data-unread]") ? "unread" : null, row(s).querySelector("[data-testid=roster-status-word], [data-status-dot]") !== null])`,
+      // A badged row may be unread too (its name bold); the unread one without a badge says so in bold only.
+      [["needs-you", "badged", false], ["working", "badged", false], [null, "unread", false], [null, null, false]],
+    ),
+    check(
+      "the state in words: the badge's row says it in its tooltip and accessible name",
+      `[["${chief}", "Approval", "needs you"], ["${slug("talent-scout")}", "Working", "working"]].every(([s, word, said]) => { const link = row(s).querySelector("a[title]"); return link.title.includes(word) && link.getAttribute("aria-label").toLowerCase().includes(said); }) || ["${chief}", "${slug("talent-scout")}"].map((s) => { const link = row(s).querySelector("a[title]"); return [link?.title, link?.getAttribute("aria-label")]; })`,
+      true,
     ),
     check("the open Bot's row is active", `row("${chief}").dataset.active === "true"`, true),
     check("raw T3 projects are off by default", `document.querySelector("[data-testid=threads-section]") === null`, true),
@@ -224,8 +231,8 @@ try {
     { type: ["input[data-testid=tag-name], [data-testid=tag-name] input", "Weekly shop"] },
     { click: "[data-testid=tag-save]" },
     check(
-      "Tag… stores the chip",
-      `(await until(() => { const chip = row("${slug("meal-planner")}").querySelector("[data-testid=roster-label]"); return chip?.textContent === "Weekly shop" && chip.title === "Weekly shop"; })) || [...row("${slug("meal-planner")}").querySelectorAll("[title]")].map((node) => (node.dataset.testid ?? node.tagName) + ": " + node.title)`,
+      "Tag… stores the tag: in the row's tooltip and accessible name, no chip at rest (calm-ui §1.1)",
+      `(await until(() => { const link = row("${slug("meal-planner")}").querySelector("a[title]"); return link !== null && link.title.split(" · ").includes("Weekly shop") && link.getAttribute("aria-label").includes("Weekly shop") && row("${slug("meal-planner")}").querySelector("[data-testid=roster-label]") === null; })) || [...row("${slug("meal-planner")}").querySelectorAll("[title], [aria-label]")].map((node) => (node.dataset.testid ?? node.tagName) + ": " + node.title + " | " + node.getAttribute("aria-label"))`,
       true,
     ),
     // Stop all running Bots (two run: confirm first). Every Bot on this server is ours.

@@ -31,7 +31,8 @@ Status: connectors are tested end to end against Executor with a stand-in app. A
 
 Everything happens in the web app; no terminal needed.
 
-1. **Turn on apps.** Open **Connect apps** in the account menu and press **Turn on apps**. OpenBots sets up Executor
+1. **Turn on apps.** Press **Connect apps** at the bottom of the sidebar (on a phone, in the account
+   menu) and press **Turn on apps**. OpenBots sets up Executor
    (its keys are made on this computer and kept out of every Bot's reach) and starts it next to
    the server. The first start downloads the pinned Executor package, so it takes a minute. A
    Bot that asks for an app while apps are off has the same **Turn on apps** button on its card.
@@ -84,8 +85,8 @@ openbots executor setup --external --url http://127.0.0.1:4312 --key-file /path/
 
 Two ways:
 
-- **From the Bot's settings:** open the Bot's **Apps** (from its details pane, or right after you
-  create it from a template). Pick an app and an account, choose the classes, and **Save**.
+- **From the Bot's settings:** open the Bot's **Apps** (in its panel, under **More**, or right
+  after you create it from a template). Pick an app and an account, choose the classes, and **Save**.
 - **From the chat:** ask for something the Bot can't reach yet ("Check my Gmail"). The Bot answers
   with a card that names the app, its reason in its own words, and what it says it needs. **Give
   <Bot> Gmail…** opens the grant editor for that app, in place. It starts at read only, whatever
@@ -97,8 +98,8 @@ If an app's sign-in expires, the failed call shows a card under it, "<App> needs
 again", with **Reconnect**.
 
 <p>
-  <img src="../showcase/connect-01b-app-request-card-1440-light.png" width="560" alt="A Bot asks for Gmail in the chat: its reason in its own words, what it asks to do, and a Give Scout Gmail button">
-  <img src="../showcase/connect-02b-grant-dialog-1440-light.png" width="420" alt="The Give Scout Gmail dialog: Read always on; Change, Send and Delete off and needing the sandbox; Move money off; Sign in with Gmail">
+  <img src="../showcase/connect-01b-app-request-card-1440-light.png" width="560" alt="Expense Manager asks for Gmail in the chat: its reason in its own words, what it asks to do, and a Give Expense Manager Gmail button">
+  <img src="../showcase/connect-02b-grant-dialog-1440-light.png" width="420" alt="The Give Expense Manager Gmail dialog: the signed-in account, Read always on, Change, Send and Delete off, and Give Gmail">
 </p>
 
 ## Limits that keep you in charge
@@ -124,5 +125,5 @@ again", with **Reconnect**.
 
 - **One app from one Bot:** the Bot's **Apps** › **Remove**.
 - **All of a Bot's apps:** the Bot's **Apps** › **Remove all apps**.
-- **An account:** **Connect apps** › **Disconnect**. Also revoke OpenBots' access at the service
+- **An account:** **Connect apps** › the app's **⋯** › **Disconnect**. Also revoke OpenBots' access at the service
   itself: Executor's tokens live in `~/.openbots/executor/`, and deleting them doesn't revoke them.

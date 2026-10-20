@@ -37,7 +37,7 @@ import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsIn
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 // @ts-ignore: plain JS helpers
-import { findNativeClaude } from "../lib/nativeClaude.mjs";
+import { findNativeClaude, nativeClaudeBin } from "../lib/nativeClaude.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -146,7 +146,8 @@ const env: Record<string, string | undefined> = {
   ...process.env,
   ...(real ? {} : STUB_ENV),
   // Real: the server's own `claude` (the host's wrapper, its routing), as an install runs it.
-  PATH: real ? process.env.PATH : `${path.dirname(native.path)}${path.delimiter}${process.env.PATH ?? ""}`,
+  // `claude` is the native binary itself (nativeClaudeBin refuses otherwise): never a wrapper on PATH.
+  PATH: real ? process.env.PATH : `${nativeClaudeBin(native.path!, path.join(scratch, "claude-bin"), process.env.PATH ?? "")}${path.delimiter}${process.env.PATH ?? ""}`,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
   OPEN_BOTS_T3_PORT: values["t3-port"]!,
@@ -222,7 +223,7 @@ try {
   // Real: the launcher-managed environment as it is (bot-web's Set up); stub: the native binary first, the stub's env.
   const environment = real
     ? [...info.value.providerEnvironment]
-    : [...info.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: `${path.dirname(native.path)}${path.delimiter}${entry.value}` } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))];
+    : [...info.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: `${nativeClaudeBin(native.path!, path.join(scratch, "claude-bin"), entry.value)}${path.delimiter}${entry.value}` } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))];
   await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.upsertProviderInstance("claude-bots", botsProviderInstanceConfig(info.value.configDir, environment, true)));
   await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.refreshProvider("claude-bots"));
   let realModel: { instanceId: string; model: string } | null = null;
@@ -453,7 +454,7 @@ try {
       // The intro goes out once the Bot is on a model that works here; its reply first.
       until("[...document.querySelectorAll('[data-row=assistant]')].some((row) => row.textContent.includes('done'))", 30_000),
       { sleep: 800 },
-      json("switched", `const input = document.querySelector('[data-testid=composer-input]'); return { blocked: Boolean(document.querySelector('[data-testid=model-blocked]')), disabled: input?.disabled ?? null, chip: document.querySelector('[data-testid=model-chip]')?.textContent ?? null };`),
+      json("switched", `const input = document.querySelector('[data-testid=composer-input]'); return { blocked: Boolean(document.querySelector('[data-testid=model-blocked]')), disabled: input?.disabled ?? null, chip: document.querySelector('[data-testid=composer]')?.getAttribute('data-model') ?? null };`),
       { type: ["[data-testid=composer-input]", "Hello from a model that runs here"] },
       { press: "Enter" },
       until("[...document.querySelectorAll('[data-row=assistant]')].filter((row) => row.textContent.includes('done')).length >= 2", 30_000),
@@ -467,6 +468,7 @@ try {
     const readiness = seen.get("readiness") as { status: string | null; text: string | null } | undefined;
     check("B3: readiness flags the Bot (Your Bots: a warning naming it, and what to do)", readiness?.status === "warning" && /isn't available on this computer|aren't available on this computer|this computer doesn't have/.test(readiness.text ?? "") && /Bad Model/.test(readiness.text ?? "") && /switch models/.test(readiness.text ?? ""), readiness);
     const switched = seen.get("switched") as { blocked: boolean; disabled: boolean | null; chip: string | null } | undefined;
+    // A Bot's chat has no model chip (calm-ui §1.6): the composer's data-model names the model it sends on.
     check("B3: the switch moves the Bot; the card goes and the composer takes messages", switched?.blocked === false && switched.disabled === false && /Haiku 5\.5/.test(switched.chip ?? ""), switched);
     const chat = await settled(bot.homeThreadId, 2, 30_000);
     const firstMessage = chat.items.find((item) => item.kind === "user");

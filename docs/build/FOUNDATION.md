@@ -1361,7 +1361,7 @@ are disabled in dev (Codex would also run thread-title generation).
   the provider checks read T3's own provider list: the built-in `claudeAgent`/`codex` (id = driver) is
   "off" when off and an error with the restart command when on (that also catches a settings.json T3
   could not decode). A user's own claudeAgent/codex instance keeps the login checks.
-- **Proof:** `node scripts/qa/t3-builtins-e2e.ts` (44 checks, no model call; `--fake-only` runs no real
+- **Proof:** `node scripts/qa/t3-builtins-e2e.ts` (44 checks with `--real-cli`, no model call; by default stand-ins, no real
   CLI): a private T3 whose `HOME` is a scratch dir with a canary `~/.claude`, `~/.claude.json`,
   `~/.codex`, `~/.mcp.json` (`scripts/lib/homeCanary.mjs`); nothing under them is created,
   changed or removed across starts, restarts with and without `--with-claude`, claude-bots' probe, a

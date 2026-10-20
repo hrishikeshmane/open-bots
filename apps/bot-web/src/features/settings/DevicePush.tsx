@@ -26,7 +26,7 @@ const SUPPORT_TEXT: Readonly<Record<Exclude<DeviceSupport, "ok">, string>> = {
 };
 
 export function GroupLabel(props: { readonly children: ReactNode }) {
-  return <div className="px-4 pb-1.5 pt-3.5 text-[11px] font-medium uppercase tracking-wide text-faint max-md:text-[12px]">{props.children}</div>;
+  return <div className="px-3 pb-1.5 pt-3.5 text-xs text-muted-foreground sm:px-4">{props.children}</div>;
 }
 
 const ago = (iso: string | null, now: number) => {
@@ -94,8 +94,8 @@ export function DevicePushRows(props: { readonly info: NotificationsInfo; readon
     support !== "ok"
       ? SUPPORT_TEXT[support]
       : on
-        ? `On: pushes reach this browser even when OpenBots is closed. ${deviceLine(mine, now)}.`
-        : "Pushes from your Bots arrive here even when OpenBots is closed, encrypted for this device: the push service can't read them.";
+        ? `On, even while OpenBots is closed. ${deviceLine(mine, now)}.`
+        : "Encrypted for this browser; arrives even while OpenBots is closed.";
   return (
     <>
       <SwitchRow
@@ -107,11 +107,11 @@ export function DevicePushRows(props: { readonly info: NotificationsInfo; readon
         title="Push to this device"
       />
       {offerReply ? (
-        <div className="flex items-center gap-3 px-4 py-3 enter-rise max-md:flex-wrap" data-testid="device-reply-offer">
+        <div className="flex items-center gap-3 px-3 py-3 enter-rise max-md:flex-wrap sm:px-4" data-testid="device-reply-offer">
           <BellRingIcon aria-hidden className="size-4 shrink-0 self-start text-muted-foreground max-md:mt-1" />
           <div className="min-w-0 flex-1 max-md:basis-[calc(100%-2rem)]">
-            <p className="text-[13px] font-medium text-strong max-md:text-[15px]">Also when a Bot replies?</p>
-            <p className="text-[12px] text-muted-foreground max-md:text-[13.5px]">A push when a Bot finishes replying to you and you haven't seen it. Just the Bot's name, never the reply.</p>
+            <p className="text-sm font-medium text-foreground">Also when a Bot replies?</p>
+            <p className="text-xs text-muted-foreground/80">Just the Bot's name, never the reply.</p>
           </div>
           <div className="flex gap-2 max-md:w-full max-md:justify-end">
             <Button
@@ -144,22 +144,22 @@ export function DevicePushRows(props: { readonly info: NotificationsInfo; readon
         />
       ) : null}
       {message ? (
-        <p className={cn("px-4 py-2.5 text-[12px] max-md:text-[13.5px]", message.tone === "ok" ? "text-success-foreground" : "text-destructive-foreground")} data-testid={message.tone === "ok" ? "device-message" : "device-error"} role={message.tone === "ok" ? "status" : "alert"}>
+        <p className={cn("px-3 py-2.5 text-xs sm:px-4", message.tone === "ok" ? "text-success-foreground" : "text-destructive-foreground")} data-testid={message.tone === "ok" ? "device-message" : "device-error"} role={message.tone === "ok" ? "status" : "alert"}>
           {message.text}
         </p>
       ) : null}
       {webPush.subscriptions.length > 0 ? (
-        <div className="grid gap-0 px-4 py-2" data-testid="device-list">
-          <p className="pb-1 text-[12px] text-muted-foreground max-md:text-[13.5px]">Devices that get pushes. Remove one to stop its pushes at once.</p>
+        <div className="grid gap-0 px-3 py-2 sm:px-4" data-testid="device-list">
+          <p className="pb-1 text-xs text-muted-foreground/80">Devices that get pushes. Remove one to stop its pushes at once.</p>
           {webPush.subscriptions.map((device) => (
             <div className="flex min-w-0 items-center gap-3 py-2 max-md:min-h-14" data-id={device.id} data-testid="device-row" key={device.id}>
               <MonitorSmartphoneIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
               <div className="min-w-0 flex-1">
-                <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] font-medium text-strong max-md:text-[15px]">
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-medium text-foreground">
                   <span className="min-w-0 truncate">{device.label}</span>
-                  {device.id === mine?.id ? <span className="shrink-0 rounded-full bg-control px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground max-md:text-[12px]">This device</span> : null}
+                  {device.id === mine?.id ? <span className="shrink-0 rounded-full bg-control px-1.5 py-0.5 text-2xs font-medium text-muted-foreground">This device</span> : null}
                 </p>
-                <p className={cn("truncate text-[12px] max-md:text-[13.5px]", device.lastError ? "text-warning-foreground" : "text-muted-foreground")}>
+                <p className={cn("truncate text-xs", device.lastError ? "text-warning-foreground" : "text-muted-foreground")}>
                   {device.endpointHost} · {deviceLine(device, now)}
                 </p>
               </div>

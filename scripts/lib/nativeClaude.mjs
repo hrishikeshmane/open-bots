@@ -58,7 +58,13 @@ export function nativeCandidates() {
   const home = os.homedir();
   const out = [];
   const named = hostSetting("OPEN_BOTS_CLAUDE_NATIVE");
-  if (typeof named === "string" && nativeBinaryProblem(named) === null) out.push(named);
+  if (typeof named === "string") {
+    const problem = nativeBinaryProblem(named);
+    if (problem === null) out.push(named);
+    // Say it: a host.env pin to a binary an update removed silently fell back to an older Claude
+    // (QA 2026-10-19: 2.1.296 gone, 2.1.282 found, and verify:rooms-offline failed on it).
+    else process.stderr.write(`[openbots] OPEN_BOTS_CLAUDE_NATIVE=${named} can't be used (${problem}); looking for another native Claude\n`);
+  }
   for (const [dir, file] of [[path.join(home, ".local", "share", "claude", "versions"), null]]) {
     let names = [];
     try {
@@ -111,4 +117,21 @@ export function offlineEnv({ pathValue, home, configDir, apiUrl, extra = {} }) {
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     ...extra,
   };
+}
+
+/**
+ * A directory to put first on PATH so that `claude` IS the native binary. The installer names its
+ * binary by version (`…/versions/2.1.282`), so the binary's own folder on PATH gives no `claude` at
+ * all and the next one on PATH wins: a wrapper that routes to a real provider (a run on this
+ * machine found `~/.toolbox/bin/claude`, which goes to Bedrock). Makes `<dir>/claude` a link to the
+ * native binary and checks that `claude` resolves to it on `pathValue`; throws otherwise.
+ */
+export function nativeClaudeBin(nativePath, dir, pathValue) {
+  fs.mkdirSync(dir, { recursive: true });
+  const link = path.join(dir, "claude");
+  fs.rmSync(link, { force: true });
+  fs.symlinkSync(nativePath, link);
+  const found = spawnSync("sh", ["-c", "command -v claude"], { encoding: "utf8", env: { PATH: `${dir}${path.delimiter}${pathValue}` } }).stdout.trim();
+  if (realOf(found) !== realOf(nativePath)) throw new Error(`\`claude\` on PATH is ${found || "missing"}, not the native ${nativePath}: refusing (a wrapper may reach a real provider)`);
+  return dir;
 }

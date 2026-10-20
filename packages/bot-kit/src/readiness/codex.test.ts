@@ -37,6 +37,10 @@ describe("codexReadinessChecks", () => {
   it("asks for Set up before the config exists, then before T3 has the instance", () => {
     expect(byId(codexReadinessChecks(input({ probe: { state: "ok", info: info({ configPresent: false }) } })))["codex-bots-instance"]).toMatchObject({ status: "todo", action: "ensure-codex-bots" });
     expect(byId(codexReadinessChecks(input({ status: status({ configured: false }) })))["codex-bots-instance"]).toMatchObject({ status: "todo", action: "ensure-codex-bots" });
+    // Plain words, no instance ids (QA MVP).
+    for (const checks of [codexReadinessChecks(input({ probe: { state: "ok", info: info({ configPresent: false }) } })), codexReadinessChecks(input({ status: status({ configured: false }) }))]) {
+      for (const id of ["codex-bots-instance", "codex-bots-login"]) expect(byId(checks)[id]!.summary).not.toMatch(/codex-bots|instance|CODEX_HOME/);
+    }
   });
   it("flags a CODEX_HOME other than the launcher's (that would be ~/.codex)", () => {
     const check = byId(codexReadinessChecks(input({ status: status({ homePath: "/home/u/.codex" }) })))["codex-bots-instance"]!;

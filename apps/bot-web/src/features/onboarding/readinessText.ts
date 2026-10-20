@@ -28,10 +28,15 @@ export function setupNextLine(report: Pick<ReadinessReport, "checks" | "blocked"
   return first === undefined ? "Checking…" : `Next: ${wizardTitle(first)}`;
 }
 
-/** "4 of 8 ready · 3 need you". */
-export function readinessSummary(report: Pick<ReadinessReport, "done" | "total" | "attention">): string {
-  const needing = report.attention;
-  return `${report.done} of ${report.total} ready${needing > 0 ? ` · ${needing} need${needing === 1 ? "s" : ""} you` : ""}`;
+/**
+ * "4 of 8 ready · 1 needs you": only what keeps Bots from running needs you, the count the setup
+ * wizard shows (QA MVP: "5 need you" beside one blocker); the rest is "3 to look at".
+ */
+export function readinessSummary(report: Pick<ReadinessReport, "done" | "total" | "attention" | "blocked">): string {
+  const needing = report.blocked.length;
+  const look = Math.max(0, report.attention - needing);
+  const tail = needing > 0 ? ` · ${needing} need${needing === 1 ? "s" : ""} you` : look > 0 ? ` · ${look} to look at` : "";
+  return `${report.done} of ${report.total} ready${tail}`;
 }
 
 /** "2026-10-14 09:46 UTC · -long-project-dir/eaa9….jsonl" → the time and the last path segment (the full text is the title). */

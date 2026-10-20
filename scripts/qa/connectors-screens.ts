@@ -183,7 +183,10 @@ try {
     { sleep: 700 },
     { eval: "(() => { const t = document.querySelector('[data-testid=bot-model]')?.dataset.instance; if (t !== 'fake') throw new Error('refusing to create a Bot on ' + t); return t; })()" },
     { click: "[data-testid=create-bot]" },
-    until("location.pathname.endsWith('/apps') && document.querySelector('[data-testid=suggested-apps]')"),
+    // Create opens the new Bot's chat (simplify-v04 §4: nothing navigates to its Apps page); go there.
+    until(`location.pathname === '/bots/${slug}' || location.pathname.endsWith('/apps')`),
+    { goto: `${web}/bots/${slug}/apps?setup=1` },
+    until("document.querySelector('[data-testid=suggested-apps]')"),
     { sleep: 1500 },
     { eval: "location.pathname + location.search" },
     ...everywhere("setup", () => [{ goto: `${web}/bots/${slug}/apps?setup=1` }, { waitFor: "[data-testid=suggested-apps]" }]),
@@ -247,9 +250,10 @@ try {
       ? [{ eval: "localStorage.setItem('openbots:details-open', 'true'), 'noop'" }, { goto: `${web}/bots/${slug}` }, { waitFor: "[data-testid=apps-details]" }, { sleep: 600 }, { eval: "document.querySelector('[data-testid=apps-details]')?.closest('section')?.scrollIntoView({ block: 'start' }) ?? 'none'" }]
       : [
           { goto: `${web}/bots/${slug}` },
-          { waitFor: label === "phone" ? "[data-testid=bot-pill]" : "[aria-label='Toggle details']" },
+          // The chat's pill opens the Bot panel (calm-ui §1.3: no header bar).
+          { waitFor: "[data-testid=bot-pill]" },
           { sleep: 800 },
-          { click: label === "phone" ? "[data-testid=bot-pill]" : "header [aria-label='Toggle details']" },
+          { click: "[data-testid=bot-pill]" },
           { waitFor: "[data-testid=apps-details]" },
           { sleep: 600 },
           { eval: "document.querySelector('[data-testid=apps-details]')?.closest('section')?.scrollIntoView({ block: 'start' }) ?? 'none'" },

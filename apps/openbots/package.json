@@ -16,6 +16,6 @@
     "node": ">=24.13.1"
   },
   "scripts": {
-    "test": "node --test \"test/*.test.mjs\""
+    "test": "node --import ./test/standInPath.mjs --test \"test/*.test.mjs\""
   }
 }

@@ -4,6 +4,9 @@ import { Link } from "@tanstack/react-router";
 import { ChevronLeftIcon, PanelRightIcon } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 
+import { WorkspacePageContainer, type WorkspacePageWidth } from "@open-bots/bot-ui/components/WorkspacePageContainer";
+import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem, WorkspaceBreadcrumbSeparator, WorkspaceBreadcrumbText } from "@open-bots/bot-ui/components/WorkspaceBreadcrumb";
+
 import { hasBotPanel } from "./panel";
 import { useShell } from "./ShellContext";
 import { formatChord } from "./shortcuts";
@@ -50,12 +53,16 @@ export function DetailsToggle(props: { readonly className?: string }) {
 }
 
 /**
- * The 52px top bar every shell page starts with. On phones it shows a back
- * button to the home roster. Put page actions in `actions`. The Bot panel's toggle
- * shows only on a Bot's routes (simplify-v04 change 1).
+ * The top row every shell page starts with: T3's borderless breadcrumb header (its ChatHeader's
+ * WorkspaceBreadcrumb, calm-ui §1.11), one line: `parent / title`, then the subtitle as a quiet
+ * last crumb, the actions at the end. On phones a back button to the home roster leads. The Bot
+ * panel's toggle shows only on a Bot's routes (simplify-v04 change 1).
  */
 export function PageHeader(props: {
   readonly title: ReactNode;
+  /** The crumb before the title ("Settings" before "General"); a link when it has one. */
+  readonly parent?: ReactNode;
+  /** One quiet crumb after the title (a template's name, a source); never a second line. */
   readonly subtitle?: ReactNode;
   readonly leading?: ReactNode;
   readonly actions?: ReactNode;
@@ -75,7 +82,7 @@ export function PageHeader(props: {
       className={cn(
         // Phones: below the status bar / notch wherever iOS reports a top inset (home-screen
         // mode, landscape), like the chat header; viewport-fit=cover puts the page under it.
-        "flex h-(--topbar-height) shrink-0 items-center gap-2.5 border-b border-border-soft px-3 sm:ps-5 max-md:h-[calc(4rem+env(safe-area-inset-top))] max-md:border-b-0 max-md:px-4 max-md:pt-[env(safe-area-inset-top)]",
+        "flex h-(--topbar-height) shrink-0 items-center gap-2.5 px-3 sm:ps-5 max-md:h-[calc(4rem+env(safe-area-inset-top))] max-md:px-4 max-md:pt-[env(safe-area-inset-top)]",
         props.className,
       )}
       data-slot="page-header"
@@ -86,10 +93,22 @@ export function PageHeader(props: {
         </Button>
       ) : null}
       {props.leading}
-      <div className="min-w-0 flex-1">
-        <h1 className="truncate text-sm font-semibold text-strong">{props.title}</h1>
-        {props.subtitle ? <div className="truncate text-xs text-muted-foreground">{props.subtitle}</div> : null}
-      </div>
+      <WorkspaceBreadcrumb ariaLabel="Page" className="flex-1">
+        {props.parent ? (
+          <>
+            <WorkspaceBreadcrumbItem className="shrink">
+              <WorkspaceBreadcrumbText className="max-w-40">{props.parent}</WorkspaceBreadcrumbText>
+            </WorkspaceBreadcrumbItem>
+            <WorkspaceBreadcrumbSeparator />
+          </>
+        ) : null}
+        <WorkspaceBreadcrumbItem className="min-w-10 flex-1" current>
+          <h1 className="flex min-w-0 items-baseline gap-2 text-sm font-medium text-strong">
+            <WorkspaceBreadcrumbText className="shrink-0 max-w-full">{props.title}</WorkspaceBreadcrumbText>
+            {props.subtitle ? <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">{props.subtitle}</span> : null}
+          </h1>
+        </WorkspaceBreadcrumbItem>
+      </WorkspaceBreadcrumb>
       <div className="flex items-center gap-1">
         {props.actions}
         {toggle ? <DetailsToggle /> : null}
@@ -98,13 +117,17 @@ export function PageHeader(props: {
   );
 }
 
-/** Scrollable page body under a PageHeader. `narrow` caps width at the chat column (46rem). */
-export function PageBody(props: { readonly children: ReactNode; readonly narrow?: boolean; readonly className?: string }) {
+/**
+ * Scrollable page body under a PageHeader: T3's WorkspacePageContainer (its readable lane,
+ * max-w-4xl px-5 pt-6 pb-12), so every page's content starts and ends at the same place.
+ * `narrow` caps it at the chat column (46rem); `width` takes T3's wider lanes.
+ */
+export function PageBody(props: { readonly children: ReactNode; readonly narrow?: boolean; readonly width?: WorkspacePageWidth; readonly className?: string }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-      <div className={cn("mx-auto w-full px-4 py-6 sm:px-6", props.narrow && "max-w-(--chat-max-width)", props.className)}>
+      <WorkspacePageContainer className={cn(props.narrow && "max-w-(--chat-max-width)", props.className)} width={props.width ?? "readable"}>
         {props.children}
-      </div>
+      </WorkspacePageContainer>
     </div>
   );
 }

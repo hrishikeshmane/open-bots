@@ -95,5 +95,12 @@ describe("New Bot's tiles", () => {
     expect(tile.disabled).toBe(false);
     expect(tile.className).not.toContain("opacity-50");
     expect(view.querySelector("[data-testid=no-provider]")).toBeNull();
+    // One row per template, each saying what it does; the approval promise said once, not per row.
+    const rows = view.querySelectorAll("[data-testid^=template-create-]");
+    expect(rows.length).toBe(4);
+    expect(view.querySelectorAll("[data-testid=template-does]").length).toBe(rows.length);
+    expect([...view.querySelectorAll("[data-testid=template-waits]")].map((node) => node.textContent)).toEqual(["Nothing sends until you approve it."]);
+    // Customize waits in each row's "⋯" (the whole row is Create).
+    expect(view.querySelectorAll("[data-testid^=template-more-]").length).toBe(rows.length);
   });
 });

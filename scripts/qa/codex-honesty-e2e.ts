@@ -276,6 +276,9 @@ try {
     { eval: "localStorage.setItem('openbots:details-open', 'true'), 'noop'" },
     { goto: `${web}/bots/${slug}` },
     { waitFor: "[data-testid=details-usage]" },
+    // Usage sits under the panel's More fold (calm-ui §1.8): open it so the row is in view.
+    { eval: `(() => { const more = document.querySelector('[data-testid=details-more]'); if (more && !more.hasAttribute('data-open')) more.querySelector('[data-testid=details-more-toggle]')?.click(); return true; })()` },
+    { sleep: 400 },
     until("u.subtitle", `(() => { const t = ${q("[data-testid=details-usage]")}?.textContent ?? ''; return /tokens/.test(t) ? t : false; })()`, 20_000),
     probe("u.row", `${q("[data-testid=details-usage]")}?.textContent ?? null`),
     { click: "[data-testid=details-usage]" },
@@ -283,9 +286,16 @@ try {
     { sleep: 500 },
     probe("u.tokens", `${q("[data-testid=usage-tokens]")}?.textContent ?? null`),
     ...shots(`codex-usage${real ? "-real" : ""}`, [
+      // Load the chat again at 390, as a phone opens it: resized from 1440 with the desktop Bot panel
+      // open, headless Chrome's mobile viewport stays as wide as the desktop columns (617px) and the
+      // shell can stay in its desktop layout, so a tap on the pill would toggle the desktop column.
+      { goto: `${web}/bots/${slug}` },
+      { waitFor: "[data-testid=app-shell][data-layout=phone]" },
+      { waitFor: "[data-testid=bot-pill]" },
       { sleep: 600 },
       { eval: `(() => { if (document.querySelector('[data-testid=details-drawer] [data-testid=details-usage]')) return 'open'; ${q("[data-testid=bot-pill]")}?.click(); return 'opened'; })()` },
       { waitFor: "[data-testid=details-drawer] [data-testid=details-usage]" },
+      { eval: `(() => { const more = document.querySelector('[data-testid=details-drawer] [data-testid=details-more]'); if (more && !more.hasAttribute('data-open')) more.querySelector('[data-testid=details-more-toggle]')?.click(); return true; })()` },
       { sleep: 700 },
       { eval: `(() => { if (document.querySelector('[data-testid=usage-tokens]')) return 'shown'; document.querySelector('[data-testid=details-drawer] [data-testid=details-usage]')?.click(); return 'clicked'; })()` },
       { waitFor: "[data-testid=usage-tokens]" },

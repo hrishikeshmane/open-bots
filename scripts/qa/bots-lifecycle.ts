@@ -255,7 +255,9 @@ try {
     { goto: `${web}/bots/new` },
     { waitFor: "[data-testid=template-gallery]" },
     ...shot("gallery"),
-    // A tile creates in one tap; Customize opens the form (simplify-v04 change 8).
+    // A row creates in one tap; Customize, in its "⋯", opens the form (simplify-v04 change 8).
+    { click: "[data-testid=template-more-chief-of-staff]" },
+    { waitFor: "[data-testid=template-customize-chief-of-staff]" },
     { click: "[data-testid=template-customize-chief-of-staff]" },
     { waitFor: "[data-testid=new-bot-form]" },
     { sleep: 1200 },

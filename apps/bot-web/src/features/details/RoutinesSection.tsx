@@ -12,7 +12,7 @@
  * (RoutineWeek: read only, a run opens its routine).
  */
 import { useAtomValue } from "@effect/atom-react";
-import { usageLine, usageLineShown } from "@open-bots/bot-kit/limits";
+import { limitCard, usageLine, usageLineShown } from "@open-bots/bot-kit/limits";
 import {
   botRoutines,
   reportedMissedRun,
@@ -51,7 +51,8 @@ import { RoutineWeek } from "./RoutineWeek";
 import { LimitCard, MissedLine } from "./RoutineNotices";
 import type { DetailsBot } from "./useDetailsBot";
 import { useSelectedBot } from "./useSelectedBot";
-import { BlockHeading, browserZone, RowButton, RowList, useMinuteNow } from "./ui";
+import { useDetailsAttention } from "./fold";
+import { browserZone, PaneNote, PaneSection, RowButton, RowList, useMinuteNow } from "./ui";
 import { useIsPhoneCredential } from "../../connection/control";
 import { useHostModels } from "../connection/launcher";
 
@@ -69,7 +70,7 @@ function Marker(props: { readonly marker: RoutineMarker }) {
   return (
     // Keyed by kind (the row passes `key={marker.kind}`), so a new state ("Needs you", "Failed", "✓ Today") fades in
     // once; its ticking label never replays it.
-    <span className={cn("inline-flex items-center gap-1 whitespace-nowrap text-[11.5px] max-md:text-[13px] in-data-[routines-ready]:enter-fade", MARKER_TONE[marker.tone])} data-testid="routine-marker" title={marker.title}>
+    <span className={cn("inline-flex items-center gap-1 whitespace-nowrap text-xs in-data-[routines-ready]:enter-fade", MARKER_TONE[marker.tone])} data-testid="routine-marker" title={marker.title}>
       {marker.kind === "today" ? <CheckIcon aria-hidden="true" className="size-3 text-success" /> : null}
       {DOT_KINDS.has(marker.kind) && marker.tone !== "muted" ? <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" /> : null}
       {marker.kind === "failed" ? <span aria-hidden="true" className="size-1.5 rounded-full bg-destructive" /> : null}
@@ -199,18 +200,33 @@ function Routines(props: { readonly bot: DetailsBot }) {
       if (!found) setNote("The card is further up the chat: scroll up to it.");
     });
 
+  // Under More: a run waiting on you, the limit's card, a failed, missed, overdue or limit-paused
+  // routine, one on a model this host lacks, or a damaged limits file need you (the fold opens and says so).
+  const needsYou =
+    digest !== null ||
+    (limits !== null && (Boolean(limits.problem) || limitCard(limits, (iso) => iso) !== null)) ||
+    routines.some((routine) => {
+      const marker = markerFor(routine);
+      if (marker.kind === "missed" && clockInfo?.routines[routine.id]?.catchUp !== true) return false;
+      return marker.tone === "warn" || marker.tone === "fail" || modelUnavailableHere(routine.model, BOTS_PROVIDER_INSTANCE_ID, hostModels);
+    });
+  useDetailsAttention("details.routines", needsYou ? "Routines" : null);
+
   return (
-    <div data-routines-ready={ready || undefined} data-testid="details-routines">
-      <BlockHeading id="details-routines-heading" title="Routines">
+    <PaneSection
+      data-routines-ready={ready || undefined}
+      data-testid="details-routines"
+      headerAction={
+        <span className="flex items-center gap-1.5 text-muted-foreground">
         {/* With the launcher's clock: the install's zone, only when it isn't this browser's. Else only a zone a saved routine showed. */}
         {clockInfo !== null ? (
           installZone(clockInfo) !== zone ? (
-            <span className="text-[11.5px] text-faint max-md:text-[12.5px]" data-testid="routines-zone" title="Routines run on this install's time zone unless one says otherwise.">
+            <span className="text-xs text-muted-foreground" data-testid="routines-zone" title="Routines run on this install's time zone unless one says otherwise.">
               {installZone(clockInfo)}
             </span>
           ) : null
         ) : clock.basis !== "assumed" ? (
-          <span className="text-[11.5px] text-faint max-md:text-[12.5px]" data-clock={clock.basis} data-testid="routines-zone" title={clock.note}>
+          <span className="text-xs text-muted-foreground" data-clock={clock.basis} data-testid="routines-zone" title={clock.note}>
             {clock.label}
           </span>
         ) : null}
@@ -224,10 +240,13 @@ function Routines(props: { readonly bot: DetailsBot }) {
             <PlusIcon />
           </Button>
         )}
-      </BlockHeading>
+        </span>
+      }
+      title="Routines"
+    >
       {digest ? (
         <button
-          className="mb-1.5 flex w-full items-start gap-2 rounded-lg bg-warning-surface px-2.5 py-1.5 text-start text-xs text-strong hover:bg-warning-surface/80 max-md:min-h-11 max-md:items-center max-md:text-[13.5px] in-data-[routines-ready]:enter-drop"
+          className="flex w-full items-start gap-3 bg-warning-surface px-3 py-3 text-start text-xs text-foreground hover:bg-warning-surface/80 sm:px-4 max-md:min-h-11 max-md:items-center in-data-[routines-ready]:enter-drop"
           data-testid="routines-digest"
           onClick={() => jumpTo(digest.firstRequestId)}
           type="button"
@@ -249,22 +268,18 @@ function Routines(props: { readonly bot: DetailsBot }) {
         return missed && marker.kind === "missed" ? <MissedLine environmentId={bot.environmentId} key={`missed:${routine.id}`} slug={bot.slug} missed={missed} nowMs={nowMs} onDone={setNote} quiet={quiet} routine={routine} timeZone={zone} /> : null;
       })}
       {list.status === "error" ? (
-        <p className="text-xs text-error-foreground">Couldn't load routines: {list.error}</p>
+        <PaneNote className="text-error-foreground">Couldn't load routines: {list.error}</PaneNote>
       ) : routines.length === 0 ? (
         list.status === "loading" ? (
-          <p className="text-[13px] text-faint">Loading…</p>
+          <PaneNote>Loading…</PaneNote>
         ) : phone ? (
-          <p className="text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="routines-empty">
-            No routines yet. Add one on your computer.
-          </p>
+          <PaneNote data-testid="routines-empty">No routines yet. Add one on your computer.</PaneNote>
         ) : (
           // The heading's "+" adds one: this line only says there are none (simplify §0, a second "New routine" was the same control).
-          <p className="text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="routines-empty">
-            No routines yet.
-          </p>
+          <PaneNote data-testid="routines-empty">No routines yet.</PaneNote>
         )
       ) : (
-        <RowList>
+        <RowList variant="divided">
           {routines.map((routine) => {
             const marker = markerFor(routine);
             const schedule = scheduleText(routine.schedule);
@@ -317,7 +332,7 @@ function Routines(props: { readonly bot: DetailsBot }) {
       {/* The day's count from 75% of the cap, or while the counting is off (simplify-v04 change 2). */}
       {limits && routines.length > 0 && usageLineShown(limits, { problem: Boolean(limits.problem), running: limits.worker.state === "running" }) ? (
         <p
-          className={cn("mt-1.5 px-1 text-[11.5px] max-md:text-[12.5px]", limits.problem ? "text-warning-foreground" : "text-faint")}
+          className={cn("px-3 py-2.5 text-xs sm:px-4", limits.problem ? "text-warning-foreground" : "text-muted-foreground")}
           data-problem={limits.problem ? "true" : undefined}
           data-testid="limits-usage"
           data-worker={limits.worker.state}
@@ -334,7 +349,7 @@ function Routines(props: { readonly bot: DetailsBot }) {
         </p>
       ) : null}
       {note ? (
-        <p aria-live="polite" className="mt-1.5 px-1 text-xs text-muted-foreground max-md:text-[13px] in-data-[routines-ready]:enter-fade" data-testid="routines-note" key={note}>
+        <p aria-live="polite" className="px-3 py-2.5 text-xs text-muted-foreground sm:px-4 in-data-[routines-ready]:enter-fade" data-testid="routines-note" key={note}>
           {note}
         </p>
       ) : null}
@@ -366,7 +381,7 @@ function Routines(props: { readonly bot: DetailsBot }) {
         serverZone={clockInfo?.serverTimeZone ?? limits?.timeZone ?? null}
         timeZone={zone}
       />
-    </div>
+    </PaneSection>
   );
 }
 

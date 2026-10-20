@@ -9,7 +9,7 @@ time, that run is skipped and the routine says so, unless you turn on **Catch up
 (below).
 
 <p>
-  <img src="../showcase/details-routines-1440-dark.png" width="280" alt="Chief of Staff's details pane: Claude Sonnet 5.5, usage this week, and its routines: Morning brief marked Failed, End-of-day wrap and Weekly review paused, 0 of 48 automatic runs today">
+  <img src="../showcase/details-routines-1440-dark.png" width="280" alt="Chief of Staff's routines in its panel: Morning brief marked Failed, End-of-day wrap and Weekly review paused">
 </p>
 
 ## Make one
@@ -18,13 +18,17 @@ time, that run is skipped and the routine says so, unless you turn on **Catch up
   exact prompt the routine will send, the schedule in words, the next three runs in your time zone,
   and how many runs a day it adds against the Bot's cap. Nothing exists until you tap **Create
   routine**. **Edit** opens the routine dialog with the card filled in.
-- **Make it yourself.** In the Bot's details pane, **Routines › +** (or **New routine**).
+- **Make it yourself.** In the Bot's panel, under **More**, **Routines › +** (or **New routine…**
+  in Ctrl+K).
 
 A schedule is one of:
 
-- **Daily** at a time, optionally on some days only (weekdays, say);
-- **Every N minutes** (15 minutes at least, 31 days at most);
+- **At a time** each day, optionally on some days only (weekdays, say);
+- **Repeating** every N minutes or hours (15 minutes at least, 31 days at most);
 - **Once** at a date and time (a one-time reminder).
+
+A routine you make yourself is active from the start (the dialog's **Active from the start**; off
+creates it paused). Routines from a template or an import start paused.
 
 Each routine has its own time zone; the default is this install's, which **Settings › General › Routines**
 shows and changes.
@@ -48,7 +52,8 @@ schedule from there.
 
 ## Run, pause, delete
 
-Each routine in the details pane has **Run now**, **Pause** or **Resume**, edit and delete. With a
+Tap a routine in the Bot's panel: its dialog has **Run now**, **Pause** or **Resume**, edit and
+**Delete routine**. With a
 Bot's chat open, Ctrl+K (⌘K on a Mac) also lists "Run <routine> now" for its routines.
 
 A webhook routine made outside OpenBots shows up too. You can run, pause or delete it, but not

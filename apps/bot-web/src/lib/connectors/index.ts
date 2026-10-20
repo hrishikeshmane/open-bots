@@ -29,6 +29,7 @@ import { connectorCatalogFromManifest, type ConnectorCatalog } from "@open-bots/
 import { botAccessFromOverview, draftFromAllowlist, toAllowlist, type BotAccess, type GrantDraft } from "@open-bots/bot-kit/connectors";
 import type {
   AddedApp,
+  RemovedApp,
   AvailableApps,
   CatalogApp,
   ConnectionLink,
@@ -245,12 +246,27 @@ export function revealAppsSection(setDetailsOpen: (open: boolean) => void): void
   revealDetailsSection(setDetailsOpen, "connectors.apps");
 }
 
+/** The section a reveal is bringing into view (`revealDetailsSection`), until it holds or gives up. */
+let revealTarget: string | null = null;
+const revealListeners = new Set<(sectionId: string) => void>();
+
+/** Calls `listener` with each section a reveal targets, now (one under way) and later; returns the unsubscribe. */
+export function onDetailsReveal(listener: (sectionId: string) => void): () => void {
+  revealListeners.add(listener);
+  if (revealTarget !== null) listener(revealTarget);
+  return () => revealListeners.delete(listener);
+}
+
 /**
  * Opens the details pane (sheet on phones) and brings one of its sections (`data-section`, the
  * registered id, e.g. `details.rules`) into view, focused: what a tap on the chat header's safety
  * line does. Waits up to 2 s for the pane to render it.
  */
 export function revealDetailsSection(setDetailsOpen: (open: boolean) => void, sectionId: string): void {
+  // A section under the panel's "More" fold opens it first (DetailsPane): told now, and again when
+  // the pane mounts (a phone's sheet renders after this call), until the reveal is done.
+  revealTarget = sectionId;
+  for (const listener of revealListeners) listener(sectionId);
   setDetailsOpen(true);
   const started = performance.now();
   let steadySince: number | null = null;
@@ -281,9 +297,13 @@ export function revealDetailsSection(setDetailsOpen: (open: boolean) => void, se
       }
       first = false;
       if (holds(section)) steadySince ??= performance.now();
-      if (steadySince !== null && performance.now() - steadySince > 400) return;
+      if (steadySince !== null && performance.now() - steadySince > 400) return done();
     }
     if (performance.now() - started < 2_500) window.setTimeout(tick, 50);
+    else done();
+  };
+  const done = () => {
+    if (revealTarget === sectionId) revealTarget = null;
   };
   // After the pane opens (its sections mount in the next frame).
   window.requestAnimationFrame(tick);
@@ -423,6 +443,30 @@ export async function releaseHeldApp(slug: string): Promise<ActionResult<{ reado
   const result = await control.releaseHeldApp(slug);
   await afterWrite();
   return result.ok ? { ok: true, value: result.value } : { ok: false, error: result.error, status: result.status, ...(result.code === undefined ? {} : { code: result.code }) };
+}
+
+/** The Bots a Remove took the app from (`bots`) and those left with no apps (`failed`), from its answer or its refusal's `detail`. */
+export interface RemoveLost {
+  readonly bots: ReadonlyArray<string>;
+  readonly failed: ReadonlyArray<string>;
+}
+
+const botIds = (value: unknown, pick: (entry: unknown) => unknown = (entry) => entry): ReadonlyArray<string> =>
+  Array.isArray(value) ? value.map(pick).filter((entry): entry is string => typeof entry === "string") : [];
+
+/**
+ * Removes an app from Executor (its tile's "⋯"); every Bot granted it loses it first. A refusal after
+ * the Bots lost it (Executor's delete failed) still says who (`lost`).
+ */
+export async function removeApp(app: CatalogApp): Promise<ActionResult<RemovedApp> & { readonly lost?: RemoveLost }> {
+  const control = launcherControlClient();
+  if (control === null) return missing;
+  const result = await control.removeApp(app.id);
+  await Promise.all([afterWrite(), refreshConnectors("available"), refreshConnectors("catalog")]);
+  if (result.ok) return { ok: true, value: result.value };
+  const detail = result.detail;
+  const lost = detail === undefined ? undefined : { bots: botIds(detail.bots), failed: botIds(detail.failed, (entry) => (entry !== null && typeof entry === "object" ? (entry as { botId?: unknown }).botId : null)) };
+  return { ok: false, error: result.error, status: result.status, ...(result.code === undefined ? {} : { code: result.code }), ...(lost === undefined ? {} : { lost }) };
 }
 
 /** Adds a custom app from an MCP server URL (the launcher checks it again); no Bot gets it until you grant it. */

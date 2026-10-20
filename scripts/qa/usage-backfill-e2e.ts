@@ -130,6 +130,9 @@ const paneSteps = (slug: string, label: string, backfill: string): ReadonlyArray
   { eval: "localStorage.setItem('openbots:details-open', 'true'), 'noop'" },
   { goto: `${web}/bots/${slug}` },
   { waitFor: usageRow },
+  // Usage sits under the Bot panel's More fold (calm-ui §1.8): open it so the row is in view.
+  { eval: "document.querySelectorAll('[data-testid=details-more]:not([data-open]) [data-testid=details-more-toggle]').forEach((toggle) => toggle.click()), 'noop'" },
+  { sleep: 400 },
   until(`${label}.backfill`, `${q(usageRow)}?.dataset.backfill === ${JSON.stringify(backfill)} && ${q(usageRow)}?.dataset.runs !== undefined ? ${q(usageRow)}.dataset.backfill : false`),
   probe(`${label}.runs`, `${q(usageRow)}?.dataset.runs ?? null`),
   probe(`${label}.text`, `${q(usageRow)}?.textContent ?? null`),

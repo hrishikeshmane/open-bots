@@ -1,20 +1,20 @@
 # Handoffs between Bots
 
 Sometimes a request fits another of your Bots better: your Research Analyst found a venue, and
-your Inbox Concierge has Gmail. A Bot can **hand the task over**. You allow each handoff, the
+your Inbox Triage has Gmail. A Bot can **hand the task over**. You allow each handoff, the
 other Bot works on it in a new chat of its own, with its own apps and approvals, and its answer
 waits for you before it goes back.
 
 <p>
-  <img src="../showcase/handoff-01-card-1440-dark.png" width="720" alt="A handoff card in Research Analyst's chat: Hand off to Inbox Concierge, the exact task and context, and the buttons Send once, Always allow Research Analyst to Inbox Concierge, and Don't send">
+  <img src="../showcase/handoff-01-card-1440-dark.png" width="720" alt="A handoff card docked above Research Analyst's composer: Hand off to Inbox Triage, the exact task and context, and the buttons Send once, Don't send and ⋯">
 </p>
 
 ## How it goes
 
-1. **The Bot proposes it.** Its reply ends with a handoff card: "Hand off to <Bot>", the exact
+1. **The Bot proposes it.** A handoff card docks above the composer, like an approval: "Hand off to <Bot>", the exact
    task, any context, up to three files from its `out/` folder, and whether an answer comes back.
    The files are copied into the other Bot's `inbox/`.
-2. **You decide.** **Send once**, **Always allow <A> → <B>**, or **Don't send**. Nothing is sent
+2. **You decide.** **Send once**, **Don't send**, or **Always allow <A> → <B>** under **⋯**. Nothing is sent
    until you tap. A card nobody taps shows as expired after a day; **Send** still works for a week.
 3. **The other Bot works on it, in a new chat.** Each handoff gets a chat of its own, so it never
    mixes into the Bot's home chat. The home chat shows a chip ("Handoff from <A> ran in its own
@@ -28,7 +28,7 @@ waits for you before it goes back.
    answer is text: files the second Bot makes stay in its own `out/`.
 
 <p>
-  <img src="../showcase/handoff-02-answer-waits-1440-dark.png" width="720" alt="The handoff card after Inbox Concierge answered: its draft for Ana, and the buttons Send back to Research Analyst and Keep here">
+  <img src="../showcase/handoff-02-answer-waits-1440-dark.png" width="720" alt="The handoff card after Inbox Triage answered: its draft for Ana, and the buttons Send back to Research Analyst and Keep here">
 </p>
 
 ## Limits, by design
@@ -37,8 +37,8 @@ waits for you before it goes back.
   per reply.
 - **From the home chat only.** A Bot proposes handoffs from its home chat. A handoff written in any
   other chat says so on its card and isn't used.
-- **Handoff chats fold away.** A Bot's **Chats** list shows them as one **Handoffs** row ("From
-  Research Analyst"). Closed ones are archived, and old ones are removed after a while. The
+- **Handoff chats fold away.** A Bot's **Chats** list names each one by who it's with: "Handoff from
+  Research Analyst" for one it was handed, "Answer from Inbox Triage" for one sent back. Closed ones are archived, and old ones are removed after a while. The
   handoff's record and the home chat's chip stay.
 - **Daily caps.** By default a Bot sends at most 20 handoffs a day and receives at most 20, and a
   pair of Bots exchanges at most 10 a day in each direction. Change them in **Settings ›

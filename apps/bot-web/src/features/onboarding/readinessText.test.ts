@@ -28,10 +28,12 @@ describe("readinessVerdict", () => {
 });
 
 describe("readinessSummary", () => {
-  it("counts what is ready and what needs you", () => {
-    expect(readinessSummary({ done: 4, total: 8, attention: 3 })).toBe("4 of 8 ready · 3 need you");
-    expect(readinessSummary({ done: 7, total: 8, attention: 1 })).toBe("7 of 8 ready · 1 needs you");
-    expect(readinessSummary({ done: 8, total: 8, attention: 0 })).toBe("8 of 8 ready");
+  it("counts what is ready; only what blocks Bots needs you, as the setup wizard counts it (QA MVP: 5 against 1 blocker)", () => {
+    const blocked = (n: number) => Array.from({ length: n }, (_, index) => check(`b${index}`, `B${index}`, "error"));
+    expect(readinessSummary({ done: 4, total: 9, attention: 5, blocked: blocked(1) })).toBe("4 of 9 ready · 1 needs you");
+    expect(readinessSummary({ done: 4, total: 8, attention: 3, blocked: blocked(3) })).toBe("4 of 8 ready · 3 need you");
+    expect(readinessSummary({ done: 6, total: 8, attention: 2, blocked: [] })).toBe("6 of 8 ready · 2 to look at");
+    expect(readinessSummary({ done: 8, total: 8, attention: 0, blocked: [] })).toBe("8 of 8 ready");
   });
 });
 

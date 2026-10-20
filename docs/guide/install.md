@@ -14,7 +14,7 @@ hosts, other ports, other state dirs, paired browsers, and a full removal.
 | **Codex** (optional) | For Codex Bots: the Codex CLI (`codex` on your `PATH`) and a ChatGPT plan that includes Codex. |
 | **Usage** | Bots and their routines use your plan's usage, like your own sessions do. Bots sign in on their own; your `~/.claude` and `~/.codex` are never used. |
 | **The sandbox** (Linux) | `bwrap` (bubblewrap 0.12 or newer: older ones have [CVE-2026-87766](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx) unless your distro patched it) and `socat` on your `PATH`: `sudo apt install bubblewrap socat` or `sudo dnf install bubblewrap socat`. Setup offers them. No root? OpenBots can use its own prebuilt, sha256-pinned copies: see [the sandbox without root](sandbox-without-root.md). |
-| **Disk** | About 1 GB for an install (two versions kept for a rollback, plus the server's runtime copy). A checkout with its installs is about 2 GB. |
+| **Disk** | About 500 MB for an install (two versions kept for a rollback, plus the server's runtime copy). A checkout with its installs is about 2 GB. |
 
 ## What you install
 
@@ -88,7 +88,7 @@ means yes). Every step checks first, so a second run repairs what's off and says
    `claude auth login` for the Bots' config dir, a browser on a desktop or a link and a code over SSH.
 4. **Connected apps.** It asks whether to turn on apps (yes by default; `--no-apps` skips it):
    it sets up Executor, the vault for your apps' sign-ins, and starts it on this computer (the
-   first start downloads it). **Connect apps** in the account menu does the same later. Executor
+   first start downloads it). **Connect apps** at the bottom of the sidebar does the same later. Executor
    needs glibc 2.35 or newer: on an older system (Amazon Linux 2 has 2.26) setup doesn't ask, says
    "Connected apps need a newer system (glibc 2.35+); this machine has glibc 2.26" and skips it,
    and the web app says the same instead of offering Turn on apps.
@@ -184,9 +184,9 @@ Codex Bots ([Codex Bots](codex-bots.md)), apps ([Connected apps](connectors.md))
 
 <img src="../showcase/new-bot-templates-1440-dark.png" width="560" alt="The New Bot page: templates for Chief of Staff, Inbox Triage, Expense Manager and Research Analyst, Start blank, and New room">
 
-1. With no Bots yet, Home shows the templates; later, **New Bot** at the top of the sidebar.
+1. With no Bots yet, Home shows the templates; later, the **+** at the top of the sidebar.
 2. Tap a template (Chief of Staff, Inbox Triage, Expense Manager, Research Analyst): that creates
-   it. **Customize** on a tile opens a short form first (name, what it does, avatar, model; the
+   it. **Customize**, in a template's **⋯**, opens a short form first (name, what it does, avatar, model; the
    rest under **More options**), and **Start blank** starts from nothing.
 3. The Bot's chat opens and it introduces itself: its role, its apps, and 2–3 questions for you.
    That's a real model call on your plan; **Skip intro** (in **More options**, or for every new
@@ -195,7 +195,7 @@ Codex Bots ([Codex Bots](codex-bots.md)), apps ([Connected apps](connectors.md))
 A template's routines start paused, so nothing runs until you say so. With Bots, Home stays quiet:
 your Bots in the sidebar, and a banner only when something needs you.
 
-<img src="../showcase/home-1440-dark.png" width="620" alt="Home on a desktop: four Bots in the sidebar in Daily, Work and Personal sections, and an empty main pane with New Bot">
+<img src="../showcase/home-1440-dark.png" width="620" alt="Home on a desktop: four Bots in the sidebar, two with a badge that needs you, the Connect apps button below them, and an empty main pane with New Bot">
 
 ## Always on
 

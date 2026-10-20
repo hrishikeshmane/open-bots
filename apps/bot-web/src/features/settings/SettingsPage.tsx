@@ -3,6 +3,8 @@ import { modelCostHints, modelLabel, pickNewBotModel, recommendedMissingNote, re
 import { codexWarningsOf, safetyCheckNeedingLook } from "@open-bots/bot-kit/readiness";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { FoldedSettingsSection } from "@open-bots/bot-ui/components/FoldedSettingsSection";
+import { SettingsGroup } from "@open-bots/bot-ui/components/SettingsGroup";
+import { WorkspacePageContainer } from "@open-bots/bot-ui/components/WorkspacePageContainer";
 import { Select, SelectGroup, SelectGroupLabel, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@open-bots/bot-ui/components/select";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { botProviderRefusal, BOTS_PROVIDER_INSTANCE_ID, type ModelRef, type ProviderView } from "@open-bots/t3-adapter";
@@ -10,7 +12,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
 import { useEffect } from "react";
 
-import { PageBody, PageHeader } from "../../app/shell/PageHeader";
+import { PageHeader } from "../../app/shell/PageHeader";
 import { formatChord } from "../../app/shell/shortcuts";
 import { useShell } from "../../app/shell/ShellContext";
 import { APP_NAME, APP_VERSION, EXPECTED_T3_VERSION } from "../../app/version";
@@ -110,10 +112,10 @@ function DefaultModelRow(props: { readonly providers: ReadonlyArray<ProviderView
         ) : missingRecommended !== null && props.prefs.defaultModel === null ? (
           <span data-testid="default-model-note">{missingRecommended}</span>
         ) : resolved.stale
-          ? "The saved model is not offered here any more; new Bots use Claude's default."
+          ? "The saved model isn't offered here now; new Bots use Claude's default."
           : anyProvider
-            ? "Bots run on Claude; this dev build also lists the fake agent."
-            : "The model new Bots start on; a Bot's routines run on its model too. Each Bot can change it later."
+            ? "This dev build also lists the fake agent."
+            : "What new Bots start on. Each Bot can change it."
       }
       title="Default model"
     />
@@ -150,19 +152,20 @@ export function SettingsPage() {
 
   return (
     <>
-      <PageHeader noDetailsToggle subtitle={mode === "phone" ? undefined : "Settings"} title={title} />
-      <PageBody narrow>
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-6" data-section={section} data-testid="settings">
+      <PageHeader noDetailsToggle parent={mode === "phone" ? undefined : "Settings"} title={title} />
+      {/* T3's settings page: a scrolling column, its readable container, sections 32px apart. */}
+      <div className="topbar-scroll-fade min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <WorkspacePageContainer className="gap-8" data-section={section} data-testid="settings">
           {/* Phones have no sidebar: the six sections as a row of chips (desktop and tablet: the sidebar's nav). */}
           {mode === "phone" ? <SectionChips current={section} /> : null}
           <ConnectionNotice />
           {section === "general" ? (
             <>
-              <Section description="What a new Bot starts with. A new Bot asks before it acts." id="new-bots" title="New Bots">
+              <Section id="new-bots" title="New Bots">
                 <DefaultModelRow botsVerified={botsStatus.authenticated && botsStatus.enabled} prefs={prefs} proven={proven} providers={info?.providers ? restrictBotsModels(info.providers, BOTS_PROVIDER_INSTANCE_ID, bots?.models) : null} />
                 <SwitchRow
                   checked={prefs.newBotIntro}
-                  description="When you first open a new Bot's chat, it sums up its role and apps and asks you 2–3 questions. Skip it for one Bot in the create form."
+                  description="A new Bot's first chat sums up its role and asks you 2–3 questions."
                   onCheckedChange={(checked) => writePrefs({ newBotIntro: checked })}
                   testId="new-bot-intro"
                   title="Intro chat"
@@ -170,10 +173,10 @@ export function SettingsPage() {
               </Section>
               <RoutineZoneSection />
               <Section id="appearance" title="Appearance">
-                <Row control={<AppearanceControl />} description={`Light, dark or follow the system · ${formatChord("mod+shift+l")} toggles`} title="Theme" />
+                <Row control={<AppearanceControl />} description={`Light, dark or system · ${formatChord("mod+shift+l")}`} title="Theme" />
                 <SwitchRow
                   checked={prefs.chat.tintedBubbles}
-                  description="Your messages take the color of the Bot you're talking to. Off, they're a quiet gray in every chat."
+                  description="Your messages take the Bot's color."
                   onCheckedChange={(checked) => writePrefs({ chat: { tintedBubbles: checked } })}
                   testId="tinted-bubbles"
                   title="Colored bubbles"
@@ -186,10 +189,10 @@ export function SettingsPage() {
           {section === "safety" ? (
             <>
               {/* The one sentence that replaces the locked runtime-mode row (simplify-v04 §1.5), and the sandbox when it isn't green (§6 row 12). */}
-              <div className="flex items-start gap-3 rounded-xl border border-border-soft bg-surface px-4 py-3" data-testid="safety-line">
+              <SettingsGroup className="flex items-start gap-3 px-3 py-3 sm:px-4" data-testid="safety-line">
                 <ShieldCheckIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                <p className="text-[13px] text-strong max-md:text-[15px]">Bots ask before they act, except where a rule below lets one go ahead. Approvals keep apps, files and shell commands in your hands.</p>
-              </div>
+                <p className="text-sm text-foreground">Bots ask before they act, except where a rule below lets one go ahead.</p>
+              </SettingsGroup>
               {safety !== null && !phone ? (
                 <Link
                   className="flex items-start gap-3 rounded-xl border border-warning/30 bg-warning-surface px-4 py-3 text-warning-foreground hover:bg-warning-surface/80"
@@ -200,7 +203,7 @@ export function SettingsPage() {
                   to="/settings"
                 >
                   <ShieldAlertIcon className="mt-0.5 size-4 shrink-0" />
-                  <span className="min-w-0 text-[13px] max-md:text-[15px]">
+                  <span className="min-w-0 text-sm">
                     <span className="block font-medium">{safety.title}</span>
                     <span className="block">{safety.summary}</span>
                     <span className="mt-1 block font-medium underline underline-offset-2">{safety.id === "sandbox" ? "Sandbox options ›" : "Diagnostics ›"}</span>
@@ -216,37 +219,30 @@ export function SettingsPage() {
               <Section id="sidebar" title="Sidebar">
                 <SwitchRow
                   checked={prefs.roster.showRawT3Projects}
-                  description="Also list the server's chats that belong to no Bot, under your Bots in the sidebar."
+                  description="List the server's chats that belong to no Bot."
                   onCheckedChange={(checked) => writePrefs({ roster: { showRawT3Projects: checked } })}
                   testId="show-raw-t3-projects"
                   title="Show other chats"
                 />
               </Section>
               {phone ? null : (
-                <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2" data-testid="settings-bots-runtime" id="bots-runtime">
-                  <h2 className="px-1 text-[13px] font-semibold text-strong max-md:text-[15px]">Bots runtime</h2>
+                <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5" data-testid="settings-bots-runtime" id="bots-runtime">
+                  {/* T3's SettingsSection title, over folds instead of one group. */}
+                  <h2 className="flex min-h-7 items-center px-3 text-sm font-normal text-foreground/70 sm:px-4">Bots runtime</h2>
                   {probe.state === "ok" && bots !== null ? (
                     <>
                       <FoldedSettingsSection id="sandbox" summary={sandbox?.summary ?? null} targeted={targeted.sandbox} title="Sandbox">
-                        <Row description="Claude's Bash sandbox for Bot sessions." title="Sandbox">
-                          <SandboxPanel info={bots} />
-                        </Row>
+                        <div className="px-3 py-3 sm:px-4"><SandboxPanel info={bots} /></div>
                       </FoldedSettingsSection>
                       <FoldedSettingsSection id="mcp" summary={report.checks.find((item) => item.id === "mcp")?.summary ?? null} targeted={targeted.mcp} title="MCP servers">
-                        <Row description="Bots get only OpenBots tools, their apps and what you opt in." title="MCP servers">
-                          <McpPanel info={bots} />
-                        </Row>
+                        <div className="px-3 py-3 sm:px-4"><McpPanel info={bots} /></div>
                       </FoldedSettingsSection>
                       <FoldedSettingsSection id="settings-file" summary="Rewritten by the launcher; your own keys stay" targeted={targeted.file} title="settings.json">
-                        <Row description="The launcher rewrites it on every ensure; your own keys stay." title="settings.json">
-                          <SettingsFilePanel info={bots} />
-                        </Row>
+                        <div className="px-3 py-3 sm:px-4"><SettingsFilePanel info={bots} /></div>
                       </FoldedSettingsSection>
                       {codexShown ? (
                         <FoldedSettingsSection id="codex" summary={codexApprovals?.summary ?? null} targeted={targeted.codex} title="Codex Bots">
-                          <Row description="How OpenBots checks a Codex Bot's approval cards, and what to know about them." title="Codex Bots">
-                            <CodexPanel check={codexApprovals} warnings={codexWarnings} />
-                          </Row>
+                          <div className="px-3 py-3 sm:px-4"><CodexPanel check={codexApprovals} warnings={codexWarnings} /></div>
                         </FoldedSettingsSection>
                       ) : null}
                     </>
@@ -263,14 +259,14 @@ export function SettingsPage() {
                   )}
                   {/* Readiness appears once in Settings: here, every check (the old Get ready page). */}
                   <FoldedSettingsSection id="diagnostics" summary={readinessSummary(report)} targeted={targeted.diagnostics} title="Diagnostics">
-                    <div className="px-3 py-3">
+                    <div className="px-3 py-3 sm:px-4">
                       <Diagnostics />
                     </div>
                   </FoldedSettingsSection>
                 </section>
               )}
               <FoldedSettingsSection id="servers" summary="Remembered in this browser" targeted={targeted.servers} title="Servers">
-                <div className="grid gap-2 px-3 py-3" data-testid="settings-servers">
+                <div className="grid gap-2 px-3 py-3 sm:px-4" data-testid="settings-servers">
                   <div className="flex justify-end">
                     <Button className={cn(PHONE_TAP, "max-sm:w-full")} render={<Link to="/connect" />} size="xs" variant="outline">
                       Add a server
@@ -285,18 +281,18 @@ export function SettingsPage() {
             <Section id="about" title="About">
               <Row
                 description={
-                  <span className="font-mono text-[11.5px]">
+                  <span className="font-mono text-xs">
                     {APP_NAME} web {APP_VERSION} · built for server {EXPECTED_T3_VERSION || "?"} · server {info?.serverVersion ?? "?"}
                     {probe.state === "ok" ? ` · launcher (openbots) ${probe.launcher ?? "?"} (server ${probe.t3Version ?? "?"})` : ""}
                   </span>
                 }
                 title="Versions"
               />
-              <Row description={<>Every command is in the palette ({formatChord("mod+k")}); ? lists the keys anywhere.</>} title="Keyboard" />
+              <Row description={<>Every command is in the palette ({formatChord("mod+k")}); ? lists the keys.</>} title="Keyboard" />
             </Section>
           ) : null}
-        </div>
-      </PageBody>
+        </WorkspacePageContainer>
+      </div>
     </>
   );
 }

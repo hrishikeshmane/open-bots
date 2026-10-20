@@ -39,7 +39,7 @@ import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsIn
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 // @ts-ignore: plain JS helpers
-import { findNativeClaude } from "../lib/nativeClaude.mjs";
+import { findNativeClaude, nativeClaudeBin } from "../lib/nativeClaude.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -159,10 +159,12 @@ fs.chmodSync(scratch, 0o700);
 // The sandbox tools (bwrap, socat and their manifest) from the dev install: the sandbox is required.
 const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
 if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(scratch, "tools"), { recursive: true });
+// `claude` on every PATH below is the native binary itself (nativeClaudeBin refuses otherwise): never a wrapper.
+const claudeBin = nativeClaudeBin(native.path, path.join(scratch, "claude-bin"), process.env.PATH ?? "");
 const env: Record<string, string | undefined> = {
   ...process.env,
   ...STUB_ENV,
-  PATH: `${path.dirname(native.path)}${path.delimiter}${process.env.PATH ?? ""}`,
+  PATH: `${claudeBin}${path.delimiter}${process.env.PATH ?? ""}`,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
   OPEN_BOTS_T3_PORT: values["t3-port"]!,
@@ -193,7 +195,7 @@ try {
   const kept = JSON.parse(fs.readFileSync(settingsFile, "utf8")) as { env?: Record<string, string> };
   check("setup: the bots settings point Claude at the stub (and nothing else)", kept.env?.ANTHROPIC_BASE_URL === stubUrl && kept.env?.CLAUDE_CODE_USE_BEDROCK === "0", kept.env);
   // claude-bots in the private T3, the way bot-web's Set up registers it, plus the stub env and this native binary first on PATH.
-  const environment = [...info.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: `${path.dirname(native.path)}${path.delimiter}${entry.value}` } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))];
+  const environment = [...info.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: `${nativeClaudeBin(native.path, claudeBin, entry.value)}${path.delimiter}${entry.value}` } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))];
   await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.upsertProviderInstance("claude-bots", botsProviderInstanceConfig(info.value.configDir, environment, true)));
   await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.refreshProvider("claude-bots"));
 

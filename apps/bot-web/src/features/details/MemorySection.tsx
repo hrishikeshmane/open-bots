@@ -13,7 +13,7 @@ import { t3 } from "../../connection/client";
 import { useMemory, type MemoryTarget } from "./memoryStore";
 import type { DetailsBot } from "./useDetailsBot";
 import { useSelectedBot } from "./useSelectedBot";
-import { BlockHeading, browserZone, useMinuteNow } from "./ui";
+import { browserZone, PaneNote, PaneSection, useMinuteNow } from "./ui";
 
 /** The home chat's latest memory writes per path (dates "learned today" by the Bot's write). */
 export function useMemoryWrites(bot: DetailsBot): ReadonlyMap<string, string> {
@@ -34,10 +34,11 @@ function Memory(props: { readonly bot: DetailsBot }) {
   const entries = useMemo(() => memory.files.flatMap((file) => file.entries), [memory.files]);
   const featured = featuredEntries(entries, memory.ledger, { nowMs, timeZone: browserZone() });
   return (
-    <div data-testid="details-memory">
-      <BlockHeading title="Memory">
+    <PaneSection
+      data-testid="details-memory"
+      headerAction={
         <Link
-          className="text-xs hover:text-foreground max-md:inline-flex max-md:min-h-11 max-md:items-center max-md:text-[13px]"
+          className="text-xs text-muted-foreground hover:text-foreground max-md:inline-flex max-md:min-h-11 max-md:items-center"
           data-testid="memory-view-all"
           onClick={() => {
             if (shell.mode !== "desktop") shell.setDetailsOpen(false);
@@ -47,22 +48,22 @@ function Memory(props: { readonly bot: DetailsBot }) {
         >
           View all
         </Link>
-      </BlockHeading>
+      }
+      title="Memory"
+    >
       {memory.status === "loading" && memory.files.length === 0 ? (
-        <p className="text-[13px] text-faint">Reading memory…</p>
+        <PaneNote>Reading memory…</PaneNote>
       ) : memory.status === "error" && memory.files.length === 0 ? (
-        <p className="text-xs text-error-foreground">Couldn't read memory: {memory.error}</p>
+        <PaneNote className="text-error-foreground">Couldn't read memory: {memory.error}</PaneNote>
       ) : featured.length === 0 ? (
-        <p className="text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="memory-empty">
-          Nothing remembered yet.
-        </p>
+        <PaneNote data-testid="memory-empty">Nothing remembered yet.</PaneNote>
       ) : (
-        <ul className="grid gap-3" data-testid="memory-featured">
+        <ul className="grid [&>*+*]:border-t [&>*+*]:border-border/50" data-testid="memory-featured">
           {featured.map((entry) => (
-            <li data-learned={entry.learnedToday || undefined} data-testid="memory-entry" key={`${entry.path}:${entry.line}`}>
-              <div className="line-clamp-3 text-[13px] leading-[1.45] text-foreground max-md:text-[15px]">{entry.text}</div>
-              <small className="mt-[3px] flex items-center gap-1.5 text-[11.5px] text-faint max-md:text-[12.5px]">
-                {entry.learnedToday ? <span aria-hidden="true" className="size-[5px] shrink-0 rounded-full bg-warning" /> : null}
+            <li className="space-y-1 px-3 py-3 sm:px-4" data-learned={entry.learnedToday || undefined} data-testid="memory-entry" key={`${entry.path}:${entry.line}`}>
+              <div className="line-clamp-3 text-sm text-foreground">{entry.text}</div>
+              <small className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                {entry.learnedToday ? <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" /> : null}
                 <span className="truncate font-mono">{entry.path}</span>
                 {entry.learnedToday ? <span className="shrink-0">· learned today</span> : null}
               </small>
@@ -70,7 +71,7 @@ function Memory(props: { readonly bot: DetailsBot }) {
           ))}
         </ul>
       )}
-    </div>
+    </PaneSection>
   );
 }
 

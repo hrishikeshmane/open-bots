@@ -13,7 +13,7 @@
  * its home chat is open.
  */
 import { createRoute, lazyRouteComponent, Link } from "@tanstack/react-router";
-import { PlusIcon, SquarePenIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import { useMemo } from "react";
 
 import { defineFeature, type Command, type CommandContext } from "../../app/registry/types";
@@ -55,7 +55,7 @@ function NewBotButton(props: { readonly mode: Parameters<typeof ToolbarButton>[0
   if (phone) return null;
   return (
     <ToolbarButton label="New Bot" mode={props.mode} render={<Link data-testid="toolbar-new-bot" to="/bots/new" />}>
-      {props.mode === "phone" ? <PlusIcon /> : <SquarePenIcon />}
+      <PlusIcon />
     </ToolbarButton>
   );
 }

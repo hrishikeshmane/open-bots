@@ -126,7 +126,7 @@ export function ImportPage() {
         subtitle={source ?? undefined}
         title="Import Bot"
       />
-      <PageBody className="max-w-3xl">
+      <PageBody>
         <DirectoryGate directory={directory}>
           {parsed === null && text !== null ? (
             <div className="flex items-center gap-2.5 px-1 text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="import-converting">
@@ -245,7 +245,7 @@ function ImportError(props: { readonly failure: { readonly reason: string; reado
         <AlertDescription>{props.failure.message}</AlertDescription>
       </Alert>
       {props.failure.issues.length > 0 ? (
-        <FormSection title={`${props.failure.issues.length} problem${props.failure.issues.length === 1 ? "" : "s"}`}>
+        <FormSection inset title={`${props.failure.issues.length} problem${props.failure.issues.length === 1 ? "" : "s"}`}>
           <ul className="grid gap-1.5 font-mono text-[12px]" data-testid="import-issues">
             {props.failure.issues.slice(0, 50).map((issue, index) => (
               <li key={index}>
@@ -439,7 +439,7 @@ function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem>; read
       </div>
 
       {summary.danger + summary.warning > 0 || dangerous ? (
-        <FormSection
+        <FormSection inset
           aside={
             <span data-testid="lint-summary">
               {summary.danger > 0 ? `${summary.danger} dangerous` : ""}
@@ -467,7 +467,7 @@ function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem>; read
       )}
 
       {parsed.hidden.length > 0 ? (
-        <FormSection aside={<span>always, before anything is written</span>} testId="import-hidden" title="Removed on install">
+        <FormSection inset aside={<span>always, before anything is written</span>} testId="import-hidden" title="Removed on install">
           <p className="text-[13px] text-text max-md:text-[15px]">
             {(() => {
               const count = parsed.hidden.reduce((sum, field) => sum + field.count, 0);
@@ -495,7 +495,7 @@ function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem>; read
         </ul>
       ) : null}
 
-      <FormSection aside={<span className="font-mono text-[11px] text-faint">read-only to the Bot</span>} title="Persona, as the Bot will read it">
+      <FormSection inset aside={<span className="font-mono text-[11px] text-faint">read-only to the Bot</span>} title="Persona, as the Bot will read it">
         <PersonaPart file="AGENTS.md" title="Operating rules">
           <Revealed testId="import-rules" text={spec.persona.rules} />
         </PersonaPart>
@@ -515,7 +515,7 @@ function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem>; read
       </FormSection>
 
       {parsed.knowledge.length > 0 ? (
-        <FormSection aside={<span>installed in knowledge/, digests checked</span>} testId="import-knowledge" title="Knowledge files">
+        <FormSection inset aside={<span>installed in knowledge/, digests checked</span>} testId="import-knowledge" title="Knowledge files">
           <p className="text-[13px] text-muted-foreground max-md:text-[15px]">Reference notes from the author. The Bot reads them when a task needs them; they aren't its memory.</p>
           {parsed.knowledge.map((file) => (
             <div className="grid gap-1.5" data-path={file.path} data-testid="import-knowledge-file" key={file.path}>
@@ -533,15 +533,15 @@ function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem>; read
       ) : null}
 
       <div className="grid gap-6 sm:grid-cols-2">
-        <FormSection aside={<span>paused</span>} title="Routines">
+        <FormSection inset aside={<span>paused</span>} title="Routines">
           <RoutineList empty="No routines." routines={spec.starterRoutines.filter((routine) => routines.some((planned) => planned.key === routine.id))} />
         </FormSection>
-        <FormSection aside={<span>nothing granted</span>} title="Asks for">
+        <FormSection inset aside={<span>nothing granted</span>} title="Asks for">
           <ConnectorList connectors={spec.requiredConnectors} note="Requests only. Nothing is connected or granted on import; you connect apps later and choose what each may do." />
         </FormSection>
       </div>
 
-      <FormSection title="Install as">
+      <FormSection inset title="Install as">
         <div className="grid gap-3 sm:grid-cols-2">
           {team === null ? (
             <Field hint={sameNameHint(botsNamed(name, directory.records))} label="Name">
@@ -695,7 +695,7 @@ function TeamSummary(props: { readonly team: TeamImport; readonly items: Readonl
         })}
       </ul>
       {team.notImported.length > 0 ? (
-        <FormSection aside={<span>listed, not installed</span>} testId="import-not-imported" title="Not imported">
+        <FormSection inset aside={<span>listed, not installed</span>} testId="import-not-imported" title="Not imported">
           <ul className="grid gap-1.5 text-[13px] max-md:text-[15px]">
             {team.notImported.map((line) => (
               <li className="grid grid-cols-[16px_minmax(0,1fr)] gap-2" key={line}>

@@ -6,7 +6,7 @@
 import { alwaysAllowLabel, assessDestination, folderRelativeTarget, waitingSince, type BotFeedRow } from "@open-bots/bot-kit/chat";
 import { RULE_DAILY_CAP, visibleRuleBytes } from "@open-bots/bot-kit/control";
 import { DraftCard, ApprovalCard, ErrorCard, NextTimeOffer, PlanCard, QuestionCard, SecretCard } from "@open-bots/bot-ui/chat/Cards";
-import { AssistantBody, BotRow, DayCaption, EventChip, OutcomeLine, PendingRow, StepList, UserBubble, WorkedToggle, type BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
+import { AssistantBody, DayCaption, EventChip, OutcomeLine, PendingRow, StepList, UserBubble, WorkedToggle, type BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
 import { PendingApproval } from "@open-bots/bot-ui/chat/PendingApproval";
 import { PendingUserInput } from "@open-bots/bot-ui/chat/PendingUserInput";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
@@ -243,11 +243,13 @@ export const FeedRowView = memo(function FeedRowView(props: {
 }) {
   const { row, bot, controller, fullFetch } = props;
   const docked = props.docked;
+  // A 1:1 chat's replies stand bare, T3's assistant rows (calm-ui §1.4): no face, name or time over
+  // each one. The pill names the Bot; the time is the hover toolbar's and the phone's long press.
   const inBot = (children: ReactNode, testId?: string) =>
     docked === undefined && "header" in row ? (
-      <BotRow bot={bot} header={row.header} testId={testId}>
+      <div className="min-w-0" data-testid={testId}>
         {children}
-      </BotRow>
+      </div>
     ) : (
       children
     );
@@ -773,7 +775,8 @@ export function Feed(props: {
       <div
         aria-busy={historyLoading || undefined}
         aria-label="Conversation"
-        className="chat-scroll-fade h-full overflow-y-auto overscroll-contain px-6 pt-8 max-md:px-4 max-md:pt-[calc(env(safe-area-inset-top)+106px)]"
+        // T3's top fade under the floating pill on desktop (calm-ui §1.3); the phone header keeps its solid canvas.
+        className="h-full overflow-y-auto overscroll-contain px-6 pt-16 [--workspace-titlebar-scroll-fade-height:4rem] md:topbar-scroll-fade max-md:px-4 max-md:pt-[calc(env(safe-area-inset-top)+80px)]"
         data-testid="chat-feed"
         onScroll={onScroll}
         ref={scroller}

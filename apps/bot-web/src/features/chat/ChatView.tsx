@@ -21,7 +21,7 @@ import { Link } from "@tanstack/react-router";
 import { ArchiveRestoreIcon, ChevronLeftIcon, ChevronRightIcon, PencilIcon, ShieldAlertIcon, ShieldCheckIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 
-import { PageHeader } from "../../app/shell/PageHeader";
+import { formatChord } from "../../app/shell/shortcuts";
 import { useShell } from "../../app/shell/ShellContext";
 import { t3 } from "../../connection/client";
 import { useConnectionStatus, useServerInfo } from "../../connection/hooks";
@@ -31,7 +31,8 @@ import { uploadToInbox } from "../../lib/files";
 import { usePrefs } from "../../lib/prefs";
 import { revealDetailsSection, useBotAccess, useBotConnectorCatalog, useBotConnectors, useConnectorCatalog } from "../../lib/connectors";
 import { useLimitFeedEvents } from "../../lib/limits";
-import { chatStatus, type ChatStatus } from "./chatStatus";
+import { chatStatus } from "./chatStatus";
+import { ChatPillFrame, PillFace } from "./ChatPill";
 import { Composer, type ComposerHandle, type ModelChoice } from "./Composer";
 import { draftKey } from "./composerDraft";
 import { CardLinkNotice, useCardLink } from "./CardLink";
@@ -126,20 +127,6 @@ function useRememberDelivered(slug: string | null, rows: ReadonlyArray<BotFeedRo
  * rest (simplify-v04 change 2: no "Idle", and no Computer link while Bots have no computer). The
  * phone header leaves it out: the pending row and the cards say it there.
  */
-function StatusWord(props: { readonly status: ChatStatus | null }) {
-  if (props.status === null) return null;
-  return (
-    <span
-      className={cn("inline-flex h-7 items-center px-2.5 text-[12.5px] font-medium", props.status.tone === "needs" ? "text-warning-foreground" : "text-success-foreground")}
-      data-testid="chat-status"
-      data-tone={props.status.tone}
-      title="What the Bot is doing"
-    >
-      {props.status.word}
-    </span>
-  );
-}
-
 export function ChatView(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -674,11 +661,15 @@ export function ChatView(props: {
     () => chatSafetyLine({ runtimeMode, bot: props.isBot, access: props.isBot ? access : null, rules: activeRules, editsThisSession }),
     [props.isBot, runtimeMode, access, activeRules, editsThisSession],
   );
-  const safetyLine = <SafetyLineControl accessState={access?.state} className={phone ? "pointer-events-auto" : "-ms-1.75"} line={safety} onOpen={props.isBot ? openSafety : undefined} />;
+  // Quiet (the shield alone) only while nothing answers without asking (calm-ui §1.3).
+  const quietSafety = safety.tone === "default" && safety.rules === null && !editsThisSession;
+  const safetyLine = <SafetyLineControl accessState={access?.state} className={cn("shrink-0 rounded-full", quietSafety ? "px-2" : "max-w-[55%]", phone && quietSafety && "h-9 min-w-9 [&_svg]:size-4")} line={safety} onOpen={props.isBot ? openSafety : undefined} quiet={quietSafety} />;
   const headerFit = usePhoneHeaderFit(phone, { name: bot.name, title: sideChat?.title ?? null, access: null });
+  const face = <PillFace color={bot.color} shape={bot.shape} size={phone ? 26 : 24} status={status} />;
+  const detailsChord = formatChord("mod+\\");
   const header = phone ? (
-    // Solid canvas down to the safety row's bottom, then an 18px fade (a fixed length, so a taller
-    // safe-area inset never moves the fade onto "Asks first": design review of M1).
+    // Solid canvas down to the pill's bottom, then an 18px fade (a fixed length, so a taller
+    // safe-area inset never moves the fade onto the pill: design review of M1).
     <header
       className="pointer-events-none absolute inset-x-0 top-0 z-10 bg-[linear-gradient(to_bottom,var(--canvas)_calc(100%_-_18px),transparent)] px-4 pt-[calc(env(safe-area-inset-top)+10px)] pb-[18px]"
       data-testid="chat-phone-header"
@@ -696,24 +687,25 @@ export function ChatView(props: {
         </Button>
         {/* The pill is the profile (opens the Bot sheet). The Bot's name has priority: a side chat's
             title goes second, on its own line, cut or dropped when there is no room (usePhoneHeaderFit).
-            What it can reach moved to the safety line under the pill, which always shows. */}
+            The safety line rides at the pill's end: a shield, or its words when something answers
+            without asking (calm-ui §1.3). */}
         <span className="flex min-w-0 flex-1" data-testid="chat-header-room" ref={headerFit.refs.room}>
-          <span className="pointer-events-auto inline-flex h-11 max-w-full min-w-0 items-stretch rounded-full bg-surface shadow-float" ref={headerFit.refs.pill}>
+          <ChatPillFrame phone pillRef={headerFit.refs.pill}>
             <button
               aria-label={sideChat !== null ? `${bot.name} profile, ${sideChat.title}` : `${bot.name} profile`}
-              className="press inline-flex min-w-0 items-center gap-2 rounded-full ps-2 pe-3.5 text-[15px] font-semibold text-strong"
+              className="press inline-flex h-full min-w-0 items-center gap-2 rounded-full ps-2 pe-2 text-base font-semibold text-strong"
               data-testid="bot-pill"
               onClick={shell.toggleDetails}
               type="button"
             >
-              <BotAvatar color={bot.color} shape={bot.shape} size={26} />
+              {face}
               {sideChat !== null ? (
                 <span className="grid min-w-0 text-start leading-tight" ref={headerFit.refs.column}>
-                  <span className="truncate text-[13px]" data-testid="chat-header-name" dir="auto" ref={headerFit.refs.name}>
+                  <span className="truncate text-sm" data-testid="chat-header-name" dir="auto" ref={headerFit.refs.name}>
                     {bot.name}
                   </span>
                   <span
-                    className={cn("truncate text-[12px] font-normal text-muted-foreground", !headerFit.fit.title && "sr-only")}
+                    className={cn("truncate text-xs font-normal text-muted-foreground", !headerFit.fit.title && "sr-only")}
                     data-shown={headerFit.fit.title || undefined}
                     data-testid="side-chat-title"
                     dir="auto"
@@ -728,21 +720,24 @@ export function ChatView(props: {
                 </span>
               )}
             </button>
-          </span>
+            <span className="contents" data-testid="chat-safety-row">
+              {safetyLine}
+            </span>
+          </ChatPillFrame>
         </span>
-      </div>
-      {/* Under the pill, aligned with it (the back button's 44px and the gap). Its 44px tap target is
-          ComposerControl's own coarse-pointer extension. */}
-      <div className="mt-0.5 flex min-w-0 ps-[54px]" data-testid="chat-safety-row">
-        {safetyLine}
       </div>
     </header>
   ) : (
-    <PageHeader actions={<StatusWord status={status} />} leading={<BotAvatar color={bot.color} shape={bot.shape} size={24} />} subtitle={safetyLine}
-      title={
-        sideChat !== null && botSlug ? (
-          // A side chat: the Bot's name leads back to its home chat, then this chat's name.
-          <span className="flex min-w-0 items-center gap-1 text-sm font-semibold">
+    // No title bar (calm-ui §1.3): Grok's small pill, centered over the feed, which fades out under it (T3's topbar-scroll-fade).
+    <header
+      className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center px-6 pt-3"
+      data-testid="chat-header"
+    >
+      <ChatPillFrame className="max-w-[min(34rem,100%)]" phone={false}>
+        {sideChat !== null && botSlug ? (
+          // A side chat: the Bot's name leads back to its home chat, then this chat's name opens the panel.
+          <span className="flex min-w-0 items-center gap-1.5 ps-1.5 pe-1 text-sm font-semibold">
+            {face}
             <Link
               className="max-w-[45%] shrink-0 truncate text-muted-foreground transition-colors hover:text-foreground"
               data-testid="side-chat-home"
@@ -754,24 +749,38 @@ export function ChatView(props: {
               {bot.name}
             </Link>
             <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
-            <button className="min-w-0 truncate text-start text-strong hover:underline hover:decoration-border hover:underline-offset-4" data-testid="side-chat-title" dir="auto" onClick={shell.toggleDetails} title={sideChat.title} type="button">
+            <button
+              aria-pressed={shell.detailsOpen}
+              className="min-w-0 truncate text-start text-strong hover:underline hover:decoration-border hover:underline-offset-4"
+              data-testid="side-chat-title"
+              dir="auto"
+              onClick={shell.toggleDetails}
+              title={`${sideChat.title} · Details (${detailsChord})`}
+              type="button"
+            >
               {sideChat.title}
             </button>
           </span>
         ) : (
-        // Block and capped so a long name ends in "…" (inline, the button never shrank and was cut mid-letter, B8).
-        <button
-          className="block max-w-full truncate text-start text-sm font-semibold text-strong hover:underline hover:decoration-border hover:underline-offset-4"
-          dir="auto"
-          onClick={shell.toggleDetails}
-          title={bot.name}
-          type="button"
-        >
-          {bot.name}
-        </button>
-        )
-      }
-    />
+          <button
+            aria-label={`${bot.name} profile`}
+            aria-pressed={shell.detailsOpen}
+            className="press inline-flex h-full min-w-0 items-center gap-2 rounded-full ps-1.5 pe-2 text-sm font-semibold text-strong hover:bg-row-hover"
+            data-testid="bot-pill"
+            onClick={shell.toggleDetails}
+            title={`${bot.name} · Details (${detailsChord})`}
+            type="button"
+          >
+            {face}
+            {/* Block and capped so a long name ends in "…" (B8). */}
+            <span className="block min-w-0 truncate" data-testid="chat-header-name" dir="auto">
+              {bot.name}
+            </span>
+          </button>
+        )}
+        {safetyLine}
+      </ChatPillFrame>
+    </header>
   );
 
   const botStyle = bot.color ? ({ "--bot": bot.color } as React.CSSProperties) : undefined;

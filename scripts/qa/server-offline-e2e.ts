@@ -29,7 +29,9 @@
 // through the same proxy variables is logged with its host, a direct connect to 203.0.113.7
 // (TEST-NET-3) is seen by the sampler, a page loading a font from a made-up external host fails the
 // page check, and a lookup of a made-up name fails with the masked resolver dirs empty (and, with a
-// resolver off loopback in resolv.conf, its query is seen on the dummy route).
+// resolver off loopback in resolv.conf, its query is seen on the dummy route). Then usage prices: New
+// Bot, Edit, Import and a Bot's panel ask for no usage summary (no GitHub), Usage asks once, and a
+// minute later neither asks again while prices can't be fetched.
 //
 //   node scripts/qa/server-offline-e2e.ts [--idle-s 330] [--port 4971] [--control-port 4972] [--proxy-port 4973] [--web-port 4974] [--keep]
 //
@@ -46,6 +48,9 @@ import { parseArgs } from "node:util";
 import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { SERVER_ENV } from "../../apps/openbots/src/runtime.mjs";
+import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
+import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
+import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ProviderView } from "../../packages/t3-adapter/src/types.ts";
 
@@ -362,6 +367,72 @@ try {
   check("no provider CLI ran a session while no Bot ran (probes only: --version, a --help)", cliRuns.every((line) => / --version$| --help$/.test(line)), cliRuns);
   check("a started, idle server, the launcher and OpenBots in a browser made no proxied request: Axiom, GitHub, npm, PostHog… (Chrome's own included)", proxyLog.length === 0, proxyLog);
   check("…and no process (Chrome's included) opened a socket to any address off this machine (direct connects, DNS)", remotes.length === 0, remotes);
+
+  // Usage prices (safety.md: "when you open Usage, … at most once a day"; QA MVP P2): the server
+  // fetches LiteLLM's price list from GitHub on each usage summary when its copy is missing or a day
+  // old, and retries a minute after a failure. New Bot, Edit, Import and a Bot's panel (More open)
+  // ask for none; opening Usage asks once (the control: it tries GitHub, refused here); a minute
+  // later (past the server's retry floor) Usage and those pages again ask for none.
+  const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(state, "control", "token"), "utf8").trim() });
+  const listing = await control.listBots();
+  if (!listing.ok) throw new Error(`private control API: ${listing.error}`);
+  const slug = "offline-scout";
+  const workspaceRoot = path.join(listing.value.root, slug);
+  await control.createBotFolder(slug);
+  const spec = { specVersion: 1, id: slug, version: "1.0.0", name: "Offline Scout", description: "Finds what you need to know.", avatar: { shape: "squircle", color: "#e8590c" }, persona: { soul: "", rules: "Be brief." }, provenance: { createdWith: "open-bots qa server-offline" } };
+  const botJson = `${JSON.stringify(spec, null, 2)}\n`;
+  const FAKE = { instanceId: "fake", model: "default" };
+  // The scripts' default scopes (files, projects, threads): what quiet-e2e seeds its Bots with.
+  const seeder = { url: t3Url, token: (JSON.parse((await openbots("token", "--json", "--fresh")).stdout) as { token: string }).token };
+  const environmentId = ((await (await fetch(`${t3Url}/.well-known/t3/environment`)).json()) as { environmentId: string }).environmentId;
+  const projectId = await withT3Script(seeder, (client) => client.ensureProject({ workspaceRoot, title: spec.name }));
+  await withT3Script(seeder, (client) => client.writeFile(workspaceRoot, "bot.json", botJson));
+  const homeThreadId = await withT3Script(seeder, (client) => client.launchThread({ projectId, title: spec.name, model: FAKE, runtimeMode: "approval-required" }));
+  const botState = { ...(botStateJson(adoptBotState({ slug, environmentId, projectId, workspaceRoot, homeThreadId, spec: spec as never, model: FAKE, now: new Date().toISOString() })) as Record<string, unknown>), generated: { "bot.json": integrityOf(botJson) } };
+  const saved = await control.putBotState(slug, botState as never, { create: true });
+  if (!saved.ok) throw new Error(`BotState ${slug}: ${saved.error}`);
+  const web = `http://127.0.0.1:${values["web-port"]}`;
+  const repair = await openbots("pair", "--web-port", values["web-port"]!);
+  const relink = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(repair.stdout)?.[0];
+  if (!relink) throw new Error(`no pairing link: ${(repair.stderr || repair.stdout).trim()}`);
+  const pages = [
+    { goto: `${web}/bots/new` },
+    { waitFor: "[data-testid=template-tiles]" },
+    { sleep: 3000 },
+    { goto: `${web}/bots/${slug}/edit` },
+    { waitFor: "[data-testid=save-bot]" },
+    { sleep: 3000 },
+    { goto: `${web}/bots/import` },
+    { sleep: 3000 },
+    { goto: `${web}/bots/${slug}` },
+    { waitFor: "[data-testid=bot-pill]" },
+    { sleep: 2000 },
+    // The visible pill (the phone header's is in the DOM too, hidden at 1440); the second pass finds the panel open.
+    { eval: "(() => { const pill = [...document.querySelectorAll('[data-testid=bot-pill]')].find((element) => element.getClientRects().length > 0); if (pill && pill.getAttribute('aria-pressed') !== 'true') pill.click(); return null; })()" },
+    { waitFor: "[data-testid=details-pane]" },
+    { waitFor: "[data-testid=details-more-toggle]" },
+    { eval: "(() => { const toggle = document.querySelector('[data-testid=details-more]'); if (toggle && !toggle.hasAttribute('data-open')) document.querySelector('[data-testid=details-more-toggle]').click(); return null; })()" },
+    { waitFor: "[data-testid=details-usage]" },
+    { sleep: 3000 },
+  ];
+  const usage = [{ goto: `${web}/account` }, { waitFor: "[data-testid=plan-card]" }, { sleep: 5000 }];
+  const mark = { eval: "Date.now()" };
+  const priceSteps = path.join(root, "price-steps.json");
+  fs.writeFileSync(priceSteps, JSON.stringify([{ goto: relink }, { waitFor: "[data-testid=app-shell]" }, mark, ...pages, mark, ...usage, mark, { sleep: 65_000 }, mark, ...usage, ...pages, mark]), { mode: 0o600 });
+  proxyLog = [];
+  const priced = await run(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", priceSteps, "--timeout", "60000", "--record-requests"], { env, timeoutMs: 300_000 });
+  const priceReport = parseReport(priced.stdout);
+  const marks = (priceReport?.evals ?? []).filter((value): value is number => typeof value === "number");
+  check("the price pages ran: New Bot, Edit, Import, a Bot's panel with More open, Usage twice", !priceReport?.error && marks.length === 5, { error: priceReport?.error ?? priced.stderr.slice(-400), evals: priceReport?.evals });
+  const github = (from: number, to: number) => proxyLog.filter((entry) => /github/i.test(entry.what) && Date.parse(entry.at) >= from && Date.parse(entry.at) < to);
+  if (marks.length === 5) {
+    const [start, paged, used, waited, again] = marks as [number, number, number, number, number];
+    check("New Bot, Edit, Import and the Bot panel ask the server for no usage summary: no price fetch from GitHub", github(start, paged).length === 0, github(start, paged));
+    check("control: opening Usage asks once, and the server tries GitHub for prices (refused here)", github(paged, used).length > 0, proxyLog);
+    check("a minute later (past the server's retry floor), Usage and those pages again: no retry while prices can't be fetched", github(waited, again + 1_000).length === 0, github(waited, again + 1_000));
+  }
+  const offPrices = proxyLog.filter((entry) => !/github/i.test(entry.what));
+  check("…and nothing else was proxied while the pages ran", offPrices.length === 0, offPrices);
 
   const stop = await openbots("stop");
   started = false;

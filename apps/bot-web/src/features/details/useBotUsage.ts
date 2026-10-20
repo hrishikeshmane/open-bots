@@ -8,7 +8,8 @@
  *              and the plan window's used percent (T3's plan probe, F4's planAtom);
  *   estimated  the Bot's share of the plan: used percent × the Bot's weighted tokens / all of the
  *              provider's weighted tokens on the host (T3's usage summary). Only asked for when the
- *              login reports a weekly window: the summary is a transcript scan on the server.
+ *              login reports a weekly window and Usage is open (`ask`, its breakdown): the summary is
+ *              a transcript scan on the server and refreshes its price list (`useUsageSummary`).
  */
 import { useAtomValue } from "@effect/atom-react";
 import { botWeekUsage, dayInTimeZone, summaryWeighted, usageWeek, type BotWeekUsage, type PlanMeter } from "@open-bots/bot-kit/usage";
@@ -16,7 +17,7 @@ import type { EnvironmentId, ThreadRunHistoryView, ThreadUsageBackfillView, Usag
 import { useEffect, useMemo, useRef } from "react";
 
 import { t3 } from "../../connection/client";
-import { usePlan } from "../account/usePlan";
+import { usePlan, useUsageSummary } from "../account/usePlan";
 import { browserZone } from "./ui";
 
 export interface BotUsageState {
@@ -72,7 +73,7 @@ function rememberTooLarge(environmentId: string, threadId: string): void {
   }
 }
 
-export function useBotUsage(environmentId: EnvironmentId, homeThreadId: string | null, nowMs: number): BotUsageState {
+export function useBotUsage(environmentId: EnvironmentId, homeThreadId: string | null, nowMs: number, ask: boolean): BotUsageState {
   const { meter } = usePlan(environmentId);
   const weekly = meter?.window?.kind === "weekly" ? meter.window : null;
   const week = useMemo(() => usageWeek(weekly, nowMs), [weekly, nowMs]);
@@ -82,7 +83,7 @@ export function useBotUsage(environmentId: EnvironmentId, homeThreadId: string |
   const untilDay = dayInTimeZone(nowMs, zone);
   // Stable per day: a moving range would be a new server scan.
   const range = useMemo<UsageRange>(() => ({ sinceDay, untilDay, timeZone: zone }), [sinceDay, untilDay, zone]);
-  const summary = useAtomValue(t3.usage.summaryAtom(weekly ? environmentId : null, weekly ? range : NO_RANGE));
+  const summary = useUsageSummary(weekly ? environmentId : null, weekly ? range : NO_RANGE, ask);
   const provider = meter?.account.driver === "codex" ? "codex" : "claude";
   const hostWeighted = weekly && summary.status === "ready" && summary.summary ? summaryWeighted(summary.summary, { provider, sinceDay }) : null;
   // T3 sends a bounded window: page the older history back to the week's start (QA-002). The

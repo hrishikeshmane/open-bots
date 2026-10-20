@@ -10,7 +10,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const calls = { enabled: [] as Array<boolean>, released: [] as Array<string>, turnOn: 0, custom: [] as Array<[string, string]>, catalog: [] as Array<string> };
+const calls = { enabled: [] as Array<boolean>, released: [] as Array<string>, turnOn: 0, custom: [] as Array<[string, string]>, catalog: [] as Array<string>, refreshed: 0 };
 const device = { phone: false };
 const available = { entries: [{ id: "cat_notion", package: "@c/notion", name: "Notion", description: "Pages", category: null, auth: [{ kind: "secrets", label: null }], added: false }] };
 
@@ -37,7 +37,11 @@ vi.mock("../../lib/connectors", () => ({
     return { ok: false, error: "\u201cTeam Chat\u201d is still in Executor: remove it there first.", status: 409, code: "still_there" };
   },
   setUnsandboxedConnectors: async () => ({ ok: true, value: null }),
+  refreshConnectors: async () => {
+    calls.refreshed += 1;
+  },
 }));
+vi.mock("../../connection/launcherCli", () => ({ launcherCli: () => ({ cli: "openbots" }) }));
 vi.mock("../../connection/control", () => ({ useIsPhoneCredential: () => device.phone }));
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
@@ -77,6 +81,16 @@ describe("Connect apps from nothing", () => {
     expect($("apps-safety")?.textContent).toBe("Reads run. Writes, sends and deletes ask you first. Move money is off.");
     expect($("apps-codex-note")?.textContent).toContain("Codex Bots can't use apps yet");
     expect(document.body.textContent).not.toMatch(/\bT3\b|thread/);
+  });
+
+  it("on a computer that can't run Executor: no steps, the command for one run elsewhere, and Check again (QA MVP)", async () => {
+    const old: ExecutorStatus = { ...OFF, hostProblem: "Connected apps need a newer system (glibc 2.35+); this machine has glibc 2.26" };
+    await render(createElement(AppsStart, { status: old, ...appsSetupSteps({ status: old, apps: null, overview: null }) }));
+    expect($("apps-steps")).toBeNull();
+    expect($("turn-on-apps-unsupported")?.textContent).toContain("glibc 2.26");
+    expect($("command-line")?.textContent).toContain("openbots executor setup --external");
+    await act(async () => $("apps-check-again")!.click());
+    expect(calls.refreshed).toBe(1);
   });
 
   it("Turn on apps runs and says why it failed; a phone gets no button", async () => {
@@ -133,7 +147,14 @@ describe("Connect apps from nothing", () => {
     expect(($("custom-app-url") as HTMLInputElement).value).toBe("https://mcp.linear.app/mcp");
     await act(async () => $("custom-app-submit")!.click());
     expect(calls.custom).toEqual([["Linear", "https://mcp.linear.app/mcp"]]);
+    // The Executor-only apps are explained once, where a search for one finds nothing (calm-ui §1.7).
+    expect($("no-preset-line")).toBeNull();
+  });
+
+  it("a search that finds no app says which apps are set up in Executor", async () => {
+    await render(createElement(AddApps, { status: ON, onAdded: () => undefined, query: "gmail" }));
     expect($("no-preset-line")?.textContent).toContain("Open Executor");
+    expect(document.querySelectorAll("[data-testid=mcp-preset]").length).toBe(0);
   });
 
   it("a phone isn't offered Add an app, and asks the launcher nothing (review r-m10 finding 3)", async () => {

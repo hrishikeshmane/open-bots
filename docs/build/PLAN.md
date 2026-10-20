@@ -548,6 +548,7 @@ The field has converged on our product shape, so we compete on DEFAULTS AND POST
   - **Runtime fetch merged** (89389438, security r2 SHIP; GitHub CI green on a fresh machine): the server is T3's release archive, sha256-pinned, fetched at setup/update only; versions are 35 MB; pin `.3348`; telemetry off is enforced. 0.5.x reaches it through the new release's own launcher (`npx --package=<new> openbots update …`, install guide).
   - Follow-ups (Low): serverGuard.test.mjs's squatter test flakes under full-suite load (an extra `invalidate`); the CI step label still says "npm t3".
   - Everything left in v0.6 (V1–V4) waits on D1–D5.
+- **Owner (2026-10-20): "lets not do NPM yet. I want to test it before that."** D3 (npm name) and V1's publish wait until the owner has tested the build end to end. Calm UI merged (94bd5bb0, design review r2 SHIP) and the README shots retaken (50926689); the MVP QA pass is running.
 - **Handoffs and Rooms: design approved with changes** (`docs/hld/handoffs-rooms.md`, Fable r1 in `design-review/handoffs-rooms-r1.md`).
   - **Phase 1 scope:**
     - depth 1 only, and every answer waits for the owner's tap;

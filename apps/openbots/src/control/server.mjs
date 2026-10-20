@@ -30,6 +30,7 @@
 //   GET    /v1/executor/available                      Executor's own catalog of apps to add, each with `added`
 //   POST   /v1/executor/apps {entry,name?}             add an app from that catalog (grants nothing to any Bot)
 //   POST   /v1/executor/apps/custom {name,url}         add a custom app from an MCP server URL (validated; grants nothing)
+//   POST   /v1/executor/apps/remove {id}               remove an app from Executor (its Bots lose it first)
 //   POST   /v1/executor/held/release {slug}            a held-back slug (appQuarantine.mjs) back, once Executor no longer has that app
 //   GET    /v1/connectors                              every Bot's grant and install state
 //   POST   /v1/connectors/refresh {app?}               regenerate installed Bots (grants.mjs)
@@ -597,6 +598,7 @@ export async function startControlServer({
     ["GET", ["v1", "executor", "available"], () => ExecutorApps.availableApps(executorConfig())],
     ["POST", ["v1", "executor", "apps"], async (request) => ExecutorApps.addCatalogApp(paths, executorConfig(), await readJson(request, 4096))],
     ["POST", ["v1", "executor", "apps", "custom"], async (request) => ExecutorApps.addCustomApp(paths, executorConfig(), await readJson(request, 4096))],
+    ["POST", ["v1", "executor", "apps", "remove"], async (request) => ExecutorApps.removeApp(paths, executorConfig(), await readJson(request, 1024))],
     ["POST", ["v1", "executor", "held", "release"], async (request) => ExecutorApps.releaseHeldApp(paths, executorConfig(), await readJson(request, 1024))],
     ["GET", ["v1", "executor", "catalog"], (request) => Executor.executorCatalog(paths, executorConfig(), { fresh: query(request).get("fresh") === "1" })],
     ["POST", ["v1", "executor", "connections"], async (request) => Executor.startConnection(paths, executorConfig(), await readJson(request))],
@@ -1001,7 +1003,12 @@ export async function startControlServer({
       // With CORS headers, so bot-web can read why (a 409 or 412 is an answer, not an outage).
       if (error instanceof GuardError) {
         // `reason` says which refusal a `code` is (push notifications: notify/egress.mjs), for the UI's sentence.
-        const extra = { ...(typeof error.code === "string" ? { code: error.code } : {}), ...(typeof error.reason === "string" ? { reason: error.reason } : {}) };
+        const extra = {
+          ...(typeof error.code === "string" ? { code: error.code } : {}),
+          ...(typeof error.reason === "string" ? { reason: error.reason } : {}),
+          // `detail`: what was done before the refusal (Remove's Bots that lost an app), for the page.
+          ...(error.detail !== null && typeof error.detail === "object" && !Array.isArray(error.detail) ? { detail: error.detail } : {}),
+        };
         return send(response, error.status, { error: error.message, ...extra }, cors);
       }
       // A file or folder the launcher may not read (a Bot folder chmod'ed by hand): say so.

@@ -13,6 +13,7 @@ import { useReadiness } from "../onboarding/useReadiness";
 import { PlanCard } from "./PlanCard";
 import { useConnectorCatalog, useConnectorsOverview, useExecutor } from "../../lib/connectors";
 import { useIsPhoneCredential } from "../../connection/control";
+import { AppMark } from "../connectors/parts";
 
 /**
  * The mockup's `.me` circle: the server's initials, with the connection as a status dot.
@@ -107,26 +108,62 @@ function ReadinessRow(props: { readonly onNavigate?: (() => void) | undefined })
 }
 
 /** "Gmail, Calendar · 2 connected", "Set up Executor", … for the Connect apps row (`~/lib/connectors`). */
-function useConnectAppsDetail(): { readonly detail: string; readonly attention: ReadonlyArray<string> } {
+function useConnectAppsDetail(): { readonly detail: string; readonly attention: ReadonlyArray<string>; readonly connected: ReadonlyArray<string> } {
   const executor = useExecutor();
   const catalog = useConnectorCatalog();
   const overview = useConnectorsOverview();
   const status = "value" in executor ? executor.value : null;
-  if (executor.status === "no-control") return { detail: "Any app with an MCP server", attention: [] };
-  if (status !== null && !status.configured) return { detail: "Set up Executor", attention: [] };
-  if (status !== null && !status.reachable) return { detail: "Executor not answering", attention: [] };
+  if (executor.status === "no-control") return { detail: "Any app with an MCP server", attention: [], connected: [] };
+  if (status !== null && !status.configured) return { detail: "Set up Executor", attention: [], connected: [] };
+  if (status !== null && !status.reachable) return { detail: "Executor not answering", attention: [], connected: [] };
   const apps = "value" in catalog ? (catalog.value?.apps ?? []) : [];
   // Apps a Bot is granted that don't work now: flagged like the roster flags Bots that need you (C-007).
   const attention = appsNeedingAttention(apps, "value" in overview ? (overview.value ?? null) : null);
-  if (attention.length > 0) return { detail: `${attention.join(", ")} ${attention.length === 1 ? "needs" : "need"} attention`, attention };
   const connected = apps.filter((app) => app.state === "connected");
-  if (connected.length === 0) return { detail: apps.length > 0 ? `${apps.length} to connect` : "Any app with an MCP server", attention };
+  const slugs = connected.map((app) => app.slug);
+  if (attention.length > 0) return { detail: `${attention.join(", ")} ${attention.length === 1 ? "needs" : "need"} attention`, attention, connected: slugs };
+  if (connected.length === 0) return { detail: apps.length > 0 ? `${apps.length} to connect` : "Any app with an MCP server", attention, connected: slugs };
   const names = connected.slice(0, 2).map((app) => app.name).join(", ");
-  return { detail: `${names}${connected.length > 2 ? ` +${connected.length - 2}` : ""} · ${connected.length} connected`, attention };
+  return { detail: `${names}${connected.length > 2 ? ` +${connected.length - 2}` : ""} · ${connected.length} connected`, attention, connected: slugs };
 }
 
-/** The "Connect apps" row (sidebar footer at order 120, and the account sheet's list): opens /apps. */
-export function ConnectAppsRow(props: { readonly variant: "footer" | "list"; readonly onNavigate?: (() => void) | undefined }) {
+/**
+ * The sidebar footer's "Connect apps" pill (Grok, calm-ui §1.1): always there on the computer, with
+ * the connected apps' icons at its end, and an amber count while an app a Bot uses needs attention.
+ */
+export function ConnectAppsPill(props: { readonly onOpen: () => void }) {
+  const { detail, attention, connected } = useConnectAppsDetail();
+  if (useIsPhoneCredential()) return null;
+  return (
+    <button
+      className="press flex h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-control px-3.5 text-[13px] font-medium text-strong hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      data-attention={attention.length > 0 || undefined}
+      data-testid="connect-apps"
+      onClick={props.onOpen}
+      title={detail}
+      type="button"
+    >
+      <span className="truncate">Connect apps</span>
+      {connected.length > 0 ? (
+        <span aria-hidden="true" className="flex shrink-0 -space-x-1">
+          {connected.slice(0, 3).map((slug) => (
+            <AppMark className="rounded-[5px] ring-2 ring-control" key={slug} size={16} slug={slug} />
+          ))}
+        </span>
+      ) : null}
+      {attention.length > 0 ? (
+        <span className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-warning-foreground" data-testid="connect-apps-attention">
+          <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
+          {attention.length}
+          <span className="sr-only"> {attention.length === 1 ? "app needs" : "apps need"} attention</span>
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+/** The account sheet's "Connect apps" row: opens /apps. */
+export function ConnectAppsRow(props: { readonly onNavigate?: (() => void) | undefined }) {
   const { detail, attention } = useConnectAppsDetail();
   // Apps are connected on the computer (a phone's token can't).
   if (useIsPhoneCredential()) return null;
@@ -138,24 +175,6 @@ export function ConnectAppsRow(props: { readonly variant: "footer" | "list"; rea
         <span className="sr-only"> {attention.length === 1 ? "app needs" : "apps need"} attention</span>
       </span>
     ) : null;
-  if (props.variant === "footer") {
-    // A footer row only while an app needs attention (simplify-v04 change 4); the account menu and
-    // the Bot panel reach Connect apps the rest of the time.
-    if (attention.length === 0) return null;
-    return (
-      <Link
-        className="flex min-w-0 items-center gap-2.5 rounded-[10px] px-2.5 py-1.75 text-[13px] text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:min-h-11 max-md:text-[15px]"
-        data-testid="connect-apps"
-        title={detail}
-        to="/apps"
-      >
-        <PlugIcon className="size-4" />
-        <span className="min-w-0 flex-1 truncate">Connect apps</span>
-        {flag}
-        <ChevronRightIcon className="size-3 text-faint" />
-      </Link>
-    );
-  }
   return (
     <Link className={cn(ROW, "hover:bg-row-hover")} data-testid="connect-apps" onClick={props.onNavigate} to="/apps">
       <span className="ico">
@@ -198,7 +217,7 @@ export function AccountPanel(props: {
       <ConnectionNotice showNone />
       <PlanCard environmentId={environment?.environmentId ?? null} showRecent={props.showRecent} />
       <div className="-mx-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5">
-        <ConnectAppsRow onNavigate={props.onNavigate} variant="list" />
+        <ConnectAppsRow onNavigate={props.onNavigate} />
         {props.extraRows}
         <div className={ROW}>
           <span className="ico">

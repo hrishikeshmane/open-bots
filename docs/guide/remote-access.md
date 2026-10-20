@@ -11,7 +11,7 @@ computer. To use it from your phone you need three things, each covered below:
 There is no native phone app.
 
 <p>
-  <img src="../showcase/phone-home-390-dark.png" width="260" alt="OpenBots on a phone: pinned Bots as large avatars, two of them marked Approval, and an unread reply below">
+  <img src="../showcase/phone-home-390-dark.png" width="260" alt="OpenBots on a phone: pinned Bots as large faces, two with a badge that needs you, and Expense Manager's last reply below">
   <img src="../showcase/offline-390-dark.png" width="260" alt="The installed app on a phone while OpenBots is stopped: OpenBots isn't running on this computer; start it with openbots start; this is the copy of the app saved here">
 </p>
 
@@ -43,7 +43,7 @@ isn't on your `PATH`, set `OPEN_BOTS_TAILSCALE` to its path.
 
 ### What a phone can and can't do
 
-<img src="../showcase/phone-chat-approval-390-dark.png" width="260" alt="Chief of Staff's chat on a phone with a card asking to change notes/today.md, and large Allow once, Allow edits this session, Deny and Always allow buttons">
+<img src="../showcase/phone-chat-approval-390-dark.png" width="260" alt="Chief of Staff's chat on a phone with a card asking to change notes/today.md, large Allow once and Deny buttons, and a ⋯ for the rest">
 
 A phone can:
 

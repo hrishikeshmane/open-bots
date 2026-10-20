@@ -15,8 +15,9 @@ import { CheckIcon, ExternalLinkIcon, PlusIcon, SearchIcon } from "lucide-react"
 import { useId, useState, type ReactNode } from "react";
 
 import { useIsPhoneCredential } from "../../connection/control";
-import { addCatalogApp, addCustomApp, executorDashboardLink, releaseHeldApp, turnOnApps, useAvailableApps } from "../../lib/connectors";
-import { PHONE_INPUT } from "../connection/ui";
+import { launcherCli } from "../../connection/launcherCli";
+import { addCatalogApp, addCustomApp, executorDashboardLink, refreshConnectors, releaseHeldApp, turnOnApps, useAvailableApps } from "../../lib/connectors";
+import { CommandLine, PHONE_INPUT } from "../connection/ui";
 import { AppMark, PHONE_TAP, Section, SmallButton } from "./parts";
 
 /**
@@ -104,8 +105,45 @@ export function AppsSteps(props: { readonly steps: ReadonlyArray<AppsStep>; read
   );
 }
 
+/**
+ * This computer can't run Executor (an old glibc): the one way that works, an Executor run elsewhere,
+ * as a command to copy and Check again (QA MVP: the steps and five paragraphs, with no action).
+ */
+function AppsHostProblem(props: { readonly problem: string }) {
+  const [checking, setChecking] = useState(false);
+  return (
+    <section className="grid gap-4 rounded-xl border border-border-soft bg-surface px-6 py-7 shadow-card max-md:px-5" data-testid="apps-start" data-host-problem="">
+      <div className="grid max-w-xl gap-2">
+        <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-strong">Connect your apps</h2>
+        <p className="text-[13.5px] leading-relaxed text-muted-foreground max-md:text-[15px]" data-testid="turn-on-apps-unsupported">
+          {props.problem}. Run Executor on a newer system (or as its own user there), then point OpenBots at it:
+        </p>
+      </div>
+      <CommandLine command={`${launcherCli().cli} executor setup --external --url <its URL> --key-file <its key file>`} />
+      <div>
+        <Button
+          className={PHONE_TAP}
+          data-testid="apps-check-again"
+          disabled={checking}
+          onClick={() => {
+            setChecking(true);
+            void refreshConnectors().finally(() => setChecking(false));
+          }}
+          size="sm"
+          variant="outline"
+        >
+          {checking ? <Spinner className="size-4" /> : null} Check again
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 /** Before Executor answers: what apps are, the three steps, the safety line, one button. */
 export function AppsStart(props: { readonly status: ExecutorStatus | null; readonly steps: ReadonlyArray<AppsStep>; readonly current: AppsStep["id"] | null }) {
+  const phone = useIsPhoneCredential();
+  const hostProblem = appsHostProblem(props.status);
+  if (hostProblem !== null && !phone && appsPower(props.status) !== "starting") return <AppsHostProblem problem={hostProblem} />;
   return (
     <section className="grid gap-6 rounded-xl border border-border-soft bg-surface px-6 py-7 shadow-card max-md:px-5" data-testid="apps-start">
       <div className="grid max-w-xl gap-2">
@@ -131,22 +169,29 @@ export function AppsStart(props: { readonly status: ExecutorStatus | null; reado
  * "Add an app": Executor's own catalog (search once it's long), Add on each, and Add a custom
  * app. `onAdded(slug)` lets the page point at the new row ("Connect it below").
  */
-export function AddApps(props: { readonly status: ExecutorStatus; readonly existing?: ReadonlyArray<string>; readonly onAdded: (name: string, needsAccount: boolean, note?: string) => void }) {
+export function AddApps(props: {
+  readonly status: ExecutorStatus;
+  readonly existing?: ReadonlyArray<string>;
+  readonly onAdded: (name: string, needsAccount: boolean, note?: string) => void;
+  /** The page's own search (Connect apps): it filters the catalog too, and this section has no second field. */
+  readonly query?: string | undefined;
+}) {
   // Adding apps is the computer's (the launcher's routes are admin): a phone isn't offered it.
   const phone = useIsPhoneCredential();
   const available = useAvailableApps(!phone);
   const listing = "value" in available ? available.value : null;
-  const [query, setQuery] = useState("");
+  const [ownQuery, setQuery] = useState("");
+  const query = props.query ?? ownQuery;
   /** The custom app form, open (empty, or filled from a preset). */
   const [custom, setCustom] = useState<{ readonly name: string; readonly url: string } | null>(null);
   const entries = (listing?.entries ?? []).filter((entry) => `${entry.name} ${entry.description} ${entry.category ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()));
   const realExecutor = props.status.mode !== "fake" && props.status.reachable;
   // A preset Executor's catalog lists, or one added already, isn't offered twice.
   const taken = new Set([...(listing?.entries ?? []).map((entry) => entry.name.toLowerCase()), ...(props.existing ?? []).map((name) => name.toLowerCase())]);
-  const presets = MCP_PRESETS.filter((preset) => !taken.has(preset.name.toLowerCase()) && !taken.has(preset.id));
+  const presets = MCP_PRESETS.filter((preset) => !taken.has(preset.name.toLowerCase()) && !taken.has(preset.id) && preset.name.toLowerCase().includes(query.trim().toLowerCase()));
   if (phone) {
     return (
-      <p className="px-1 text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="add-apps-phone">
+      <p className="px-1 text-sm text-muted-foreground" data-testid="add-apps-phone">
         Add apps from your computer.
       </p>
     );
@@ -154,16 +199,17 @@ export function AddApps(props: { readonly status: ExecutorStatus; readonly exist
   return (
     <Section
       actions={
-        <SmallButton data-testid="add-custom-app" onClick={() => setCustom({ name: "", url: "" })} variant="outline">
+        // Quiet beside the soft Add pills: T3's ghost xs at every width (its ::after keeps a 44px tap on a phone).
+        <Button data-testid="add-custom-app" onClick={() => setCustom({ name: "", url: "" })} size="xs" variant="ghost">
           <PlusIcon /> Add a custom app
-        </SmallButton>
+        </Button>
       }
-      description={`${CUSTOM_APPS_LINE} Adding an app gives it to no Bot: you choose which Bot may use it, on that Bot's Apps page.`}
+      grid
       testId="add-apps"
       title="Add an app"
     >
-      {(listing?.entries.length ?? 0) > 8 ? (
-        <label className="flex items-center gap-2 px-4 py-2.5">
+      {props.query === undefined && (listing?.entries.length ?? 0) > 8 ? (
+        <label className="col-span-full flex items-center gap-2 py-2.5">
           <SearchIcon aria-hidden="true" className="size-4 text-faint" />
           <input
             aria-label="Search apps"
@@ -177,40 +223,42 @@ export function AddApps(props: { readonly status: ExecutorStatus; readonly exist
       ) : null}
       {listing === null ? (
         available.status === "error" ? (
-          <p className="px-4 py-3 text-[13px] text-destructive-foreground" role="alert">
+          <p className="col-span-full py-3 text-[13px] text-destructive-foreground" role="alert">
             {available.error}
           </p>
         ) : (
-          <p className="inline-flex items-center gap-2 px-4 py-3 text-[13px] text-muted-foreground">
+          <p className="col-span-full inline-flex items-center gap-2 py-3 text-[13px] text-muted-foreground">
             <Spinner className="size-4" /> Loading Executor's catalog
           </p>
         )
       ) : listing.entries.length === 0 ? null : entries.length === 0 ? (
-        <p className="px-4 py-3.5 text-[13px] text-muted-foreground">No app matches “{query.trim()}”.</p>
+        // The one place the Executor-only apps are explained: when a search finds none (calm-ui §1.7).
+        <p className="col-span-full py-3.5 text-xs text-muted-foreground" data-testid="no-preset-line">
+          No app matches “{query.trim()}”. {NO_PRESET_LINE}
+        </p>
       ) : (
         entries.map((entry) => <CatalogEntryRow entry={entry} key={entry.id} onAdded={props.onAdded} />)
       )}
       {/* One tap: vendor-run MCP servers that sign in with OAuth (bot-kit MCP_PRESETS, each from the vendor's docs). */}
       {presets.map((preset) => (
-        <div className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 max-md:py-3.5" data-preset={preset.id} data-testid="mcp-preset" key={preset.id}>
-          <AppMark slug={preset.id} size={20} />
+        <div className="grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 py-2.5" data-preset={preset.id} data-testid="mcp-preset" key={preset.id}>
+          <AppMark className="rounded-xl" slug={preset.id} size={40} />
           <div className="min-w-0">
-            <div className="truncate text-[13.5px] font-medium text-strong max-md:text-[15px]">{preset.name}</div>
-            <div className="truncate text-[12px] text-muted-foreground max-md:text-[13.5px]" title={preset.url}>
+            <div className="truncate text-sm font-medium text-strong">{preset.name}</div>
+            <div className="truncate text-xs text-muted-foreground" title={preset.url}>
               Run by {preset.name.split(" ")[0]} · sign in with your account
             </div>
           </div>
-          <SmallButton aria-label={`Add ${preset.name}`} data-testid="mcp-preset-add" onClick={() => setCustom({ name: preset.name, url: preset.url })} variant="outline">
+          <SmallButton aria-label={`Add ${preset.name}`} className="rounded-full" data-testid="mcp-preset-add" onClick={() => setCustom({ name: preset.name, url: preset.url })} variant="secondary">
             Add
           </SmallButton>
         </div>
       ))}
-      <div className="grid gap-1.5 px-4 py-3">
-        <p className="text-[12px] text-muted-foreground max-md:text-[13.5px]" data-testid="no-preset-line">
-          {NO_PRESET_LINE}
-        </p>
-        {realExecutor ? <OpenExecutor /> : null}
-      </div>
+      {realExecutor ? (
+        <div className="col-span-full pt-1">
+          <OpenExecutor />
+        </div>
+      ) : null}
       <CustomAppDialog initial={custom} key={custom === null ? "closed" : `${custom.name}|${custom.url}`} onAdded={props.onAdded} onOpenChange={(open) => (open ? undefined : setCustom(null))} open={custom !== null} />
     </Section>
   );
@@ -230,13 +278,13 @@ function CatalogEntryRow(props: { readonly entry: AvailableAppEntry; readonly on
   };
   const signIn = entry.auth[0]?.kind === "oauth2" ? "Sign in" : entry.auth.length > 0 ? "API key" : "No sign-in";
   return (
-    <div className="grid grid-cols-[28px_minmax(0,1fr)] items-start gap-3 px-4 py-3 max-md:py-3.5" data-entry={entry.id} data-testid="catalog-entry">
-      <AppMark className="mt-0.5" slug={entry.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")} size={20} />
+    <div className="grid grid-cols-[40px_minmax(0,1fr)] items-center gap-3 py-2.5" data-entry={entry.id} data-testid="catalog-entry">
+      <AppMark className="rounded-xl" slug={entry.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")} size={40} />
       <div className="grid min-w-0 gap-1">
         <div className="flex min-w-0 items-center gap-3">
           <div className="min-w-0 flex-1">
-            <div className="truncate text-[13.5px] font-medium text-strong max-md:text-[15px]">{entry.name}</div>
-            <div className="truncate text-[12px] text-muted-foreground max-md:text-[13.5px]" title={entry.description}>
+            <div className="truncate text-sm font-medium text-strong">{entry.name}</div>
+            <div className="truncate text-xs text-muted-foreground" title={entry.description}>
               {[entry.description, signIn].filter(Boolean).join(" · ")}
             </div>
           </div>
@@ -245,7 +293,7 @@ function CatalogEntryRow(props: { readonly entry: AvailableAppEntry; readonly on
               Added
             </span>
           ) : (
-            <SmallButton aria-label={`Add ${entry.name}`} data-testid="catalog-entry-add" disabled={busy} onClick={() => void add()} variant="outline">
+            <SmallButton aria-label={`Add ${entry.name}`} className="rounded-full" data-testid="catalog-entry-add" disabled={busy} onClick={() => void add()} variant="secondary">
               {busy ? <Spinner className="size-3.5" /> : null} {busy ? "Adding…" : "Add"}
             </SmallButton>
           )}

@@ -142,7 +142,7 @@ export const PendingApproval = memo(function PendingApproval(props: {
                 </Detail>
                 {/* Phones: the target and View full request are one 44px tap, not two controls (simplify §0's phone count). */}
                 {phone ? (
-                  <span className={cn("flex min-h-11 items-center text-[13px] text-muted-foreground", options !== null && "pe-12")} data-testid="approval-view-request">
+                  <span className={cn("flex min-h-11 items-center text-xs text-muted-foreground", options !== null && "pe-12")} data-testid="approval-view-request">
                     {full ? "Hide request" : "View full request"}
                   </span>
                 ) : null}

@@ -10,8 +10,9 @@
 //   - ⌘F in a chat finds within the loaded messages, pages back for older ones, counts newest first;
 //   - the phone home has a search field that opens /bots/search, whose results open the chat;
 //   - Settings has no "In this browser" switches any more, the page never creates a Notification
-//     (the browser's stubbed to record any), and the details pane's per-Bot switch is the
-//     launcher's mutedBots even before push is set up.
+//     (the browser's stubbed to record any), and the details pane's per-Bot switch (under the
+//     panel's More fold) is OFF and DISABLED while push isn't set up, says how to set it up with a
+//     link to /settings#notifications, and a click changes nothing (the launcher's mutedBots as before).
 // Screenshots at 1440x900 and 390x844, dark and light.
 //
 //   node scripts/qa/search-e2e.ts --web-port 5197 [--t3-port 4821 --control-port 4822] --out /tmp/search-shots
@@ -197,6 +198,10 @@ try {
     })();`;
   const notes = (label: string) => json(label, "return window.__notes ?? [];");
 
+  // The details pane's Notifications row as the page shows it: its state, the switch's checked and
+  // disabled state (Base UI's Switch: aria-checked, aria-disabled / data-disabled / a disabled
+  // button), its line, the Settings link, and whether it is visible (not inside a closed fold).
+  const pushRow = "const read = () => { const row = document.querySelector('[data-testid=details-notifications]'); const sw = row?.querySelector('[data-testid=details-notifications-switch]'); const link = row?.querySelector('[data-testid=details-notifications-settings]'); const box = row?.getBoundingClientRect(); return { text: row?.textContent ?? null, on: row?.getAttribute('data-push') ?? null, setup: row?.getAttribute('data-push-setup') ?? null, checked: sw?.getAttribute('aria-checked') ?? null, disabled: !!sw && (sw.getAttribute('aria-disabled') === 'true' || sw.hasAttribute('data-disabled') || sw.disabled === true), link: link?.getAttribute('href') ?? null, linkText: link?.textContent ?? null, visible: !!row && row.checkVisibility() && !!box && box.width > 0 && box.top >= 0 && box.bottom <= innerHeight }; };";
   const steps: Array<Record<string, unknown>> = [
     { initScript: notificationStub },
     { goto: link },
@@ -311,11 +316,16 @@ try {
     { eval: "localStorage.setItem('openbots:details-open', 'true'), 'noop'" },
     { goto: `${web}/bots/chief` },
     { waitFor: "[data-testid=details-notifications-switch]" },
+    // Notifications sits under the panel's More fold (calm-ui §1.8): open it so the row is in view.
+    { waitFor: "[data-testid=details-more-toggle]" },
+    { eval: "document.querySelector('[data-testid=details-more]')?.hasAttribute('data-open') ? 'noop' : (document.querySelector('[data-testid=details-more-toggle]').click(), 'noop')" },
     { sleep: 900 },
-    json("details-before", "const row = document.querySelector('[data-testid=details-notifications]'); const link = row?.querySelector('[data-testid=details-notifications-settings]'); return { text: row?.textContent ?? null, on: row?.getAttribute('data-push') ?? null, link: link?.getAttribute('href') ?? null };"),
+    { eval: "document.querySelector('[data-testid=details-notifications]')?.scrollIntoView({ block: 'center' }), 'noop'" },
+    { sleep: 400 },
+    json("details-before", `${pushRow} return read();`),
     { click: "[data-testid=details-notifications-switch]" },
     { sleep: 1_500 },
-    json("details-after", "const row = document.querySelector('[data-testid=details-notifications]'); return { text: row?.textContent ?? null, on: row?.getAttribute('data-push') ?? null };"),
+    json("details-after", `${pushRow} return read();`),
     { viewport: [390, 844] },
     { goto: `${web}/settings#notifications` },
     { waitFor: "[data-testid=settings]" },
@@ -327,6 +337,9 @@ try {
     { sleep: 12_000 },
     notes("notes"),
   ];
+  // The stored mute state before the browser touches anything: a click on the disabled switch must leave it as is.
+  const startNotifications = await control.notifications();
+  const mutedAtStart: ReadonlyArray<string> | null = startNotifications.ok ? [...startNotifications.value.config.mutedBots] : null;
   const stepsFile = path.join(scratch, "steps.json");
   fs.writeFileSync(stepsFile, JSON.stringify(steps), { mode: 0o600 });
 
@@ -389,11 +402,17 @@ try {
   check("…and a result opens that Bot's chat on the message", phone?.path === "/bots/inbox" && (phone.activeText ?? "").toLowerCase() === WORD && phone.inView === true, phone);
   const settingsSeen = seen.get("settings") as { browserSection: boolean; switches: Array<string>; text: string } | undefined;
   check("Settings has no In this browser switches any more", settingsSeen?.browserSection === false && settingsSeen.switches.length === 0 && !/In this browser/.test(settingsSeen.text), settingsSeen && { ...settingsSeen, text: undefined });
-  const before = seen.get("details-before") as { text: string | null; on: string | null; link: string | null } | undefined;
-  const after = seen.get("details-after") as { text: string | null; on: string | null } | undefined;
-  check("the details pane's switch says push isn't set up and links to Settings", before?.on === "on" && /Push isn't set up/.test(before.text ?? "") && /^\/settings#notifications$/.test(before.link ?? ""), before);
-  const muted = await control.notifications();
-  check("…and mutes the Bot in the launcher (mutedBots), even before push is set up", after?.on === "off" && /Muted for this Bot/.test(after.text ?? "") && muted.ok && muted.value.config.mutedBots.includes("chief"), { after, mutedBots: muted.ok ? muted.value.config.mutedBots : muted.error });
+  type PushRow = { text: string | null; on: string | null; setup: string | null; checked: string | null; disabled: boolean; link: string | null; linkText: string | null; visible: boolean };
+  const before = seen.get("details-before") as PushRow | undefined;
+  const after = seen.get("details-after") as PushRow | undefined;
+  const stored = await control.notifications();
+  check("push isn't set up on this private stack (no ntfy topic, no Web Push device)", stored.ok && stored.value.configured !== true && (stored.value.webPush?.subscriptions.length ?? 0) === 0, stored.ok ? { configured: stored.value.configured, devices: stored.value.webPush?.subscriptions.length } : stored.error);
+  check("the details pane's Notifications row is in view once More is open", before?.visible === true, before);
+  check("…while push isn't set up its switch is OFF and DISABLED", before?.on === "off" && before.setup === "none" && before.checked === "false" && before.disabled === true, before);
+  check("…its line says how to set push up and links to /settings#notifications", /Set up push in/.test(before?.text ?? "") && /Settings › Notifications/.test(before?.linkText ?? "") && /^\/settings#notifications$/.test(before?.link ?? ""), before);
+  check("…and never claims a push it can't send (no \"Pushes to\", no \"Muted\")", !/Pushes to|Muted for this Bot/.test(before?.text ?? ""), before);
+  check("a click on the disabled switch changes nothing on the page", after?.on === "off" && after.checked === "false" && after.disabled === true && after.text === before?.text, { before, after });
+  check("…nor in the launcher: the stored mute state is unchanged (mutedBots before the browser run vs after)", mutedAtStart !== null && stored.ok && JSON.stringify([...stored.value.config.mutedBots].sort()) === JSON.stringify([...mutedAtStart].sort()), { mutedAtStart, mutedBots: stored.ok ? stored.value.config.mutedBots : stored.error });
   const made = (seen.get("notes") as Array<unknown> | undefined) ?? null;
   check("the page made no Notification, with old switches on and a reply and a request while hidden", Array.isArray(made) && made.length === 0, made);
   say(`screenshots in ${out}`);

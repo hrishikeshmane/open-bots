@@ -1,0 +1,170 @@
+# Calm UI: Grok's restraint in T3's language
+
+Status: building on `feat/ui-calm`. Date: 2026-10-19. Follows `simplify-v04.md`, which cut plumbing
+but left a busy surface: words, chips, times and dots on every row and reply.
+
+**The owner:** "I'm not fully happy with our UI. I think it's too cluttered. Look at the T3 Code UI,
+I love it. And the screenshot I sent of the Grok Bot desktop app: look at how simple it is." And:
+"if you can reuse/copy-paste from t3code base you should do it."
+
+**References.** Grok Bot desktop (`~/opne-bots-dev/design/grok-ref/*.png`). T3 Code's web UI
+(`vendor/t3code/apps/web/src`, written `$W`; shots in `/tmp/ui-calm-shots/ref-t3/`). Ours before:
+`/tmp/ui-calm-shots/before/`. The design skills in `.claude/skills`.
+
+## 0. The rule
+
+1. **Where Grok and T3 differ, T3's feel with Grok's restraint.** T3 gives the type, colours, radius,
+   spacing and components (`bg-message` bubbles, ghost `ComposerControl`, `Empty`, `Dialog`, `Menu`,
+   `Tooltip`, the 8px control radius, `text-sm` rows). Grok decides how much is on screen.
+2. **At rest, a surface shows who and what, never how.** Names, faces, one preview line, the words
+   of the conversation. Model, mode, "Asks first", apps, budget, times, tags and status words move
+   one tap (or hover) away. Nothing a person needs disappears.
+3. **Safety stays loud where it acts.** An approval, a question, a handoff and a room card are never
+   hidden, folded or put behind hover; Deny and Allow once are always two visible buttons. "Needs
+   you" is a badge on the Bot's face (Grok's badge), named by its preview line and its accessible
+   name, never colour alone and never a word chip. When something answers *without* asking (a saved
+   rule, "Allow edits this session", a paused grant), the chat pill shows a shield until revoked.
+4. **Copy before you write.** Each surface names the T3 file it copies or follows. bot-ui keeps
+   copies verbatim (`npm run sync-ui -- add`), wrapped, never edited; `$W/components/Sidebar.tsx`
+   (5,084 lines) and `ChatComposer.tsx` (7,335) are wired to T3's stores, router and git, so we
+   follow their markup and classes in our wrappers instead of copying the files whole.
+
+## 1. Surfaces
+
+Counts: each visible control, label, badge, icon and helper line, not message or form content, by
+`scripts/qa/calm-shots.ts` (quiet-e2e's counter) on the same seeded stack: `/tmp/ui-calm-shots/before`
+(27c85769) and `/after` (this branch); remeasured on fix/mvp-polish (2026-10-20, QA MVP). The counter takes a roster row or a tile as one control, so
+the words, times, tags and dots removed *inside* rows show in the per-surface notes, not the totals.
+
+| Surface (1440 / 390, dark) | Before | After |
+| --- | ---: | ---: |
+| Home + sidebar | 17 / 9 | 14 / 9 (rows: 5 words, times, tags and dots → 0) |
+| Chat | 27 / 6 | 18 / 6 |
+| Chat, approval waiting | 35 / 18 | 26 / 18 (28 once "Waiting since" shows, after a minute) |
+| Chat, handoff waiting | 44 / 16 | 32 / 16 |
+| Composer, typing | 27 / 6 | 18 / 6 |
+| Connect apps | 64 / 32 | 49 / 40 (chrome 14 → 5 at 390; four more tiles fit) |
+| Bot panel (page with the panel open) | 66 / 16 | 42 / 16 |
+| Edit a Bot | 56 / 39 | 37 / 18 |
+| Room | 34 / 20 | 30 / 21 |
+| New Bot | 27 / 12 | 27 / 18 (each 7-line card was one control; now a row and its "⋯": 28 card lines → 8) |
+| Settings | 37 / 22 | 36 / 23 |
+
+### 1.1 Sidebar (desktop) · T3 `SidebarChrome` footer, `ui/sidebar` row metrics; Grok's rows
+
+| Goes | Behind a tap | Stays |
+| --- | --- | --- |
+| Section headings (Daily, Personal, Work): groups keep their order, split by a 10px gap | The section's name: the row menu (Move to…) and the palette | Big face (36px), name, one preview line |
+| Status words ("Approval", "Handoff", "Working"), times, the unread dot, tag chips ("Pri…") | The word: the badge's tooltip and the row's accessible name; the tag: the row's tooltip and the Bot panel | A badge on the face: needs you (amber), failed (red), working (green) |
+| The brand row's pencil and magnifier as square icons | | Search and New as two round 32px buttons (Grok), the OpenBots wordmark |
+| Machine name and the settings gear in the footer | Settings, theme, readiness: the avatar's menu | Your avatar and one "Connect apps" pill with the connected apps' icons (Grok) |
+
+Unread: the name goes `font-semibold` and the preview `text-foreground` (no dot). Hover keeps Pin and
+"⋯" in the row's end (T3), over nothing now. Before ~31, after ~13 (4 rows).
+
+### 1.2 Home (desktop, nothing selected) · T3 `NoActiveThreadState` / `Empty`
+
+Goes: the "Home" header bar. Stays: one quiet empty state ("Pick a Bot to chat with", New
+Bot), the one readiness or plan banner while something blocks.
+
+### 1.3 Chat and its header · Grok's floating pill; T3 `ChatHeader` restraint
+
+| Goes | Behind a tap | Stays |
+| --- | --- | --- |
+| The 52px title bar and its border | | A small centered floating pill: face and name (side chat: name · chat title) |
+| "Asks first · No apps" subtitle | The words: the pill's shield is named and titled by them, and a tap opens the Bot panel at its apps or rules; the empty chat says "It asks before anything leaves." | The shield in the pill; its words in full whenever something acts without asking (rules, session grant, paused apps) |
+| "Needs you" word, the panel toggle icon | The panel: the pill or ⌘\ | The badge on the pill's face while a decision waits; the dock itself |
+
+Phone: the same pill (it already was), back on the left, the shield inside it, no row under it.
+
+### 1.4 Messages · T3 `MessagesTimeline` (user `rounded-2xl bg-message p-3`, assistant plain)
+
+Goes: the Bot's name and time above every reply in a 1:1 chat (the pill names the Bot; the time is in
+the hover toolbar and the phone's long-press sheet), the Bot's colour on your bubble by default.
+Stays: day captions, "Worked for" folds, provenance labels ("Sent by another agent", "Steered", "Sent
+by your rule"), every safety row (simplify §6 #7, #8). Rooms keep the author's face and name (several
+Bots speak), not the time (a tooltip). Per reply: 3 (face, name, time) → 0.
+
+### 1.5 Cards and the decisions dock · Grok's app card; T3 `ComposerPendingApprovalPanel`
+
+Kept as is, on purpose. The dock is already T3's `ComposerBanner` stack, and T3 marks a pending
+approval the same way: an amber 28% border on the composer's top edge. It is the one loud thing on
+a calm screen, which is what a decision waiting on you should be. It keeps the target in full on
+tap, Deny and Allow once as two visible buttons, "⋯" for the scoped Always allow, `1/N` and
+"Waiting since". Nothing about a pending decision moves behind a tap. What changed around it: the
+pill's face badge replaces the header's "Needs you" word, and the sidebar's badge replaces
+"Approval".
+
+### 1.6 Composer · T3 `ComposerSurface` (copy), `ComposerPrimaryActions` (send/stop, adapted)
+
+One layout for a Bot's chat, a room and every phone: T3's surface with one row ("+", the field,
+T3's round send or red stop), growing into its box as text wraps. A Bot's chat has no model chip (its
+model is set in Edit; the panel names it). A raw chat keeps T3's model and mode row. The room's
+"Goes to …" sits under the composer. Buttons take T3's 44px hit area under a finger.
+
+### 1.7 Connect apps · Grok's apps dialog; T3 `Dialog`/`DialogPanel`, `InputGroup`, `Badge`
+
+The sidebar pill opens it as a dialog; `/apps` is the same body as a page (palette, deep links). An
+always-there search (T3's InputGroup) filters the apps and the catalog. Two columns of 40px tiles:
+"Connected" as T3's neutral outline Badge (Disconnect in the tile's "⋯") or a Connect pill. Gone: the
+stepper, the paragraphs, "Executor · host:port" (the header's "⋯"). One line closes it: a Bot gets an
+app only when you give it one and asks first. The Executor-only apps are explained where a search
+for one finds nothing.
+
+### 1.8 A Bot's panel, Edit, New Bot and Settings · T3 `settingsLayout` (adapted), `SettingsGroup`
+
+All four are T3's settings markup: SettingsSection (a quiet title) over SettingsGroup rows
+(SettingsRow: title, one short line, the control), in T3's WorkspacePageContainer.
+- **Bot panel:** Profile and Chats open; the rest under one More fold. A section that needs you
+  (routine waiting, failed or missed, limit card, paused rule, app needing attention) opens it and
+  names itself; the shield's tap still lands on Rules or Apps. Notifications is off and disabled until
+  push is set up, with one line to Settings › Notifications.
+- **Edit and Customize:** SettingsSections, no shadow cards; one avatar button; Persona keeps
+  "Read-only to the Bot".
+- **New Bot:** one row per template (face, name, one line, Customize, Create); when it runs and its
+  apps are Create's name and tooltip; "Nothing sends until you approve it." once for the page.
+- **Settings:** the six sections and folds on SettingsRow; header "Settings / General".
+
+### 1.9 Rooms · as 1.3–1.5
+
+The pill shows the members' faces (stacked), the room's name, its paused state while paused, and
+the room's "⋯" (members, budget, Stop, Delete). The composer's line says where a message goes; the
+day's cost shows only while a member works. Replies keep the author's face and name (provenance),
+not the time (a tooltip); the room's cards keep every safety row.
+
+### 1.10 Phone (390)
+
+Home: pins from two on (a lone pin is the list's first row), no status words, tags or times; one
+search field; "Finish setting up" a quiet row. Chat: the pill with a 36px shield. Sheets unchanged.
+
+### 1.11 Every page header · T3 `WorkspaceBreadcrumb` (copy)
+
+T3's ChatHeader pattern on every page that has a header: one borderless line, `parent / title`, a
+quiet last crumb, the actions at the end. Chats and Home have none (the pill; the empty state).
+
+## 2. Copies from T3 (packages/bot-ui, sync-manifest.json and SYNC.md)
+
+| T3 file | Mode | Used by |
+| --- | --- | --- |
+| `chat/ComposerSurface.tsx`, `WorkspacePageContainer.tsx`, `WorkspaceBreadcrumb.tsx` | copy | composer, pages, page headers |
+| `settings/settingsLayout.tsx` (SettingsSection, SettingsRow) | adapted: no settings search or scope | panel, Edit, New Bot, Settings |
+| `chat/ComposerPrimaryActions.tsx` (send, stop) | adapted: no store-bound parts | chat and room composer |
+| `ui/dialog`, `input-group`, `badge`, `button`, `SettingsGroup`, `ComposerControl` | copy (already) | Connect apps, tiles, pill |
+| `index.css` surface grain, `topbar-scroll-fade`, control insets | values copied | canvas, sidebar, the feed under the pill |
+
+Store-bound files (`Sidebar.tsx`, `MessagesTimeline.tsx`, `ChatHeader.tsx`) are followed for markup.
+
+## 3. Kept as ours, and why
+
+- **Faces on rows and messages in rooms.** T3 is single-agent; with several Bots, who spoke is a
+  safety cue (simplify §2.2 #2).
+- **The decisions dock never blocks the composer.** T3 disables the field during an approval.
+- **Approval copy in plain words.** T3 shows "Command approval" and raw JSON.
+
+## 4. Checks
+
+Every e2e keeps its safety assertions; changed selectors and copy are in the test commits. The quiet
+e2e's S4 ("Asks first" in every chat header) becomes: in every chat's pill, the shield is named and
+titled "Asks first · No apps", in view; with a saved rule its words show in full ("Asks first · 1
+rule · No apps", not the shield alone) and a tap opens Rules. "Needs you" becomes the face's badge,
+said in words by the row's line and accessible name, on the sidebar, the phone home and the pill.

@@ -1,0 +1,530 @@
+#!/usr/bin/env node
+// Before/after screenshots of every bot-web surface for a UI redesign ("calm" pass), on a PRIVATE
+// throwaway stack with the fake agent (no model call, no credentials): this checkout's launcher, a
+// scratch state dir, its own ports (never 3773/3774 or the shared 4773/4779/5174), and the
+// PRODUCTION build of bot-web this checkout has (`node scripts/ws.mjs build @open-bots/bot-web`
+// first), served by the launcher on --web-port. Run it once on the old build and once on the new
+// one: the file names line up (`<surface>-<width>-<theme>.png`).
+//
+// Seeding (each step logs and carries on when it fails; manifest.json says what was skipped):
+//   four Bots from the templates (Chief of Staff, Inbox Triage, Research Analyst, Expense Manager),
+//   planned like New Bot plans them (persona files, paused starter routines), on the fake agent in
+//   approval-required mode; Chief of Staff in a section of the owner's ("Work") with a tag
+//   ("Priority"); Inbox Triage has replies (one markdown); Research Analyst waits on an approval
+//   (`/approve …`); Chief of Staff's handoff to Inbox Triage waits for the owner; Expense Manager
+//   ran a routine by hand; a little memory; a room of three with a few messages; Connect apps on the
+//   fake Executor (Gmail and Calendar signed in, Slack not).
+// Shots, each at 1440x900 and 390x844, dark and light: home, chat, chat-approval, handoff,
+// composer-focus, connect-apps, bot-panel, bot-edit, settings, room, new-bot. A shot whose marker
+// never shows is still taken once the app shell is up ("degraded" in the manifest); one that
+// can't be taken is "failed". Nothing aborts the run.
+//   DIR/manifest.json  every shot (status, what it waited for, errors) and the seeding steps
+//   DIR/counts.json    per shot, the visible elements counted as quiet-e2e.ts counts them
+//
+//   node scripts/qa/calm-shots.ts --out DIR [--t3-port 4615 --control-port 4616 --web-port 5015] [--keep]
+import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+import { botStateJson, draftFromTemplate, newBotState, planNewBot } from "../../packages/bot-kit/src/bots/plan.ts";
+import { findTemplate } from "../../packages/bot-kit/src/bots/templates.ts";
+import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
+import { newRoomMessageId } from "../../packages/bot-kit/src/control/rooms.ts";
+import type { HandoffRecord } from "../../packages/bot-kit/src/handoffs/record.ts";
+import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+// @ts-ignore: plain JS helpers
+import { launchChrome } from "./cdp.mjs";
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const { values } = parseArgs({
+  options: {
+    out: { type: "string" },
+    "t3-port": { type: "string", default: "4615" },
+    "control-port": { type: "string", default: "4616" },
+    "web-port": { type: "string", default: "5015" },
+    keep: { type: "boolean", default: false },
+  },
+});
+if (!values.out) throw new Error("--out <dir> is required");
+const ports = { t3: values["t3-port"]!, control: values["control-port"]!, web: values["web-port"]! };
+for (const port of Object.values(ports)) {
+  if (["3773", "3774", "4773", "4779", "5174"].includes(port)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's own; 4773/4779/5174 the shared stack)`);
+}
+if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
+const out = path.resolve(values.out);
+fs.mkdirSync(out, { recursive: true });
+
+const say = (text: string) => process.stdout.write(`${text}\n`);
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const FAKE = { instanceId: "fake", model: "default" };
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 400);
+
+// ---- scratch state, env ------------------------------------------------------------------------
+const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "calm-shots-state-")));
+fs.chmodSync(scratch, 0o700);
+const state = path.join(scratch, "dev");
+fs.mkdirSync(state, { mode: 0o700 });
+// The server's name is "my-laptop": it reads `hostnamectl --pretty`, so no host name shows.
+const bin = path.join(scratch, "bin");
+fs.mkdirSync(bin);
+fs.writeFileSync(path.join(bin, "hostnamectl"), "#!/bin/sh\necho my-laptop\n", { mode: 0o755 });
+// The dev stack's recorded sandbox tools (read only), so the sandbox is green as on a set-up machine.
+const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
+if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(state, "tools"), { recursive: true });
+const env: Record<string, string | undefined> = { ...process.env };
+// Never another install's state or port, and no model routing: Bots run on the fake agent only.
+for (const key of Object.keys(env)) if (/^(OPEN_BOTS_|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)|^(CLAUDE_CONFIG_DIR|CODEX_HOME)$/.test(key)) delete env[key];
+Object.assign(env, {
+  PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+  OPEN_BOTS_DEV: "1",
+  // The room host reads no fake seat turn's tokens, so without it a room pauses after two turns.
+  OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW: "1000",
+  OPEN_BOTS_DEV_DIR: state,
+  OPEN_BOTS_T3_PORT: ports.t3,
+  OPEN_BOTS_CONTROL_PORT: ports.control,
+  OPEN_BOTS_WEB_PORT: ports.web,
+});
+const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
+const t3Url = `http://127.0.0.1:${ports.t3}`;
+const web = `http://127.0.0.1:${ports.web}`;
+let cached: { readonly token: string; readonly at: number } | null = null;
+const t3 = () => {
+  if (cached === null || Date.now() - cached.at > 10 * 60_000) {
+    const scopes = ["orchestration:read", "orchestration:operate", "providers:manage", "filesystem:read", "filesystem:write"];
+    cached = { token: (JSON.parse(openbots("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token, at: Date.now() };
+  }
+  return { url: t3Url, token: cached.token };
+};
+
+// ---- the manifest ------------------------------------------------------------------------------
+type Seed = { readonly step: string; readonly ok: boolean; readonly detail?: string };
+type Shot = { readonly surface: string; readonly width: number; readonly theme: string; readonly file: string; readonly status: "ok" | "degraded" | "failed"; readonly url?: string; readonly waitedFor?: string; readonly notes: ReadonlyArray<string> };
+const seeding: Array<Seed> = [];
+const shots: Array<Shot> = [];
+const counts: Record<string, unknown> = {};
+const writeManifest = () => {
+  const summary = { ok: shots.filter((shot) => shot.status === "ok").length, degraded: shots.filter((shot) => shot.status === "degraded").length, failed: shots.filter((shot) => shot.status === "failed").length };
+  fs.writeFileSync(path.join(out, "manifest.json"), `${JSON.stringify({ build: readBuild(), ports, summary, seeding, shots }, null, 2)}\n`);
+  fs.writeFileSync(path.join(out, "counts.json"), `${JSON.stringify(counts, null, 2)}\n`);
+};
+const readBuild = () => {
+  try {
+    return { checkout: repo, commit: execFileSync("git", ["-C", repo, "rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim(), dirty: execFileSync("git", ["-C", repo, "status", "--porcelain", "--", "apps", "packages"], { encoding: "utf8" }).trim() !== "" };
+  } catch {
+    return { checkout: repo };
+  }
+};
+/** One seeding step: logged, recorded, and never fatal. */
+const seed = async <A>(step: string, run: () => Promise<A>): Promise<A | null> => {
+  try {
+    const value = await run();
+    seeding.push({ step, ok: true });
+    say(`seed ok   ${step}`);
+    return value;
+  } catch (error) {
+    seeding.push({ step, ok: false, detail: errorText(error) });
+    say(`seed SKIP ${step}: ${errorText(error)}`);
+    return null;
+  }
+};
+const until = async <A>(label: string, read: () => Promise<A>, ok: (value: A) => boolean, ms = 60_000): Promise<A> => {
+  const deadline = Date.now() + ms;
+  let last: A | undefined;
+  while (Date.now() < deadline) {
+    try {
+      last = await read();
+      if (ok(last)) return last;
+    } catch {
+      // not yet
+    }
+    await sleep(400);
+  }
+  throw new Error(`timed out: ${label} (${JSON.stringify(last)?.slice(0, 300)})`);
+};
+
+// ---- page functions (plain JS: serialized with toString and run in the page) --------------------
+
+/**
+ * quiet-e2e.ts's counter, unchanged: every visible control once (what is inside it is not counted
+ * again), and outside controls every visible text, icon and dot. Message text is content, not
+ * chrome. Only what is in the viewport.
+ */
+function countAtoms(rootSelector, full) {
+  const root = (rootSelector ? document.querySelector(rootSelector) : null) ?? document.querySelector("[data-testid=app-shell]") ?? document.body;
+  const CONTROL = "a[href],button,input,textarea,select,summary,[role=button],[role=switch],[role=checkbox],[role=tab],[role=menuitem],[role=radio]";
+  const shown = (element) => {
+    if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    const box = element.getBoundingClientRect();
+    if (box.width <= 1 || box.height <= 1) return false;
+    return full || (box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth);
+  };
+  const ownText = (element) => [...element.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim() !== "");
+  const items = [];
+  const walk = (element, inControl) => {
+    if (element.matches("[data-find-text], [data-testid=peer-text], [data-testid=handoff-task]")) return;
+    if (getComputedStyle(element).display === "none") return;
+    // Screen-reader-only text (live regions, labels) is never on screen: §0 counts what you see.
+    if (element.classList.contains("sr-only")) return;
+    const control = element.matches(CONTROL) && shown(element);
+    if (control) items.push({ kind: "control", text: (element.getAttribute("aria-label") || element.textContent || element.getAttribute("placeholder") || "").replace(/\s+/g, " ").trim().slice(0, 48) });
+    else if (!inControl) {
+      if (element.namespaceURI === "http://www.w3.org/2000/svg") {
+        if (element.tagName.toLowerCase() === "svg" && shown(element)) items.push({ kind: "icon", text: /lucide-([a-z0-9-]+)/.exec(element.getAttribute("class") ?? "")?.[1] ?? "svg" });
+        return;
+      }
+      if (ownText(element)) {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const box = range.getBoundingClientRect();
+        if (element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && box.width > 1 && box.height > 1 && (full || (box.top < innerHeight && box.bottom > 0))) items.push({ kind: "text", text: element.textContent.replace(/\s+/g, " ").trim().slice(0, 48) });
+      } else if (element.children.length === 0 && shown(element)) {
+        const box = element.getBoundingClientRect();
+        const background = getComputedStyle(element).backgroundColor;
+        if (box.width <= 16 && box.height <= 16 && background !== "rgba(0, 0, 0, 0)" && background !== "transparent") items.push({ kind: "dot", text: element.getAttribute("data-status-dot") ?? element.getAttribute("data-badge") ?? "" });
+      }
+    }
+    for (const child of element.children) walk(child, inControl || control);
+  };
+  walk(root, false);
+  return { total: items.length, items };
+}
+
+// ---- the run -----------------------------------------------------------------------------------
+
+type Page = {
+  goto: (url: string) => Promise<unknown>;
+  waitFor: (selector: string, options?: { timeout?: number }) => Promise<unknown>;
+  evaluate: (expression: string) => Promise<unknown>;
+  click: (selector: string) => Promise<void>;
+  send: (method: string, params?: Record<string, unknown>) => Promise<unknown>;
+  screenshot: (file: string) => Promise<string>;
+  close: () => Promise<void>;
+};
+let chrome: { newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => void } | null = null;
+let up = false;
+let exitCode = 0;
+try {
+  say(`private stack: server :${ports.t3}, launcher :${ports.control}, web :${ports.web}; state ${state}; build ${JSON.stringify(readBuild())}`);
+  openbots("start", "--port", ports.t3, "--control-port", ports.control, "--web-port", ports.web);
+  up = true;
+  const control = makeControlClient({ url: `http://127.0.0.1:${ports.control}`, token: fs.readFileSync(path.join(state, "control", "token"), "utf8").trim() });
+  await withT3Script(t3(), (client) =>
+    client.upsertLocalAcpInstance({ instanceId: "fake", displayName: "Fake agent", commandPath: process.execPath, commandArgs: [path.join(repo, "packages/fake-agent/src/main.ts"), "--resume"] }),
+  );
+  const environmentId = ((await (await fetch(`${t3Url}/.well-known/t3/environment`)).json()) as { environmentId: string }).environmentId;
+  const listing = await control.listBots();
+  if (!listing.ok) throw new Error(`private control API: ${listing.error}`);
+
+  // ---- seeding: four Bots from the templates ---------------------------------------------------
+  const CHIEF = "chief-of-staff";
+  const INBOX = "inbox-triage";
+  const RESEARCH = "research-analyst";
+  const EXPENSE = "expense-manager";
+  const PLACEMENT: Record<string, { section: string; tag: string; pinned: boolean }> = {
+    [CHIEF]: { section: "Work", tag: "Priority", pinned: true },
+    [INBOX]: { section: "", tag: "", pinned: false },
+    [RESEARCH]: { section: "", tag: "", pinned: false },
+    [EXPENSE]: { section: "", tag: "", pinned: false },
+  };
+  const homes: Record<string, string> = {};
+  const routineIds: Record<string, Array<string>> = {};
+  for (const id of [CHIEF, INBOX, RESEARCH, EXPENSE]) {
+    await seed(`Bot ${id} from its template`, async () => {
+      const template = findTemplate(id);
+      if (!template) throw new Error(`no template ${id}`);
+      const draft = { ...draftFromTemplate(template, { model: FAKE, avatar: template.avatar }), ...PLACEMENT[id]! };
+      const now = new Date().toISOString();
+      const plan = planNewBot({ draft, template, context: { root: listing.value.root, taken: Object.keys(homes), now, createdWith: "OpenBots@qa-calm-shots", driver: "acpRegistry" } });
+      const folder = await control.createBotFolder(plan.slug);
+      if (!folder.ok) throw new Error(`folder: ${folder.error}`);
+      const projectId = await withT3Script(t3(), (client) => client.ensureProject({ workspaceRoot: plan.workspaceRoot, title: plan.spec.name }));
+      for (const [file, contents] of Object.entries(plan.files)) await withT3Script(t3(), (client) => client.writeFile(plan.workspaceRoot, file, contents));
+      const threadId = await withT3Script(t3(), (client) => client.launchThread({ projectId, title: plan.spec.name, model: FAKE, runtimeMode: "approval-required" }));
+      await withT3Script(t3(), (client) => client.pinThread(threadId));
+      const routineTasks: Record<string, string> = {};
+      for (const routine of plan.routines) {
+        const made = await withT3Script(t3(), (client) => client.upsertRoutine({ title: routine.title, prompt: routine.prompt, schedule: routine.schedule, enabled: false, projectId: projectId as never, threadId: threadId as never, model: FAKE }));
+        routineTasks[routine.key] = made.id;
+      }
+      routineIds[plan.slug] = Object.values(routineTasks);
+      const botState = newBotState({ plan, environmentId, projectId, homeThreadId: threadId, routineTasks, now, intro: false });
+      const saved = await control.putBotState(plan.slug, botStateJson(botState), { create: true });
+      if (!saved.ok) throw new Error(`BotState: ${saved.error}`);
+      homes[plan.slug] = threadId;
+    });
+  }
+  await seed("the bots provider and the handoff worker", async () => {
+    await control.ensureBotsProvider();
+    const handoffSettings = path.join(state, "control", "handoffs", "settings.json");
+    await until("the handoff worker", async () => fs.existsSync(handoffSettings), (ok) => ok, 30_000);
+  });
+
+  const idle = async (slug: string, ms = 60_000) => until(`${slug} idle`, () => withT3Script(t3(), (client) => client.thread(homes[slug]!)), (view) => !view.running, ms);
+  const ownerSend = async (slug: string, text: string) => {
+    if (!homes[slug]) throw new Error(`no Bot ${slug}`);
+    await idle(slug);
+    await withT3Script(t3(), (client) => client.send(homes[slug]!, text));
+    await sleep(500);
+    await idle(slug);
+  };
+  const records = async (slug: string): Promise<ReadonlyArray<HandoffRecord>> => {
+    const list = await control.handoffs.list(slug);
+    return list.ok ? list.value.records : [];
+  };
+
+  await seed("Inbox Triage: a few messages, one markdown reply", async () => {
+    await ownerSend(INBOX, "Anything urgent in my inbox this morning?");
+    await ownerSend(INBOX, "Sort the newsletters into Later and keep receipts by month.");
+    await ownerSend(INBOX, "/script markdown");
+  });
+  await seed("memory for Chief of Staff and Inbox Triage", async () => {
+    const memory: Record<string, Record<string, string>> = {
+      [CHIEF]: {
+        "MEMORY.md": "# Memory\n\n## Open loops\n\n- 2026-10-16: Send Sam the offsite dates by Friday.\n- 2026-10-15: Dana wants the Q4 budget sheet before planning.\n\n## Preferences\n\n- 2026-10-14: Morning brief under 15 lines, decisions first.\n",
+        "USER.md": "- Name: Alex\n- Role and team: Head of Operations\n- Time zone and working hours: Europe/Lisbon, 9:00-18:00\n",
+      },
+      [INBOX]: { "MEMORY.md": "# Memory\n\n- 2026-10-15: Newsletters go to the digest, never the inbox.\n- 2026-10-14: Receipts are kept by month.\n" },
+    };
+    for (const [slug, files] of Object.entries(memory)) {
+      for (const [file, contents] of Object.entries(files)) {
+        const current = await control.memoryFile(slug, file);
+        const saved = await control.putMemoryFile(slug, file, contents, { ifMatch: current.ok ? (current.etag ?? null) : null });
+        if (!saved.ok) throw new Error(`${slug}/${file}: ${saved.error}`);
+      }
+    }
+  });
+  await seed("Expense Manager: a routine run by hand", async () => {
+    const id = routineIds[EXPENSE]?.[0];
+    if (!id) throw new Error("no starter routine");
+    await withT3Script(t3(), (client) => client.runRoutineNow(id));
+    await sleep(2000);
+    await idle(EXPENSE, 60_000);
+  });
+  await seed("Chief of Staff: a handoff to Inbox Triage waiting for the owner", async () => {
+    await ownerSend(CHIEF, "Can you ask Inbox Triage to draft a reply to Dana about the budget sheet?");
+    await ownerSend(CHIEF, `/script handoff ${INBOX}`);
+    await until("the handoff waits", () => records(CHIEF), (list) => list.some((record) => record.source.botId === CHIEF && record.state === "awaiting-owner"), 60_000);
+  });
+  await seed("Research Analyst: an approval pending", async () => {
+    await ownerSend(RESEARCH, "Find three venues for the November offsite in Lisbon.");
+    await idle(RESEARCH);
+    await withT3Script(t3(), (client) => client.send(homes[RESEARCH]!, "/approve publish the venue notes to notes/offsite.md"));
+    await until("the approval card", () => withT3Script(t3(), (client) => client.threadChat(homes[RESEARCH]!)), (chat) => chat.pending.approvals.some((approval) => approval.live), 60_000);
+  });
+  let roomSlug: string | null = null;
+  await seed("a room of three with a few messages", async () => {
+    const made = await control.rooms.create({ name: "Offsite", purpose: "Plan the November offsite", bots: [CHIEF, INBOX, EXPENSE], lead: CHIEF });
+    if (!made.ok) throw new Error(`room: ${made.error}`);
+    roomSlug = made.value.slug;
+    const room = made.value;
+    const mention = (slug: string) => `@${room.members.find((member) => member.slug === slug)?.mentionName ?? slug}`;
+    const replies = async () => {
+      const log = await control.rooms.log(room.slug);
+      return log.ok ? log.value.filter((line) => line.kind === "reply").length : 0;
+    };
+    const roomSay = async (text: string, after: number) => {
+      const posted = await control.rooms.post(room.slug, { id: newRoomMessageId(Date.now(), (count) => crypto.getRandomValues(new Uint8Array(count))), text });
+      if (!posted.ok) throw new Error(`room post: ${posted.error}`);
+      await until(`${after} room replies`, replies, (count) => count >= after, 120_000);
+    };
+    await roomSay("Where should we hold the offsite? 8 people, mid November.", 1);
+    await roomSay(`${mention(INBOX)} ${mention(EXPENSE)} can we keep it under 10k?`, 3);
+  });
+  await seed("Connect apps on the fake Executor", async () => {
+    const fixture = JSON.parse(fs.readFileSync(path.join(repo, "packages/connectors-mcp/integration/fake-executor.json"), "utf8")) as { apps: Array<Record<string, unknown>>; accountInfo: Record<string, Record<string, unknown>> };
+    fixture.apps = fixture.apps.filter((app) => ["gmail", "google-calendar", "slack"].includes(String(app.slug)));
+    if (fixture.accountInfo.acc_fake_work_mail) fixture.accountInfo.acc_fake_work_mail = { ...fixture.accountInfo.acc_fake_work_mail, label: "alex@example.com" };
+    const fixtureFile = path.join(scratch, "executor-fixture.json");
+    fs.writeFileSync(fixtureFile, JSON.stringify(fixture));
+    openbots("executor", "setup", "--fake", "--fixture", fixtureFile);
+    await until("the fake Executor answers", () => control.executor(), (read) => read.ok && read.value.configured && read.value.reachable, 60_000);
+  });
+  await sleep(1500);
+
+  // ---- shots ---------------------------------------------------------------------------------
+  chrome = (await launchChrome()) as typeof chrome;
+  const desk = await chrome!.newPage({ width: 1440, height: 900, dark: true });
+  const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", ports.web))?.[0];
+  if (!link) throw new Error("no pairing link");
+  await desk.goto(link);
+  await desk.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
+  await sleep(3000);
+  const phone = await chrome!.newPage({ width: 390, height: 844, dark: true });
+
+  // Paths and ports as a default install shows them, so a before and an after run read the same.
+  const swaps: ReadonlyArray<readonly [string, string]> = [
+    [state, "~/.openbots"],
+    [`127.0.0.1:${ports.t3}`, "127.0.0.1:4773"],
+    [`127.0.0.1:${ports.control}`, "127.0.0.1:4779"],
+    [`127.0.0.1:${ports.web}`, "127.0.0.1:4773"],
+  ];
+  const asDefaultInstall = (page: Page) =>
+    page.evaluate(`(() => {
+      const swaps = ${JSON.stringify(swaps)};
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const [from, to] of swaps) if (node.nodeValue.includes(from)) node.nodeValue = node.nodeValue.split(from).join(to);
+    })()`);
+  const theme = async (page: Page, dark: boolean) => {
+    await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }] });
+    await page.evaluate(`document.documentElement.classList.toggle('dark', ${dark}), 'noop'`);
+    await sleep(600);
+  };
+  /** Waits for any of these selectors to show; returns the one that did, or null. */
+  const anyOf = async (page: Page, selectors: ReadonlyArray<string>, ms: number): Promise<string | null> => {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline) {
+      const found = (await page.evaluate(`(${JSON.stringify(selectors)}).find((selector) => [...document.querySelectorAll(selector)].some((el) => el.getBoundingClientRect().height > 0)) ?? null`).catch(() => null)) as string | null;
+      if (found) return found;
+      await sleep(250);
+    }
+    return null;
+  };
+  /** The most specific marker, waited for in full; then the fallbacks, briefly. */
+  const firstOf = async (page: Page, selectors: ReadonlyArray<string>, ms: number): Promise<string | null> =>
+    (await anyOf(page, selectors.slice(0, 1), ms)) ?? (selectors.length > 1 ? await anyOf(page, selectors.slice(1), 5_000) : null);
+  /** Clicks the first of these selectors that exists and is visible; returns it, or null. */
+  const clickFirst = async (page: Page, selectors: ReadonlyArray<string>): Promise<string | null> =>
+    (await page.evaluate(`(() => { for (const selector of ${JSON.stringify(selectors)}) { const el = [...document.querySelectorAll(selector)].find((node) => node.getBoundingClientRect().height > 0); if (el) { el.scrollIntoView({ block: "center" }); el.click(); return selector; } } return null; })()`)) as string | null;
+
+  type Surface = {
+    readonly name: string;
+    readonly path: string | null;
+    /** What shows when the surface is ready, most specific first. */
+    readonly ready: (width: number) => ReadonlyArray<string>;
+    /** Puts the screen in its state after it loaded (open a panel, type); notes what it couldn't do. */
+    readonly prepare?: (page: Page, width: number, notes: Array<string>) => Promise<boolean>;
+  };
+  const CHAT_READY = ["[data-testid=composer-input]", "[data-testid=composer]", "[data-testid=main-pane]"];
+  const SURFACES: ReadonlyArray<Surface> = [
+    { name: "home", path: "/", ready: (width) => (width < 768 ? ["[data-testid=roster-row]", "[data-testid=roster]", "[data-testid=home]"] : ["[data-testid=home-empty]", "[data-testid=home]", "[data-testid=main-pane]"]) },
+    { name: "chat", path: homes[INBOX] ? `/bots/${INBOX}` : null, ready: () => CHAT_READY },
+    { name: "chat-approval", path: homes[RESEARCH] ? `/bots/${RESEARCH}` : null, ready: () => ["[data-testid=approval-card]", "[data-testid=decision-dock]", ...CHAT_READY] },
+    { name: "handoff", path: homes[CHIEF] ? `/bots/${CHIEF}` : null, ready: () => ["[data-testid=handoff-card]", "[data-testid=decision-dock]", ...CHAT_READY] },
+    {
+      name: "composer-focus",
+      path: homes[INBOX] ? `/bots/${INBOX}` : null,
+      ready: () => CHAT_READY,
+      prepare: async (page, _width, notes) => {
+        const focused = await page.evaluate(`(() => { const el = document.querySelector('[data-testid=composer-input]') ?? document.querySelector('[data-testid=composer] textarea, [data-testid=composer] [contenteditable=true], main textarea'); if (!el) return false; el.focus(); return document.activeElement === el; })()`);
+        if (!focused) {
+          notes.push("no composer input to focus");
+          return false;
+        }
+        await page.send("Input.insertText", { text: "Draft a short reply to Dana: the budget sheet is coming before 11." });
+        await sleep(400);
+        return true;
+      },
+    },
+    { name: "connect-apps", path: "/apps", ready: () => ["[data-testid=app-row]", "[data-testid=main-pane]"] },
+    {
+      name: "bot-panel",
+      path: homes[CHIEF] ? `/bots/${CHIEF}` : null,
+      ready: () => CHAT_READY,
+      prepare: async (page, width, notes) => {
+        const target = width < 768 ? ["[data-testid=details-drawer]"] : ["[data-testid=details-pane]"];
+        const clicked = await clickFirst(page, width < 768 ? ["[data-testid=bot-pill]", '[aria-label="Toggle details"]'] : ['[aria-label="Toggle details"]', "[data-testid=bot-pill]"]);
+        if (!clicked) {
+          notes.push("no Bot panel toggle (bot-pill / Toggle details)");
+          return false;
+        }
+        const open = await firstOf(page, target, 15_000);
+        if (!open) notes.push(`clicked ${clicked}, but ${target.join(", ")} never showed`);
+        await sleep(1200);
+        return open !== null;
+      },
+    },
+    { name: "bot-edit", path: homes[INBOX] ? `/bots/${INBOX}/edit` : null, ready: () => ["[data-testid=save-bot]", "[data-testid=edit-more]", "[data-testid=main-pane]"] },
+    { name: "settings", path: "/settings#general", ready: () => ["[data-testid=settings]", "[data-testid=main-pane]"] },
+    { name: "room", path: roomSlug ? `/rooms/${roomSlug}` : null, ready: () => ["[data-testid=room-feed]", "[data-testid=room-view]", "[data-testid=main-pane]"] },
+    { name: "new-bot", path: "/bots/new", ready: () => ["[data-testid=template-tiles]", "[data-testid=main-pane]"] },
+  ];
+
+  for (const [page, width] of [[desk, 1440], [phone, 390]] as const) {
+    for (const surface of SURFACES) {
+      const notes: Array<string> = [];
+      const record = (theme: string, status: Shot["status"], extra: Partial<Shot> = {}) =>
+        shots.push({ surface: surface.name, width, theme, file: `${surface.name}-${width}-${theme}.png`, status, notes: [...notes], ...extra });
+      if (surface.path === null) {
+        notes.push("not seeded (see seeding)");
+        for (const name of ["dark", "light"]) record(name, "failed");
+        say(`shot FAIL ${surface.name}-${width}: not seeded`);
+        writeManifest();
+        continue;
+      }
+      try {
+        // The Bot panel is closed at rest; a stored "open" from an earlier shot would leak into this one.
+        await page.evaluate("(() => { try { localStorage.removeItem('openbots:details-open'); localStorage.removeItem('openbots:theme'); } catch {} return 'noop'; })()").catch(() => undefined);
+        await theme(page, true);
+        await page.goto(`${web}${surface.path}`);
+        const shell = await firstOf(page, ["[data-testid=app-shell]"], 30_000);
+        if (!shell) throw new Error("the app shell never showed");
+        const want = surface.ready(width);
+        const found = await firstOf(page, want, 25_000);
+        let status: Shot["status"] = found === want[0] ? "ok" : "degraded";
+        if (found !== want[0]) notes.push(found === null ? `none of ${want.join(", ")} showed` : `${want[0]} never showed (found ${found})`);
+        await sleep(2200);
+        if (surface.prepare && !(await surface.prepare(page, width, notes))) status = "degraded";
+        await asDefaultInstall(page);
+        for (const name of ["dark", "light"] as const) {
+          await theme(page, name === "dark");
+          await asDefaultInstall(page);
+          const file = path.join(out, `${surface.name}-${width}-${name}.png`);
+          await page.screenshot(file);
+          try {
+            const counted = (await page.evaluate(`(${countAtoms.toString()})()`)) as { total: number; items: Array<{ kind: string; text: string }> };
+            const byKind: Record<string, number> = {};
+            for (const item of counted.items) byKind[item.kind] = (byKind[item.kind] ?? 0) + 1;
+            counts[`${surface.name}-${width}-${name}`] = { total: counted.total, byKind, items: counted.items };
+          } catch (error) {
+            notes.push(`count failed: ${errorText(error)}`);
+          }
+          record(name, status, { url: surface.path, waitedFor: found ?? undefined });
+          say(`shot ${status === "ok" ? "ok  " : "WARN"} ${surface.name}-${width}-${name}${notes.length ? ` (${notes.join("; ")})` : ""}`);
+        }
+      } catch (error) {
+        notes.push(errorText(error));
+        for (const name of ["dark", "light"]) {
+          const file = `${surface.name}-${width}-${name}.png`;
+          if (!shots.some((shot) => shot.file === file)) record(name, "failed", { url: surface.path });
+        }
+        say(`shot FAIL ${surface.name}-${width}: ${errorText(error)}`);
+      }
+      writeManifest();
+    }
+  }
+  writeManifest();
+  const failed = shots.filter((shot) => shot.status !== "ok");
+  say(`\n${shots.length - failed.length}/${shots.length} shots ok${failed.length ? `; not ok: ${failed.map((shot) => `${shot.file} (${shot.status})`).join(", ")}` : ""}`);
+  say(`seeding skipped: ${seeding.filter((step) => !step.ok).map((step) => step.step).join(", ") || "nothing"}`);
+  say(`shots, manifest.json and counts.json in ${out}`);
+} catch (error) {
+  exitCode = 1;
+  say(`run failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+  writeManifest();
+} finally {
+  try {
+    chrome?.close();
+  } catch {
+    // already closed
+  }
+  if (up) {
+    try {
+      openbots("stop");
+    } catch (error) {
+      say(`stop: ${errorText(error)}`);
+    }
+  }
+  if (values.keep) say(`state kept in ${scratch}`);
+  else {
+    try {
+      execFileSync("chmod", ["-R", "u+w", scratch]);
+    } catch {
+      // nothing to fix
+    }
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}
+process.exit(exitCode);

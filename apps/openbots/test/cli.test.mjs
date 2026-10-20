@@ -129,7 +129,8 @@ describe("openbots --help, errors and reset (fresh-install QA FI-06, FI-08)", ()
 
   it("prints the release for --version, -v and version (the launcher's package.json, 0.2.0 on), and help names it", () => {
     const { version } = JSON.parse(fs.readFileSync(path.join(path.dirname(BIN), "..", "package.json"), "utf8"));
-    assert.match(version, /^\d+\.\d+\.\d+$/);
+    // A release or its prerelease (0.6.0-mvp.1, QA MVP).
+    assert.match(version, /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/);
     assert.notEqual(version, "0.0.1");
     for (const args of [["--version"], ["-v"], ["version"], ["start", "--version"]]) {
       const result = cli(args, { OPEN_BOTS_HOME: prod() });
@@ -162,7 +163,9 @@ describe("openbots --help, errors and reset (fresh-install QA FI-06, FI-08)", ()
     const launcher = JSON.parse(fs.readFileSync(path.join(path.dirname(BIN), "..", "package.json"), "utf8")).version;
     const readme = path.join(path.dirname(BIN), "..", "..", "..", "README.md");
     // The packed launcher (package-e2e's suite) has no checkout above it; a checkout always has its README.
-    if (!PACKAGED) assert.match(fs.readFileSync(readme, "utf8"), new RegExp(`^Status: ${launcher.replaceAll(".", "\\.")},`, "m"));
+    // A prerelease (0.6.0-mvp.1) is its release's (0.6.0) until it ships (QA MVP).
+    const release = launcher.replace(/-.*$/, "");
+    if (!PACKAGED) assert.match(fs.readFileSync(readme, "utf8"), new RegExp(`^Status: (${launcher.replaceAll(".", "\\.")}|${release.replaceAll(".", "\\.")}),`, "m"));
   });
 
   it("reset deletes this install's T3 home only after its path is typed back, in prod too", () => {

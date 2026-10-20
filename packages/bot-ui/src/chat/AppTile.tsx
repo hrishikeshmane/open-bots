@@ -59,8 +59,8 @@ const TILE_BG: Readonly<Record<string, string>> = {
 
 export const appIcon = (icon: string): LucideIcon => ICONS[icon] ?? PlugIcon;
 
-/** The 14px brand tile (mockup `.tile`). */
-export function AppTile(props: { readonly app: AppTileApp; readonly size?: 14 | 16 | 20 | undefined; readonly className?: string | undefined }) {
+/** The 14px brand tile (mockup `.tile`); 32 and 40 are the Connect apps grid's (calm-ui §1.7, rounded by the caller). */
+export function AppTile(props: { readonly app: AppTileApp; readonly size?: 14 | 16 | 20 | 32 | 40 | undefined; readonly className?: string | undefined }) {
   const Icon = appIcon(props.app.icon);
   const size = props.size ?? 14;
   return (

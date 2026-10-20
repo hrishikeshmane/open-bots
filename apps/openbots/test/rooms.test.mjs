@@ -462,6 +462,31 @@ describe("rooms: the budget (I12; Fable rooms r1 change 3)", () => {
     host.stop();
   });
 
+  it("a message over a budget lowered below today's spend pauses the room with its card and waits; a raise sends it (QA MVP)", async () => {
+    const m = machine();
+    const t3 = fakeT3(m);
+    const host = await hostOn(m, t3);
+    await host.create({ name: "Crew", bots: ["chief", "writer"], lead: "chief", budget: 50_000 });
+    const [lead, writer] = [await seatThread(m, "crew", "chief"), await seatThread(m, "crew", "writer")];
+    await say(host, "crew", "go");
+    await host.tick();
+    t3.reply(lead, "Done.", { tokens: 12_000 });
+    await host.tick();
+    await host.setBudget("crew", 10_000);
+    assert.equal((await host.view("crew")).router.state, "active");
+    await say(host, "crew", "@Writer more");
+    const view = await host.view("crew");
+    assert.deepEqual([view.router.state, view.router.pausedReason, view.router.queued.length], ["paused", "budget", 1]);
+    assert.deepEqual((await lines(m, "crew")).slice(-2).map((line) => line.event?.code ?? line.kind), ["owner", "budget"]);
+    await host.tick();
+    assert.equal(t3.threads.get(writer).runs.length, 0, "nothing wakes over the budget");
+    await host.setBudget("crew", 100_000);
+    await host.resume("crew");
+    await host.tick();
+    assert.equal(t3.threads.get(writer).runs.length, 1, "Raise and resume sent the waiting message");
+    host.stop();
+  });
+
   it("a budget pause lifts at midnight in the owner's zone, not before (v0.5 review must-fix)", async () => {
     const m = machine();
     const t3 = fakeT3(m);

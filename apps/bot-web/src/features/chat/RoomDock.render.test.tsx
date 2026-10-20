@@ -118,9 +118,9 @@ describe("a room's dock", () => {
     expect(card.contains(after)).toBe(false);
     expect(after!.closest("[data-composer-banner-stack-expanded-items]")).toBeNull();
     expect(card.compareDocumentPosition(after!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // It covers the card's tucked bottom edge as the composer does (above the card, no gap over it), QA v0.6.
+    // It starts below the card, whole and rounded, with a gap: over its tucked edge it hid the card's bottom (QA MVP).
     const wrap = host.querySelector("[data-testid=room-dock-after]")!;
     expect(wrap.className).toContain("z-20");
-    expect(wrap.className).not.toMatch(/\bmt-/);
+    expect(wrap.className).toContain("mt-[calc(1.5rem+1px)]");
   });
 });

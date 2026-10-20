@@ -59,7 +59,8 @@ export function CommandLine(props: { readonly command: string; readonly classNam
       <span aria-hidden="true" className="select-none text-faint">
         $
       </span>
-      <code className="min-w-0 flex-1 truncate select-all" title={props.command}>
+      {/* A phone wraps it (QA MVP: "npm run openbots -- tool…" at 390); a wide screen keeps one line. */}
+      <code className="min-w-0 flex-1 truncate select-all max-md:overflow-visible max-md:py-2 max-md:whitespace-normal max-md:[overflow-wrap:anywhere]" title={props.command}>
         {props.command}
       </code>
       <button

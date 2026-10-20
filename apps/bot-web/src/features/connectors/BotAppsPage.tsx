@@ -70,7 +70,7 @@ export function BotAppsPage() {
         subtitle={`What ${name} may do in your apps`}
         title={`${name} · Apps`}
       />
-      <PageBody className="max-w-3xl">
+      <PageBody>
         {directory.status === "no-control" ? (
           <Notice testId="apps-needs-control" title="Pair with the launcher">
             A Bot's apps are set through the OpenBots launcher. Open a fresh pairing link, then come back.

@@ -147,7 +147,7 @@ run `npm run overlay` (or `npm run setup`) so it gets mounted. New dependencies:
   overrides that turn one back on; `--with-claude` enables only `claude-bots` (FOUNDATION.md §11g).
   Never re-enable them, and start every T3 (private QA ones too) through the launcher, never with
   `t3 serve` by hand. `node scripts/qa/t3-builtins-e2e.ts` proves it on a private T3 with a canary
-  `HOME` (`scripts/lib/homeCanary.mjs`; `--fake-only` runs no real CLI).
+  `HOME` (`scripts/lib/homeCanary.mjs`; by default stand-ins, no real CLI; `--real-cli` probes the PATH `claude`/`codex`).
 - **OpenBots' T3 runs with a dedicated `HOME`: `<state>/home`** (dev `~/opne-bots-dev/home`, prod
   `~/.openbots/home`; 0700, `resolveT3`'s env, so every T3 process and every claude-bots session,
   wrapper and probe it starts), never the user's (FOUNDATION.md §11h). The wrappers' state,

@@ -18,7 +18,8 @@ import { useState } from "react";
 import type { DetailsSectionProps } from "../../app/registry/types";
 import { useBotRules } from "../../lib/savedRules";
 import { useSelectedBot } from "./useSelectedBot";
-import { BlockHeading, RowList, RowStatic } from "./ui";
+import { useDetailsAttention } from "./fold";
+import { PaneNote, PaneSection, RowList, RowStatic } from "./ui";
 import { useIsPhoneCredential } from "../../connection/control";
 
 /** A rule unused this long gets a hint (ageing is a hint in v1: Fable round 1, Q7). */
@@ -51,7 +52,7 @@ const HANDOFF_SCOPE = "Only handoffs from chats you started by typing, in this d
 
 function HandoffRuleScope() {
   return (
-    <span className="text-faint">
+    <span className="text-muted-foreground/70">
       {" · "}this rule sends up to {RULE_DAILY_DELIVERIES} a day ·{" "}
       <Tooltip>
         <TooltipTrigger
@@ -75,7 +76,7 @@ function HandoffRuleHeading(props: { readonly rule: SavedRule; readonly from: st
     <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5" data-from={props.from} data-testid="rule-handoff" data-to={to} title={visibleRuleBytes(`${props.from} → ${to}`)}>
       <BotAvatar color={a.color} label={a.name} shape={a.shape} size={16} />
       <span className="font-medium text-foreground">{a.name}</span>
-      <ArrowRightIcon aria-label="hands off to" className="size-3 text-faint" />
+      <ArrowRightIcon aria-label="hands off to" className="size-3 text-muted-foreground/70" />
       <BotAvatar color={b.color} label={b.name} shape={b.shape} size={16} />
       <span className="font-medium text-foreground">{b.name}</span>
     </span>
@@ -126,7 +127,7 @@ export function RuleRow(props: { readonly rule: SavedRule; readonly onRevoke: ()
             <span className="block">
               {props.bot ? <span className="font-medium text-foreground">{props.bot} · </span> : null}
               <span className="text-muted-foreground">{KIND_LABEL[rule.kind] ?? rule.kind} </span>
-              <span className="font-mono text-[12px] break-all whitespace-normal">{ruleExact(rule)}</span>
+              <span className="font-mono text-xs break-all whitespace-normal">{ruleExact(rule)}</span>
             </span>
           )
         }
@@ -135,13 +136,13 @@ export function RuleRow(props: { readonly rule: SavedRule; readonly onRevoke: ()
           <>
             {rule.suspended ? <span className="text-warning-foreground">{rule.suspended.reason === "deny-race" ? "Paused: it answered a card before your Deny. " : "Paused. "}</span> : null}
             {used} · saved {day(rule.createdAt)} from a card
-            {stale ? <span className="text-faint"> · not used in 90 days: revoke it if you no longer need it</span> : null}
-            {rule.kind === "handoff" ? <HandoffRuleScope /> : RULE_SCOPE[rule.kind] ? <span className="text-faint"> · {RULE_SCOPE[rule.kind]}</span> : null}
+            {stale ? <span className="text-muted-foreground/70"> · not used in 90 days: revoke it if you no longer need it</span> : null}
+            {rule.kind === "handoff" ? <HandoffRuleScope /> : RULE_SCOPE[rule.kind] ? <span className="text-muted-foreground/70"> · {RULE_SCOPE[rule.kind]}</span> : null}
           </>
         }
         wrapSubtitle
       />
-      {error ? <p className="px-2 text-xs text-error-foreground">{error}</p> : null}
+      {error ? <p className="px-3 pb-2 text-xs text-error-foreground sm:px-4">{error}</p> : null}
     </div>
   );
 }
@@ -151,33 +152,33 @@ export function RulesSection(props: DetailsSectionProps) {
   const slug = state.status === "ready" ? state.bot.slug : null;
   const rules = useBotRules(slug);
   const [nowMs] = useState(() => Date.now());
-  if (state.status !== "ready" || rules.status === "off") return null;
   const list = rules.view?.rules ?? [];
+  // Under More: a paused rule, or a store that answers nothing, needs you (the fold opens and says so).
+  const needsYou = state.status === "ready" && rules.status !== "off" && (rules.status === "error" || rules.view?.status === "broken" || list.some((rule) => Boolean(rule.suspended)));
+  useDetailsAttention("details.rules", needsYou ? "Rules" : null);
+  if (state.status !== "ready" || rules.status === "off") return null;
   // Quiet at rest: no rules, nothing to say ("Asks first" above already says it asks every time).
   if (rules.status !== "error" && rules.view?.status !== "broken" && list.length === 0) return null;
   return (
-    <div data-testid="details-rules">
-      <BlockHeading title="Rules" />
+    <PaneSection data-testid="details-rules" title="Rules">
       {rules.status === "error" ? (
-        <p className="text-xs text-error-foreground">Couldn't read the rules: {rules.error}</p>
+        <PaneNote className="text-error-foreground">Couldn't read the rules: {rules.error}</PaneNote>
       ) : rules.view?.status === "broken" ? (
-        <p className="text-xs text-error-foreground" data-testid="rules-broken">
+        <PaneNote className="text-error-foreground" data-testid="rules-broken">
           These rules answer nothing until this is fixed: {rules.view.problem}
-        </p>
+        </PaneNote>
       ) : null}
       {rules.status === "loading" ? (
-        <p className="text-[13px] text-faint">Reading rules…</p>
+        <PaneNote>Reading rules…</PaneNote>
       ) : list.length === 0 ? (
-        <p className="text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="rules-empty">
-          No saved rules. "Always allow" on a card saves one, for exactly what the card showed.
-        </p>
+        <PaneNote data-testid="rules-empty">No saved rules. "Always allow" on a card saves one, for exactly what the card showed.</PaneNote>
       ) : (
-        <RowList label="Saved rules">
+        <RowList label="Saved rules" variant="divided">
           {list.map((rule) => (
             <RuleRow botSlug={slug ?? undefined} key={rule.id} nowMs={nowMs} onResume={() => rules.resume(rule.id)} onRevoke={() => rules.revoke(rule.id)} rule={rule} />
           ))}
         </RowList>
       )}
-    </div>
+    </PaneSection>
   );
 }
