@@ -549,6 +549,8 @@ The field has converged on our product shape, so we compete on DEFAULTS AND POST
   - Follow-ups (Low): serverGuard.test.mjs's squatter test flakes under full-suite load (an extra `invalidate`); the CI step label still says "npm t3".
   - Everything left in v0.6 (V1–V4) waits on D1–D5.
 - **Owner (2026-10-20): "lets not do NPM yet. I want to test it before that."** D3 (npm name) and V1's publish wait until the owner has tested the build end to end. Calm UI merged (94bd5bb0, design review r2 SHIP) and the README shots retaken (50926689); the MVP QA pass is running.
+- **MVP QA: SHIP** (no P0/P1; newcomer install 22 s, first reply ~8 actions; 4 real Haiku turns pass). Its P2/P3s fixed in fix/mvp-polish (8fee9e1e, security SHIP). Pushed e023fe3e, then e788aff3.
+  - **Before the repo goes public:** GitHub snapshot e023fe3e carried one machine-specific path in a test comment (fixed in e788aff3; the push wasn't gated on the scan). Re-squash GitHub history to one commit at launch (a force push: ask the owner first). Shrink the README PNGs (T3's surface grain made some ~1.8 MB).
 - **Handoffs and Rooms: design approved with changes** (`docs/hld/handoffs-rooms.md`, Fable r1 in `design-review/handoffs-rooms-r1.md`).
   - **Phase 1 scope:**
     - depth 1 only, and every answer waits for the owner's tap;

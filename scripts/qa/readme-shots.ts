@@ -306,6 +306,15 @@ type Page = {
   send: (method: string, params?: Record<string, unknown>) => Promise<unknown>;
   close: () => Promise<void>;
 };
+/** Every shot's page, with T3's surface grain off (a 3.5% noise the eye can't see at a glance, but
+ *  it makes each PNG up to ~2 MB): `--surface-grain: none` before the app's first paint. */
+const newPage = async (options: Record<string, unknown>) => {
+  const page = await chrome!.newPage(options);
+  await page.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `document.addEventListener("DOMContentLoaded", () => { const style = document.createElement("style"); style.textContent = ":root { --surface-grain: none !important; }"; document.head.append(style); });`,
+  });
+  return page;
+};
 let devUp = false;
 let prodUp = false;
 /** A shot's region (CSS px) cropped out of a full-page shot, with ImageMagick. */
@@ -343,7 +352,7 @@ try {
   say(`bots models: ${JSON.stringify(info.value.models)}`);
 
   chrome = (await launchChrome()) as typeof chrome;
-  const page = await chrome!.newPage({ width: 1440, height: 900, dark: true });
+  const page = await newPage({ width: 1440, height: 900, dark: true });
   const web = `http://127.0.0.1:${ports.web}`;
   await page.goto(pairLink(dev("pair", "--web-port", ports.web))!);
   await page.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
@@ -472,7 +481,7 @@ try {
   await handoffShot("handoff-02-answer-waits-1440-dark.png", 100);
 
   // The app request and its grant dialog, in the light theme.
-  const light = await chrome!.newPage({ width: 1440, height: 900, dark: false });
+  const light = await newPage({ width: 1440, height: 900, dark: false });
   await light.goto(`${web}/bots/expense-manager`);
   await light.waitFor("[data-testid=app-request-card]", { timeout: 30_000 });
   await sleep(2000);
@@ -543,7 +552,7 @@ try {
   await page.screenshot(path.join(out, "home-1440-dark.png"));
 
   // ---- shots: phone ----------------------------------------------------------------------------------
-  const phone = await chrome!.newPage({ width: 390, height: 844, dark: true });
+  const phone = await newPage({ width: 390, height: 844, dark: true });
   await phone.goto(`${web}/`);
   await phone.waitFor("[data-testid=roster]", { timeout: 30_000 });
   await sleep(3500);
@@ -593,7 +602,7 @@ try {
 
   // Settings › This device on a phone, pushes turned on.
   await chrome!.send("Browser.grantPermissions", { origin: web, permissions: ["notifications"] });
-  const device390 = await chrome!.newPage({ width: 390, height: 844, dark: true });
+  const device390 = await newPage({ width: 390, height: 844, dark: true });
   await device390.send("Page.addScriptToEvaluateOnNewDocument", { source: PUSH_STUB });
   await device390.goto(`${web}/settings#this-device`);
   await device390.waitFor("[data-testid=device-push]", { timeout: 30_000 });
@@ -631,7 +640,7 @@ try {
   prod("start", "--port", prodPorts.t3, "--web-port", prodPorts.web, "--control-port", prodPorts.control);
   prodUp = true;
   const prodWeb = `http://127.0.0.1:${prodPorts.web}`;
-  const fresh = await chrome!.newPage({ width: 1440, height: 900, dark: true });
+  const fresh = await newPage({ width: 1440, height: 900, dark: true });
   await fresh.goto(pairLink(prod("pair"))!);
   // The pairing link opens setup: a 3-step wizard, here on Connect (nothing is set up yet).
   await fresh.waitFor("[data-testid=setup-wizard]", { timeout: 30_000 });
@@ -643,7 +652,7 @@ try {
   const wizard = await rectOf(fresh, "[data-testid=setup-wizard]");
   if (wizard) crop(ready, path.join(out, "setup-1440-dark.png"), { x: Math.max(0, wizard.x - 24), y: Math.max(0, wizard.y - 24), width: wizard.width + 48, height: wizard.height + 48 });
   await fresh.close();
-  const saved = await chrome!.newPage({ width: 390, height: 844, dark: true });
+  const saved = await newPage({ width: 390, height: 844, dark: true });
   await saved.goto(`${prodWeb}/`);
   await saved.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
   await saved.evaluate("navigator.serviceWorker.ready.then(() => true)");
