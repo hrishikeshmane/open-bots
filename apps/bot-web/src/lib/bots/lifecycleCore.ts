@@ -33,6 +33,7 @@ import {
   draftFromBot,
   loadsAtSessionStart,
   editedBotState,
+  withVoice,
   introFirstAttempt,
   introIds,
   introMessage,
@@ -304,6 +305,8 @@ export function makeLifecycle(deps: LifecycleDeps) {
      * recorded digest.
      */
     readonly driftedFiles?: ReadonlyArray<string>;
+    /** The Bot's reading voice (BotState `voice`): set it, or null clears it (the default voice); absent keeps it. */
+    readonly voice?: BotState["voice"] | null;
   }): Promise<ActionResult<SaveReport>> {
     const { environmentId, control, record, plan } = input;
     const refused = specGate(record, "save", { reviewed: input.reviewed === true });
@@ -333,7 +336,8 @@ export function makeLifecycle(deps: LifecycleDeps) {
         : await deps.restartSessions({ environmentId, projectId: record.project.id, slug: record.slug, homeThreadId: record.homeThread?.id ?? null });
     const state = stateOf(record, environmentId);
     if (state) {
-      const stored = await storeState(control, record, editedBotState(state, plan, deps.now()));
+      const edited = editedBotState(state, plan, deps.now());
+      const stored = await storeState(control, record, input.voice === undefined ? edited : withVoice(edited, input.voice, deps.now()));
       if (!stored.ok) {
         await deps.refresh(control);
         return failed(`The persona was saved, but not the placement: ${changedElsewhere(stored.status, stored.error)}`);

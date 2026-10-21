@@ -626,5 +626,11 @@ export function withIntro(state: BotState, intro: BotState["intro"] | null, now:
   return decodeBotState({ ...rest, ...(intro === null || intro === undefined ? {} : { intro }), updatedAt: now });
 }
 
+/** The state with a reading voice for Read aloud (BotState `voice`), or the default voice (`null`). */
+export function withVoice(state: BotState, voice: BotState["voice"] | null, now: string): BotState {
+  const { voice: _previous, ...rest } = encodeBotState(state);
+  return decodeBotState({ ...rest, ...(voice === null || voice === undefined ? {} : { voice: { name: voice.name, lang: voice.lang } }), updatedAt: now });
+}
+
 /** The JSON the control API stores (`PUT /v1/bots/:slug/state`). */
 export const botStateJson = (state: BotState): unknown => JSON.parse(JSON.stringify(encodeBotState(state)));

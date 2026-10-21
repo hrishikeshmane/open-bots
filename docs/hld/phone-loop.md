@@ -793,7 +793,7 @@ This is the one place the launcher proxies anything. It's about 200 lines of `no
   - `Referrer-Policy: no-referrer`;
   - `X-Content-Type-Options: nosniff`;
   - `Cross-Origin-Opener-Policy: same-origin`;
-  - `Permissions-Policy: camera=(), microphone=(), geolocation=()`;
+  - `Permissions-Policy: camera=(), microphone=(self), geolocation=()` (Dictate may ask for the mic on this origin only);
   - `Strict-Transport-Security: max-age=31536000` on the remote Host only.
 
 **bot-web** (`connection/control.ts`): `loopbackUrl` becomes `allowedControlUrl`: a loopback URL as

@@ -214,6 +214,10 @@ export const BotOfferMark = Schema.Struct({
 });
 export type BotOfferMark = typeof BotOfferMark.Type;
 
+/** A Bot's chosen reading voice (BotState `voice`). */
+export const BotVoiceChoice = Schema.Struct({ name: Line(200), lang: Line(35) });
+export type BotVoiceChoice = typeof BotVoiceChoice.Type;
+
 export const FIRST_RUN_STEPS = ["name", "bot-name", "done"] as const;
 
 /**
@@ -307,6 +311,12 @@ const BotStateFields = Schema.Struct({
       uniqueBy((mark: BotOfferMark) => mark.offer, "offer"),
     ),
   ),
+  /**
+   * The Bot's reading voice for Read aloud (bot-kit voice/voices.ts): a device voice's name and
+   * language, as the browser names them. Voices differ per device; where this one is missing the
+   * default voice reads. Optional, never defaulted (like offers): absent means the default voice.
+   */
+  voice: Schema.optional(BotVoiceChoice),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });

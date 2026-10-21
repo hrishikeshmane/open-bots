@@ -4,7 +4,7 @@
  *   templates            BOT_TEMPLATES, OPENBOT_TEMPLATE, findTemplate, BLANK_PERSONA
  *   avatar               BOT_COLORS, SHAPE_NAMES, suggestAvatar
  *   persona              renderPersonaFiles, renderMemoryFiles, renderBotFolder, OPEN_BOTS_RULES
- *   plan                 BotDraft, validateDraft, planNewBot, planDuplicate, planEdit, newBotState, withPlacement, withIntro
+ *   plan                 BotDraft, validateDraft, planNewBot, planDuplicate, planEdit, newBotState, withPlacement, withIntro, withVoice
  *   firstRun             OpenBot's scripted first run: firstRunBubbles, answerOwnerName/answerBotName/skipFirstRun, withOwnerName
  *   primary              the primary Bot (the roster's star): primaryBotSlug, withPrimary, the Look ahead offer and its ledger
  *   intro                the creation intro turn: introMessage, isIntroMessage/introBody (the chat's chip), introIds

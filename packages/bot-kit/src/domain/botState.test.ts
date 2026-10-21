@@ -78,6 +78,18 @@ describe("BotState v1", () => {
     expect(encodeBotState(both)).toMatchObject({ knownDestinations: ["0123456789abcdef"], intro: { status: "pending" } });
   });
 
+  it("keeps a reading voice when set, and never adds the key to a state without one", () => {
+    expect(encodeBotState(decodeBotState(authored))).not.toHaveProperty("voice");
+    const voiced = decodeBotState({ ...authored, voice: { name: "Samantha", lang: "en-US" } });
+    expect(voiced.voice).toEqual({ name: "Samantha", lang: "en-US" });
+    expect(encodeBotState(voiced).voice).toEqual({ name: "Samantha", lang: "en-US" });
+    expect(decodeBotState(JSON.parse(JSON.stringify(encodeBotState(voiced))))).toEqual(voiced);
+    expect(() => decodeBotState({ ...authored, voice: { name: "Sam\nantha", lang: "en-US" } })).toThrow();
+    expect(() => decodeBotState({ ...authored, voice: { name: "x".repeat(201), lang: "en-US" } })).toThrow();
+    expect(() => decodeBotState({ ...authored, voice: { name: "Samantha", lang: "x".repeat(36) } })).toThrow();
+    expect(() => decodeBotState({ ...authored, voice: { name: "Samantha" } })).toThrow();
+  });
+
   it("no longer carries memoryFiles (the folder is the list)", () => {
     expect(decodeBotState({ ...authored, memoryFiles: ["memory/x.md"] })).not.toHaveProperty("memoryFiles");
   });

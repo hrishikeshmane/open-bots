@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
-import { DESTINATION_SALT_FILE } from "../src/control/bots.mjs";
+import { DESTINATION_SALT_FILE, listBots, MIGRATIONS_FILE, STAR_OPENBOT_MIGRATION } from "../src/control/bots.mjs";
 import { BOTS_INSTANCE_ID, FAKE_INSTANCE_ID, PROVIDER_NOT_ALLOWED, SECTION_MAX, TAG_MAX, validateBotState, WORKTREE_FAKE_INSTANCE, CODEX_BOTS_INSTANCE_ID } from "../src/control/botState.mjs";
 import { managedRules } from "../src/control/botsSettings.mjs";
 import { assertManagedRoots, controlPaths } from "../src/control/config.mjs";
@@ -115,6 +115,9 @@ describe("validateBotState", () => {
     // The primary Bot's star and the offers the owner turned down (bots/primary.ts).
     const primary = botState("openbot", { primary: true, offers: [{ offer: "look-ahead", outcome: "not-now", at: T }] });
     assert.equal(validateBotState(primary), primary);
+    // The Bot's reading voice for Read aloud (bot-kit voice/voices.ts).
+    const voiced = botState("chief", { voice: { name: "Samantha", lang: "en-US" } });
+    assert.equal(validateBotState(voiced), voiced);
   });
 
   const cases = [
@@ -155,6 +158,12 @@ describe("validateBotState", () => {
     ["an unknown offer outcome", () => botState("a", { offers: [{ offer: "look-ahead", outcome: "later", at: T }] }), /offers\[0\]\.outcome: must be one of not-now, dismissed/],
     ["an offer id that isn't kebab-case", () => botState("a", { offers: [{ offer: "Look ahead", outcome: "not-now", at: T }] }), /offers\[0\]\.offer: must be a kebab-case id/],
     ["a repeated offer", () => botState("a", { offers: [{ offer: "look-ahead", outcome: "not-now", at: T }, { offer: "look-ahead", outcome: "dismissed", at: T }] }), /offers: must not repeat an offer/],
+    ["a voice without a language", () => botState("a", { voice: { name: "Samantha" } }), /voice\.lang: /],
+    ["a multi-line voice name", () => botState("a", { voice: { name: "Sam\nantha", lang: "en-US" } }), /voice\.name: must be a single line/],
+    ["an over-long voice name", () => botState("a", { voice: { name: "x".repeat(201), lang: "en-US" } }), /voice\.name: must be at most 200 characters/],
+    ["an over-long voice language", () => botState("a", { voice: { name: "Samantha", lang: "x".repeat(36) } }), /voice\.lang: must be at most 35 characters/],
+    ["an unknown voice key", () => botState("a", { voice: { name: "Samantha", lang: "en-US", rate: 2 } }), /voice\.rate: unknown key/],
+    ["a voice that isn't an object", () => botState("a", { voice: "Samantha" }), /voice: /],
     ["an unknown offer key", () => botState("a", { offers: [{ offer: "look-ahead", outcome: "not-now", at: T, why: "x" }] }), /offers\[0\]\.why: unknown key/],
     ["a negative usage count", () => botState("a", { usage: { windowStartedAt: T, runs: -1 } }), /usage\.runs: must be a non-negative integer/],
     ["a known destination that isn't a hash (an address)", () => botState("a", { knownDestinations: ["mail:lilet@northwind.example"] }), /knownDestinations\[0\]: must be 16 lowercase hex digits/],
@@ -273,6 +282,24 @@ describe("bots API", () => {
       assert.equal(gone.status, 404);
       assert.deepEqual(gone.json, { error: "not found" });
       assert.deepEqual((await del("/v1/bots/chief/state")).json, { deleted: false });
+    });
+
+    it("sets, keeps and clears a reading voice on a state write", async () => {
+      const first = await put("reader", botState("reader", { voice: { name: "Samantha", lang: "en-US" } }));
+      assert.equal(first.status, 200, JSON.stringify(first.json));
+      const read = await get("/v1/bots/reader/state");
+      assert.deepEqual(read.json.voice, { name: "Samantha", lang: "en-US" });
+      // Another change that carries the voice keeps it.
+      const pinned = botState("reader", { placement: { section: null, pinned: true, hidden: false }, voice: read.json.voice });
+      assert.equal((await put("reader", pinned, { "if-match": read.headers.etag })).status, 200);
+      const again = await get("/v1/bots/reader/state");
+      assert.deepEqual(again.json.voice, { name: "Samantha", lang: "en-US" });
+      assert.equal(again.json.placement.pinned, true);
+      // "Default voice": the state without it.
+      const { voice: _voice, ...cleared } = again.json;
+      assert.equal((await put("reader", cleared, { "if-match": again.headers.etag })).status, 200);
+      assert.equal(Object.hasOwn((await get("/v1/bots/reader/state")).json, "voice"), false);
+      await del("/v1/bots/reader/state");
     });
 
     it("refuses a body over 64 KiB with 413", async () => {
@@ -816,6 +843,67 @@ describe("bots API", () => {
       assert.equal(listed.folder, false);
       assert.deepEqual((await del("/v1/bots/keeper/state")).json, { deleted: true });
     });
+  });
+});
+
+describe("starring OpenBot once on an older install", () => {
+  const stateFile = (machine, slug) => path.join(machine.paths.botsStateDir, slug, "state.json");
+  const store = (machine, state) => {
+    fs.mkdirSync(path.dirname(stateFile(machine, state.slug)), { recursive: true });
+    fs.writeFileSync(stateFile(machine, state.slug), `${JSON.stringify(state)}\n`);
+  };
+  const read = (machine, slug) => JSON.parse(fs.readFileSync(stateFile(machine, slug), "utf8"));
+  const openBot = (slug, createdAt = T) =>
+    botState(slug, { install: { source: { kind: "template" }, specId: "openbot", version: "1.0.0", installedAt: createdAt }, createdAt, updatedAt: createdAt });
+
+  it("stars the OpenBot when no Bot is primary, once: a star removed later stays removed", () => {
+    const machine = fakeMachine();
+    try {
+      // Before: an alpha.1 install, OpenBot and another Bot, no star anywhere.
+      store(machine, botState("chief"));
+      store(machine, openBot("openbot"));
+      const listed = listBots(machine.paths);
+      // After: the roster's first listing already has the star.
+      assert.equal(listed.bots.find((bot) => bot.botId === "openbot").state.primary, true);
+      assert.equal(listed.bots.find((bot) => bot.botId === "chief").state.primary, false);
+      assert.deepEqual({ ...read(machine, "openbot"), updatedAt: T }, { ...openBot("openbot"), primary: true });
+      const done = JSON.parse(fs.readFileSync(path.join(machine.paths.controlDir, MIGRATIONS_FILE), "utf8"));
+      assert.ok(Object.hasOwn(done, STAR_OPENBOT_MIGRATION));
+      // The owner takes the star off: it never comes back.
+      store(machine, openBot("openbot"));
+      assert.equal(listBots(machine.paths).bots.find((bot) => bot.botId === "openbot").state.primary, false);
+    } finally {
+      machine.cleanup();
+    }
+  });
+
+  it("stars the only Bot, the oldest of two OpenBots, and nothing when a Bot is already primary", () => {
+    for (const [states, expected] of [
+      [[botState("solo")], ["solo"]],
+      [[openBot("openbot-2", "2026-10-15T07:30:00Z"), openBot("openbot", T), botState("chief")], ["openbot"]],
+      [[botState("chief", { primary: true }), openBot("openbot")], ["chief"]],
+      [[botState("chief"), botState("scout")], []],
+    ]) {
+      const machine = fakeMachine();
+      try {
+        states.forEach((state) => store(machine, state));
+        const starred = listBots(machine.paths).bots.filter((bot) => bot.state?.primary).map((bot) => bot.botId);
+        assert.deepEqual(starred, expected);
+      } finally {
+        machine.cleanup();
+      }
+    }
+  });
+
+  it("does nothing on a fresh install, so a Bot made later is not starred by it", () => {
+    const machine = fakeMachine();
+    try {
+      listBots(machine.paths);
+      store(machine, botState("chief"));
+      assert.equal(listBots(machine.paths).bots[0].state.primary, false);
+    } finally {
+      machine.cleanup();
+    }
   });
 });
 

@@ -1,12 +1,12 @@
 /**
  * Message actions (research 18 item 10): the hover toolbar beside a message (its time, react,
- * quote, copy, and for your own messages send again and edit), your reaction under it, the quote
+ * quote, copy, read aloud on a reply, and for your own messages send again and edit), your reaction under it, the quote
  * card in a bubble and above the composer. Props only; bot-web keeps the reactions and the quote.
  *
  * Motion: the toolbar shows with no animation (it appears dozens of times a session); a reaction
  * pops in (enter-pop, the rare "it worked"); nothing animates on the keyboard.
  */
-import { CheckIcon, CopyIcon, PencilIcon, QuoteIcon, RotateCcwIcon, SmilePlusIcon, XIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, PencilIcon, QuoteIcon, RotateCcwIcon, SmilePlusIcon, SquareIcon, Volume2Icon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { cn } from "../lib/utils";
@@ -91,6 +91,10 @@ export function MessageToolbar(props: {
   readonly onCopy: () => Promise<boolean> | boolean;
   readonly onSendAgain?: (() => void) | undefined;
   readonly onEdit?: (() => void) | undefined;
+  /** Read aloud (a reply, where the browser can speak); a second tap stops it. */
+  readonly onReadAloud?: (() => void) | undefined;
+  /** It is being read now: the button says "Stop reading" and is pressed. */
+  readonly readingAloud?: boolean | undefined;
   readonly className?: string | undefined;
 }) {
   const [picking, setPicking] = useState(false);
@@ -123,7 +127,7 @@ export function MessageToolbar(props: {
         // Shown, never animated (it appears on every hover); kept in place by the layout.
         "pointer-events-none flex items-center gap-0.5 rounded-lg border border-border-soft bg-popover p-0.5 opacity-0 shadow-float",
         "group-hover/message:pointer-events-auto group-hover/message:opacity-100 group-focus-within/message:pointer-events-auto group-focus-within/message:opacity-100",
-        picking && "pointer-events-auto opacity-100",
+        (picking || props.readingAloud) && "pointer-events-auto opacity-100",
         props.className,
       )}
       data-testid="message-toolbar"
@@ -177,6 +181,11 @@ export function MessageToolbar(props: {
           >
             {copied ? <CheckIcon /> : <CopyIcon />}
           </ToolButton>
+          {props.onReadAloud ? (
+            <ToolButton label={props.readingAloud ? "Stop reading" : "Read aloud"} onClick={props.onReadAloud} pressed={props.readingAloud === true} testId="message-read-aloud">
+              {props.readingAloud ? <SquareIcon /> : <Volume2Icon />}
+            </ToolButton>
+          ) : null}
           {props.onSendAgain ? (
             <ToolButton label="Send again" onClick={props.onSendAgain} testId="message-send-again">
               <RotateCcwIcon />

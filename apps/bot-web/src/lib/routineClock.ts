@@ -22,6 +22,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { t3 } from "../connection/client";
 import { launcherControlClient, readLauncherControl, useLauncherControl } from "../connection/control";
 import { runCommand } from "./commands";
+import { ownChipSchedule } from "./routineChips";
 import { recordRoutineCreated } from "./routineLog";
 
 export type ClockState =
@@ -199,15 +200,7 @@ export async function saveRoutine(input: SaveRoutineInput): Promise<SaveRoutineR
     value = resumed.value;
   }
   // The chat's "Created routine" chip says it as the owner meant it (a once routine is an interval in T3).
-  if (creating) {
-    const shown =
-      input.when.kind === "daily"
-        ? { type: "daily", timeOfDay: input.when.time, weekdays: input.when.weekdays }
-        : input.when.kind === "every"
-          ? { type: "interval", everyMs: input.when.minutes * 60_000 }
-          : { type: "once", at: input.when.at };
-    recordRoutineCreated(environmentId, value, [], { schedule: shown, zone: input.zone === browserTimeZone() || input.when.kind === "every" ? null : input.zone });
-  }
+  if (creating) recordRoutineCreated(environmentId, value, [], ownChipSchedule(input.when, input.zone, browserTimeZone()));
   return { ok: true, value, warning: null };
 }
 

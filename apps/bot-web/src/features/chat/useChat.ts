@@ -46,6 +46,8 @@ import { useServerInfo } from "../../connection/hooks";
 import { useComputerPendingSummary } from "../../connection/launcherComputer";
 import { appAtomRegistry } from "../../lib/atomRegistry";
 import { runCommand } from "../../lib/commands";
+import { chipsOnOwnClock } from "../../lib/routineChips";
+import { browserTimeZone, useRoutineClock } from "../../lib/routineClock";
 import { observeRoutines, useRoutineLog } from "../../lib/routineLog";
 import { codexFolderProblem, codexSendRefusal } from "../../lib/codexBots";
 import { claimLeftOpen, leftOpenKey } from "./leftOpen";
@@ -202,9 +204,15 @@ export function useChat(
   // "Created routine" chips for routines made outside the agent (details pane, starter routines),
   // never for one made before this chat began (Start fresh moved it from the earlier home chat).
   const chatCreatedAt = useAtomValue(t3.thread.summaryAtom(environmentId, threadId))?.createdAt ?? null;
+  // A routine the launcher keeps on the owner's clock says that time, here and after a reload.
+  const routineClockState = useRoutineClock();
+  const clockEntries = "value" in routineClockState ? (routineClockState.value?.routines ?? null) : null;
   const events = useMemo(
-    () => [...routineFeedEvents(routineChipSources(routineLog, chatRoutines, threadId), threadId, undefined, routineZone, chatCreatedAt), ...extraEvents],
-    [routineLog, chatRoutines, threadId, routineZone, extraEvents, chatCreatedAt],
+    () => [
+      ...routineFeedEvents(chipsOnOwnClock(routineChipSources(routineLog, chatRoutines, threadId), clockEntries, browserTimeZone()), threadId, undefined, routineZone, chatCreatedAt),
+      ...extraEvents,
+    ],
+    [routineLog, chatRoutines, threadId, routineZone, extraEvents, chatCreatedAt, clockEntries],
   );
   const runTitles = routineLog.runTitles;
   const rows: ReadonlyArray<BotFeedRow> = useMemo(

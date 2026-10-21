@@ -6,7 +6,7 @@
 //      Checks: a completed compaction item (and the session transcript's compact boundary), the
 //      run completed with no error, and the token counts before/after as T3 reports them.  2 calls.
 //   2. One `@everyone` in a room of two Claude Bots, posted through the launcher's rooms API as the
-//      web app does. Checks: both answered, the lead last, the lead's envelope carried the other's
+//      web app does. Checks: both answered (the lead never passes: after @everyone it always answers), the lead last, the lead's envelope carried the other's
 //      reply (its digest; a `<since>` only when the room said something before), per-turn tokens
 //      and about how many the catch-up added.                                                    2 calls.
 // On a PRIVATE throwaway server, as rooms-isolation-real.ts: this checkout's launcher with
@@ -14,7 +14,9 @@
 // (the dev root's host.env, read only) applied; every card declined. No retries with more calls: an
 // inconclusive step is reported. Exit: 0 pass, 1 fail, 2 not ready (or --dry-run: no model call).
 //
-//   node scripts/qa/changelog-wave1-real.ts [--t3-port 4761 --control-port 4762] [--dry-run] [--keep]
+// `--room-only`: step 2 alone (2 calls), each reply printed whole, the lead's envelope checked for its line.
+//
+//   node scripts/qa/changelog-wave1-real.ts [--t3-port 4761 --control-port 4762] [--dry-run] [--keep] [--room-only]
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -26,6 +28,7 @@ import { listTranscripts } from "../../apps/openbots/src/control/mcpPolicy.mjs";
 import { readHostEnv } from "../../apps/openbots/src/serviceEnv.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
+import { LEAD_AFTER_OTHERS_LINE } from "../../packages/bot-kit/src/rooms/envelope.ts";
 import { TIDY_UP_COMMAND } from "../../packages/bot-kit/src/chat/maintenance.ts";
 import { makeControlClient, type RoomLine } from "../../packages/bot-kit/src/control/index.ts";
 import { botsProviderInstanceConfig, cheapestClaudeModel } from "../../packages/t3-adapter/src/botsInstance.ts";
@@ -38,6 +41,7 @@ const { values } = parseArgs({
     "control-port": { type: "string", default: "4762" },
     "dry-run": { type: "boolean", default: false },
     keep: { type: "boolean", default: false },
+    "room-only": { type: "boolean", default: false },
   },
 });
 const RESERVED = ["3773", "3774", "4773", "4779", "5174", "4883", "4889", "5284", "4983", "4989", "5384", "5083", "5089", "5484", "4412"];
@@ -181,35 +185,37 @@ try {
     }
   };
 
-  // ---- 1. Tidy up ---------------------------------------------------------------------------------
-  say("---- 1. Tidy up: one short turn, then /compact");
-  realCalls += 1;
-  await withT3Script(t3(), (client) => client.send(tidy.threadId, "Reply with just OK."));
-  const first = await settle(tidy.threadId, 0);
-  const okReply = first.chat.items.filter((item) => item.kind === "assistant").map((item) => (item as { text?: string }).text ?? "").join(" ");
-  const before = { turn: usageOf(first.view.providerTurns.at(-1)), context: first.chat.context ? { used: first.chat.context.usedTokens, max: first.chat.context.maxTokens } : null };
-  say(`  reply: ${okReply.slice(0, 200)}  usage: ${JSON.stringify(before)}`);
-  check("1: the short turn completed with a reply", first.status === "completed" && okReply.trim().length > 0, { status: first.status, okReply: okReply.slice(0, 120) });
-  // bot-web's Tidy up: `send(TIDY_UP_COMMAND, { dispatch: "start" })`, a turn of its own (freshStart.ts tidyUpChat).
-  realCalls += 1;
-  const runsBefore = first.view.runs.length;
-  await withT3Script(t3(), (client) => client.send(tidy.threadId, TIDY_UP_COMMAND, { mode: "start" }));
-  const compacted = await settle(tidy.threadId, runsBefore);
-  const compactions = compacted.view.turnItems.filter((item) => item.type === "compaction");
-  const done = compactions.filter((item) => item.status === "completed");
-  const errors = compacted.view.turnItems.filter((item) => item.type === "error");
-  const compactTurn = compacted.view.providerTurns.at(-1);
-  const after = { turn: usageOf(compactTurn), context: compacted.chat.context ? { used: compacted.chat.context.usedTokens, max: compacted.chat.context.maxTokens, compactions: compacted.chat.context.compactions } : null, item: done.at(-1) ? { before: done.at(-1)!.beforeTokenCount ?? null, after: done.at(-1)!.afterTokenCount ?? null } : null };
-  say(`  compaction items: ${JSON.stringify(compactions.map((item) => ({ status: item.status, before: item.beforeTokenCount, after: item.afterTokenCount, summary: (item.summary ?? "").slice(0, 120) })))}`);
-  say(`  usage after: ${JSON.stringify(after)}`);
-  const transcripts = listTranscripts(provider.value.configDir, { cwds: [tidy.folder, fs.realpathSync(tidy.folder)] });
-  const boundary = transcripts.some(({ file }) => fs.readFileSync(file, "utf8").split("\n").some((line) => line.includes('"compact_boundary"') || /"isCompactSummary"\s*:\s*true/.test(line)));
-  check("1: the /compact run completed (T3 took it as a compaction, not a message)", compacted.status === "completed", { status: compacted.status, runs: compacted.view.runs.map((run) => run.status) });
-  check("1: T3 recorded a completed compaction", done.length > 0, compactions);
-  check("1: the session's transcript has a compact boundary", boundary, { transcripts: transcripts.length });
-  check("1: the chat isn't broken: no error item, no error on the chat", errors.length === 0 && !compacted.chat.activity.lastError && compacted.chat.sync.error === null, { errors, lastError: compacted.chat.activity.lastError, sync: compacted.chat.sync });
-  check("1: no /compact bubble from the model (it never answered the text as a message)", !compacted.view.messages.some((message) => message.role === "assistant" && /\/compact/.test(message.text)));
-  tokens.tidyUp = { okTurn: before, compact: after };
+  if (!values["room-only"]) {
+    // ---- 1. Tidy up ---------------------------------------------------------------------------------
+    say("---- 1. Tidy up: one short turn, then /compact");
+    realCalls += 1;
+    await withT3Script(t3(), (client) => client.send(tidy.threadId, "Reply with just OK."));
+    const first = await settle(tidy.threadId, 0);
+    const okReply = first.chat.items.filter((item) => item.kind === "assistant").map((item) => (item as { text?: string }).text ?? "").join(" ");
+    const before = { turn: usageOf(first.view.providerTurns.at(-1)), context: first.chat.context ? { used: first.chat.context.usedTokens, max: first.chat.context.maxTokens } : null };
+    say(`  reply: ${okReply.slice(0, 200)}  usage: ${JSON.stringify(before)}`);
+    check("1: the short turn completed with a reply", first.status === "completed" && okReply.trim().length > 0, { status: first.status, okReply: okReply.slice(0, 120) });
+    // bot-web's Tidy up: `send(TIDY_UP_COMMAND, { dispatch: "start" })`, a turn of its own (freshStart.ts tidyUpChat).
+    realCalls += 1;
+    const runsBefore = first.view.runs.length;
+    await withT3Script(t3(), (client) => client.send(tidy.threadId, TIDY_UP_COMMAND, { mode: "start" }));
+    const compacted = await settle(tidy.threadId, runsBefore);
+    const compactions = compacted.view.turnItems.filter((item) => item.type === "compaction");
+    const done = compactions.filter((item) => item.status === "completed");
+    const errors = compacted.view.turnItems.filter((item) => item.type === "error");
+    const compactTurn = compacted.view.providerTurns.at(-1);
+    const after = { turn: usageOf(compactTurn), context: compacted.chat.context ? { used: compacted.chat.context.usedTokens, max: compacted.chat.context.maxTokens, compactions: compacted.chat.context.compactions } : null, item: done.at(-1) ? { before: done.at(-1)!.beforeTokenCount ?? null, after: done.at(-1)!.afterTokenCount ?? null } : null };
+    say(`  compaction items: ${JSON.stringify(compactions.map((item) => ({ status: item.status, before: item.beforeTokenCount, after: item.afterTokenCount, summary: (item.summary ?? "").slice(0, 120) })))}`);
+    say(`  usage after: ${JSON.stringify(after)}`);
+    const transcripts = listTranscripts(provider.value.configDir, { cwds: [tidy.folder, fs.realpathSync(tidy.folder)] });
+    const boundary = transcripts.some(({ file }) => fs.readFileSync(file, "utf8").split("\n").some((line) => line.includes('"compact_boundary"') || /"isCompactSummary"\s*:\s*true/.test(line)));
+    check("1: the /compact run completed (T3 took it as a compaction, not a message)", compacted.status === "completed", { status: compacted.status, runs: compacted.view.runs.map((run) => run.status) });
+    check("1: T3 recorded a completed compaction", done.length > 0, compactions);
+    check("1: the session's transcript has a compact boundary", boundary, { transcripts: transcripts.length });
+    check("1: the chat isn't broken: no error item, no error on the chat", errors.length === 0 && !compacted.chat.activity.lastError && compacted.chat.sync.error === null, { errors, lastError: compacted.chat.activity.lastError, sync: compacted.chat.sync });
+    check("1: no /compact bubble from the model (it never answered the text as a message)", !compacted.view.messages.some((message) => message.role === "assistant" && /\/compact/.test(message.text)));
+    tokens.tidyUp = { okTurn: before, compact: after };
+  }
 
   // ---- 2. @everyone in a room of two --------------------------------------------------------------
   say("---- 2. @everyone in a room of two");
@@ -236,8 +242,11 @@ try {
   const order = replies.map((line) => (line.author.kind === "bot" ? line.author.slug : "?"));
   say(`  replies: ${JSON.stringify(replies.map((line) => [line.author.kind === "bot" ? line.author.slug : "?", line.text.slice(0, 160)]))}`);
   if (events.length > 0) say(`  events: ${JSON.stringify(events.map((line) => [line.event?.code, line.text.slice(0, 160)]))}`);
-  check("2: both Bots answered", new Set(order).size === 2, order);
-  check("2: the lead answered last", order.at(-1) === "chief" && order[0] === "writer", order);
+  for (const line of replies) say(`  ${line.author.kind === "bot" ? line.author.slug : "?"} said, whole:\n${line.text}`);
+  // After @everyone the lead always answers the owner (a silent lead reads as ignoring them): a pass is a failure here.
+  const passed = events.filter((line) => line.event?.code === "passed").map((line) => line.text);
+  check("2: both Bots answered, the lead never passed (NO_REPLY) after @everyone", new Set(order).size === 2 && passed.length === 0, { order, passed });
+  check("2: the lead answered last, after Writer", order.length === 2 && order[0] === "writer" && order[1] === "chief", order);
   const roomAfter = await control.rooms.get(room.slug);
   const seat = (slug: string) => (roomAfter.ok ? roomAfter.value.members.find((member) => member.slug === slug)?.threadId : null) ?? room.members.find((member) => member.slug === slug)!.threadId!;
   const chiefView = await projection(seat("chief"));
@@ -252,6 +261,7 @@ try {
   const carried = writerReply.trim().length > 0 && (digest + since).includes(writerReply.trim().slice(0, 40));
   say(`  lead's envelope (${chiefEnvelope.length} chars): digest ${digest.length} chars, since ${since.length} chars`);
   check("2: the lead's envelope carried Writer's reply (its digest or <since>)", /<from-[0-9a-f]{8} kind="bot"/.test(digest + since) && carried, chiefEnvelope.slice(0, 900));
+  check("2: the lead's envelope tells it to always answer, add what's missing, never restate", chiefEnvelope.includes(LEAD_AFTER_OTHERS_LINE));
   const chiefUsage = usageOf(chiefView.providerTurns.at(-1));
   const writerUsage = usageOf(writerView.providerTurns.at(-1));
   const chiefIn = totalIn(chiefUsage);

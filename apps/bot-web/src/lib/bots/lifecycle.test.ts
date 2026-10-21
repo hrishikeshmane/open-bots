@@ -207,6 +207,20 @@ describe("placeBot and saveBot", () => {
     expect(log.some((line) => line.startsWith("restartSessions"))).toBe(false);
   });
 
+  it("saveBot writes the Bot's reading voice into its state, clears it on null, keeps it when absent", async () => {
+    const written: Array<Record<string, unknown>> = [];
+    const base = fakeControl().control;
+    const control = { ...base, putBotState: async (_slug: string, state: unknown) => (written.push(state as Record<string, unknown>), ok({})) } as unknown as ControlClient;
+    const save = (voice?: { name: string; lang: string } | null) =>
+      makeLifecycle(fakeDeps().deps).saveBot({ environmentId: env, control, record: record(), plan: edit(), ...(voice === undefined ? {} : { voice }) });
+    expect(await save({ name: "Daniel", lang: "en-GB" })).toMatchObject({ ok: true });
+    expect(written.at(-1)!["voice"]).toEqual({ name: "Daniel", lang: "en-GB" });
+    expect(await save(null)).toMatchObject({ ok: true });
+    expect("voice" in written.at(-1)!).toBe(false);
+    expect(await save()).toMatchObject({ ok: true });
+    expect("voice" in written.at(-1)!).toBe(false);
+  });
+
   it("saveBot restarts when it rewrites a hand-edited file, even back to the recorded text", async () => {
     const { control } = fakeControl();
     const { deps, log } = fakeDeps();

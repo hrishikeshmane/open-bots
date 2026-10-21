@@ -5,7 +5,9 @@
  * with a finger or a pen (a phone, a tablet) opens the same actions in a sheet, which can also
  * lift the press for that message so its text can be selected. Your reaction shows under the message (this
  * browser only, never sent to the model). A quote-reply's quote shows in the bubble and jumps to
- * the message it quotes. Long replies fold with Show more, except the one that just came.
+ * the message it quotes. Long replies fold with Show more, except the one that just came. A reply
+ * reads aloud (features/voice readAloud: the app's one speech queue, in the Bot's voice) where the
+ * browser can speak; a second tap stops it.
  *
  * T3 can't rewind a Bot's chat (no checkpoints: Bot folders never hold git, and only the Claude
  * and Codex adapters roll back), so Send again and Edit always add a new message; nothing is
@@ -16,7 +18,8 @@ import { AssistantBody, UserBubble } from "@open-bots/bot-ui/chat/FeedRows";
 import { MessageToolbar, QuoteCard, ReactionPill, ReactionRow, type MessageTime } from "@open-bots/bot-ui/chat/MessageActions";
 import { Drawer, DrawerContent, DrawerHandle, DrawerPopup, DrawerTitle } from "@open-bots/bot-ui/components/drawer";
 import { toast } from "~/lib/toast";
-import { CopyIcon, PencilIcon, QuoteIcon, RotateCcwIcon, TextSelectIcon } from "lucide-react";
+import type { BotVoice } from "@open-bots/bot-kit/voice";
+import { CopyIcon, PencilIcon, QuoteIcon, RotateCcwIcon, SquareIcon, TextSelectIcon, Volume2Icon } from "lucide-react";
 import { createContext, use, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { SheetDone } from "../../app/shell/Toolbar";
@@ -27,6 +30,7 @@ import { OutFileCards, useUserFiles } from "./FileCards";
 import { messageTime } from "./messageTime";
 import { takeFreshReaction, toggleMessageReaction, useReaction } from "./reactions";
 import { useLongPress } from "../../lib/hold";
+import { readAloudSupported, toggleReadAloud, useReadingAloud } from "../voice/readAloud";
 
 /** What a message's actions do in this chat; null outside a chat that can take them. */
 export interface MessageActions {
@@ -44,6 +48,8 @@ export interface MessageActions {
   readonly onEdit: (message: { readonly text: string; readonly quote: string | null }) => void;
   /** Jumps to the message a quote came from: the newest before `fromRowKey` that holds it (false: not loaded). */
   readonly onOpenQuote: (quote: string, fromRowKey: string) => boolean;
+  /** The Bot's reading voice (BotState `voice`); null or absent: the browser's default. */
+  readonly voice?: BotVoice | null | undefined;
 }
 
 const MessageActionsContext = createContext<MessageActions | null>(null);
@@ -68,6 +74,8 @@ export interface SheetTarget {
   readonly quoteText: string;
   readonly sendAgain: string | null;
   readonly edit: { readonly text: string; readonly quote: string | null } | null;
+  /** A reply's Markdown to read aloud (where the browser can speak), else null. */
+  readonly readAloud?: string | null | undefined;
 }
 
 /** Copies plain text; false when the browser refused. */
@@ -252,11 +260,13 @@ export function ReplyMessage(props: { readonly row: AssistantRow; readonly envir
   const reaction = useReaction(key);
   const time = row.at ? messageTime(row.at) : null;
   const author = actions?.botName ?? "Bot";
+  const [canRead] = useState(() => readAloudSupported());
+  const reading = useReadingAloud(row.key);
   const sheetTarget = (): SheetTarget | null => {
     if (!actions || row.streaming) return null;
     // A finger copies what it reads (no Markdown marks); the desktop's Copy keeps the Markdown.
     const reads = renderedText(row.key, row.text);
-    return { rowKey: row.key, author, time, reactionKey: key, copyText: reads, quoteText: quoteOf(reads), sendAgain: null, edit: null };
+    return { rowKey: row.key, author, time, reactionKey: key, copyText: reads, quoteText: quoteOf(reads), sendAgain: null, edit: null, readAloud: canRead ? row.text : null };
   };
   const hold = useHold(row.key, sheetTarget);
   return (
@@ -275,8 +285,10 @@ export function ReplyMessage(props: { readonly row: AssistantRow; readonly envir
           onCopy={() => copyText(row.text)}
           onQuote={() => actions.onQuote({ text: quoteOf(renderedText(row.key, row.text), selectionIn(row.key)), author })}
           onReact={(emoji) => toggleMessageReaction(key, emoji as Reaction)}
+          onReadAloud={canRead ? () => toggleReadAloud(row.key, row.text, actions.voice ?? null) : undefined}
           reaction={reaction}
           reactions={REACTIONS}
+          readingAloud={reading}
           time={time}
         />
       ) : null}
@@ -313,6 +325,7 @@ function MessageSheet(props: { readonly actions: MessageActions; readonly target
   }, [props.target]);
   const target = props.target ?? shown;
   const reaction = useReaction(target?.reactionKey ?? "");
+  const reading = useReadingAloud(target?.rowKey ?? "");
   const run = (action: () => void) => {
     props.onClose();
     action();
@@ -355,6 +368,15 @@ function MessageSheet(props: { readonly actions: MessageActions; readonly target
                 >
                   Copy
                 </SheetRow>
+                {target.readAloud ? (
+                  <SheetRow
+                    icon={reading ? <SquareIcon /> : <Volume2Icon />}
+                    onClick={() => run(() => toggleReadAloud(target.rowKey, target.readAloud!, props.actions.voice ?? null))}
+                    testId="sheet-message-read-aloud"
+                  >
+                    {reading ? "Stop reading" : "Read aloud"}
+                  </SheetRow>
+                ) : null}
                 <SheetRow icon={<TextSelectIcon />} onClick={() => props.onSelectText(target.rowKey)} testId="sheet-message-select">
                   Select text
                 </SheetRow>

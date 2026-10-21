@@ -138,6 +138,9 @@ describe("what a phone may change", () => {
     assert.doesNotThrow(() => assertDeviceStateChange(stored, { ...JSON.parse(JSON.stringify(stored)), grants: { apps: [] } }), "the same value in another key order");
     // Not now on an offer only hides it; the star itself is the computer's.
     assert.doesNotThrow(() => assertDeviceStateChange(stored, { ...stored, offers: [{ offer: "look-ahead", outcome: "not-now", at: "x" }] }));
+    // The Bot's reading voice is chosen in Edit Bot on any device.
+    assert.doesNotThrow(() => assertDeviceStateChange(stored, { ...stored, voice: { name: "Samantha", lang: "en-US" } }));
+    assert.doesNotThrow(() => assertDeviceStateChange({ ...stored, voice: { name: "Samantha", lang: "en-US" } }, stored));
     assert.throws(() => assertDeviceStateChange({ ...stored, primary: false }, { ...stored, primary: true }), (error) => error.status === 403 && error.code === "local_only");
     // The home thread and earlier ones are the computer's (a Bot's delete sweeps their logs: code review r2).
     for (const change of [{ model: "opus" }, { providerInstanceId: "claudeAgent" }, { grants: { apps: ["gmail"] } }, { knownDestinations: [] }, { routines: [{}] }, { homeThreadId: "t2" }, { previousThreadIds: ["t-other-bots-home"] }]) {

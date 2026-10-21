@@ -131,10 +131,12 @@ export function remoteCsp(urls, scriptHashes) {
  */
 export const LOOPBACK_HOST = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/;
 
+// `microphone=(self)`: Dictate (bot-web features/voice) may ask for the mic on the app's own origin
+// only, never a frame's; the browser still asks the person. No camera, no location.
 const REMOTE_HEADERS = Object.freeze({
   "strict-transport-security": "max-age=31536000",
   "cross-origin-opener-policy": "same-origin",
-  "permissions-policy": "camera=(), microphone=(), geolocation=()",
+  "permissions-policy": "camera=(), microphone=(self), geolocation=()",
 });
 
 /** The bundle's build id (written by bot-web's build), or null. */

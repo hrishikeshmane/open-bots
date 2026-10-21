@@ -221,4 +221,45 @@ describe("message actions", () => {
       tall.mockRestore();
     }
   });
+  it("reads a reply aloud in the Bot's voice where the browser can speak; a second tap stops it", async () => {
+    const spoken: Array<{ text: string; voice: string | null }> = [];
+    let cancels = 0;
+    const voices = [{ name: "Alex", lang: "en-US", localService: true, default: true }, { name: "Samantha", lang: "en-US", localService: true, default: false }];
+    class Utterance {
+      text: string;
+      lang = "";
+      voice: { name: string } | null = null;
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(text: string) {
+        this.text = text;
+      }
+    }
+    const scope = globalThis as { speechSynthesis?: unknown; SpeechSynthesisUtterance?: unknown };
+    scope.speechSynthesis = { speak: (u: Utterance) => spoken.push({ text: u.text, voice: u.voice?.name ?? null }), cancel: () => void (cancels += 1), getVoices: () => voices };
+    scope.SpeechSynthesisUtterance = Utterance;
+    try {
+      await render([user("1", "Hi"), reply("2", "**Sure.** Here is the plan.")], messageActions({ voice: { name: "Samantha", lang: "en-US" } }));
+      expect(within("user:1").querySelector("[data-testid=message-read-aloud]")).toBeNull();
+      const button = () => within("assistant:2").querySelector("[data-testid=message-read-aloud]")!;
+      expect(button().getAttribute("aria-label")).toBe("Read aloud");
+      await click(button());
+      expect(spoken.map((entry) => entry.text).join(" ")).toBe("Sure. Here is the plan.");
+      expect(spoken.every((entry) => entry.voice === "Samantha")).toBe(true);
+      expect(button().getAttribute("aria-pressed")).toBe("true");
+      expect(button().getAttribute("aria-label")).toBe("Stop reading");
+      const before = cancels;
+      await click(button());
+      expect(cancels).toBe(before + 1);
+      expect(button().getAttribute("aria-pressed")).toBe("false");
+    } finally {
+      delete scope.speechSynthesis;
+      delete scope.SpeechSynthesisUtterance;
+    }
+  });
+
+  it("has no Read aloud where the browser can't speak", async () => {
+    await render([reply("2", "Answer")]);
+    expect(within("assistant:2").querySelector("[data-testid=message-read-aloud]")).toBeNull();
+  });
 });

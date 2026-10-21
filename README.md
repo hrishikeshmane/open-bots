@@ -20,6 +20,7 @@ There's no Mac or Windows install yet: from a Mac, [connect](#use-it-from-your-m
 
 - Chat with Bots from your browser or phone.
 - Every write, send or delete waits for your tap.
+- **Voice:** Dictate into the draft, and Read aloud a reply in each Bot's own voice. Speech stays on your device unless you allow the cloud once.
 - Bots keep memory in plain files you can edit.
 - **Fresh start:** a long chat can be tidied up, or started fresh. Memory and routines stay; the old chat is kept.
 - **Primary Bot:** star one Bot. It offers a weekday look-ahead routine, and stays quiet on quiet days.

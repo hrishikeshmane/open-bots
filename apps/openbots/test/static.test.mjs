@@ -153,6 +153,8 @@ describe("static server: Host and remote access (phone-loop §7.5, Fable change 
     assert.deepEqual(body.remote, { web: `https://${HOST}`, server: `https://${HOST}:8443`, launcher: `https://${HOST}:9443`, name: "box" });
     assert.equal(body.defaultServerUrl, `https://${HOST}:8443`);
     assert.equal(answer.headers["strict-transport-security"], "max-age=31536000");
+    // Dictate may ask for the mic on this origin only; still no camera or location.
+    assert.equal(answer.headers["permissions-policy"], "camera=(), microphone=(self), geolocation=()");
     const csp = answer.headers["content-security-policy"];
     assert.match(csp, /frame-ancestors 'none'/);
     assert.match(csp, new RegExp(`connect-src 'self' https://${HOST}:8443 wss://${HOST}:8443 https://${HOST}:9443`.replace(/\./g, "\\.")));
@@ -161,6 +163,7 @@ describe("static server: Host and remote access (phone-loop §7.5, Fable change 
     const local = await get(port, "/openbots.json", { host: `127.0.0.1:${port}` });
     assert.equal(JSON.parse(local.body).remote, undefined);
     assert.equal(local.headers["content-security-policy"], undefined);
+    assert.equal(local.headers["permissions-policy"], undefined);
   });
 
   it("hashes the inline theme script for script-src", () => {

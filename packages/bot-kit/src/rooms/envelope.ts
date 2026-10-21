@@ -107,6 +107,10 @@ export interface RoomEnvelopeInput {
   readonly since?: ReadonlyArray<SinceEntry>;
 }
 
+/** The lead's turn after other members answered in this exchange (an `@everyone`, the lead last): it always answers. NO_REPLY stays for a lead nobody asked. */
+export const LEAD_AFTER_OTHERS_LINE =
+  "You are the lead and the others answered above. When your owner asked everyone, always answer them, never NO_REPLY: never restate a member's answer; add what they missed, or decide, or sum up in one line what your owner should do next.";
+
 /** At most this much of NOTES.md goes into a wake (the file itself is capped at 512 KB). */
 export const MAX_NOTES_IN_ENVELOPE = 8000;
 
@@ -150,6 +154,9 @@ export function roomEnvelope(input: RoomEnvelopeInput): string {
     const from = envelopeAttribute(input.handoff.from);
     lines.push(`<${tag("from")} kind="bot" name="@${from}" handoff="yes">@${from} handed this to you: ${peerText(input.handoff.task).text}${input.handoff.context !== "" ? `\n${peerText(input.handoff.context).text}` : ""}</${tag("from")}>`);
   }
+  // The lead answers last for @everyone (mentions.ts): on real Claude it mostly restated the others (changelog wave 1).
+  const lead = input.roster.some((member) => member.lead && member.mentionName === input.you);
+  if (lead && input.digest.some((entry) => entry.kind === "bot")) lines.push(LEAD_AFTER_OTHERS_LINE);
   lines.push(
     "Reply for the room, or exactly NO_REPLY if you have nothing new. To ask another member, end with one openbots-handoff block; writing @Name wakes nobody.",
     // A real Bot answered "@Beta SECOND" when asked its name (QA v0.5): its own @name is the roster's, not a word of its reply.

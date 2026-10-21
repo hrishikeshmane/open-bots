@@ -31,6 +31,7 @@ import {
   type BotRecord,
 } from "@open-bots/bot-kit/bots";
 import { SECTION_MAX } from "@open-bots/bot-kit/domain";
+import type { BotVoice } from "@open-bots/bot-kit/voice";
 import { Alert, AlertDescription, AlertTitle } from "@open-bots/bot-ui/components/alert";
 import type { BotFolderInfo } from "@open-bots/bot-kit/control";
 import { integrityOf } from "@open-bots/bot-kit/domain";
@@ -55,6 +56,7 @@ import { launcherControlClient } from "../../connection/control";
 import { PHONE_DIALOG, PHONE_HIT, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
 import { useShellState } from "../../connection/hooks";
 import { runCommand } from "../../lib/commands";
+import { VoiceRow } from "../voice/VoiceRow";
 import { BotForm, Field, FormSection } from "./BotForm";
 import { deleteKeptLines, deleteLeftoversNotice, transcriptsLine } from "./deleteCopy";
 import {
@@ -290,6 +292,8 @@ function EditForm(props: {
   const providers = useBotProviderChoices(directory.environmentId);
   const fallbackModel = modelOf(record) ?? providers.defaultModel ?? { instanceId: "", model: "" };
   const [draft, setDraft] = useState<BotDraft>(() => draftFromBot(spec, record.state, fallbackModel));
+  // The Bot's reading voice (BotState voice; null: the default voice), saved with the rest.
+  const [voice, setVoice] = useState<BotVoice | null>(() => record.state?.voice ?? null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(props.startSaved === true);
@@ -357,7 +361,7 @@ function EditForm(props: {
     try {
       const plan = planEdit({ spec, state: record.state, draft: toSave, driver: providers.driverOf(toSave.model.instanceId) });
       ownWrite.current = integrityOf(plan.files["bot.json"] ?? "");
-      const result = await saveBot({ environmentId: directory.environmentId, control, record, plan, reviewed, driftedFiles: drift });
+      const result = await saveBot({ environmentId: directory.environmentId, control, record, plan, reviewed, driftedFiles: drift, voice });
       if (result.ok) {
         // What was saved has no hidden characters (planEdit strips them): the fields match it now.
         setDraft((current) => (current === toSave ? withoutHiddenChars(current) : current));
@@ -462,6 +466,17 @@ function EditForm(props: {
         providers={providers.choices}
         sections={sectionsInUse(directory.records)}
       />
+      {/* Read aloud's voice on this device: one row (calm-ui), saved with Save. */}
+      <FormSection className="mt-8" title="Voice">
+        <VoiceRow
+          botName={draft.name || spec.name}
+          onChange={(next) => {
+            setSaved(false);
+            setVoice(next);
+          }}
+          value={voice}
+        />
+      </FormSection>
       <ActionBar
         className="-mx-5 px-5 sm:-mx-6 sm:px-6"
         error={error}

@@ -37,6 +37,10 @@
       "types": "./src/script.ts",
       "default": "./src/script.ts"
     },
+    "./voice": {
+      "types": "./src/voice.ts",
+      "default": "./src/voice.ts"
+    },
     "./shared/*": {
       "types": "./src/shared/*.ts",
       "default": "./src/shared/*.ts"

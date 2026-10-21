@@ -247,6 +247,60 @@ export function destinationSalt(paths) {
   return made;
 }
 
+// ---- one-time migrations -------------------------------------------------------------------
+
+/** `<state>/control/migrations.json`: `{ "<name>": "<when it ran>" }`, each migration once per install. */
+export const MIGRATIONS_FILE = "migrations.json";
+/** 0.6.0-alpha.2 stars OpenBot only when it is made: an older install gets its star once. */
+export const STAR_OPENBOT_MIGRATION = "star-openbot";
+const OPENBOT_SPEC_ID = "openbot";
+
+function migrationsDone(paths) {
+  try {
+    const raw = readManaged(paths.controlDir, [MIGRATIONS_FILE], { maxBytes: 64 * 1024 });
+    const value = raw === null ? {} : JSON.parse(raw.toString("utf8"));
+    return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Stars a Bot once on an install made before Bots had stars at creation (bots/primary.ts): when
+ * no Bot is primary, the OpenBot (the `openbot` template; the oldest of several), else the only
+ * Bot. Recorded in MIGRATIONS_FILE whatever it found, so a star the owner removes stays removed
+ * and a Bot made later is never starred by it. A failed write is not recorded (tried again on the
+ * next listing). Never throws: a listing never fails on it.
+ */
+export function starOpenBotOnce(paths, { now = () => new Date().toISOString() } = {}) {
+  if (!paths.controlDir) return null;
+  try {
+    const done = migrationsDone(paths);
+    if (Object.hasOwn(done, STAR_OPENBOT_MIGRATION)) return null;
+    const states = idsIn(paths.botsStateDir)
+      .map((botId) => readStored(paths, botId, { strict: false })?.state ?? null)
+      .filter((state) => state !== null);
+    let starred = null;
+    if (!states.some((state) => state.primary === true)) {
+      const openBots = states
+        .filter((state) => state.install?.specId === OPENBOT_SPEC_ID || state.firstRun?.script === OPENBOT_SPEC_ID)
+        .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.slug.localeCompare(b.slug));
+      const pick = openBots[0] ?? (states.length === 1 ? states[0] : null);
+      if (pick !== null) {
+        const next = { ...pick, primary: true, updatedAt: now() };
+        validateBotState(next);
+        writeManaged(paths.botsStateDir, [pick.slug, STATE_FILE], `${JSON.stringify(next)}\n`);
+        starred = pick.slug;
+      }
+    }
+    fs.mkdirSync(paths.controlDir, { recursive: true, mode: 0o700 });
+    writeManaged(paths.controlDir, [MIGRATIONS_FILE], `${JSON.stringify({ ...done, [STAR_OPENBOT_MIGRATION]: now() })}\n`);
+    return starred;
+  } catch {
+    return null;
+  }
+}
+
 // ---- handlers -----------------------------------------------------------------------------
 
 /**
@@ -258,6 +312,7 @@ export function listBots(paths) {
   const rootPath = path.resolve(paths.projectsDir);
   const root = projectsRoot(paths);
   const entries = root === null ? [] : fs.readdirSync(root);
+  starOpenBotOnce(paths);
   const stored = new Set(idsIn(paths.botsStateDir));
   const connectors = paths.connectorsDir ? idsIn(paths.connectorsDir) : [];
   const taken = [...new Set([...entries, ...stored, ...connectors])].sort().slice(0, MAX_TAKEN);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { peerText } from "../handoffs/envelope.ts";
-import { DIGEST_SHORTENED_LINE, MAX_DIGEST_CHARS, MAX_SINCE_CHARS, MAX_SINCE_ENTRY_CHARS, roomCatchUp, roomDigest, roomEnvelope, SINCE_SHORTENED_LINE } from "./envelope.ts";
+import { DIGEST_SHORTENED_LINE, LEAD_AFTER_OTHERS_LINE, MAX_DIGEST_CHARS, MAX_SINCE_CHARS, MAX_SINCE_ENTRY_CHARS, roomCatchUp, roomDigest, roomEnvelope, SINCE_SHORTENED_LINE } from "./envelope.ts";
 import { defaultMentionName, roomWakes, scanMentions } from "./mentions.ts";
 import { SEAT_FILES_VERSION, SEAT_LEAD_RULE, seatAgentsMd } from "./persona.ts";
 
@@ -72,6 +72,21 @@ describe("the room envelope", () => {
     // A member is told not to @mention itself (QA v0.5: "@Beta SECOND").
     expect(text).toContain("You are @Writer: never write your own @name, and say your name without the @.");
     expect(() => roomEnvelope({ ...base, nonce: "nope" })).toThrow();
+  });
+
+  it("tells the lead, answering after the others, to always answer: add what's missing, decide or sum up, never restate them", () => {
+    const everyone = { ...base, you: "Researcher", owner: "@everyone which launch date?", digest: [{ kind: "bot" as const, name: "Writer", text: "Tuesday: the copy is ready." }] };
+    const text = roomEnvelope(everyone);
+    // The owner asked everyone: the lead always answers (a silent lead reads as ignoring them).
+    expect(LEAD_AFTER_OTHERS_LINE).toMatch(/When your owner asked everyone, always answer them, never NO_REPLY/);
+    expect(LEAD_AFTER_OTHERS_LINE).toMatch(/never restate a member's answer/);
+    expect(LEAD_AFTER_OTHERS_LINE).toMatch(/add what they missed, or decide, or sum up in one line what your owner should do next/);
+    // Before the room's closing rules, after what the others said.
+    expect(text.indexOf(LEAD_AFTER_OTHERS_LINE)).toBeGreaterThan(text.indexOf("Tuesday: the copy is ready."));
+    expect(text.indexOf(LEAD_AFTER_OTHERS_LINE)).toBeLessThan(text.indexOf("Reply for the room"));
+    // Not for a member, nor for the lead answering first (nobody else spoke yet): NO_REPLY stays theirs.
+    expect(roomEnvelope({ ...everyone, you: "Writer" })).not.toContain(LEAD_AFTER_OTHERS_LINE);
+    expect(roomEnvelope({ ...everyone, digest: [] })).not.toContain(LEAD_AFTER_OTHERS_LINE);
   });
 
   it("strips room tags from relayed text so nothing closes the envelope", () => {

@@ -100,6 +100,7 @@ const TOP_LEVEL_KEYS = [
   "firstRun",
   "computer",
   "offers",
+  "voice",
   "createdAt",
   "updatedAt",
 ];
@@ -332,10 +333,12 @@ const FIELDS = {
     array(MAX_OFFER_MARKS, offerMark)(value, where);
     if (new Set(value.map((mark) => mark.offer)).size !== value.length) fail(where, "must not repeat an offer");
   },
+  /** The Bot's reading voice for Read aloud (bot-kit voice/voices.ts): a device voice's name and language. */
+  voice: struct({ name: string(200, { line: true }), lang: string(35, { line: true }) }, { strict: true }),
   createdAt: isoDateTime,
   updatedAt: isoDateTime,
 };
-const OPTIONAL = ["previousThreadIds", "chatThreadIds", "routines", "grants", "generated", "memory", "rooms", "usage", "knownDestinations", "intro", "firstRun", "computer", "offers"];
+const OPTIONAL = ["previousThreadIds", "chatThreadIds", "routines", "grants", "generated", "memory", "rooms", "usage", "knownDestinations", "intro", "firstRun", "computer", "offers", "voice"];
 
 /**
  * Returns `value` unchanged when it has BotState's shape; otherwise throws GuardError(400,

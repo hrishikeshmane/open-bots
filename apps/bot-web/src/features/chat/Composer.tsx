@@ -9,6 +9,10 @@
  * Attach (button, paste, drop): images go to the model as images when its provider takes them;
  * in a Bot's chat any other file (25 MB) is uploaded into the Bot's inbox/ when you send, and the
  * message names each one on its own line (bot-kit files `withFileTrailers`).
+ *
+ * Dictate (features/voice, where the browser has speech recognition): the mic beside Send. While it
+ * listens the field is read-only (T3's voiceInputFreezesEditor), Send is hidden, and Cancel, the
+ * status line and Done take the controls' row (T3 mobile's layout). Dictation only writes the draft.
  */
 import { composerKeyAction, composerPlaceholder, dispatchLabel, lastSentText, resolveDispatch, splitQuote, withQuote } from "@open-bots/bot-kit/chat";
 import { formatFileSize, MAX_FILES_PER_MESSAGE, MAX_UPLOAD_BYTES, withFileTrailers, type FileEntry } from "@open-bots/bot-kit/files";
@@ -25,6 +29,9 @@ import { FileIcon, PlusIcon, ShieldAlertIcon, ShieldCheckIcon, SparklesIcon, XIc
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import type { UploadOutcome } from "../../lib/files";
+import { ConsentSheet } from "../voice/ConsentSheet";
+import { DictateError, DictateMic, DictateToolbar } from "../voice/DictateControl";
+import { useDictation } from "../voice/useDictation";
 import { readDraft, takeComposerFocus, writeDraft } from "./composerDraft";
 
 export interface ComposerHandle {
@@ -216,7 +223,32 @@ export const Composer = memo(forwardRef<
 
   const dispatch = resolveDispatch({ running: props.running, alternate: false, canSteer: props.canSteer });
   const alternate = resolveDispatch({ running: props.running, alternate: true, canSteer: props.canSteer });
-  const canSend = !props.disabled && !sending && (text.trim().length > 0 || images.length > 0 || docs.length > 0);
+  // Dictation writes the draft at the caret (and puts the caret after what it added); nothing
+  // sends while it listens.
+  const caretAfterCommit = useRef<{ readonly start: number; readonly end: number } | null>(null);
+  useLayoutEffect(() => {
+    const caret = caretAfterCommit.current;
+    const element = field.current;
+    if (caret === null || element === null || element.value !== text) return;
+    caretAfterCommit.current = null;
+    element.focus({ preventScroll: true });
+    element.setSelectionRange(caret.start, caret.end);
+  }, [text]);
+  const dictation = useDictation({
+    ownerKey: props.draftKey ?? `composer:${props.botName}`,
+    text,
+    readSelection: () => {
+      const element = field.current;
+      return element ? { start: element.selectionStart ?? element.value.length, end: element.selectionEnd ?? element.value.length } : null;
+    },
+    commit: (next, selection) => {
+      caretAfterCommit.current = selection;
+      setText(next);
+    },
+    disabled: props.disabled,
+  });
+  const dictating = dictation.freezesEditor;
+  const canSend = !props.disabled && !sending && !dictation.blocksSubmission && (text.trim().length > 0 || images.length > 0 || docs.length > 0);
 
   const send = useCallback(
     async (useAlternate: boolean) => {
@@ -273,6 +305,18 @@ export const Composer = memo(forwardRef<
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const element = event.currentTarget;
+    // While it listens the field is read-only: Esc cancels, Enter sends nothing (⌘. still stops the Bot).
+    if (dictating && !event.nativeEvent.isComposing) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        dictation.cancel();
+        return;
+      }
+      if (event.key === "Enter" || event.key === "ArrowUp") {
+        event.preventDefault();
+        return;
+      }
+    }
     if (mentionChoices.length > 0 && !event.nativeEvent.isComposing) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
@@ -461,6 +505,8 @@ export const Composer = memo(forwardRef<
       // Typed text runs in its own direction (Arabic right-to-left, B7).
       dir="auto"
       disabled={props.disabled}
+      readOnly={dictating}
+      aria-busy={dictating || undefined}
       enterKeyHint={props.phone ? "send" : undefined}
       onChange={(event) => {
         setText(event.currentTarget.value);
@@ -599,6 +645,11 @@ export const Composer = memo(forwardRef<
             </MenuPopup>
           </Menu>
   ) : null;
+  // The mic beside Send, only where this browser can listen (no SpeechRecognition: none at all).
+  const micButton =
+    dictation.supported && dictation.presentation.trailingAction === "mic" ? (
+      <DictateMic disabled={props.disabled} onStart={() => void dictation.start()} phase={dictation.state.phase} size={props.phone || (!modelChip && props.runtimeLocked) ? "md" : "sm"} />
+    ) : null;
   const sendControls = (
     <span className="ms-auto flex items-center gap-1">
       {props.running && text.trim() && !props.placeholder && !props.phone ? (
@@ -607,10 +658,24 @@ export const Composer = memo(forwardRef<
         </span>
       ) : null}
       {props.beforeSend}
+      {micButton}
       {showStop ? stopButton : null}
       {!showStop || text.trim() || images.length > 0 || docs.length > 0 ? sendButton : null}
     </span>
   );
+  // While it listens: Cancel · status · (Stop, while the Bot works) · Done, in place of the controls.
+  const dictateToolbar = dictating ? (
+    <DictateToolbar
+      extra={showStop ? stopButton : null}
+      onCancel={dictation.cancel}
+      onConfirm={() => void dictation.stop()}
+      phase={dictation.state.phase}
+      presentation={dictation.presentation}
+    />
+  ) : null;
+  const dictateError =
+    dictation.presentation.statusKind === "error" && dictation.presentation.statusLabel ? <DictateError message={dictation.presentation.statusLabel} onDismiss={dictation.cancel} /> : null;
+  const consentSheet = dictation.supported ? <ConsentSheet kind={dictation.consent?.kind ?? null} onAllow={dictation.allowConsent} onNotNow={dictation.declineConsent} phone={props.phone} /> : null;
   const startMention = () => {
     const next = text === "" || /\s$/u.test(text) ? `${text}@` : `${text} @`;
     setText(next);
@@ -642,16 +707,19 @@ export const Composer = memo(forwardRef<
           <ComposerSurface.Shell>
             <ComposerSurface.Host>
               <ComposerSurface.Main>
-                <div className="relative p-1.5" data-model={props.model?.label} data-testid="composer" {...dropProps} onClick={focusField}>
+                <div className="relative p-1.5" data-dictation={dictation.state.phase} data-model={props.model?.label} data-testid="composer" {...dropProps} onClick={focusField}>
                   {mentionList}
+                  {dictateError}
                   {quoteCard !== null || thumbnails !== null ? (
                     <div className="px-2 pt-1 pb-2">
                       {quoteCard}
                       {thumbnails}
                     </div>
                   ) : null}
-                  <div className="flex items-end gap-1.5" onClick={focusField}>
-                    {canAttach ? (
+                  {/* While it listens, T3 mobile's layout: the draft over the dictation toolbar. The field
+                      keeps its place in the tree (its caret and focus survive). */}
+                  <div className={dictateToolbar ? "grid gap-1" : "flex items-end gap-1.5"} onClick={focusField}>
+                    {dictateToolbar ? null : canAttach ? (
                       <IconButton className={cn("size-8 rounded-full", COARSE_HIT)} data-testid="composer-attach" label={attachLabel} onClick={() => files.current?.click()}>
                         <PlusIcon />
                       </IconButton>
@@ -663,8 +731,8 @@ export const Composer = memo(forwardRef<
                     ) : (
                       <span aria-hidden="true" className="w-1.5" />
                     )}
-                    <div className="min-w-0 flex-1 py-1">{textarea}</div>
-                    {sendControls}
+                    <div className={cn("min-w-0 py-1", dictateToolbar ? "px-2.5" : "flex-1")}>{textarea}</div>
+                    {dictateToolbar ?? sendControls}
                   </div>
                   {fileInput}
                 </div>
@@ -673,6 +741,7 @@ export const Composer = memo(forwardRef<
           </ComposerSurface.Shell>
         </div>
         {footerLine}
+        {consentSheet}
       </div>
     );
   }
@@ -688,6 +757,7 @@ export const Composer = memo(forwardRef<
       <ComposerSurface.Main>
       <div
         className="relative pt-3.5 pe-3 pb-2.5 ps-4.5"
+        data-dictation={dictation.state.phase}
         data-model={props.model?.label}
         data-testid="composer"
         {...dropProps}
@@ -696,9 +766,11 @@ export const Composer = memo(forwardRef<
         }}
       >
         {mentionList}
+        {dictateError}
         {quoteCard}
         {thumbnails}
         {textarea}
+        {dictateToolbar ? <div className="-ms-2 mt-2">{dictateToolbar}</div> : (
         <div className="-ms-2 mt-2 flex items-center gap-1">
           {canAttach ? (
             <IconButton data-testid="composer-attach" label={attachLabel} onClick={() => files.current?.click()}>
@@ -735,6 +807,7 @@ export const Composer = memo(forwardRef<
           )}
           {sendControls}
         </div>
+        )}
         {fileInput}
       </div>
       </ComposerSurface.Main>
@@ -742,6 +815,7 @@ export const Composer = memo(forwardRef<
       </ComposerSurface.Shell>
       </div>
       {footerLine}
+      {consentSheet}
     </div>
   );
 }));

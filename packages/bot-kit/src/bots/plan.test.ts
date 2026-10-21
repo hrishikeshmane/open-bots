@@ -22,8 +22,10 @@ import {
   planNewBot,
   placementIssue,
   validateDraft,
+  withModelState,
   withoutHiddenChars,
   withPlacement,
+  withVoice,
   type BotDraft,
   type PlanContext,
 } from "./plan.ts";
@@ -169,6 +171,22 @@ describe("planNewBot", () => {
   it("adopts a Bot that has no state yet (made by a script or before the move)", () => {
     const adopted = adoptBotState({ slug: "qa-bot", environmentId: "e", projectId: "p", workspaceRoot: "/tmp/qa/qa-bot", homeThreadId: null, spec: null, model: null, now: "2026-10-14T00:00:00.000Z" });
     expect(adopted).toMatchObject({ slug: "qa-bot", placement: { pinned: false, hidden: false }, install: { source: { kind: "authored" }, specId: "qa-bot" }, trust: { origin: "authored" }, grants: [] });
+  });
+
+  it("sets and clears a reading voice, and every other state write keeps it", () => {
+    const adopted = adoptBotState({ slug: "qa-bot", environmentId: "e", projectId: "p", workspaceRoot: "/tmp/qa/qa-bot", homeThreadId: null, spec: null, model: null, now: "2026-10-14T00:00:00.000Z" });
+    expect(adopted.voice).toBeUndefined();
+    expect(botStateJson(adopted)).not.toHaveProperty("voice");
+    const voiced = withVoice(adopted, { name: "Samantha", lang: "en-US" }, "2026-10-15T00:00:00.000Z");
+    expect(voiced.voice).toEqual({ name: "Samantha", lang: "en-US" });
+    expect(voiced.updatedAt).toBe("2026-10-15T00:00:00.000Z");
+    expect(botStateJson(voiced)).toMatchObject({ voice: { name: "Samantha", lang: "en-US" } });
+    expect(withPlacement(voiced, { pinned: true }, "2026-10-16T00:00:00.000Z").voice).toEqual(voiced.voice);
+    expect(withModelState(voiced, { instanceId: "claude-bots", model: "claude-sonnet-5-5" }, "2026-10-16T00:00:00.000Z").voice).toEqual(voiced.voice);
+    const cleared = withVoice(voiced, null, "2026-10-17T00:00:00.000Z");
+    expect(cleared.voice).toBeUndefined();
+    expect(botStateJson(cleared)).not.toHaveProperty("voice");
+    expect(() => withVoice(adopted, { name: "A\nB", lang: "en-US" }, "2026-10-15T00:00:00.000Z")).toThrow();
   });
 });
 

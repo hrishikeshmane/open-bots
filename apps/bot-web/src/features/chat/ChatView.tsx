@@ -380,6 +380,9 @@ export function ChatView(props: {
   const sendingAgain = useRef(false);
   const canSendNow = !offline && chat !== null && providerProblem === null && !modelBlocked;
   const botName = bot.name;
+  const voiceName = props.isBot ? (botRecord?.state?.voice?.name ?? null) : null;
+  const voiceLang = botRecord?.state?.voice?.lang ?? "";
+  const botVoice = useMemo(() => (voiceName === null ? null : { name: voiceName, lang: voiceLang }), [voiceName, voiceLang]);
   const messageActions = useMemo<MessageActions>(
     () => ({
       environmentId,
@@ -387,6 +390,8 @@ export function ChatView(props: {
       botName,
       phone,
       canSend: canSendNow,
+      // Read aloud in the Bot's voice (BotState voice), else the browser's default.
+      voice: botVoice,
       onQuote: (next) => {
         setQuote(next);
         composer.current?.focus();
@@ -432,7 +437,7 @@ export function ChatView(props: {
         return key !== null && scrollToMessage(key);
       },
     }),
-    [environmentId, threadId, botName, phone, canSendNow],
+    [environmentId, threadId, botName, phone, canSendNow, botVoice],
   );
   const botSlug = props.botSlug;
   // A creation intro a restart or Stop cut off, with nothing after it (RC-17): offer to start it again.
