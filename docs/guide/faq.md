@@ -11,15 +11,19 @@ run OpenBots on their own sign-in. This is not legal advice: read the
 
 **What does it cost?**
 OpenBots is free. Bots spend your plan's limits (or your API or Bedrock bill), and routines add up.
-The app shows your plan's meter and, per Bot, real token counts with an estimated share of your
-plan window (an estimate, not a bill).
+**Settings › Providers** shows your plan's usage. Each Bot's panel shows its real token counts and
+an estimated share of your plan window (an estimate, not a bill).
 
 **Does it work when my computer is off or asleep?**
 No. Bots and routines run while your computer and OpenBots run. With the service setup offers,
 OpenBots keeps running when you log out and comes back after a restart, so an always-on machine
-(a home server, a Mac mini) keeps your Bots available. A daily routine due while the computer was
+(a home server, a cloud desktop) keeps your Bots available. A daily routine due while the computer was
 off is skipped, unless you turn on **Catch up on start** for it (off by default). Then it runs once
 when OpenBots starts. See [Routines](routines.md#catch-up-on-start).
+
+**Does it run on a Mac or Windows?**
+Not yet: OpenBots installs on Linux x64 only. From a Mac, run it on a Linux machine and
+[connect](install.md#from-your-laptop) to it over SSH.
 
 **Can my team share one install?**
 No. One owner per install. To share a Bot, export it as an `.openbots.json` file (no memory, no

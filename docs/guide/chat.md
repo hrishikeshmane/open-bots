@@ -18,6 +18,8 @@
 - The pill's shield means the Bot asks first. When something lets a Bot act without asking (a saved
   rule, **Allow edits this session**, a paused app), the pill says so in words until you revoke it.
   Tap it to see what.
+- Short notices show top-right, under the pill (on a phone, across the top). Some have an action,
+  like **Undo**. They close by themselves.
 - Each Bot keeps what it learns in plain files: `MEMORY.md` (its notes) and `USER.md` (about you).
   **Memory** in the Bot's panel (under **More**) shows them, with search and edit.
 

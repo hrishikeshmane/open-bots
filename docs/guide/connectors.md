@@ -29,49 +29,54 @@ Status: connectors are tested end to end against Executor with a stand-in app. A
 
 ## Connect an app
 
-Everything happens in the web app; no terminal needed.
+Everything happens in the web app. No terminal, no commands.
 
-1. **Connect.** Press **Connect apps** at the bottom of the sidebar (on a phone, in the account
-   menu). It's a grid of apps: **Notion**, **Linear** and **Atlassian** (Jira, Confluence) are one
-   tap, since they run their own MCP servers with OAuth sign-in. Press **Connect** on one. The
-   first time, OpenBots sets apps up in the background: it downloads the pinned Executor release
-   (checked against the sha256 in `executor-pin.json`; a download that doesn't match installs
-   nothing), makes its keys on this computer, out of every Bot's reach, and starts it next to the
-   server. One quiet line says how far it is ("Setting up apps… 40%"). Then the app's own sign-in
-   page opens; OpenBots never sees the password or the token. A Bot that asks for an app before
-   apps are set up has **Set up apps** on its card, which does the same.
-2. **Add any other app** with an MCP server: **Add a custom app** takes a name and its URL
-   (`https://`, or `http://` only for a server on this computer; no user name, password, query or
-   fragment). OpenBots checks the server before it saves anything. Adding an app gives it to no
-   Bot. Gmail, Google Calendar, Slack and GitHub need an app registered with the vendor, so set
-   those up in the apps dashboard (Connect apps › **⋯** › **Open the apps dashboard**).
-3. **Give a Bot access** (below).
+1. **Open Connect apps** at the bottom of the sidebar (on a phone, in the account menu).
+   It's a catalog of about 1,800 apps, each with its own icon. Search, pick a category (Email &
+   chat, Calendar, Docs & files, Work, Code, More), or start with **Recommended**.
+2. **Press Connect.** The first time, OpenBots sets apps up by itself. One quiet line says how far
+   it is ("Setting up apps… 40%"). It downloads the pinned Executor release, checked by sha256;
+   a download that doesn't match installs nothing.
+3. **Sign in.** A small window opens at the service. Sign in and allow; it comes back to OpenBots,
+   says "Connected" and closes. OpenBots never sees your password.
+   - **Google and Microsoft apps** need a sign-in key you make once ([below](#google)). Connect
+     opens a card that walks you through it.
+   - **Apps that use an API key** (Resend, Stripe…) show a form. OpenBots checks the key with the
+     service first. If the check can't run, you can **Connect anyway**.
+4. **Give a Bot the app** ([below](#give-a-bot-an-app)).
 
-**A computer that can't run apps.** Executor needs glibc 2.35 or newer (Amazon Linux 2 has
-2.26), and macOS or a glibc Linux. On an older system, or when the download fails, Connect apps
-still shows the grid with one line, "Apps need another computer", and **Use another computer**:
-a small dialog for `user@host`. Running apps on another computer over SSH is coming soon; for now
-the dialog says so. An Executor you already run elsewhere can be pointed at from the terminal
-(below).
+Tap an app's card to see its detail: what it can do (reads, and the changes, sends and deletes
+that ask first), which Bots have it (**Give to a Bot**), and its accounts. Each account's **⋯** has
+**Sign in again**, **Rename** and **Disconnect**. **Add another account** adds a second one.
 
-Executor can also list a catalog of apps from a catalog feed. It ships none, so by default only
-the one-tap and custom apps show. If you have a feed, pass it once with
-`openbots executor setup --catalog-url <https URL>`. **Only use a feed you trust:** each app in
-it is code that Executor runs next to your sign-ins.
+**An app that isn't listed:** paste its address into the search box, or press **Add from a URL**.
+It takes an MCP server's `https://` address (`http://` only for a server on this computer).
+OpenBots checks the server before it saves anything. OpenAPI and GraphQL aren't there yet.
 
-A custom app on this computer (`http://127.0.0.1:<port>`) lets Executor reach that one address
-here, and the page says so. Executor reaches no other address on this computer.
+Adding or connecting an app gives it to no Bot.
 
-OpenAPI and GraphQL services aren't custom apps yet: Executor adds those by writing an app for
-them (its dashboard gives you a prompt for your coding agent).
+**A computer that can't run apps.** Apps need glibc 2.35 or newer on Linux (Amazon Linux 2 has
+2.26). On an older system, Connect apps says "Apps need another computer". Running apps on
+another computer is coming soon.
+
+Errors are one plain line. The details (the runtime's address, version, log) are in
+**Settings › Advanced › Apps runtime**. Your sign-in keys are in **Settings › Advanced › Sign-in keys**.
 
 ### Google
 
-Gmail, Google Calendar, Drive, Docs and Sheets need a Google sign-in key (an OAuth client) you
-create once. Press **Connect** on any Google app: Connect apps opens the **Google sign-in key** card,
-which walks you through it (Open Google Cloud, **Show me how**, the exact redirect address to copy,
-then the client ID and secret). **Save and sign in** goes on to Google's page. Microsoft apps work the
-same way. Settings › Advanced › Sign-in keys shows, replaces or removes a saved key.
+Gmail, Google Calendar, Drive, Docs and Sheets share one Google sign-in key (an OAuth client).
+You make it once per computer. The card in Connect apps has three steps:
+
+1. **Make a sign-in key in Google Cloud.** **Open Google Cloud**, pick or make a project, then
+   **Create credentials › OAuth client ID › Web application**. Turn on the APIs you'll use (Gmail,
+   Calendar, Drive). On a new project, set up the consent screen and add yourself as a test user.
+2. **Add the redirect address** the card shows (**Copy**). It's your OpenBots address plus
+   `/apps/callback`, for example `http://127.0.0.1:5174/apps/callback`. If you open OpenBots at
+   both `localhost` and `127.0.0.1`, add both.
+3. **Paste the Client ID and Client secret**, then **Save and sign in**.
+
+Microsoft (Outlook, Teams, OneDrive, Excel) works the same way, with a key from Microsoft Entra.
+**Settings › Advanced › Sign-in keys** shows, replaces or removes a saved key.
 
 ### From the terminal
 
@@ -83,11 +88,16 @@ openbots executor start   # installs the pinned release if needed, runs it on 12
 openbots executor status  # is it running (it never prints the key)
 ```
 
-From then on `openbots start` and `openbots stop` include it. `openbots executor stop` stops it.
-`openbots executor off` stops it and removes OpenBots' Executor config (its data and keys stay
-in place); Bots keep their grants, but their adapters can't reach it.
+From then on `openbots start` and `openbots stop` include it. `openbots executor off` stops it
+and removes OpenBots' Executor config (its data and keys stay); Bots keep their grants, but can't
+reach their apps.
 
-Already run your own Executor (for example as its own Unix user)? Point OpenBots at it instead:
+The catalog comes from Executor's public feed. `openbots executor setup --catalog-url <https URL>`
+picks another. **Only use a feed you trust:** each app in it is code that Executor runs next to
+your sign-ins.
+
+Already run your own Executor? Point OpenBots at it instead (it prints the two settings your
+Executor needs for the catalog and the sign-in window):
 
 ```sh
 openbots executor setup --external --url http://127.0.0.1:4312 --key-file /path/to/key
@@ -97,13 +107,12 @@ openbots executor setup --external --url http://127.0.0.1:4312 --key-file /path/
 
 Two ways:
 
-- **From the Bot's settings:** open the Bot's **Apps** (in its panel, under **More**, or right
-  after you create it from a template). Pick an app and an account, choose the classes, and **Save**.
+- **From the app:** its detail in Connect apps › **Give to a Bot**. Or from the Bot: its **Apps**
+  (in its panel, under **More**). Pick an app and an account, choose the classes, and **Save**.
 - **From the chat:** ask for something the Bot can't reach yet ("Check my Gmail"). The Bot answers
   with a card that names the app, its reason in its own words, and what it says it needs. **Give
   <Bot> Gmail…** opens the grant editor for that app, in place. It starts at read only, whatever
-  the Bot asked for; you turn on more. Not signed in yet? **Sign in with <provider>** is in the
-  same dialog. After **Give Gmail**, the Bot's sessions restart so its next reply has the app, and
+  the Bot asked for; you turn on more. Not signed in yet? You can sign in from the same dialog. After **Give Gmail**, the Bot's sessions restart so its next reply has the app, and
   **Continue** tells the Bot to carry on.
 
 If an app's sign-in expires, the failed call shows a card under it, "<App> needs signing in
@@ -137,5 +146,6 @@ again", with **Reconnect**.
 
 - **One app from one Bot:** the Bot's **Apps** › **Remove**.
 - **All of a Bot's apps:** the Bot's **Apps** › **Remove all apps**.
-- **An account:** **Connect apps** › the app's **⋯** › **Disconnect**. Also revoke OpenBots' access at the service
-  itself: Executor's tokens live in `~/.openbots/executor/`, and deleting them doesn't revoke them.
+- **An account:** **Connect apps** › the app › its account's **⋯** › **Disconnect**. It says whether the
+  service's access was revoked too. If not, remove OpenBots' access in that account's settings:
+  the tokens live in `~/.openbots/executor/`, and deleting them doesn't revoke them.

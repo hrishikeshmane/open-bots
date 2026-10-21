@@ -20,9 +20,9 @@ Another program holds that port: the message names it, and `start` started nothi
 `OPEN_BOTS_WEB_PORT` and `OPEN_BOTS_CONTROL_PORT`). OpenBots remembers them. If a program takes a
 port while OpenBots starts, `start` stops everything it started and says which port.
 
-**The pairing link doesn't work.**
-It works once, for 15 minutes, in a browser on the same computer. Run `openbots pair` for a new
-one. To use another device, set up [remote access](remote-access.md).
+**The signed-in link doesn't work.**
+It works once, for 15 minutes, in a browser on the same computer. Run `openbots open` for a new
+one (`openbots open --print` prints it). From your Mac, use `openbots connect` ([From your laptop](install.md#from-your-laptop)). To use another device, set up [remote access](remote-access.md).
 
 **My phone can't reach OpenBots.**
 `openbots url status` should say it's on. Both devices need Tailscale, logged in as you, with

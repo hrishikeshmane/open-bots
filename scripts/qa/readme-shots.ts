@@ -13,16 +13,23 @@
 //      Allow, a command waiting in another Bot, an unread reply. Shots: the hero chat (1440 dark),
 //      the approval card, the details pane, the quiet home, the phone home and chat (390 dark), a room
 //      of three of them (1440 and 390 dark: two mentioned, then the lead; the desktop one with the room's
-//      menu open on its 1M budget), Connect apps on the fake Executor (Gmail and Calendar signed in,
-//      Slack not), a handoff (its card, then its answer waiting), an app request and its grant dialog
+//      menu open on its 1M budget), a handoff (its card, then its answer waiting), an app request and its grant dialog
 //      (1440 light), the routines in the Bot panel and Settings › This device on a phone (a stub
 //      PushManager and push service, as phone-loop-e2e.ts has).
 //   2. A normal-mode stack (no claude on PATH) for the setup wizard on a fresh install, before Set up, and
 //      the installed app's saved copy at 390 once OpenBots is stopped (its service worker on).
+//   3. A dev stack on the fake agent for a new install's first visit: OpenBot's first run (a name, its
+//      name kept, the Gmail and Calendar cards), then Connect apps' grid. The apps runtime is the fake
+//      Executor over HTTP (scripts/qa/fake-executor-http.mjs, `external` mode) serving Executor's public
+//      catalog feed as it is (catalog.executor.sh, read once), so the grid shows the real apps and their
+//      own icons (the launcher fetches those from the feed into its cache, as a real install does).
+//   Stacks 1 and 2 mark OpenBot as made already in the browser (prefs `welcome.openBotAt`), so their
+//   shots keep the four template Bots only.
 //   Scratch ports and paths show as a default install shows them (127.0.0.1:4773/:4779,
 //   ~/.openbots), rewritten in the page's text before a shot; nothing else is changed.
 //
 //   node scripts/qa/readme-shots.ts --out /tmp/readme-shots [--t3-port 4861 --control-port 4862 --web-port 5261] [--keep]
+//   (stack 2 runs on those ports + 10, stack 3 on + 20)
 import { execFileSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -34,8 +41,17 @@ import { parseArgs } from "node:util";
 
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { newRoomMessageId } from "../../packages/bot-kit/src/control/rooms.ts";
+import { PREFS_KEY } from "../../packages/bot-kit/src/prefs/index.ts";
 import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+// @ts-ignore: plain JS helpers
+import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
+// @ts-ignore: plain JS helpers
+import { writeExecutorConfig } from "../../apps/openbots/src/control/executor.mjs";
+// @ts-ignore: plain JS helpers
+import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
+// @ts-ignore: plain JS helpers
+import { startFakeExecutorHttp } from "./fake-executor-http.mjs";
 // @ts-ignore: plain JS helpers
 import { findNativeClaude, nativeClaudeBin } from "../lib/nativeClaude.mjs";
 // @ts-ignore: plain JS helpers
@@ -54,8 +70,11 @@ const { values } = parseArgs({
 });
 const ports = { t3: values["t3-port"]!, control: values["control-port"]!, web: values["web-port"]! };
 const prodPorts = { t3: String(Number(ports.t3) + 10), control: String(Number(ports.control) + 10), web: String(Number(ports.web) + 10) };
-for (const port of [...Object.values(ports), ...Object.values(prodPorts)]) {
-  if (["3773", "3774", "4773", "4779", "5174"].includes(port)) throw new Error(`port ${port} is not this run's`);
+const firstPorts = { t3: String(Number(ports.t3) + 20), control: String(Number(ports.control) + 20), web: String(Number(ports.web) + 20) };
+// The owner's T3s, the shared dev stack and the owner's test installs.
+const RESERVED = ["3773", "3774", "4773", "4779", "5174", "4412", "4883", "4889", "5284", "4983", "4989", "5384", "5083", "5089", "5484"];
+for (const port of [...Object.values(ports), ...Object.values(prodPorts), ...Object.values(firstPorts)]) {
+  if (RESERVED.includes(port)) throw new Error(`port ${port} is not this run's`);
 }
 const native = findNativeClaude(values.claude) as { path?: string; version?: string; error?: string };
 if (!native.path) throw new Error(`no native Claude here (${native.error})`);
@@ -307,14 +326,18 @@ type Page = {
   close: () => Promise<void>;
 };
 /** Every shot's page, with T3's surface grain off (a 3.5% noise the eye can't see at a glance, but
- *  it makes each PNG up to ~2 MB): `--surface-grain: none` before the app's first paint. */
+ *  it makes each PNG up to ~2 MB): `--surface-grain: none` before the app's first paint. Off stack 3,
+ *  OpenBot counts as made in this browser already, so its first visit makes no Bot. */
 const newPage = async (options: Record<string, unknown>) => {
   const page = await chrome!.newPage(options);
   await page.send("Page.addScriptToEvaluateOnNewDocument", {
-    source: `document.addEventListener("DOMContentLoaded", () => { const style = document.createElement("style"); style.textContent = ":root { --surface-grain: none !important; }"; document.head.append(style); });`,
+    source: `document.addEventListener("DOMContentLoaded", () => { const style = document.createElement("style"); style.textContent = ":root { --surface-grain: none !important; }"; document.head.append(style); });
+if (location.port !== ${JSON.stringify(firstPorts.web)} && localStorage.getItem(${JSON.stringify(PREFS_KEY)}) === null) localStorage.setItem(${JSON.stringify(PREFS_KEY)}, JSON.stringify({ welcome: { openBotAt: "2026-10-01T00:00:00.000Z" } }));`,
   });
   return page;
 };
+let firstUp = false;
+let fakeApps: { url: string; close: () => Promise<void> } | null = null;
 let devUp = false;
 let prodUp = false;
 /** A shot's region (CSS px) cropped out of a full-page shot, with ImageMagick. */
@@ -616,22 +639,6 @@ try {
   await device390.screenshot(path.join(out, "this-device-390-dark.png"));
   await device390.close();
 
-  // Connect apps as the sidebar pill opens it: a dialog over the app.
-  await page.goto(`${web}/`);
-  await page.waitFor("[data-testid=connect-apps]", { timeout: 30_000 });
-  await sleep(1500);
-  await page.click("[data-testid=connect-apps]");
-  await page.waitFor("[data-testid=connect-apps-dialog] [data-testid=app-row]", { timeout: 30_000 });
-  await sleep(2500);
-  // No focus ring on the control the dialog focused first (a mouse open shows none).
-  await page.evaluate("document.activeElement?.blur()");
-  // A managed Executor's line on a default install (the fake one names itself as dev-only).
-  await asDefaultInstall(page, [...devSwaps, ["Fake Executor (dev)", "Executor · 127.0.0.1:4312"]]);
-  await sleep(300);
-  const apps = path.join(out, "connect-apps-full-1440-dark.png");
-  await page.screenshot(apps);
-  const appsDialog = await rectOf(page, "[data-testid=connect-apps-dialog]", 24);
-  if (appsDialog) crop(apps, path.join(out, "connect-apps-1440-dark.png"), appsDialog);
   await page.close();
   dev("stop");
   devUp = false;
@@ -668,6 +675,100 @@ try {
   await saved.screenshot(path.join(out, "offline-390-dark.png"));
   say(`offline: ${JSON.stringify(await saved.evaluate("(document.querySelector('[data-testid=reach-banner]') ?? document.querySelector('[data-testid=connection-notice]'))?.innerText"))}`);
   await saved.close();
+
+  // ---- 3. a new install's first visit: OpenBot's first run, then Connect apps' grid ----------------
+  // Executor's public feed as it is today, served by the fake Executor; icons from the feed itself.
+  const feed = await fetch("https://catalog.executor.sh/index.json", { signal: AbortSignal.timeout(30_000) });
+  if (!feed.ok) throw new Error(`the catalog feed answered ${feed.status}`);
+  type FeedApp = { id: string; package: string; name: string; description?: string; category?: string; auth?: Array<{ method: string; kind: string; label?: string }>; icons?: Array<{ src: string; mimeType?: string; theme?: string }> };
+  const entries = ((await feed.json()) as { apps: Array<FeedApp> }).apps.map((app) => {
+    const auth = app.auth ?? [];
+    return {
+      id: app.id,
+      package: app.package,
+      name: app.name,
+      description: app.description ?? "",
+      ...(app.category ? { category: app.category } : {}),
+      auth,
+      icons: (app.icons ?? []).map((icon) => ({ ...icon, src: new URL(icon.src, "https://catalog.executor.sh/").href })),
+      _kind: auth.length === 0 ? "none" : auth.some((method) => method.kind === "oauth2") ? "dcr" : "key",
+    };
+  });
+  say(`catalog feed: ${entries.length} apps`);
+  const firstState = path.join(scratch, "first");
+  fs.mkdirSync(firstState, { mode: 0o700 });
+  if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(firstState, "tools"), { recursive: true });
+  const firstWeb = `http://127.0.0.1:${firstPorts.web}`;
+  const appsKey = crypto.randomBytes(24).toString("hex");
+  const appsKeyFile = path.join(scratch, "first-apps.key");
+  fs.writeFileSync(appsKeyFile, appsKey, { mode: 0o600 });
+  fakeApps = (await startFakeExecutorHttp({ key: appsKey, allowHttpOrigins: [firstWeb], entries })) as { url: string; close: () => Promise<void> };
+  const firstEnv = { ...baseEnv(), PATH: `${bin}:${systemPath}`, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: firstState, OPEN_BOTS_T3_PORT: firstPorts.t3, OPEN_BOTS_CONTROL_PORT: firstPorts.control, OPEN_BOTS_WEB_PORT: firstPorts.web };
+  const firstPaths = controlPaths(resolveLayout({ dev: true, env: firstEnv }), { env: firstEnv });
+  writeExecutorConfig(firstPaths, { version: 1, mode: "external", url: fakeApps.url, keyFile: appsKeyFile, dataDir: path.join(firstState, "fake-executor-data") }, { dev: true });
+  const first = (...args: Array<string>) => launcher(firstEnv, "--dev", ...args);
+  first("start", "--port", firstPorts.t3, "--web-port", firstPorts.web, "--control-port", firstPorts.control);
+  firstUp = true;
+  const firstT3 = { url: `http://127.0.0.1:${firstPorts.t3}`, token: (JSON.parse(first("token", "--json", "--scope", "providers:manage", "--scope", "orchestration:operate", "--scope", "orchestration:read")) as { token: string }).token };
+  await withT3Script(firstT3, (client) => client.upsertLocalAcpInstance({ instanceId: "fake", displayName: "Fake agent", commandPath: process.execPath, commandArgs: [path.join(repo, "packages/fake-agent/src/main.ts")] }));
+  await makeControlClient({ url: `http://127.0.0.1:${firstPorts.control}`, token: fs.readFileSync(path.join(firstPaths.controlDir, "token"), "utf8").trim() }).ensureBotsProvider();
+  const hello = await newPage({ width: 1440, height: 900, dark: true });
+  await hello.goto(pairLink(first("pair", "--web-port", firstPorts.web))!);
+  /** Types into the first run's open field and presses Enter, as a person does. */
+  const answer = async (bubble: string, text: string | null) => {
+    const field = `[data-testid=first-run][data-bubble=${bubble}] [data-testid=first-run-field]`;
+    await hello.waitFor(field, { timeout: 60_000 });
+    await sleep(800);
+    await hello.evaluate(`document.querySelector(${JSON.stringify(field)}).focus()`);
+    if (text !== null) await hello.send("Input.insertText", { text });
+    for (const type of ["keyDown", "keyUp"]) await hello.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
+  };
+  await until("OpenBot's chat opens", () => hello.evaluate("location.pathname") as Promise<string>, (where) => where === "/bots/openbot", 60_000);
+  await answer("ask-name", "Alex");
+  await answer("ask-bot-name", null);
+  await until("the Gmail and Calendar cards", () => hello.evaluate("document.querySelectorAll('[data-testid=first-run-app]').length") as Promise<number>, (count) => count >= 2, 30_000);
+  await sleep(2500);
+  await hello.evaluate("document.activeElement?.blur()");
+  const helloFull = path.join(out, "openbot-first-run-full-1440-dark.png");
+  await hello.screenshot(helloFull);
+  const helloPane = await rectOf(hello, "[data-testid=main-pane]");
+  if (helloPane) crop(helloFull, path.join(out, "openbot-first-run-1440-dark.png"), helloPane);
+  say(`first run: ${JSON.stringify(await hello.evaluate("[...document.querySelectorAll('[data-testid=first-run]')].map((el) => el.dataset.bubble)"))}`);
+
+  // Connect apps as the sidebar pill opens it: Recommended, then every app A–Z, with their own icons;
+  // in both themes (the README picks one).
+  const gridShot = async (shotPage: Page, theme: "dark" | "light") => {
+    await shotPage.click("[data-testid=connect-apps]");
+    await shotPage.waitFor("[data-testid=connect-apps-dialog] [data-testid=apps-recommended] [data-testid=app-card]", { timeout: 30_000 });
+    // Every card on screen has its own icon, drawn (a missing one would be a gap in the shot).
+    await until(
+      "the grid's icons",
+      () =>
+        shotPage.evaluate(`(() => {
+          const cards = [...document.querySelectorAll("[data-testid=connect-apps-dialog] [data-testid=app-card]")].filter((el) => el.getBoundingClientRect().top < innerHeight);
+          const imgs = cards.map((el) => el.querySelector("[data-icon=own] img"));
+          return cards.length >= 6 && imgs.every((img) => img && img.complete && img.naturalWidth > 0) ? cards.length : 0;
+        })()`) as Promise<number>,
+      (count) => count >= 6,
+      60_000,
+    ).catch((error) => say(`grid: ${String(error).slice(0, 200)}`));
+    await sleep(1500);
+    await shotPage.evaluate("document.activeElement?.blur()");
+    const grid = path.join(out, `connect-apps-full-1440-${theme}.png`);
+    await shotPage.screenshot(grid);
+    const gridDialog = await rectOf(shotPage, "[data-testid=connect-apps-dialog]", 24);
+    if (gridDialog) crop(grid, path.join(out, `connect-apps-1440-${theme}.png`), gridDialog);
+  };
+  await gridShot(hello, "dark");
+  const helloLight = await newPage({ width: 1440, height: 900, dark: false });
+  await helloLight.goto(`${firstWeb}/bots/openbot`);
+  await helloLight.waitFor("[data-testid=connect-apps]", { timeout: 30_000 });
+  await sleep(1500);
+  await gridShot(helloLight, "light");
+  await helloLight.close();
+  await hello.close();
+  first("stop");
+  firstUp = false;
   say(`shots in ${out}`);
 } finally {
   try {
@@ -689,6 +790,14 @@ try {
       // already down
     }
   }
+  if (firstUp) {
+    try {
+      launcher({ ...baseEnv(), PATH: `${bin}:${systemPath}`, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: path.join(scratch, "first") }, "--dev", "stop");
+    } catch {
+      // already down
+    }
+  }
+  await fakeApps?.close().catch(() => undefined);
   stub.close();
   pushService.close();
   if (!values.keep) {

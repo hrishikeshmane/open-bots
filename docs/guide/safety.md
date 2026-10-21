@@ -156,7 +156,7 @@ Every day:
 Once:
 
 - `npm run setup` downloads the pinned server and the packages it builds with (npm and GitHub);
-- the pinned Executor package from npm, if you set it up;
+- the pinned Executor release (checked by sha256) when you first connect an app, then the app catalog and its icons from Executor's feed (catalog.executor.sh);
 - on an old-glibc host, Debian's glibc packages and patchelf.
 
 When you import a signed Bot file that names a GitHub account: one request to GitHub for that

@@ -9,7 +9,7 @@ app refuse any other provider.
 
 1. Install the Codex CLI so `codex` is on your `PATH`, and restart OpenBots if it was running
    (`openbots restart`).
-2. In **Settings › Advanced › Diagnostics**, click **Set up** on the **Codex Bots instance** row. It writes the
+2. In **Settings › Providers**, click **Set up** on the **Codex** row. It writes the
    instance's config, runs `codex sandbox` once (no model call) and registers the instance.
 3. Log in once for it, in a terminal on the server's computer:
 
@@ -44,8 +44,8 @@ The limits, by design ([docs/hld/codex-bots.md](../hld/codex-bots.md)):
   would write says it will likely fail. A command that asks to leave the sandbox is Deny only.
 - **Every command and every file change asks.** Cards offer only **Allow once** until
   `npm run verify:codex-bots-offline` has passed on this machine's Codex. Then **Allow this
-  session** appears for the calls that can have it. The **Codex approvals** check in Diagnostics (and
-  **Settings › Advanced › Codex Bots**) says which, with the command to copy.
+  session** appears for the calls that can have it. The **Codex approvals** check (open the Codex row
+  in **Settings › Providers**) says which, with the command to copy.
 - **No saved rules.** "Always allow" isn't offered on Codex cards.
 - **Files:** a Codex Bot reads `inbox/` with commands and writes `out/` with file changes, so it
   writes text files only.

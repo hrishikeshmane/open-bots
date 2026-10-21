@@ -8,7 +8,8 @@ hosts, other ports, other state dirs, paired browsers, and a full removal.
 
 | | |
 | --- | --- |
-| **Computer** | Linux x64, tested on Amazon Linux 2 and newer. macOS: untested (OpenBots assumes Claude Code's built-in sandbox there and doesn't check it). Windows: not supported. |
+| **Computer** | Linux x64, tested on Amazon Linux 2 and newer. There's no Mac or Windows install yet: from a Mac, [connect](#from-your-laptop) to a Linux machine. |
+| **Apps** (optional) | Connected apps need glibc 2.35 or newer. An older system says so (Amazon Linux 2 has 2.26). |
 | **Node** | Node 24.13.1 or newer (`npx` comes with it); from a checkout, git too. The chat server brings its own runtime. |
 | **Claude** | [Claude Code](https://code.claude.com/) installed (`claude` on your `PATH`), and any Claude plan that includes Claude Code (for example Pro or Max), an Anthropic API key, or Amazon Bedrock. |
 | **Codex** (optional) | For Codex Bots: the Codex CLI (`codex` on your `PATH`) and a ChatGPT plan that includes Codex. |
@@ -99,12 +100,10 @@ means yes). Every step checks first, so a second run repairs what's off and says
    `openbots url` prints: the URL, a QR code to scan and a pairing code
    ([Your phone](remote-access.md)). It changes how this computer is reached, so without a terminal
    it needs `--url tailscale`. No Tailscale: setup says where to get it.
-7. **A first Bot.** No question: while you have none, the last lines say where to make one, the
-   web app's New Bot page (`/bots/new`), where one tap on a template (Chief of Staff, routines
-   paused) makes it.
+7. **A first Bot.** No question: the first visit opens OpenBot, your first Bot ([below](#your-first-bot)).
 
-At the end it prints a pairing link for this computer's browser, and the steps it couldn't do
-under **Next**.
+At the end it opens OpenBots in this computer's browser, signed in (or prints the link), and lists
+the steps it couldn't do under **Next**.
 
 | Flag | What |
 | --- | --- |
@@ -123,23 +122,24 @@ signs in: those become **Next** lines.
 ## First run
 
 Setup starts OpenBots. With the service, it starts at boot by itself. `openbots start` starts it
-by hand and opens a new pairing link in your browser.
+by hand and opens it in your browser, signed in.
 
 OpenBots' chat server listens on 127.0.0.1:4773, the web app on http://127.0.0.1:5174 and the
 launcher that manages them on 127.0.0.1:4779: on this computer only. On an older Linux, the first
 start also downloads a compatible glibc (about 3.5 MB, pinned by checksum).
 
-### Pair your browser
+### Open it, signed in
 
-Setup and `openbots start` open the pairing link in your browser when you run them at a desktop
-(with `open` on macOS, `xdg-open` on Linux). Over SSH, on a machine with no desktop, or from a
-script, they print it instead. It opens your first Bot's chat, or **Set up** if something still
-needs you. The link works once and expires after 15 minutes; `openbots open` opens a new one
-(`openbots pair` prints one). Treat it as a password.
+Setup and `openbots start` open a signed-in link in your browser when you run them at a desktop
+(`xdg-open` on Linux). Over SSH, on a machine with no desktop, or from a script, they print it
+instead. It opens OpenBot's chat, or **Set up** if something still needs you. The link works once
+and expires after 15 minutes. `openbots open` opens a new one; `openbots open --print` (or
+`openbots pair`) prints it with a QR code, for a machine with no browser. Treat it as a password.
 
 ### From your laptop
 
-No browser on that machine (a cloud desktop, a server)? From your laptop, with Node and ssh:
+No browser on that machine (a cloud desktop, a server)? From your Mac or Linux laptop, with Node
+and ssh:
 
 ```sh
 npx openbots connect you@your-server
@@ -158,9 +158,10 @@ Ctrl-C closes the tunnel without stopping anything there.
 - A port taken on your laptop (another `connect`, a local OpenBots) is refused: stop what holds it.
 - The link never shows in your terminal. `--print` prints it and a QR code instead of opening a
   browser (connect needs that on a laptop without a desktop).
-- Before the npm package is published: `npx --yes --package=./openbots-<version>.tgz openbots
-  connect you@your-server`, or copy the one file `npm run pack` writes beside the tarball
-  (`openbots-connect.mjs`, Node's built-ins only) and run `node openbots-connect.mjs you@your-server`.
+- Before the npm package is published: copy the one file from the release, `openbots-connect.mjs`
+  (`npm run pack` writes it beside the tarball; Node's built-ins only, nothing to install), and run
+  `node openbots-connect.mjs you@your-server`. Or `npx --yes --package=./openbots-<version>.tgz
+  openbots connect you@your-server`.
 
 The same by hand, if you'd rather (use your install's ports, `openbots status` shows them):
 
@@ -174,8 +175,9 @@ ssh -N -L 5174:127.0.0.1:5174 -L 4773:127.0.0.1:4773 -L 4779:127.0.0.1:4779 <hos
 
 When something keeps Bots from running, the app opens **Set up**: three steps, **Connect** →
 **Sign Bots in** → **First Bot**. It shows only what's left and moves on by itself once a step is
-done. **Skip for now** closes it; the full list of checks is in **Settings › Advanced ›
-Diagnostics**. After `openbots setup` the first two are done already.
+done. **Skip for now** closes it. Claude's and Codex's status and sign-in are in
+**Settings › Providers**; the other checks are in **Settings › Advanced › Diagnostics**. After
+`openbots setup` the first two are done already.
 
 1. **Connect.** **Set up** creates the Bots' own Claude config dir, `~/.openbots/claude-bots/`,
    with their rules. Your `~/.claude` is never touched. The sandbox must work here too; if it
@@ -202,20 +204,35 @@ Diagnostics**. After `openbots setup` the first two are done already.
    The Bots see your real `~/.aws/config` and `~/.aws/credentials` (see
    [The server's own `HOME`](#the-servers-own-home)). Profiles from those files work; an AWS SSO
    sign-in is untested.
-3. **First Bot.** One tap on a template creates it (below).
+3. **First Bot.** OpenBot is made for you (below).
 
 Codex Bots ([Codex Bots](codex-bots.md)), apps ([Connected apps](connectors.md)) and pushes
 ([Your phone](remote-access.md)) are optional and wait until you want them.
 
 ### Your first Bot
 
-<img src="../showcase/new-bot-templates-1440-dark.png" width="560" alt="The New Bot page: templates for Chief of Staff, Inbox Triage, Expense Manager and Research Analyst, Start blank, and New room">
+A new install opens into **OpenBot**, a general assistant made for you on the first visit.
 
-1. With no Bots yet, Home shows the templates; later, the **+** at the top of the sidebar.
-2. Tap a template (Chief of Staff, Inbox Triage, Expense Manager, Research Analyst): that creates
-   it. **Customize**, in a template's **⋯**, opens a short form first (name, what it does, avatar, model; the
-   rest under **More options**), and **Start blank** starts from nothing.
-3. The Bot's chat opens and it introduces itself: its role, its apps, and 2–3 questions for you.
+1. It says hi and asks what to call you. Your answer goes into its `USER.md`.
+2. It asks what to call it. Keep "OpenBot" or type another name.
+3. It says what it does, and offers **Gmail** and **Google Calendar**, each with **Connect**.
+
+These first messages are OpenBots' own: no model call until you type. Type anything at any point
+and it answers as a normal Bot. OpenBot is made once per browser.
+
+<img src="../showcase/openbot-first-run-1440-dark.png" width="560" alt="OpenBot's first run: it says hi, asks what to call you and what to call it, then offers Gmail and Google Calendar with a Connect button each">
+
+### More Bots
+
+<img src="../showcase/new-bot-templates-1440-dark.png" width="560" alt="The New Bot page: a search, categories and the templates: Chief of Staff, Inbox Triage, Expense Manager, Research Analyst and more">
+
+1. Press **+** (New Bot) at the top of the sidebar.
+2. Tap a template (12 of them, like Chief of Staff, Inbox Triage or Travel Planner; search or pick
+   a category): that creates it. **Customize**, in a template's **⋯**, opens a short form first
+   (name, what it does, avatar, model; the rest under **More options**). **Start blank** starts
+   from nothing. **Describe the Bot you want** drafts one from a sentence (one model call); you
+   check the draft before it's made, and it arrives paused, with no apps.
+3. The Bot's chat opens and it introduces itself: its role, its apps, and a few questions for you.
    That's a real model call on your plan; **Skip intro** (in **More options**, or for every new
    Bot in **Settings › General**) turns it off.
 
@@ -305,8 +322,8 @@ Downloads are cached in `~/.cache/openbots` (`OPEN_BOTS_CACHE_DIR` moves it). It
 xz. Offline, set `OPEN_BOTS_GLIBC_DIR` to a Debian bookworm lib dir and `OPEN_BOTS_PATCHELF` to a
 patchelf.
 
-Connected apps are the exception: Executor's app runtime needs glibc 2.35 and has no such
-shim, so on an older system they stay off (setup and the web app say so). An Executor set up
+Connected apps are the exception: their runtime needs glibc 2.35 and has no such shim, so on an
+older system they stay off (setup and Connect apps say so). An Executor set up
 before keeps no restart loop going: after 5 crashes in a row right after starting it stops, and
 `openbots status` says so.
 
@@ -338,10 +355,11 @@ openbots start --port 4873 --web-port 5274 --control-port 4879
 - Contributors: a dev stack (`npm run dev`) uses the same default ports. Run one at a time, or
   start your install on other ports (it remembers them).
 
-## The pairing link
+## The signed-in link
 
-`openbots start` ends by opening a pairing link (or printing it, see "Pair your browser"),
-`openbots open` opens a new one and `openbots pair` prints one. Open it in a browser on the same
+`openbots start` ends by opening a signed-in link (or printing it, see
+[Open it, signed in](#open-it-signed-in)), `openbots open` opens a new one and `openbots pair`
+prints one. Open it in a browser on the same
 machine (or through `openbots connect`): it pairs that browser with your server and the launcher, then strips
 the secrets from the address bar.
 
