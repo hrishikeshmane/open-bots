@@ -1,18 +1,25 @@
 /**
- * `/bots/:slug/files`: every file the Bot made for you (its out/ folder, three folders deep) and
- * every file you sent it (its inbox/), newest first, each with a preview and a download; uploads
- * can be removed here. Files come from the launcher only, never from a URL a file controls.
+ * `/bots/:slug/files`, the Library: every file the Bot made for you (its out/ folder, three folders
+ * deep) and every file you sent it (its inbox/), by day, newest first (the chat's day captions on
+ * this browser's clock), each with a preview and a download; a made file links to the reply that
+ * made it ("Open in chat"); one search filters both by name; uploads can be removed here. Files
+ * come from the launcher only, never from a URL a file controls.
  */
+import { filterFilesByName, groupFilesByDay, type FileEntry } from "@open-bots/bot-kit/files";
 import { Button } from "@open-bots/bot-ui/components/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@open-bots/bot-ui/components/input-group";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { Link, useParams } from "@tanstack/react-router";
-import { ChevronLeftIcon, RefreshCwIcon } from "lucide-react";
+import { ChevronLeftIcon, RefreshCwIcon, SearchIcon } from "lucide-react";
+import { useMemo, useState } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { useShell } from "../../app/shell/ShellContext";
 import { useBotFiles, type FilesList } from "../../lib/files";
+import { useMinuteNow } from "../details/ui";
 import { useDetailsBot, type DetailsBot } from "../details/useDetailsBot";
-import { FileRows } from "./FileRows";
+import { FileRows, type FileMessageLink } from "./FileRows";
+import { useFileMessages } from "./useFileMessages";
 import { useIsPhoneCredential } from "../../connection/control";
 import { LocalOnlyNote } from "../connection/LocalOnly";
 
@@ -51,8 +58,39 @@ function Header(props: { readonly bot: DetailsBot | null; readonly slug: string;
   );
 }
 
-function Area(props: { readonly slug: string; readonly area: "inbox" | "out"; readonly title: string; readonly hint: string; readonly list: FilesList; readonly empty: string }) {
+/** The files that match the search, by day (newest first). */
+function Days(props: { readonly slug: string; readonly area: "inbox" | "out"; readonly label: string; readonly files: ReadonlyArray<FileEntry>; readonly messages?: ReadonlyMap<string, FileMessageLink> }) {
+  const now = useMinuteNow();
+  const days = useMemo(() => groupFilesByDay(props.files, now), [props.files, now]);
+  return (
+    <div className="grid gap-4">
+      {days.map((day) => (
+        <div className="grid gap-1" data-day={day.key} data-testid="files-day" key={day.key}>
+          <h3 className="text-xs font-medium text-muted-foreground max-md:text-[13px]" data-testid="files-day-caption">
+            {day.caption}
+          </h3>
+          <FileRows area={props.area} files={day.files} label={`${props.label}, ${day.caption}`} slug={props.slug} time="clock" {...(props.messages ? { messages: props.messages } : {})} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Area(props: {
+  readonly slug: string;
+  readonly area: "inbox" | "out";
+  readonly title: string;
+  readonly hint: string;
+  readonly list: FilesList;
+  readonly empty: string;
+  readonly query: string;
+  readonly messages?: ReadonlyMap<string, FileMessageLink>;
+}) {
   const { list } = props;
+  const files = useMemo(() => (list.status === "ready" ? filterFilesByName(list.files, props.query) : []), [list, props.query]);
+  const searching = props.query.trim() !== "";
+  // While searching, an area with no match hides (the page says when nothing matches anywhere).
+  if (searching && files.length === 0) return null;
   return (
     <section aria-labelledby={`files-${props.area}`} className="grid gap-2" data-testid={`files-${props.area}`}>
       <div className="flex items-baseline gap-2">
@@ -60,7 +98,9 @@ function Area(props: { readonly slug: string; readonly area: "inbox" | "out"; re
           {props.title}
         </h2>
         <span className="font-mono text-[11.5px] text-faint">{props.hint}</span>
-        {list.status === "ready" ? <span className="ms-auto text-xs text-faint">{list.truncated ? `${list.files.length}+ files` : list.files.length === 1 ? "1 file" : `${list.files.length} files`}</span> : null}
+        {list.status === "ready" ? (
+          <span className="ms-auto text-xs text-faint">{searching ? `${files.length} of ${list.files.length}` : list.truncated ? `${list.files.length}+ files` : list.files.length === 1 ? "1 file" : `${list.files.length} files`}</span>
+        ) : null}
       </div>
       {list.status === "loading" ? (
         <p className="inline-flex items-center gap-2 text-sm text-muted-foreground">
@@ -72,8 +112,8 @@ function Area(props: { readonly slug: string; readonly area: "inbox" | "out"; re
         <p className="rounded-lg border border-dashed border-border-soft px-3 py-4 text-[13px] text-muted-foreground max-md:text-[15px]">{props.empty}</p>
       ) : (
         <>
-          <FileRows area={props.area} files={list.files} label={props.title} slug={props.slug} />
-          {list.truncated ? (
+          <Days area={props.area} files={files} label={props.title} slug={props.slug} {...(props.messages ? { messages: props.messages } : {})} />
+          {list.truncated && !searching ? (
             <p className="text-xs text-faint" data-testid={`files-${props.area}-truncated`}>
               Showing the newest {list.files.length}. There are more in {props.hint} than this page lists.
             </p>
@@ -92,6 +132,15 @@ export function FilesPage() {
   // What you sent (inbox/) is the computer's to list and open (files.mjs FILE_ROUTE_SCOPES): a phone sees out/.
   const phone = useIsPhoneCredential();
   const inbox = useBotFiles(slug, "inbox", { enabled: bot !== null && !phone });
+  const messages = useFileMessages(bot);
+  const [query, setQuery] = useState("");
+  const searching = query.trim() !== "";
+  const listed = (list: FilesList) => (list.status === "ready" ? list.files : []);
+  const outFiles = listed(out.list);
+  const inboxFiles = phone ? [] : listed(inbox.list);
+  // Quiet at rest: no search box until there is a file to search.
+  const anyFiles = outFiles.length > 0 || inboxFiles.length > 0;
+  const noMatch = searching && filterFilesByName(outFiles, query).length === 0 && filterFilesByName(inboxFiles, query).length === 0;
   return (
     <>
       <Header
@@ -105,14 +154,42 @@ export function FilesPage() {
       <PageBody>
         {bot ? (
           <div className="grid gap-8" data-testid="files-page">
-            <Area area="out" empty={`Nothing yet. When ${bot.name} makes a file for you, it lands in out/ and shows here.`} hint="out/" list={out.list} slug={slug} title={`From ${bot.name}`} />
+            {anyFiles || searching ? (
+              // Connect apps' search (T3's InputGroup, a pill), as New Bot's.
+              <InputGroup className="rounded-full">
+                <InputGroupAddon>
+                  <SearchIcon aria-hidden="true" />
+                </InputGroupAddon>
+                <InputGroupInput
+                  aria-label="Search files"
+                  data-testid="files-search"
+                  onChange={(event) => setQuery(event.currentTarget.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape" && query !== "") {
+                      event.preventDefault();
+                      setQuery("");
+                    }
+                  }}
+                  placeholder="Search files"
+                  value={query}
+                />
+              </InputGroup>
+            ) : null}
+            {noMatch ? (
+              <p className="rounded-lg border border-dashed border-border-soft px-3 py-4 text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="files-none">
+                No files match “{query.trim()}”.
+              </p>
+            ) : null}
+            <Area area="out" empty={`Nothing yet. When ${bot.name} makes a file for you, it lands in out/ and shows here.`} hint="out/" list={out.list} messages={messages} query={query} slug={slug} title={`From ${bot.name}`} />
             {phone ? (
-              <section className="grid gap-2" data-testid="files-inbox-computer">
-                <h2 className="text-[13px] font-semibold text-strong max-md:text-[15px]">You sent</h2>
-                <LocalOnlyNote />
-              </section>
+              searching ? null : (
+                <section className="grid gap-2" data-testid="files-inbox-computer">
+                  <h2 className="text-[13px] font-semibold text-strong max-md:text-[15px]">You sent</h2>
+                  <LocalOnlyNote />
+                </section>
+              )
             ) : (
-              <Area area="inbox" empty="Nothing yet. Files you attach in the chat land in inbox/." hint="inbox/" list={inbox.list} slug={slug} title="You sent" />
+              <Area area="inbox" empty="Nothing yet. Files you attach in the chat land in inbox/." hint="inbox/" list={inbox.list} query={query} slug={slug} title="You sent" />
             )}
           </div>
         ) : state.status === "loading" ? (

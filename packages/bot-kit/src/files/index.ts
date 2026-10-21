@@ -5,10 +5,22 @@
  */
 import { firstHiddenIndex } from "../bots/hidden.ts";
 
-/** The largest upload the launcher takes (one file). */
+/**
+ * The largest upload the launcher takes (one file, a video too): its route reads the whole body
+ * into memory under the control server's 30 s request timeout, so a bigger one needs a streamed
+ * route first (docs/hld/files.md).
+ */
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
-/** Files a message carries at most. */
-export const MAX_FILES_PER_MESSAGE = 10;
+/**
+ * Attachments a message carries at most: images and inbox/ files together. At or under T3's
+ * `PROVIDER_SEND_TURN_MAX_ATTACHMENTS` (100, contracts chatAttachment.ts; files.test.ts checks it
+ * through the adapter's checks).
+ */
+export const MAX_FILES_PER_MESSAGE = 20;
+/** One image sent to the model as an image (T3's `PROVIDER_SEND_TURN_MAX_IMAGE_BYTES`). */
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+/** A message's images together (T3's total, `getProviderAttachmentLimitError`). */
+export const MAX_IMAGE_TOTAL_BYTES = 80 * 1024 * 1024;
 /** Files one lookup (`listFiles(…, { paths })`) names at most (the launcher's MAX_LOOKUPS). */
 export const MAX_FILE_LOOKUPS = 50;
 
@@ -25,13 +37,37 @@ export interface FileEntry {
   readonly mime: string;
 }
 
-/** How a file can be shown: an image (raster only), a PDF, text, Markdown or a CSV table; null: download only. */
-export type PreviewKind = "image" | "pdf" | "markdown" | "csv" | "text";
+/** How a file can be shown: an image (raster only), a video, a PDF, text, Markdown or a CSV table; null: download only. */
+export type PreviewKind = "image" | "video" | "pdf" | "markdown" | "csv" | "text";
 
 const RASTER = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+/** The videos a browser plays (the launcher sniffs these from the bytes). */
+export const VIDEO_MIME_TYPES: ReadonlyArray<string> = ["video/mp4", "video/quicktime", "video/webm"];
+const VIDEO = new Set(VIDEO_MIME_TYPES);
+const VIDEO_EXTENSIONS = new Set(["mp4", "m4v", "mov", "webm"]);
+
+const bareType = (type: string) => type.split(";")[0]!.trim().toLowerCase();
+
+/** A raster image a browser shows (png, jpeg, gif, webp), by its type. */
+export function isRasterImage(type: string): boolean {
+  return RASTER.has(bareType(type));
+}
+
+/**
+ * A video file (mp4, mov, webm): by its type, or by its extension when the browser gave no type
+ * (or a generic one). A type that says something else wins over the name.
+ */
+export function isVideoFile(file: { readonly type: string; readonly name: string }): boolean {
+  const type = bareType(file.type);
+  if (VIDEO.has(type) || type === "video/x-m4v") return true;
+  if (type !== "" && type !== "application/octet-stream") return false;
+  const dot = file.name.lastIndexOf(".");
+  return dot > 0 && VIDEO_EXTENSIONS.has(file.name.slice(dot + 1).toLowerCase());
+}
 
 export function previewKind(mime: string): PreviewKind | null {
   if (RASTER.has(mime)) return "image";
+  if (VIDEO.has(mime)) return "video";
   if (mime === "application/pdf") return "pdf";
   if (mime === "text/markdown") return "markdown";
   if (mime === "text/csv" || mime === "text/tab-separated-values") return "csv";
@@ -60,6 +96,12 @@ export function fileKindLabel(mime: string, name: string): string {
       return "GIF image";
     case "image/webp":
       return "WebP image";
+    case "video/mp4":
+      return "MP4 video";
+    case "video/quicktime":
+      return "MOV video";
+    case "video/webm":
+      return "WebM video";
     case "text/markdown":
       return "Markdown";
     case "text/csv":
@@ -71,6 +113,47 @@ export function fileKindLabel(mime: string, name: string): string {
     default:
       return extension(name) || "File";
   }
+}
+
+/** A picked file, as the composer sees it (a DOM `File` fits). */
+export interface PickedFile {
+  readonly name: string;
+  readonly type: string;
+  readonly size: number;
+}
+
+/**
+ * Where one attachment goes (docs/hld/files.md): to the model as an image when its provider takes
+ * images and it fits T3's image limits; otherwise, in a Bot's chat, into the Bot's inbox/ (any file
+ * up to MAX_UPLOAD_BYTES: a video always goes there, T3 uploads images only), with a thumbnail for
+ * a raster image or a video; else refused, with why.
+ */
+export type AttachmentRoute =
+  | { readonly kind: "image" }
+  | { readonly kind: "inbox"; readonly thumbnail: "image" | "video" | null }
+  | { readonly kind: "refused"; readonly reason: string };
+
+export function attachmentRoute(
+  file: PickedFile,
+  options: { readonly canAttachImages: boolean; readonly canUpload: boolean; readonly imageBytesHeld: number },
+): AttachmentRoute {
+  const image = file.type.toLowerCase().startsWith("image/");
+  const fits = file.size <= MAX_IMAGE_BYTES && options.imageBytesHeld + file.size <= MAX_IMAGE_TOTAL_BYTES;
+  if (options.canAttachImages && image && (fits || !options.canUpload)) {
+    if (file.size > MAX_IMAGE_BYTES) return { kind: "refused", reason: `${file.name} is over 10 MB.` };
+    if (!fits) return { kind: "refused", reason: "Images can total 80 MB a message." };
+    return { kind: "image" };
+  }
+  if (!options.canUpload) return { kind: "refused", reason: "Only images can be attached here." };
+  if (file.size > MAX_UPLOAD_BYTES) return { kind: "refused", reason: `${file.name} is over 25 MB.` };
+  if (file.size === 0) return { kind: "refused", reason: `${file.name} is empty.` };
+  return { kind: "inbox", thumbnail: isRasterImage(file.type) ? "image" : isVideoFile(file) ? "video" : null };
+}
+
+/** The first ones that fit beside `held` under MAX_FILES_PER_MESSAGE, and how many were left out. */
+export function withinFileCap<T>(held: number, incoming: ReadonlyArray<T>): { readonly kept: ReadonlyArray<T>; readonly dropped: number } {
+  const room = Math.max(0, MAX_FILES_PER_MESSAGE - held);
+  return { kept: incoming.slice(0, room), dropped: Math.max(0, incoming.length - room) };
 }
 
 /** "812 B", "240 KB", "3.4 MB". */
@@ -248,3 +331,5 @@ export function parseCsv(
   if (cell !== "" || row.length > 0) endRow();
   return { rows, truncated };
 }
+
+export * from "./library.ts";

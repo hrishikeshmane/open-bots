@@ -3,9 +3,18 @@
 Status: built on `feat/files`, 2026-10-16. One page; the code says the rest.
 
 ## What the user gets
-- **In:** attach any file up to 25 MB in the chat. It lands in the Bot folder's `inbox/`, the
-  message names it (`[file] inbox/report.pdf · PDF · 240 KB`, one line per file), and the bubble
-  shows a file card. Images still go to the model as images when its provider takes them.
+- **In:** attach any file up to 25 MB in the chat, up to 20 a message (images and files together;
+  T3's per-turn cap, `PROVIDER_SEND_TURN_MAX_ATTACHMENTS`, is 100). It lands in the Bot folder's
+  `inbox/`, the message names it (`[file] inbox/report.pdf · PDF · 240 KB`, one line per file), and
+  the bubble shows a file card. Images still go to the model as images when its provider takes
+  them (10 MB each, 80 MB a message: T3's limits). Over 20: a quiet toast, the first 20 kept.
+- **Video (research 25 §5 #10):** mp4, mov and webm go to `inbox/` only, like any file: T3's upload
+  takes images alone (`UploadChatAttachment` is the image schema; its `file` attachments are
+  path-only), so there is no other path. The cap stays 25 MB: the route reads the whole body into
+  memory under the control server's 30 s `requestTimeout`, so a bigger video needs a streamed route
+  first. The composer shows a poster frame from the local file (`<video preload="metadata">`, never
+  played); the launcher sniffs the bytes (ftyp brand, EBML DocType) and the viewer plays it from a
+  same-origin Blob of that type, with controls and no autoplay.
 - **Out:** a Bot writes files into `out/` and links them (`[Q3 report](out/q3-report.pdf)`); the
   reply shows a file card with Preview and Download.
 - **Files** (the page `/bots/:slug/files`, and a Files section in the details pane): inbox and
@@ -52,7 +61,8 @@ streamed body.
 - **Responses:** `application/octet-stream`, `Content-Disposition: attachment` (RFC 5987 name),
   `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox; default-src 'none'`,
   `no-store`. The type is sniffed from the bytes (`X-OpenBots-Mime`, and in lists): PDF, PNG,
-  JPEG, GIF, WebP, text (UTF-8 without NULs: plain, Markdown, CSV by extension), else binary.
+  JPEG, GIF, WebP, mp4/mov/webm video, text (UTF-8 without NULs: plain, Markdown, CSV by
+  extension), else binary.
   SVG and HTML are text.
 
 ## Previews (bot-web), never HTML on our origin

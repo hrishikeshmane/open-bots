@@ -64,6 +64,9 @@ const FAKE = { instanceId: "fake", model: "default" };
 const CHIEF = "chief";
 const INBOX = "inbox";
 const SCOUT = "scout";
+const OFFICE = "office";
+const waveShots = "/tmp/wave3-shots";
+fs.mkdirSync(waveShots, { recursive: true });
 const out = path.resolve(values.out!);
 const shotsDir = path.join(out, "dock");
 fs.mkdirSync(shotsDir, { recursive: true });
@@ -173,6 +176,51 @@ function dockState() {
   };
 }
 
+/** The batch cards in the dock (research 25 §5 #8): rows, their targets and results, the two buttons. */
+function batchState() {
+  const all = (selector, scope = document) => [...scope.querySelectorAll(selector)];
+  const vis = (element) => !!element && element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && element.getBoundingClientRect().width > 1 && element.getBoundingClientRect().height > 1;
+  const phoneHeader = document.querySelector("[data-testid=chat-phone-header]");
+  const top = phoneHeader ? phoneHeader.getBoundingClientRect().bottom - 18 : 0;
+  const inView = (element) => {
+    if (!vis(element)) return false;
+    const box = element.getBoundingClientRect();
+    return box.top >= top && box.bottom <= innerHeight + 1 && box.left >= 0 && box.right <= innerWidth + 1;
+  };
+  const text = (element) => (element?.innerText ?? element?.textContent ?? "").replace(/\s+/g, " ").trim();
+  const button = (element) => (element ? { text: text(element), inView: inView(element), inMenu: !!element.closest("[role=menu], [data-slot=menu-popup]"), disabled: element.matches(":disabled") } : null);
+  const dock = document.querySelector("[data-testid=decision-dock]");
+  const feed = document.querySelector("[data-testid=chat-feed]");
+  return {
+    dock: dock ? { count: Number(dock.getAttribute("data-count")), cards: Number(dock.getAttribute("data-cards")) } : null,
+    cards: all("[data-testid=decision-dock] [data-testid=batch-card]").map((card) => ({
+      count: Number(card.getAttribute("data-batch-count")),
+      phase: card.getAttribute("data-phase"),
+      front: !!card.closest("[data-composer-banner-drawer]"),
+      title: text(card.querySelector("[id]")),
+      plan: text(card.querySelector("[data-testid=batch-plan]")) || null,
+      summary: text(card.querySelector("[data-testid=batch-summary]")) || null,
+      deny: button(card.querySelector("[data-testid=batch-deny-all]")),
+      allow: button(card.querySelector("[data-testid=batch-allow-all]")),
+      done: button(card.querySelector("[data-testid=batch-done]")),
+      rows: all("[data-testid=batch-row]", card).map((row) => ({
+        requestId: row.getAttribute("data-request-id"),
+        included: row.getAttribute("data-included"),
+        result: row.getAttribute("data-result"),
+        resultText: text(row.querySelector("[data-testid=batch-row-result]")),
+        target: text(row.querySelector("[data-testid=batch-row-target]")),
+        targetInView: inView(row.querySelector("[data-testid=batch-row-target]")),
+        flags: text(row.querySelector("[data-testid=batch-row-flags]")) || null,
+      })),
+    })),
+    singles: all("[data-testid=decision-dock] [data-dock-item]").filter((item) => item.getAttribute("data-dock-item") !== "batch").length,
+    feedDecisions: feed ? all("[data-testid=approval-card], [data-testid=draft-card], [data-testid=batch-card]", feed).length : null,
+    focusInDock: !!dock && dock.contains(document.activeElement),
+    safety: all("[data-testid=chat-access]").filter(vis).map((element) => ({ text: text(element), inView: element.getBoundingClientRect().top >= 0 && element.getBoundingClientRect().bottom <= innerHeight })),
+    width: { inner: innerWidth, dockRight: dock ? Math.round(dock.getBoundingClientRect().right) : null },
+  };
+}
+
 // ---- the run --------------------------------------------------------------------------------
 
 let exitCode = 0;
@@ -198,6 +246,7 @@ try {
     [CHIEF, "Chief of Staff", "#7c6cf2", "Keeps the week in order."],
     [INBOX, "Inbox Triage", "#0f9d8a", "Sorts mail so you don't have to."],
     [SCOUT, "Research Scout", "#e8590c", "Finds what you need to know."],
+    [OFFICE, "Office Manager", "#2f80ed", "Keeps notes and replies moving."],
   ] as const) {
     const workspaceRoot = path.join(listing.value.root, slug);
     await control.createBotFolder(slug);
@@ -216,7 +265,7 @@ try {
   await control.ensureBotsProvider();
   const handoffSettings = path.join(scratch, "control", "handoffs", "settings.json");
   for (let tries = 0; tries < 60 && !fs.existsSync(handoffSettings); tries += 1) await sleep(500);
-  check("three Bots on the private server, and its handoff worker runs", fs.existsSync(handoffSettings));
+  check("four Bots on the private server, and its handoff worker runs", fs.existsSync(handoffSettings));
 
   const idle = async (slug: string, ms = 60_000) => {
     const deadline = Date.now() + ms;
@@ -611,6 +660,109 @@ try {
   check("MUST 1: a second tap the moment the next card takes the spot does nothing (its buttons wait)", tap !== null && tap !== undefined && tap.first !== tap.second && tap.live === false && second !== null, { tap, pending: second?.requestId ?? null });
   const settled = (double.get("double-settled") ?? null) as State | null;
   check("MUST 1: …then the next card is answerable, still waiting, Deny and Allow once live", settled?.dock?.count === 1 && settled.cards[0]?.allow[0]?.disabled === false && settled.cards[0]?.deny[0]?.disabled === false, settled?.cards[0]);
+
+  // ---- batch approvals (research 25 §5 #8): three file writes asked together, then two sends ----
+  await idle(OFFICE);
+  await withT3Script(t3(), (client) => client.send(homes[OFFICE]!, "/script batch"));
+  const livePending = async (count: number, ms = 30_000) => {
+    const until = Date.now() + ms;
+    for (;;) {
+      const chat = await withT3Script(t3(), (client) => client.threadChat(homes[OFFICE]!));
+      const live = chat.pending.approvals.filter((approval) => approval.live);
+      if (live.length >= count) return live;
+      if (Date.now() > until) return live;
+      await sleep(300);
+    }
+  };
+  const writes = await livePending(3);
+  check("Office Manager asks three file writes at once (three cards pending together)", writes.length === 3 && writes.every((approval) => approval.requestKind === "file-change"), writes.map((approval) => approval.requestKind));
+  const batchState1 = (label: string) => json(label, `return (${batchState.toString()})();`);
+  const waveShot = (name: string): ReadonlyArray<Step> => [...dark, { sleep: 450 }, { screenshot: path.join(waveShots, `${name}-dark.png`) }, ...light, { sleep: 450 }, { screenshot: path.join(waveShots, `${name}-light.png`) }, ...dark];
+  const batchOf = (count: number) => `document.querySelector('[data-testid=decision-dock] [data-testid=batch-card][data-batch-count="${count}"]')`;
+  const batchRun = browse("batch", [
+    { goto: `${web}/bots/${OFFICE}` },
+    waitUntil(batchOf(3), 30_000),
+    ...settle("[data-testid=decision-dock]"),
+    batchState1("batch-1440"),
+    state("batch-1440-dock"),
+    ...waveShot("a-batch-1440"),
+    ...shots("20-batch-1440"),
+    { viewport: [390, 844] },
+    { touch: true },
+    { goto: `${web}/bots/${OFFICE}` },
+    waitUntil(batchOf(3), 30_000),
+    ...settle("[data-testid=decision-dock]"),
+    batchState1("batch-390"),
+    ...waveShot("a-batch-390"),
+    ...shots("21-batch-390"),
+    // Enter on Allow all answers nothing (the key that sends and answers elsewhere).
+    { eval: "document.querySelector('[data-testid=batch-allow-all]')?.focus(), 'noop'" },
+    press("Enter"),
+    { sleep: 1_500 },
+    batchState1("batch-390-enter"),
+    { touch: false },
+    { viewport: [1440, 900] },
+    { goto: `${web}/bots/${OFFICE}` },
+    waitUntil(batchOf(3), 30_000),
+    ...settle("[data-testid=decision-dock]"),
+    // Exclude the second row, then Allow all: it is denied, the other two allowed.
+    { click: "[data-testid=batch-card] [data-testid=batch-row]:nth-of-type(2) [data-testid=batch-row-include]" },
+    { sleep: 400 },
+    batchState1("batch-excluded"),
+    { click: "[data-testid=batch-allow-all]" },
+    waitUntil("document.querySelector('[data-testid=batch-card][data-phase=done]')", 20_000),
+    { sleep: 800 },
+    batchState1("batch-answered"),
+    ...shots("22-batch-answered-1440"),
+    // The two sends come next, together: a second batch, first sends to new people (each row starts excluded).
+    waitUntil(batchOf(2), 20_000),
+    { sleep: 1_200 },
+    batchState1("sends"),
+    // The answered card is still there (never auto-dismissed) until Done.
+    { click: "[data-testid=batch-card][data-phase=done] [data-testid=batch-done]" },
+    { sleep: 600 },
+    batchState1("after-done"),
+    ...shots("23-batch-sends-1440"),
+    { click: "[data-testid=batch-card] [data-testid=batch-deny-all]" },
+    waitUntil("document.querySelector('[data-testid=batch-card][data-phase=done]')", 20_000),
+    { sleep: 800 },
+    batchState1("sends-denied"),
+  ]);
+  type BatchState = ReturnType<typeof batchState>;
+  const bs = (label: string) => (batchRun.get(label) ?? null) as BatchState | null;
+  for (const size of ["1440", "390"]) {
+    const view = bs(`batch-${size}`);
+    const card = view?.cards[0] ?? null;
+    check(`batch (${size}): one card lists the three writes instead of three cards`, view?.dock?.count === 3 && view.dock.cards === 1 && view.cards.length === 1 && card?.count === 3 && card.rows.length === 3 && view.singles === 0, view && { dock: view.dock, cards: view.cards.map((entry) => entry.count), singles: view.singles });
+    check(`batch I1 (${size}): every row's target in full and in view; Deny all and Allow all visible, neither in a menu`, card !== null && card.rows.every((row) => row.targetInView && /^notes\/(monday|tuesday|wednesday)\.md$/.test(row.target)) && card.deny?.inView === true && card.deny.inMenu === false && card.allow?.inView === true && card.allow.inMenu === false && card.deny.disabled === false && card.allow.disabled === false, card);
+    check(`batch I6/I3/I5 (${size}): nothing in the feed, nothing took the focus, "Asks first" stays`, view?.feedDecisions === 0 && view.focusInDock === false && view.safety.length === 1 && view.safety[0]!.text.startsWith("Asks first") && view.safety[0]!.inView, view && { feed: view.feedDecisions, focus: view.focusInDock, safety: view.safety });
+    check(`batch I7 (${size}): the card stays inside the viewport`, view !== null && view.width.inner === Number(size) && view.width.dockRight !== null && view.width.dockRight <= view.width.inner, view?.width);
+  }
+  const batchEntered = bs("batch-390-enter");
+  check("batch I3: Enter on Allow all answers nothing (all three still wait)", batchEntered?.dock?.count === 3 && batchEntered.cards[0]?.phase === "waiting" && batchEntered.cards[0].rows.every((row) => row.result === null), batchEntered && { dock: batchEntered.dock, card: batchEntered.cards[0] });
+  const excluded = bs("batch-excluded");
+  check("batch: an excluded row says what Allow all will do ('Allows 2, denies 1')", excluded?.cards[0]?.plan === "Allows 2, denies 1" && excluded.cards[0].rows.map((row) => row.included).join() === "true,false,true", excluded?.cards[0]);
+  const answeredBatch = bs("batch-answered")?.cards.find((card) => card.phase === "done") ?? null;
+  check(
+    "batch: Allow all answers each row and shows its result (2 allowed, 1 denied), the card stays",
+    answeredBatch !== null && answeredBatch.rows.map((row) => row.result).join() === "allowed,denied,allowed" && answeredBatch.summary === "2 allowed, 1 denied" && answeredBatch.done?.inView === true,
+    answeredBatch,
+  );
+  const officeChat = await withT3Script(t3(), (client) => client.threadChat(homes[OFFICE]!));
+  const decided = (answeredBatch?.rows ?? []).map((row) => officeChat.requests.find((request) => request.id === row.requestId)?.decision ?? null);
+  check("batch: the server has each item's own answer, in the rows' order (accept, decline, accept)", decided.join() === "accept,decline,accept", decided);
+  const behind = bs("sends");
+  check("batch: the answered card stays in front, the next batch waits behind it", behind?.cards.length === 2 && behind.cards.find((card) => card.phase === "done")?.front === true && behind.cards.find((card) => card.phase === "waiting")?.front === false, behind?.cards.map((card) => [card.phase, card.front, card.count]));
+  const afterDone = bs("after-done");
+  check("batch: Done takes the answered card away; the sends still wait", afterDone?.cards.length === 1 && afterDone.cards[0]?.phase === "waiting", afterDone?.cards.map((card) => card.phase));
+  const sends = afterDone?.cards.find((card) => card.phase === "waiting") ?? null;
+  check(
+    "batch: the two sends that came next are a second batch; first sends to new people start excluded with their warning, so Allow all waits for a tick",
+    sends !== null && sends.count === 2 && sends.title === "Send 2 emails?" && sends.rows.every((row) => row.included === "false" && row.flags !== null && /@/.test(row.target) && row.targetInView) && sends.allow?.disabled === true && sends.deny?.inView === true && sends.deny?.disabled === false,
+    sends,
+  );
+  const sendsDenied = bs("sends-denied")?.cards[0] ?? null;
+  check("batch: Deny all denies every row", sendsDenied?.phase === "done" && sendsDenied.rows.every((row) => row.result === "denied"), sendsDenied);
   }
   // ---- a question docks too (T3's user-input panel, our letters) --------------------------------
   await idle(SCOUT);

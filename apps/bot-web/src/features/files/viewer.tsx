@@ -1,7 +1,8 @@
 /**
  * The file viewer (docs/hld/files.md "Previews"): one dialog in the shell that any card or row
  * opens with `previewBotFile`. What it shows never runs: a raster image in an `<img>` from a Blob of
- * its sniffed type, text and CSV as text nodes, Markdown through BotMarkdown (no raw HTML, links to
+ * its sniffed type, a video (mp4, mov, webm) in a `<video>` with controls from a Blob of its sniffed
+ * type (same origin, never autoplayed), text and CSV as text nodes, Markdown through BotMarkdown (no raw HTML, links to
  * paths inert). A PDF opens in the browser's own viewer in a new tab. Anything else: Download.
  */
 import { revealText } from "@open-bots/bot-kit/bots";
@@ -148,6 +149,12 @@ function Body(props: { readonly loaded: Loaded; readonly name: string; readonly 
       return (
         <div className="grid place-items-center rounded-lg bg-control p-2">
           <img alt={props.name} className="max-h-[65vh] max-w-full rounded-md object-contain" data-testid="file-viewer-image" src={preview.url} />
+        </div>
+      );
+    case "video":
+      return (
+        <div className="grid place-items-center rounded-lg bg-control p-2">
+          <video aria-label={props.name} className="max-h-[65vh] w-full rounded-md" controls data-testid="file-viewer-video" playsInline preload="metadata" src={preview.url} />
         </div>
       );
     case "pdf":

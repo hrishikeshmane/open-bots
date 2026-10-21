@@ -9,6 +9,7 @@ import {
   feedDisclosureReducer,
   INITIAL_DISCLOSURE,
   isComputerConfirmApproval,
+  isMaintenanceCommand,
   resolveDispatch,
   routineChipSources,
   routineFeedEvents,
@@ -21,6 +22,7 @@ import {
   type LocalMessage,
 } from "@open-bots/bot-kit/chat";
 import type { ChatLink } from "@open-bots/bot-kit/bots";
+import { appendBudgetLine, stripBudgetLine } from "@open-bots/bot-kit/limits";
 import { visitWatermark } from "@open-bots/bot-kit/roster";
 import { routineClock } from "@open-bots/bot-kit/routines";
 import type { RunBlocker } from "@open-bots/bot-kit/readiness";
@@ -46,6 +48,7 @@ import { useServerInfo } from "../../connection/hooks";
 import { useComputerPendingSummary } from "../../connection/launcherComputer";
 import { appAtomRegistry } from "../../lib/atomRegistry";
 import { runCommand } from "../../lib/commands";
+import { currentBudgetLine } from "../../lib/limits";
 import { chipsOnOwnClock } from "../../lib/routineChips";
 import { browserTimeZone, useRoutineClock } from "../../lib/routineClock";
 import { observeRoutines, useRoutineLog } from "../../lib/routineLog";
@@ -345,12 +348,18 @@ export function useChat(
         });
       }
       const stopsAtStart = stops.current;
+      // A Bot's chat: the message ends with today's budget line for the Bot (bot-kit limits/budgetLine.ts),
+      // from the launcher's count; without it when that can't be read. Never on a slash command
+      // (Tidy up's `/compact`, the fake agent's `/script`): the line would change what it is.
+      const budgeted = isBot && botSlug !== null && !trimmed.startsWith("/") && !isMaintenanceCommand(trimmed);
+      // What T3 gets (and a Retry sends again); the bubble keeps the owner's words.
+      const sent = budgeted ? appendBudgetLine(trimmed, await currentBudgetLine(botSlug)) : trimmed;
       // Every dispatch names its command: a Retry of a new message sends the same one again.
       const dispatchAs = (mode: typeof dispatch, id: string, commandId: string = newId()) =>
         runCommand(t3.thread.send, {
           environmentId,
           threadId,
-          text: trimmed,
+          text: sent,
           messageId: id,
           commandId,
           dispatchMode: mode,
@@ -360,7 +369,7 @@ export function useChat(
       const result = await dispatchAs(dispatch, messageId, commandId);
       if (result.ok) return true;
       if (optimistic) {
-        failedSends.current.set(messageId, { text: trimmed, images: options.images ?? [], commandId, dispatch, failure: sendFailure(result) ?? "unknown" });
+        failedSends.current.set(messageId, { text: sent, images: options.images ?? [], commandId, dispatch, failure: sendFailure(result) ?? "unknown" });
         setLocalMessages((current) => current.map((message) => (message.messageId === messageId ? { ...message, status: "failed", error: result.error } : message)));
         return false;
       }
@@ -582,9 +591,16 @@ export function useChat(
   }, [leftOpen, environmentId, threadId]);
 
   // The composer's history recall: the same array until a message is added (not per streamed token).
+  /** Delete beside Retry: a new message that failed leaves the chat (it never reached T3, so nothing else holds it). */
+  const discardLocal = useCallback((messageId: string) => {
+    if (!failedSends.current.has(messageId) || retrying.current.has(messageId)) return;
+    failedSends.current.delete(messageId);
+    setLocalMessages((current) => current.filter((message) => message.messageId !== messageId));
+  }, []);
+
   const userTextsRef = useRef<ReadonlyArray<string>>([]);
   const userTexts = useMemo(() => {
-    const next = (chat?.items ?? []).flatMap((item) => (item.kind === "user" && !item.scheduledTaskId && item.createdBy !== "agent" ? [item.text] : []));
+    const next = (chat?.items ?? []).flatMap((item) => (item.kind === "user" && !item.scheduledTaskId && item.createdBy !== "agent" ? [stripBudgetLine(item.text)] : []));
     const previous = userTextsRef.current;
     if (next.length === previous.length && next.every((text, index) => text === previous[index])) return previous;
     userTextsRef.current = next;
@@ -604,6 +620,7 @@ export function useChat(
     userTexts,
     send,
     retryLocal,
+    discardLocal,
     stop,
     respond,
     editDraft,

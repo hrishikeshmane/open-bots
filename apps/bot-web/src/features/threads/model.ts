@@ -1,3 +1,4 @@
+import { stripBudgetSnippet } from "@open-bots/bot-kit/limits";
 import type { ShellView } from "@open-bots/t3-adapter";
 
 export interface ProjectWithThreads {
@@ -25,7 +26,8 @@ export function groupThreadsByProject(shell: Pick<ShellView, "projects" | "threa
           id: thread.id,
           title: thread.title,
           status: thread.status,
-          preview: thread.lastMessage?.text ?? null,
+          // A person's message without the budget line OpenBots added for the Bot.
+          preview: thread.lastMessage ? (thread.lastMessage.role === "user" ? stripBudgetSnippet(thread.lastMessage.text) : thread.lastMessage.text) : null,
         })),
     }))
     .toSorted((a, b) => a.title.localeCompare(b.title));

@@ -114,11 +114,19 @@ export function dayKey(epoch: number, timeZone?: string): string {
   });
 }
 
+/** The calendar day before a day key (`2026-03-09` → `2026-03-08`): by the calendar, never 24 hours back. */
+export function previousDayKey(day: string): string {
+  const [year, month, date] = day.split("-").map(Number) as [number, number, number];
+  return dayKey(Date.UTC(year, month - 1, date - 1), "UTC");
+}
+
 /** "Today", "Yesterday", "Monday" (this week) or "Oct 12" / "Oct 12, 2025". */
 export function dayCaption(epoch: number, now: number, locale?: string, timeZone?: string): string {
   const day = dayKey(epoch, timeZone);
-  if (day === dayKey(now, timeZone)) return "Today";
-  if (day === dayKey(now - 86_400_000, timeZone)) return "Yesterday";
+  const today = dayKey(now, timeZone);
+  if (day === today) return "Today";
+  // The day before by the calendar: just after midnight following a 23-hour day (DST starts), 24 hours back is two days back.
+  if (day === previousDayKey(today)) return "Yesterday";
   if (now - epoch < 6 * 86_400_000 && epoch < now) return formatter("weekday", locale, timeZone, { weekday: "long" }).format(epoch);
   const sameYear = day.slice(0, 4) === dayKey(now, timeZone).slice(0, 4);
   return sameYear

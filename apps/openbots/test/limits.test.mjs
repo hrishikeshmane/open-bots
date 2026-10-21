@@ -119,6 +119,32 @@ describe("the limits worker", () => {
     assert.equal(events.length, 1);
   });
 
+  it("serves each routine's cost (last settled run, 7-day average) and the week's totals from eight days of runs", async () => {
+    const tokens = (uncachedInput) => [{ tokens: { uncachedInput, cachedInput: 0, cacheCreation: 0, output: 0, reasoning: 0 } }];
+    const costT3 = fakeT3(time, [routine({ id: "b1", projectId: "project-b", threadId: "thread-b", runCount: 5, lastRunAt: "2026-10-14T15:30:00.000Z" })], new Map([
+      [
+        "thread-b",
+        [
+          fire("b1", "2026-10-05T17:00:00.000Z", { turns: tokens(9_000) }),
+          fire("b1", "2026-10-07T17:00:00.000Z", { turns: tokens(7_000) }),
+          fire("b1", "2026-10-09T17:00:00.000Z", { turns: tokens(5_000) }),
+          fire("b1", "2026-10-13T17:00:00.000Z", { turns: tokens(2_000) }),
+          fire("b1", "2026-10-14T15:00:00.000Z", { turns: tokens(4_000) }),
+          fire("b1", "2026-10-14T15:30:00.000Z", { trigger: "manual", settled: false, status: "running", turns: tokens(1_000) }),
+        ],
+      ],
+    ]));
+    const costs = createLimitsService({ paths: state.paths, connect: costT3.connect, listBots: () => bots, now: time.now, timeZone: LA });
+    await costs.cycle();
+    const bea = await costs.botStatus("bea");
+    const kept = readLimitsLedger(state.paths, await loadLimitsKit()).bots.bea.runs.map((run) => run.at);
+    assert.ok(!kept.includes("2026-10-05T17:00:00.000Z"), "older than eight days: not kept");
+    assert.ok(kept.includes("2026-10-07T17:00:00.000Z"), "eight days back: kept (the cap needed only three)");
+    // The running Run now is a run of the week, never part of the average; the last cost is the newest settled run's.
+    assert.deepEqual(bea.routineCosts.b1, { lastRunAt: "2026-10-14T15:30:00.000Z", last: 4_000, average: 3_667, runs: 4, measured: 3 });
+    assert.deepEqual(bea.week, { from: "2026-10-08", to: "2026-10-14", timeZone: LA, runs: 4, weightedTokens: 11_000, runsWithoutTokens: 1 });
+  });
+
   it("counts a fresh-chat routine's runs in the Bot's other threads (side chats), and pauses it at the cap", async () => {
     // Bea's routine runs in a new chat each time (no thread): its runs are in threads of its project.
     const freshT3 = fakeT3(time, [routine({ id: "b2", projectId: "project-b", threadId: null, runCount: 3, lastRunAt: "2026-10-14T15:30:00.000Z" })], new Map([
@@ -609,6 +635,11 @@ describe("the limits API", () => {
     assert.equal(bot.status, 200);
     assert.deepEqual(bot.json.limits, { runsPerDay: 48, weightedTokensPerDay: null });
     assert.equal(bot.json.today.automaticRuns, 0);
+    // The cost per routine rides on the same read (no run yet: none), the week on the owner's clock.
+    assert.deepEqual(bot.json.routineCosts, {});
+    assert.equal(bot.json.week.runs, 0);
+    assert.equal(bot.json.week.timeZone, LA);
+    assert.equal(overview.json.bots[0].week.timeZone, LA);
     assert.equal((await request(port, { url: "/v1/bots/Not_A_Slug/limits", token })).status, 400);
     assert.equal((await request(port, { url: "/v1/limits", token: "wrong" })).status, 401);
   });

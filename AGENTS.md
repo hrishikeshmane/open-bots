@@ -789,9 +789,20 @@ export default defineFeature({
     T3's WorkLog row (bot-kit `foldsWithTurn`: "Allowed once", your answers, memory updates and the
     server's restart note fold; a failed step, a deny, anything a rule or grant allowed, routines and
     provenance never do), and consecutive steps sit behind T3's summary line (adapter
-    `summarizeWorkSteps`). Test ids: `decision-dock` (`data-count`), `[data-dock-item]` (its row's
-    `data-row-key`), `dock-count`, `approval-target`, `approval-more`, `always-allow-label`,
-    `handoff-more`, `handoff-always`, `step-group`.
+    `summarizeWorkSteps`). Batch approvals (research 25 §5 #8): bot-kit `groupDecisions`
+    (batches.ts) makes consecutive file changes, or sends through one app, of one run and chat one
+    `BatchApproval` card (bot-ui; ≤ `BATCH_MAX` 20 each, a lone item stays its own card; never
+    commands, deletes, app writes, a Deny-only or still-loading item, or a draft whose destination
+    needs View full request). DockBatch.tsx answers its items one by one through Feed.tsx
+    `respondToApproval` / `respondToDraft` (the single cards' path), unticked rows denied; a draft a
+    single card would make you confirm starts unticked with its warning; the answered card stays
+    with each row's result until Done. Fake agent: `/script batch` (`together` steps ask at once).
+    Test ids: `decision-dock` (`data-count` decisions, `data-cards` cards), `[data-dock-item]` (its row's
+    `data-row-key`; `batch` for a batch), `dock-count`, `approval-target`, `approval-more`, `always-allow-label`,
+    `handoff-more`, `handoff-always`, `step-group`; `batch-card` (`data-batch-count`, `data-phase`
+    waiting/running/done), `batch-row` (`data-request-id`, `data-included`, `data-result`),
+    `batch-row-include`, `batch-row-toggle`, `batch-row-target`, `batch-row-flags`,
+    `batch-row-result`, `batch-plan`, `batch-summary`, `batch-allow-all`, `batch-deny-all`, `batch-done`.
   Real Claude through the pinned T3 (FOUNDATION "Upstream asks" 3-5): reply text arrives whole per
   block (the pending row says "Working" until something shows, "Thinking" only for a real thought,
   and "Writing" once a thought ends or, on Bedrock where thoughts arrive empty, once the provider
@@ -853,7 +864,7 @@ export default defineFeature({
   private server with the fake agent (build bot-web first; shots at 1440 and 390, both themes).
 - **Message actions** (research 18 item 10, `features/chat/MessageRows.tsx`, bot-ui
   `chat/MessageActions.tsx`, bot-kit `chat/messageActions.ts`): on a desktop each message has a
-  toolbar beside it while hovered or focused (its time, React, Quote, Copy; your own messages Send
+  toolbar beside it while hovered or focused (its time, React, Quote, Copy, Copy link; your own messages Send
   again, the last one Edit as a new message), never animated; a finger's or a pen's long press (the
   shared hold, `~/lib/hold` `useLongPress` touch-only, timed by `holdMs()`: phones and touch tablets) opens the same in a sheet, with Select text
   (which lifts the press on that message: `data-hold` blocks selection on touch screens) and Copy
@@ -868,10 +879,28 @@ export default defineFeature({
   (`EXPAND_EVENT`). Settings › Appearance › Colored bubbles (`prefs.chat.tintedBubbles`): the chat
   view is a `data-bot-scope`, where theme.css computes the Bot-derived surfaces again (at :root they
   kept the default color). T3 can't rewind a Bot's chat (no checkpoints without git; only its
-  Claude and Codex adapters roll back), so Send again and Edit always add a message. QA:
-  `node scripts/qa/chat-polish-e2e.ts --web-port N [--t3-port … --control-port …] --out DIR`
-  (fake script `long-reply`; 28 checks; headless Chrome here has no colour emoji font).
-- **Files** (`features/files/`, docs/hld/files.md): a Bot's chat attaches any file (25 MB): the
+  Claude and Codex adapters roll back), so Send again and Edit always add a message.
+  **Message links** (`lib/messageLink.ts`): `/bots/<slug>#message=<id>` (a side chat:
+  `/bots/<slug>/chats/<thread>#message=<id>`). The id is your message's id or a reply's T3 message
+  id (the assistant item's `messageId`; feed rows carry it as `messageId`, and the reply's item id
+  also resolves). Every message row has `data-message-id` (bot-kit `linkIdOf`). Copy link
+  (`message-copy-link`, the sheet's `sheet-message-copy-link`; a Bot's chats only) copies
+  `location.origin + messagePath(…)` with a "Link copied" toast. Opening one
+  (`features/chat/MessageLink.tsx` `useMessageLink`, like CardLink: the router's hash, hashchange,
+  popstate, `openbots:navigated`) waits for the chat to be live, loads older pages until the row is
+  there (at most `MESSAGE_LINK_MAX_PAGES`, bot-kit `messageJumpStep`), jumps to it with no travel,
+  rings it (`lib/cards` `scrollToLinkedMessage`: `[data-attention]`, and `data-linked` on the row
+  until the next link), then drops the hash; not found: `message-link-missing` ("That message isn't
+  in this chat any more."). Rooms have no links. A failed new message shows Retry
+  (`user-message-retry`) and Delete (`user-message-delete`: useChat `discardLocal`, nothing sent).
+  QA: `node scripts/qa/chat-polish-e2e.ts --web-port N [--t3-port … --control-port …] --out DIR
+  [--shots DIR]` (fake script `long-reply`; 36 checks; a failed send is a page-side WebSocket
+  failure for one text; headless Chrome here has no colour emoji font).
+- **Files** (`features/files/`, docs/hld/files.md): a Bot's chat attaches any file (25 MB; up to 20 a
+  message, bot-kit files `MAX_FILES_PER_MESSAGE`, tested ≤ T3's 100 through `@open-bots/t3-adapter/checks`;
+  where each goes is `attachmentRoute`, the same for pick, paste and drop; past 20 a toast, first 20 kept;
+  a video (mp4/mov/webm) always goes to inbox/: composer `composer-image`, `composer-file` with
+  `data-kind` image/video/file, `composer-video` the poster; the viewer's `file-viewer-video`): the
   composer uploads it into the Bot's `inbox/` on send (launcher `control/files.mjs`, the name the
   server makes) and the message names it (`[file] inbox/<name> · <kind> · <size>`, bot-kit `files`
   `withFileTrailers`); the bubble shows cards instead (`features/chat/FileCards.tsx`,
@@ -880,11 +909,17 @@ export default defineFeature({
   under one work budget in the launcher (5,000 entries, 500 folders; `truncated`), so a Bot's
   folder of 100k entries can't hold the event loop. Every card, row and page opens the shell's one viewer
   (`previewBotFile`; raster images, PDF in a new tab, text, Markdown, CSV) or downloads
-  (`downloadFile`); `/bots/:slug/files` lists out/ and inbox/, the details pane has a Files
-  section. Bytes only through the launcher (`lib/files.ts`), never a URL a file controls. Phone
+  (`downloadFile`); `/bots/:slug/files` (the Library) lists out/ and inbox/ by day, newest first
+  (bot-kit files `groupFilesByDay`, the chat's `dayCaption`: `files-day` with `data-day`
+  YYYY-MM-DD, `files-day-caption`), one search for both (`files-search`, `filterFilesByName`;
+  `files-none`), and on a made file "Open in chat" (`file-row-chat`, `href` = lib/messageLink
+  `messagePath`, `data-message-id` = the reply's T3 `messageId`, as the feed rows' `data-message-id`):
+  the newest reply that links it (`outFileMessages`, the cards' parser; home chat only), none when
+  no reply does; the details pane has a Files section (the newest three, no days). Bytes only through the launcher (`lib/files.ts`), never a URL a file controls. Phone
   scopes for phase C: `FILE_ROUTE_SCOPES`. QA: `node scripts/qa/files-e2e.ts --web-port N
-  [--t3-port … --control-port …] --out DIR` (build bot-web first; 27 checks, shots at 1440 dark and
-  light, 390 dark).
+  [--t3-port … --control-port …] --out DIR` (build bot-web first; 56 checks, shots at 1440 dark and
+  light, 390 dark; `attachments-<w>-<theme>.png` the mixed composer; the mp4 is
+  `scripts/qa/fixtures/clip.mp4`, 3 KB, recorded by Chrome's MediaRecorder).
 - **Handoffs** (docs/hld/handoffs-rooms.md "Phase 1 measurements" and "Phase 1 as built"; Fable r1): a
   Bot hands a request to another of the owner's Bots by ending a reply with one `openbots-handoff`
   block (bot-kit `handoffs`: `parseHandoffBlock`, strict; the persona's working rule teaches it).
@@ -1286,6 +1321,21 @@ evidence: FOUNDATION.md §14.
   the window later says `manual`) before the cap decides; `caughtUp` in the Bot's limits status. With
   the switch off a missed slot is a quiet chip (`MissedLine quiet`, `data-quiet`: "Morning brief ·
   Missed · Run now", why in its tooltip) and the row's "Missed 7:30 AM" marker is muted (`missedQuietly`).
+- **The budget line and cost per routine** (research 25 §5 #11; bot-kit `limits/budgetLine.ts`,
+  `limits/costs.ts`): every owner message sent from a Bot's chat (useChat `send`: home and side
+  chats, not a slash command, not rooms or handoffs) ends with one final line
+  `<openbots-budget day="…">Automatic work today: 3 of 48 runs (45 left); …</openbots-budget>` from
+  the launcher's limits (`currentBudgetLine`; none when it can't be read or isn't counting), the
+  owner's own `<openbots-budget` text neutralised to `‹`; `OPEN_BOTS_RULES` explains it. Strip it
+  (`stripBudgetLine`, exactly our final line; `stripBudgetSnippet` for search snippets and previews)
+  wherever owner text is shown or reused: the feed's user rows (so copy, quote, edit and Send
+  again), up-arrow recall, the queue tray, roster previews, search results. The ledger keeps eight
+  days of runs (`KEEP_RUNS_MS`; ledger file cap 32 MB); `GET /v1/bots/:botId/limits` adds
+  `routineCosts` (by routine: `last`, `average`, `runs`, `measured`, `lastRunAt`; settled runs that
+  reported tokens only) and `week` (the last 7 calendar days on the owner's zone, the routine
+  clock's). Test ids: `routine-cost` (a row's "12.4k tokens · avg 9.8k"), `routines-week-total`
+  (`data-runs`, `data-tokens`), `week-run` `data-cost` (its tooltip; `week-run-cost` on a phone),
+  `routine-dialog-cost`.
 - **QA**: `node scripts/qa/control-sidecar.mjs --port 4796 --web-port N --limits-worker
   --limits-only <botId> [--limits-interval 5000]` runs this checkout's worker for one Bot only (a
   lock keeps a second worker off a state); `node scripts/qa/honest-routines-e2e.ts [--t3-port 4911
@@ -1299,7 +1349,8 @@ evidence: FOUNDATION.md §14.
   ~8 min, dark shots at 1440 and 390); `node scripts/qa/routine-calendar-e2e.ts [--t3-port 4921
   --control-port 4922 --web-port 5321] --out DIR` (a private stack with 20 routines, stopped across a
   slot: the switch on runs once at start and counts, off is the quiet chip; the week at 1440 and 390
-  in both themes, first blocks at T3's next runs, a tapped block's next three runs T3's; ~16 min).
+  in both themes, first blocks at T3's next runs, a tapped block's next three runs T3's; the cost per
+  routine from a seeded ledger, and the budget line reaching the fake agent's echo; ~18 min).
   Fake scripts: `quiet`, `routine-failure`, `routine-proposal`,
   `plan-limit` (the shared `fake` instance runs the main checkout's agent: use inline `/script {…}`
   there until they merge). Test ids: `limit-card` (`limit-card-title`, `limit-keep`, `limit-raise`,
@@ -1488,7 +1539,7 @@ evidence: FOUNDATION.md §14.
   `counts-m5b-before.json`, compared in `counts-m5b.md`); ~13 min.
 - **Decisions dock and turn folds (v0.4 M5 part A)**: `node scripts/qa/dock-e2e.ts [--t3-port 4961
   --control-port 4962 --web-port 5361] --out DIR` on a private throwaway stack (an approval, a handoff
-  and an approval in one chat, a question, a tools turn): plan §5's invariants at 1440 and 390 (every
+  and an approval in one chat, a question, a tools turn, and a batch: three writes, then two sends): plan §5's invariants at 1440 and 390 (every
   pending approval's target, Deny and Allow once in view without scrolling, the one behind expanded
   too; Deny never in "⋯"; Enter never Always allow; scoped Always-allow labels; "Asks first"; nothing
   folded or auto-dismissed), the composer usable while a card waits, and change 6's folds. Shots in
@@ -1506,6 +1557,9 @@ evidence: FOUNDATION.md §14.
   `home-chat-menu`, `home-chat-tidy-up`, `home-chat-start-fresh`; a Tidy up chip is an `event-chip`
   with `data-icon="compaction"`. On real Claude: `node scripts/qa/changelog-wave1-real.ts --t3-port 4761
   --control-port 4762 [--dry-run]` (Haiku, 4 calls: Tidy up after one turn, one `@everyone` in a room of two).
+- **Wave 3 on real Claude**: `node scripts/qa/wave3-real.ts [--t3-port 4681 --control-port 4682 --web-port 5081] [--shots DIR] [--dry-run]`
+  (Haiku, 2 owner turns through the built web app: three writes asked at once through three parallel subagents show
+  as ONE `batch-card`, Deny all; "How much have you used today?" carries the `<openbots-budget>` line and the reply names it).
 - **Fake provider**: `packages/fake-agent` is registered on the isolated server as instance
   `fake` (driver `acpRegistry`, local command). `/script <name>` plays a step script
   (`demo` walks the mockup; `inbox-draft`, `approval`, `memory-edit`, `question`, `secret`, `plan`, `tools`,

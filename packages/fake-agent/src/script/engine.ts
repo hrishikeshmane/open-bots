@@ -461,6 +461,9 @@ export function runScript<E>(ops: Ops, host: ScriptHost<E>, context: RunContext)
           .pipe(Effect.as(null));
       case "tool":
         return tool(op.tool);
+      case "together":
+        // Every tool at once; the first that ends the turn (a Stop, a branch's end) decides it.
+        return Effect.forEach(op.tools, tool, { concurrency: "unbounded" }).pipe(Effect.map((outcomes) => outcomes.find((outcome) => outcome !== null) ?? null));
       case "question":
         return question(op.question);
       case "secret":

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { decodeReactions, EMPTY_REACTIONS, MAX_REACTIONS, QUOTE_MAX, quotedMessageKey, quoteOf, reactionKey, splitQuote, toggleReaction, withoutQuote, withQuote } from "./messageActions.ts";
+import { decodeReactions, linkedMessageKey, linkIdOf, MESSAGE_LINK_MAX_PAGES, messageJumpStep, EMPTY_REACTIONS, MAX_REACTIONS, QUOTE_MAX, quotedMessageKey, quoteOf, reactionKey, splitQuote, toggleReaction, withoutQuote, withQuote } from "./messageActions.ts";
 
 describe("quote-replies", () => {
   it("quotes the selection when it is in the message, else the message, collapsed and capped", () => {
@@ -70,5 +70,38 @@ describe("reactions", () => {
     expect(Object.keys(doc.reactions)).toHaveLength(MAX_REACTIONS);
     expect(doc.reactions.k0).toBeUndefined();
     expect(doc.reactions[`k${MAX_REACTIONS + 4}`]).toBeDefined();
+  });
+});
+
+describe("message links", () => {
+  const rows = [
+    { kind: "user", key: "user:m1", messageId: "m1" },
+    { kind: "steps", key: "steps:r1" },
+    { kind: "assistant", key: "assistant:item-1", itemId: "item-1", messageId: "a1" },
+    { kind: "assistant", key: "assistant:item-1:1", itemId: "item-1", messageId: "a1" },
+    { kind: "assistant", key: "assistant:item-2", itemId: "item-2" },
+    { kind: "proposal", key: "proposal:item-1:0", itemId: "item-1" },
+  ];
+
+  it("names your message by its id and a reply by T3's message id (its item id when there is none)", () => {
+    expect(rows.map(linkIdOf)).toEqual(["m1", null, "a1", "a1", "item-2", null]);
+  });
+
+  it("finds the first row of a linked message, by message id or a reply's item id; nothing else", () => {
+    expect(linkedMessageKey(rows, "m1")).toBe("user:m1");
+    expect(linkedMessageKey(rows, "a1")).toBe("assistant:item-1");
+    expect(linkedMessageKey(rows, "item-1")).toBe("assistant:item-1");
+    expect(linkedMessageKey(rows, "item-2")).toBe("assistant:item-2");
+    expect(linkedMessageKey(rows, "r1")).toBeNull();
+    expect(linkedMessageKey(rows, "nope")).toBeNull();
+  });
+
+  it("jumps when loaded, waits for a page, loads older pages up to the bound, then gives up", () => {
+    expect(messageJumpStep({ key: "user:m1", hasMore: true, loading: true, pages: 0 })).toEqual({ kind: "found", key: "user:m1" });
+    expect(messageJumpStep({ key: null, hasMore: true, loading: true, pages: 0 })).toEqual({ kind: "wait" });
+    expect(messageJumpStep({ key: null, hasMore: true, loading: false, pages: 0 })).toEqual({ kind: "load" });
+    expect(messageJumpStep({ key: null, hasMore: true, loading: false, pages: MESSAGE_LINK_MAX_PAGES })).toEqual({ kind: "missing" });
+    expect(messageJumpStep({ key: null, hasMore: true, loading: false, pages: 2, maxPages: 2 })).toEqual({ kind: "missing" });
+    expect(messageJumpStep({ key: null, hasMore: false, loading: false, pages: 0 })).toEqual({ kind: "missing" });
   });
 });

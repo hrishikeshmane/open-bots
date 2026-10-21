@@ -14,6 +14,7 @@ import type { MessageSearchMatch } from "@open-bots/t3-adapter/types";
 
 import { HANDOFF_FENCE } from "../chat/fenced.ts";
 import { dayCaption, epochOf, formatClock } from "../chat/format.ts";
+import { stripBudgetSnippet } from "../limits/budgetLine.ts";
 
 /** What the palette searches: a query in quotes (straight or curly, closed or still typing) is messages only. */
 export interface PaletteQuery {
@@ -69,7 +70,7 @@ export function messageResults<B extends SearchBot>(
   matches: ReadonlyArray<MessageSearchMatch>,
   bots: ReadonlyArray<B>,
   projects: ReadonlyArray<{ readonly id: string; readonly title: string }>,
-  options: { readonly otherChats: boolean },
+  options: { readonly otherChats: boolean; /** The query: a match only in a budget line (below) is no result. */ readonly query?: string },
 ): ReadonlyArray<MessageResult<B>> {
   const byProject = new Map<string, B>();
   for (const bot of bots) if (bot.projectId !== null && !byProject.has(bot.projectId)) byProject.set(bot.projectId, bot);
@@ -80,6 +81,14 @@ export function messageResults<B extends SearchBot>(
     if (seen.has(match.threadId)) continue;
     const bot = byProject.get(match.projectId) ?? null;
     if (bot === null && !options.otherChats) continue;
+    // A person's message may end with the budget line OpenBots added for the Bot (limits/budgetLine.ts):
+    // never shown, and a match that was only in it is no match.
+    const snippet = match.source === "user" ? stripBudgetSnippet(match.snippet) : match.snippet;
+    if (snippet !== match.snippet) {
+      if (snippet.replace(/…/gu, "").trim() === "") continue;
+      const query = options.query?.trim() ?? "";
+      if (query !== "" && findOccurrences(match.snippet, query).length > 0 && findOccurrences(snippet, query).length === 0) continue;
+    }
     seen.add(match.threadId);
     results.push({
       key: match.threadId,
@@ -89,7 +98,7 @@ export function messageResults<B extends SearchBot>(
       home: bot !== null && bot.homeThreadId === match.threadId,
       projectTitle: bot === null ? (titles.get(match.projectId) ?? null) : null,
       source: match.source,
-      snippet: match.snippet,
+      snippet,
       at: match.messageCreatedAt,
     });
   }

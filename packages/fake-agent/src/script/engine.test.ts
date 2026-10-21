@@ -1,8 +1,11 @@
+import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vite-plus/test";
 
-import { endParagraph, interpolate, mcpResultStatus, wholeFilePatch } from "./engine.ts";
+import type * as AcpSchema from "effect-acp/schema";
+
+import { endParagraph, interpolate, mcpResultStatus, runScript, wholeFilePatch, type ScriptHost } from "./engine.ts";
 import { parseScript } from "./parse.ts";
-import { run, streamedText } from "./testHost.ts";
+import { run, streamedText, testHost } from "./testHost.ts";
 import type { Ops } from "./types.ts";
 
 const ops = (steps: unknown[]): Ops => parseScript({ steps }, "test").ops;
@@ -44,6 +47,37 @@ describe("say and think", () => {
 });
 
 describe("tools", () => {
+  it("runs tool steps together: every permission request is pending at once, each branches on its own answer", async () => {
+    const steps = ops([
+      {
+        together: [
+          { edit: "notes/a.md", newText: "A", ask: true, onAccept: [{ say: "Wrote a." }], onDecline: [{ say: "Skipped a." }] },
+          { edit: "notes/b.md", newText: "B", ask: true, onAccept: [{ say: "Wrote b." }], onDecline: [{ say: "Skipped b." }] },
+        ],
+      },
+      { say: "Done." },
+    ]);
+    // A host that answers nothing until both requests are out: a serial engine would never finish.
+    const { host, recorded } = testHost();
+    const waiting: Array<(choice: string) => void> = [];
+    const answers = ["allow_once", "reject_once"];
+    const asking: ScriptHost<never> = {
+      ...host,
+      requestPermission: () =>
+        Effect.callback<AcpSchema.RequestPermissionResponse>((resume) => {
+          waiting.push((optionId) => resume(Effect.succeed({ outcome: { outcome: "selected", optionId } })));
+          if (waiting.length === 2) waiting.forEach((answer, index) => answer(answers[index]!));
+        }),
+    };
+    const outcome = await Effect.runPromise(runScript(steps, asking, { idPrefix: "t", cwd: "/work", chunkMs: 0, vars: {} }));
+    expect(outcome).toEqual({ type: "done", stopReason: "end_turn" });
+    expect(waiting).toHaveLength(2);
+    const updates = recorded.flatMap((entry) => (entry.kind === "update" ? [entry.update] : []));
+    expect(new Set(streamedText(updates, "agent_message_chunk"))).toEqual(new Set(["Wrote a.\n\n", "Skipped b.\n\n", "Done.\n\n"]));
+    expect(() => ops([{ together: [{ edit: "a.md", newText: "A" }] }])).toThrow(/at least two/);
+    expect(() => ops([{ together: [{ say: "hi" }, { edit: "a.md", newText: "A" }] }])).toThrow(/only tool steps/);
+  });
+
   it("leaves a permission request open when asked to: the tool never runs, the turn goes on (RC-05)", async () => {
     const { outcome, updates, recorded } = await run(
       ops([{ edit: "MEMORY.md", oldText: "# Memory\n", newText: "# Memory\n\n- Lisbon\n", ask: { leaveOpen: true } }, { say: "Asked." }]),

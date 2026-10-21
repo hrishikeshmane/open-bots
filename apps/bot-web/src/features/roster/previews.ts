@@ -12,6 +12,7 @@
  *   - the last value stays until a newer one arrives, across route changes and remounts;
  *   - queued fetches are dropped when no roster list is mounted.
  */
+import { stripBudgetSnippet } from "@open-bots/bot-kit/limits";
 import type { EnvironmentId, ThreadId, ThreadPreview } from "@open-bots/t3-adapter";
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 
@@ -59,7 +60,9 @@ function pump() {
       inFlight.delete(key);
       if (result.ok) {
         cache.delete(key);
-        cache.set(key, { revision: job.revision, preview: result.value });
+        // A person's message without the budget line OpenBots added for the Bot (bot-kit limits/budgetLine.ts).
+        const preview = result.value !== null && result.value.role === "user" ? { ...result.value, text: stripBudgetSnippet(result.value.text) } : result.value;
+        cache.set(key, { revision: job.revision, preview });
         while (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value!);
         emit();
       }

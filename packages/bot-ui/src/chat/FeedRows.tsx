@@ -163,6 +163,8 @@ export const UserBubble = memo(function UserBubble(props: {
   readonly local?: "sending" | "failed" | null | undefined;
   readonly error?: string | null | undefined;
   readonly onRetry?: (() => void) | undefined;
+  /** A failed send's Delete (beside Retry): the message leaves the chat. */
+  readonly onDelete?: (() => void) | undefined;
   readonly attachments?: ReactNode | undefined;
   /** A quote-reply's quote, at the top of the bubble (QuoteCard). */
   readonly quote?: ReactNode | undefined;
@@ -224,8 +226,13 @@ export const UserBubble = memo(function UserBubble(props: {
           <CircleAlertIcon aria-hidden="true" className="size-3.5" />
           {props.error ?? "Not sent"}
           {props.onRetry ? (
-            <button className="font-medium underline underline-offset-2 max-md:min-h-11" onClick={props.onRetry} type="button">
+            <button className="font-medium underline underline-offset-2 max-md:min-h-11" data-testid="user-message-retry" onClick={props.onRetry} type="button">
               Retry
+            </button>
+          ) : null}
+          {props.onDelete ? (
+            <button className="font-medium underline underline-offset-2 max-md:min-h-11" data-testid="user-message-delete" onClick={props.onDelete} type="button">
+              Delete
             </button>
           ) : null}
         </span>

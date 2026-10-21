@@ -134,3 +134,58 @@ export function withoutQuote(text: string): string {
 
 /** A snippet cut from a message (search), with quote marks off its lines: "> a" reads "a". */
 export const withoutQuoteMarks = (text: string): string => text.replace(/(^|\n)>[ \t]?/gu, "$1");
+
+// --- Message links (research 25 §5 #12) -------------------------------------------------------
+
+/** What a message link needs of a feed row: your message's id, a reply's T3 message id and its item id. */
+export interface LinkableRow {
+  readonly kind: string;
+  readonly key: string;
+  readonly messageId?: string | undefined;
+  readonly itemId?: string | undefined;
+}
+
+/**
+ * The id a link names for a message row (its `data-message-id`): your message's id, a reply's T3
+ * message id (its item id when T3 gave none); null for any other row.
+ */
+export function linkIdOf(row: LinkableRow): string | null {
+  if (row.kind === "user") return row.messageId ?? null;
+  if (row.kind === "assistant") return row.messageId ?? row.itemId ?? null;
+  return null;
+}
+
+/** The feed row a message link names: the first message row with that id (a reply's first part), else null. */
+export function linkedMessageKey(rows: ReadonlyArray<LinkableRow>, id: string): string | null {
+  for (const row of rows) {
+    if (row.kind !== "user" && row.kind !== "assistant") continue;
+    if (linkIdOf(row) === id || (row.kind === "assistant" && row.itemId === id)) return row.key;
+  }
+  return null;
+}
+
+/** At most this many older pages are loaded looking for a linked message. */
+export const MESSAGE_LINK_MAX_PAGES = 20;
+
+export type MessageJump =
+  | { readonly kind: "found"; readonly key: string }
+  | { readonly kind: "wait" }
+  | { readonly kind: "load" }
+  | { readonly kind: "missing" };
+
+/**
+ * The next step of opening a message link: jump when its row is loaded; wait while a page loads;
+ * load an older page while there are more (at most `maxPages`); otherwise it isn't in this chat.
+ */
+export function messageJumpStep(input: {
+  readonly key: string | null;
+  readonly hasMore: boolean;
+  readonly loading: boolean;
+  readonly pages: number;
+  readonly maxPages?: number;
+}): MessageJump {
+  if (input.key !== null) return { kind: "found", key: input.key };
+  if (input.loading) return { kind: "wait" };
+  if (input.hasMore && input.pages < (input.maxPages ?? MESSAGE_LINK_MAX_PAGES)) return { kind: "load" };
+  return { kind: "missing" };
+}

@@ -59,6 +59,7 @@ describe("message actions", () => {
     answerSecret: noop,
     toggleRun: () => {},
     retryLocal: () => {},
+    discardLocal: () => {},
     sentAt: null,
     sentHere: new Set<string>(),
     fullFetch: new Map(),
@@ -121,6 +122,29 @@ describe("message actions", () => {
     expect(calls.quote).toHaveBeenCalledWith({ text: "Answer one", author: "Chief of Staff" });
   });
 
+  it("a failed send shows Retry and Delete; Delete discards it, and it has no toolbar", async () => {
+    const discardLocal = vi.fn();
+    const retryLocal = vi.fn();
+    const failed = { ...user("9", "Plan the offsite"), local: "failed", error: "Not sent" } as BotFeedRow;
+    await act(async () =>
+      root.render(
+        createElement(Feed, { actions: feedActions, bot, bottomInset: 100, controller: { ...controller, retryLocal, discardLocal, rows: [failed] } as never, empty: null, environmentId: "env" as never, messageActions: messageActions() }),
+      ),
+    );
+    const row = within("user:9");
+    expect(row.querySelector("[data-testid=user-message-retry]")?.textContent).toBe("Retry");
+    expect(row.querySelector("[data-testid=user-message-delete]")?.textContent).toBe("Delete");
+    expect(row.querySelector("[data-testid=message-send-again]")).toBeNull();
+    await click(row.querySelector("[data-testid=user-message-delete]"));
+    expect(discardLocal).toHaveBeenCalledWith("9");
+    expect(retryLocal).not.toHaveBeenCalled();
+    await click(row.querySelector("[data-testid=user-message-retry]"));
+    expect(retryLocal).toHaveBeenCalledWith("9");
+    // A message that went has neither.
+    await render([user("1", "Sent fine")]);
+    expect(within("user:1").querySelector("[data-testid=user-message-delete]")).toBeNull();
+  });
+
   it("offers Send again and Edit only on your own messages without images", async () => {
     const withImage = { ...user("1", "Look at this"), attachments: [{ id: "a", type: "image", name: "x.png", mimeType: "image/png", sizeBytes: 1 }] } as BotFeedRow;
     const fromAgent = { ...user("2", "From elsewhere"), attribution: "Sent by another agent" } as BotFeedRow;
@@ -180,6 +204,24 @@ describe("message actions", () => {
     // Edit puts the quote back above the composer and the text in the field.
     await click(bubble.querySelector("[data-testid=message-edit]"));
     expect(calls.edit).toHaveBeenCalledWith({ text: "Book flights?", quote: "The offsite is in **Lisbon**." });
+  });
+
+  it("Copy link copies this app's address of the message (yours by its id, a reply by T3's message id)", async () => {
+    const writes: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void writes.push(text) } });
+    const linkTo = (id: string) => `/bots/chief#message=${id}`;
+    const withId = { ...reply("2", "Answer"), messageId: "msg-a2" } as BotFeedRow;
+    await render([user("1", "First"), withId, reply("3", "No message id")], messageActions({ linkTo }));
+    // Every message row carries the id a link names.
+    expect(within("user:1").dataset.messageId).toBe("1");
+    expect(within("assistant:2").dataset.messageId).toBe("msg-a2");
+    expect(within("assistant:3").dataset.messageId).toBe("3");
+    await click(within("user:1").querySelector("[data-testid=message-copy-link]"));
+    await click(within("assistant:2").querySelector("[data-testid=message-copy-link]"));
+    expect(writes).toEqual([`${window.location.origin}/bots/chief#message=1`, `${window.location.origin}/bots/chief#message=msg-a2`]);
+    // Without a Bot address (a raw thread) there is no Copy link.
+    await render([user("1", "First")]);
+    expect(within("user:1").querySelector("[data-testid=message-copy-link]")).toBeNull();
   });
 
   it("on a phone there is no toolbar; every message is armed for a finger's long press", async () => {

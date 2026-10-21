@@ -25,6 +25,10 @@ import type { FeedEvent } from "../chat/feed.ts";
 import { dayKey, epochOf, isoAt } from "../chat/format.ts";
 import { routineTitle } from "../routines/titles.ts";
 import { selectPlanMeter, weightedTokens } from "../usage/index.ts";
+import { routineCosts, weekTotals, type RoutineCost, type WeekTotals } from "./costs.ts";
+
+export * from "./costs.ts";
+export * from "./budgetLine.ts";
 
 export const DEFAULT_RUNS_PER_DAY = 48;
 export const MAX_RUNS_PER_DAY = 10_000;
@@ -33,8 +37,12 @@ export const MAX_WEIGHTED_TOKENS_PER_DAY = 10_000_000_000;
 export const PLAN_WARN_PERCENT = 80;
 
 const DAY_MS = 86_400_000;
-/** Runs older than this are dropped from the ledger (today and yesterday are all it needs). */
-const KEEP_RUNS_MS = 3 * DAY_MS;
+/**
+ * Runs older than this are dropped from the ledger: the cap needs today and yesterday, the cost per
+ * routine (costs.ts) the last seven local days, so eight days (a 25-hour DST day and a zone ahead
+ * of the launcher's included).
+ */
+export const KEEP_RUNS_MS = 8 * DAY_MS;
 const KEEP_EVENTS_MS = 7 * DAY_MS;
 const MAX_EVENTS = 40;
 const MAX_RUNS = 2_000;
@@ -643,6 +651,10 @@ export interface BotLimitsStatus {
   readonly armedSince: Readonly<Record<string, string | null>>;
   /** Each routine's latest catch-up run in the ledger (ISO), from "Catch up on start". */
   readonly caughtUp: Readonly<Record<string, string>>;
+  /** What each routine's runs cost (costs.ts), by routine id; absent from launchers before it. */
+  readonly routineCosts?: Readonly<Record<string, RoutineCost>>;
+  /** The last seven days' routine runs and tokens, on the owner's clock; absent from launchers before it. */
+  readonly week?: WeekTotals;
 }
 
 export interface LimitsWorkerStatus {
@@ -671,7 +683,7 @@ export function botLimitsStatus(
   botId: string,
   config: LimitsConfig,
   bot: BotLedger | undefined,
-  options: { readonly nowMs: number; readonly timeZone: string },
+  options: { readonly nowMs: number; readonly timeZone: string; /** The owner's calendar for the week (the routine clock's zone); default `timeZone`. */ readonly weekTimeZone?: string },
   identity: string | null = null,
 ): BotLimitsStatus {
   // Only what was kept for THIS Bot (R3-015): a deleted Bot's counts and caps on the slug don't count.
@@ -688,6 +700,8 @@ export function botLimitsStatus(
     events: ledger.events,
     armedSince: Object.fromEntries(Object.entries(ledger.seen).map(([id, seen]) => [id, seen.armedSince] as const)),
     caughtUp: caughtUpRuns(ledger),
+    routineCosts: routineCosts(ledger, { nowMs: options.nowMs, timeZone: options.weekTimeZone ?? options.timeZone }),
+    week: weekTotals(ledger, { nowMs: options.nowMs, timeZone: options.weekTimeZone ?? options.timeZone }),
   };
 }
 

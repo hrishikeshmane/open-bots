@@ -13,8 +13,13 @@
 //   - Send again: a double click sends once; while the Bot works it queues (never steers); Edit never
 //     writes over what you're typing;
 //   - on a phone a long press opens the sheet (time, reactions at 44 px and more, quote, copy what it
-//     reads, select text).
-// Screenshots at 1440x900 (dark and light) and 390x844 (dark).
+//     reads, copy link, select text);
+//   - Copy link on a reply: the link, opened in a fresh page, opens the chat at the reply, rung and
+//     marked `data-linked`, and the `#message=` hash is gone; a link to a message that isn't there
+//     says so quietly;
+//   - a send that fails shows Retry and Delete; Delete takes it out of the chat.
+// Screenshots at 1440x900 (dark and light) and 390x844 (dark); `--shots DIR` also writes the wave
+// shots of a linked message (1440 and 390, dark and light) and of a failed send (1440 dark).
 //
 //   node scripts/qa/chat-polish-e2e.ts --web-port 5301 [--t3-port 4901 --control-port 4902] --out /tmp/chat-polish-shots
 import { execFileSync, spawn } from "node:child_process";
@@ -27,6 +32,7 @@ import { parseArgs } from "node:util";
 import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
+import { stripBudgetLine } from "../../packages/bot-kit/src/limits/budgetLine.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -37,6 +43,7 @@ const { values } = parseArgs({
     "control-port": { type: "string", default: "4902" },
     out: { type: "string", default: path.join(os.tmpdir(), "chat-polish-shots") },
     keep: { type: "boolean", default: false },
+    shots: { type: "string" },
   },
 });
 for (const port of [values["web-port"], values["t3-port"], values["control-port"]]) {
@@ -88,7 +95,7 @@ try {
   const saved = await control.putBotState(slug, state as never, { create: true });
   if (!saved.ok) throw new Error(`BotState: ${saved.error}`);
 
-  const userTexts = async () => (await withT3Script(t3(), (client) => client.thread(threadId))).messages.filter((message) => message.role === "user").map((message) => message.text);
+  const userTexts = async () => (await withT3Script(t3(), (client) => client.thread(threadId))).messages.filter((message) => message.role === "user").map((message) => stripBudgetLine(message.text)); // the budget line a Bot's chat appends is checked in routine-calendar-e2e
   async function idle(match: (text: string) => boolean, label: string) {
     const started = Date.now();
     for (;;) {
@@ -124,9 +131,41 @@ try {
     eval: `(() => { const target = (${row})?.querySelector('[data-message-target]'); const box = target.getBoundingClientRect(); const init = { bubbles: true, pointerType: 'touch', isPrimary: true, button: 0, clientX: box.left + 20, clientY: box.top + 10 }; target.dispatchEvent(new PointerEvent('pointerdown', init)); return new Promise((resolve) => setTimeout(() => { target.dispatchEvent(new PointerEvent('pointerup', init)); target.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: init.clientX, clientY: init.clientY })); resolve('noop'); }, 700)); })()`,
   });
   const showToolbar = (row: string) => ({ eval: `(() => { (${row})?.querySelector('[data-testid=message-copy]')?.focus({ preventScroll: true }); return 'noop'; })()` });
+  // A send of FAIL_TEXT fails as a dropped connection would: the request never leaves, and the page
+  // gets the failure T3's client would report (a Die exit for that request).
+  const FAIL_TEXT = "Send the offsite plan to Ana";
   const recorder = `
     window.__copied = [];
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.__copied.push(text); } } });`;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.__copied.push(text); } } });
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      if (typeof data === 'string' && data.includes(${JSON.stringify(FAIL_TEXT)})) {
+        try {
+          const messages = [].concat(JSON.parse(data));
+          const request = messages.find((message) => message && message._tag === 'Request');
+          if (request) {
+            window.__failedSends = (window.__failedSends ?? 0) + 1;
+            setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ _tag: 'Exit', requestId: request.id, exit: { _tag: 'Failure', cause: [{ _tag: 'Die', defect: 'Not sent: the connection dropped' }] } }) })), 50);
+            return;
+          }
+        } catch {}
+      }
+      return send.call(this, data);
+    };`;
+  const shots = values.shots ? path.resolve(values.shots) : null;
+  if (shots) fs.mkdirSync(shots, { recursive: true });
+  const shot = (name: string) => (shots ? [{ screenshot: path.join(shots, name) }] : []);
+  // Opens the link Copy link copied (kept in localStorage across the load) in a fresh page: from
+  // another page, so it is a full load and not a hash change.
+  const openCopiedLink = (dark: boolean) => [
+    { dark },
+    { goto: `${web}/settings` },
+    waitFor("document.querySelector('[data-testid=tinted-bubbles]')"),
+    { eval: "location.assign(localStorage.getItem('e2e-message-link')), 'noop'" },
+    waitFor("document.querySelector('[data-linked]')", 15_000),
+    ...theme(dark),
+    { sleep: 250 },
+  ];
   const bubbleColor = json("bubble-color", "const bubble = [...document.querySelectorAll('[data-testid=user-message] [data-message-target]')].at(-1); return bubble ? getComputedStyle(bubble).backgroundColor : null;");
 
   const steps: Array<Record<string, unknown>> = [
@@ -220,6 +259,24 @@ try {
     ...theme(true),
     { sleep: 800 },
     json("reaction-after-reload", "return [...document.querySelectorAll('[data-testid=reaction-pill]')].map((pill) => pill.textContent);"),
+    // Copy link on a reply (the older, folded one: the link has to scroll there).
+    { eval: `${rowOf("assistant", "0")}?.scrollIntoView({ block: 'center' }), 'noop'` },
+    showToolbar(rowOf("assistant", "0")),
+    clickIn(rowOf("assistant", "0"), "[data-testid=message-copy-link]"),
+    { sleep: 300 },
+    json("copy-link", `const link = window.__copied.at(-1) ?? null; if (link) localStorage.setItem('e2e-message-link', link); return { link, id: ${rowOf("assistant", "0")}?.getAttribute('data-message-id') ?? null, toast: document.body.innerText.includes('Link copied') };`),
+    ...openCopiedLink(true),
+    json("linked", `const row = document.querySelector('[data-linked]'); const feed = document.querySelector('[data-testid=chat-feed]'); const box = row?.getBoundingClientRect(); const view = feed?.getBoundingClientRect(); return { id: row?.getAttribute('data-message-id') ?? null, first: ${rowOf("assistant", "0")}?.getAttribute('data-message-id') ?? null, ring: !!row?.querySelector('[data-attention]'), inView: !!box && !!view && box.top < view.bottom && box.bottom > view.top, hash: location.hash, path: location.pathname };`),
+    ...shot("d-message-link-1440-dark.png"),
+    { sleep: 1_200 },
+    json("linked-later", `const row = document.querySelector('[data-linked]'); const feed = document.querySelector('[data-testid=chat-feed]'); const box = row?.getBoundingClientRect(); const view = feed?.getBoundingClientRect(); return { inView: !!box && !!view && box.top >= view.top && box.top < view.bottom - 48, hash: location.hash };`),
+    ...(shots ? [...openCopiedLink(false), ...shot("d-message-link-1440-light.png")] : []),
+    // A link to a message that isn't in this chat (opened in place: a hash change).
+    { goto: `${web}/bots/${slug}#message=not-a-message` },
+    waitFor("document.querySelector('[data-testid=message-link-missing]')", 10_000),
+    json("link-missing", "return { text: document.querySelector('[data-testid=message-link-missing]')?.textContent ?? null, hash: location.hash };"),
+    { goto: `${web}/bots/${slug}` },
+    waitFor("document.querySelectorAll('[data-testid=assistant-message]').length >= 4"),
     // Light theme.
     ...theme(false),
     { sleep: 400 },
@@ -279,6 +336,36 @@ try {
     { sleep: 900 },
     json("phone-copy-select", `return { copied: window.__copied.at(-1) ?? null, held: !!${rowOf("assistant", "-1")}?.querySelector('[data-hold]'), otherHeld: !!${rowOf("assistant", "-2")}?.querySelector('[data-hold]'), selected: String(window.getSelection() ?? '').length };`),
     { screenshot: path.join(out, "12-phone-select-text-390-dark.png") },
+    // The phone opens a message link the same way.
+    ...openCopiedLink(true),
+    ...shot("d-message-link-390-dark.png"),
+    { sleep: 1_000 },
+    json("phone-linked", "const row = document.querySelector('[data-linked]'); const view = document.querySelector('[data-testid=chat-feed]')?.getBoundingClientRect(); const box = row?.getBoundingClientRect(); return { id: row?.getAttribute('data-message-id') ?? null, hash: location.hash, topInView: !!box && !!view && box.top >= view.top && box.top < view.bottom - 48 };"),
+    ...(shots ? [...openCopiedLink(false), ...shot("d-message-link-390-light.png")] : []),
+    // A send that fails: Retry and Delete; Delete takes it out of the chat.
+    { viewport: [1440, 900] },
+    { dark: true },
+    { goto: `${web}/bots/${slug}` },
+    waitFor("document.querySelectorAll('[data-testid=assistant-message]').length >= 4"),
+    ...theme(true),
+    { sleep: 600 },
+    // Your bubbles neutral again (the default), and an empty composer (a draft was kept).
+    { eval: "(() => { const prefs = JSON.parse(localStorage.getItem('openbots.prefs.v1') ?? '{}'); localStorage.setItem('openbots.prefs.v1', JSON.stringify({ ...prefs, chat: { ...prefs.chat, tintedBubbles: false } })); return 'noop'; })()" },
+    { goto: `${web}/bots/${slug}` },
+    waitFor("document.querySelectorAll('[data-testid=assistant-message]').length >= 4"),
+    ...theme(true),
+    { sleep: 600 },
+    { eval: "(() => { const field = document.querySelector('[data-testid=composer-input]'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(field, ''); field.dispatchEvent(new Event('input', { bubbles: true })); return 'noop'; })()" },
+    { sleep: 200 },
+    { type: ["[data-testid=composer-input]", FAIL_TEXT] },
+    { click: "[data-testid=composer-send]" },
+    waitFor("document.querySelector('[data-testid=user-message-delete]')", 15_000),
+    { sleep: 400 },
+    json("failed-send", "const bubble = document.querySelector('[data-testid=user-message][data-local=failed]'); return { sends: window.__failedSends ?? 0, text: bubble?.innerText ?? null, retry: bubble?.querySelector('[data-testid=user-message-retry]')?.textContent ?? null, remove: bubble?.querySelector('[data-testid=user-message-delete]')?.textContent ?? null };"),
+    ...shot("d-failed-send-1440-dark.png"),
+    { click: "[data-testid=user-message-delete]" },
+    { sleep: 600 },
+    json("deleted", `return { failed: document.querySelectorAll('[data-testid=user-message][data-local=failed]').length, left: [...document.querySelectorAll('[data-testid=user-message]')].some((bubble) => bubble.innerText.includes(${JSON.stringify(FAIL_TEXT)})) };`),
   ];
   const stepsFile = path.join(scratch, "steps.json");
   fs.writeFileSync(stepsFile, JSON.stringify(steps), { mode: 0o600 });
@@ -311,7 +398,7 @@ try {
   check("find opens a folded reply to a match inside it", seen.get("find-opened") === true, seen.get("find-opened"));
   check("Esc on the find bar puts focus back where it was (the composer)", seen.get("find-closed-focus") === "composer-input", seen.get("find-closed-focus"));
   const toolbar = seen.get("toolbar") as { visible: string; time: string | null; labels: Array<string> } | null | undefined;
-  check("a reply's toolbar shows its time and React, Quote and Copy", toolbar?.visible === "1" && /\d{1,2}:\d{2}/u.test(toolbar.time ?? "") && JSON.stringify(toolbar.labels) === JSON.stringify(["React", "Quote in reply", "Copy"]), toolbar);
+  check("a reply's toolbar shows its time and React, Quote, Copy and Copy link (and Read aloud where the browser speaks)", toolbar?.visible === "1" && /\d{1,2}:\d{2}/u.test(toolbar.time ?? "") && JSON.stringify(toolbar.labels.filter((label) => label !== "Read aloud")) === JSON.stringify(["React", "Quote in reply", "Copy", "Copy link"]), toolbar);
   const copied = (seen.get("copied") as Array<string> | undefined) ?? [];
   check("Copy copies the reply's text", copied.length === 1 && copied[0]!.startsWith("## Offsite options"), copied.map((text) => text.slice(0, 40)));
   check("Quote puts the reply above the composer", String(seen.get("composer-quote") ?? "").startsWith("Quoting Chief of StaffOffsite options I compared"), seen.get("composer-quote"));
@@ -348,13 +435,28 @@ try {
   check("…and with it on your bubble takes the Bot's color (a red Bot: a red tint)", r > g + 8 && r > b + 8, seen.get("bubble-tinted"));
   check("a phone shows no hover toolbar", seen.get("phone-toolbar") === 0, seen.get("phone-toolbar"));
   const sheet = seen.get("sheet") as { time: string | null; picks: Array<number>; rows: Array<[string, number]>; text: string } | null | undefined;
-  check("a long press opens the sheet with the time, six reactions, Quote, Copy and Select text", sheet !== null && sheet !== undefined && /\d{1,2}:\d{2}/u.test(sheet.time ?? "") && sheet.picks.length === 6 && JSON.stringify(sheet.rows.map((row) => row[0])) === JSON.stringify(["Quote in reply", "Copy", "Select text"]), sheet);
+  check("a long press opens the sheet with the time, six reactions, Quote, Copy, Copy link and Select text", sheet !== null && sheet !== undefined && /\d{1,2}:\d{2}/u.test(sheet.time ?? "") && sheet.picks.length === 6 && JSON.stringify(sheet.rows.map((row) => row[0]).filter((label) => label !== "Read aloud")) === JSON.stringify(["Quote in reply", "Copy", "Copy link", "Select text"]), sheet);
   check("phone tap targets are at least 44 px", sheet !== null && sheet !== undefined && sheet.picks.every((height) => height >= 44) && sheet.rows.every((row) => row[1] >= 44) && Number((seen.get("phone-quote") as { removeHeight: number } | undefined)?.removeHeight) >= 44, { sheet: sheet?.picks, rows: sheet?.rows, quote: seen.get("phone-quote") });
   check("the sheet's Quote puts the reply above the composer", (seen.get("phone-quote") as { quote: boolean } | undefined)?.quote === true, seen.get("phone-quote"));
   check("nothing in the sheet says T3", !/\bT3\b/u.test(sheet?.text ?? ""), sheet?.text);
   const copySelect = seen.get("phone-copy-select") as { copied: string | null; held: boolean; otherHeld: boolean; selected: number } | undefined;
   check("the sheet's Copy copies what the reply reads, not its Markdown", (copySelect?.copied ?? "").startsWith("Fake agent here") && !(copySelect?.copied ?? "").includes("**"), copySelect?.copied?.slice(0, 60));
   check("Select text lifts the press on that message only and selects its text", copySelect?.held === false && copySelect.otherHeld === true && copySelect.selected > 0, copySelect);
+  const copyLink = seen.get("copy-link") as { link: string | null; id: string | null; toast: boolean } | undefined;
+  check("Copy link copies this app's address of the reply, with a quiet toast", copyLink?.link === `${web}/bots/${slug}#message=${encodeURIComponent(copyLink?.id ?? "")}` && (copyLink?.id ?? "") !== "" && copyLink.toast === true, copyLink);
+  const linked = seen.get("linked") as { id: string | null; first: string | null; ring: boolean; inView: boolean; hash: string; path: string } | undefined;
+  check("the link opens the chat at that reply, rung and marked data-linked", linked?.id === copyLink?.id && linked?.first === copyLink?.id && linked.ring === true && linked.inView === true && linked.path === `/bots/${slug}`, linked);
+  const later = seen.get("linked-later") as { inView: boolean; hash: string } | undefined;
+  check("…the #message= hash is gone (a reload doesn't jump again), and the reply (its top) stays in view", linked?.hash === "" && later?.hash === "" && later.inView === true, { linked: linked?.hash, later });
+  const missing = seen.get("link-missing") as { text: string | null; hash: string } | undefined;
+  check("a link to a message that isn't in the chat says so quietly (and drops the hash)", missing?.text === "That message isn't in this chat any more." && missing.hash === "", missing);
+  const phoneLinked = seen.get("phone-linked") as { id: string | null; hash: string; topInView: boolean } | undefined;
+  check("a phone opens the link at the reply too (a tall one from its top), and it stays there", phoneLinked?.id === copyLink?.id && phoneLinked?.hash === "" && phoneLinked.topInView === true, phoneLinked);
+  const failedSend = seen.get("failed-send") as { sends: number; text: string | null; retry: string | null; remove: string | null } | undefined;
+  check("a send that fails shows Retry and Delete", failedSend?.sends === 1 && failedSend.retry === "Retry" && failedSend.remove === "Delete" && (failedSend.text ?? "").includes(FAIL_TEXT), failedSend);
+  const deleted = seen.get("deleted") as { failed: number; left: boolean } | undefined;
+  check("Delete takes the failed message out of the chat", deleted?.failed === 0 && deleted.left === false, deleted);
+  check("the failed message never reached the chat's history", !(await userTexts()).includes(FAIL_TEXT), (await userTexts()).slice(-3));
   say(`screenshots in ${out}`);
 } catch (error) {
   exitCode = 1;

@@ -10,6 +10,9 @@ import { act, createElement, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+const toasts = vi.hoisted(() => [] as Array<{ title: string; description?: string }>);
+vi.mock("../../lib/toast", () => ({ toast: (options: { title: string; description?: string }) => (toasts.push(options), "toast") }));
+
 const { Composer } = await import("./Composer");
 type Handle = import("./Composer").ComposerHandle;
 
@@ -71,7 +74,7 @@ afterEach(() => {
   delete scope.SpeechRecognition;
 });
 
-function render(props: { readonly phone: boolean; readonly runtimeLocked: boolean; readonly onSend?: () => Promise<boolean>; readonly ref?: React.Ref<Handle> }) {
+function render(props: { readonly phone: boolean; readonly runtimeLocked: boolean; readonly onSend?: () => Promise<boolean>; readonly ref?: React.Ref<Handle>; readonly extra?: Record<string, unknown> }) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -94,6 +97,7 @@ function render(props: { readonly phone: boolean; readonly runtimeLocked: boolea
         ...(props.ref ? { ref: props.ref } : {}),
         // A raw chat picks its model; a Bot's is its own.
         ...(props.runtimeLocked ? {} : { onModel: () => undefined }),
+        ...props.extra,
       }),
     ),
   );
@@ -267,5 +271,71 @@ describe("dictation", () => {
     await click(view.querySelector("[data-testid=composer-dictate]"));
     expect(document.querySelector("[data-testid=voice-consent]")).not.toBeNull();
     await click(document.querySelector("[data-testid=voice-consent-not-now]"));
+  });
+});
+
+describe("attachments", () => {
+  const urls = { created: 0, revoked: 0 };
+  beforeEach(() => {
+    toasts.length = 0;
+    urls.created = 0;
+    urls.revoked = 0;
+    URL.createObjectURL = () => `blob:test/${++urls.created}`;
+    URL.revokeObjectURL = () => void (urls.revoked += 1);
+  });
+  const file = (name: string, type: string, size = 64) => new File([new Uint8Array(size).fill(1)], name, { type });
+  const pick = async (view: HTMLElement, list: ReadonlyArray<File>) => {
+    const input = view.querySelector<HTMLInputElement>("[data-testid=composer-file-input]")!;
+    Object.defineProperty(input, "files", { configurable: true, value: list });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    await settle();
+  };
+  const bot = { onUploadFile: async () => ({ ok: false, error: "not in this test" }) };
+  const held = (view: HTMLElement) => view.querySelectorAll("[data-testid=composer-image], [data-testid=composer-file]").length;
+
+  it("shows a thumbnail per image, a poster for a video and a chip for anything else, each removable", async () => {
+    const view = render({ phone: false, runtimeLocked: true, extra: bot });
+    await pick(view, [file("a.png", "image/png"), file("clip.mp4", "video/mp4"), file("take.mov", ""), file("Q3.pdf", "application/pdf")]);
+    expect(view.querySelectorAll("[data-testid=composer-image] img")).toHaveLength(1);
+    const videos = view.querySelectorAll<HTMLVideoElement>("[data-testid=composer-video]");
+    expect(videos).toHaveLength(2);
+    for (const video of videos) {
+      expect(video.getAttribute("preload")).toBe("metadata");
+      expect(video.autoplay).toBe(false);
+      expect(video.muted).toBe(true);
+      expect(video.getAttribute("src")).toMatch(/^blob:test\/\d+#t=0\.1$/);
+    }
+    const chips = [...view.querySelectorAll("[data-testid=composer-file][data-kind=file]")];
+    expect(chips.map((chip) => chip.textContent)).toEqual(["Q3.pdf64 B"]);
+    expect(view.querySelectorAll("[aria-label^=Remove]")).toHaveLength(4);
+    await click(view.querySelector("[aria-label='Remove clip.mp4']"));
+    expect(held(view)).toBe(3);
+    expect(urls.revoked).toBe(1);
+    expect(toasts).toEqual([]);
+  });
+
+  it("keeps the first 20 and says so in a quiet toast, not inline", async () => {
+    const view = render({ phone: false, runtimeLocked: true, extra: bot });
+    await pick(view, [file("a.png", "image/png"), file("clip.mp4", "video/mp4"), ...Array.from({ length: 19 }, (_, index) => file(`note-${index + 1}.txt`, "text/plain"))]);
+    expect(held(view)).toBe(20);
+    expect(view.querySelector("[title^='note-18.txt']")).not.toBeNull();
+    expect(view.querySelector("[title^='note-19.txt']")).toBeNull();
+    expect(toasts).toEqual([{ title: "Up to 20 files a message", description: "Kept the first 20." }]);
+    expect(view.querySelector("[data-testid=composer-attach-error]")).toBeNull();
+    // A drop or a paste past the cap: the same rule, nothing more held.
+    const input = view.querySelector<HTMLTextAreaElement>("[data-testid=composer-input]")!;
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: { files: [file("late.png", "image/png")] } });
+    await act(async () => input.dispatchEvent(paste));
+    await settle();
+    expect(held(view)).toBe(20);
+    expect(toasts).toHaveLength(2);
+  });
+
+  it("outside a Bot's chat takes images only, and says why inline", async () => {
+    const view = render({ phone: false, runtimeLocked: true });
+    await pick(view, [file("a.png", "image/png"), file("clip.mp4", "video/mp4")]);
+    expect(held(view)).toBe(1);
+    expect(view.querySelector("[data-testid=composer-attach-error]")?.textContent).toBe("Only images can be attached here.");
   });
 });

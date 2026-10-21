@@ -1,6 +1,120 @@
+import { T3_MAX_ATTACHMENTS_PER_TURN, T3_MAX_IMAGE_BYTES, T3_SUPPORTED_IMAGE_MIME_TYPES, t3AttachmentLimitError } from "@open-bots/t3-adapter/checks";
 import { describe, expect, it } from "vite-plus/test";
 
-import { fileKindLabel, fileLocation, fileTrailer, formatFileSize, outFileRefs, outPathSegments, parseCsv, previewKind, splitFileTrailers, withFileTrailers } from "./index.ts";
+import {
+  attachmentRoute,
+  fileKindLabel,
+  fileLocation,
+  fileTrailer,
+  formatFileSize,
+  isRasterImage,
+  isVideoFile,
+  MAX_FILES_PER_MESSAGE,
+  MAX_IMAGE_BYTES,
+  MAX_IMAGE_TOTAL_BYTES,
+  MAX_UPLOAD_BYTES,
+  outFileRefs,
+  outPathSegments,
+  parseCsv,
+  previewKind,
+  splitFileTrailers,
+  VIDEO_MIME_TYPES,
+  withFileTrailers,
+  withinFileCap,
+} from "./index.ts";
+
+const MB = 1024 * 1024;
+
+describe("attachments a message carries (T3's limits are the ceiling)", () => {
+  it("takes 20 a message, at or under T3's per-turn cap", () => {
+    expect(MAX_FILES_PER_MESSAGE).toBe(20);
+    expect(MAX_FILES_PER_MESSAGE).toBeLessThanOrEqual(T3_MAX_ATTACHMENTS_PER_TURN);
+    expect(t3AttachmentLimitError(Array.from({ length: MAX_FILES_PER_MESSAGE }, () => ({ type: "file", mimeType: "video/mp4", sizeBytes: MAX_UPLOAD_BYTES })))).toBeUndefined();
+  });
+
+  it("keeps images within T3's per-image and per-message limits", () => {
+    expect(MAX_IMAGE_BYTES).toBe(T3_MAX_IMAGE_BYTES);
+    const image = (sizeBytes: number) => ({ type: "image", mimeType: "image/png", sizeBytes });
+    expect(t3AttachmentLimitError([image(MAX_IMAGE_TOTAL_BYTES / 2), image(MAX_IMAGE_TOTAL_BYTES / 2)])).toBeUndefined();
+    expect(t3AttachmentLimitError([image(MAX_IMAGE_TOTAL_BYTES / 2), image(MAX_IMAGE_TOTAL_BYTES / 2 + 1)])).toBeDefined();
+    for (const type of T3_SUPPORTED_IMAGE_MIME_TYPES) expect(isRasterImage(type)).toBe(true);
+  });
+
+  it("keeps the first ones under the cap and counts the rest", () => {
+    const picked = Array.from({ length: 21 }, (_, index) => index);
+    expect(withinFileCap(0, picked)).toEqual({ kept: picked.slice(0, 20), dropped: 1 });
+    expect(withinFileCap(18, [1, 2, 3])).toEqual({ kept: [1, 2], dropped: 1 });
+    expect(withinFileCap(20, [1])).toEqual({ kept: [], dropped: 1 });
+    expect(withinFileCap(25, [])).toEqual({ kept: [], dropped: 0 });
+  });
+});
+
+describe("which attachment goes where", () => {
+  const bot = { canAttachImages: true, canUpload: true, imageBytesHeld: 0 };
+  const file = (name: string, type: string, size = 2_000) => ({ name, type, size });
+
+  it("sends an image the model takes as an image", () => {
+    expect(attachmentRoute(file("a.png", "image/png"), bot)).toEqual({ kind: "image" });
+  });
+
+  it("puts an image the model can't take, or a large one, in the inbox with a thumbnail", () => {
+    expect(attachmentRoute(file("a.png", "image/png"), { ...bot, canAttachImages: false })).toEqual({ kind: "inbox", thumbnail: "image" });
+    expect(attachmentRoute(file("a.jpg", "image/jpeg", 12 * MB), bot)).toEqual({ kind: "inbox", thumbnail: "image" });
+    expect(attachmentRoute(file("a.jpg", "image/jpeg", 5 * MB), { ...bot, imageBytesHeld: 78 * MB })).toEqual({ kind: "inbox", thumbnail: "image" });
+    expect(attachmentRoute(file("a.svg", "image/svg+xml"), { ...bot, canAttachImages: false })).toEqual({ kind: "inbox", thumbnail: null });
+  });
+
+  it("always puts a video in the inbox (T3 uploads images only), with a poster", () => {
+    expect(attachmentRoute(file("clip.mp4", "video/mp4"), bot)).toEqual({ kind: "inbox", thumbnail: "video" });
+    expect(attachmentRoute(file("clip.mov", ""), bot)).toEqual({ kind: "inbox", thumbnail: "video" });
+    expect(attachmentRoute(file("clip.mp4", "video/mp4", 26 * MB), bot)).toEqual({ kind: "refused", reason: "clip.mp4 is over 25 MB." });
+  });
+
+  it("puts any other file in the inbox as a chip", () => {
+    expect(attachmentRoute(file("Q3.pdf", "application/pdf"), bot)).toEqual({ kind: "inbox", thumbnail: null });
+    expect(attachmentRoute(file("empty.txt", "text/plain", 0), bot)).toEqual({ kind: "refused", reason: "empty.txt is empty." });
+  });
+
+  it("outside a Bot's chat takes images only", () => {
+    const raw = { canAttachImages: true, canUpload: false, imageBytesHeld: 0 };
+    expect(attachmentRoute(file("a.png", "image/png"), raw)).toEqual({ kind: "image" });
+    expect(attachmentRoute(file("a.png", "image/png", 11 * MB), raw)).toEqual({ kind: "refused", reason: "a.png is over 10 MB." });
+    expect(attachmentRoute(file("a.png", "image/png", 5 * MB), { ...raw, imageBytesHeld: 76 * MB })).toEqual({ kind: "refused", reason: "Images can total 80 MB a message." });
+    expect(attachmentRoute(file("clip.mp4", "video/mp4"), raw)).toEqual({ kind: "refused", reason: "Only images can be attached here." });
+  });
+});
+
+describe("video files", () => {
+  it("are known by type", () => {
+    for (const type of [...VIDEO_MIME_TYPES, "video/x-m4v", "VIDEO/MP4", "video/webm;codecs=vp9"]) expect(isVideoFile({ type, name: "x" })).toBe(true);
+    expect(isVideoFile({ type: "video/x-matroska", name: "a.mkv" })).toBe(false);
+  });
+
+  it("are known by extension when the browser gave no type", () => {
+    for (const name of ["a.mp4", "A.MOV", "clip.m4v", "x.webm"]) {
+      expect(isVideoFile({ type: "", name })).toBe(true);
+      expect(isVideoFile({ type: "application/octet-stream", name })).toBe(true);
+    }
+    expect(isVideoFile({ type: "", name: "mp4" })).toBe(false);
+    expect(isVideoFile({ type: "", name: ".mp4" })).toBe(false);
+    expect(isVideoFile({ type: "", name: "notes.txt" })).toBe(false);
+  });
+
+  it("a type that says otherwise wins over the name", () => {
+    expect(isVideoFile({ type: "text/plain", name: "notes.mp4" })).toBe(false);
+  });
+
+  it("preview as a video, labelled by kind", () => {
+    expect(previewKind("video/mp4")).toBe("video");
+    expect(previewKind("video/quicktime")).toBe("video");
+    expect(previewKind("video/webm")).toBe("video");
+    expect(previewKind("video/x-matroska")).toBeNull();
+    expect(fileKindLabel("video/mp4", "clip.mp4")).toBe("MP4 video");
+    expect(fileKindLabel("video/quicktime", "clip.mov")).toBe("MOV video");
+    expect(fileKindLabel("video/webm", "clip.webm")).toBe("WebM video");
+    expect(splitFileTrailers(withFileTrailers("", [{ name: "clip.mp4", mime: "video/mp4", size: 2_992 }])).files).toEqual([{ path: "inbox/clip.mp4", name: "clip.mp4", kind: "MP4 video", size: "3 KB" }]);
+  });
+});
 
 describe("file lines", () => {
   const pdf = { name: "Q3 report.pdf", mime: "application/pdf", size: 245_760 };

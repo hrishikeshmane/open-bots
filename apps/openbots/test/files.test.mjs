@@ -87,6 +87,17 @@ describe("sniffMime", () => {
     assert.equal(sniffMime(han.subarray(0, han.length - 1), "t.txt"), "application/octet-stream", "a whole file cut short is not UTF-8");
   });
 
+  it("knows mp4, mov and webm video by their headers (not HEIC, AVIF, M4A or Matroska)", () => {
+    const ftyp = (brand) => Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from(`ftyp${brand}\0\0\x02\0isomiso2`, "latin1")]);
+    for (const brand of ["isom", "mp42", "avc1", "iso5", "M4V "]) assert.equal(sniffMime(ftyp(brand), "x.bin"), "video/mp4", brand);
+    assert.equal(sniffMime(ftyp("qt  "), "x"), "video/quicktime");
+    for (const brand of ["heic", "mif1", "avif", "M4A "]) assert.equal(sniffMime(ftyp(brand), "x.mp4"), "application/octet-stream", brand);
+    const ebml = (docType) => Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01, 0x42, 0x82, 0x84]), Buffer.from(docType, "latin1"), Buffer.from([0x42, 0x87, 0x81, 0x04])]);
+    assert.equal(sniffMime(ebml("webm"), "x"), "video/webm");
+    assert.equal(sniffMime(ebml("matr"), "x.webm"), "application/octet-stream", "Matroska is not webm");
+    assert.equal(sniffMime(Buffer.from("not a video at all"), "clip.mp4"), "text/plain", "the name never makes a video");
+  });
+
   it("download headers make an attachment that is never rendered", () => {
     const headers = attachmentHeaders(`naïve "q" (1)'s.pdf`, "application/pdf");
     assert.equal(headers["content-type"], "application/octet-stream");

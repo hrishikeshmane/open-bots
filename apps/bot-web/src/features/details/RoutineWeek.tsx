@@ -3,7 +3,10 @@
  * Routines heading (no route of its own). Seven columns on a wide screen, one day under another on a
  * phone (the dialog is a bottom sheet there). A run is a block; tapping one opens that routine's
  * dialog. Times are the viewer's; the runs are T3's next run, then T3's rule (bot-kit `routineWeek`).
+ * A block's tooltip also says what the routine's runs cost (the last one, the 7-day average), so
+ * the wide blocks stay one time and one name; a phone (no hover) says it after the name.
  */
+import { costLine, costShort, type RoutineCost } from "@open-bots/bot-kit/limits";
 import { routineWeek, type RoutineClockEntry } from "@open-bots/bot-kit/routines";
 import { Dialog, DialogDescription, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { cn } from "@open-bots/bot-ui/lib/utils";
@@ -21,6 +24,8 @@ export function RoutineWeek(props: {
   readonly timeZone: string;
   readonly serverZone: string | null;
   readonly entries: Readonly<Record<string, RoutineClockEntry>> | null;
+  /** The launcher's cost per routine (`GET /v1/bots/:botId/limits` `routineCosts`), when it has them. */
+  readonly costs?: Readonly<Record<string, RoutineCost>> | null;
   /** A block was tapped: open that routine. */
   readonly onOpenRoutine: (routineId: string) => void;
 }) {
@@ -28,6 +33,7 @@ export function RoutineWeek(props: {
     () => (props.open ? routineWeek(props.routines, { nowMs: props.nowMs, timeZone: props.timeZone, serverZone: props.serverZone, entries: props.entries ?? {} }) : null),
     [props.open, props.routines, props.nowMs, props.timeZone, props.serverZone, props.entries],
   );
+  const costOf = (routineId: string) => costLine(props.costs?.[routineId]);
   const open = (routineId: string) => {
     props.onOpenChange(false);
     props.onOpenRoutine(routineId);
@@ -56,12 +62,13 @@ export function RoutineWeek(props: {
                       {day.repeats.map((repeat) => (
                         <button
                           className={cn(BLOCK, "bg-transparent outline-dashed outline-1 -outline-offset-1 outline-border hover:bg-row-hover")}
+                          data-cost={costOf(repeat.routineId) ?? undefined}
                           data-routine-id={repeat.routineId}
                           data-testid="week-repeat"
                           key={`repeat:${repeat.routineId}`}
                           onClick={() => open(repeat.routineId)}
                           // run-copy-ok: a routine's runs that day ("Inbox sweep: Every hour, 24 runs").
-                          title={`${repeat.title}: ${repeat.every}, ${repeat.count} runs`}
+                          title={`${repeat.title}: ${repeat.every}, ${repeat.count} runs${costOf(repeat.routineId) === null ? "" : ` · ${costOf(repeat.routineId)}`}`}
                           type="button"
                         >
                           <span className="truncate text-[11.5px] text-muted-foreground max-md:text-[13px]">
@@ -78,15 +85,22 @@ export function RoutineWeek(props: {
                         <button
                           className={BLOCK}
                           data-at={new Date(run.atMs).toISOString()}
+                          data-cost={costOf(run.routineId) ?? undefined}
                           data-routine-id={run.routineId}
                           data-testid="week-run"
                           key={`${run.routineId}:${run.atMs}`}
                           onClick={() => open(run.routineId)}
-                          title={`${run.title}, ${day.label === "Today" || day.label === "Tomorrow" ? day.label.toLowerCase() : day.label} at ${run.time}`}
+                          title={`${run.title}, ${day.label === "Today" || day.label === "Tomorrow" ? day.label.toLowerCase() : day.label} at ${run.time}${costOf(run.routineId) === null ? "" : ` · ${costOf(run.routineId)}`}`}
                           type="button"
                         >
                           <span className="text-[11.5px] text-muted-foreground tabular-nums max-md:text-[13px]">{run.time}</span>
-                          <span className="truncate text-xs font-medium text-strong max-md:text-[14.5px]">{run.title}</span>
+                          <span className="truncate text-xs font-medium text-strong max-md:text-[14.5px]">
+                            {run.title}
+                            {/* A phone has no hover: the cost reads after the name there (the tooltip says it on a wide screen). */}
+                            {costShort(props.costs?.[run.routineId]) === null ? null : (
+                              <span className="text-[13px] font-normal text-faint md:hidden" data-testid="week-run-cost">{` · ${costShort(props.costs?.[run.routineId])}`}</span>
+                            )}
+                          </span>
                         </button>
                       ))}
                       {empty ? <p className="px-0.5 text-xs text-faint max-md:text-[13px]">Nothing</p> : null}

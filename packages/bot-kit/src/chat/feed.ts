@@ -54,6 +54,7 @@ import { failureReply, mayBecomeQuiet, planLimitLabel, planLimitReply, quietRepl
 import { ownerAttended, runOrigin, type RunOrigin } from "../handoffs/origin.ts";
 import type { DeliveredKind, HandoffRecord } from "../handoffs/record.ts";
 import { replyBlocks } from "./fenced.ts";
+import { stripBudgetLine } from "../limits/budgetLine.ts";
 import { isTidyUpMessage } from "./maintenance.ts";
 import { routineTitle } from "../routines/titles.ts";
 import { answerPreview } from "./questions.ts";
@@ -133,6 +134,8 @@ export type BotFeedRow =
       readonly kind: "assistant";
       readonly key: string;
       readonly itemId: string;
+      /** T3's id for the reply's message (what a message link names: `#message=<id>`). */
+      readonly messageId?: string | undefined;
       readonly runId: string | null;
       readonly text: string;
       readonly streaming: boolean;
@@ -1127,7 +1130,8 @@ export function createBotFeedDeriver() {
               kind: "user",
               key: `user:${item.messageId}`,
               messageId: item.messageId,
-              text: item.text,
+              // The budget line OpenBots added for the Bot (limits/budgetLine.ts) is never the owner's words.
+              text: stripBudgetLine(item.text),
               attachments: item.attachments,
               at: item.startedAt ?? item.updatedAt,
               steered: item.inputIntent === "steer" || item.inputIntent === "promoted_queued_to_steer",
@@ -1169,7 +1173,7 @@ export function createBotFeedDeriver() {
               expanded: revealed,
               toggleLabel: revealed ? "Hide reply" : "Show reply",
             });
-            if (revealed) bot(item, runId, { kind: "assistant", key: `assistant:${item.id}`, itemId: item.id, runId, text: item.text, streaming: false, attachments: item.attachments, at: item.startedAt ?? item.updatedAt });
+            if (revealed) bot(item, runId, { kind: "assistant", key: `assistant:${item.id}`, itemId: item.id, messageId: item.messageId, runId, text: item.text, streaming: false, attachments: item.attachments, at: item.startedAt ?? item.updatedAt });
             break;
           }
           const quiet = runId === null ? undefined : quietRuns.get(runId);
@@ -1177,7 +1181,7 @@ export function createBotFeedDeriver() {
             if (quiet.itemId === item.id) {
               // The quiet reply itself: a routine's chip already says it; an owner turn gets one here.
               if (!routineOfRunId.has(runId)) center(item, quietChip(runId, item.startedAt ?? item.updatedAt, item.id, null));
-              else if (!foldedQuiet.has(runId) && quiet.note) bot(item, runId, { kind: "assistant", key: `assistant:${item.id}`, itemId: item.id, runId, text: quiet.note, streaming: false, attachments: item.attachments, at: item.startedAt ?? item.updatedAt });
+              else if (!foldedQuiet.has(runId) && quiet.note) bot(item, runId, { kind: "assistant", key: `assistant:${item.id}`, itemId: item.id, messageId: item.messageId, runId, text: quiet.note, streaming: false, attachments: item.attachments, at: item.startedAt ?? item.updatedAt });
               break;
             }
             if (foldedQuiet.has(runId)) break;
@@ -1186,7 +1190,7 @@ export function createBotFeedDeriver() {
           if (streaming && mayBecomeQuiet(item.text)) break;
           const failure = failedReplies.get(item.id);
           if (failure) {
-            if (failure.body) bot(item, runId, { kind: "assistant", key: `assistant:${item.id}`, itemId: item.id, runId, text: failure.body, streaming: false, attachments: item.attachments, at: item.startedAt ?? item.updatedAt });
+            if (failure.body) bot(item, runId, { kind: "assistant", key: `assistant:${item.id}`, itemId: item.id, messageId: item.messageId, runId, text: failure.body, streaming: false, attachments: item.attachments, at: item.startedAt ?? item.updatedAt });
             const title = routineTitleOf(runId, runId === null ? null : (routineOfRunId.get(runId) ?? null));
             bot(item, runId, {
               kind: "error",
@@ -1211,7 +1215,7 @@ export function createBotFeedDeriver() {
           const parts = split.parts;
           const answered = options.handoffs?.answers.get(item.id) ?? null;
           if (!parts.some((part) => part.kind !== "text")) {
-            bot(item, runId, { kind: "assistant", key: `assistant:${item.id}`, itemId: item.id, runId, text: split.text, streaming, attachments: item.attachments, at: item.startedAt ?? item.updatedAt });
+            bot(item, runId, { kind: "assistant", key: `assistant:${item.id}`, itemId: item.id, messageId: item.messageId, runId, text: split.text, streaming, attachments: item.attachments, at: item.startedAt ?? item.updatedAt });
             if (answered !== null && !streaming) bot(item, runId, { kind: "handoff-answer", key: `handoff-answer:${item.id}`, itemId: item.id, record: answered });
             break;
           }
@@ -1234,7 +1238,7 @@ export function createBotFeedDeriver() {
             const key = texts === 0 ? `assistant:${item.id}` : `assistant:${item.id}:${texts}`;
             texts += 1;
             // Attachments go with the reply's first text (cards carry none).
-            bot(item, runId, { kind: "assistant", key, itemId: item.id, runId, text: part.text, streaming, attachments: texts === 1 ? item.attachments : [], at: item.startedAt ?? item.updatedAt });
+            bot(item, runId, { kind: "assistant", key, itemId: item.id, messageId: item.messageId, runId, text: part.text, streaming, attachments: texts === 1 ? item.attachments : [], at: item.startedAt ?? item.updatedAt });
           }
           if (answered !== null && !streaming) bot(item, runId, { kind: "handoff-answer", key: `handoff-answer:${item.id}`, itemId: item.id, record: answered });
           break;

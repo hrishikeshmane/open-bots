@@ -17,6 +17,7 @@ describe("bundled scripts", () => {
       "app-reconnect",
       "app-request",
       "approval",
+      "batch",
       "demo",
       "describe",
       "fail",

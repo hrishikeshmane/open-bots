@@ -6,16 +6,19 @@
  * Keys (bot-kit composerKeyAction): ↵ send · ⇧↵ newline · ⌘↵ the other dispatch · ⌘. stop ·
  * Esc blur · ↑ in an empty composer recalls your last message.
  *
- * Attach (button, paste, drop): images go to the model as images when its provider takes them;
- * in a Bot's chat any other file (25 MB) is uploaded into the Bot's inbox/ when you send, and the
- * message names each one on its own line (bot-kit files `withFileTrailers`).
+ * Attach (button, paste, drop; the same rules for all three, bot-kit files `attachmentRoute`):
+ * images go to the model as images when its provider takes them; in a Bot's chat any other file
+ * (25 MB; a video too: T3 uploads images only) is uploaded into the Bot's inbox/ when you send,
+ * and the message names each one on its own line (bot-kit files `withFileTrailers`). Up to 20 a
+ * message (`MAX_FILES_PER_MESSAGE`, under T3's 100): past it a quiet toast, the first 20 kept.
+ * Each shows as a thumbnail (an image), a poster frame (a video) or a chip, each removable.
  *
  * Dictate (features/voice, where the browser has speech recognition): the mic beside Send. While it
  * listens the field is read-only (T3's voiceInputFreezesEditor), Send is hidden, and Cancel, the
  * status line and Done take the controls' row (T3 mobile's layout). Dictation only writes the draft.
  */
 import { composerKeyAction, composerPlaceholder, dispatchLabel, lastSentText, resolveDispatch, splitQuote, withQuote } from "@open-bots/bot-kit/chat";
-import { formatFileSize, MAX_FILES_PER_MESSAGE, MAX_UPLOAD_BYTES, withFileTrailers, type FileEntry } from "@open-bots/bot-kit/files";
+import { attachmentRoute, formatFileSize, MAX_FILES_PER_MESSAGE, withFileTrailers, withinFileCap, type FileEntry } from "@open-bots/bot-kit/files";
 import { ComposerControl, ComposerControlChevron, ComposerControlIcon } from "@open-bots/bot-ui/chat/ComposerControl";
 import { ComposerSendButton, ComposerStopButton, StopGlyph } from "@open-bots/bot-ui/chat/ComposerPrimaryActions";
 import { ComposerSurface } from "@open-bots/bot-ui/chat/ComposerSurface";
@@ -25,10 +28,11 @@ import { Kbd } from "@open-bots/bot-ui/components/kbd";
 import { Menu, MenuGroup, MenuGroupLabel, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@open-bots/bot-ui/components/tooltip";
 import { cn, isMacPlatform } from "@open-bots/bot-ui/lib/utils";
-import { FileIcon, PlusIcon, ShieldAlertIcon, ShieldCheckIcon, SparklesIcon, XIcon } from "lucide-react";
+import { FileIcon, FileVideoIcon, PlayIcon, PlusIcon, ShieldAlertIcon, ShieldCheckIcon, SparklesIcon, XIcon } from "lucide-react";
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import type { UploadOutcome } from "../../lib/files";
+import { toast } from "../../lib/toast";
 import { ConsentSheet } from "../voice/ConsentSheet";
 import { DictateError, DictateMic, DictateToolbar } from "../voice/DictateControl";
 import { useDictation } from "../voice/useDictation";
@@ -61,13 +65,13 @@ interface Image {
   readonly dataUrl: string;
 }
 
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-
 /** A file for the Bot's inbox/, uploaded when the message is sent (`entry` once it is: a retry skips it). */
 interface PendingFile {
   readonly id: number;
   readonly file: File;
   readonly entry: FileEntry | null;
+  /** Its face in the composer: an image's thumbnail, a video's poster frame, or a chip. */
+  readonly thumbnail: "image" | "video" | null;
 }
 let nextFileId = 1;
 const readDataUrl = (file: File) =>
@@ -93,6 +97,100 @@ function IconButton(props: { readonly label: string; readonly className?: string
     >
       {children}
     </button>
+  );
+}
+
+/** A picked file's object URL while it is shown (revoked when it goes); null where there is none (tests). */
+function useObjectUrl(file: File, wanted: boolean): string | null {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!wanted || typeof URL.createObjectURL !== "function") return;
+    const next = URL.createObjectURL(file);
+    setUrl(next);
+    return () => {
+      URL.revokeObjectURL(next);
+      setUrl(null);
+    };
+  }, [file, wanted]);
+  return url;
+}
+
+const REMOVE_BADGE = "absolute -end-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-strong text-canvas shadow-float disabled:opacity-40";
+
+/**
+ * A file for the inbox/ in the composer: an image's thumbnail, a video's poster frame (its first
+ * frame from the local file, `preload="metadata"`, never played; a chip when the browser can't
+ * read it), or a chip with its name and size. Each has its Remove.
+ */
+function PendingFileTile(props: { readonly doc: PendingFile; readonly busy: boolean; readonly locked: boolean; readonly onRemove: () => void }) {
+  const { doc } = props;
+  const [unreadable, setUnreadable] = useState(false);
+  const visual = doc.thumbnail !== null && !unreadable;
+  const url = useObjectUrl(doc.file, visual);
+  const name = doc.entry?.name ?? doc.file.name;
+  if (visual) {
+    return (
+      <span className="group/thumb relative" data-kind={doc.thumbnail} data-testid="composer-file" title={`${name} · ${formatFileSize(doc.file.size)}`}>
+        {url === null ? (
+          // The object URL comes after the first paint: the tile's place, not a chip that jumps.
+          <span aria-label={name} className="block size-12 rounded-lg border border-border-soft bg-control" role="img" />
+        ) : doc.thumbnail === "image" ? (
+          <img alt={name} className="size-12 rounded-lg border border-border-soft object-cover" onError={() => setUnreadable(true)} src={url} />
+        ) : (
+          <>
+            <video
+              aria-label={name}
+              className="size-12 rounded-lg border border-border-soft bg-control object-cover"
+              data-testid="composer-video"
+              muted
+              onError={() => setUnreadable(true)}
+              playsInline
+              preload="metadata"
+              src={`${url}#t=0.1`}
+            />
+            <span aria-hidden="true" className="pointer-events-none absolute inset-0 grid place-items-center">
+              <span className="grid size-5 place-items-center rounded-full bg-strong/70 text-canvas">
+                <PlayIcon className="size-2.5 fill-current" />
+              </span>
+            </span>
+          </>
+        )}
+        {props.busy ? (
+          <span className="absolute inset-0 grid place-items-center rounded-lg bg-canvas/60">
+            <Spinner className="size-3.5" />
+          </span>
+        ) : null}
+        <button aria-label={`Remove ${doc.file.name}`} className={REMOVE_BADGE} disabled={props.locked} onClick={props.onRemove} type="button">
+          <XIcon className="size-3" />
+        </button>
+      </span>
+    );
+  }
+  const Icon = doc.thumbnail === "video" ? FileVideoIcon : FileIcon;
+  return (
+    <span
+      className="inline-flex h-12 max-w-56 items-center gap-2 rounded-lg border border-border-soft bg-surface ps-2.5 pe-1 text-[12.5px]"
+      data-kind={doc.thumbnail === "video" ? "video" : "file"}
+      data-testid="composer-file"
+      title={doc.file.name}
+    >
+      {props.busy ? <Spinner className="size-3.5 shrink-0" /> : <Icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />}
+      <span className="grid min-w-0">
+        <span className="truncate text-foreground" dir="auto">
+          {name}
+        </span>
+        <span className="text-[11px] text-faint">{formatFileSize(doc.file.size)}</span>
+      </span>
+      <button
+        aria-label={`Remove ${doc.file.name}`}
+        className="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-foreground disabled:opacity-40 max-md:size-11"
+        disabled={props.locked}
+        onClick={props.onRemove}
+        type="button"
+      >
+        <XIcon className="size-3" />
+      </button>
+    </span>
   );
 }
 
@@ -373,41 +471,31 @@ export const Composer = memo(forwardRef<
   const attach = async (list: FileList | null) => {
     setImageError(null);
     const picked = [...(list ?? [])];
-    const next: Image[] = [];
-    const nextDocs: PendingFile[] = [];
-    for (const file of picked) {
-      // An image the model takes goes as an image; in a Bot's chat a larger one (or any image a
-      // model without images can't take) goes to the inbox like any file.
-      const asImage = props.canAttachImages && file.type.startsWith("image/") && (file.size <= MAX_IMAGE_BYTES || !props.onUploadFile);
-      if (asImage) {
-        if (file.size > MAX_IMAGE_BYTES) {
-          setImageError(`${file.name} is over 10 MB.`);
-          continue;
-        }
-        next.push({ name: file.name, mimeType: file.type, sizeBytes: file.size, dataUrl: await readDataUrl(file) });
-        continue;
-      }
-      if (!props.onUploadFile) {
-        setImageError("Only images can be attached here.");
-        continue;
-      }
-      if (file.size > MAX_UPLOAD_BYTES) {
-        setImageError(`${file.name} is over 25 MB.`);
-        continue;
-      }
-      if (file.size === 0) {
-        setImageError(`${file.name} is empty.`);
-        continue;
-      }
-      nextDocs.push({ id: nextFileId++, file, entry: null });
-    }
-    setImages((current) => [...current, ...next].slice(0, 10));
-    setDocs((current) => {
-      const all = [...current, ...nextDocs];
-      if (all.length > MAX_FILES_PER_MESSAGE) setImageError(`At most ${MAX_FILES_PER_MESSAGE} files a message.`);
-      return all.slice(0, MAX_FILES_PER_MESSAGE);
-    });
     if (files.current) files.current.value = "";
+    // Where each goes, in order (bot-kit attachmentRoute), then the first ones under the cap.
+    let imageBytesHeld = images.reduce((total, image) => total + image.sizeBytes, 0);
+    const accepted: Array<{ readonly file: File; readonly route: "image" | "image-inbox" | "video-inbox" | "inbox" }> = [];
+    let refusal: string | null = null;
+    for (const file of picked) {
+      const route = attachmentRoute(file, { canAttachImages: props.canAttachImages, canUpload: props.onUploadFile !== undefined, imageBytesHeld });
+      if (route.kind === "refused") {
+        refusal = route.reason;
+        continue;
+      }
+      if (route.kind === "image") imageBytesHeld += file.size;
+      accepted.push({ file, route: route.kind === "image" ? "image" : route.thumbnail === "image" ? "image-inbox" : route.thumbnail === "video" ? "video-inbox" : "inbox" });
+    }
+    const { kept, dropped } = withinFileCap(images.length + docs.length, accepted);
+    if (refusal !== null) setImageError(refusal);
+    if (dropped > 0) toast({ title: `Up to ${MAX_FILES_PER_MESSAGE} files a message`, description: `Kept the first ${MAX_FILES_PER_MESSAGE}.` });
+    const nextDocs: PendingFile[] = [];
+    const next: Image[] = [];
+    for (const { file, route } of kept) {
+      if (route === "image") next.push({ name: file.name, mimeType: file.type, sizeBytes: file.size, dataUrl: await readDataUrl(file) });
+      else nextDocs.push({ id: nextFileId++, file, entry: null, thumbnail: route === "image-inbox" ? "image" : route === "video-inbox" ? "video" : null });
+    }
+    if (next.length > 0) setImages((current) => [...current, ...next]);
+    if (nextDocs.length > 0) setDocs((current) => [...current, ...nextDocs]);
   };
 
   // Phones: a short name keeps the hint on one line in the pill (QA-040). One trailing ellipsis:
@@ -441,7 +529,7 @@ export const Composer = memo(forwardRef<
     images.length > 0 || docs.length > 0 || imageError ? (
       <div className={cn("flex flex-wrap items-center gap-2", props.phone ? "px-1 pb-2" : "pb-2")} data-testid="composer-attachments">
         {images.map((image, index) => (
-          <span className="group/thumb relative" key={`${image.name}-${index}`}>
+          <span className="group/thumb relative" data-testid="composer-image" key={`${image.name}-${index}`} title={image.name}>
             <img alt={image.name} className="size-12 rounded-lg border border-border-soft object-cover" src={image.dataUrl} />
             <button
               aria-label={`Remove ${image.name}`}
@@ -454,29 +542,13 @@ export const Composer = memo(forwardRef<
           </span>
         ))}
         {docs.map((doc) => (
-          <span
-            className="inline-flex h-12 max-w-56 items-center gap-2 rounded-lg border border-border-soft bg-surface ps-2.5 pe-1 text-[12.5px]"
-            data-testid="composer-file"
+          <PendingFileTile
+            busy={uploading !== null && doc.entry === null}
+            doc={doc}
             key={doc.id}
-            title={doc.file.name}
-          >
-            {uploading !== null && doc.entry === null ? <Spinner className="size-3.5 shrink-0" /> : <FileIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />}
-            <span className="grid min-w-0">
-              <span className="truncate text-foreground" dir="auto">
-                {doc.entry?.name ?? doc.file.name}
-              </span>
-              <span className="text-[11px] text-faint">{formatFileSize(doc.file.size)}</span>
-            </span>
-            <button
-              aria-label={`Remove ${doc.file.name}`}
-              className="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-foreground disabled:opacity-40 max-md:size-11"
-              disabled={uploading !== null}
-              onClick={() => setDocs((current) => current.filter((item) => item.id !== doc.id))}
-              type="button"
-            >
-              <XIcon className="size-3" />
-            </button>
-          </span>
+            locked={uploading !== null}
+            onRemove={() => setDocs((current) => current.filter((item) => item.id !== doc.id))}
+          />
         ))}
         {uploading !== null ? (
           <span className="text-xs text-muted-foreground" data-testid="composer-uploading">

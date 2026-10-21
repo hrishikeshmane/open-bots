@@ -6,6 +6,7 @@
  * the server's wall clock is the launcher's business; without one (an older launcher), times are
  * the server's as before, with the shift notice.
  */
+import { costTitle, type RoutineCost } from "@open-bots/bot-kit/limits";
 import {
   checkDraft,
   clockMismatch,
@@ -144,6 +145,8 @@ export function RoutineDialog(props: {
   readonly prefill?: { readonly draft: RoutineDraft; readonly source: string | null; readonly zone: string | null } | null;
   /** When the launcher last caught this routine up at its start (the Bot's limits `caughtUp`). */
   readonly caughtUpAt?: string | null;
+  /** What its runs cost (the Bot's limits `routineCosts`): the last settled run, the 7-day average. */
+  readonly cost?: RoutineCost | null;
 }) {
   const { bot, routine } = props;
   const info = useServerInfo(bot.environmentId);
@@ -362,6 +365,11 @@ export function RoutineDialog(props: {
                   </span>
                 ) : null}
                 <span className="text-muted-foreground">{lastRunLine(routine, options)}</span>
+                {costTitle(props.cost ?? undefined) !== null ? (
+                  <span className="text-faint" data-testid="routine-dialog-cost">
+                    {costTitle(props.cost ?? undefined)}
+                  </span>
+                ) : null}
                 {props.caughtUpAt ? (
                   <span className="text-muted-foreground" data-testid="routine-caught-up">
                     Caught up when OpenBots started, {relativeAt(props.caughtUpAt, options)}

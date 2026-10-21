@@ -6,7 +6,8 @@
  * the feed's one-line outcome takes its place. Unlike T3, the composer below stays usable, so you
  * can say "no, do X instead" while a card waits (§2.2).
  */
-import { decisionAnnouncement, dockPositionLabel, type DockedRow } from "@open-bots/bot-kit/chat";
+import { decisionLabel, dockPositionLabel, groupDecisions, type DecisionBatch, type DockedRow, type DockEntry } from "@open-bots/bot-kit/chat";
+import { BatchApproval } from "@open-bots/bot-ui/chat/BatchApproval";
 import { DockedCard } from "@open-bots/bot-ui/chat/ChatCard";
 import { ComposerBanner } from "@open-bots/bot-ui/chat/ComposerBanner";
 import { ComposerBannerStack, type ComposerBannerStackContent } from "@open-bots/bot-ui/chat/ComposerBannerStack";
@@ -15,7 +16,8 @@ import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { DOCK_FRONT_EVENT } from "../../lib/cards";
-import { FeedRowView, NO_FETCH, type DraftDestinationContext, type FeedActions, type RowController } from "./Feed";
+import { batchItemViews, batchLook, useBatchAnswers, type HeldBatch } from "./DockBatch";
+import { assessDraft, CardWaiting, FeedRowView, NO_FETCH, type DraftDestinationContext, type FeedActions, type RowController } from "./Feed";
 import type { ChatController } from "./useChat";
 
 /**
@@ -108,6 +110,8 @@ export function DecisionDock(props: {
   // sits above the dock (the queue tray, notices), its note and the peeking edge (review r1 MUST 3).
   const root = useRef<HTMLDivElement>(null);
   const [measured, setMeasured] = useState<number | null>(null);
+  // How many cards the stack shows (a batch is one): set each render, read after it.
+  const cardCount = useRef(0);
   useLayoutEffect(() => {
     const element = root.current;
     const frame = element?.parentElement ?? null;
@@ -118,7 +122,7 @@ export function DecisionDock(props: {
     const bottom = element.getBoundingClientRect().bottom;
     const above = frame.getBoundingClientRect().top - column.getBoundingClientRect().top;
     const note = element.querySelector("[data-testid=dock-sent-note]")?.getBoundingClientRect().height ?? 0;
-    const peek = rows.length > 1 ? 14 : 0;
+    const peek = cardCount.current > 1 ? 14 : 0;
     const space = Math.round(bottom - top - above - note - peek - 24);
     setMeasured((current) => (current === space ? current : space));
   });
@@ -133,29 +137,88 @@ export function DecisionDock(props: {
     window.addEventListener(DOCK_FRONT_EVENT, onFront);
     return () => window.removeEventListener(DOCK_FRONT_EVENT, onFront);
   }, []);
-  const { respond, answer, dismiss, answerSecret, toggleRun, retryLocal, retryFullInput, stop, alwaysAllow, fullFetch, ruleOffers } = controller;
+  const { respond, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow, fullFetch, ruleOffers } = controller;
   const handlers: RowController = useMemo(
-    () => ({ respond, answer, dismiss, answerSecret, toggleRun, retryLocal, retryFullInput, stop, alwaysAllow }),
-    [respond, answer, dismiss, answerSecret, toggleRun, retryLocal, retryFullInput, stop, alwaysAllow],
+    () => ({ respond, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow }),
+    [respond, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow],
   );
+  // Several asks of one kind in a row are one batch card (research 25 §5 #8); a batch being answered
+  // or answered stays as it was (`held`) until Done, its items out of the regrouping.
+  const batches = useBatchAnswers(controller, props.drafts);
+  const entries = useMemo((): ReadonlyArray<DockEntry | { readonly kind: "held"; readonly key: string; readonly held: HeldBatch }> => {
+    const heldKeys = new Set(batches.held.flatMap((entry) => entry.batch.rows.map((row) => row.key)));
+    const grouped = groupDecisions(
+      rows.filter((row) => !heldKeys.has(row.key)),
+      // A draft whose destination needs its full request read stays a card of its own (DraftCard's View full request gate).
+      { batchable: (row) => row.kind !== "draft" || !assessDraft(row, props.drafts).needsReview, scopeOf: () => props.threadId },
+    );
+    return [...batches.held.map((held) => ({ kind: "held" as const, key: held.batch.key, held })), ...grouped];
+  }, [rows, batches.held, props.drafts, props.threadId]);
   const ordered = useMemo(() => {
-    const first = rows.find((row) => row.key === front);
-    return first === undefined ? rows : [first, ...rows.filter((row) => row !== first)];
-  }, [rows, front]);
-  // A new card in front: its buttons wait DOCK_SETTLE_MS, and the live region says what came.
-  const settling = useSettlingFront(ordered[0]?.key ?? null);
-  const announcement = decisionAnnouncement(ordered);
+    const has = (entry: (typeof entries)[number], key: string | null) => key !== null && (entry.key === key || (entry.kind !== "single" && (entry.kind === "held" ? entry.held.batch : entry).rows.some((row) => row.key === key)));
+    const first = entries.find((entry) => has(entry, front));
+    return first === undefined ? entries : [first, ...entries.filter((entry) => entry !== first)];
+  }, [entries, front]);
+  // A new card in front: its buttons wait DOCK_SETTLE_MS, and the live region says what came. A
+  // batch that grows or shrinks in front settles again: Allow all never covers a row that just came.
+  const frontKey = (() => {
+    const first = ordered[0];
+    if (first === undefined) return null;
+    return first.kind === "batch" ? `${first.key}|${first.rows.map((row) => row.key).join(",")}` : first.key;
+  })();
+  const settling = useSettlingFront(frontKey);
+  cardCount.current = ordered.length;
+  const labelOf = (entry: (typeof entries)[number]) => (entry.kind === "single" ? decisionLabel(entry.row) : batchLook(entry.kind === "held" ? entry.held.batch : entry).title.replace(/\?$/, ""));
+  const waitingEntries = ordered.filter((entry) => entry.kind !== "held" || entry.held.phase.kind !== "done");
+  const announcement = waitingEntries.length === 0 ? null : waitingEntries.length > 1 ? `${labelOf(waitingEntries[0]!)} (1 of ${waitingEntries.length})` : labelOf(waitingEntries[0]!);
   // Each card's number is its place in the order they came (oldest first), whichever is in front.
-  const arrival = (row: DockedRow) => rows.indexOf(row);
+  const arrival = (entry: (typeof entries)[number]) => entries.indexOf(entry);
+  const memoryScope = props.actions.chatScope ?? null;
+  const botFolder = props.actions.botFolder ?? null;
   const items = useMemo(
     (): ReadonlyArray<ComposerBannerStackContent> =>
-      ordered.map((row) => {
+      ordered.map((entry) => {
+        if (entry.kind !== "single") {
+          const batch: DecisionBatch = entry.kind === "held" ? entry.held.batch : entry;
+          const look = batchLook(batch);
+          const held = entry.kind === "held" ? entry.held : null;
+          const settlingNow = settling !== null && settling.startsWith(`${batch.key}|`);
+          return {
+            id: batch.key,
+            variant: "warning",
+            priority: "urgent",
+            content: (
+              <div className="relative min-w-0 px-1.5 pt-1 pb-1.5" data-dock-item="batch" data-row="batch" data-row-key={batch.key}>
+                <fieldset className="m-0 min-w-0 border-0 p-0" data-settling={settlingNow || undefined} disabled={settlingNow}>
+                  <DockedCard value>
+                    <BatchApproval
+                      app={look.app}
+                      batchKey={batch.key}
+                      icon={look.icon}
+                      items={batchItemViews(batch, { drafts: props.drafts, botFolder })}
+                      memoryScope={memoryScope}
+                      onAllowAll={(included) => void batches.answer(batch, included)}
+                      onDenyAll={() => void batches.answer(batch, null)}
+                      onDone={() => batches.dismiss(batch.key)}
+                      phase={held?.phase ?? { kind: "waiting" }}
+                      position={{ index: arrival(entry), count: ordered.length }}
+                      results={held?.results ?? {}}
+                      title={look.title}
+                      waiting={held === null ? <CardWaiting createdAt={batch.rows[0]?.approval.createdAt} inline open /> : null}
+                    />
+                  </DockedCard>
+                </fieldset>
+              </div>
+            ),
+          };
+        }
+        const { row } = entry;
         const view = (
           <FeedRowView
             actions={props.actions}
             bot={props.bot}
             controller={handlers}
-            docked={{ index: arrival(row), count: ordered.length }}
+            docked={{ index: arrival(entry), count: ordered.length }}
             drafts={row.kind === "draft" ? props.drafts : null}
             environmentId={props.environmentId}
             fullFetch={row.kind === "draft" || row.kind === "approval" ? fullFetch : NO_FETCH}
@@ -174,7 +237,7 @@ export function DecisionDock(props: {
               {/* Approvals, questions and handoffs say "1/N" in their own header line; the others here. */}
               {ordered.length > 1 && !SAYS_COUNT.has(row.kind) ? (
                 <span className="pointer-events-none absolute end-2 top-0 z-10 text-xs text-muted-foreground tabular-nums" data-testid="dock-count">
-                  {dockPositionLabel({ index: arrival(row), count: ordered.length })}
+                  {dockPositionLabel({ index: arrival(entry), count: ordered.length })}
                 </span>
               ) : null}
               {/* A disabled fieldset turns off every control of the card at once, whatever its kind. */}
@@ -185,18 +248,20 @@ export function DecisionDock(props: {
           ),
         };
       }),
-    [ordered, props.actions, props.bot, props.drafts, props.environmentId, handlers, fullFetch, ruleOffers, settling],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ordered, props.actions, props.bot, props.drafts, props.environmentId, handlers, fullFetch, ruleOffers, settling, batches.answer, batches.dismiss, memoryScope, botFolder],
   );
   // One card at a time where room is short: a tap on the peeking edge brings the next card to the
   // front (T3's stack would open them all above it, which a phone's height can't hold). A pointer
   // hovering a desktop still opens the stack, capped at the room.
   const next = ordered[1]?.key ?? null;
   useDecisionLabels(root, ordered.length - 1);
-  if (rows.length === 0) return null;
+  if (ordered.length === 0) return null;
   return (
     <div
       aria-label={rows.length === 1 ? "Waiting on you" : `${rows.length} decisions waiting on you`}
       className="relative [&_[data-composer-banner-stack-expanded-items]>div]:max-h-(--dock-room) [&_[data-composer-banner-stack-expanded-items]>div]:overflow-y-auto"
+      data-cards={ordered.length}
       data-count={rows.length}
       data-testid="decision-dock"
       ref={root}

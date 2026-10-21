@@ -9,10 +9,12 @@
  * automatic-work limit (`~/lib/limits`) adds the "Paused automatic work" card, "Limit" rows and
  * the day's count; its time zone makes the missed slots exact. A routine with "Catch up on start"
  * off says a skipped slot quietly ("missed 7:30 AM while off"); the calendar icon opens the week
- * (RoutineWeek: read only, a run opens its routine).
+ * (RoutineWeek: read only, a run opens its routine). Each row says what its runs cost, quietly
+ * ("12.4k tokens · avg 9.8k": the last settled run, the 7-day average), and "This week" under the
+ * rows the last seven days' runs and tokens (bot-kit limits `routineCosts`, `week`, from the launcher).
  */
 import { useAtomValue } from "@effect/atom-react";
-import { limitCard, usageLine, usageLineShown } from "@open-bots/bot-kit/limits";
+import { costLine, costTitle, limitCard, usageLine, usageLineShown, weekLine } from "@open-bots/bot-kit/limits";
 import {
   botRoutines,
   reportedMissedRun,
@@ -294,6 +296,8 @@ function Routines(props: { readonly bot: DetailsBot }) {
             const ownChat = routine.threadId === null;
             const elsewhere = ownChat ? "" : routine.threadId !== homeId ? " · another chat" : "";
             const modelMissing = modelUnavailableHere(routine.model, BOTS_PROVIDER_INSTANCE_ID, hostModels);
+            const cost = limits?.routineCosts?.[routine.id];
+            const costText = costLine(cost);
             return (
               <RowButton
                 className={fresh.has(routine.id) ? "fresh-highlight" : undefined}
@@ -321,14 +325,32 @@ function Routines(props: { readonly bot: DetailsBot }) {
                         {routine.enabled ? " · model unavailable" : ` · Paused: ${routine.model.model} isn't available on this computer`}
                       </span>
                     ) : null}
+                    {costText !== null ? (
+                      // Its own quiet line: the pane is narrow, and the schedule line already fills it.
+                      <span className="block truncate text-faint" data-testid="routine-cost">
+                        {costText}
+                      </span>
+                    ) : null}
                   </>
                 }
-                title={`${routineTitle(routine.title)}: ${sentence}${zoneSuffix}.${ownChat ? " Runs in a fresh chat each time." : ""} ${marker.title}${modelMissing ? ` ${routine.enabled ? `Its model, ${routine.model.model}, isn't available on this computer: Claude would quietly use its own default, so OpenBots pauses it.` : `Paused: ${routine.model.model} isn't available on this computer.`} Open it and save it again to put it on the Bot's model, then resume it.` : ""}`}
+                title={`${routineTitle(routine.title)}: ${sentence}${zoneSuffix}.${ownChat ? " Runs in a fresh chat each time." : ""} ${marker.title}${costText !== null ? ` ${costTitle(cost)}` : ""}${modelMissing ? ` ${routine.enabled ? `Its model, ${routine.model.model}, isn't available on this computer: Claude would quietly use its own default, so OpenBots pauses it.` : `Paused: ${routine.model.model} isn't available on this computer.`} Open it and save it again to put it on the Bot's model, then resume it.` : ""}`}
               />
             );
           })}
         </RowList>
       )}
+      {/* The last seven days' routine runs and tokens, quiet (one line). */}
+      {limits && routines.length > 0 && weekLine(limits.week) !== null ? (
+        <p
+          className="px-3 py-2.5 text-xs text-faint sm:px-4"
+          data-runs={limits.week!.runs}
+          data-testid="routines-week-total"
+          data-tokens={limits.week!.weightedTokens}
+          title={`The last 7 days (${limits.week!.from} to ${limits.week!.to}, ${limits.week!.timeZone}): every run of this Bot's routines, your Run now too, in weighted tokens.${limits.week!.runsWithoutTokens > 0 ? ` ${limits.week!.runsWithoutTokens} reported no tokens.` : ""}`}
+        >
+          {weekLine(limits.week)}
+        </p>
+      ) : null}
       {/* The day's count from 75% of the cap, or while the counting is off (simplify-v04 change 2). */}
       {limits && routines.length > 0 && usageLineShown(limits, { problem: Boolean(limits.problem), running: limits.worker.state === "running" }) ? (
         <p
@@ -366,6 +388,7 @@ function Routines(props: { readonly bot: DetailsBot }) {
         }}
         markerOptions={editing ? markerOptions.get(editing.id) : undefined}
         caughtUpAt={editing ? (limits?.caughtUp?.[editing.id] ?? null) : null}
+        cost={editing ? (limits?.routineCosts?.[editing.id] ?? null) : null}
         open={open !== null && (open.routineId === "new" || editing !== null)}
         routine={editing}
         wait={editing ? waits.get(editing.id) : undefined}
@@ -377,6 +400,7 @@ function Routines(props: { readonly bot: DetailsBot }) {
         onOpenChange={setWeekOpen}
         onOpenRoutine={(routineId) => setOpen({ routineId })}
         open={weekOpen}
+        costs={limits?.routineCosts ?? null}
         routines={routines}
         serverZone={clockInfo?.serverTimeZone ?? limits?.timeZone ?? null}
         timeZone={zone}

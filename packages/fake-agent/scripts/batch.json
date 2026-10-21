@@ -1,0 +1,49 @@
+{
+  "title": "Several asks in a row: three file writes, then two emails",
+  "description": "Batch approvals (research 25 §5 #8): three notes written at once (three file-change cards pending together), then two replies sent at once (two Gmail draft cards pending together). bot-web shows each group as one batch card.",
+  "chunkMs": 20,
+  "steps": [
+    { "think": "Writing up the three meetings, then replying to both threads." },
+    { "say": "I'll save three meeting notes, then send two replies. Nothing happens until you approve." },
+    {
+      "together": [
+        { "edit": "notes/monday.md", "title": "Write notes/monday.md", "newText": "# Monday\n\n- Budget review moved to Thursday.\n", "ask": true, "onAccept": [{ "say": "Saved notes/monday.md." }], "onDecline": [{ "say": "Skipped notes/monday.md." }] },
+        { "edit": "notes/tuesday.md", "title": "Write notes/tuesday.md", "newText": "# Tuesday\n\n- Hiring sync: two offers out.\n", "ask": true, "onAccept": [{ "say": "Saved notes/tuesday.md." }], "onDecline": [{ "say": "Skipped notes/tuesday.md." }] },
+        { "edit": "notes/wednesday.md", "title": "Write notes/wednesday.md", "newText": "# Wednesday\n\n- Offsite: Lisbon, Nov 12–14.\n", "ask": true, "onAccept": [{ "say": "Saved notes/wednesday.md." }], "onDecline": [{ "say": "Skipped notes/wednesday.md." }] }
+      ]
+    },
+    {
+      "together": [
+        {
+          "mcp": "gmail_users_messages_send",
+          "arguments": { "userId": "me", "to": "Lilet Park <lilet.park@northwind.example>", "subject": "Re: Q4 renewal", "body": "Hi Lilet, thanks for the revised quote. We can sign this week.\n\nBest,\nAlex" },
+          "output": { "id": "b-1", "labelIds": ["SENT"] },
+          "ask": { "description": "Nothing sends until you approve" },
+          "onAccept": [{ "say": "Sent to Lilet." }],
+          "onDecline": [{ "say": "Didn't send to Lilet." }]
+        },
+        {
+          "mcp": "gmail_users_messages_send",
+          "arguments": { "userId": "me", "to": "Omar Haddad <omar@contoso.example>", "subject": "Re: Offsite dates", "body": "Hi Omar, Lisbon on Nov 12–14 works for us.\n\nBest,\nAlex" },
+          "output": { "id": "b-2", "labelIds": ["SENT"] },
+          "ask": { "description": "Nothing sends until you approve" },
+          "onAccept": [{ "say": "Sent to Omar." }],
+          "onDecline": [{ "say": "Didn't send to Omar." }]
+        }
+      ]
+    },
+    { "say": "That's everything." }
+  ],
+  "qa": [
+    {
+      "name": "allow",
+      "respond": { "approvals": ["accept"] },
+      "expect": { "approvals": 5, "items": ["reasoning", "file_change", "approval_request", "dynamic_tool", "assistant_message"], "linked": ["connectors.gmail_users_messages_send"], "text": ["Saved notes/monday.md.", "Sent to Omar.", "That's everything."] }
+    },
+    {
+      "name": "deny",
+      "respond": { "approvals": ["decline"] },
+      "expect": { "approvals": 5, "text": ["Skipped notes/tuesday.md.", "Didn't send to Lilet."], "notText": ["Sent to Lilet."] }
+    }
+  ]
+}

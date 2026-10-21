@@ -996,3 +996,29 @@ describe("feed: Tidy up", () => {
     expect(only(rows, "user").map((row) => row.text)).not.toContain("/compact");
   });
 });
+
+describe("feed: the budget line OpenBots adds (limits/budgetLine.ts)", () => {
+  const chat = replayThreadChat(approvals.stream)!;
+  const withText = (text: string): ThreadChatView => {
+    let done = false;
+    const items = chat.items.map((item) => {
+      if (done || item.kind !== "user") return item;
+      done = true;
+      return { ...item, text } as ChatItem;
+    });
+    return { ...chat, items };
+  };
+  const line = '<openbots-budget day="2026-10-21">Automatic work today: 3 of 48 runs (45 left); 0 weighted tokens, no daily token cap. Resets at midnight (UTC).</openbots-budget>';
+
+  it("shows the owner's words without it", () => {
+    const rows = derive(withText(`Book the flights\n\n${line}`));
+    expect(only(rows, "user")[0]!.text).toBe("Book the flights");
+  });
+
+  it("keeps a tag-shaped line that isn't ours exactly (mid-message, or another shape)", () => {
+    const mid = `${line}\n\nand then this`;
+    expect(only(derive(withText(mid)), "user")[0]!.text).toBe(mid);
+    const other = 'Hi\n\n<openbots-budget day="today">x</openbots-budget>';
+    expect(only(derive(withText(other)), "user")[0]!.text).toBe(other);
+  });
+});

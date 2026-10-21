@@ -10,10 +10,11 @@
  *   raiseAndResume(slug, body)  Raise to N and resume (the card's `raise` body)
  *   usePlanNotice(env)          the 80% plan-window warning, or "not reported" (T3's plan windows)
  *   useLimitFeedEvents(env, slug)  the chat's chips: pauses, resumes, and the 80% warning
+ *   currentBudgetLine(slug)     the budget line a message from the Bot's chat ends with (a fresh read), or null
  */
 import { useAtomValue } from "@effect/atom-react";
 import type { FeedEvent } from "@open-bots/bot-kit/chat";
-import { limitFeedEvents, planNotice, planWarningEvent, type BotLimitsPatch, type BotLimitsResponse, type PlanNotice } from "@open-bots/bot-kit/limits";
+import { budgetLine, limitFeedEvents, planNotice, planWarningEvent, type BotLimitsPatch, type BotLimitsResponse, type PlanNotice } from "@open-bots/bot-kit/limits";
 import { relativeAt } from "@open-bots/bot-kit/routines";
 import { BOTS_PROVIDER_INSTANCE_ID, type EnvironmentId } from "@open-bots/t3-adapter";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
@@ -103,6 +104,22 @@ async function put(slug: string, body: BotLimitsPatch): Promise<LimitsAction> {
   }
   void load(slug);
   return { ok: false, error: result.error, status: result.status, ...(result.code === undefined ? {} : { code: result.code }) };
+}
+
+/**
+ * The budget line for a message sent now from the Bot's chat (bot-kit limits/budgetLine.ts): the
+ * count read fresh (at most `waitMs`, else the last good read), null without a launcher, when the
+ * read fails, or while the launcher isn't counting: then the message goes without it.
+ */
+export async function currentBudgetLine(slug: string, waitMs = 1_500): Promise<string | null> {
+  const control = readLauncherControl();
+  const key = ownerKey(control, slug);
+  if (key === null || launcherControlClient(control) === null) return null;
+  let timer: number | undefined;
+  await Promise.race([load(slug), new Promise<void>((resolve) => (timer = window.setTimeout(resolve, waitMs)))]);
+  window.clearTimeout(timer);
+  const state = states.get(key);
+  return state?.status === "ready" ? budgetLine(state.value) : null;
 }
 
 export const keepPaused = (slug: string) => put(slug, { acknowledge: true });

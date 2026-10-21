@@ -453,4 +453,16 @@ describe("persona files", () => {
     expect(renderPersonaFiles(plan.spec, {})["AGENTS.md"]).not.toContain(CODEX_RULES);
     expect(plan.files["USER.md"]!.startsWith(GENERATED_STAMP)).toBe(false);
   });
+
+  it("tell the Bot to say what it's about to do before a multi-step run, once, on Claude and Codex", () => {
+    const line = "- Before work that will take more than one tool call, say in one short sentence what you're about to do";
+    for (const driver of [undefined, "codex"] as const) {
+      const agents = renderPersonaFiles(plan.spec, driver ? { driver } : {})["AGENTS.md"]!;
+      expect(agents.split(line).length - 1, driver ?? "claude").toBe(1);
+      expect(agents).toMatch(/Say it once, not before each step, and skip it for a single quick tool call/);
+      // Right after the approvals bullet, and not an ask (Codex's rules say not to ask in chat).
+      expect(agents.indexOf(line)).toBeGreaterThan(agents.indexOf("- You ask before you act."));
+      expect(agents).toMatch(/it doesn't ask permission\./);
+    }
+  });
 });

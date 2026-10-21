@@ -400,6 +400,7 @@ function feedProps(row: DraftRow, drafts: DraftDestinationContext, respond: (...
       answerSecret: noop,
       toggleRun: () => {},
       retryLocal: () => {},
+      discardLocal: () => {},
       sentAt: null,
       sentHere: new Set<string>(),
       fullFetch: new Map(),

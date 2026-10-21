@@ -12,7 +12,8 @@ export const CONFIG_FILE = "config.json";
 export const LEDGER_FILE = "ledger.json";
 export const LOCK_FILE = "worker.lock";
 const MAX_CONFIG_BYTES = 256 * 1024;
-const MAX_LEDGER_BYTES = 8 * 1024 * 1024;
+// Eight days of runs per Bot (bot-kit limits KEEP_RUNS_MS, for the cost per routine), at most 2,000 each.
+const MAX_LEDGER_BYTES = 32 * 1024 * 1024;
 
 function readJson(paths, file, maxBytes) {
   let raw;

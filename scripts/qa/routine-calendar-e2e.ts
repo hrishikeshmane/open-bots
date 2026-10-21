@@ -14,7 +14,12 @@
 //      the week (from the Routines heading) at 1440 and 390 in both themes: seven columns on the wide
 //      screen and one on the phone, every block inside its column, every routine's first block at
 //      T3's next run, and a tapped block opens its routine, whose next three runs are T3's (its next
-//      run, then its rule); Evening wrap's dialog shows the switch off, turning it on saves it.
+//      run, then its rule); Evening wrap's dialog shows the switch off, turning it on saves it;
+//   5. cost per routine (wave 3 C): runs kept in the launcher's ledger (the fake agent reports no
+//      tokens, so a routine's earlier runs are written into it; one past its eight days is dropped)
+//      show on the routine's row ("12.4k tokens · avg 10.5k"), its calendar blocks and dialog, and
+//      "This week" sums them; a message sent from the Bot's chat carries the budget line to the agent
+//      (its echo has it) while the bubble shows the owner's words only.
 // "More than 12 hours behind" is shortened to a minute for these fresh routines (the dev-only
 // OPEN_BOTS_DEV_CATCH_UP_AFTER_MS). About 16 minutes, mostly waiting for T3's grace to pass.
 //
@@ -28,6 +33,7 @@ import { parseArgs } from "node:util";
 
 import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
+import { costLine, costShort, weekLine } from "../../packages/bot-kit/src/limits/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { serverScheduleFor, t3NextRun } from "../../packages/bot-kit/src/routines/clock.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
@@ -67,6 +73,7 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const FAKE = { instanceId: "fake", model: "default" };
 const QUIET = `/script ${JSON.stringify({ steps: [{ say: "NO_REPLY" }] })}`;
+const BUDGET_ASK = "How much have you used today?";
 const startArgs = ["--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!];
 const pad = (value: number) => String(value).padStart(2, "0");
 const wall = (ms: number) => {
@@ -211,6 +218,52 @@ try {
   const view = await withT3Script(t3(), (client) => client.thread(threadId));
   check("its prompt reached the chat once", view.messages.filter((message) => message.role === "user" && message.text === QUIET).length === 1);
 
+  // ---- 3b. cost per routine -------------------------------------------------------------------
+  // The fake agent reports no tokens: Lunch reminder's earlier runs go into the launcher's ledger as
+  // a real Claude Bot's would be kept (one 9 days back, past the eight days the ledger keeps).
+  const lunchId = ids.get("Lunch reminder")!;
+  const ledgerFile = path.join(scratch, "control", "limits", "ledger.json");
+  const seededAt = Math.floor(Date.now() / 1000) * 1000;
+  const seeds = [
+    { back: 9, weighted: 50_000 },
+    { back: 5, weighted: 8_000 },
+    { back: 2, weighted: 11_000 },
+    { back: 1, weighted: 12_400 },
+  ].map(({ back, weighted }) => {
+    const at = iso(seededAt - back * 86_400_000);
+    return { key: `${lunchId}:${Date.parse(at)}`, routineId: lunchId, runId: `seed-${back}`, at, trigger: "scheduled", weighted, settled: true };
+  });
+  const seed = () => {
+    const ledger = JSON.parse(fs.readFileSync(ledgerFile, "utf8")) as { bots: Record<string, { runs: Array<{ routineId: string }> }> };
+    const bot = ledger.bots[slug]!;
+    bot.runs = [...bot.runs.filter((run) => run.routineId !== lunchId), ...seeds];
+    const temp = `${ledgerFile}.seed`;
+    fs.writeFileSync(temp, `${JSON.stringify(ledger)}\n`, { mode: 0o600 });
+    fs.renameSync(temp, ledgerFile);
+  };
+  const keptRuns = () => (JSON.parse(fs.readFileSync(ledgerFile, "utf8")) as { bots: Record<string, { runs: Array<{ runId: string | null }> }> }).bots[slug]!.runs.map((run) => run.runId);
+  let costRead = await control.botLimits(slug);
+  // The worker writes the ledger every look: seed again if a look in flight wrote over it, until a look kept it.
+  for (let round = 0; round < 4; round += 1) {
+    seed();
+    const until = Date.now() + 75_000;
+    while (Date.now() < until) {
+      await sleep(5_000);
+      costRead = await control.botLimits(slug);
+      const kept = keptRuns();
+      if (!kept.includes("seed-1")) break;
+      if (!kept.includes("seed-9") && costRead.ok && costRead.value.routineCosts?.[lunchId]?.last === 12_400) break;
+    }
+    if (keptRuns().includes("seed-1") && !keptRuns().includes("seed-9")) break;
+  }
+  const lunchCost = costRead.ok ? costRead.value.routineCosts?.[lunchId] : undefined;
+  check("the ledger keeps eight days of runs: the 9-day-old one dropped, the 5-day-old kept", !keptRuns().includes("seed-9") && keptRuns().includes("seed-5"), keptRuns());
+  check("GET /v1/bots/:botId/limits: Lunch reminder's last run 12,400, its 7-day average 10,467 over 3 runs", lunchCost?.last === 12_400 && lunchCost.average === 10_467 && lunchCost.measured === 3, lunchCost);
+  const weekRead0 = costRead.ok ? costRead.value.week : undefined;
+  check("…and the week: every routine run of the last 7 days (the catch-up too), 31,400 tokens, on the owner's clock", weekRead0?.weightedTokens === 31_400 && weekRead0.runs >= 4 && weekRead0.timeZone === ZONE, weekRead0);
+  const costText = costLine(lunchCost);
+  const weekText = weekLine(weekRead0);
+
   // ---- 4. the browser ------------------------------------------------------------------------
   const rows = await withT3Script(t3(), (client) => client.listScheduledTasks);
   const out = path.resolve(values.out!);
@@ -252,6 +305,16 @@ try {
     );
   const nextRuns = (label: string) => json(label, "const el = document.querySelector('[data-testid=routine-next-runs]'); return { title: document.querySelector('[data-testid=routine-dialog] h2')?.textContent ?? null, runs: el?.dataset.runs?.split(' ') ?? [], text: el?.textContent ?? null, status: document.querySelector('[data-testid=routine-status]')?.textContent ?? null };");
   const switchRead = (label: string) => json(label, "const el = document.querySelector('[data-testid=routine-catch-up]'); return { checked: el?.getAttribute('aria-checked') ?? el?.dataset.checked ?? null, hint: document.querySelector('[data-testid=routine-catch-up-hint]')?.textContent ?? null };");
+  const costsRead = (label: string) =>
+    json(label, `return { rows: [...document.querySelectorAll('[data-testid=routine-row]')].map((row) => ({ id: row.dataset.routineId, cost: row.querySelector('[data-testid=routine-cost]')?.textContent ?? null, title: row.getAttribute('title') })), week: document.querySelector('[data-testid=routines-week-total]')?.textContent ?? null };`);
+  const weekCostRead = (label: string) =>
+    json(label, `return [...document.querySelectorAll('[data-testid=week-run][data-routine-id="${lunchId}"]')].map((el) => ({ cost: el.dataset.cost ?? null, title: el.title, inline: el.querySelector('[data-testid=week-run-cost]')?.textContent ?? null, shown: (() => { const span = el.querySelector('[data-testid=week-run-cost]'); return span !== null && span.offsetParent !== null; })() }));`);
+  // The wave's shots: Details › Routines with the costs, both themes (scrolled to Lunch reminder's row).
+  fs.mkdirSync("/tmp/wave3-shots", { recursive: true });
+  // Routines sit under the pane's "More" fold: open it first.
+  const openMore = "document.querySelectorAll('[data-testid=details-more]:not([data-open]) [data-testid=details-more-toggle]').forEach((toggle) => toggle.click()); await new Promise((resolve) => setTimeout(resolve, 500));";
+  const toLunch = { eval: `(async () => { ${openMore} document.querySelector('[data-testid=routine-row][data-routine-id="${lunchId}"]')?.scrollIntoView({ block: 'center' }); return 'noop'; })()` };
+  const costShots = (width: string) => [toLunch, ...theme(false), { sleep: 400 }, { screenshot: `/tmp/wave3-shots/c-routine-cost-${width}-light.png` }, ...theme(true), { sleep: 400 }, { screenshot: `/tmp/wave3-shots/c-routine-cost-${width}-dark.png` }];
   const sampleDaily = ids.get("Standup notes")!;
   const sampleEvery = ids.get("Price watch")!;
   const tap = (id: string, label: string) => [
@@ -266,7 +329,7 @@ try {
     { waitFor: "[data-testid=week-run]" },
     { sleep: 500 },
   ];
-  const toRoutines = { eval: "document.querySelector('[data-testid=details-routines]')?.scrollIntoView({ block: 'start' }), 'noop'" };
+  const toRoutines = { eval: "(async () => { document.querySelectorAll('[data-testid=details-more]:not([data-open]) [data-testid=details-more-toggle]').forEach((toggle) => toggle.click()); await new Promise((resolve) => setTimeout(resolve, 500)); document.querySelector('[data-testid=details-routines]')?.scrollIntoView({ block: 'start' }); return 'noop'; })()" };
   const steps: Array<Record<string, unknown>> = [
     { timezone: ZONE },
     { goto: link },
@@ -282,7 +345,9 @@ try {
     toRoutines,
     chips("chips"),
     markers("markers"),
+    costsRead("costs-1440"),
     ...shots("01-routines-1440"),
+    ...costShots("1440"),
     // The quiet chip on a phone, before Evening wrap's switch is turned on below (that re-arms it: no chip after).
     { viewport: [390, 844] },
     { goto: `${web}/bots/${slug}` },
@@ -303,10 +368,27 @@ try {
     { waitFor: "[data-testid=week-run]" },
     { sleep: 800 },
     weekRead("week-1440"),
+    weekCostRead("week-cost-1440"),
     ...shots("02-week-1440"),
     ...tap(sampleDaily, "next-daily"),
     ...tap(sampleEvery, "next-every"),
     ...tap(briefId, "next-brief"),
+    // Lunch reminder's block opens its dialog, which says what its runs cost.
+    { click: `[data-testid=week-run][data-routine-id="${lunchId}"]` },
+    { waitFor: "[data-testid=routine-dialog-cost]" },
+    { sleep: 500 },
+    json("dialog-cost", "return document.querySelector('[data-testid=routine-dialog-cost]')?.textContent ?? null;"),
+    ...theme(false),
+    { sleep: 400 },
+    { screenshot: "/tmp/wave3-shots/c-routine-cost-calendar-1440-light.png" },
+    ...theme(true),
+    { sleep: 400 },
+    { screenshot: "/tmp/wave3-shots/c-routine-cost-calendar-1440-dark.png" },
+    { press: "Escape" },
+    { sleep: 600 },
+    { click: "[data-testid=routines-week-open]" },
+    { waitFor: "[data-testid=week-run]" },
+    { sleep: 500 },
     { press: "Escape" },
     { sleep: 600 },
     { click: `[data-testid=routine-row][data-routine-id="${wrapId}"]` },
@@ -330,12 +412,35 @@ try {
     waitFor("document.querySelectorAll('[data-testid=routine-row]').length >= 20"),
     { sleep: 1_000 },
     toRoutines,
+    costsRead("costs-390"),
     ...shots("05-routines-390"),
+    ...costShots("390"),
     { click: "[data-testid=routines-week-open]" },
     { waitFor: "[data-testid=week-run]" },
     { sleep: 800 },
     weekRead("week-390"),
+    weekCostRead("week-cost-390"),
     ...shots("06-week-390"),
+    { eval: `document.querySelector('[data-testid=week-run][data-routine-id="${lunchId}"]')?.scrollIntoView({ block: 'center' }), 'noop'` },
+    ...theme(false),
+    { sleep: 400 },
+    { screenshot: "/tmp/wave3-shots/c-routine-cost-calendar-390-light.png" },
+    ...theme(true),
+    { sleep: 400 },
+    { screenshot: "/tmp/wave3-shots/c-routine-cost-calendar-390-dark.png" },
+    { press: "Escape" },
+    { sleep: 600 },
+    // The budget line: a message from the Bot's chat carries it to the agent; the bubble shows the words only.
+    { viewport: [1440, 900] },
+    { goto: `${web}/bots/${slug}` },
+    { waitFor: "[data-testid=composer-input]" },
+    { sleep: 1_500 },
+    { type: ["[data-testid=composer-input]", BUDGET_ASK] },
+    { sleep: 300 },
+    { click: "[data-testid=composer-send]" },
+    waitFor(`[...document.querySelectorAll('[data-testid=assistant-message]')].some((el) => el.textContent.includes(${JSON.stringify(BUDGET_ASK)}))`, 30_000),
+    { sleep: 800 },
+    json("budget-bubble", `const bubbles = [...document.querySelectorAll('[data-testid=user-message]')]; const mine = bubbles.filter((el) => el.textContent.includes(${JSON.stringify(BUDGET_ASK)})); return { count: mine.length, text: mine.at(-1)?.textContent ?? null, leaks: bubbles.some((el) => /openbots-budget|Automatic work today/.test(el.textContent)) };`),
     { eval: "document.querySelector('[data-testid=week-day]:nth-child(3)')?.scrollIntoView({ block: 'start' }), 'noop'" },
     { sleep: 400 },
     { screenshot: path.join(out, "07-week-390-later-dark.png") },
@@ -425,6 +530,31 @@ try {
   check("turned on, it says it runs once at start and counts toward the day's automatic runs", on?.checked === "true" && (on.hint ?? "").includes("runs once when OpenBots starts") && (on.hint ?? "").includes("automatic runs"), on);
   const clockAfter = await control.routineClock();
   check("Save keeps the switch with the launcher (on), its time unchanged", clockAfter.ok && clockAfter.value.routines[wrapId]?.catchUp === true && clockAfter.value.routines[wrapId]?.when.kind === "daily", clockAfter.ok ? clockAfter.value.routines[wrapId] : clockAfter.error);
+  type CostRows = { rows: Array<{ id: string; cost: string | null; title: string | null }>; week: string | null };
+  // Another routine may have run while the browser looked (Inbox sweep, hourly): the week then has one more.
+  const laterWeek = await control.botLimits(slug);
+  const weekTexts = new Set([weekText, laterWeek.ok ? weekLine(laterWeek.value.week) : null].filter((text): text is string => text !== null));
+  for (const width of ["1440", "390"]) {
+    const read = seen.get(`costs-${width}`) as CostRows | undefined;
+    const lunch = read?.rows.find((row) => row.id === lunchId);
+    check(`${width}: Lunch reminder's row says its cost quietly ("${costText}"), the tooltip in words`, costText === "12.4k tokens · avg 10.5k" && lunch?.cost === costText && (lunch.title ?? "").includes("Last run: 12,400 weighted tokens. 7-day average: 10,467 over 3 runs."), lunch);
+    check(`${width}: Morning brief (caught up, no tokens reported) says so; a routine that never ran says nothing`, read?.rows.find((row) => row.id === briefId)?.cost === "Tokens not reported" && read.rows.find((row) => row.id === ids.get("Standup notes"))?.cost === null, read?.rows.filter((row) => row.id === briefId || row.id === ids.get("Standup notes")));
+    check(`${width}: "This week" sums the last 7 days ("${weekText}")`, weekText !== null && read?.week !== null && read?.week !== undefined && weekTexts.has(read.week), { shown: read?.week, api: [...weekTexts] });
+  }
+  const wideCost = (seen.get("week-cost-1440") as Array<{ cost: string | null; title: string; inline: string | null; shown: boolean }> | undefined) ?? [];
+  const phoneCost = (seen.get("week-cost-390") as Array<{ cost: string | null; title: string; inline: string | null; shown: boolean }> | undefined) ?? [];
+  check("1440: Lunch reminder's calendar blocks carry its cost in their tooltip (not on the block)", wideCost.length > 0 && wideCost.every((block) => block.cost === costText && block.title.endsWith(` · ${costText}`) && !block.shown), wideCost);
+  check("390: the same blocks say it after the name (a phone has no hover)", phoneCost.length > 0 && phoneCost.every((block) => block.shown && block.inline === ` · ${costShort(lunchCost)}`), phoneCost);
+  check("its dialog (from a block) says what its runs cost", seen.get("dialog-cost") === "Last run: 12,400 weighted tokens. 7-day average: 10,467 over 3 runs.", seen.get("dialog-cost"));
+  const bubble = seen.get("budget-bubble") as { count: number; text: string | null; leaks: boolean } | undefined;
+  check("the chat's bubble shows the owner's words only, no budget line anywhere in the bubbles", bubble?.count === 1 && (bubble.text ?? "").includes(BUDGET_ASK) && !bubble.leaks, bubble);
+  const afterSend = await withT3Script(t3(), (client) => client.thread(threadId));
+  const asked = afterSend.messages.filter((message) => message.role === "user" && message.text.startsWith(BUDGET_ASK)).at(-1);
+  const line = /\n\n(<openbots-budget day="\d{4}-\d{2}-\d{2}">[^<>\n]+<\/openbots-budget>)$/.exec(asked?.text ?? "")?.[1] ?? null;
+  check("…while the message T3 got ends with the budget line (today's runs of 48, the clock it resets on)", line !== null && /Automatic work today: \d+ of 48 runs \(\d+ left\)/.test(line) && line.includes(`Resets at midnight (${ZONE})`), asked?.text);
+  const echo = afterSend.messages.filter((message) => message.role === "assistant" && message.text.includes(BUDGET_ASK)).at(-1);
+  check("…and reached the agent (the fake agent's echo has it)", line !== null && (echo?.text ?? "").includes(line), echo?.text);
+  say(`budget line: ${line}`);
   say(`screenshots in ${out}`);
 } catch (error) {
   exitCode = 1;

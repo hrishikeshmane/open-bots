@@ -5,7 +5,7 @@ import { approvalActions, approvalOutcomeLabel, approvalRequestView } from "./ap
 import { composerKeyAction, composerPlaceholder, resolveDispatch, shortBotName } from "./composer.ts";
 import { classifyConnectorTool, connectorActionLabel, connectorTool, parseToolName } from "./connectors.ts";
 import { displayRecipient, presentOutboundDraft } from "./drafts.ts";
-import { clampMessage, dayCaption, dayKey, formatClock, formatDuration, formatWorkingTimer, isoAt, liveThoughtLine, MESSAGE_CLAMP_CHARS } from "./format.ts";
+import { clampMessage, dayCaption, dayKey, formatClock, formatDuration, formatWorkingTimer, isoAt, liveThoughtLine, MESSAGE_CLAMP_CHARS, previousDayKey } from "./format.ts";
 import { answerPreview, buildAnswers, optionIndexForKey, optionLetter, questionTakesFocus, setCustomAnswer, toggleOption } from "./questions.ts";
 import { describeSchedule } from "./schedule.ts";
 import { stepFor } from "./steps.ts";
@@ -212,6 +212,19 @@ describe("format", () => {
     expect(dayCaption(Date.parse("2026-10-13T08:00:00Z"), now, "en-US", "UTC")).toBe("Yesterday");
     expect(dayCaption(Date.parse("2026-10-10T08:00:00Z"), now, "en-US", "UTC")).toBe("Saturday");
     expect(dayCaption(Date.parse("2026-09-01T08:00:00Z"), now, "en-US", "UTC")).toBe("Sep 1");
+  });
+
+  it("says Yesterday by the calendar, also just after the midnight that ends a 23-hour day", () => {
+    // New York: DST starts 2026-03-08 (a 23-hour day). 00:30 on the 9th is 23.5 hours after 00:15 on the 8th.
+    const now = Date.parse("2026-03-09T04:30:00Z");
+    expect(dayCaption(Date.parse("2026-03-08T05:15:00Z"), now, "en-US", "America/New_York")).toBe("Yesterday");
+    expect(dayCaption(Date.parse("2026-03-08T04:45:00Z"), now, "en-US", "America/New_York")).toBe("Saturday");
+    // And after the 25-hour day that ends it (2026-11-01).
+    const after = Date.parse("2026-11-02T23:30:00Z");
+    expect(dayCaption(Date.parse("2026-11-01T04:30:00Z"), after, "en-US", "America/New_York")).toBe("Yesterday");
+    expect(previousDayKey("2026-03-01")).toBe("2026-02-28");
+    expect(previousDayKey("2028-03-01")).toBe("2028-02-29");
+    expect(previousDayKey("2027-01-01")).toBe("2026-12-31");
   });
 
   it("gives the same clocks and days from its cache as from Intl, across midnights and DST", () => {

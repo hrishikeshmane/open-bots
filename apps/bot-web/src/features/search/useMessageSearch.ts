@@ -57,7 +57,7 @@ export function useMessageSearch(text: string): MessageSearch {
   const bots = useSearchBots();
   const projects = useShellState(environmentId)?.projects;
   const otherChats = usePrefs().roster.showRawT3Projects;
-  const results = useMemo(() => messageResults(state.matches, bots, projects ?? [], { otherChats }), [state.matches, bots, projects, otherChats]);
+  const results = useMemo(() => messageResults(state.matches, bots, projects ?? [], { otherChats, query: settled }), [state.matches, bots, projects, otherChats, settled]);
   const sendable = environmentId !== null && messageSearchQuery(trimmed) !== null;
   return {
     environmentId,

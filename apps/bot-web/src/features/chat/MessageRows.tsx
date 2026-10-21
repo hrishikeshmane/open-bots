@@ -1,7 +1,7 @@
 /**
  * The owner's messages and the Bot's replies with their actions (research 18 item 10): on a
  * desktop, a toolbar beside each message while it is hovered or focused (its time, react, quote,
- * copy; your own messages also Send again, and the last one Edit as a new message); a long press
+ * copy, copy link; your own messages also Send again, and the last one Edit as a new message); a long press
  * with a finger or a pen (a phone, a tablet) opens the same actions in a sheet, which can also
  * lift the press for that message so its text can be selected. Your reaction shows under the message (this
  * browser only, never sent to the model). A quote-reply's quote shows in the bubble and jumps to
@@ -19,7 +19,7 @@ import { MessageToolbar, QuoteCard, ReactionPill, ReactionRow, type MessageTime 
 import { Drawer, DrawerContent, DrawerHandle, DrawerPopup, DrawerTitle } from "@open-bots/bot-ui/components/drawer";
 import { toast } from "~/lib/toast";
 import type { BotVoice } from "@open-bots/bot-kit/voice";
-import { CopyIcon, PencilIcon, QuoteIcon, RotateCcwIcon, SquareIcon, TextSelectIcon, Volume2Icon } from "lucide-react";
+import { CopyIcon, LinkIcon, PencilIcon, QuoteIcon, RotateCcwIcon, SquareIcon, TextSelectIcon, Volume2Icon } from "lucide-react";
 import { createContext, use, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { SheetDone } from "../../app/shell/Toolbar";
@@ -50,6 +50,8 @@ export interface MessageActions {
   readonly onOpenQuote: (quote: string, fromRowKey: string) => boolean;
   /** The Bot's reading voice (BotState `voice`); null or absent: the browser's default. */
   readonly voice?: BotVoice | null | undefined;
+  /** The in-app path of a link to a message (lib/messageLink `messagePath`); absent: no Copy link here. */
+  readonly linkTo?: ((messageId: string) => string) | undefined;
 }
 
 const MessageActionsContext = createContext<MessageActions | null>(null);
@@ -76,6 +78,8 @@ export interface SheetTarget {
   readonly edit: { readonly text: string; readonly quote: string | null } | null;
   /** A reply's Markdown to read aloud (where the browser can speak), else null. */
   readonly readAloud?: string | null | undefined;
+  /** The message's link path (Copy link), else null. */
+  readonly link?: string | null | undefined;
 }
 
 /** Copies plain text; false when the browser refused. */
@@ -95,6 +99,13 @@ export async function copyText(text: string): Promise<boolean> {
     area.remove();
     return ok;
   }
+}
+
+/** Copies a link to a message (this app's address and its path) and says so in a quiet toast. */
+export async function copyMessageLink(path: string): Promise<boolean> {
+  const ok = await copyText(`${window.location.origin}${path}`);
+  toast({ type: ok ? "info" : "error", title: ok ? "Link copied" : "Couldn't copy here" });
+  return ok;
 }
 
 /**
@@ -179,7 +190,7 @@ type UserRow = Extract<BotFeedRow, { kind: "user" }>;
 type AssistantRow = Extract<BotFeedRow, { kind: "assistant" }>;
 
 /** Your message: quote, text, file cards, reaction and actions. */
-export function UserMessage(props: { readonly row: UserRow; readonly environmentId: EnvironmentId; readonly onRetry: (() => void) | undefined; readonly last: boolean }) {
+export function UserMessage(props: { readonly row: UserRow; readonly environmentId: EnvironmentId; readonly onRetry: (() => void) | undefined; readonly onDelete?: (() => void) | undefined; readonly last: boolean }) {
   const { row } = props;
   const actions = use(MessageActionsContext);
   const files = useUserFiles(row.text);
@@ -192,9 +203,10 @@ export function UserMessage(props: { readonly row: UserRow; readonly environment
   const repeatable = actions?.canSend === true && settled && row.attachments.length === 0 && row.attribution === null;
   const sendAgain = repeatable ? row.text : null;
   const edit = repeatable && props.last ? { text: splitQuote(row.text).text, quote: split.quote } : null;
+  const link = settled && actions?.linkTo ? actions.linkTo(row.messageId) : null;
   const sheetTarget = (): SheetTarget | null =>
     actions && settled
-      ? { rowKey: row.key, author: "You", time, reactionKey: key, copyText: split.text, quoteText: quoteOf(split.text), sendAgain, edit }
+      ? { rowKey: row.key, author: "You", time, reactionKey: key, copyText: split.text, quoteText: quoteOf(split.text), sendAgain, edit, link }
       : null;
   const hold = useHold(row.key, sheetTarget);
   const strip = row.attachments.length > 0 ? <AttachmentStrip attachments={row.attachments} environmentId={props.environmentId} /> : null;
@@ -205,6 +217,7 @@ export function UserMessage(props: { readonly row: UserRow; readonly environment
           <MessageToolbar
             className="mt-1 shrink-0"
             onCopy={() => copyText(split.text)}
+            onCopyLink={link !== null ? () => void copyMessageLink(link) : undefined}
             onEdit={edit ? () => actions.onEdit(edit) : undefined}
             onQuote={() => actions.onQuote({ text: quoteOf(split.text, selectionIn(row.key)), author: "You" })}
             onReact={(emoji) => toggleMessageReaction(key, emoji as Reaction)}
@@ -228,6 +241,7 @@ export function UserMessage(props: { readonly row: UserRow; readonly environment
       footer={reaction ? <YourReaction align="end" emoji={reaction} reactionKey={key} /> : undefined}
       holdProps={hold}
       local={row.local}
+      onDelete={props.onDelete}
       onRetry={props.onRetry}
       quote={
         split.quote !== null ? (
@@ -262,11 +276,13 @@ export function ReplyMessage(props: { readonly row: AssistantRow; readonly envir
   const author = actions?.botName ?? "Bot";
   const [canRead] = useState(() => readAloudSupported());
   const reading = useReadingAloud(row.key);
+  const linkId = row.messageId ?? row.itemId;
+  const link = !row.streaming && actions?.linkTo ? actions.linkTo(linkId) : null;
   const sheetTarget = (): SheetTarget | null => {
     if (!actions || row.streaming) return null;
     // A finger copies what it reads (no Markdown marks); the desktop's Copy keeps the Markdown.
     const reads = renderedText(row.key, row.text);
-    return { rowKey: row.key, author, time, reactionKey: key, copyText: reads, quoteText: quoteOf(reads), sendAgain: null, edit: null, readAloud: canRead ? row.text : null };
+    return { rowKey: row.key, author, time, reactionKey: key, copyText: reads, quoteText: quoteOf(reads), sendAgain: null, edit: null, readAloud: canRead ? row.text : null, link };
   };
   const hold = useHold(row.key, sheetTarget);
   return (
@@ -283,6 +299,7 @@ export function ReplyMessage(props: { readonly row: AssistantRow; readonly envir
         <MessageToolbar
           className="absolute end-2.5 -top-4 z-10"
           onCopy={() => copyText(row.text)}
+          onCopyLink={link !== null ? () => void copyMessageLink(link) : undefined}
           onQuote={() => actions.onQuote({ text: quoteOf(renderedText(row.key, row.text), selectionIn(row.key)), author })}
           onReact={(emoji) => toggleMessageReaction(key, emoji as Reaction)}
           onReadAloud={canRead ? () => toggleReadAloud(row.key, row.text, actions.voice ?? null) : undefined}
@@ -368,6 +385,11 @@ function MessageSheet(props: { readonly actions: MessageActions; readonly target
                 >
                   Copy
                 </SheetRow>
+                {target.link ? (
+                  <SheetRow icon={<LinkIcon />} onClick={() => run(() => void copyMessageLink(target.link!))} testId="sheet-message-copy-link">
+                    Copy link
+                  </SheetRow>
+                ) : null}
                 {target.readAloud ? (
                   <SheetRow
                     icon={reading ? <SquareIcon /> : <Volume2Icon />}

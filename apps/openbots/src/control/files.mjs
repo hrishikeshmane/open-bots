@@ -138,9 +138,31 @@ function withoutCutCharacter(bytes) {
   return bytes;
 }
 
+/** ISO media brands of a video a browser plays as video/mp4 (not HEIC/AVIF stills, not M4A audio). */
+const MP4_BRANDS = new Set(["isom", "iso2", "iso3", "iso4", "iso5", "iso6", "mp41", "mp42", "avc1", "M4V ", "M4VH", "M4VP", "dash", "mmp4", "MSNV"]);
+
+/** mp4, mov and webm, from the head (ftyp's major brand; EBML's DocType), else null. */
+function sniffVideo(head) {
+  const ascii = head.subarray(0, 12).toString("latin1");
+  if (ascii.slice(4, 8) === "ftyp") {
+    const brand = ascii.slice(8, 12);
+    if (brand === "qt  ") return "video/quicktime";
+    if (MP4_BRANDS.has(brand)) return "video/mp4";
+    return null;
+  }
+  // EBML magic, then DocType (0x42 0x82) "webm" within the header.
+  if (head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3) {
+    const header = head.subarray(0, 64).toString("latin1");
+    const at = header.indexOf("\x42\x82");
+    if (at !== -1 && header.slice(at + 3, at + 3 + 4) === "webm") return "video/webm";
+  }
+  return null;
+}
+
 /**
- * The type the bytes are (never what a name claims): PDF, raster images, text by extension, else
- * binary. `complete: false`: `bytes` is a head of the file, which may end inside a character.
+ * The type the bytes are (never what a name claims): PDF, raster images, mp4/mov/webm video, text
+ * by extension, else binary. `complete: false`: `bytes` is a head of the file, which may end inside
+ * a character.
  */
 export function sniffMime(bytes, name = "", { complete = true } = {}) {
   const head = bytes.subarray(0, 16);
@@ -152,6 +174,8 @@ export function sniffMime(bytes, name = "", { complete = true } = {}) {
   if (ascii.startsWith("GIF87a") || ascii.startsWith("GIF89a")) return "image/gif";
   if (ascii.startsWith("RIFF") && ascii.slice(8, 12) === "WEBP") return "image/webp";
   if (starts(0x50, 0x4b, 0x03, 0x04)) return "application/zip";
+  const video = sniffVideo(bytes);
+  if (video !== null) return video;
   const sample = bytes.subarray(0, SNIFF_BYTES);
   if (sample.includes(0)) return "application/octet-stream";
   try {

@@ -36,6 +36,7 @@ import { ChatPillFrame, PillFace } from "./ChatPill";
 import { Composer, type ComposerHandle, type ModelChoice } from "./Composer";
 import { draftKey } from "./composerDraft";
 import { CardLinkNotice, useCardLink } from "./CardLink";
+import { useMessageLink } from "./MessageLink";
 import { DecisionDock } from "./DecisionDock";
 import { Feed, type DraftDestinationContext, type FeedActions, type FeedHandle } from "./Feed";
 import { handoffCardView, useHandoffBots, useHandoffContext } from "./handoffChat";
@@ -43,6 +44,7 @@ import { useBotHandoffs } from "../../lib/handoffs";
 import { useBotRules } from "../../lib/savedRules";
 import { renderedText, type MessageActions } from "./MessageRows";
 import { scrollToMessage } from "../../lib/cards";
+import { messagePath } from "../../lib/messageLink";
 import type { ProposalContext } from "./ProposalRow";
 import { useAppChat } from "./appChat";
 import { FindBar } from "./find/FindBar";
@@ -191,6 +193,8 @@ export function ChatView(props: {
   // ⌘F, and a message search result opened here (find/intent.ts).
   const feedHandle = useRef<FeedHandle | null>(null);
   const find = useChatFind({ threadId, rows, history: chat?.history ?? null, feed: feedHandle });
+  // A link to one message (`#message=<id>`, lib/messageLink): jump there, loading older pages if needed.
+  const messageLink = useMessageLink({ chat, rows, feed: feedHandle });
   const connection = useConnectionStatus();
   const info = useServerInfo(environmentId);
   const summary = useAtomValue(t3.thread.summaryAtom(environmentId, threadId));
@@ -383,6 +387,8 @@ export function ChatView(props: {
   const voiceName = props.isBot ? (botRecord?.state?.voice?.name ?? null) : null;
   const voiceLang = botRecord?.state?.voice?.lang ?? "";
   const botVoice = useMemo(() => (voiceName === null ? null : { name: voiceName, lang: voiceLang }), [voiceName, voiceLang]);
+  const messageLinkSlug = props.isBot ? slugOfBot : null;
+  const linkThread = props.sideChat ? threadId : null;
   const messageActions = useMemo<MessageActions>(
     () => ({
       environmentId,
@@ -392,6 +398,8 @@ export function ChatView(props: {
       canSend: canSendNow,
       // Read aloud in the Bot's voice (BotState voice), else the browser's default.
       voice: botVoice,
+      // Copy link: a Bot's chats only (a raw thread has no Bot address).
+      ...(messageLinkSlug !== null ? { linkTo: (messageId: string) => messagePath({ slug: messageLinkSlug, messageId, threadId: linkThread }) } : {}),
       onQuote: (next) => {
         setQuote(next);
         composer.current?.focus();
@@ -437,7 +445,7 @@ export function ChatView(props: {
         return key !== null && scrollToMessage(key);
       },
     }),
-    [environmentId, threadId, botName, phone, canSendNow, botVoice],
+    [environmentId, threadId, botName, phone, canSendNow, botVoice, messageLinkSlug, linkThread],
   );
   const botSlug = props.botSlug;
   // A creation intro a restart or Stop cut off, with nothing after it (RC-17): offer to start it again.
@@ -628,6 +636,7 @@ export function ChatView(props: {
           </p>
         ) : null}
         {cardLink !== null ? <CardLinkNotice onDismiss={cardLink.dismiss} text={cardLink.text} /> : null}
+        {messageLink !== null ? <CardLinkNotice kind="message" onDismiss={messageLink.dismiss} text={messageLink.text} /> : null}
         {introAttempt !== null && introRecord !== null && providerProblem === null && !modelBlocked && !(botInstance === CODEX_BOTS_INSTANCE_ID && codexRunBlocker !== null) ? (
           <IntroRestart attempt={introAttempt} driver={driver} environmentId={environmentId} failure={introFailure} record={introRecord} />
         ) : null}
@@ -670,7 +679,7 @@ export function ChatView(props: {
         ) : null}
       </>
     ),
-    [providerProblem, botInstance, botSlug, environmentId, providers, queue, cancelQueued, resumeQueue, steerQueued, routineTitles, editing, props.isBot, codexRunBlocker, introAttempt, introRecord, driver, introFailure, archived, handoffNote, phone, decisions.dock.length, unarchiving, unarchive, modelBlocked, modelSwitch, bot.name, blockedName, blocking, cardLink, handoffHolding, editGrant, revokeEditGrant, rulesSuspendedByDeny, revokeRule, resumeRule, sentWhileWaiting],
+    [providerProblem, botInstance, botSlug, environmentId, providers, queue, cancelQueued, resumeQueue, steerQueued, routineTitles, editing, props.isBot, codexRunBlocker, introAttempt, introRecord, driver, introFailure, archived, handoffNote, phone, decisions.dock.length, unarchiving, unarchive, modelBlocked, modelSwitch, bot.name, blockedName, blocking, cardLink, messageLink, handoffHolding, editGrant, revokeEditGrant, rulesSuspendedByDeny, revokeRule, resumeRule, sentWhileWaiting],
   );
 
   // "Asks first · <apps>" in every chat header (simplify-v04 change 3): a Bot's with what it can

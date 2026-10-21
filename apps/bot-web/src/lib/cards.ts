@@ -2,7 +2,7 @@
  * `~/lib/cards`: jump to a card in the open chat and ring it (theme.css `[data-attention]`). Used
  * by the details pane's routine intents and by the chat's card links (a push that opened
  * `/bots/<slug>?card=<request id>`, docs/hld/phone-loop.md §8.1), and by a quote card's jump to
- * the message it quotes (`scrollToMessage`).
+ * the message it quotes (`scrollToMessage`), and by a message link (`scrollToLinkedMessage`).
  */
 
 /** The amber "here it is" ring (theme.css `[data-attention]`); a second jump to the card replays it. */
@@ -83,6 +83,67 @@ export function scrollToRequest(requestId: string): Promise<boolean> {
       const row = document.querySelector<HTMLElement>(selector);
       if (row) {
         reveal(row, row.querySelector<HTMLElement>("[data-testid$='-card']") ?? row);
+        resolve(true);
+        return;
+      }
+      if (performance.now() - started > 3_000) resolve(false);
+      else window.setTimeout(tick, 100);
+    };
+    tick();
+  });
+}
+
+/** Its chat's scroller and whether `row`'s top is in its view (below the floating header). */
+function topInView(row: HTMLElement): boolean {
+  const scroller = row.closest<HTMLElement>("[data-testid=chat-feed]");
+  if (scroller === null) return true;
+  const box = row.getBoundingClientRect();
+  const view = scroller.getBoundingClientRect();
+  return box.top >= view.top && box.top < view.bottom - 48;
+}
+
+/** Puts `row` in the middle of its chat, or, taller than most of the view, its top under the header. */
+function place(row: HTMLElement): void {
+  const scroller = row.closest<HTMLElement>("[data-testid=chat-feed]");
+  if (scroller === null || row.getBoundingClientRect().height < scroller.clientHeight * 0.7) {
+    row.scrollIntoView({ block: "center", behavior: "auto" });
+    return;
+  }
+  scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - LINKED_TOP_GAP_PX;
+}
+
+/** Room above a tall linked message: the floating header (52 px) and a little air. */
+const LINKED_TOP_GAP_PX = 64;
+
+/**
+ * A message link opened this chat (lib/messageLink): once its row renders (up to 3 s), the chat is
+ * at it at once (no travel: the page opens there), it rings like a quote's jump (theme.css
+ * `[data-attention]`, --duration-attention; a fade only under reduced motion), and the row keeps
+ * `data-linked` until another link. While the chat settles (replies above it rendering, the feed
+ * keeping to the bottom) it is put back twice in the first second, unless the reader scrolled.
+ * Returns false when it never rendered.
+ */
+export function scrollToLinkedMessage(rowKey: string): Promise<boolean> {
+  const selector = `[data-row-key="${CSS.escape(rowKey)}"]`;
+  return new Promise((resolve) => {
+    const started = performance.now();
+    const tick = () => {
+      const row = document.querySelector<HTMLElement>(selector);
+      if (row) {
+        for (const other of document.querySelectorAll<HTMLElement>("[data-linked]")) if (other !== row) delete other.dataset.linked;
+        row.dataset.linked = "";
+        place(row);
+        flash(row.querySelector<HTMLElement>("[data-message-target]") ?? row);
+        const scroller = row.closest<HTMLElement>("[data-testid=chat-feed]");
+        let touched = false;
+        const touch = () => (touched = true);
+        for (const type of ["wheel", "touchstart", "keydown", "pointerdown"]) scroller?.addEventListener(type, touch, { once: true, passive: true });
+        for (const at of [300, 900]) {
+          window.setTimeout(() => {
+            const again = document.querySelector<HTMLElement>(selector);
+            if (!touched && again && !topInView(again)) place(again);
+          }, at);
+        }
         resolve(true);
         return;
       }

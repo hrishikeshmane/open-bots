@@ -57,6 +57,7 @@ describe("Feed rendering", () => {
     answerSecret: noop,
     toggleRun: () => {},
     retryLocal: () => {},
+    discardLocal: () => {},
     sentAt: null,
     sentHere: new Set<string>(),
     fullFetch: new Map(),

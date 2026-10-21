@@ -1,12 +1,12 @@
 /**
  * Message actions (research 18 item 10): the hover toolbar beside a message (its time, react,
- * quote, copy, read aloud on a reply, and for your own messages send again and edit), your reaction under it, the quote
+ * quote, copy, copy link, read aloud on a reply, and for your own messages send again and edit), your reaction under it, the quote
  * card in a bubble and above the composer. Props only; bot-web keeps the reactions and the quote.
  *
  * Motion: the toolbar shows with no animation (it appears dozens of times a session); a reaction
  * pops in (enter-pop, the rare "it worked"); nothing animates on the keyboard.
  */
-import { CheckIcon, CopyIcon, PencilIcon, QuoteIcon, RotateCcwIcon, SmilePlusIcon, SquareIcon, Volume2Icon, XIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, LinkIcon, PencilIcon, QuoteIcon, RotateCcwIcon, SmilePlusIcon, SquareIcon, Volume2Icon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { cn } from "../lib/utils";
@@ -89,6 +89,8 @@ export function MessageToolbar(props: {
   /** "Quote in reply" (a room says "Reply": it wakes the Bot it quotes). */
   readonly quoteLabel?: string | undefined;
   readonly onCopy: () => Promise<boolean> | boolean;
+  /** Copy a link to this message (its chat opens scrolled to it). */
+  readonly onCopyLink?: (() => void) | undefined;
   readonly onSendAgain?: (() => void) | undefined;
   readonly onEdit?: (() => void) | undefined;
   /** Read aloud (a reply, where the browser can speak); a second tap stops it. */
@@ -181,6 +183,11 @@ export function MessageToolbar(props: {
           >
             {copied ? <CheckIcon /> : <CopyIcon />}
           </ToolButton>
+          {props.onCopyLink ? (
+            <ToolButton label="Copy link" onClick={props.onCopyLink} testId="message-copy-link">
+              <LinkIcon />
+            </ToolButton>
+          ) : null}
           {props.onReadAloud ? (
             <ToolButton label={props.readingAloud ? "Stop reading" : "Read aloud"} onClick={props.onReadAloud} pressed={props.readingAloud === true} testId="message-read-aloud">
               {props.readingAloud ? <SquareIcon /> : <Volume2Icon />}

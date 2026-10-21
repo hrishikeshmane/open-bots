@@ -69,7 +69,8 @@ export function useUserFiles(text: string): { readonly text: string; readonly ca
   };
 }
 
-const MIME_OF_KIND: Readonly<Record<string, string>> = { PDF: "application/pdf" };
+// A kind the line names that says how the card opens (a PDF in a new tab; a video in the viewer).
+const MIME_OF_KIND: Readonly<Record<string, string>> = { PDF: "application/pdf", "MP4 video": "video/mp4", "MOV video": "video/quicktime", "WebM video": "video/webm" };
 
 function InboxCard(props: { readonly slug: string; readonly file: InboxFileRef }) {
   const { file } = props;

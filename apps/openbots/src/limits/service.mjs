@@ -102,6 +102,18 @@ function needsWindow(bot, rows) {
   });
 }
 
+/** The install's zone (the routine clock's), when it is one this runtime knows; else `fallback`. */
+export async function ownerZoneOf(paths, fallback) {
+  try {
+    const zone = (await readClock(paths)).timeZone;
+    if (typeof zone !== "string" || zone === "") return fallback;
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return zone;
+  } catch {
+    return fallback;
+  }
+}
+
 /**
  * The limits service. `connect(body)` opens a T3 session (`withRoutinesSession`) and runs `body`
  * with it; null when this process can't reach T3 (owner resumes then answer 503). `listBots`,
@@ -133,6 +145,11 @@ export function createLimitsService({
   catchUpBlocked = (bot, row) => catchUpBlockedByFolder(paths, bot, row),
   /** "More than 12 hours behind", shortened only by a dev launcher's QA (`devCatchUpAfterMs`). */
   catchUpAfterMs = null,
+  /**
+   * The owner's calendar for the cost per routine's seven days (`routineCosts`, `week`): the
+   * install's zone the routine clock keeps (Settings › Routines), else the launcher's.
+   */
+  weekZone = () => ownerZoneOf(paths, timeZone),
 } = {}) {
   let status = { state: "off", lastCycleAt: null, error: null };
   // "Catch up on start": when this start began, and the routines caught up since (once each per start).
@@ -460,7 +477,8 @@ export function createLimitsService({
     const kit = await loadLimitsKit();
     const { config, ledger, problem } = readForStatus(kit);
     const identity = (await findBot(botId))?.identity ?? null;
-    return { ...kit.botLimitsStatus(botId, config, ledger.bots[botId], { nowMs, timeZone }, identity), timeZone, worker: status, problem };
+    const weekTimeZone = await weekZone();
+    return { ...kit.botLimitsStatus(botId, config, ledger.bots[botId], { nowMs, timeZone, weekTimeZone }, identity), timeZone, worker: status, problem };
   };
 
   const overview = async () => {
@@ -469,6 +487,7 @@ export function createLimitsService({
     const { config, ledger, problem } = readForStatus(kit);
     const ids = new Set([...Object.keys(ledger.bots), ...Object.keys(config.bots)]);
     const identities = new Map();
+    const weekTimeZone = await weekZone();
     for (const bot of await listBots()) {
       ids.add(bot.botId);
       identities.set(bot.botId, bot.identity ?? null);
@@ -481,7 +500,7 @@ export function createLimitsService({
       defaults: config.defaults,
       worker: status,
       problem,
-      bots: [...ids].sort().map((botId) => kit.botLimitsStatus(botId, config, ledger.bots[botId], { nowMs, timeZone }, identities.get(botId) ?? null)),
+      bots: [...ids].sort().map((botId) => kit.botLimitsStatus(botId, config, ledger.bots[botId], { nowMs, timeZone, weekTimeZone }, identities.get(botId) ?? null)),
     };
   };
 

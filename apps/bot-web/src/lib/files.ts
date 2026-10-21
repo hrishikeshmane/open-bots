@@ -2,7 +2,8 @@
  * A Bot's files through the launcher (docs/hld/files.md): uploads into inbox/, lists of inbox/ and
  * out/, downloads and previews. Every byte comes over the control API with the bearer; nothing is
  * ever loaded from a URL the file could control, and nothing a file holds is parsed as HTML:
- * images become an `<img>` of a raster type, a PDF a Blob the browser's viewer opens, the rest text.
+ * images become an `<img>` of a raster type, a video a `<video>` of its sniffed type (mp4, mov,
+ * webm; never autoplayed), a PDF a Blob the browser's viewer opens, the rest text.
  */
 import { MAX_TEXT_PREVIEW_BYTES, MAX_UPLOAD_BYTES, previewKind, type FileArea, type FileEntry, type PreviewKind } from "@open-bots/bot-kit/files";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -76,7 +77,7 @@ export async function downloadBotFile(slug: string, path: string, name: string):
 
 /** What the viewer shows. */
 export type Preview =
-  | { readonly kind: "image"; readonly url: string }
+  | { readonly kind: "image" | "video"; readonly url: string }
   | { readonly kind: "text" | "markdown" | "csv"; readonly text: string; readonly truncated: boolean; readonly delimiter: string }
   | { readonly kind: "pdf"; readonly url: string }
   | { readonly kind: "none"; readonly mime: string };
@@ -85,15 +86,15 @@ export type Preview =
 export function previewOf(fetched: { readonly bytes: Uint8Array; readonly mime: string }, name: string): Preview {
   const kind: PreviewKind | null = previewKind(fetched.mime);
   if (kind === null) return { kind: "none", mime: fetched.mime };
-  // The Blob carries only the sniffed type: a raster image or a PDF, never HTML or SVG.
-  if (kind === "image" || kind === "pdf") return { kind, url: URL.createObjectURL(blobOf(fetched.bytes, fetched.mime)) };
+  // The Blob carries only the sniffed type: a raster image, a video or a PDF, never HTML or SVG.
+  if (kind === "image" || kind === "video" || kind === "pdf") return { kind, url: URL.createObjectURL(blobOf(fetched.bytes, fetched.mime)) };
   const truncated = fetched.bytes.length > MAX_TEXT_PREVIEW_BYTES;
   const text = new TextDecoder("utf-8").decode(truncated ? fetched.bytes.subarray(0, MAX_TEXT_PREVIEW_BYTES) : fetched.bytes);
   return { kind, text, truncated, delimiter: fetched.mime === "text/tab-separated-values" || name.toLowerCase().endsWith(".tsv") ? "\t" : "," };
 }
 
 export function releasePreview(preview: Preview | null): void {
-  if (preview && (preview.kind === "image" || preview.kind === "pdf")) URL.revokeObjectURL(preview.url);
+  if (preview && (preview.kind === "image" || preview.kind === "video" || preview.kind === "pdf")) URL.revokeObjectURL(preview.url);
 }
 
 /**

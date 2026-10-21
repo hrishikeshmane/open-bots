@@ -51,6 +51,25 @@ describe("message results", () => {
     expect(all.find((result) => result.key === "t-raw")).toMatchObject({ bot: null, home: false, projectTitle: "scratch repo" });
   });
 
+  it("shows a person's message without the budget line OpenBots added, and drops a match only in it", () => {
+    const line = '<openbots-budget day="2026-10-21">Automatic work today: 3 of 48 runs (45 left). Resets at midnight (UTC).</openbots-budget>';
+    const results = messageResults(
+      [
+        match("t-chief", "p-chief", { snippet: `…book the flights ${line}` }),
+        match("t-side", "p-chief", { snippet: `…what I asked ${line}` }),
+        match("t-other", "p-chief", { snippet: `…runs (45 left). Resets at midnight (UTC).</openbots-budget>` }),
+        match("t-inbox", "p-inbox", { source: "assistant", snippet: `you have 45 left ${line}` }),
+      ],
+      bots,
+      projects,
+      { otherChats: false, query: "left" },
+    );
+    // "book the flights" matched "left"? No: only the line did; the reply (assistant) is never touched.
+    expect(results.map((result) => [result.key, result.snippet])).toEqual([["t-inbox", `you have 45 left ${line}`]]);
+    const flights = messageResults([match("t-chief", "p-chief", { snippet: `…book the flights ${line}` })], bots, projects, { otherChats: false, query: "flights" });
+    expect(flights.map((result) => result.snippet)).toEqual(["…book the flights"]);
+  });
+
   it("lists a thread once", () => {
     expect(messageResults([match("t-chief", "p-chief"), match("t-chief", "p-chief", { snippet: "again" })], bots, projects, { otherChats: false })).toHaveLength(1);
   });

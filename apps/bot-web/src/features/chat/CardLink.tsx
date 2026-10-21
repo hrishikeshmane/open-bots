@@ -6,7 +6,7 @@
  * from the address once handled, so a reload doesn't jump again.
  */
 import type { ThreadChatView } from "@open-bots/t3-adapter/types";
-import { CheckIcon, XIcon } from "lucide-react";
+import { CheckIcon, InfoIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { scrollToRequest } from "../../lib/cards";
@@ -75,14 +75,16 @@ export function useCardLink(chat: ThreadChatView | null): { readonly text: strin
   return useMemo(() => (notice === null ? null : { text: notice, dismiss: () => setNotice(null) }), [notice]);
 }
 
-export function CardLinkNotice(props: { readonly text: string; readonly onDismiss: () => void }) {
+/** The quiet notice above the composer (a closed card's link; `kind="message"`: a message link that found nothing). */
+export function CardLinkNotice(props: { readonly text: string; readonly onDismiss: () => void; readonly kind?: "card" | "message" }) {
+  const Icon = props.kind === "message" ? InfoIcon : CheckIcon;
   return (
     <div
       className="mx-auto flex w-full items-center gap-2.5 rounded-2xl border border-border-soft bg-surface px-3.5 py-2.5 text-[13px] shadow-float enter-rise max-md:text-[15px]"
-      data-testid="card-link-closed"
+      data-testid={props.kind === "message" ? "message-link-missing" : "card-link-closed"}
       role="status"
     >
-      <CheckIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1 text-strong">{props.text}</span>
       <button aria-label="Dismiss" className="press -m-1.5 grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-strong max-md:size-11" onClick={props.onDismiss} type="button">
         <XIcon className="size-4" />

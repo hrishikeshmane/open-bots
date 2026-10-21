@@ -207,6 +207,42 @@ describe("useChat commands", () => {
       await act(async () => frames.splice(0).forEach((frame) => frame(0)));
       expect(localRows()).toEqual([]);
     });
+
+    it("Delete (discardLocal) takes a failed message out of the chat, and it stays out", async () => {
+      const { row } = await failNew(offline);
+      runCommand.mockClear();
+      await act(async () => controller!.discardLocal(row.messageId));
+      await act(async () => frames.splice(0).forEach((frame) => frame(0)));
+      expect(localRows()).toEqual([]);
+      // Nothing is sent, and a Retry after it does nothing either.
+      await retry(row.messageId);
+      expect(sends()).toEqual([]);
+      expect(localRows()).toEqual([]);
+    });
+
+    it("Delete does nothing while that message is being retried, or to one still sending", async () => {
+      const { row } = await failNew(offline);
+      runCommand.mockClear();
+      let resolve: (value: unknown) => void = () => {};
+      runCommand.mockImplementationOnce(() => new Promise((done) => (resolve = done)) as never);
+      await act(async () => controller!.retryLocal(row.messageId));
+      await act(async () => controller!.discardLocal(row.messageId));
+      await act(async () => frames.splice(0).forEach((frame) => frame(0)));
+      expect(localRows().map((local) => local.messageId)).toEqual([row.messageId]);
+      await act(async () => resolve(offline));
+      await act(async () => frames.splice(0).forEach((frame) => frame(0)));
+      expect(localRows().map((local) => [local.messageId, local.local])).toEqual([[row.messageId, "failed"]]);
+      // A new message still on its way isn't a failed one: Delete leaves it.
+      let answer: (value: unknown) => void = () => {};
+      runCommand.mockImplementationOnce(() => new Promise((done) => (answer = done)) as never);
+      await act(async () => void controller!.send("Second one"));
+      await act(async () => frames.splice(0).forEach((frame) => frame(0)));
+      const sending = localRows().find((local) => local.local === "sending")!;
+      expect(sending).toBeDefined();
+      await act(async () => controller!.discardLocal(sending.messageId));
+      expect(localRows().some((local) => local.messageId === sending.messageId)).toBe(true);
+      await act(async () => answer({ ok: true, value: { messageId: sending.messageId } }));
+    });
   });
 
   it("doesn't queue a refused steer after a Stop sent meanwhile (it would start right after the Stop)", async () => {

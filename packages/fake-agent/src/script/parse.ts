@@ -42,6 +42,7 @@ const STEP_KINDS = [
   "fetch",
   "tool",
   "mcp",
+  "together",
   "question",
   "secret",
   "slow",
@@ -68,6 +69,7 @@ const STEP_OPTIONS: Record<StepKind, ReadonlyArray<string>> = {
   fetch: ["text", ...TOOL_OPTIONS],
   tool: ["kind", "input", "output", "content", "locations", "meta", ...TOOL_OPTIONS],
   mcp: ["server", "arguments", "output", "error", ...TOOL_OPTIONS],
+  together: [],
   question: ["id", "title", "description", "options", "fields", "branch", "on", "onDecline", "onCancel"],
   secret: ["reason", "placeholder", "timeoutMs", "toolRow", "onSaved", "onDeclined", "onCancelled", "onUnavailable"],
   slow: ["ms", "as"],
@@ -318,6 +320,17 @@ function parseStep(value: unknown, reader: Reader): Op {
         },
         error === undefined ? "completed" : "failed",
       );
+    }
+    case "together": {
+      const steps = parseSteps(head, r);
+      if (steps.length < 2) r.fail("needs at least two tool steps");
+      return {
+        op: "together",
+        tools: steps.map((op, index) => {
+          if (op.op !== "tool") r.at(index).fail("only tool steps (run, edit, read, search, web, fetch, tool, mcp) run together");
+          return (op as Extract<Op, { op: "tool" }>).tool;
+        }),
+      };
     }
     case "question":
       return { op: "question", question: parseQuestion(step, r) };
@@ -583,10 +596,12 @@ function knownVariables(ops: Ops): ReadonlySet<string> {
         Object.values(op.question.on).forEach(visit);
         visit(op.question.onDecline);
         visit(op.question.onCancel);
-      } else if (op.op === "tool") {
-        visit(op.tool.onAccept);
-        visit(op.tool.onDecline);
-        visit(op.tool.onCancel);
+      } else if (op.op === "tool" || op.op === "together") {
+        for (const tool of op.op === "tool" ? [op.tool] : op.tools) {
+          visit(tool.onAccept);
+          visit(tool.onDecline);
+          visit(tool.onCancel);
+        }
       } else if (op.op === "secret") {
         visit(op.secret.onSaved);
         visit(op.secret.onDeclined);

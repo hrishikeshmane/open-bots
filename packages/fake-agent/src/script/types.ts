@@ -123,6 +123,11 @@ export type Op =
     }
   | { readonly op: "proposePlan"; readonly planId: string; readonly markdown: string }
   | { readonly op: "tool"; readonly tool: ToolCall }
+  /**
+   * Tool steps started at once (parallel tool calls): each asks, waits and branches on its own,
+   * so several permission requests are pending together (batch approvals, research 25 §5 #8).
+   */
+  | { readonly op: "together"; readonly tools: ReadonlyArray<ToolCall> }
   | { readonly op: "question"; readonly question: Question }
   | { readonly op: "secret"; readonly secret: SecretRequest }
   | {

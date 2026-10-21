@@ -3,7 +3,7 @@
  * bottom while you are there, a "Jump to latest" pill when you are not, and older history loaded
  * from a top sentinel without moving what you are reading.
  */
-import { alwaysAllowLabel, assessDestination, folderRelativeTarget, waitingSince, type BotFeedRow } from "@open-bots/bot-kit/chat";
+import { alwaysAllowLabel, assessDestination, folderRelativeTarget, linkIdOf, waitingSince, type BotFeedRow, type DestinationView } from "@open-bots/bot-kit/chat";
 import { RULE_DAILY_CAP, visibleRuleBytes } from "@open-bots/bot-kit/control";
 import { DraftCard, ApprovalCard, ErrorCard, NextTimeOffer, PlanCard, QuestionCard, SecretCard } from "@open-bots/bot-ui/chat/Cards";
 import { AssistantBody, DayCaption, EventChip, OutcomeLine, PendingRow, StepList, UserBubble, WorkedToggle, type BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
@@ -14,7 +14,7 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import { ArrowDownIcon, HourglassIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
-import { summarizeWorkSteps, type EnvironmentId } from "@open-bots/t3-adapter";
+import { summarizeWorkSteps, type ApprovalDecision, type EnvironmentId } from "@open-bots/t3-adapter";
 
 import { browserTimeZone, installZone, useRoutineClock } from "~/lib/routineClock";
 
@@ -142,7 +142,7 @@ function WaitingLine(props: { readonly createdAt: string | null | undefined; rea
   );
 }
 
-export type RowController = Pick<ChatController, "respond" | "answer" | "dismiss" | "answerSecret" | "toggleRun" | "retryLocal" | "retryFullInput" | "stop" | "alwaysAllow">;
+export type RowController = Pick<ChatController, "respond" | "answer" | "dismiss" | "answerSecret" | "toggleRun" | "retryLocal" | "discardLocal" | "retryFullInput" | "stop" | "alwaysAllow">;
 type FullFetch = ChatController["fullFetch"];
 export const NO_FETCH: FullFetch = new Map();
 
@@ -181,6 +181,31 @@ function ruleOfferFor(offers: ChatController["ruleOffers"] | undefined, requestI
   };
 }
 
+/** A draft's destination with its flags (bot-kit `assessDestination`): the account it goes out as and where the Bot sent before. */
+export function assessDraft(row: DraftFeedRow, drafts: DraftDestinationContext | null): DestinationView {
+  const account = drafts?.accountFor(row.draft.app.slug) ?? null;
+  return assessDestination(row.draft.destination, row.draft.app, { account: account?.account ?? null, accounts: account?.accounts ?? 0, known: drafts?.known ?? null });
+}
+
+/** What Send or Discard on a draft runs (its card, or a batch's row): the answer, then a send's destination becomes known. */
+export async function respondToDraft(controller: Pick<RowController, "respond">, drafts: DraftDestinationContext | null, row: DraftFeedRow, keys: ReadonlyArray<string>, decision: ApprovalDecision): Promise<string | null> {
+  const failure = await controller.respond(row.approval.requestId, decision, { toolName: row.toolName, connector: true });
+  // Accepted: once the call goes through, the next draft there is no longer a first send.
+  if (failure === null && decision === "accept") drafts?.onAccepted(row.approval.requestId, keys);
+  return failure;
+}
+
+/** What Deny or Allow once on an approval runs (its card, or a batch's row). */
+export function respondToApproval(controller: Pick<RowController, "respond" | "answer" | "stop">, row: Extract<BotFeedRow, { kind: "approval" }>, decision: ApprovalDecision): Promise<string | null> {
+  if (row.via === "question" && row.answers) {
+    // An MCP approval that came as a form (codex-acp): allow once, or deny (or stop when the form
+    // has no way to say no). Never a persist choice; a form with no one-time answer has no Allow button at all.
+    if (decision === "accept") return row.answers.allow ? controller.answer(row.approval.requestId, row.answers.allow) : controller.stop();
+    return row.answers.deny ? controller.answer(row.approval.requestId, row.answers.deny) : controller.stop();
+  }
+  return controller.respond(row.approval.requestId, decision, { toolName: row.toolName, connector: row.connector });
+}
+
 /** A draft card with its destination assessed (bot-kit `assessDestination`). */
 function DraftRow(props: {
   readonly row: DraftFeedRow;
@@ -192,10 +217,7 @@ function DraftRow(props: {
   readonly ruleOffers?: ChatController["ruleOffers"] | undefined;
 }) {
   const { row, controller, drafts } = props;
-  const destination = useMemo(() => {
-    const account = drafts?.accountFor(row.draft.app.slug) ?? null;
-    return assessDestination(row.draft.destination, row.draft.app, { account: account?.account ?? null, accounts: account?.accounts ?? 0, known: drafts?.known ?? null });
-  }, [row.draft.destination, row.draft.app, drafts]);
+  const destination = useMemo(() => assessDraft(row, drafts), [row, drafts]);
   return (
     <DraftCard
       memoryScope={props.actions.chatScope ?? null}
@@ -211,12 +233,7 @@ function DraftRow(props: {
       loadingFull={row.needsFullInput && row.toolItemId !== null && props.fullFetch.get(row.toolItemId) === "loading"}
       onEdit={() => props.actions.onEditDraft(row)}
       onRetryFull={row.toolItemId ? () => controller.retryFullInput(row.toolItemId!) : undefined}
-      onRespond={async (decision) => {
-        const failure = await controller.respond(row.approval.requestId, decision, { toolName: row.toolName, connector: true });
-        // Accepted: once the call goes through, the next draft there is no longer a first send.
-        if (failure === null && decision === "accept") drafts?.onAccepted(row.approval.requestId, destination.keys);
-        return failure;
-      }}
+      onRespond={(decision) => respondToDraft(controller, drafts, row, destination.keys, decision)}
       row={row}
     />
   );
@@ -281,7 +298,7 @@ export const FeedRowView = memo(function FeedRowView(props: {
       return <PrimaryOfferRow context={props.actions.primaryOffer ?? null} environmentId={props.environmentId} proposals={props.actions.proposals ?? null} />;
     case "user":
       return (
-        <UserMessage environmentId={props.environmentId} last={props.lastUser === true} onRetry={row.local === "failed" ? () => controller.retryLocal(row.messageId) : undefined} row={row} />
+        <UserMessage environmentId={props.environmentId} last={props.lastUser === true} onDelete={row.local === "failed" ? () => controller.discardLocal(row.messageId) : undefined} onRetry={row.local === "failed" ? () => controller.retryLocal(row.messageId) : undefined} row={row} />
       );
     case "assistant":
       return inBot(<ReplyMessage environmentId={props.environmentId} newest={props.newestReply === true} row={row} />, "assistant-message");
@@ -346,13 +363,7 @@ export const FeedRowView = memo(function FeedRowView(props: {
             alwaysAllow={ruleOfferFor(props.ruleOffers, row.approval.requestId, () => controller.alwaysAllow(row.approval.requestId), bot.name)}
             fullFailed={row.toolItemId !== null && fullFetch.get(row.toolItemId) === "failed"}
             loadingFull={row.needsFullInput && row.toolItemId !== null && fullFetch.get(row.toolItemId) === "loading"}
-            onRespond={(decision) => {
-              if (row.via === "question" && row.answers) {
-                if (decision === "accept") return row.answers.allow ? controller.answer(row.approval.requestId, row.answers.allow) : controller.stop();
-                return row.answers.deny ? controller.answer(row.approval.requestId, row.answers.deny) : controller.stop();
-              }
-              return controller.respond(row.approval.requestId, decision, { toolName: row.toolName, connector: row.connector });
-            }}
+            onRespond={(decision) => respondToApproval(controller, row, decision)}
             onRetryFull={row.toolItemId ? () => controller.retryFullInput(row.toolItemId!) : undefined}
             position={docked}
             row={shown}
@@ -367,16 +378,7 @@ export const FeedRowView = memo(function FeedRowView(props: {
             loadingFull={row.needsFullInput && row.toolItemId !== null && fullFetch.get(row.toolItemId) === "loading"}
             onRetryFull={row.toolItemId ? () => controller.retryFullInput(row.toolItemId!) : undefined}
             alwaysAllow={ruleOfferFor(props.ruleOffers, row.approval.requestId, () => controller.alwaysAllow(row.approval.requestId), bot.name)}
-            onRespond={(decision) => {
-              if (row.via === "question" && row.answers) {
-                // An MCP approval that came as a form (codex-acp): allow once, or deny (or stop
-                // when the form has no way to say no). Never a persist choice; a form with no
-                // one-time answer has no Allow button at all.
-                if (decision === "accept") return row.answers.allow ? controller.answer(row.approval.requestId, row.answers.allow) : controller.stop();
-                return row.answers.deny ? controller.answer(row.approval.requestId, row.answers.deny) : controller.stop();
-              }
-              return controller.respond(row.approval.requestId, decision, { toolName: row.toolName, connector: row.connector });
-            }}
+            onRespond={(decision) => respondToApproval(controller, row, decision)}
             row={shown}
           />
           <CardWaiting createdAt={row.approval.createdAt} open={row.ended === null && row.approval.live} />
@@ -496,10 +498,10 @@ export function Feed(props: {
       return true;
     });
   }, [sourceRows, apps]);
-  const { respond, answer, dismiss, answerSecret, toggleRun, retryLocal, sentAt, sentHere, fullFetch, retryFullInput, stop, alwaysAllow, ruleOffers } = controller;
+  const { respond, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, sentAt, sentHere, fullFetch, retryFullInput, stop, alwaysAllow, ruleOffers } = controller;
   const handlers = useMemo(
-    () => ({ respond, answer, dismiss, answerSecret, toggleRun, retryLocal, retryFullInput, stop, alwaysAllow }),
-    [respond, answer, dismiss, answerSecret, toggleRun, retryLocal, retryFullInput, stop, alwaysAllow],
+    () => ({ respond, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow }),
+    [respond, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow],
   );
   const approvalInputs = useMemo(() => [fullFetch, ruleOffers] as const, [fullFetch, ruleOffers]);
   // One element per row object (rowElements.ts): a streamed update makes only the changed row's.
@@ -534,7 +536,7 @@ export function Feed(props: {
                 ? openReply(row.key)
                 : null,
     (row, above) => (
-      <div className={cn("flex flex-col", rowSpacing(row, above))} data-row={row.kind} data-row-key={row.key} key={row.key}>
+      <div className={cn("flex flex-col", rowSpacing(row, above))} data-message-id={linkIdOf(row) ?? undefined} data-row={row.kind} data-row-key={row.key} key={row.key}>
         <FeedRowView
           actions={props.actions}
           bot={props.bot}

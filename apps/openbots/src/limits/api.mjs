@@ -2,7 +2,9 @@
 //
 //   GET  /v1/limits                 { version, timeZone, day, resetsAt, defaults, worker, bots: [BotLimitsStatus] }
 //   PUT  /v1/limits                 { defaults: { runsPerDay?, weightedTokensPerDay? } } → the overview
-//   GET  /v1/bots/:botId/limits     BotLimitsStatus & { timeZone, worker }
+//   GET  /v1/bots/:botId/limits     BotLimitsStatus & { timeZone, worker }: with `routineCosts` (by routine
+//                                   id: lastRunAt, last, average, runs, measured) and `week` (the last
+//                                   seven days' routine runs and weighted tokens on the owner's clock)
 //   PUT  /v1/bots/:botId/limits     { runsPerDay?: n | null, weightedTokensPerDay?: n | null | "default",
 //                                     resume?: true, acknowledge?: true } → the Bot's status
 //                                   (404 for a Bot the launcher doesn't know: no stored state)

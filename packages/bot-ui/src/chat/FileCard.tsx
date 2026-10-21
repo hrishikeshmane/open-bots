@@ -3,16 +3,17 @@
  * bubble) or one the Bot delivered (in out/, under its reply). The name, what it is and its size,
  * Preview and Download. Props only; bot-web fetches, previews and saves.
  */
-import { DownloadIcon, EyeIcon, FileArchiveIcon, FileIcon, FileImageIcon, FileSpreadsheetIcon, FileTextIcon, type LucideIcon } from "lucide-react";
+import { DownloadIcon, EyeIcon, FileArchiveIcon, FileIcon, FileImageIcon, FileSpreadsheetIcon, FileTextIcon, FileVideoIcon, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Spinner } from "../components/spinner";
 import { cn } from "../lib/utils";
 
-export type FileCardIcon = "image" | "pdf" | "text" | "table" | "archive" | "file";
+export type FileCardIcon = "image" | "video" | "pdf" | "text" | "table" | "archive" | "file";
 
 const ICONS: Readonly<Record<FileCardIcon, LucideIcon>> = {
   image: FileImageIcon,
+  video: FileVideoIcon,
   pdf: FileTextIcon,
   text: FileTextIcon,
   table: FileSpreadsheetIcon,
@@ -24,6 +25,7 @@ const ICONS: Readonly<Record<FileCardIcon, LucideIcon>> = {
 export function fileCardIcon(kindOrMime: string): FileCardIcon {
   const value = kindOrMime.toLowerCase();
   if (value.includes("image")) return "image";
+  if (value.includes("video")) return "video";
   if (value === "pdf" || value === "application/pdf") return "pdf";
   if (value === "csv" || value === "tsv" || value === "text/csv" || value === "text/tab-separated-values") return "table";
   if (value === "zip" || value === "application/zip") return "archive";

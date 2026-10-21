@@ -6,6 +6,7 @@
  * message you wrote, and offers no Steer now (it would push the routine's prompt into the run).
  */
 import { withoutQuote } from "@open-bots/bot-kit/chat";
+import { stripBudgetLine } from "@open-bots/bot-kit/limits";
 import { routineTitle } from "@open-bots/bot-kit/routines";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { cn } from "@open-bots/bot-ui/lib/utils";
@@ -110,8 +111,8 @@ export function QueueTray(props: {
                   </span>
                 </span>
               ) : (
-                <span className="min-w-0 flex-1 truncate text-foreground" title={withoutQuote(message.text)}>
-                  {withoutQuote(message.text)}
+                <span className="min-w-0 flex-1 truncate text-foreground" title={withoutQuote(stripBudgetLine(message.text))}>
+                  {withoutQuote(stripBudgetLine(message.text))}
                 </span>
               )}
               {canPromoteToSteer && props.steerBlocked !== true && !message.scheduledTaskId ? (

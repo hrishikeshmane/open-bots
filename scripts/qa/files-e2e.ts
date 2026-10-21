@@ -11,8 +11,20 @@
 //     viewer shows Markdown, a CSV table, the image from a Blob, and the HTML page as text (it never
 //     runs); downloads are attachments (nosniff, a sandbox CSP), fetched with the bearer;
 //   - the Files page lists out/ and inbox/ (never the link), an upload can be removed there; the
-//     details pane has a Files section; nothing says T3.
-// Screenshots at 1440x900 (dark and light) and 390x844 (dark).
+//     details pane has a Files section; nothing says T3;
+//   - Any file in (research 25 §5 #10): 21 files picked keep the first 20 with a quiet toast (a drop
+//     past the cap too); a mixed set (two images, a small mp4, a PDF) shows thumbnails, the
+//     video's poster frame and a chip; on send the mp4 lands in inbox/ byte for byte (sniffed
+//     video/mp4), the fake agent's turn runs, and its card opens the viewer, which plays it from a
+//     same-origin Blob of type video/mp4 (controls, no autoplay).
+//   - The Library (research 25 §5 #13): after a second turn (it updates the summary, writes a brief,
+//     names the chart only in a code block) and files moved to other days (mtimes), the Files page
+//     groups out/ and inbox/ by day, newest first; the search filters by name ("No files match");
+//     "Open in chat" links each made file to the newest reply that links it, `/bots/<slug>#message=<id>`
+//     with the T3 message id of a real reply in the home chat (opened, that reply is `data-linked`),
+//     and a file no reply links has none;
+//     at 390 the link and rows are 44px. Shots: /tmp/wave3-shots/e-library-<1440|390>-<dark|light>.png.
+// Screenshots at 1440x900 (dark and light) and 390x844 (dark; the mixed composer in both themes).
 //
 //   node scripts/qa/files-e2e.ts --web-port 5205 [--t3-port 4841 --control-port 4842] --out /tmp/files-shots
 import { execFileSync, spawn } from "node:child_process";
@@ -27,6 +39,7 @@ import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/pla
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { formatFileSize } from "../../packages/bot-kit/src/files/index.ts";
+import { stripBudgetLine } from "../../packages/bot-kit/src/limits/budgetLine.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -317,7 +330,7 @@ try {
   const pdfSize = formatFileSize(report.length);
   check(
     "the message names each upload on its own line (the name the launcher chose)",
-    last === `Can you turn this into a summary and a chart?\n\n[file] inbox/Q3 report.pdf · PDF · ${pdfSize}\n[file] inbox/upload-CLAUDE.md · Markdown · 20 B`,
+    stripBudgetLine(last) === `Can you turn this into a summary and a chart?\n\n[file] inbox/Q3 report.pdf · PDF · ${pdfSize}\n[file] inbox/upload-CLAUDE.md · Markdown · 20 B`,
     last,
   );
   const inboxDir = path.join(workspaceRoot, "inbox");
@@ -503,7 +516,227 @@ try {
   );
   const throughLink = await control.downloadFile(slug, "out/secret.txt");
   check("the launcher refuses the link out of the folder", !throughLink.ok && throughLink.status === 403, throughLink.ok ? "served" : throughLink);
-  say(`screenshots in ${out}`);
+
+  // Part 3: any file in. 21 picked: the first 20 kept and a quiet toast; then a mixed set, sent.
+  const clip = fs.readFileSync(path.join(repo, "scripts/qa/fixtures/clip.mp4"));
+  const dot = chartPng().subarray(0); // the same chart, a second name
+  const brief = pdf("Brief: launch video");
+  const many = [
+    { name: "chart.png", type: "image/png", bytes: chartPng() },
+    { name: "clip.mp4", type: "video/mp4", bytes: clip },
+    { name: "brief.pdf", type: "application/pdf", bytes: brief },
+    ...Array.from({ length: 18 }, (_, index) => ({ name: `note-${index + 1}.txt`, type: "text/plain", bytes: Buffer.from(`note ${index + 1}\n`) })),
+  ];
+  const held = "document.querySelectorAll('[data-testid=composer-image], [data-testid=composer-file]').length";
+  const mixedShot = (width: number, dark: boolean) => path.join(out, `attachments-${width}-${dark ? "dark" : "light"}.png`);
+  const third: Array<Record<string, unknown>> = [
+    { initScript: recorder },
+    { goto: pairLink() },
+    { waitFor: "[data-testid=app-shell]" },
+    { sleep: 1_200 },
+    { viewport: [1440, 900] },
+    { goto: `${web}/bots/${slug}` },
+    { waitFor: "[data-testid=composer-input]" },
+    ...theme(true),
+    { sleep: 800 },
+    attach(many),
+    waitFor(`${held} >= 20`),
+    { sleep: 600 },
+    json("cap", `return { held: ${held}, names: [...document.querySelectorAll('[data-testid=composer-attachments] [title]')].map((node) => node.getAttribute('title')), toast: [...document.querySelectorAll('[data-slot=toast-title]')].map((node) => node.textContent), toastText: [...document.querySelectorAll('[data-slot=toast-description]')].map((node) => node.textContent), inline: document.querySelector('[data-testid=composer-attach-error]')?.textContent ?? null };`),
+    {
+      eval: `(() => {
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([new Uint8Array([104, 105])], 'dropped.txt', { type: 'text/plain' }));
+        document.querySelector('[data-testid=composer-input]').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+        return 'noop';
+      })()`,
+    },
+    { sleep: 600 },
+    json("drop", `return { held: ${held}, dropped: !!document.querySelector('[data-testid=composer-attachments] [title^="dropped.txt"]'), toasts: document.querySelectorAll('[data-slot=toast-title]').length };`),
+    // A fresh composer (attachments live only in it): the mixed set.
+    { goto: `${web}/bots/${slug}` },
+    { waitFor: "[data-testid=composer-input]" },
+    ...theme(true),
+    { sleep: 800 },
+    attach([
+      { name: "chart.png", type: "image/png", bytes: chartPng() },
+      { name: "chart (copy).png", type: "image/png", bytes: dot },
+      { name: "clip.mp4", type: "video/mp4", bytes: clip },
+      { name: "brief.pdf", type: "application/pdf", bytes: brief },
+    ]),
+    waitFor(`${held} >= 4`),
+    waitFor("(document.querySelector('[data-testid=composer-video]')?.readyState ?? 0) >= 2", 10_000),
+    { type: ["[data-testid=composer-input]", "Here's the launch clip and the brief."] },
+    { sleep: 600 },
+    json("mixed", `const video = document.querySelector('[data-testid=composer-video]'); return { held: ${held}, kinds: [...document.querySelectorAll('[data-testid=composer-attachments] > *')].map((node) => node.getAttribute('data-testid') === 'composer-image' ? 'image' : node.getAttribute('data-kind')).filter(Boolean), video: video ? { readyState: video.readyState, width: video.videoWidth, autoplay: video.autoplay, paused: video.paused, preload: video.getAttribute('preload'), blob: (video.getAttribute('src') ?? '').startsWith('blob:') } : null, removes: document.querySelectorAll('[data-testid=composer-attachments] [aria-label^=Remove]').length };`),
+    { screenshot: mixedShot(1440, true) },
+    ...theme(false),
+    { sleep: 400 },
+    { screenshot: mixedShot(1440, false) },
+    { viewport: [390, 844] },
+    { sleep: 800 },
+    { screenshot: mixedShot(390, false) },
+    ...theme(true),
+    { sleep: 400 },
+    { screenshot: mixedShot(390, true) },
+    { viewport: [1440, 900] },
+    { sleep: 800 },
+    { click: "[data-testid=composer-send]" },
+    waitFor(`!!(${card("clip.mp4")})`, 30_000),
+    { sleep: 1_200 },
+    json("sent-card", `const node = ${card("clip.mp4")}; return { meta: node?.querySelector('[data-testid=file-card-meta]')?.textContent ?? null, preview: !!node?.querySelector('[data-testid=file-card-preview]') };`),
+    clickIn(card("clip.mp4"), "[data-testid=file-card-preview]"),
+    waitFor("!!document.querySelector('[data-testid=file-viewer-video]')"),
+    waitFor("(document.querySelector('[data-testid=file-viewer-video]')?.readyState ?? 0) >= 1", 10_000),
+    { sleep: 400 },
+    json("viewer-video", `const video = document.querySelector('[data-testid=file-viewer-video]'); const src = video?.getAttribute('src') ?? ''; return video ? { blob: src.startsWith('blob:' + location.origin), type: window.__blobs.find((entry) => entry.url === src)?.type ?? null, controls: video.controls, autoplay: video.autoplay, paused: video.paused, readyState: video.readyState, width: video.videoWidth, meta: document.querySelector('[data-testid=file-viewer]')?.textContent ?? '' } : null;`),
+    { screenshot: path.join(out, "16-viewer-video-1440-dark.png") },
+  ];
+  const run3 = await run(third);
+  check("the browser run (any file in) finished", !run3.parsed.error, run3.parsed.error);
+  check("no page errors (any file in)", (run3.parsed.pageErrors ?? []).length === 0, run3.parsed.pageErrors);
+  const cap = run3.seen.get("cap") as { held: number; names: Array<string>; toast: Array<string>; toastText: Array<string>; inline: string | null } | undefined;
+  check("21 picked: the first 20 kept", cap?.held === 20 && cap.names.some((name) => name.startsWith("note-17.txt")) && !cap.names.some((name) => name.startsWith("note-18.txt")), cap);
+  check("past the cap a quiet toast says so, not an inline error", cap?.toast.includes("Up to 20 files a message") === true && cap.toastText.includes("Kept the first 20.") && cap.inline === null, cap);
+  const drop = run3.seen.get("drop") as { held: number; dropped: boolean; toasts: number } | undefined;
+  check("a drop past the cap takes the same rule", drop?.held === 20 && !drop.dropped && drop.toasts >= 1, drop);
+  const mixed = run3.seen.get("mixed") as { held: number; kinds: Array<string>; video: { readyState: number; width: number; autoplay: boolean; paused: boolean; preload: string; blob: boolean } | null; removes: number } | undefined;
+  check("a mixed set shows two image thumbnails, the video's poster and a PDF chip, each removable", mixed?.held === 4 && JSON.stringify(mixed.kinds) === JSON.stringify(["image", "image", "video", "file"]) && mixed.removes === 4, mixed);
+  check("the video's poster frame is from the local file, never played", mixed?.video?.blob === true && mixed.video.preload === "metadata" && mixed.video.width === 160 && !mixed.video.autoplay && mixed.video.paused, mixed?.video);
+  const { last: sent3, view: view3 } = await idle((text) => text.includes("[file] inbox/clip.mp4"), "the message with the video");
+  check("the message names the video as an MP4 video", sent3.includes(`[file] inbox/clip.mp4 · MP4 video · ${formatFileSize(clip.length)}`), sent3);
+  check("the mp4 is in the Bot's inbox/, byte for byte", fs.existsSync(path.join(inboxDir, "clip.mp4")) && fs.readFileSync(path.join(inboxDir, "clip.mp4")).equals(clip), fs.readdirSync(inboxDir));
+  const listed = await control.listFiles(slug, "inbox");
+  check("the launcher sniffs it as video/mp4", listed.ok && listed.value.files.find((file) => file.name === "clip.mp4")?.mime === "video/mp4", listed.ok ? listed.value.files.map((file) => [file.name, file.mime]) : listed);
+  const lastUser = view3.messages.findLastIndex((message) => message.role === "user");
+  check("the fake agent's turn ran on it", view3.messages.slice(lastUser + 1).some((message) => message.role === "assistant" && message.text.length > 0), view3.messages.slice(lastUser).map((message) => [message.role, message.text.slice(0, 60)]));
+  const sentCard = run3.seen.get("sent-card") as { meta: string | null; preview: boolean } | undefined;
+  check("the sent message shows the video as a file card that previews", sentCard?.meta === `MP4 video · ${formatFileSize(clip.length)}` && sentCard.preview, sentCard);
+  const viewerVideo = run3.seen.get("viewer-video") as { blob: boolean; type: string | null; controls: boolean; autoplay: boolean; paused: boolean; readyState: number; width: number } | null | undefined;
+  check("the viewer plays it from a same-origin Blob of type video/mp4, with controls, no autoplay", viewerVideo?.blob === true && viewerVideo.type === "video/mp4" && viewerVideo.controls && !viewerVideo.autoplay && viewerVideo.paused && viewerVideo.width === 160, viewerVideo);
+
+  // Part 4: the Library (research 25 §5 #13). A second turn: the Bot updates the summary and writes a
+  // brief (the chart only in a code block: not a link); a file nobody linked; files on other days.
+  fs.writeFileSync(path.join(workspaceRoot, "out", "brief-v2.md"), "# Brief v2\n");
+  fs.writeFileSync(path.join(workspaceRoot, "out", "unlinked.txt"), "no reply links me\n");
+  const secondReply = { steps: [{ say: ["Updated [the summary](out/q3-summary.md) and wrote [the brief](out/brief-v2.md).", "", "```", "[old chart](out/chart.png)", "```"].join("\n") }] };
+  const secondText = `/script ${JSON.stringify(secondReply)}`;
+  await withT3Script(t3(), (client) => client.send(threadId, secondText));
+  await idle((text) => text === secondText, "the second reply");
+  // Days in this machine's clock (the browser's too): noon a day, three days and forty days back.
+  const noonBack = (days: number) => {
+    const at = new Date();
+    at.setDate(at.getDate() - days);
+    at.setHours(12, 0, 0, 0);
+    return at;
+  };
+  const touch = (rel: string, at: Date) => fs.utimesSync(path.join(workspaceRoot, rel), at, at);
+  touch("out/chart.png", noonBack(1));
+  touch("out/charts/sales by region.csv", noonBack(3));
+  touch("out/notes.txt", noonBack(40));
+  const chatView = await withT3Script(t3(), (client) => client.threadChat(threadId));
+  const assistantIds = new Set(chatView.items.flatMap((item) => (item.kind === "assistant" ? [item.messageId] : [])));
+  const replyId = (needle: string) => chatView.items.flatMap((item) => (item.kind === "assistant" && item.text.includes(needle) ? [item.messageId] : [])).at(-1) ?? null;
+  const firstReplyId = replyId("Here's what I made from your report");
+  const secondReplyId = replyId("Updated [the summary]");
+  const shots = "/tmp/wave3-shots";
+  fs.mkdirSync(shots, { recursive: true });
+  const library = (width: number, dark: boolean) => path.join(shots, `e-library-${width}-${dark ? "dark" : "light"}.png`);
+  const typeSearch = (text: string) => ({
+    eval: `(() => { const input = document.querySelector('[data-testid=files-search]'); input.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ${JSON.stringify(text)}); input.dispatchEvent(new Event('input', { bubbles: true })); return 'noop'; })()`,
+  });
+  const libraryRead = "const days = (area) => [...document.querySelectorAll(`[data-testid=files-${area}] [data-testid=files-day]`)].map((day) => ({ key: day.getAttribute('data-day'), caption: day.querySelector('[data-testid=files-day-caption]')?.textContent, paths: [...day.querySelectorAll('[data-testid=file-row]')].map((row) => row.getAttribute('data-path')) })); const links = Object.fromEntries([...document.querySelectorAll('[data-testid=file-row]')].map((row) => [row.getAttribute('data-path'), row.querySelector('[data-testid=file-row-chat]') ? { href: row.querySelector('[data-testid=file-row-chat]').getAttribute('href'), id: row.querySelector('[data-testid=file-row-chat]').getAttribute('data-message-id'), label: row.querySelector('[data-testid=file-row-chat]').getAttribute('aria-label') } : null])); return { out: days('out'), inbox: days('inbox'), links, none: document.querySelector('[data-testid=files-none]')?.textContent ?? null, rows: document.querySelectorAll('[data-testid=file-row]').length };";
+  const fourth: Array<Record<string, unknown>> = [
+    { goto: pairLink() },
+    { waitFor: "[data-testid=app-shell]" },
+    { sleep: 1_000 },
+    { viewport: [1440, 900] },
+    { goto: `${web}/bots/${slug}/files` },
+    waitFor("document.querySelectorAll('[data-testid=files-out] [data-testid=file-row]').length >= 7 && document.querySelectorAll('[data-testid=file-row-chat]').length >= 4", 30_000),
+    ...theme(true),
+    { sleep: 800 },
+    json("library", libraryRead),
+    { screenshot: library(1440, true) },
+    ...theme(false),
+    { sleep: 400 },
+    { screenshot: library(1440, false) },
+    typeSearch("Q3"),
+    { sleep: 400 },
+    json("search-q3", libraryRead),
+    typeSearch("no-such-file"),
+    { sleep: 400 },
+    json("search-none", libraryRead),
+    { press: "Escape" },
+    { sleep: 400 },
+    json("search-cleared", "return document.querySelectorAll('[data-testid=file-row]').length;"),
+    // Open in chat: the reply that made the summary (the newest one that links it).
+    { eval: "[...document.querySelectorAll('[data-testid=file-row]')].find((row) => row.getAttribute('data-path') === 'out/q3-summary.md')?.querySelector('[data-testid=file-row-chat]')?.click(), 'noop'" },
+    waitFor("location.pathname === '/bots/chief' && !!document.querySelector('[data-linked]')", 20_000),
+    { sleep: 600 },
+    json("opened", "const row = document.querySelector('[data-linked]'); return { path: location.pathname, hash: location.hash, composer: !!document.querySelector('[data-testid=composer-input]'), linked: row?.getAttribute('data-message-id') ?? null, text: row?.textContent?.slice(0, 80) ?? null };"),
+    { screenshot: path.join(out, "library-opened-in-chat-1440-light.png") },
+    // The phone.
+    { viewport: [390, 844] },
+    { goto: `${web}/bots/${slug}/files` },
+    waitFor("document.querySelectorAll('[data-testid=file-row-chat]').length >= 4", 30_000),
+    ...theme(true),
+    { sleep: 800 },
+    json("phone-library", "const sizes = (selector) => [...document.querySelectorAll(selector)].map((node) => Math.round(node.getBoundingClientRect().height)); return { chat: Math.min(...sizes('[data-testid=file-row-chat]')), open: Math.min(...sizes('[data-testid=file-row-open]')), search: Math.min(...sizes('[data-testid=files-search]')), width: document.documentElement.scrollWidth };"),
+    { screenshot: library(390, true) },
+    ...theme(false),
+    { sleep: 400 },
+    { screenshot: library(390, false) },
+    // A tap on a row previews it.
+    { eval: "[...document.querySelectorAll('[data-testid=file-row]')].find((row) => row.getAttribute('data-path') === 'out/brief-v2.md')?.querySelector('[data-testid=file-row-open]')?.click(), 'noop'" },
+    waitFor("!!document.querySelector('[data-testid=file-viewer-markdown] h1')"),
+    json("phone-preview", "return document.querySelector('[data-testid=file-viewer-markdown] h1')?.textContent ?? null;"),
+  ];
+  const run4 = await run(fourth);
+  fs.writeFileSync(path.join(out, "seen-library.json"), JSON.stringify(Object.fromEntries(run4.seen), null, 2));
+  check("the browser run (the Library) finished", !run4.parsed.error, run4.parsed.error);
+  check("no page errors (the Library)", (run4.parsed.pageErrors ?? []).length === 0, run4.parsed.pageErrors);
+  type Day = { key: string; caption: string; paths: Array<string> };
+  type Lib = { out: Array<Day>; inbox: Array<Day>; links: Record<string, { href: string; id: string; label: string } | null>; none: string | null; rows: number };
+  const lib = run4.seen.get("library") as Lib | undefined;
+  const outDays = lib?.out ?? [];
+  check(
+    "out/ groups by day, newest first: Today, Yesterday, a weekday, then a date",
+    outDays.length === 4 && outDays[0]?.caption === "Today" && outDays[1]?.caption === "Yesterday" && /^(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)$/.test(outDays[2]?.caption ?? "") && /^[A-Z][a-z]{2} \d{1,2}(, \d{4})?$/.test(outDays[3]?.caption ?? "") && outDays.every((day, index) => index === 0 || day.key < outDays[index - 1]!.key),
+    outDays.map((day) => [day.key, day.caption]),
+  );
+  check(
+    "each day holds its files, newest first",
+    JSON.stringify(outDays.slice(1).map((day) => day.paths)) === JSON.stringify([["out/chart.png"], ["out/charts/sales by region.csv"], ["out/notes.txt"]]) && outDays[0]?.paths.length === 4 && outDays[0].paths.slice(0, 2).every((entry) => ["out/brief-v2.md", "out/unlinked.txt"].includes(entry)),
+    outDays.map((day) => day.paths),
+  );
+  check("You sent groups by day too", (lib?.inbox.length ?? 0) >= 1 && lib?.inbox[0]?.caption === "Today", lib?.inbox.map((day) => [day.caption, day.paths.length]));
+  const linkOf = (entry: string) => lib?.links[entry] ?? null;
+  check("both replies are real assistant messages of the home chat", firstReplyId !== null && secondReplyId !== null && firstReplyId !== secondReplyId && assistantIds.has(firstReplyId) && assistantIds.has(secondReplyId), { firstReplyId, secondReplyId });
+  check(
+    "Open in chat links each made file to the newest reply that links it (/bots/<slug>#message=<id>)",
+    linkOf("out/q3-summary.md")?.href === `/bots/${slug}#message=${encodeURIComponent(secondReplyId ?? "")}` &&
+      linkOf("out/brief-v2.md")?.id === secondReplyId &&
+      linkOf("out/charts/sales by region.csv")?.id === firstReplyId &&
+      linkOf("out/q3-summary.md")?.label === "Open in chat",
+    lib?.links,
+  );
+  check("a link in a code block doesn't count: the chart keeps the first reply", linkOf("out/chart.png")?.id === firstReplyId, linkOf("out/chart.png"));
+  check("no dead links: a file no reply links, and what you sent, show none", linkOf("out/unlinked.txt") === null && Object.entries(lib?.links ?? {}).filter(([entry]) => entry.startsWith("inbox/")).every(([, value]) => value === null), lib?.links);
+  const q3 = run4.seen.get("search-q3") as Lib | undefined;
+  check(
+    "the search filters by name across the days, case-insensitive; empty days hide",
+    JSON.stringify(q3?.out.map((day) => day.paths)) === JSON.stringify([["out/q3-summary.md"]]) && JSON.stringify(q3?.inbox.flatMap((day) => day.paths)) === JSON.stringify(["inbox/Q3 report.pdf"]) && q3?.none === null,
+    q3 && { out: q3.out, inbox: q3.inbox },
+  );
+  const none = run4.seen.get("search-none") as Lib | undefined;
+  check("no match says so, and lists nothing", none?.rows === 0 && none.none === "No files match “no-such-file”.", none && { rows: none.rows, none: none.none });
+  check("Escape clears the search", Number(run4.seen.get("search-cleared")) === (lib?.rows ?? -1), run4.seen.get("search-cleared"));
+  const opened = run4.seen.get("opened") as { path: string; hash: string; composer: boolean; linked: string | null; text: string | null } | undefined;
+  check("Open in chat opens the home chat at that reply: it is marked data-linked (the link's hash handled)", opened?.path === `/bots/${slug}` && opened.composer && opened.linked === secondReplyId && opened.text?.includes("Updated") === true && !opened.hash.includes("message="), { opened, secondReplyId });
+  const phoneLibrary = run4.seen.get("phone-library") as { chat: number; open: number; search: number; width: number } | undefined;
+  check("phone: Open in chat and the rows are 44px targets, nothing wider than the screen", (phoneLibrary?.chat ?? 0) >= 44 && (phoneLibrary?.open ?? 0) >= 44 && (phoneLibrary?.width ?? 999) <= 390, phoneLibrary);
+  check("phone: a tap on a row previews it", run4.seen.get("phone-preview") === "Brief v2", run4.seen.get("phone-preview"));
+  say(`screenshots in ${out}; the Library's in ${shots}`);
 } catch (error) {
   exitCode = 1;
   check("the run", false, String((error as Error)?.stack ?? error));

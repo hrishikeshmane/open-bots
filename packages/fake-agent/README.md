@@ -69,6 +69,7 @@ exactly one *kind* key, plus options for that kind. Any step may carry a `"note"
 | `web: query` | `sources: [url…]` | `search` tool, `variant: "WebSearch"` | `web_search` |
 | `fetch: url` | `text` | `fetch` tool | `web_search` |
 | `tool: title` | `kind`, `input`, `output`, `content`, `locations`, `meta` | any ACP tool kind (default `other`) | `dynamic_tool` named `title` |
+| `together: [step…]` | two or more tool steps | each tool at once (parallel tool calls): every `ask` is pending together, each waits and branches on its own; the first branch that ends the turn ends it | the tools' items, their approval requests pending at once |
 | `mcp: tool` | `server` (default `connectors`), `arguments`, `output` or `error` | `other` tool, `rawInput {server, tool, arguments}`, `_meta.is_mcp_tool_call` | `dynamic_tool` `connectors.<tool>`, `input = arguments`, `toolSource mcp:connectors` |
 | `question: message` | `options` (single field) or `fields: [{id, title, description, options, type: string/boolean, required}]`, `branch`, `on: {value: steps, "*": steps}`, `onDecline`, `onCancel` | `elicitation/create`, form mode | `user_input_request` |
 | `secret: label` | `reason` (required), `placeholder`, `timeoutMs`, `toolRow`, `onSaved`, `onDeclined`, `onCancelled`, `onUnavailable` | `tools/call request_secret` on T3's MCP endpoint, plus a `t3-code.request_secret` tool row | `secret_request` (and a `dynamic_tool`) |
@@ -108,6 +109,7 @@ exactly one *kind* key, plus options for that kind. Any step may carry a `"note"
 | `slack-public-draft` | Risky draft, the Grok "CFO" case: bank balances to the public, 240-member `#exec-team` | approval_request linked to `connectors.slack_chat_post_message` (`post`, `discard`) |
 | `approval` | Plain approval cards: a connectors write (`notes_notes_create`) and `rm -rf` | dynamic_tool, command_execution, approval_request ×2 (`allow`, `always`, `deny`) |
 | `memory-edit` | A MEMORY.md edit that asks first: the file-change card (path only), Allow, Deny, or Stop while it waits | reasoning, file_change, approval_request, assistant_message (`allow`, `deny`) |
+| `batch` | Several asks in a row (batch approvals): three file writes asked together (`together`), then two Gmail sends asked together | reasoning, file_change ×3, dynamic_tool ×2, approval_request ×5, assistant_message (`allow`, `deny`) |
 | `stale-approval` | The card a Stop leaves open on real Claude: asks to edit MEMORY.md and ends the turn without waiting (`ask.leaveOpen`) | reasoning, file_change, approval_request still pending, run `completed` (`default`) |
 | `question` | Question card: a single choice and a free-text field, with branching | user_input_request (`lisbon`, plus `custom`, a custom answer that takes the `*` branch) |
 | `describe` | The answer to the launcher's "Describe a Bot" turn: one JSON object (bot-kit describe.ts `DescribeDraft`), a "Garden Helper" with a weekend routine, Google Calendar and `weatherly`, an app OpenBots doesn't know (the draft drops it and says so) | assistant_message |
