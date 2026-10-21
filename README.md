@@ -13,7 +13,7 @@ OpenBots is a web app for one person. You make a few Bots and chat with them.
 Each Bot has its own job, memory and apps.
 They run on the `claude` and `codex` tools you already use, with your own plans.
 
-Status: 0.5.0, early. Tested on Linux x64.
+Status: 0.6.0-alpha.1, a private alpha. Tested on Linux x64.
 
 ## What it does
 
