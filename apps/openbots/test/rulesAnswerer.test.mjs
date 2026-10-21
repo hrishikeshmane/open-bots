@@ -746,3 +746,84 @@ describe("T3's resume question on a routine's run", () => {
     assert.deepEqual((await run(m, chatWith({ text: "Which venue?" }))).answers, []);
   });
 });
+
+describe("browser-site cards (computer phase 2): Allow for this site, made here, never answered here", () => {
+  const CONFIRM = "mcp__computer__preview_confirm";
+  const TOKEN = "cu_AAAAAAAAAAAAAAAAAAAAAA";
+  const SUMMARY = "Open news.test? https://www.news.test/today";
+  /** A computer confirm card as T3 shows it: kind `command`, linked to the tool item (named in full, or bare with its source). */
+  const confirmChat = ({ requestId = "req-c", toolName = CONFIRM, source = "mcp:computer", input = { token: TOKEN, summary: SUMMARY } } = {}) => ({
+    model: { instanceId: "claude-bots", model: "claude-haiku-4-5" },
+    providerSession: { id: "session-1", instanceId: "claude-bots", status: "running" },
+    pending: { approvals: [{ requestId, requestKind: "command", live: true, providerSessionId: "session-1", nativeId: `call-${requestId}`, runId: "run-1", createdAt: "2026-10-16T12:00:00Z", prompt: null, appName: null, options: null, providerTurnId: null }], questions: [] },
+    runs: [{ id: "run-1", ordinal: 1, status: "running", userMessageId: "m1", requestedAt: "2026-10-16T12:00:00Z", startedAt: "2026-10-16T12:00:00Z", completedAt: null, workStartedAt: null, queueHeld: false, scheduledTaskId: null }],
+    items: [
+      { kind: "tool", id: `t-${requestId}`, nativeId: `call-${requestId}`, runId: "run-1", status: "pending", toolName, toolSource: { key: source, name: "computer", kind: "integration" }, input: { kind: "object", value: input }, title: null, detail: null },
+      { kind: "approval", id: `ap-${requestId}`, requestId, nativeId: `call-${requestId}`, runId: "run-1", status: "pending", requestKind: "command" },
+      { kind: "user", id: "u-1", messageId: "m1", runId: "run-1", text: "hi", createdBy: "user", creationSource: "web", scheduledTaskId: null, senderThreadId: null },
+    ],
+  });
+  const navigate = { site: "news.test", kind: "navigate", method: "GET", url: "https://www.news.test/today", summary: SUMMARY };
+
+  it("reads a computer confirm card (either spelling), its token and summary only from Claude's own record", async () => {
+    const m = machine();
+    for (const chat of [confirmChat(), confirmChat({ toolName: "preview_confirm" })]) {
+      const card = ruleCard(chat, "req-c", { linkApprovalTool });
+      assert.deepEqual([card.ok, card.kind, card.toolUseId], [true, "browser-site", "call-req-c"]);
+    }
+    // Another server's preview_confirm is not the computer's.
+    assert.notEqual(ruleCard(confirmChat({ toolName: "preview_confirm", source: "mcp:other" }), "req-c", { linkApprovalTool }).kind, "browser-site");
+    const card = ruleCard(confirmChat(), "req-c", { linkApprovalTool });
+    assert.equal((await withRawInput(m.paths, card, [m.folder], { waits: [0] })).ok, false, "no record, no rule");
+    recordCall(m.paths, m.folder, "call-req-c", "mcp__computer__preview_navigate", { url: "https://news.test" });
+    assert.match((await withRawInput(m.paths, card, [m.folder], { waits: [0] })).reason, /not mcp__computer__preview_confirm/);
+    recordCall(m.paths, m.folder, "call-req-d", CONFIRM, { token: TOKEN, summary: SUMMARY });
+    const read = await withRawInput(m.paths, ruleCard(confirmChat({ requestId: "req-d" }), "req-d", { linkApprovalTool }), [m.folder], { waits: [0] });
+    assert.deepEqual(read.input, { token: TOKEN, summary: SUMMARY });
+  });
+
+  it("qualifies only an open whose summary is the browser's, to a whole site; a send or a click never (the card says why)", () => {
+    const card = { ok: true, kind: "browser-site", input: { token: TOKEN, summary: SUMMARY } };
+    assert.deepEqual(qualifyCard(card, { browserStep: navigate }), { ok: true, kind: "browser-site", match: { site: "news.test" }, exact: "news.test", summary: "Use news.test in the browser" });
+    for (const kind of ["send", "click"]) {
+      const no = qualifyCard(card, { browserStep: { ...navigate, kind } });
+      assert.deepEqual([no.ok, no.standing, no.reason], [false, true, "Only opening a site can be allowed for good; sending data asks each time."]);
+    }
+    assert.match(qualifyCard(card, { browserStep: null }).reason, /no longer has this step/);
+    assert.match(qualifyCard(card, {}).reason, /no longer has this step/);
+    assert.match(qualifyCard(card, { browserStep: { ...navigate, summary: `${SUMMARY} ` } }).reason, /summary is not the browser's/);
+    assert.match(qualifyCard({ ...card, input: { token: TOKEN, summary: "Open evil.test? https://evil.test/" } }, { browserStep: navigate }).reason, /summary is not the browser's/);
+    assert.match(qualifyCard(card, { browserStep: { ...navigate, site: "www.news.test" } }).reason, /not a whole site/);
+    assert.match(qualifyCard(card, { browserStep: { ...navigate, site: "93.184.216.34" } }).reason, /IP address/);
+    assert.match(qualifyCard(card, { browserStep: { ...navigate, site: "xn--bcher-kva.example" } }).reason, /internationalized/);
+    assert.match(qualifyCard({ ...card, input: { summary: SUMMARY } }, { browserStep: navigate }).reason, /no token/);
+  });
+
+  it("decideRule never answers it, even with a rule for the site", () => {
+    const rule = { id: "r_00000000000000b1", kind: "browser-site", match: { site: "news.test" } };
+    assert.equal(decideRule([rule], { ok: true, kind: "browser-site", input: { token: TOKEN, summary: SUMMARY } }, {}).rule, undefined);
+  });
+
+  it("the answerer leaves a confirm card to the owner, rule or not, and asks the host nothing", async () => {
+    const m = machine();
+    addRule(m.paths, "scout", { identity: m.identity, kind: "browser-site", match: { site: "news.test" }, origin: { threadId: "thread-1", requestId: "req-0" } });
+    recordCall(m.paths, m.folder, "call-req-c", CONFIRM, { token: TOKEN, summary: SUMMARY });
+    const answers = [];
+    let asked = 0;
+    const chat = confirmChat();
+    const watch = async (_options, { signal, onOpen, onItem }) => {
+      onOpen({ threadChat: async () => chat, respond: async (...args) => answers.push(args), pendingPreview: async () => null, runRoutineId: async () => null, routines: async () => [] });
+      onItem({ kind: "snapshot", projects: [{ id: "project-1", title: "Scout", workspaceRoot: m.folder }], threads: [{ id: "thread-1", projectId: "project-1", pendingRuntimeRequest: { id: "req-c", kind: "command_approval" } }] });
+      await new Promise((resolve) => signal.addEventListener("abort", resolve));
+    };
+    const answerer = createRulesAnswerer({ paths: m.paths, t3Url: "http://127.0.0.1:4773", session: { token: () => "t" }, claims: createClaims(), watch, computerTokenInfo: async () => (asked++, navigate) });
+    answerer.start();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    // "Allow for this site" on the same card: the rule (with its line) and Allow once, so the replay runs.
+    const made = await answerer.createFromCard("scout", "thread-1", "req-c", { exact: "news.test" });
+    answerer.stop();
+    assert.equal(asked, 1, "only the offer asked the host");
+    assert.deepEqual([made.ok, made.existing, made.answered, made.summary, made.rule.label], [true, true, true, "Use news.test in the browser", undefined]);
+    assert.deepEqual(answers, [["thread-1", "req-c", "accept"]], "only the owner's Allow for this site answered it");
+  });
+});

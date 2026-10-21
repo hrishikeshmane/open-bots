@@ -4,17 +4,29 @@
 //
 //   GET    /v1/bots/:bot/computer                 { enabled, running, url, site, title, controller, signedIn,
 //                                                 pending: [{ summary, site, method, url, issuedAt }] (never a token),
+//                                                 tabs: [{ id, url, site, title, bot, viewing }] (url/site/title above
+//                                                 are the Bot's own tab's),
+//                                                 downloads: [{ id, name, url, site, size, state, at, note?, saved? }] (newest
+//                                                 first, ≤50, no file paths),
 //                                                 steps: [{ ts, tool, site, decision, by, text, callId, shot }] (last 50) }
 //   PUT    /v1/bots/:bot/computer {enabled}       On/Off (../computer/enable.mjs setComputerEnabled): the GET answer
 //   GET    /v1/bots/:bot/computer/frame?after=N   a long-poll (≤25 s) for a frame newer than N: 200 image/jpeg with
 //                                                 x-frame-seq/-width/-height and x-controller; 204 nothing newer;
 //                                                 409 while the computer is off or its browser isn't running
 //   POST   /v1/bots/:bot/computer/input           a ComputerStreamInput (takeControl, releaseControl, mouse, wheel,
-//                                                 key, text, dialog), checked strictly: { controller }
+//                                                 key, text, dialog) or the owner's own navigate {url} (≤2048),
+//                                                 back and reload; viewTab {tabId} (any time) and closeTab
+//                                                 {tabId} (while you hold it; never the Bot's tab),
+//                                                 checked strictly: { controller }
 //   GET    /v1/bots/:bot/computer/shots/:name     a chat screenshot, `<id>.jpg` (image/jpeg, nosniff, CSP sandbox)
-//   DELETE /v1/bots/:bot/computer/profile         Sign out of every site: { signedIn: [] }
+//   POST   /v1/bots/:bot/computer/downloads/:id/save  copies a finished download into the Bot folder's downloads/
+//                                                 (a unique name, 0600): { saved: "downloads/<name>" }
+//   DELETE /v1/bots/:bot/computer/downloads/:id   deletes it from the quarantine: { ok: true }
+//   DELETE /v1/bots/:bot/computer/profile         Sign out of every site: { signedIn: [] }; with ?sites=forget it also
+//                                                 revokes every "Allow for this site" rule (forgetSiteRules):
+//                                                 { signedIn: [], forgotSites: <n> }
 //
-// Phone scopes (scopes.mjs): reading is `read`; Take over, its input and Sign out are `computer` (a
+// Phone scopes (scopes.mjs): reading is `read`; Take over, its input, downloads and Sign out are `computer` (a
 // phone may sign the Bot in to a site, or out of all of them); On/Off is `admin` (it widens what a
 // Bot can do). 503 when this launcher has no computer host (a sidecar, a test).
 import { Reply } from "./bots.mjs";
@@ -25,6 +37,11 @@ import { botRoot } from "./memory.mjs";
 export const FRAME_WAIT_MS = 25_000;
 /** A screenshot's name (CONTRACT M2): the tool call's id, `.jpg`. */
 export const SHOT_NAME = /^[A-Za-z0-9_-]{1,80}\.jpg$/;
+/** A download's id (the browser's GUID). */
+export const DOWNLOAD_ID = /^[A-Za-z0-9-]{8,64}$/;
+const DOWNLOAD_STATES = ["in_progress", "done", "failed", "canceled"];
+/** A tab's id (the browser's target id). */
+export const TAB_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const STEPS = 50;
 const NO_HOST = "the computer is off in this launcher";
 /** The frame headers a browser may read (CORS). */
@@ -105,8 +122,20 @@ export function checkComputerInput(body) {
       only(body, ["type", "accept", "promptText"]);
       if (typeof body.accept !== "boolean") throw bad("accept: true or false");
       return { type: "dialog", accept: body.accept, ...(body.promptText === undefined ? {} : { promptText: text(body.promptText, "promptText", 4096, { empty: true }) }) };
+    case "navigate":
+      only(body, ["type", "url"]);
+      return { type: "navigate", url: text(body.url, "url", 2048) };
+    case "back":
+    case "reload":
+      only(body, ["type"]);
+      return { type: body.type };
+    case "viewTab":
+    case "closeTab":
+      only(body, ["type", "tabId"]);
+      if (typeof body.tabId !== "string" || !TAB_ID.test(body.tabId)) throw bad("tabId: a tab's id");
+      return { type: body.type, tabId: body.tabId };
     default:
-      throw bad("type: takeControl, releaseControl, mouse, wheel, key, text or dialog");
+      throw bad("type: takeControl, releaseControl, mouse, wheel, key, text, dialog, navigate, back, reload, viewTab or closeTab");
   }
 }
 
@@ -131,6 +160,18 @@ export function computerView(status, steps) {
       issuedAt: typeof entry.issuedAt === "number" || typeof entry.issuedAt === "string" ? entry.issuedAt : null,
     })),
     lastStepAt: s.lastStepAt ?? null,
+    tabs: (Array.isArray(s.tabs) ? s.tabs : []).filter((tab) => isObject(tab) && typeof tab.id === "string").slice(0, 8).map((tab) => ({ id: tab.id, url: str(tab.url), site: str(tab.site), title: str(tab.title), bot: tab.bot === true, viewing: tab.viewing === true })),
+    downloads: (Array.isArray(s.downloads) ? s.downloads : []).filter((entry) => isObject(entry) && typeof entry.id === "string").slice(0, 50).map((entry) => ({
+      id: entry.id,
+      name: str(entry.name),
+      url: str(entry.url),
+      site: str(entry.site),
+      size: Number.isFinite(entry.size) ? entry.size : 0,
+      state: DOWNLOAD_STATES.includes(entry.state) ? entry.state : "failed",
+      at: str(entry.at),
+      ...(typeof entry.note === "string" ? { note: entry.note } : {}),
+      ...(typeof entry.saved === "string" ? { saved: entry.saved } : {}),
+    })),
     steps: (Array.isArray(steps) ? steps : [])
       .filter(isObject)
       .slice(-STEPS)
@@ -160,9 +201,11 @@ function hostError(error) {
 /**
  * The routes. `host`: the computer host or null (503); `ensure()`: the bots settings ensure;
  * `setEnabled`: ../computer/enable.mjs `setComputerEnabled` (loaded on first use when not given);
- * `signal`: aborted when the API closes (open long-polls answer 204 at once).
+ * `signal`: aborted when the API closes (open long-polls answer 204 at once); `forgetSiteRules(botId)`:
+ * revokes the Bot's browser-site rules (audited) and answers how many (Sign out's "Also forget the
+ * sites this Bot may use"; null: 503 when asked).
  */
-export function computerRoutes({ host, ensure, paths, readJson, setEnabled = null, signal = null, frameWaitMs = FRAME_WAIT_MS }) {
+export function computerRoutes({ host, ensure, paths, readJson, setEnabled = null, signal = null, frameWaitMs = FRAME_WAIT_MS, forgetSiteRules = null }) {
   const needHost = () => {
     if (host === null || host === undefined) throw new GuardError(503, NO_HOST, "computer_off");
     return host;
@@ -272,11 +315,36 @@ export function computerRoutes({ host, ensure, paths, readJson, setEnabled = nul
         "cross-origin-resource-policy": "same-site",
       });
     }],
-    ["DELETE", ["v1", "bots", ":bot", "computer", "profile"], async (_request, params) => {
+    ["POST", ["v1", "bots", ":bot", "computer", "downloads", ":id", "save"], async (_request, params) => {
+      const folder = botRoot(paths, params.bot);
+      const h = needHost();
+      if (typeof params.id !== "string" || !DOWNLOAD_ID.test(params.id)) throw new GuardError(400, "not a download id", "bad_input");
+      const answer = await call(() => h.saveDownload(params.bot, params.id, { folder }));
+      if (!isObject(answer) || typeof answer.saved !== "string") throw new GuardError(502, "the computer didn't save it", "computer_failed");
+      return { saved: answer.saved };
+    }],
+    ["DELETE", ["v1", "bots", ":bot", "computer", "downloads", ":id"], async (_request, params) => {
       const botId = bot(params.bot);
       const h = needHost();
+      if (typeof params.id !== "string" || !DOWNLOAD_ID.test(params.id)) throw new GuardError(400, "not a download id", "bad_input");
+      await call(() => h.deleteDownload(botId, params.id));
+      return { ok: true };
+    }],
+    ["DELETE", ["v1", "bots", ":bot", "computer", "profile"], async (request, params) => {
+      const botId = bot(params.bot);
+      const h = needHost();
+      const query = new URL(request.url, "http://127.0.0.1").searchParams;
+      const extra = [...query.keys()].find((key) => key !== "sites");
+      if (extra !== undefined) throw bad(`unknown parameter ${extra}`);
+      const sites = query.getAll("sites");
+      if (sites.length > 1 || (sites.length === 1 && sites[0] !== "forget")) throw bad("sites: forget");
+      const forget = sites.length === 1;
+      if (forget && typeof forgetSiteRules !== "function") throw new GuardError(503, "this launcher can't forget the sites a Bot may use", "rules_off");
       await call(() => h.signOut(botId));
-      return { signedIn: [] };
+      if (!forget) return { signedIn: [] };
+      const forgot = await forgetSiteRules(botId);
+      const count = Array.isArray(forgot) ? forgot.length : Number.isInteger(forgot) && forgot >= 0 ? forgot : 0;
+      return { signedIn: [], forgotSites: count };
     }],
   ];
 }
@@ -289,4 +357,6 @@ export const COMPUTER_ROUTE_SCOPES = Object.freeze({
   "POST /v1/bots/:bot/computer/input": "computer",
   "GET /v1/bots/:bot/computer/shots/:name": "read",
   "DELETE /v1/bots/:bot/computer/profile": "computer",
+  "POST /v1/bots/:bot/computer/downloads/:id/save": "computer",
+  "DELETE /v1/bots/:bot/computer/downloads/:id": "computer",
 });

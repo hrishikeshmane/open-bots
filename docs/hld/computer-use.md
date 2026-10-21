@@ -1,6 +1,6 @@
 # Computer use: each Bot gets its own browser (research 24)
 
-Status: designed 2026-10-21; built 2026-10-21, phase 1 (branch feat/computer-use; `npm run verify:computer-offline`, `scripts/qa/computer-e2e.ts`). Research and spikes: `docs/research/24-computer-use.md`,
+Status: designed 2026-10-21; built 2026-10-21, phase 1 (branch feat/computer-use; `npm run verify:computer-offline`, `scripts/qa/computer-e2e.ts`); phase 2 built 2026-10-21 (branch feat/computer-use-2: Take over first, "Allow for this site" rules, downloads into a quarantine, a second tab, the public suffix list, cross-site frames gated; see "Phase 2 as built"). Research and spikes: `docs/research/24-computer-use.md`,
 `~/opne-bots-dev/runs/dive-computer-use/`. One page; phase 1 is shippable in 4–5 days with three
 builders.
 
@@ -97,7 +97,8 @@ labels apply.
 | Any non-GET to an origin not granted (form POST, script `fetch`) | `needs_approval` (origin, method, field names) | `Fetch.requestPaused`, matched to the Bot's last act |
 | A submit to a site other than the page's own | `needs_approval`, even when both sites are granted | request URL vs `documentURL` |
 | Typing into a password, one-time-code or `cc-*` field; checkout and Payment Request | refused: "Ask the owner to take over" | DOM and accessibility checks on the target; a Payment Request stub |
-| Downloads, file choosers, permission prompts | denied | `Browser.setDownloadBehavior: deny`, `Page.setInterceptFileChooserDialog`, `Browser.setPermission` |
+| Downloads | phase 2: into a quarantine the Bot can't read (0600, no exec bit); the owner saves or deletes each | `Browser.setDownloadBehavior: allowAndName` into `<state>/computer/<bot>/downloads/` |
+| File choosers, permission prompts | denied | `Page.setInterceptFileChooserDialog`, `Browser.setPermission` |
 | Schemes other than http, https and `about:blank`; loopback, LAN, metadata | refused, no card | a URL check, then the proxy |
 | JS dialogs | dismissed; a `prompt()` answer counts as typing | `Page.javascriptDialogOpening` |
 
@@ -181,9 +182,19 @@ fields (instead the Bot is blind during Take over, and secret fields are refused
 unattended runs (interactive turns only); the login vault and login sharing; a full desktop, pixel
 tools, hosted providers; a phone-tuned keyboard.
 
+## Phase 2 as built (2026-10-21)
+- **Take over first.** Take over shows whenever the Computer is on; it starts the browser on about:blank. While the owner holds it, an address field (`{type:"navigate"}`, also `back`, `reload`) opens pages with no gate (their own browsing; local addresses still refused). The Bot gets `owner_has_control` meanwhile.
+- **"Allow for this site".** A `browser-site` saved rule (`match: {site}`, docs/hld/saved-rules.md's store and audit). It is offered only on a `preview_confirm` card for opening a site: the answerer asks the host's `tokenInfo` (never spending the token) and requires `kind: "navigate"` with the card's exact summary. Saving answers Allow once. The host consults the rules (`siteAllowed`, cached on the store and audit files) where it consults a session grant: opening the site and same-site sends. A cross-site submit still asks. Listed under "Sites this Bot may use" with Remove; Sign out can forget them (`?sites=forget`). Claude Bots only; the answerer never auto-answers this kind.
+- **Secret fields** are refused by type and by every password, `one-time-code` and `cc-*` autocomplete token (section and shipping/billing prefixes included).
+- **Downloads** land in `<state>/computer/<bot>/downloads/` (0600, size caps 200 MB a file, 1 GB in all), are listed on the Computer page, and are copied into the Bot folder's `downloads/` only when the owner taps "Save to the Bot's folder". The Bot gets a note, never the file. Uploads stay denied.
+- **A second tab.** Requests are paused browser-wide (`Fetch.enable` on the browser session), so a new tab and an out-of-process frame are gated like the Bot's tab. A tab from a Bot click opens for the owner to see (at most 4); to a new site it asks first ("Open site? url") and opens after Allow. The host is the popup blocker: a tab a page opens on its own closes. The Bot's tools act on its own tab only; `preview_open` stays out. The owner views and closes tabs from a tab strip.
+- **Sites by the public suffix list** (`computer/psl.mjs`, a trimmed vendored copy dated 2026-10-21: ICANN plus hosting platforms).
+- **Cross-site frames** run in their own process (`--site-per-process`); their sends and a frame's top navigation are decided like the page's.
+- **Off** keeps a running session's read and act tools (they answer "The computer is off for this Bot."); only `preview_confirm` is denied in the folder; a new session gets no tools.
+- **The chat** labels a gated navigate "Asked to open example.com", then "Went to example.com" once allowed.
+
 ## Later
-- **Phase 2:** a `browser-site` saved-rule kind; masking; downloads into a quarantine and uploads
-  from the Bot folder; multi-tab; routines (acts return proposals, like connectors); phone Take
+- **Phase 2 (built, above).** Still later: masking while the Bot watches (today it is blind during Take over); uploads from the Bot folder; routines (acts return proposals, like connectors); phone Take
   over polish; the `cdp-url` provider; stricter asks once a run has read a sensitive site.
 - **Phase 3:** a Podman desktop (Xvfb, xdotool, noVNC, a userns seccomp profile) with pixel tools
   shaped like Anthropic's `computer_toolset`; a microVM where `/dev/kvm` exists; Steel, Browserbase
@@ -197,3 +208,8 @@ tools, hosted providers; a phone-tuned keyboard.
 A Bot can read on one granted site and type into another, and a GET to a granted site can carry
 data in its URL. A Chrome bug plus a kernel bug gets past bwrap (only a VM stops that). Sites may
 flag an account despite residential egress. Session cookies don't survive the browser's idle stop.
+Phase 2 adds: a saved site rule lets the Bot open any page of that site and send to it from its own
+pages without asking (a cross-site submit still asks); a downloaded file is the owner's to judge
+before Save puts it in the Bot folder; a Bot's click can open a second tab the owner sees (gated
+like a navigation); the suffix list is a dated copy, so a platform added upstream later reads as
+one site until it is refreshed.

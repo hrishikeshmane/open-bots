@@ -8,6 +8,7 @@ import * as crypto from "node:crypto";
 import * as net from "node:net";
 
 import { isLocalAddress } from "./proxy.mjs";
+import { registrableDomain, siteOf } from "./psl.mjs";
 
 /** How long a token may wait for the owner. */
 export const TOKEN_TTL_MS = 10 * 60 * 1000;
@@ -15,77 +16,8 @@ export const TOKEN_TTL_MS = 10 * 60 * 1000;
 export const TOKEN_PATTERN = /^cu_[A-Za-z0-9_-]{22}$/;
 /** What a refused secret field, payment or sign-in tells the Bot. */
 export const TAKE_OVER = "Ask the owner to take over";
-
-/**
- * Multi-label public suffixes the registrable domain counts as one label. A small built-in list,
- * not the Public Suffix List (the launcher carries no npm dependencies; T3's tldts is a web-only
- * dependency): a site under a suffix that is missing here reads as its parent, so e.g. two shops
- * under an unlisted `*.example-hosting.net` share one grant. Known limit, said in the HLD's risks.
- */
-const MULTI_SUFFIXES = new Set([
-  // second-level country domains
-  ...["co", "com", "net", "org", "gov", "ac", "edu", "ltd", "plc", "me", "nhs", "police", "sch"].map((label) => `${label}.uk`),
-  ...["com", "net", "org", "edu", "gov", "asn", "id"].map((label) => `${label}.au`),
-  ...["co", "or", "ne", "ac", "ad", "ed", "go", "gr", "lg"].map((label) => `${label}.jp`),
-  ...["co", "ac", "go", "or", "ne", "re", "pe"].map((label) => `${label}.kr`),
-  ...["com", "net", "org", "gov", "edu", "ac"].map((label) => `${label}.cn`),
-  ...["com", "net", "org", "gov", "edu", "idv"].map((label) => `${label}.tw`),
-  ...["com", "net", "org", "gov", "edu", "idv"].map((label) => `${label}.hk`),
-  ...["com", "net", "org", "gov", "edu"].map((label) => `${label}.sg`),
-  ...["co", "net", "org", "gen", "ac", "govt", "school"].map((label) => `${label}.nz`),
-  ...["co", "org", "ac", "gov", "net", "web", "nom"].map((label) => `${label}.za`),
-  ...["co", "net", "org", "firm", "gen", "ind", "ac", "edu", "gov", "res"].map((label) => `${label}.in`),
-  ...["com", "net", "org", "gov", "edu", "art", "blog"].map((label) => `${label}.br`),
-  ...["com", "net", "org", "gob", "edu"].map((label) => `${label}.mx`),
-  ...["com", "net", "org", "gob", "edu"].map((label) => `${label}.ar`),
-  ...["com", "net", "org", "gov", "edu"].map((label) => `${label}.tr`),
-  ...["co", "org", "ac", "gov", "muni", "net"].map((label) => `${label}.il`),
-  ...["com", "net", "org", "gov", "edu"].map((label) => `${label}.my`),
-  ...["co", "or", "ac", "go", "web"].map((label) => `${label}.id`),
-  ...["com", "net", "org", "gov", "edu"].map((label) => `${label}.ph`),
-  ...["com", "net", "org", "gov", "edu"].map((label) => `${label}.vn`),
-  ...["co", "or", "ac", "go", "in"].map((label) => `${label}.th`),
-  ...["com", "net", "org", "gov", "edu"].map((label) => `${label}.pk`),
-  ...["com", "net", "org", "gov", "edu"].map((label) => `${label}.sa`),
-  ...["com", "net", "org", "gov", "edu"].map((label) => `${label}.eg`),
-  ...["com", "net", "org"].map((label) => `${label}.ua`),
-  ...["com", "net", "org", "co"].map((label) => `${label}.pl`),
-  ...["com", "org", "net"].map((label) => `${label}.ru`),
-  ...["com", "org", "net", "gov", "edu"].map((label) => `${label}.co`),
-  ...["co", "or", "ne", "go", "ac"].map((label) => `${label}.ke`),
-  ...["com", "org", "net", "gov", "edu"].map((label) => `${label}.ng`),
-  "gv.at", "co.at", "or.at", "ac.at",
-  "qc.ca", "on.ca", "bc.ca", "ab.ca",
-  // hosting platforms where every subdomain is someone else's site
-  "github.io", "gitlab.io", "pages.dev", "workers.dev", "netlify.app", "vercel.app", "herokuapp.com",
-  "appspot.com", "web.app", "firebaseapp.com", "azurewebsites.net", "cloudfront.net", "blogspot.com",
-  "wordpress.com", "glitch.me", "fly.dev", "onrender.com", "repl.co", "replit.app", "s3.amazonaws.com",
-  "translate.goog", "ngrok.io", "ngrok-free.app", "trycloudflare.com", "myshopify.com", "wixsite.com",
-  "carrd.co", "notion.site", "substack.com", "tumblr.com", "neocities.org", "surge.sh", "deno.dev",
-]);
-
-/**
- * The registrable domain ("site") of a host: an IP address as itself, else its last two labels,
- * or three under a multi-label suffix (MULTI_SUFFIXES). Lowercased, without a trailing dot.
- */
-export function registrableDomain(host) {
-  const bare = String(host ?? "").trim().replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
-  if (bare === "" || net.isIP(bare)) return bare;
-  const labels = bare.split(".").filter(Boolean);
-  if (labels.length <= 2) return labels.join(".");
-  const lastTwo = labels.slice(-2).join(".");
-  if (MULTI_SUFFIXES.has(lastTwo)) return labels.slice(-3).join(".");
-  return lastTwo;
-}
-
-/** The site of a URL (registrableDomain of its host), or "" for one without a host. */
-export function siteOf(url) {
-  try {
-    return registrableDomain(new URL(url).hostname);
-  } catch {
-    return "";
-  }
-}
+/** The site of a host or URL: its registrable domain under the vendored Public Suffix List. */
+export { registrableDomain, siteOf };
 
 const LOCAL_NAMES = /(^|\.)(localhost|local|internal|intranet|lan|home\.arpa|localdomain)$/i;
 
@@ -120,15 +52,37 @@ export function normalizeUrl(text) {
   return `https://${raw}`;
 }
 
+/** Autocomplete field names (HTML's autofill detail tokens) that only the owner fills in, and what each is. */
+export const SECRET_AUTOCOMPLETE = Object.freeze({
+  "current-password": "a password",
+  "new-password": "a password",
+  "one-time-code": "a one-time code",
+  ...Object.fromEntries(["cc-name", "cc-given-name", "cc-additional-name", "cc-family-name", "cc-number", "cc-exp", "cc-exp-month", "cc-exp-year", "cc-csc", "cc-type"].map((token) => [token, "a card"])),
+});
+
+/**
+ * The field-name tokens of an `autocomplete` attribute, lowercased: without its `section-*`
+ * scope, `shipping`/`billing` hint, contact kind (home, work, mobile, fax, pager) and trailing
+ * `webauthn` (a passkey hint that rides along with a field name, `username webauthn` or
+ * `current-password webauthn`).
+ */
+export function autocompleteFields(value) {
+  return String(value ?? "")
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((token) => token !== "" && !token.startsWith("section-") && !["shipping", "billing", "home", "work", "mobile", "fax", "pager", "webauthn"].includes(token));
+}
+
 /** The text a field gets refused for: a password, one-time code, card or other secret, from its DOM facts. */
 export function secretField(facts) {
   if (!facts) return null;
-  const autocomplete = String(facts.autocomplete ?? "").toLowerCase().split(/\s+/);
   const type = String(facts.type ?? "").toLowerCase();
   if (type === "password") return "a password";
-  if (autocomplete.some((token) => token === "current-password" || token === "new-password")) return "a password";
-  if (autocomplete.includes("one-time-code")) return "a one-time code";
-  if (autocomplete.some((token) => token.startsWith("cc-"))) return "a card";
+  for (const token of autocompleteFields(facts.autocomplete)) {
+    if (Object.hasOwn(SECRET_AUTOCOMPLETE, token)) return SECRET_AUTOCOMPLETE[token];
+    // A card field name a later spec adds is still a card's.
+    if (token.startsWith("cc-")) return "a card";
+  }
   const words = [facts.name, facts.id, facts.label, facts.placeholder].filter(Boolean).join(" ");
   if (/pass(word|code|phrase)|\bpin\b|\botp\b|one.?time|verification.?code|\bcvv\b|\bcvc\b|card.?number|security.?code|\bssn\b/i.test(words)) return "a secret";
   return null;
@@ -146,7 +100,7 @@ export function sessionKey(ctx) {
  * grant it recorded; `granted` asks whether a site is allowed for a Bot's session.
  */
 export function createGates({ now = () => Date.now(), random = crypto.randomBytes } = {}) {
-  /** token -> { botId, key, summary, site, method, url, scope, act, issuedAt, used } */
+  /** token -> { botId, key, kind, summary, site, method, url, scope, act, issuedAt, used } */
   const tokens = new Map();
   /** botId -> [grant] */
   const grants = new Map();
@@ -158,13 +112,26 @@ export function createGates({ now = () => Date.now(), random = crypto.randomByte
   return {
     /**
      * A token for a gated act. `summary` is the host's own sentence (from browser facts); `scope`
-     * "session" grants `site` for the rest of the session, "once" only for the replay.
+     * "session" grants `site` for the rest of the session, "once" only for the replay. `kind` is
+     * what the act would do: "navigate" (open a site: the only kind a saved rule can allow),
+     * "send" (data to a site) or "click" (a covered, hidden or framed target).
      */
-    issue({ botId, ctx, summary, site, method = "GET", url = "", scope = "session", act }) {
+    issue({ botId, ctx, kind = "navigate", summary, site, method = "GET", url = "", scope = "session", act }) {
+      if (!GATE_KINDS.includes(kind)) throw new Error(`internal: gate kind ${JSON.stringify(kind)}`);
       sweep();
       const token = `cu_${random(16).toString("base64url")}`;
-      tokens.set(token, { botId, key: sessionKey(ctx), summary, site, method, url, scope, act, issuedAt: now(), used: false });
+      tokens.set(token, { botId, key: sessionKey(ctx), kind, summary, site, method, url, scope, act, issuedAt: now(), used: false });
       return { token, summary, site, method, url };
+    },
+    /**
+     * What a waiting token asks, without spending it (the rule card's check, CONTRACT item 2):
+     * `{ site, kind, method, url, summary }`, or null for a token this Bot wasn't issued, one used
+     * or expired.
+     */
+    info(botId, token) {
+      const entry = typeof token === "string" && TOKEN_PATTERN.test(token) ? tokens.get(token) : undefined;
+      if (!entry || entry.used || entry.botId !== botId || now() - entry.issuedAt > TOKEN_TTL_MS) return null;
+      return { site: entry.site, kind: entry.kind, method: entry.method, url: entry.url, summary: entry.summary };
     },
     /**
      * `{ ok: true, act, grant }` (the token is spent) or `{ ok: false, code, message }`:
@@ -237,6 +204,9 @@ export function createGates({ now = () => Date.now(), random = crypto.randomByte
   };
 }
 
+/** What a gated act would do (a token's `kind`). */
+export const GATE_KINDS = Object.freeze(["navigate", "send", "click"]);
+
 /** The summary of a gated navigation: `Open shop.example? https://shop.example/cart`. */
 export const navigateSummary = (site, url) => `Open ${site}? ${url}`;
 /** The summary of a gated send: `Send a form (POST) to shop.example? https://shop.example/pay (fields: card, name)`. */
@@ -277,7 +247,8 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /**
  * The decision for one request Chromium paused (Fetch.requestPaused at the Request stage, redirect
- * hops included): `{ action: "continue" }`, `{ action: "fail", why }` (refused, no card), or
+ * hops included): `{ action: "continue" }` (`by: "rule"` when only the owner's saved rule for the
+ * site let it through), `{ action: "fail", why }` (refused, no card), or
  * `{ action: "gate", kind, site, method, url, fields, scope }` (failed now; the host turns it
  * into a token when an act of the Bot's caused it).
  *
@@ -287,8 +258,12 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
  * - A non-GET document (a form submit) to a site other than the page's own: gate (once), even
  *   when that site is granted.
  * - Any other non-GET to a site not granted: gate (session grant).
+ *
+ * `ruled(site)`: the owner saved "Allow for this site" (a browser-site rule). It counts like a
+ * session grant for opening the site (a main-frame GET) and for its own non-GETs (from a page on
+ * that site), never for a send from another site's page.
  */
-export function decideRequest({ request, resourceType, isMainFrame, pageUrl, owner = false, granted, grantedOnce = () => false }) {
+export function decideRequest({ request, resourceType, isMainFrame, pageUrl, owner = false, granted, grantedOnce = () => false, ruled = () => false }) {
   const method = String(request?.method ?? "GET").toUpperCase();
   const url = String(request?.url ?? "");
   if (/^(data|blob):/i.test(url)) return { action: "continue" };
@@ -301,9 +276,15 @@ export function decideRequest({ request, resourceType, isMainFrame, pageUrl, own
   const fields = SAFE_METHODS.has(method) ? [] : fieldNames(request?.postData, request?.headers?.["Content-Type"] ?? request?.headers?.["content-type"] ?? "");
   if (resourceType === "Document" && isMainFrame) {
     if (!SAFE_METHODS.has(method) && pageSite !== "" && site !== pageSite && !grantedOnce(site)) return { action: "gate", kind: "send", site, method, url, fields, scope: "once", crossSite: true, pageSite };
-    if (!granted(site) && !grantedOnce(site)) return { action: "gate", kind: SAFE_METHODS.has(method) ? "navigate" : "send", site, method, url, fields, scope: "session", pageSite };
+    if (!granted(site) && !grantedOnce(site)) {
+      if ((SAFE_METHODS.has(method) || site === pageSite) && ruled(site)) return { action: "continue", by: "rule", site };
+      return { action: "gate", kind: SAFE_METHODS.has(method) ? "navigate" : "send", site, method, url, fields, scope: "session", pageSite };
+    }
     return { action: "continue" };
   }
-  if (!SAFE_METHODS.has(method) && !granted(site) && !grantedOnce(site)) return { action: "gate", kind: "send", site, method, url, fields, scope: "session", pageSite };
+  if (!SAFE_METHODS.has(method) && !granted(site) && !grantedOnce(site)) {
+    if (site === pageSite && ruled(site)) return { action: "continue", by: "rule", site };
+    return { action: "gate", kind: "send", site, method, url, fields, scope: "session", pageSite };
+  }
   return { action: "continue" };
 }

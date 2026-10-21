@@ -23,7 +23,8 @@ import { cachedSession, mintWithT3Cli, revokeWithT3Cli, t3Connector } from "./li
 import { createNotifier } from "./notify/notifier.mjs";
 import { createClaims } from "./control/ruleClaims.mjs";
 import * as Executor from "./control/executor.mjs";
-import { createRulesAnswerer } from "./control/rulesAnswerer.mjs";
+import { createRulesAnswerer, RULES_INSTANCE_ID } from "./control/rulesAnswerer.mjs";
+import { createSiteAllowed } from "./control/rules.mjs";
 import { createHandoffWorker } from "./control/handoffWorker.mjs";
 import { createRoomHost } from "./control/roomHost.mjs";
 import { readClock } from "./limits/clock.mjs";
@@ -264,7 +265,9 @@ if (config.control) {
   // A destination rule needs the account its app sends as: Executor's catalog (cached in executor.mjs).
   const rulesPaths = config.control.paths;
   const executorCatalog = () => Executor.executorCatalog(rulesPaths, Executor.readExecutorConfig(rulesPaths, { dev: rulesPaths.dev }).config);
-  rulesAnswerer = createRulesAnswerer({ paths: rulesPaths, t3Url: config.t3Url, session: limitsSession, claims: ruleClaims, log: note, executorCatalog });
+  // "Allow for this site" reads what a computer confirm's token stands for from the browser host (made below; never spent).
+  const computerTokenInfo = async (botId, token) => (await computerHost?.tokenInfo?.(botId, token)) ?? null;
+  rulesAnswerer = createRulesAnswerer({ paths: rulesPaths, t3Url: config.t3Url, session: limitsSession, claims: ruleClaims, log: note, executorCatalog, computerTokenInfo });
   // Push notifications: the notifier runs its worker only while the config says push is on.
   const webOrigin = `http://${config.webHost ?? "127.0.0.1"}:${config.webPort}`;
   try {
@@ -305,6 +308,8 @@ if (config.control) {
     botIds: () => listBots(computerPaths).bots.map((bot) => bot.botId),
     // A QA run's fixture sites on loopback (dev launchers only; OPEN_BOTS_COMPUTER_TEST_ALLOW, proxy.mjs).
     testAllow: computerPaths.dev === true ? testAllowFromEnv(process.env) : [],
+    // "Allow for this site": the Bot's active browser-site rules (Claude Bots only; cached by the store's mtime and size).
+    siteAllowed: createSiteAllowed(computerPaths, { isClaudeBot: (botId) => storedBotState(computerPaths, botId)?.providerInstanceId === RULES_INSTANCE_ID }),
   });
   try {
     controlServer = await startControlServer({

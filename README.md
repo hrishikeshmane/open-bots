@@ -13,7 +13,7 @@ OpenBots is a web app for one person. You make a few Bots and chat with them.
 Each Bot has its own job, memory and apps.
 They run on the `claude` and `codex` tools you already use, with your own plans.
 
-Status: 0.6.0-alpha.2, a private alpha. It installs on Linux x64 only.
+Status: 0.6.0-alpha.3, a private alpha. It installs on Linux x64 only.
 There's no Mac or Windows install yet: from a Mac, [connect](#use-it-from-your-mac) to a Linux machine.
 
 ## What it does
@@ -108,9 +108,13 @@ More: [Connected apps](docs/guide/connectors.md).
 A Bot can use a web browser of its own: open pages, read them, click and type.
 Turn it on per Bot: tap its name at the top of its chat, then **More › Computer**. It's off until you do.
 The first time a Bot opens a new site, sends a form or posts somewhere, it asks you first.
+**Allow for this site** on that card lets it open the site from then on without asking. The sites are listed on the Computer page, each with **Remove**.
 Sign-ins, codes and payments are yours: press **Take over**, do it, then **Give back**. The Bot waits and sees nothing while you hold it.
+You can Take over before the Bot opens anything: type an address and sign in first.
+Files a site downloads wait on the Computer page. The Bot can't open them until you tap **Save to the Bot's folder**.
+A link that opens a new tab shows up as a second tab you can look at. The Bot keeps its own tab.
 Each Bot's browser is apart from your own browser and your other Bots, and it can't reach your computer or your network.
-**Sign out of every site** forgets everything the Bot was signed in to.
+**Sign out of every site** forgets everything the Bot was signed in to, and can forget its allowed sites too.
 
 ## Safety
 

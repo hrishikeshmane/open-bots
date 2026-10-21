@@ -8,7 +8,7 @@
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@open-bots/bot-ui/components/tooltip";
 import { RULE_DAILY_CAP, visibleRuleBytes, type SavedRule } from "@open-bots/bot-kit/control";
-import { ArrowRightIcon, FilePenIcon, GlobeIcon, SendIcon, ShieldCheckIcon, TerminalIcon, WaypointsIcon } from "lucide-react";
+import { ArrowRightIcon, FilePenIcon, GlobeIcon, MonitorIcon, SendIcon, ShieldCheckIcon, TerminalIcon, WaypointsIcon } from "lucide-react";
 import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import { RULE_DAILY_DELIVERIES } from "@open-bots/bot-kit/handoffs";
 
@@ -25,7 +25,7 @@ import { useIsPhoneCredential } from "../../connection/control";
 /** A rule unused this long gets a hint (ageing is a hint in v1: Fable round 1, Q7). */
 const UNUSED_HINT_MS = 90 * 24 * 60 * 60 * 1000;
 
-const KIND_LABEL: Readonly<Record<string, string>> = { edit: "Edits to", command: "Runs", "web-host": "Fetches from", destination: "Sends to", handoff: "Hands off" };
+const KIND_LABEL: Readonly<Record<string, string>> = { edit: "Edits to", command: "Runs", "web-host": "Fetches from", destination: "Sends to", handoff: "Hands off", "browser-site": "Opens in the browser" };
 
 /**
  * The exact bytes a rule matches, with hidden and control characters spelled out. A destination
@@ -34,7 +34,7 @@ const KIND_LABEL: Readonly<Record<string, string>> = { edit: "Edits to", command
 export function ruleExact(rule: SavedRule): string {
   const host = typeof rule.match.host === "string" ? (rule.match.port === 443 || rule.match.port === 80 || rule.match.port === undefined ? rule.match.host : `${rule.match.host}:${rule.match.port}`) : null;
   const destination = rule.kind === "destination" ? (rule.label ?? `${String(rule.match.tool ?? "")} → ${String(rule.match.destinationId ?? "")}`) : null;
-  const value = rule.match.path ?? rule.match.command ?? host ?? destination ?? "";
+  const value = rule.match.path ?? rule.match.command ?? host ?? destination ?? rule.match.site ?? "";
   return visibleRuleBytes(String(value));
 }
 
@@ -44,6 +44,7 @@ export const RULE_SCOPE: Readonly<Record<string, string>> = {
   command: "only this exact command, in this Bot's folder; the files it names may have changed since you approved it",
   "web-host": `any page on this host, and anything the Bot puts in the URL goes there; in a routine, at most ${RULE_DAILY_CAP} fetches a day, each pushed to you`,
   destination: `anything to this destination, without asking, up to ${RULE_DAILY_CAP} times a day; each send in a routine is pushed to you`,
+  "browser-site": "pages on this site, without asking; sending data there still asks each time",
   handoff: `only handoffs from chats you started by typing, in this direction, up to ${RULE_DAILY_DELIVERIES} a day; never a routine's; every answer still waits for you`,
 };
 
@@ -85,7 +86,7 @@ function HandoffRuleHeading(props: { readonly rule: SavedRule; readonly from: st
 
 /** The kind's icon. */
 export function RuleKindIcon(props: { readonly kind: string }) {
-  return props.kind === "edit" ? <FilePenIcon /> : props.kind === "command" ? <TerminalIcon /> : props.kind === "web-host" ? <GlobeIcon /> : props.kind === "destination" ? <SendIcon /> : props.kind === "handoff" ? <WaypointsIcon /> : <ShieldCheckIcon />;
+  return props.kind === "edit" ? <FilePenIcon /> : props.kind === "command" ? <TerminalIcon /> : props.kind === "web-host" ? <GlobeIcon /> : props.kind === "destination" ? <SendIcon /> : props.kind === "handoff" ? <WaypointsIcon /> : props.kind === "browser-site" ? <MonitorIcon /> : <ShieldCheckIcon />;
 }
 
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : null);

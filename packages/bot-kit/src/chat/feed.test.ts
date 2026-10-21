@@ -281,6 +281,11 @@ describe.skipIf(!hasFake)("feed: fake-agent scripts", () => {
     expect(only(derive(replayThreadChat(fake("approval.always"))!), "outcome").map((row) => row.text)).toContain("Allowed for the session");
     expect(only(derive(replayThreadChat(fake("approval.deny"))!), "outcome").map((row) => row.text)).toEqual(["Denied", "Denied"]);
     expect(saved.filter((text) => text === "Always allowed")).toHaveLength(1);
+    // "Allow for this site" on a computer card: the site, never "Always allowed · Open news.test?".
+    const site = only(derive(once, { ...openAll(once), ruleSavedFrom: new Set([granted.id]), ruleSavedSites: { [granted.id]: "news.test" } }), "outcome").map((row) => [row.text, row.detail]);
+    expect(site).toContainEqual(["Allowed for this site", "news.test"]);
+    expect(site.filter(([text]) => text === "Always allowed")).toHaveLength(0);
+    expect(folded({ ruleSavedFrom: new Set([granted.id]), ruleSavedSites: { [granted.id]: "news.test" } })).toEqual(["Allowed for this site"]);
     expect(saved.filter((text) => text === "Allowed once")).toHaveLength(1);
     // A no leaves "Denied" (RC-14); the log keeps the tool's own "Declined …" line.
     expect(lines("approval.deny")).toEqual([

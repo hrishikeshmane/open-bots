@@ -1,7 +1,7 @@
 // The box a Bot's browser runs in (docs/hld/computer-use.md "The box"): the headless shell T3's
 // release fetches, inside the launcher's static bwrap with its own user, pid, ipc, uts, cgroup and
-// network namespaces, `/usr` and a few `/etc` files read-only, only the Bot's `profile/`, `home/`
-// and `tmp/` writable, and no network but `/run/proxy.sock` (proxy.mjs), which socat bridges to
+// network namespaces, `/usr` and a few `/etc` files read-only, only the Bot's `profile/`, `home/`,
+// `tmp/` and `downloads/` writable, and no network but `/run/proxy.sock` (proxy.mjs), which socat bridges to
 // the box's 127.0.0.1:3128. playwright-core 1.60 drives it over `--remote-debugging-pipe` (fds 3
 // and 4 survive bwrap; NOTES-m1): `executablePath` is a per-Bot wrapper script that execs bwrap,
 // then the relay, then the browser with Playwright's arguments. Chrome's own sandbox stays on: never
@@ -24,6 +24,8 @@ export const PLAYWRIGHT_VERSION = "1.60.0";
 export const CANT_ISOLATE = "This computer can't keep the Bot's browser apart";
 /** The box's proxy port (socat in the box's own network namespace; nothing else listens there). */
 export const BOX_PROXY_PORT = 3128;
+/** The download quarantine as the browser sees it inside the box (`<state>/computer/<bot>/downloads`). */
+export const BOX_DOWNLOADS = "/bot/downloads";
 /** Arguments that would weaken Chrome's sandbox: refused by the wrapper and by `assertSandboxed`. */
 export const SANDBOX_WEAKENING_ARGS = Object.freeze(["--no-sandbox", "--disable-seccomp-filter-sandbox", "--disable-namespace-sandbox", "--disable-setuid-sandbox", "--no-zygote", "--single-process", "--disable-gpu-sandbox"]);
 
@@ -133,7 +135,8 @@ export const shellQuote = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`
  * network one empty but for the relay; `/usr` and the few `/etc` files fonts and time zones need,
  * read-only; a synthesized passwd and group (nothing of the host's users); the browser and socat
  * read-only at /opt; the Bot's profile at its own path (Playwright passes `--user-data-dir` as a
- * host path), its home and temp dir; proxy.sock at /run/proxy.sock; a clear environment.
+ * host path), its home and temp dir, its download quarantine at /bot/downloads; proxy.sock at
+ * /run/proxy.sock; a clear environment.
  */
 export function boxArgs({ cp, tools, chromeDir }) {
   const ro = (from, to = from) => (fs.existsSync(from) ? ["--ro-bind", from, to] : []);
@@ -165,6 +168,7 @@ export function boxArgs({ cp, tools, chromeDir }) {
     "--bind", cp.profile, cp.profile,
     "--bind", cp.home, "/bot/home",
     "--bind", cp.tmp, "/tmp/bot",
+    "--bind", cp.downloads, BOX_DOWNLOADS,
     "--bind", cp.proxySock, "/run/proxy.sock",
     "--clearenv",
     "--setenv", "HOME", "/bot/home",
@@ -216,16 +220,18 @@ export function writeBox({ cp, tools, chromeDir, uid = process.getuid(), gid = p
 /**
  * The browser's arguments beyond Playwright's defaults: the proxy (loopback included: without
  * `<-loopback>` Chrome skips the proxy for it), QUIC and non-proxied WebRTC UDP off (no proxy
- * carries them), no popups or new windows (one tab per Bot), no notifications or permission
- * prompts, nothing synced or reported.
+ * carries them), site isolation, no notifications or permission prompts, nothing synced or
+ * reported. New tabs are allowed: the host is their popup blocker (host.mjs onTargetCreated).
  */
 export function chromeArgs() {
   return [
     `--proxy-server=http://127.0.0.1:${BOX_PROXY_PORT}`,
     "--proxy-bypass-list=<-loopback>",
     "--disable-quic",
+    // Each site in its own renderer: a cross-site frame is out of process. The gates pause requests
+    // browser-wide, so its requests are decided too (measured: a tab's own session misses them).
+    "--site-per-process",
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-    "--block-new-web-contents",
     "--disable-gpu",
     "--disable-dev-shm-usage",
     "--disable-sync",

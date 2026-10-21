@@ -162,11 +162,23 @@ function ruleOfferFor(offers: ChatController["ruleOffers"] | undefined, requestI
         ? "The files it names may change before it runs again."
         : offer.kind === "destination"
           ? `${botName} can then send anything there without asking, up to ${RULE_DAILY_CAP} times a day; each send in a routine is pushed to you.`
-          : null;
+          : offer.kind === "browser-site"
+            ? `${botName} can then open pages there without asking; sending data still asks each time.`
+            : null;
   // In a routine nobody watches the URL: fetches there are capped and pushed (step 4 review).
   const webNote = offer.kind === "web-host" ? ` In a routine, at most ${RULE_DAILY_CAP} fetches a day, each pushed to you.` : "";
   const exact = visibleRuleBytes(offer.exact);
-  return { exact, label: alwaysAllowLabel({ kind: offer.kind, summary: offer.summary, exact }), note: note === null ? null : `${note}${webNote}`, next: offer.next, saved: offer.saved, onAlwaysAllow };
+  // A browser site (computer use): its own button beside Allow once, "Allow for this site", never "Always allow".
+  const button = offer.kind === "browser-site" ? { label: "Allow for this site", testId: "approval-site-allow" } : undefined;
+  return {
+    exact,
+    label: button ? button.label : alwaysAllowLabel({ kind: offer.kind, summary: offer.summary, exact }),
+    note: note === null ? null : `${note}${webNote}`,
+    next: offer.next,
+    saved: offer.saved,
+    ...(button ? { button } : {}),
+    onAlwaysAllow,
+  };
 }
 
 /** A draft card with its destination assessed (bot-kit `assessDestination`). */

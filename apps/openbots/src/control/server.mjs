@@ -139,6 +139,7 @@ import { limitsRoutes } from "../limits/api.mjs";
 import { clockRoutes } from "../limits/clock.mjs";
 import { createClaims } from "./ruleClaims.mjs";
 import { rulesRoutes } from "./rulesApi.mjs";
+import { forgetSiteRules } from "./rules.mjs";
 import { handoffsRoutes } from "./handoffsApi.mjs";
 import { roomsRoutes } from "./roomsApi.mjs";
 import { chatsRoutes } from "./chatsApi.mjs";
@@ -198,6 +199,13 @@ export function assertQuieterOnly(body, current) {
     if (key === "quietHours" && value !== null && typeof value === "object" && current?.quietHours?.enabled !== true && value.enabled === true) continue;
     refuse(key);
   }
+}
+
+/** Sign out's "Also forget the sites this Bot may use": the Bot's browser-site rules revoked (rules.mjs), how many. */
+export function forgetBrowserSites(paths, botId) {
+  Bots.assertBotId(botId);
+  const identity = Bots.botIdentity(paths, botId);
+  return identity === null ? 0 : forgetSiteRules(paths, botId, { identity });
 }
 
 function send(response, status, body, headers = {}) {
@@ -841,7 +849,8 @@ export async function startControlServer({
     ...handoffsRoutes({ worker: handoffWorker, readJson }),
     ...roomsRoutes({ host: roomHost, readJson }),
     // A Bot's computer (computerApi.mjs). Its frame long-poll ends when the client goes or this API closes.
-    ...computerRoutes({ host: computerHost ?? null, ensure: () => ensure(), paths, readJson, setEnabled: computerSetEnabled, signal: closing.signal }),
+    // Sign out's "Also forget the sites this Bot may use" (`?sites=forget`): every browser-site rule revoked, audited.
+    ...computerRoutes({ host: computerHost ?? null, ensure: () => ensure(), paths, readJson, setEnabled: computerSetEnabled, signal: closing.signal, forgetSiteRules: (botId) => forgetBrowserSites(paths, botId) }),
     ...draftsRoutes({ paths, connect: t3Connect, readJson, schedule: (run, ms) => scheduleSweep(() => (closed ? undefined : run()), ms), log }),
     ...freshStartRoutes({ paths, connect: t3Connect, readJson, serverZone: (limits ?? { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }).timeZone, log: (message) => onError(new Error(message)) }),
     ...chatsRoutes({ paths, connect: t3Connect, inUse: handoffWorker === null ? null : (botId, threadId) => handoffWorker.chatInUse(botId, threadId), schedule: (run, ms) => scheduleSweep(() => (closed ? undefined : run()), ms), log: (message) => onError(new Error(message)) }),

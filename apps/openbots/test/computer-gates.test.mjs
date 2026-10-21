@@ -103,6 +103,25 @@ describe("tokens", () => {
     assert.equal(JSON.stringify(pending).includes(issued.token), false);
   });
 
+  it("keep what each token would do, readable without spending it (tokenInfo)", () => {
+    const { gates, tick } = clockGates();
+    const navigate = issue(gates);
+    assert.deepEqual(gates.info("bot-1", navigate.token), { site: "shop.example", kind: "navigate", method: "GET", url: "https://shop.example/cart", summary: "Open shop.example? https://shop.example/cart" });
+    assert.deepEqual(gates.info("bot-1", navigate.token), gates.info("bot-1", navigate.token), "reading it twice spends nothing");
+    const send = gates.issue({ botId: "bot-1", ctx: ctxA, kind: "send", summary: "s", site: "pay.example", method: "POST", url: "https://pay.example/", act: {} });
+    const click = gates.issue({ botId: "bot-1", ctx: ctxA, kind: "click", summary: "c", site: "shop.example", method: "CLICK", url: "https://shop.example/", scope: "once", act: {} });
+    assert.equal(gates.info("bot-1", send.token).kind, "send");
+    assert.equal(gates.info("bot-1", click.token).kind, "click");
+    assert.throws(() => gates.issue({ botId: "bot-1", ctx: ctxA, kind: "upload", summary: "u", site: "x.example", act: {} }), /gate kind/);
+    assert.equal(gates.info("bot-2", navigate.token), null, "another Bot's");
+    assert.equal(gates.info("bot-1", "cu_AAAAAAAAAAAAAAAAAAAAAA"), null, "never issued");
+    assert.equal(gates.info("bot-1", { token: navigate.token }), null);
+    assert.equal(gates.confirm({ botId: "bot-1", ctx: ctxA, token: navigate.token, summary: navigate.summary }).ok, true, "info left it good");
+    assert.equal(gates.info("bot-1", navigate.token), null, "used");
+    tick(TOKEN_TTL_MS + 1);
+    assert.equal(gates.info("bot-1", send.token), null, "expired");
+  });
+
   it("once grants last until spent; dropBot ends everything", () => {
     const { gates } = clockGates();
     const issued = gates.issue({ botId: "bot-1", ctx: ctxA, summary: "x", site: "pay.example", scope: "once", act: {} });
@@ -166,6 +185,22 @@ describe("secret fields", () => {
       assert.ok(secretField(facts), JSON.stringify(facts));
     }
   });
+  it("refuse every secret autocomplete token, with its section, shipping/billing, webauthn, any case", () => {
+    const expected = { "current-password": "a password", "new-password": "a password", "one-time-code": "a one-time code" };
+    for (const token of ["cc-number", "cc-csc", "cc-exp", "cc-exp-month", "cc-exp-year", "cc-name", "cc-given-name", "cc-family-name", "cc-additional-name", "cc-type"]) expected[token] = "a card";
+    for (const [token, what] of Object.entries(expected)) {
+      for (const autocomplete of [token, token.toUpperCase(), `section-checkout ${token}`, `shipping ${token}`, `billing ${token}`, `section-a billing ${token}`, `${token} webauthn`, `  Section-X  BILLING  ${token}  WebAuthn `]) {
+        assert.equal(secretField({ type: "text", autocomplete }), what, autocomplete);
+      }
+    }
+    assert.equal(secretField({ autocomplete: "cc-future-field" }), "a card", "a card token a later spec adds");
+    assert.equal(secretField({ type: "PASSWORD" }), "a password");
+  });
+  it("let ordinary autocomplete fields be, webauthn and section prefixes included (controls)", () => {
+    for (const autocomplete of ["username webauthn", "username", "email", "section-a shipping street-address", "billing postal-code", "home tel", "webauthn", "section-cc name", "off", "on", ""]) {
+      assert.equal(secretField({ type: "text", autocomplete }), null, autocomplete);
+    }
+  });
   it("let ordinary fields be (controls)", () => {
     for (const facts of [{ type: "text", name: "q" }, { type: "email", autocomplete: "email" }, { type: "search", label: "Search" }, null]) assert.equal(secretField(facts), null, JSON.stringify(facts));
   });
@@ -192,6 +227,28 @@ describe("paused requests", () => {
     assert.equal(decide({ url: "https://api.three.example/x", method: "POST" }, { resourceType: "XHR", isMainFrame: false }).action, "gate");
     assert.equal(decide({ url: "https://api.three.example/x", method: "POST" }, { resourceType: "Fetch", granted: (site) => site === "three.example" }).action, "continue");
     assert.equal(decide({ url: "https://cdn.three.example/x.js" }, { resourceType: "Script" }).action, "continue", "a GET subresource goes (the proxy still filters it)");
+  });
+  it("let a site the owner allowed for good open, and its own sends, never another site's send", () => {
+    const ruled = (site) => site === "two.example";
+    assert.deepEqual(decide({ url: "https://www.two.example/a" }, { ruled }), { action: "continue", by: "rule", site: "two.example" });
+    assert.equal(decide({ url: "https://three.example/" }, { ruled }).action, "gate", "control: a site without a rule");
+    assert.equal(decide({ url: "https://two.example/a" }, { ruled, granted: () => true }).by, undefined, "a session grant is not the rule's doing");
+    const fromTwo = { pageUrl: "https://two.example/form", ruled };
+    assert.equal(decide({ url: "https://two.example/post", method: "POST" }, fromTwo).by, "rule", "a form on the site to the site");
+    assert.equal(decide({ url: "https://api.two.example/x", method: "POST" }, { ...fromTwo, resourceType: "Fetch", isMainFrame: false }).by, "rule", "a script's send to its own site");
+    const cross = decide({ url: "https://two.example/post", method: "POST" }, { ruled, granted: () => true });
+    assert.deepEqual([cross.action, cross.scope, cross.crossSite], ["gate", "once", true], "a cross-site submit asks even with a rule");
+    assert.equal(decide({ url: "https://api.two.example/x", method: "POST" }, { ruled, resourceType: "Fetch", isMainFrame: false }).action, "gate", "a script on one.example sending to two.example asks");
+    assert.equal(decide({ url: "https://two.example/post", method: "POST" }, { ruled, pageUrl: "about:blank" }).action, "gate", "a send from no site is not the site's own");
+    assert.equal(decide({ url: "http://127.0.0.1/" }, { ruled: () => true }).action, "fail", "a rule never reaches this computer");
+  });
+  it("decide a frame's own page and gets as free, its sends like the page's, its top navigation as the page's", () => {
+    const frame = { resourceType: "Document", isMainFrame: false };
+    assert.equal(decide({ url: "https://ads.example/frame" }, frame).action, "continue", "a cross-site frame's document");
+    assert.equal(decide({ url: "https://ads.example/frame", method: "POST" }, frame).action, "gate", "a form inside a frame sent to a site not granted");
+    assert.equal(decide({ url: "https://tracker.example/c", method: "POST" }, { resourceType: "Fetch", isMainFrame: false }).action, "gate");
+    // `target=_top` or `top.location =` from the frame: the browser asks it as the tab's main frame.
+    assert.equal(decide({ url: "https://elsewhere.example/" }, { resourceType: "Document", isMainFrame: true }).kind, "navigate");
   });
   it("refuse local and other-scheme requests outright", () => {
     assert.equal(decide({ url: "http://127.0.0.1:4779/v1/" }, { resourceType: "XHR" }).action, "fail");

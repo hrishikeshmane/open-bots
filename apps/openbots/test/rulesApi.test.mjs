@@ -11,9 +11,9 @@ import { after, before, describe, it } from "node:test";
 import * as Bots from "../src/control/bots.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { createClaims } from "../src/control/ruleClaims.mjs";
-import { readRuleAudit } from "../src/control/rules.mjs";
+import { readRuleAudit, readRules } from "../src/control/rules.mjs";
 import { createRulesAnswerer } from "../src/control/rulesAnswerer.mjs";
-import { startControlServer } from "../src/control/server.mjs";
+import { forgetBrowserSites, startControlServer } from "../src/control/server.mjs";
 import { ensureControlToken } from "../src/control/token.mjs";
 import { canonicalPath, resolveLayout } from "../src/paths.mjs";
 import { claudeProjectKey } from "../src/control/transcripts.mjs";
@@ -48,6 +48,8 @@ describe("saved rules control API", () => {
   let chat;
   let closedChat;
   let paths;
+  /** What the browser host says each computer token stands for (its `tokenInfo`). */
+  const tokenInfos = new Map();
 
   before(async () => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-rules-api-")));
@@ -105,7 +107,7 @@ describe("saved rules control API", () => {
       onItem({ kind: "snapshot", projects: [{ id: "project-1", title: "Scout", workspaceRoot: folder }], threads: [{ id: "thread-1", projectId: "project-1", pendingRuntimeRequest: null }] });
       await new Promise((resolve) => signal.addEventListener("abort", resolve));
     };
-    answerer = createRulesAnswerer({ paths, t3Url: "http://127.0.0.1:4773", session: { token: () => "t" }, claims, watch });
+    answerer = createRulesAnswerer({ paths, t3Url: "http://127.0.0.1:4773", session: { token: () => "t" }, claims, watch, computerTokenInfo: async (botId, value) => (botId === "scout" ? (tokenInfos.get(value) ?? null) : null) });
     answerer.start();
     answerer.setChat = (next) => (current = next);
     token = ensureControlToken(paths.controlDir);
@@ -251,5 +253,48 @@ describe("saved rules control API", () => {
     // Its item gone from the chat's window: nothing to read back.
     answerer.setChat({ ...closedChat("req-u", target), items: [] });
     assert.equal((await check("req-u")).json.reason, "the card is not open");
+  });
+
+  it("Allow for this site: a computer confirm to open a site is offered as browser-site, saved with its line and answered Allow once; a send never; Sign out may forget them", async () => {
+    const CONFIRM = "mcp__computer__preview_confirm";
+    const confirmChat = (requestId, input) => ({
+      ...chat(requestId),
+      pending: { approvals: [{ requestId, requestKind: "command", live: true, providerSessionId: "session-1", nativeId: `call-${requestId}`, runId: "run-1", createdAt: T, prompt: null, appName: null, options: null, providerTurnId: null }], questions: [] },
+      items: [
+        { kind: "tool", id: `t-${requestId}`, nativeId: `call-${requestId}`, runId: "run-1", status: "pending", toolName: CONFIRM, toolSource: { key: "mcp:computer", name: "computer", kind: "integration" }, input: { kind: "object", value: input }, title: null, detail: null },
+        { kind: "approval", id: `ap-${requestId}`, requestId, nativeId: `call-${requestId}`, runId: "run-1", status: "pending", requestKind: "command" },
+        { kind: "user", id: "u-1", messageId: "m1", runId: "run-1", text: "hi", createdBy: "user", creationSource: "web", scheduledTaskId: null, senderThreadId: null },
+      ],
+    });
+    const recordDir = path.join(paths.claudeBotsDir, "projects", claudeProjectKey(folder));
+    const record = (id, input) => fs.appendFileSync(path.join(recordDir, "11111111-1111-4111-8111-111111111111.jsonl"), `${JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id, name: CONFIRM, input }] } })}\n`);
+    const open = { token: "cu_BBBBBBBBBBBBBBBBBBBBBB", summary: "Open news.test? https://news.test/today" };
+    const send = { token: "cu_CCCCCCCCCCCCCCCCCCCCCC", summary: "Send data (POST) to news.test? https://news.test/comment (fields: text)" };
+    tokenInfos.set(open.token, { site: "news.test", kind: "navigate", method: "GET", url: "https://news.test/today", summary: open.summary });
+    tokenInfos.set(send.token, { site: "news.test", kind: "send", method: "POST", url: "https://news.test/comment", summary: send.summary });
+    record("call-req-bs", open);
+    record("call-req-bx", send);
+    const check = (requestId) => request(port, { method: "POST", url: "/v1/bots/scout/rules/check", token, body: { threadId: "thread-1", requestId } });
+
+    answerer.setChat(confirmChat("req-bx", send));
+    assert.deepEqual((await check("req-bx")).json, { offered: false, kind: "browser-site", summary: null, exact: null, next: false, saved: false, tool: null, note: "Only opening a site can be allowed for good; sending data asks each time.", reason: "Only opening a site can be allowed for good; sending data asks each time." });
+    assert.equal((await request(port, { method: "POST", url: "/v1/bots/scout/rules", token, body: { threadId: "thread-1", requestId: "req-bx", exact: "news.test" } })).status, 409);
+
+    answerer.setChat(confirmChat("req-bs", open));
+    assert.deepEqual((await check("req-bs")).json, { offered: true, kind: "browser-site", summary: "Use news.test in the browser", exact: "news.test", next: false, saved: false, tool: null, note: null, reason: null });
+    const before = answers.length;
+    const created = await request(port, { method: "POST", url: "/v1/bots/scout/rules", token, body: { threadId: "thread-1", requestId: "req-bs", exact: "news.test" } });
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    assert.deepEqual([created.json.rule.kind, created.json.rule.match, created.json.rule.label, created.json.answered], ["browser-site", { site: "news.test" }, "Use news.test in the browser", true]);
+    assert.deepEqual(answers.slice(before), [["thread-1", "req-bs", "accept"]]);
+    // The host spent the token (or it expired): nothing more is offered for that card.
+    tokenInfos.delete(open.token);
+    assert.match((await check("req-bs")).json.reason, /no longer has this step/);
+
+    const identity = Bots.botIdentity(paths, "scout");
+    assert.equal(forgetBrowserSites(paths, "scout"), 1);
+    assert.equal(readRules(paths, "scout", { identity }).rules.some((rule) => rule.kind === "browser-site"), false);
+    assert.ok(readRules(paths, "scout", { identity }).rules.length > 0, "other rules stay");
+    assert.equal(forgetBrowserSites(paths, "scout"), 0);
   });
 });

@@ -286,6 +286,11 @@ export interface AlwaysAllowOffer {
   readonly next?: boolean;
   /** "Allow next time" whose rule is saved already: the card says so instead of offering it again. */
   readonly saved?: boolean;
+  /**
+   * Offered as its own button beside Allow once (never in "⋯"), with this label and test id: a
+   * browser site's "Allow for this site". Unset: "Always allow".
+   */
+  readonly button?: { readonly label: string; readonly testId: string };
   readonly onAlwaysAllow: CardCommand;
 }
 
@@ -335,7 +340,7 @@ function AlwaysAllowLine(props: { readonly offer: AlwaysAllowOffer }) {
   const { offer } = props;
   return (
     <p className="px-3.5 pb-3 text-xs text-muted-foreground" data-testid="approval-always-exact">
-      Always allow saves a rule for exactly <span className="font-mono break-all text-foreground">{offer.exact}</span>, and nothing else.
+      {offer.button?.label ?? "Always allow"} saves a rule for exactly <span className="font-mono break-all text-foreground">{offer.exact}</span>, and nothing else.
       {offer.note ? <> {offer.note}</> : null}
     </p>
   );
@@ -502,13 +507,14 @@ export const ApprovalCard = memo(function ApprovalCard(props: {
         {props.alwaysAllow && !props.alwaysAllow.next && !row.ended ? (
           <ChatCardButton
             data-decision="always"
-            data-testid="approval-always-allow"
+            data-testid={props.alwaysAllow.button?.testId ?? "approval-always-allow"}
             disabled={busy !== null || unseen || !row.approval.live}
             onClick={() => void run("always", props.alwaysAllow!.onAlwaysAllow)}
+            onKeyDown={refuseEnter}
             title={`Saves a rule for exactly: ${props.alwaysAllow.exact}`}
             tone="secondary"
           >
-            {busy === "always" ? "Always allow…" : "Always allow"}
+            {`${props.alwaysAllow.button?.label ?? "Always allow"}${busy === "always" ? "…" : ""}`}
           </ChatCardButton>
         ) : null}
         {/* Every size (RC-15: the footer's `end` slot hides on phones); there, a 44px row of its own under the buttons. */}

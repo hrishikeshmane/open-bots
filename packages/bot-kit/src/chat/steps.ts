@@ -5,7 +5,7 @@
 import { realCommand } from "@open-bots/t3-adapter/policy";
 import { UNREPORTED_STATUS, type ChatItem, type ChatItemOf, type ThreadChatView } from "@open-bots/t3-adapter/types";
 
-import { computerShotOf, computerStepText, computerToolOfItem, isComputerConfirmPrompt } from "./computer.ts";
+import { computerShotOf, computerStepText, computerToolOfItem, isComputerConfirmPrompt, type NavigateGate } from "./computer.ts";
 import { connectorActionLabel, connectorTool, type ConnectorApp, type ConnectorCatalog } from "./connectors.ts";
 import { bareLabel, baseName, epochOf, firstLine, liveThoughtLine } from "./format.ts";
 import { liveSignInRetry } from "./providerErrors.ts";
@@ -55,6 +55,8 @@ export interface StepOptions {
   readonly declined?: "declined" | "stopped" | null;
   /** The Bot's manifest (labels from the backend's tool names, the real app). */
   readonly connectorCatalog?: ConnectorCatalog | null;
+  /** A gated browser navigate's state (computer.ts computerNavigateGates): "Asked to open …" until allowed. */
+  readonly navigateGate?: NavigateGate | null;
 }
 
 const LIVE_STATUSES: ReadonlySet<string> = new Set(["pending", "running", "waiting", "idle"]);
@@ -73,7 +75,7 @@ const humanizeType = (type: string) => {
 
 type StepBody = Omit<StepRow, "key" | "itemId" | "durationMs">;
 
-function toolStep(item: ChatItemOf<"tool">, declined: StepOptions["declined"], known?: ConnectorCatalog | null): StepBody {
+function toolStep(item: ChatItemOf<"tool">, declined: StepOptions["declined"], known?: ConnectorCatalog | null, navigateGate: NavigateGate | null = null): StepBody {
   const live = isLiveItem(item);
   const connector = connectorTool(item.toolName, item.toolSource?.key ?? null, known);
   if (connector) {
@@ -101,7 +103,7 @@ function toolStep(item: ChatItemOf<"tool">, declined: StepOptions["declined"], k
   const browser = computerToolOfItem(item);
   if (browser !== null) {
     const input = item.input.kind === "object" ? item.input.value : {};
-    const text = computerStepText(browser, input) ?? (browser === "preview_status" ? "Checked the browser" : humanizeType(browser.replace(/^preview_/, "")));
+    const text = computerStepText(browser, input, navigateGate) ?? (browser === "preview_status" ? "Checked the browser" : humanizeType(browser.replace(/^preview_/, "")));
     const shot = computerShotOf(item);
     return {
       icon: "browser",
@@ -241,7 +243,7 @@ function stepBody(item: ChatItem, options: StepOptions): StepBody | null {
     }
     case "tool":
       if (item.t3Tool === "request_secret") return null;
-      return { ...base, ...toolStep(item, declined ?? null, options.connectorCatalog) };
+      return { ...base, ...toolStep(item, declined ?? null, options.connectorCatalog, options.navigateGate ?? null) };
     case "subagent":
       return {
         ...base,

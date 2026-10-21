@@ -10,14 +10,15 @@
 // absent file is `none`: no rules.
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
+import * as net from "node:net";
 import * as path from "node:path";
 
-import { assertBotId } from "./bots.mjs";
+import { assertBotId, botIdentity } from "./bots.mjs";
 import { BOT_SLUG } from "./botState.mjs";
 import { ensureRoot, writeManaged } from "./fsguard.mjs";
 
 export const RULES_VERSION = 1;
-export const RULE_KINDS = Object.freeze(["edit", "command", "web-host", "destination", "handoff"]);
+export const RULE_KINDS = Object.freeze(["edit", "command", "web-host", "destination", "handoff", "browser-site"]);
 /** The one scope a handoff rule has in phase 1 (Fable r1 change 5: no `all`): chains the owner started by typing. */
 export const HANDOFF_RULE_SCOPE = "owner-chains";
 export const MAX_RULES_PER_BOT = 200;
@@ -33,6 +34,19 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
 const SAFE_ID = /^[A-Za-z0-9:_.%-]{1,1024}$/;
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+/**
+ * Why `site` is not a site a browser-site rule may name, or null: a registrable domain (psl.mjs,
+ * checked where the rule is made) in lowercase ASCII, with a dot, no empty label, no
+ * internationalized (`xn--`) label (lookalikes never match), never an IP address.
+ */
+export function browserSiteProblem(site) {
+  if (typeof site !== "string" || !/^[a-z0-9.-]{1,253}$/.test(site)) return "not a lowercase ASCII host name";
+  if (!site.includes(".") || site.split(".").some((label) => label === "")) return "not a full host name";
+  if (/^[0-9.]+$/.test(site) || net.isIP(site)) return "an IP address, not a site";
+  if (site.split(".").some((label) => label.startsWith("xn--"))) return "an internationalized name (lookalikes never match)";
+  return null;
+}
 
 /** The store's directory (`paths.rulesDir`, config.mjs). */
 export function rulesDir(paths) {
@@ -66,6 +80,10 @@ function matchProblem(kind, match) {
       return typeof match.app === "string" && typeof match.tool === "string" && typeof match.destinationId === "string" && /^[0-9a-f]{16}$/.test(match.destinationId) && Object.keys(match).length === 3
         ? null
         : "a destination rule names one app, tool and destination id";
+    case "browser-site":
+      // One site the Bot's browser may open without asking (docs/hld/computer-use.md phase 2):
+      // the host consults it (supervisor.mjs siteAllowed); the answerer never answers its card.
+      return browserSiteProblem(match.site) === null && Object.keys(match).length === 1 ? null : "a browser-site rule names one site";
     default:
       return `unknown kind ${String(kind)}`;
   }
@@ -367,4 +385,62 @@ export function ruleUses(paths, botId, { threadId = null } = {}) {
   return audit.entries
     .filter((entry) => entry.event === "used" && (threadId === null || entry.threadId === threadId))
     .map((entry) => ({ ruleId: entry.ruleId, threadId: entry.threadId, requestId: entry.requestId, summary: typeof entry.summary === "string" ? entry.summary : null, at: entry.at }));
+}
+
+// ---- browser-site rules: what the computer host consults -----------------------------------------
+
+/**
+ * `siteAllowed(botId, site)` for the computer host: whether an active browser-site rule of the Bot
+ * names `site`, from usableRules (a broken store or an altered audit allows nothing). Only for the
+ * Bots `isClaudeBot(botId)` says (saved rules are Claude Bots'). Each Bot's answer is cached by its
+ * identity and the store's and the audit head's mtime and size, so a change (a rule made, revoked
+ * or suspended, a file altered) is seen at the next call. Fails closed on any error.
+ */
+export function createSiteAllowed(paths, { isClaudeBot, identityOf = (botId) => botIdentity(paths, botId) }) {
+  /** botId -> { key, sites: Set } */
+  const cache = new Map();
+  const statKey = (file) => {
+    try {
+      const stat = fs.lstatSync(file);
+      return `${stat.mtimeMs}:${stat.size}:${stat.ino}`;
+    } catch (error) {
+      return error.code === "ENOENT" ? "none" : `error:${error.code}`;
+    }
+  };
+  return (botId, site) => {
+    try {
+      if (typeof site !== "string" || browserSiteProblem(site) !== null) return false;
+      if (isClaudeBot(botId) !== true) return false;
+      const identity = identityOf(botId);
+      if (typeof identity !== "string" || identity === "") return false;
+      const key = `${identity}|${statKey(path.join(rulesDir(paths), `${botId}.json`))}|${statKey(headFile(paths, botId))}|${statKey(auditFile(paths, botId))}`;
+      let entry = cache.get(botId);
+      if (entry === undefined || entry.key !== key) {
+        const usable = usableRules(paths, botId, { identity });
+        const sites = new Set(usable.ok ? usable.rules.filter((rule) => rule.kind === "browser-site" && rule.suspended === undefined).map((rule) => rule.match.site) : []);
+        entry = { key, sites };
+        cache.set(botId, entry);
+      }
+      return entry.sites.has(site);
+    } catch {
+      return false;
+    }
+  };
+}
+
+/**
+ * Sign out's "Also forget the sites this Bot may use": revokes every browser-site rule of the Bot,
+ * each audited (`by: "sign-out"`). Returns how many. No store: 0; a broken store or altered audit throws.
+ */
+export function forgetSiteRules(paths, botId, { identity }) {
+  const store = readRules(paths, botId, { identity });
+  if (store.status === "none") return 0;
+  if (store.status === "broken") throw new Error(`the rules store is broken (${store.reason})`);
+  let forgot = 0;
+  for (const rule of store.rules) {
+    if (rule.kind !== "browser-site") continue;
+    revokeRule(paths, botId, { identity, ruleId: rule.id, by: "sign-out" });
+    forgot += 1;
+  }
+  return forgot;
 }

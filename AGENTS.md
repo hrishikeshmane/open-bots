@@ -1559,7 +1559,7 @@ evidence: FOUNDATION.md §14.
   `usage-cache-reads`, `usage-token-notes`, `details-notifications` (has `data-push` once push is set up), `details-routines`, `routine-row` (has
   `data-marker`), `routines-digest`, `routine-dialog`, `details-memory`, `memory-entry` (has
   `data-learned`), `memory-page`, `memory-file` (has `data-path`), `memory-edit`, `memory-editor`, `memory-save`,
-  `memory-message`, `memory-search`, `computer-view` (has `data-state`), the edit form's `bot-rules`, `save-bot`, `saved`.
+  `memory-message`, `memory-search`, `computer-view` (has `data-state`; inside: `computer-take` (has `data-state` idle/taking/starting), `computer-release`, `computer-address`, `computer-address-error`, `computer-tabs`, `computer-tab` (has `data-tab`, `data-bot`, `data-viewing`), `computer-tab-close`, `computer-downloads`, `computer-download` (has `data-download`, `data-state`), `computer-download-save`, `computer-download-saved`, `computer-download-delete`, `computer-sites`, `computer-site` (has `data-site`), `computer-site-remove`, `computer-sign-out`, `computer-sign-out-ask`, `signout-forget-sites`, `computer-sign-out-confirm`), the approval card's `approval-site-allow` (a browser site's Allow for this site), the edit form's `bot-rules`, `save-bot`, `saved`.
   Push (Settings › Notifications, `#notifications`; folds `#push-events`, `#push-bots`, `#push-ntfy`, `#push-limits`): `settings-notifications`, `push-enabled`, `push-status` (has
   `data-state`), `push-connection`, `push-server`, `push-topic`, `push-generate-topic`, `push-token`,
   `push-remove-token`, `push-token-will-clear`, `push-allow-private`, `push-save`, `push-test`, `push-message`, `push-error`

@@ -45,7 +45,7 @@ import { EDIT_GRANT_INSTANCE_ID } from "@open-bots/t3-adapter/editGrant";
 import { approvalActions, approvalKindLabel, approvalOutcomeLabel, approvalRequestView, webCallTitle, type ApprovalAction, type ApprovalRequestView } from "./approvals.ts";
 import { classifyConnectorTool, connectorActionLabel, connectorTool, isConnectorItem, type ConnectorApp, type ConnectorCatalog, type ConnectorClass } from "./connectors.ts";
 import { destinationShortLabel, safeText } from "./destination.ts";
-import { computerConfirmSummary, isComputerConfirmApproval } from "./computer.ts";
+import { computerConfirmSummary, computerNavigateGates, isComputerConfirmApproval } from "./computer.ts";
 import { CODEX_READ_ONLY_SHELL_NOTE, shellCommandWrites } from "./shellWrites.ts";
 import { displayRecipient, draftEditKey, draftEditKeyOfMessageId, draftNeedsFullInput, presentOutboundDraft, type OutboundDraft } from "./drafts.ts";
 import { baseName, dayCaption, dayKey, epochOf, formatClock, formatDuration } from "./format.ts";
@@ -451,6 +451,8 @@ export interface FeedOptions {
    * once on them included: their line reads "Always allowed", not "Allowed once" (QA pass 2, shot 35).
    */
   readonly ruleSavedFrom?: ReadonlySet<string>;
+  /** Of those, the cards a browser-site rule came from ("Allow for this site"): request id → the site. Their line reads "Allowed for this site · <site>". */
+  readonly ruleSavedSites?: Readonly<Record<string, string>>;
   /**
    * Request id -> the tool Claude's own record names for a web card's call ("WebFetch",
    * "WebSearch": the launcher's rules check `tool`). T3 shows both alike, so without it a web card
@@ -762,12 +764,15 @@ export function createBotFeedDeriver() {
       declined.set(link.tool.id, decision === "decline" ? "declined" : "stopped");
       foldedApprovals.add(item.id);
     }
+    // Gated browser navigates: "Asked to open …" until their confirm goes through (a later item decides).
+    const navigateGates = computerNavigateGates(items);
     const step = (item: ChatItem) => {
       if (foldedApprovals.has(item.id)) return null;
-      const outcome = item.kind === "approval" ? outcomeOf(item.requestId) : (declined.get(item.id) ?? "");
+      const navigateGate = navigateGates.get(item.id) ?? null;
+      const outcome = item.kind === "approval" ? outcomeOf(item.requestId) : `${declined.get(item.id) ?? ""}${navigateGate === null ? "" : ` ${navigateGate}`}`;
       const cached = stepCache.get(item);
       if (cached && cached.outcome === outcome) return cached.step;
-      let value = stepFor(item, { requestOutcome: outcomeOf, declined: declined.get(item.id) ?? null, connectorCatalog: options.connectorCatalog ?? null });
+      let value = stepFor(item, { requestOutcome: outcomeOf, declined: declined.get(item.id) ?? null, connectorCatalog: options.connectorCatalog ?? null, navigateGate });
       const answered = answeredAt.get(item.id);
       const end = epochOf(item.completedAt);
       if (value !== null && value.durationMs !== null && answered !== undefined && end !== null) {
@@ -1336,12 +1341,14 @@ export function createBotFeedDeriver() {
             // A card a saved rule answered (Allow once, by the launcher): says so, with the rule's summary.
             const byRule = allowed ? (options.ruleAllowed?.[item.requestId] ?? null) : null;
             const ruleText = byRule === null ? null : options.ruleDenyLost?.has(item.requestId) === true ? "Allowed by rule before your Deny" : "Allowed by rule";
+            // "Allow for this site" on a computer card: the site it may now open, not the card's question.
+            const savedSite = allowed && decision === "accept" && byRule === null && options.ruleSavedFrom?.has(item.requestId) === true ? (options.ruleSavedSites?.[item.requestId] ?? null) : null;
             bot(item, item.runId, {
               kind: "outcome",
               key: `outcome:${item.id}`,
               icon: allowed ? "allowed" : decision === "decline" ? "denied" : "ended",
-              text: ruleText ?? (auto !== null ? "Allowed (this session)" : allowed ? (decision === "accept" ? (options.ruleSavedFrom?.has(item.requestId) === true ? "Always allowed" : "Allowed once") : "Allowed for the session") : decision === "decline" ? "Denied" : stopped ? "Stopped before you answered" : "Not answered"),
-              detail: byRule !== null ? (byRule.summary ?? approvalOutcomeDetail(connector, link, item.prompt, item)) : auto !== null ? editedDetail(auto, link) : approvalOutcomeDetail(connector, link, item.prompt, item),
+              text: ruleText ?? (savedSite !== null ? "Allowed for this site" : auto !== null ? "Allowed (this session)" : allowed ? (decision === "accept" ? (options.ruleSavedFrom?.has(item.requestId) === true ? "Always allowed" : "Allowed once") : "Allowed for the session") : decision === "decline" ? "Denied" : stopped ? "Stopped before you answered" : "Not answered"),
+              detail: byRule !== null ? (byRule.summary ?? approvalOutcomeDetail(connector, link, item.prompt, item)) : savedSite !== null ? savedSite : auto !== null ? editedDetail(auto, link) : approvalOutcomeDetail(connector, link, item.prompt, item),
               app: connector?.app ?? null,
               // Stopped (or its run ended) before anyone answered: "Allow next time" can still save its rule.
               ...(!allowed && decision !== "decline" ? { closedRequestId: item.requestId } : {}),

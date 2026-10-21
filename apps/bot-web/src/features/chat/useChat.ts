@@ -238,13 +238,14 @@ export function useChat(
             ruleAllowed: threadRules.uses,
             ruleDenyLost: threadRules.denyLost,
             ruleSavedFrom: threadRules.savedFrom,
+            ruleSavedSites: threadRules.savedSites,
             webTools: threadRules.webTools,
             chatLinks,
             handoffs,
             signInTo,
             computerPendingSummary,
           }),
-    [computerPendingSummary, chat, deriver, disclosure.expandedRunIds, localMessages, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, runBlocker, serverStartedAt, approvalGate, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, threadRules.savedFrom, threadRules.webTools, chatLinks, handoffs, signInTo],
+    [computerPendingSummary, chat, deriver, disclosure.expandedRunIds, localMessages, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, runBlocker, serverStartedAt, approvalGate, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, signInTo],
   );
 
   // Drop optimistic rows the server echoed (or queued).

@@ -15,6 +15,10 @@
 // pushed (ruleEvents.mjs → the notifier; Fable round 1 change 8, step 4 review): what the body or
 // the URL carries is unmatched, so how often and whether you see it are the levers left.
 //
+// `browser-site` rules (the computer's "Allow for this site") are made here from a computer confirm
+// card (`mcp__computer__preview_confirm`) but never answered by it: the browser host consults them
+// itself (supervisor.mjs `siteAllowed`), so `consider` leaves every such card to the owner.
+//
 // One question card too: T3's own "Compact it before continuing?" (Claude's resume question, the
 // adapter's resumeCompaction.ts), asked when an idle chat of 100k+ tokens resumes. On a routine's
 // run nobody is there to tap it and the run would wait for good, so it is answered Keep everything
@@ -32,8 +36,9 @@ import { findClaudeToolUse, rawInputProblem } from "./claudeToolUse.mjs";
 import { getAllowlist, getManifest } from "./connectors.mjs";
 import { RULE_DAILY_CAP, loadDestinationKit, matchDestination, qualifyDestination } from "./ruleDestination.mjs";
 import { emitRuleEvent } from "./ruleEvents.mjs";
+import { registrableDomain } from "../computer/psl.mjs";
 import { commandReady, EDIT_TOOLS, matchCommand, matchEdit, matchWebHost, qualifyEdit, qualifyWebHost } from "./ruleMatch.mjs";
-import { addRule, recordRuleUse, usableRules } from "./rules.mjs";
+import { addRule, browserSiteProblem, recordRuleUse, usableRules } from "./rules.mjs";
 import { ledgerAttribution } from "./handoffs.mjs";
 import { underRoomsRoot } from "./roomSeats.mjs";
 import { botsPath, sandboxToolsBin } from "./sandbox.mjs";
@@ -41,6 +46,14 @@ import { isUnauthorized, watchFailureMatters } from "../serverGuard.mjs";
 
 /** The only provider instance whose cards a rule answers in this step. */
 export const RULES_INSTANCE_ID = "claude-bots";
+
+/** The computer's confirm tool as Claude names it (bot-kit chat/computer.ts COMPUTER_CONFIRM_TOOL, Claude's spelling). */
+export const COMPUTER_CONFIRM = "mcp__computer__preview_confirm";
+/** A linked tool item that is the computer's confirm: its full name, or its bare name from the `computer` server (bot-kit isComputerConfirm). */
+const isComputerConfirmTool = (tool) =>
+  tool?.kind === "tool" && typeof tool.toolName === "string" && (tool.toolName === COMPUTER_CONFIRM || (tool.toolSource?.key === "mcp:computer" && /(?:^|[_.])preview_confirm$/.test(tool.toolName)));
+/** What the card says when a confirm is a send or a click: it never becomes a rule. */
+export const BROWSER_SEND_NOTE = "Only opening a site can be allowed for good; sending data asks each time.";
 
 let policy = null;
 const loadPolicy = () => (policy ??= importKit("t3-adapter/policy"));
@@ -111,6 +124,8 @@ export function ruleCard(chat, requestId, { linkApprovalTool, linkIsConnector = 
   // (The policy linker knows only tool, command and file-change items: a web_search item is found by its native id here.)
   const webItem = approval.requestKind === "command" && typeof approval.nativeId === "string" ? ((chat.items ?? []).findLast((item) => item.kind === "web_search" && item.nativeId === approval.nativeId) ?? null) : null;
   if (webItem !== null) return { ok: true, approval, kind: "web-host", toolUseId: approval.nativeId, routineId };
+  // The computer's confirm (an MCP tool of the Bot's `computer` server): its token and summary are taken from Claude's own record.
+  if (link !== null && link.how === "native" && isComputerConfirmTool(link.tool)) return { ok: true, approval, kind: "browser-site", toolUseId: approval.nativeId ?? link.tool.nativeId ?? null, routineId };
   // A connector call (an MCP tool of the Bot's `connectors` server): its input is taken from Claude's own record too.
   if (link !== null && link.how === "native" && link.tool.kind === "tool" && linkIsConnector(link)) {
     if (typeof link.tool.toolName !== "string" || link.tool.toolName === "") return no("it names no tool");
@@ -178,7 +193,7 @@ export const RAW_CALL_WAITS_MS = Object.freeze([0, 50, 100, 200, 400, 750]);
  * exactly what the rule allows, or null: claudeToolUse.mjs. Fails closed: no record, no answer.
  */
 export async function rawCallProblem(paths, card, folders, options = {}) {
-  if (card.kind === "web-host" || card.kind === "destination") return null; // its input IS the raw record (withRawInput)
+  if (card.kind === "web-host" || card.kind === "destination" || card.kind === "browser-site") return null; // its input IS the raw record (withRawInput)
   const raw = await rawCall(paths, card, folders, options);
   return rawInputProblem(card.kind, raw, { command: card.command ?? null, cardFile: card.file ?? null, editTools: EDIT_TOOLS });
 }
@@ -201,9 +216,13 @@ export async function rawCall(paths, card, folders, { waits = RAW_CALL_WAITS_MS,
  * which tool Claude recorded (`tool`: WebFetch or WebSearch), found or not: T3 shows both alike.
  */
 export async function withRawInput(paths, card, folders, options = {}) {
-  if (!card.ok || (card.kind !== "web-host" && card.kind !== "destination")) return card;
+  if (!card.ok || (card.kind !== "web-host" && card.kind !== "destination" && card.kind !== "browser-site")) return card;
   const raw = await rawCall(paths, card, folders, options);
   if (!raw.found) return { ok: false, reason: raw.reason };
+  if (card.kind === "browser-site") {
+    if (raw.name !== COMPUTER_CONFIRM) return { ok: false, reason: `the call is ${raw.name}, not ${COMPUTER_CONFIRM}` };
+    return { ...card, input: raw.input };
+  }
   if (card.kind === "web-host") {
     if (raw.name !== "WebFetch") return { ok: false, reason: `the call is ${raw.name}, not WebFetch`, tool: typeof raw.name === "string" ? raw.name : null };
     return { ...card, input: raw.input, tool: "WebFetch" };
@@ -255,6 +274,8 @@ const editInput = (file) => ["Write", { file_path: file }];
  */
 export function decideRule(rules, card, ctx) {
   if (!card.ok) return { reason: card.reason };
+  // The browser host consults browser-site rules itself (siteAllowed): its confirm card is the owner's.
+  if (card.kind === "browser-site") return { reason: "the browser consults its site rules itself" };
   let last = { command: "no rule for this command", "web-host": "no rule for this host", destination: "no rule for this destination" }[card.kind] ?? "no rule for this file";
   for (const rule of rules) {
     if (rule.kind !== card.kind || rule.suspended !== undefined) continue;
@@ -277,6 +298,7 @@ export function decideRule(rules, card, ctx) {
 /** Whether the card may become a rule now: `{ ok: true, kind, match, exact, summary }` (`exact`: the bytes it matches, shown verbatim) or `{ ok: false, reason }`. */
 export function qualifyCard(card, ctx) {
   if (!card.ok) return card;
+  if (card.kind === "browser-site") return qualifyBrowserSite(card, ctx);
   if (card.kind === "destination") {
     if (!ctx.destination) return { ok: false, reason: "no destination context" };
     const dest = qualifyDestination(ctx.destination.kit, card.toolName, card.input, ctx.destination);
@@ -299,15 +321,50 @@ export function qualifyCard(card, ctx) {
   return { ok: true, kind: "edit", match: { path: qualified.path }, exact: qualified.path, summary: `Edit ${path.relative(canonicalPath(ctx.folder), qualified.path)}` };
 }
 
+/**
+ * Whether a computer confirm card may become a browser-site rule: `{ ok: true, kind, match: { site
+ * }, exact: site, summary }` or `{ ok: false, reason, standing? }`. `ctx.browserStep`: what the host
+ * says the card's token stands for (`tokenInfo(botId, token)`, read without spending it): only an
+ * open (`navigate`) whose summary is the card's, byte for byte, to a registrable domain qualifies.
+ * Sends and clicks never do (`standing`: the card says so).
+ */
+export function qualifyBrowserSite(card, ctx) {
+  const no = (reason, standing = false) => ({ ok: false, reason, ...(standing ? { standing: true } : {}) });
+  const input = card.input;
+  if (input === null || typeof input !== "object" || typeof input.token !== "string" || typeof input.summary !== "string") return no("the call names no token and summary");
+  const info = ctx?.browserStep ?? null;
+  if (info === null || typeof info !== "object") return no("the browser no longer has this step waiting (it ran, or waited too long)");
+  if (info.kind !== "navigate") return no(BROWSER_SEND_NOTE, true);
+  if (typeof info.summary !== "string" || info.summary !== input.summary) return no("the card's summary is not the browser's");
+  const site = typeof info.site === "string" ? info.site : "";
+  const problem = browserSiteProblem(site);
+  if (problem !== null) return no(`this site can't have a rule (${problem})`, true);
+  if (registrableDomain(site) !== site) return no("not a whole site (a registrable domain)");
+  return { ok: true, kind: "browser-site", match: { site }, exact: site, summary: `Use ${site} in the browser` };
+}
+
 /** The card helpers from the adapter's policy and bot-kit (loaded once). */
 async function cardHelpers() {
   const [{ linkApprovalTool, linkIsConnector }, { routineOfRun }] = await Promise.all([loadPolicy(), loadDestinationKit()]);
   return { linkApprovalTool, linkIsConnector, routineOfRun };
 }
 
-/** The match context for a card: ruleContext, plus the destination context for a connector card. */
-async function cardContext(paths, bot, card, { env, executorCatalog }) {
+/**
+ * The match context for a card: ruleContext, plus the destination context for a connector card,
+ * or what the browser host says a computer confirm's token stands for (`browserStep`).
+ */
+async function cardContext(paths, bot, card, { env, executorCatalog, computerTokenInfo }) {
   const ctx = ruleContext(paths, bot, { env });
+  if (card.ok && card.kind === "browser-site") {
+    let browserStep = null;
+    try {
+      const token = card.input?.token;
+      browserStep = typeof token === "string" ? ((await computerTokenInfo(bot.botId, token)) ?? null) : null;
+    } catch {
+      browserStep = null;
+    }
+    return { ...ctx, browserStep };
+  }
   if (!card.ok || card.kind !== "destination") return ctx;
   return { ...ctx, destination: await destinationContext(paths, bot.botId, card.toolName, { executorCatalog }) };
 }
@@ -316,9 +373,11 @@ async function cardContext(paths, bot, card, { env, executorCatalog }) {
  * The answerer. `session`: the launcher's cached T3 session (`token()`, `invalidate()`);
  * `claims`: the shared registry. `watch` (tests): replaces the adapter's `watchShell`.
  * `executorCatalog()`: Executor's catalog (executor.mjs, cached there), for the account a
- * destination rule's app sends as.
+ * destination rule's app sends as. `computerTokenInfo(botId, token)`: the browser host's
+ * `tokenInfo` (what a computer confirm's token stands for, `{ site, kind, method, url, summary }` or
+ * null; never spends it), for "Allow for this site".
  */
-export function createRulesAnswerer({ paths, t3Url, session, claims, log = () => {}, watch = null, env = process.env, executorCatalog = async () => null, attribution = ledgerAttribution(paths) }) {
+export function createRulesAnswerer({ paths, t3Url, session, claims, log = () => {}, watch = null, env = process.env, executorCatalog = async () => null, computerTokenInfo = async () => null, attribution = ledgerAttribution(paths) }) {
   let stopping = false;
   let controller = null;
   let lookups = null;
@@ -383,6 +442,8 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       if (card.ok || !/not open|not linked|no live session|names no file/.test(card.reason)) break;
     }
     if (card.ok && !usable.rules.some((rule) => rule.kind === card.kind && rule.suspended === undefined)) return;
+    // A computer confirm is always the owner's: the browser host applied its site rules before it asked.
+    if (card.ok && card.kind === "browser-site") return;
     // A handoff run (or one nobody can attribute: a broken ledger, a server-made message the
     // ledger doesn't name) gets no saved rule: answered only when the ledger affirmatively says
     // the run is the owner's or a routine's (docs/hld/handoffs-rooms.md §2.8, Fable r1 change 6).
@@ -401,7 +462,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     }
     const folders = [bot.folder, projects.get(thread.projectId)?.workspaceRoot].filter(Boolean);
     card = await withRawInput(paths, card, folders);
-    const ctx = await cardContext(paths, bot, card, { env, executorCatalog });
+    const ctx = await cardContext(paths, bot, card, { env, executorCatalog, computerTokenInfo });
     const decision = decideRule(usable.rules, card, ctx);
     if (decision.rule === undefined) return;
     // T3 keeps a trimmed copy of the call: the rule must match Claude's own record of it, byte for byte.
@@ -559,7 +620,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     // A closed card's record is in Claude's transcript or it isn't: one look, no waiting for it.
     const waits = closed ? [0] : RAW_CALL_WAITS_MS;
     const card = await withRawInput(paths, read, folders, { waits });
-    let qualified = qualifyCard(card, await cardContext(paths, bot, card, { env, executorCatalog }));
+    let qualified = qualifyCard(card, await cardContext(paths, bot, card, { env, executorCatalog, computerTokenInfo }));
     // A closed card is offered only when Allow next time can save it: its raw call is checked now
     // too (the create checks it again), so an old one whose transcript is out of reach says why.
     if (closed && qualified.ok) {
@@ -596,7 +657,8 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       const usable = usableRules(paths, botId, { identity: seen.bot.identity });
       if (!usable.ok) return { ok: false, status: 409, reason: usable.reason };
       // A destination rule keeps its card's line to show (its match is a salted id): the exact text the user approved.
-      const label = seen.qualified.kind === "destination" ? seen.qualified.exact : undefined;
+      // A browser-site rule keeps its line ("Use news.test in the browser").
+      const label = seen.qualified.kind === "destination" ? seen.qualified.exact : seen.qualified.kind === "browser-site" ? seen.qualified.summary : undefined;
       const { rule, existing } = addRule(paths, botId, { identity: seen.bot.identity, kind: seen.qualified.kind, match: seen.qualified.match, origin: { threadId, requestId }, label, nextTime: seen.closed });
       let answeredOrigin = false;
       if (!seen.closed && claims.claim(threadId, requestId, "user")) {

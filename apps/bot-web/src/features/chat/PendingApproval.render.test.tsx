@@ -129,4 +129,29 @@ describe("the docked approval", () => {
     await act(async () => always.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
     expect(onAlwaysAllow).not.toHaveBeenCalled();
   });
+
+  it("a browser site's rule is its own button beside Allow once: Allow for this site, never in ⋯ or on Enter", async () => {
+    const offer = { exact: "news.test", label: "Allow for this site", note: "Scout can then open pages there without asking; sending data still asks each time.", button: { label: "Allow for this site", testId: "approval-site-allow" } };
+    const onAlwaysAllow = vi.fn(async () => null);
+    const { host } = await render({ alwaysAllow: { ...offer, onAlwaysAllow } });
+    const visible = [...host.querySelectorAll("[data-decision]")].map((element) => [element.getAttribute("data-decision"), element.textContent]);
+    expect(visible).toEqual([
+      ["decline", "Deny"],
+      ["accept", "Allow once"],
+      ["always", "Allow for this site"],
+    ]);
+    expect(host.querySelector("[data-testid=approval-always-exact]")?.textContent).toContain("Allow for this site saves a rule for exactly news.test");
+    const button = host.querySelector<HTMLElement>("[data-testid=approval-site-allow]")!;
+    const pressed = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    await act(async () => void button.dispatchEvent(pressed));
+    expect(pressed.defaultPrevented).toBe(true);
+    expect(onAlwaysAllow).not.toHaveBeenCalled();
+    await act(async () => button.click());
+    expect(onAlwaysAllow).toHaveBeenCalledTimes(1);
+    // "⋯" keeps only the session grant: no "Always allow" item.
+    await act(async () => host.querySelector<HTMLElement>("[data-testid=approval-more]")!.click());
+    expect(document.querySelector("[role=menu] [data-testid=approval-always-allow]")).toBeNull();
+    expect(document.querySelector("[role=menu] [data-decision=acceptForSession]")).not.toBeNull();
+  });
 });
+

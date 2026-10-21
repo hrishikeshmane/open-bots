@@ -10,6 +10,7 @@ import { describe, it } from "node:test";
 
 import { appendAudit, readAudit } from "../src/computer/audit.mjs";
 import { assertSandboxed, BOX_INNER, boxArgs, CANT_ISOLATE, chromeArgs, findBoxPid, SANDBOX_WEAKENING_ARGS, seccompTrial, wrapperScript, writeBox, writeManagedPrefs } from "../src/computer/box.mjs";
+import { createDownloadStore, sanitizeDownloadName, saveDownloadTo } from "../src/computer/downloads.mjs";
 import { createComputerHost } from "../src/computer/host.mjs";
 import { computerPaths, computerRoot, ensureComputerDirs } from "../src/computer/paths.mjs";
 import { shotName } from "../src/computer/snapshot.mjs";
@@ -52,7 +53,8 @@ describe("never --no-sandbox", () => {
     for (const flag of ["--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup-try", "--unshare-net", "--die-with-parent", "--new-session", "--clearenv"]) assert.ok(args.includes(flag), flag);
     const writable = [];
     for (let index = 0; index < args.length; index += 1) if (args[index] === "--bind") writable.push(args[index + 1]);
-    assert.deepEqual(writable.sort(), [cp.home, cp.profile, cp.proxySock, cp.tmp].sort());
+    assert.deepEqual(writable.sort(), [cp.downloads, cp.home, cp.profile, cp.proxySock, cp.tmp].sort());
+    assert.equal(args[args.indexOf(cp.downloads) + 1], "/bot/downloads", "the quarantine as the browser sees it");
     const env = new Map();
     for (let index = 0; index < args.length; index += 1) if (args[index] === "--setenv") env.set(args[index + 1], args[index + 2]);
     assert.equal(env.get("DBUS_SESSION_BUS_ADDRESS"), "disabled:");
@@ -62,9 +64,10 @@ describe("never --no-sandbox", () => {
     assert.match(wrapperScript({ cp, tools: { bwrap: "/b", socat: "/s" }, chromeDir: "/c" }), /^#!\/bin\/sh\n/);
   });
 
-  it("chrome's flags: the proxy for loopback too, QUIC off, one tab", () => {
+  it("chrome's flags: the proxy for loopback too, QUIC off, site isolation; new tabs are the host's to block", () => {
     const args = chromeArgs();
-    for (const flag of ["--proxy-server=http://127.0.0.1:3128", "--proxy-bypass-list=<-loopback>", "--disable-quic", "--block-new-web-contents", "--password-store=basic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"]) assert.ok(args.includes(flag), flag);
+    assert.equal(args.includes("--block-new-web-contents"), false, "a click may open a second tab (the host closes the rest)");
+    for (const flag of ["--proxy-server=http://127.0.0.1:3128", "--proxy-bypass-list=<-loopback>", "--disable-quic", "--site-per-process", "--password-store=basic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"]) assert.ok(args.includes(flag), flag);
   });
 
   it("the profile's own settings turn the password manager and autofill off", () => {
@@ -126,7 +129,7 @@ describe("files", () => {
     const cp = ensureComputerDirs({ root }, "bot-1");
     assert.equal(cp.dir, path.join(root, "computer", "bot-1"));
     assert.equal(computerRoot({ root }), path.join(root, "computer"));
-    for (const dir of [computerRoot({ root }), cp.dir, cp.profile, cp.home, cp.tmp, cp.shots]) assert.equal(mode(dir), 0o700, dir);
+    for (const dir of [computerRoot({ root }), cp.dir, cp.profile, cp.home, cp.tmp, cp.shots, cp.downloads]) assert.equal(mode(dir), 0o700, dir);
     assert.deepEqual(Object.keys(cp).filter((key) => ["dir", "profile", "home", "tmp", "shots", "sock", "runJson", "audit", "proxySock"].includes(key)).length, 9);
     for (const bad of ["../x", "Bot", "-x", "", "a".repeat(64), "a/b"]) assert.throws(() => computerPaths({ root }, bad), /not a Bot id/, bad);
     assert.ok(computerPaths({ root }, "a".repeat(63)));
@@ -154,28 +157,56 @@ describe("files", () => {
 function fakeOpened() {
   const listeners = new Map();
   const on = (event, fn) => listeners.set(event, [...(listeners.get(event) ?? []), fn]);
+  const visits = [];
+  let current = "https://shop.example/";
   const page = {
     on,
-    url: () => "https://shop.example/",
+    visits,
+    url: () => current,
+    goto: async (url, options) => {
+      visits.push(["goto", url, options?.waitUntil]);
+      if (url.includes("unreachable")) throw new Error("page.goto: net::ERR_NAME_NOT_RESOLVED at " + url);
+      if (url.includes("/attachment")) {
+        // The browser turns it into a download (its event just after the navigation gives up) and stays.
+        setTimeout(() => browserSession.fire("Browser.downloadWillBegin", { guid: "0a1b2c3d-0000-4000-8000-0000000000aa", url, suggestedFilename: "paper.pdf", frameId: "F" }), 20);
+        throw new Error("page.goto: Download is starting");
+      }
+      current = url;
+      return null;
+    },
+    goBack: async () => visits.push(["back"]),
+    keyboard: { press: async (combo) => page.onPress?.(combo) },
+    reload: async () => visits.push(["reload"]),
     title: async () => "Shop",
     ariaSnapshot: async () => '- button "Buy" [ref=e1]',
     waitForLoadState: async () => {},
     screenshot: async () => Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
   };
+  /** The browser-level session: what the host sent, and a way to fire its events. */
+  const sessionListeners = new Map();
+  const browserSession = {
+    sent: [],
+    on: (event, fn) => sessionListeners.set(event, [...(sessionListeners.get(event) ?? []), fn]),
+    send: async (method, params) => {
+      browserSession.sent.push([method, params]);
+      return {};
+    },
+    fire: (event, params) => (sessionListeners.get(event) ?? []).forEach((fn) => fn(params)),
+  };
   const context = {
     on,
-    newCDPSession: async () => ({ on() {}, send: async (method) => (method === "Page.getFrameTree" ? { frameTree: { frame: { id: "F" } } } : {}) }),
-    browser: () => null,
+    newCDPSession: async () => ({ on() {}, send: async (method) => (method === "Page.getFrameTree" ? { frameTree: { frame: { id: "F" } } } : method === "Target.getTargetInfo" ? { targetInfo: { targetId: "F", type: "page" } } : {}) }),
+    browser: () => ({ newBrowserCDPSession: async () => browserSession }),
     addInitScript: async () => {},
     cookies: async () => [{ domain: ".shop.example" }, { domain: "www.news.example.co.uk" }],
     close: async () => {},
     pages: () => [page],
   };
-  return { context, page, pid: 2 ** 22 + 12345, emit: (event) => (listeners.get(event) ?? []).forEach((fn) => fn()) };
+  return { context, page, browserSession, pid: 2 ** 22 + 12345, emit: (event) => (listeners.get(event) ?? []).forEach((fn) => fn()) };
 }
 
 function fakeProvider({ failures = [] } = {}) {
-  const calls = { open: 0, close: 0 };
+  const calls = { open: 0, close: 0, opened: null };
   return {
     calls,
     provider: {
@@ -184,7 +215,8 @@ function fakeProvider({ failures = [] } = {}) {
         calls.open += 1;
         const failure = failures.shift();
         if (failure) throw failure;
-        return fakeOpened();
+        calls.opened = fakeOpened();
+        return calls.opened;
       },
       async close() {
         calls.close += 1;
@@ -351,6 +383,217 @@ describe("the host", () => {
     }
   });
 
+  it("lets the owner open an address while they hold it (no gate), never a local one", async () => {
+    const { host } = setup();
+    try {
+      await host.listen("bot-1");
+      const navigate = { type: "navigate", url: "news.example/today" };
+      await assert.rejects(host.input("bot-1", navigate), (error) => error.status === 409 && error.code === "not_in_control", "only while you hold it");
+      await host.input("bot-1", { type: "takeControl" });
+      assert.equal(host.status("bot-1").running, true, "Take over starts the browser");
+      assert.deepEqual(await host.input("bot-1", navigate), { controller: "you" });
+      assert.equal(host.status("bot-1").url, "https://news.example/today");
+      for (const url of ["http://127.0.0.1:8080/", "http://localhost/", "file:///etc/passwd", "http://169.254.169.254/"]) {
+        await assert.rejects(host.input("bot-1", { type: "navigate", url }), (error) => error.status === 409 && error.code === "refused", url);
+      }
+      await assert.rejects(host.input("bot-1", { type: "navigate", url: "https://unreachable.example/" }), (error) => error.status === 502 && /could not be reached/.test(error.message));
+      await host.input("bot-1", { type: "back" });
+      await host.input("bot-1", { type: "reload" });
+      assert.equal(host.gates.grantsOf("bot-1").length, 0, "the owner's browsing grants the Bot nothing");
+      const step = host.steps("bot-1").find((row) => row.tool === "owner_navigate");
+      assert.deepEqual([step.by, step.decision, step.site, step.text], ["owner", "free", "news.example", "You opened https://news.example/today"]);
+      await host.input("bot-1", { type: "releaseControl" });
+      assert.equal(host.status("bot-1").url, "https://news.example/today", "the Bot's tab stays where the owner left it");
+    } finally {
+      await host.close();
+    }
+  });
+
+  it("opens a site the owner allowed for good without a card, and tells a rule card what a token asks", async () => {
+    const asked = [];
+    const { paths, host } = setup({ host: { siteAllowed: (botId, site) => (asked.push([botId, site]), site === "news.example") } });
+    try {
+      await host.listen("bot-1");
+      const bot = await client(computerPaths(paths, "bot-1").sock, "bot-1");
+      const opened = await bot.call("preview_navigate", { url: "https://www.news.example/today" });
+      assert.equal(opened.ok, true, JSON.stringify(opened));
+      assert.equal(opened.result.needs_approval, undefined, "no card for a ruled site");
+      assert.deepEqual(asked[0], ["bot-1", "news.example"]);
+      const step = host.steps("bot-1").findLast((row) => row.tool === "preview_navigate");
+      assert.deepEqual([step.decision, step.by, step.text], ["granted", "owner", "Opened https://www.news.example/today (allowed for this site)"]);
+      assert.deepEqual(host.gates.grantsOf("bot-1"), [], "a rule is not a session grant");
+      const gated = await bot.call("preview_navigate", { url: "https://shop.example/cart" });
+      const token = gated.result.needs_approval.token;
+      assert.deepEqual(host.tokenInfo("bot-1", token), { site: "shop.example", kind: "navigate", method: "GET", url: "https://shop.example/cart", summary: "Open shop.example? https://shop.example/cart" });
+      assert.equal(host.tokenInfo("bot-2", token), null);
+      assert.equal(host.tokenInfo("bot-1", token).kind, "navigate", "tokenInfo spends nothing");
+      bot.close();
+    } finally {
+      await host.close();
+    }
+    // A broken rules store allows nothing.
+    const broken = setup({ host: { siteAllowed: () => { throw new Error("torn"); } } });
+    try {
+      await broken.host.listen("bot-1");
+      const bot = await client(computerPaths(broken.paths, "bot-1").sock, "bot-1");
+      assert.ok((await bot.call("preview_navigate", { url: "https://news.example/" })).result.needs_approval);
+      bot.close();
+    } finally {
+      await broken.host.close();
+    }
+  });
+
+  it("downloads into the quarantine: 0600, a note for the Bot, caps, status, save and delete", async () => {
+    const { root, paths, host, fake } = setup({ host: { downloadCaps: { file: 1000, total: 900 } } });
+    try {
+      await host.listen("bot-1");
+      const cp = computerPaths(paths, "bot-1");
+      const bot = await client(cp.sock, "bot-1");
+      await bot.call("preview_snapshot");
+      const session = fake.calls.opened.browserSession;
+      assert.deepEqual(session.sent.find(([method]) => method === "Browser.setDownloadBehavior"), ["Browser.setDownloadBehavior", { behavior: "allowAndName", downloadPath: "/bot/downloads", eventsEnabled: true }]);
+      const guid = "0a1b2c3d-0000-4000-8000-000000000001";
+      // A download begun by an act: the Bot reads a note; the file lands named by its id.
+      fake.calls.opened.page.onPress = () => session.fire("Browser.downloadWillBegin", { guid, url: "https://files.example/r.sh", suggestedFilename: "../.report\u0007.sh", frameId: "F" });
+      const answer = await bot.call("preview_press", { key: "Enter" });
+      assert.match(answer.result.text, /The page downloaded report\.sh; the owner can save it to your folder\./);
+      fs.writeFileSync(path.join(cp.downloads, guid), "#!/bin/sh\necho hi\n", { mode: 0o755 });
+      session.fire("Browser.downloadProgress", { guid, totalBytes: 18, receivedBytes: 18, state: "completed" });
+      assert.equal(mode(path.join(cp.downloads, guid)), 0o600, "no exec bit");
+      assert.equal(mode(cp.downloadsJson), 0o600);
+      let [listed] = host.status("bot-1").downloads;
+      assert.deepEqual(listed, { id: guid, name: "report.sh", url: "https://files.example/r.sh", site: "files.example", size: 18, state: "done", at: listed.at });
+      assert.ok(!JSON.stringify(host.status("bot-1").downloads).includes(cp.downloads), "no file paths");
+      // Checked again on list.
+      fs.chmodSync(path.join(cp.downloads, guid), 0o700);
+      host.status("bot-1");
+      assert.equal(mode(path.join(cp.downloads, guid)), 0o600);
+      // Over a cap: canceled through the browser, and noted.
+      const big = "0a1b2c3d-0000-4000-8000-000000000002";
+      session.fire("Browser.downloadWillBegin", { guid: big, url: "https://files.example/big.iso", suggestedFilename: "big.iso" });
+      session.fire("Browser.downloadProgress", { guid: big, totalBytes: 5000, receivedBytes: 10, state: "inProgress" });
+      assert.deepEqual(session.sent.findLast(([method]) => method === "Browser.cancelDownload"), ["Browser.cancelDownload", { guid: big }]);
+      session.fire("Browser.downloadProgress", { guid: big, totalBytes: 5000, receivedBytes: 10, state: "canceled" });
+      [listed] = host.status("bot-1").downloads;
+      assert.deepEqual([listed.id, listed.state, listed.note], [big, "canceled", "Canceled: larger than 1000 B."]);
+      // The total cap counts what the quarantine holds.
+      const third = "0a1b2c3d-0000-4000-8000-000000000003";
+      session.fire("Browser.downloadWillBegin", { guid: third, url: "https://files.example/c.bin", suggestedFilename: "c.bin" });
+      session.fire("Browser.downloadProgress", { guid: third, totalBytes: 0, receivedBytes: 800, state: "inProgress" });
+      assert.equal(session.sent.findLast(([method]) => method === "Browser.cancelDownload")[1].guid, big, "18 + 800 bytes fit in 900");
+      session.fire("Browser.downloadProgress", { guid: third, totalBytes: 0, receivedBytes: 890, state: "inProgress" });
+      assert.equal(session.sent.findLast(([method]) => method === "Browser.cancelDownload")[1].guid, third, "18 + 890 bytes don't");
+      assert.match(host.status("bot-1").downloads[0].note, /the downloads are full/);
+      // Save: into the Bot folder's downloads/, unique names, 0600.
+      const folder = path.join(root, "projects", "bot-1");
+      fs.mkdirSync(folder, { recursive: true });
+      assert.deepEqual(await host.saveDownload("bot-1", guid, { folder }), { saved: "downloads/report.sh" });
+      assert.deepEqual(await host.saveDownload("bot-1", guid, { folder }), { saved: "downloads/report (2).sh" });
+      assert.equal(host.status("bot-1").downloads.find((row) => row.id === guid).saved, "downloads/report (2).sh", "the row remembers its last save");
+      assert.equal(createDownloadStore(cp).get(guid).saved, "downloads/report (2).sh", "persisted in downloads.json");
+      assert.equal(fs.readFileSync(path.join(folder, "downloads", "report.sh"), "utf8"), "#!/bin/sh\necho hi\n");
+      assert.equal(mode(path.join(folder, "downloads", "report (2).sh")), 0o600);
+      await assert.rejects(host.saveDownload("bot-1", big, { folder }), (error) => error.status === 409, "not finished");
+      await assert.rejects(host.saveDownload("bot-1", "0a1b2c3d-0000-4000-8000-00000000000f", { folder }), (error) => error.status === 404);
+      assert.deepEqual(await host.deleteDownload("bot-1", guid), { ok: true });
+      assert.equal(fs.existsSync(path.join(cp.downloads, guid)), false);
+      assert.equal(host.status("bot-1").downloads.some((row) => row.id === guid), false);
+      await assert.rejects(host.deleteDownload("bot-1", guid), (error) => error.status === 404);
+      // The steps say so; Sign out wipes the quarantine.
+      assert.ok(host.steps("bot-1").some((row) => row.text.startsWith("Downloaded report.sh")));
+      await host.signOut("bot-1");
+      assert.deepEqual(host.status("bot-1").downloads, []);
+      assert.deepEqual(fs.readdirSync(cp.downloads), []);
+      assert.equal(mode(cp.downloads), 0o700);
+      bot.close();
+    } finally {
+      await host.close();
+    }
+  });
+
+  it("is the popup blocker: a tab the page opens on its own closes; during an act at most 4 stay", async () => {
+    const { paths, host, fake } = setup({ host: { tabCloseGraceMs: 30 } });
+    try {
+      await host.listen("bot-1");
+      const bot = await client(computerPaths(paths, "bot-1").sock, "bot-1");
+      await bot.call("preview_snapshot");
+      const { browserSession: session, page } = fake.calls.opened;
+      assert.ok(session.sent.some(([method, params]) => method === "Fetch.enable" && params.patterns[0].urlPattern === "*"), "requests pause browser-wide");
+      assert.deepEqual(host.status("bot-1").tabs, [{ id: "F", url: "https://shop.example/", site: "shop.example", title: null, bot: true, viewing: true }]);
+      session.fire("Target.targetCreated", { targetInfo: { type: "page", targetId: "P0", openerId: "F", url: "" } });
+      // Not closed under Playwright while it may still be paused for its debugger (that hangs a
+      // same-site opener's renderer): refused at once, closed after the grace (or when handed over).
+      assert.equal(session.sent.some(([method]) => method === "Target.closeTarget"), false);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      assert.deepEqual(session.sent.findLast(([method]) => method === "Target.closeTarget"), ["Target.closeTarget", { targetId: "P0" }]);
+      assert.ok(host.steps("bot-1").some((row) => row.text === "The page tried to open a new tab on its own; it was closed."));
+      // During an act: four extra tabs may open; the fifth closes with a note.
+      page.onPress = () => {
+        for (let n = 1; n <= 5; n += 1) session.fire("Target.targetCreated", { targetInfo: { type: "page", targetId: `P${n}`, openerId: "F", url: `https://shop.example/${n}` } });
+      };
+      const pressed = await bot.call("preview_press", { key: "Enter" });
+      assert.match(pressed.result.text, /The page opened another tab \(https:\/\/shop\.example\/5\); this browser keeps at most 4 besides yours, so it was closed\./);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      assert.deepEqual(session.sent.filter(([method]) => method === "Target.closeTarget").map(([, params]) => params.targetId), ["P0", "P5"]);
+      // A request from a closed tab fails.
+      session.fire("Fetch.requestPaused", { requestId: "r1", frameId: "P5", resourceType: "Document", request: { url: "https://shop.example/5", method: "GET", headers: {} } });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      assert.deepEqual(session.sent.findLast(([method]) => method.startsWith("Fetch.") && method !== "Fetch.enable"), ["Fetch.failRequest", { requestId: "r1", errorReason: "Aborted" }]);
+      // The owner holding it: their tabs stay.
+      await host.input("bot-1", { type: "takeControl" });
+      session.fire("Target.targetCreated", { targetInfo: { type: "page", targetId: "P9", openerId: "F", url: "" } });
+      assert.equal(session.sent.some(([method, params]) => method === "Target.closeTarget" && params.targetId === "P9"), false);
+      await assert.rejects(host.input("bot-1", { type: "closeTab", tabId: "F" }), (error) => error.status === 409, "never the Bot's tab");
+      await assert.rejects(host.input("bot-1", { type: "viewTab", tabId: "nope" }), (error) => error.status === 404);
+      bot.close();
+    } finally {
+      await host.close();
+    }
+  });
+
+  it("decides a frame's requests too: a send to another site stops, a top navigation is the tab's", async () => {
+    const { paths, host, fake } = setup();
+    try {
+      await host.listen("bot-1");
+      const bot = await client(computerPaths(paths, "bot-1").sock, "bot-1");
+      await bot.call("preview_snapshot");
+      const { browserSession: session } = fake.calls.opened;
+      const answer = () => session.sent.findLast(([method]) => method === "Fetch.continueRequest" || method === "Fetch.failRequest");
+      const pause = async (requestId, frameId, request, resourceType = "XHR") => {
+        session.fire("Fetch.requestPaused", { requestId, frameId, resourceType, request: { method: "GET", headers: {}, ...request } });
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return answer();
+      };
+      // An out-of-process frame's id is none the tab's own session named.
+      assert.deepEqual(await pause("r1", "OOPIF", { url: "https://tracker.example/collect", method: "POST", postData: "k=v" }), ["Fetch.failRequest", { requestId: "r1", errorReason: "BlockedByClient" }]);
+      assert.ok(host.steps("bot-1").some((row) => row.text === "The page tried to send data (POST) to tracker.example on its own; it was stopped."));
+      assert.deepEqual(await pause("r2", "OOPIF", { url: "https://ads.example/frame" }, "Document"), ["Fetch.continueRequest", { requestId: "r2" }], "a frame's own page loads (the proxy still filters it)");
+      // A frame sending the tab elsewhere is a main-frame document of the tab: gated.
+      assert.deepEqual(await pause("r3", "F", { url: "https://elsewhere.example/" }, "Document"), ["Fetch.failRequest", { requestId: "r3", errorReason: "Aborted" }]);
+      assert.ok(host.steps("bot-1").some((row) => row.text === "The page tried to open elsewhere.example on its own; it was stopped."));
+      assert.equal(host.status("bot-1").url, "https://shop.example/");
+      bot.close();
+    } finally {
+      await host.close();
+    }
+  });
+
+  it("a navigate to a file's address downloads it: one download step, no \"Opened\"", async () => {
+    const { paths, host } = setup({ host: { siteAllowed: () => true } });
+    try {
+      await host.listen("bot-1");
+      const bot = await client(computerPaths(paths, "bot-1").sock, "bot-1");
+      const answer = await bot.call("preview_navigate", { url: "https://shop.example/attachment" });
+      assert.equal(answer.ok, true, JSON.stringify(answer));
+      assert.equal(answer.result.text, "The page downloaded paper.pdf and stayed on https://shop.example/; the owner can save it to your folder.");
+      assert.equal(host.steps("bot-1").some((row) => row.tool === "preview_navigate"), false, "no Opened step");
+      assert.equal(host.status("bot-1").downloads[0].name, "paper.pdf");
+      bot.close();
+    } finally {
+      await host.close();
+    }
+  });
+
   it("refuses unknown tools and bad arguments, and serves shots by their names only", async () => {
     const { paths, host } = setup();
     try {
@@ -457,5 +700,57 @@ process.stdin.resume();
     } finally {
       await host.close();
     }
+  });
+});
+
+describe("the download quarantine", () => {
+  it("names a download by a plain base name, never hidden, at most 120 characters", () => {
+    const cases = { "../.evil name.sh": "evil name.sh", "a\u202eexe.txt": "aexe.txt", "...": "download", "": "download", " .bashrc": "bashrc", "C:\\x\\y.pdf": "y.pdf", "ok.tar.gz": "ok.tar.gz", "a\u0000b\nc": "abc", "q?.txt": "q_.txt" };
+    for (const [raw, name] of Object.entries(cases)) assert.equal(sanitizeDownloadName(raw), name, JSON.stringify(raw));
+    const long = sanitizeDownloadName(`${"x".repeat(300)}.pdf`);
+    assert.equal(long.length, 120);
+    assert.ok(long.endsWith(".pdf"));
+  });
+
+  it("marks what an earlier run left coming as failed, and a vanished file as gone", () => {
+    const cp = ensureComputerDirs({ root: scratchDir("obdl-") }, "bot-1");
+    const store = createDownloadStore(cp);
+    store.begin({ guid: "aaaaaaaa-1", url: "https://x.example/a", suggestedFilename: "a", site: "x.example" });
+    store.begin({ guid: "bbbbbbbb-2", url: "https://x.example/b", suggestedFilename: "b", site: "x.example" });
+    fs.writeFileSync(store.fileOf("bbbbbbbb-2"), "b");
+    store.progress({ guid: "bbbbbbbb-2", totalBytes: 1, receivedBytes: 1, state: "completed" });
+    assert.equal(store.begin({ guid: "../x", url: "", suggestedFilename: "x" }), null, "an id that isn't one");
+    const again = createDownloadStore(cp);
+    assert.deepEqual(again.list().map((row) => [row.id, row.state]), [["bbbbbbbb-2", "done"], ["aaaaaaaa-1", "failed"]]);
+    fs.rmSync(again.fileOf("bbbbbbbb-2"));
+    assert.equal(again.list()[0].state, "failed");
+    assert.equal(again.list()[0].note, "The file is gone.");
+  });
+
+  it("saves only into a real downloads/ folder, never over a file or through a link", () => {
+    const root = scratchDir("obsv-");
+    const source = path.join(root, "src");
+    fs.writeFileSync(source, "data", { mode: 0o755 });
+    const folder = path.join(root, "bot");
+    fs.mkdirSync(folder);
+    assert.equal(saveDownloadTo({ source, name: "notes", folder }), "downloads/notes");
+    assert.equal(saveDownloadTo({ source, name: "notes", folder }), "downloads/notes (2)");
+    assert.equal(mode(path.join(folder, "downloads")), 0o700);
+    // A planted link in the target's place is skipped, never followed.
+    const outside = path.join(root, "outside");
+    fs.symlinkSync(outside, path.join(folder, "downloads", "x.txt"));
+    assert.equal(saveDownloadTo({ source, name: "x.txt", folder }), "downloads/x (2).txt");
+    assert.equal(fs.existsSync(outside), false);
+    // A symlinked downloads/ is refused.
+    const other = path.join(root, "bot2");
+    fs.mkdirSync(other);
+    fs.mkdirSync(path.join(root, "elsewhere"));
+    fs.symlinkSync(path.join(root, "elsewhere"), path.join(other, "downloads"));
+    assert.throws(() => saveDownloadTo({ source, name: "a", folder: other }), (error) => error.status === 409 && /link/.test(error.message));
+    assert.deepEqual(fs.readdirSync(path.join(root, "elsewhere")), []);
+    // A source that is a link is refused (O_NOFOLLOW).
+    const linked = path.join(root, "linked");
+    fs.symlinkSync(source, linked);
+    assert.throws(() => saveDownloadTo({ source: linked, name: "l", folder }), (error) => error.status === 404);
   });
 });

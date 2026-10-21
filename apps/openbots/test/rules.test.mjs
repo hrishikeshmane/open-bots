@@ -4,7 +4,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import * as crypto from "node:crypto";
-import * as fs from "node:fs";
+import fsDefault, * as fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
@@ -13,7 +14,7 @@ import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
 import { ensureCodexBotsConfig } from "../src/control/codexBotsConfig.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { COMMAND_PROGRAMS, matchCommand, matchEdit, matchWebHost, qualifyCommand, qualifyEdit, qualifyWebHost, resolveProgram } from "../src/control/ruleMatch.mjs";
-import { MAX_RULES_PER_BOT, newRuleId, readRules, writeRules } from "../src/control/rules.mjs";
+import { addRule, browserSiteProblem, createSiteAllowed, forgetSiteRules, MAX_RULES_PER_BOT, newRuleId, readRuleAudit, readRules, ruleProblem, suspendRule, writeRules } from "../src/control/rules.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 
 const machines = [];
@@ -422,5 +423,90 @@ describe("no normalization (fuzz): any byte difference fails to match", () => {
     assert.equal(ids.size, 1000);
     assert.ok([...ids].every((id) => /^r_[0-9a-f]{16}$/.test(id)));
     assert.ok(crypto.randomBytes);
+  });
+});
+
+describe("browser-site rules: one site the Bot's browser may open without asking", () => {
+  it("names one registrable-looking site: lowercase ASCII with a dot, never an IP, an internationalized name or extra keys", () => {
+    assert.equal(ruleProblem(rule("browser-site", { site: "news.test" })), null);
+    assert.equal(ruleProblem(rule("browser-site", { site: "example.co.uk" })), null);
+    for (const site of ["News.test", "news", "news.test.", ".news.test", "a..test", "93.184.216.34", "::1", "xn--bcher-kva.example", "a b.test", "", 7]) {
+      assert.notEqual(browserSiteProblem(site), null, String(site));
+      assert.match(ruleProblem(rule("browser-site", { site })), /browser-site rule names one site/, String(site));
+    }
+    assert.match(ruleProblem(rule("browser-site", { site: "news.test", path: "/" })), /names one site/);
+  });
+
+  const identity = "abc123def456";
+  const origin = { threadId: "thread-1", requestId: "req-1" };
+
+  it("siteAllowed: active rules of a Claude Bot only, seen at once after a change, fail closed on a broken store or altered audit", () => {
+    const m = machine();
+    let claude = true;
+    const allowed = createSiteAllowed(m.paths, { isClaudeBot: () => claude, identityOf: () => identity });
+    assert.equal(allowed("scout", "news.test"), false, "no store");
+    const { rule: made } = addRule(m.paths, "scout", { identity, kind: "browser-site", match: { site: "news.test" }, origin, label: "Use news.test in the browser" });
+    assert.equal(allowed("scout", "news.test"), true);
+    assert.equal(allowed("scout", "shop.test"), false, "another site");
+    assert.equal(allowed("scout", "a.news.test"), false, "a host is not its site");
+    assert.equal(allowed("scout", "NEWS.test"), false);
+    claude = false;
+    assert.equal(allowed("scout", "news.test"), false, "a Codex Bot");
+    claude = true;
+    suspendRule(m.paths, "scout", { identity, ruleId: made.id, reason: "paused" });
+    assert.equal(allowed("scout", "news.test"), false, "suspended");
+    const { rule: again } = addRule(m.paths, "scout", { identity, kind: "browser-site", match: { site: "shop.test" }, origin });
+    assert.equal(allowed("scout", "shop.test"), true);
+    // An altered audit answers nothing.
+    const audit = path.join(m.paths.rulesDir, "scout.audit.jsonl");
+    fs.appendFileSync(audit, "{\"seq\":99}\n");
+    assert.equal(readRuleAudit(m.paths, "scout").status, "altered");
+    assert.equal(allowed("scout", "shop.test"), false, "altered audit");
+    assert.ok(again.id);
+    // Another identity (the slug reused): the old store answers nothing.
+    const other = createSiteAllowed(m.paths, { isClaudeBot: () => true, identityOf: () => "ffffffffffff" });
+    assert.equal(other("scout", "shop.test"), false);
+    assert.equal(createSiteAllowed(m.paths, { isClaudeBot: () => true, identityOf: () => { throw new Error("x"); } })("scout", "shop.test"), false, "an error is a no");
+  });
+
+  it("siteAllowed reads the store once per change (cached by mtime and size)", () => {
+    const m = machine();
+    addRule(m.paths, "scout", { identity, kind: "browser-site", match: { site: "news.test" }, origin });
+    const allowed = createSiteAllowed(m.paths, { isClaudeBot: () => true, identityOf: () => identity });
+    const store = path.join(m.paths.rulesDir, "scout.json");
+    const before = fs.readFileSync(store, "utf8");
+    let reads = 0;
+    const open = fsDefault.openSync;
+    fsDefault.openSync = (file, ...rest) => {
+      if (file === store) reads += 1;
+      return open(file, ...rest);
+    };
+    syncBuiltinESMExports();
+    try {
+      for (let index = 0; index < 50; index += 1) assert.equal(allowed("scout", "news.test"), true);
+    } finally {
+      fsDefault.openSync = open;
+      syncBuiltinESMExports();
+    }
+    assert.equal(reads, 1, "one read for 50 calls");
+    // A store swapped for one without the rule (same writer, new file) is seen at the next call.
+    const body = JSON.parse(before);
+    body.rules = [];
+    fs.rmSync(store);
+    fs.writeFileSync(store, JSON.stringify(body), { mode: 0o600 });
+    assert.equal(allowed("scout", "news.test"), false);
+  });
+
+  it("forgetSiteRules revokes every browser-site rule (audited by sign-out) and keeps the others", () => {
+    const m = machine();
+    assert.equal(forgetSiteRules(m.paths, "scout", { identity }), 0, "no store");
+    addRule(m.paths, "scout", { identity, kind: "browser-site", match: { site: "news.test" }, origin });
+    addRule(m.paths, "scout", { identity, kind: "browser-site", match: { site: "shop.test" }, origin });
+    addRule(m.paths, "scout", { identity, kind: "web-host", match: { host: "api.test", port: 443 }, origin });
+    assert.equal(forgetSiteRules(m.paths, "scout", { identity }), 2);
+    assert.deepEqual(readRules(m.paths, "scout", { identity }).rules.map((r) => r.kind), ["web-host"]);
+    const revoked = readRuleAudit(m.paths, "scout").entries.filter((entry) => entry.event === "revoked");
+    assert.deepEqual(revoked.map((entry) => entry.by), ["sign-out", "sign-out"]);
+    assert.equal(forgetSiteRules(m.paths, "scout", { identity }), 0);
   });
 });

@@ -3,27 +3,34 @@
  * runs on the launcher's computer apart from your own browser and your other Bots
  * (docs/hld/computer-use.md); frames, Take over and the steps come from the launcher's routes
  * (connection/launcherComputer). You watch, take over (to sign in, solve a check or pay; the Bot
- * waits and sees nothing meanwhile) and give it back. Below: what the Bot did, the On/Off switch,
- * the sites it is signed in to and Sign out of every site. It never draws a stand-in screen, and
- * stays quiet until the Bot first opens a page.
+ * waits and sees nothing meanwhile; it works before the Bot's first page too: the browser starts)
+ * and give it back. While you hold it: an address field, and closing a tab a page opened (the tab
+ * strip shows when there is more than one). Below: what the Bot did, the On/Off switch, Downloads
+ * (saved into the Bot's folder only by you), the sites it may open without asking, the sites it is
+ * signed in to and Sign out of every site. It never draws a stand-in screen.
  */
 import { useAtomValue } from "@effect/atom-react";
 import { formatClock, siteOf } from "@open-bots/bot-kit/chat";
 import { relativeAt } from "@open-bots/bot-kit/routines";
-import type { ComputerInfo } from "@open-bots/bot-kit/control";
+import type { ComputerInfo, ComputerOwnerInput } from "@open-bots/bot-kit/control";
 import { BotAvatar } from "@open-bots/bot-ui/avatar/BotAvatar";
 import { Switch } from "@open-bots/bot-ui/components/switch";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import type { ComputerStreamClient, ComputerStreamControl } from "@open-bots/t3-adapter";
+import type { ComputerStreamClient, ComputerStreamControl, ComputerStreamInput } from "@open-bots/t3-adapter";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { HandIcon, KeyboardIcon, XIcon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
 
 import { t3 } from "../../connection/client";
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
 import { connectLauncherStream, useLauncherComputer } from "../../connection/launcherComputer";
 import { useDeviceSelf } from "../../lib/devices";
+import { notifyRulesChanged, useBotRules } from "../../lib/savedRules";
 import { toast } from "../../lib/toast";
+import { ComputerAddress } from "./ComputerAddress";
+import { ComputerDownloads, type SaveAnswer } from "./ComputerDownloads";
+import { ComputerSites, SignOutConfirm, type AllowedSite } from "./ComputerSites";
+import { ComputerTabs } from "./ComputerTabs";
 import { useJumpToCard } from "./RoutinesSection";
 import { useDetailsBot, type DetailsBot } from "./useDetailsBot";
 import { browserZone, useMinuteNow } from "./ui";
@@ -112,6 +119,8 @@ function Computer(props: { readonly bot: DetailsBot }) {
   const close = useCallback(() => void navigate({ to: "/bots/$slug", params: { slug: bot.slug } }), [navigate, bot.slug]);
   const youHaveControl = (state.control?.controller ?? info?.controller) === "you";
   const [taking, setTaking] = useState(false);
+  // Take over before the browser runs: the launcher starts it first, which takes a few seconds.
+  const [starting, setStarting] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -142,6 +151,60 @@ function Computer(props: { readonly bot: DetailsBot }) {
     .slice(-6)
     .map((step, index) => ({ key: `${String(step.ts)}:${index}`, time: formatClock(isoOf(step.ts), undefined, browserZone()), text: step.text!, refused: step.decision === "refused" || step.decision === "denied" }));
 
+  /** Sends one input straight to the launcher (not the stream's queue): null, or why it was refused. */
+  const post = async (input: ComputerStreamInput | ComputerOwnerInput): Promise<string | null> => {
+    const control = launcherControlClient();
+    if (control === null) return "Pair with this computer's launcher first.";
+    const result = await control.computer.input(bot.slug, input);
+    computer.refresh();
+    if (result.ok) return null;
+    return result.code === "not_in_control" ? "Take over first." : result.error;
+  };
+  const takeOver = async () => {
+    // The browser is open and streaming: the stream's queue keeps the order with what you send next.
+    if (open && client.current?.send({ type: "takeControl" })) return setTaking(true);
+    setStarting(true);
+    const refusal = await post({ type: "takeControl" });
+    setStarting(false);
+    if (refusal === null) setTaking(true);
+    else toast({ type: "error", title: "Couldn't take over", description: refusal });
+  };
+  const giveBack = () => {
+    if (!client.current?.send({ type: "releaseControl" })) void post({ type: "releaseControl" });
+  };
+  const tabInput = async (input: ComputerOwnerInput) => {
+    const refusal = await post(input);
+    if (refusal !== null) toast({ type: "error", title: input.type === "closeTab" ? "Couldn't close the tab" : "Couldn't show that tab", description: refusal });
+  };
+  const rules = useBotRules(bot.slug);
+  // A rule made elsewhere (a chat card in another tab or on the phone; this tab hears its own through
+  // notifyRulesChanged): its Allow once runs the open, so the steps change, and the list is read again.
+  const stepsKey = `${String(info?.lastStepAt ?? "")}|${info?.steps.length ?? 0}|${String(info?.steps.at(-1)?.ts ?? "")}`;
+  const lastStepsKey = useRef(stepsKey);
+  const refreshRules = rules.refresh;
+  useEffect(() => {
+    if (lastStepsKey.current === stepsKey) return;
+    lastStepsKey.current = stepsKey;
+    refreshRules();
+  }, [stepsKey, refreshRules]);
+  const sites = useMemo<ReadonlyArray<AllowedSite>>(
+    () => (rules.view?.rules ?? []).flatMap((rule) => (rule.kind === "browser-site" && typeof rule.match.site === "string" ? [{ ruleId: rule.id, site: rule.match.site }] : [])),
+    [rules.view],
+  );
+  const saveDownload = async (id: string): Promise<SaveAnswer> => {
+    const control = launcherControlClient();
+    if (control === null) return { ok: false, error: "Pair with this computer's launcher first." };
+    const result = await control.computer.saveDownload(bot.slug, id);
+    return result.ok ? { ok: true, saved: result.value.saved } : { ok: false, error: result.error };
+  };
+  const deleteDownload = async (id: string): Promise<string | null> => {
+    const control = launcherControlClient();
+    if (control === null) return "Pair with this computer's launcher first.";
+    const result = await control.computer.deleteDownload(bot.slug, id);
+    computer.refresh();
+    return result.ok ? null : result.error;
+  };
+
   const setEnabled = async (enabled: boolean) => {
     const control = launcherControlClient();
     if (control === null) return;
@@ -151,16 +214,17 @@ function Computer(props: { readonly bot: DetailsBot }) {
     if (result.ok) computer.apply(result.value);
     else toast({ type: "error", title: enabled ? "Couldn't turn the computer on" : "Couldn't turn the computer off", description: result.error });
   };
-  const signOut = async () => {
+  const signOut = async (forgetSites: boolean) => {
     const control = launcherControlClient();
     if (control === null) return;
     setSigningOut(true);
-    const result = await control.computer.signOut(bot.slug);
+    const result = await control.computer.signOut(bot.slug, { forgetSites });
     setSigningOut(false);
     setConfirmSignOut(false);
+    if (forgetSites) notifyRulesChanged(bot.slug);
     if (result.ok) {
       computer.refresh();
-      toast({ type: "success", title: `${bot.name} is signed out of every site` });
+      toast({ type: "success", title: forgetSites ? `${bot.name} is signed out of every site and asks again before opening one` : `${bot.name} is signed out of every site` });
     } else toast({ type: "error", title: "Couldn't sign out", description: result.error });
   };
 
@@ -229,6 +293,12 @@ function Computer(props: { readonly bot: DetailsBot }) {
         </span>
       </div>
       <div className="grid shrink-0 place-items-center px-0 pt-2 pb-5 md:px-4">
+        {open ? <ComputerTabs canOperate={canOperate} holding={youHaveControl} onClose={(tabId) => void tabInput({ type: "closeTab", tabId })} onView={(tabId) => void tabInput({ type: "viewTab", tabId })} tabs={info?.tabs ?? []} /> : null}
+        {open && youHaveControl && canOperate ? (
+          <div className="w-full max-w-[1100px] px-4 pb-2 md:px-0">
+            <ComputerAddress onOpen={(url) => post({ type: "navigate", url })} url={info?.tabs.find((tab) => tab.viewing)?.url ?? info?.url ?? null} />
+          </div>
+        ) : null}
         {open ? (
           <div
             className="relative w-full max-w-[1100px] overflow-hidden bg-computer-glass md:rounded-lg"
@@ -261,7 +331,9 @@ function Computer(props: { readonly bot: DetailsBot }) {
                     ? `Can't reach the computer right now${computer.status === "error" ? `: ${computer.error}` : "."}`
                     : !info.enabled
                       ? `The computer is off for ${bot.name}. Turn it on to let ${bot.name} use a browser of its own.`
-                      : `Nothing on screen. When ${bot.name} needs a website, it opens it here.`}
+                      : starting || youHaveControl
+                        ? "Starting the browser…"
+                        : `Nothing on screen. When ${bot.name} needs a website, it opens it here. To open one yourself, take over.`}
             </p>
           </div>
         )}
@@ -288,31 +360,24 @@ function Computer(props: { readonly bot: DetailsBot }) {
               Open the card
             </button>
           ) : null}
-          {open && state.connected ? (
-            youHaveControl ? (
-              <button
-                className="inline-flex h-11 items-center gap-2 rounded-full bg-computer-fg px-5 text-[15px] font-semibold text-computer-bg"
-                data-testid="computer-release"
-                onClick={() => client.current?.send({ type: "releaseControl" })}
-                type="button"
-              >
-                Give back
-              </button>
-            ) : (
-              <button
-                className="inline-flex h-11 items-center gap-2 rounded-full bg-computer-fg px-5 text-[15px] font-semibold text-computer-bg disabled:opacity-50"
-                data-testid="computer-take"
-                disabled={taking || !canOperate}
-                onClick={() => {
-                  if (client.current?.send({ type: "takeControl" })) setTaking(true);
-                }}
-                title={canOperate ? undefined : "Pair this phone again to take over."}
-                type="button"
-              >
-                <HandIcon className="size-4" />
-                {taking ? "Taking over…" : "Take over"}
-              </button>
-            )
+          {youHaveControl ? (
+            <button className="inline-flex h-11 items-center gap-2 rounded-full bg-computer-fg px-5 text-[15px] font-semibold text-computer-bg" data-testid="computer-release" onClick={giveBack} type="button">
+              Give back
+            </button>
+          ) : info?.enabled && (!open || state.connected) ? (
+            // Whenever the computer is on, also before the browser runs: taking over starts it.
+            <button
+              className="inline-flex h-11 items-center gap-2 rounded-full bg-computer-fg px-5 text-[15px] font-semibold text-computer-bg disabled:opacity-50"
+              data-state={starting ? "starting" : taking ? "taking" : "idle"}
+              data-testid="computer-take"
+              disabled={taking || starting || !canOperate}
+              onClick={() => void takeOver()}
+              title={canOperate ? undefined : "Pair this phone again to take over."}
+              type="button"
+            >
+              <HandIcon className="size-4" />
+              {starting ? "Starting the browser…" : taking ? "Taking over…" : "Take over"}
+            </button>
           ) : null}
         </div>
       </div>
@@ -331,21 +396,15 @@ function Computer(props: { readonly bot: DetailsBot }) {
             />
           </label>
           {phone ? <p className="m-0 -mt-2 text-[12px] text-computer-faint">Turn it on or off on your computer.</p> : null}
+          <ComputerDownloads canOperate={canOperate} downloads={info.downloads} onDelete={deleteDownload} onSave={saveDownload} />
+          <ComputerSites onRemove={rules.revoke} sites={sites} />
           {info.enabled && info.signedIn.length > 0 ? (
             <div className="grid gap-1.5" data-testid="computer-signed-in">
               <p className="m-0">Signed in to {info.signedIn.join(", ")}</p>
               {confirmSignOut ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-computer-fg">Sign {bot.name} out of every site?</span>
-                  <button className="h-9 rounded-full px-3 text-computer-log" onClick={() => setConfirmSignOut(false)} type="button">
-                    Cancel
-                  </button>
-                  <button className="h-9 rounded-full bg-computer-glass px-3 font-semibold text-computer-fg disabled:opacity-50" data-testid="computer-sign-out-confirm" disabled={signingOut} onClick={() => void signOut()} type="button">
-                    {signingOut ? "Signing out…" : "Sign out"}
-                  </button>
-                </div>
+                <SignOutConfirm botName={bot.name} busy={signingOut} onCancel={() => setConfirmSignOut(false)} onConfirm={(forget) => void signOut(forget)} sites={sites.length} />
               ) : (
-                <button className="h-9 justify-self-start rounded-full bg-computer-glass px-3 text-computer-fg disabled:opacity-50" data-testid="computer-sign-out" disabled={!canOperate} onClick={() => setConfirmSignOut(true)} type="button">
+                <button className="h-9 justify-self-start rounded-full bg-computer-glass px-3 text-computer-fg disabled:opacity-50 max-md:h-11" data-testid="computer-sign-out" disabled={!canOperate} onClick={() => setConfirmSignOut(true)} type="button">
                   Sign out of every site
                 </button>
               )}

@@ -46,7 +46,10 @@ import { AGENT_RULE_NAME, discoverHostAgents, discoverHostSkills, discoverNested
 import { botsPath, botsPathReadAllowed, botsPathWriteDenied, botsProviderEnvironment, botsSandboxSupport, sandboxToolsBin } from "./sandbox.mjs";
 import { agentBrowserStatus, builtInInstanceHomes, builtInInstancesStatus, readT3Settings, textGenerationStatus } from "../t3Settings.mjs";
 import { claudeComputerRules, computerRoot, ensureComputerRoot, NO_COMPUTER_RULES } from "../computer/enable.mjs";
-import { COMPUTER_SERVER } from "../computer/tools.mjs";
+import { claudeToolRule, COMPUTER_SERVER, CONFIRM } from "../computer/tools.mjs";
+
+/** preview_confirm by its rule name: never allowed (the owner's card). */
+const CONFIRM_RULES = CONFIRM.map(claudeToolRule);
 
 export const SETTINGS_FILE = "settings.json";
 /** Claude's own state file in CLAUDE_CONFIG_DIR; holds user-scope `mcpServers`. */
@@ -724,6 +727,9 @@ export function managedRules(
 
   const computerPins = uniqueCommands(computerRules.pins ?? []);
   const computerOn = computerPins.length > 0;
+  // A Bot turned off keeps the read and act tools allowed (claudeComputerRules `off`): its running
+  // session's next call answers "off" instead of asking; no server starts for a new one.
+  const computerAllowed = computerOn || (computerRules.off ?? []).length > 0;
   const allowedMcp = new Set([...allowedMcpServerNames(options), ...(computerOn ? [COMPUTER_SERVER] : [])]);
   // Servers the host is known to slip into Bot sessions (controlPaths `injectedMcpServers`: a
   // wrapper seeding a user-scope server into every new config dir, a server in ~/.mcp.json, which
@@ -838,11 +844,12 @@ export function managedRules(
     ]),
     /**
      * Connector read tools by exact name: the only `mcp__connectors…` allow rules that stay. The
-     * computer's read and act tools by exact name while a Computer is on (the host gates the acts).
+     * computer's read and act tools by exact name while a Computer is on (the host gates the acts),
+     * or one was turned off (its running session's calls answer "off"); never preview_confirm.
      */
     allow: unique([
       ...(connectorRules.allow ?? []).filter((rule) => CONNECTOR_ALLOW_RULE.test(rule)),
-      ...(computerOn ? (computerRules.allow ?? []).filter((rule) => COMPUTER_ALLOW_RULE.test(rule) && !(computerRules.ask ?? []).includes(rule)) : []),
+      ...(computerAllowed ? (computerRules.allow ?? []).filter((rule) => COMPUTER_ALLOW_RULE.test(rule) && !CONFIRM_RULES.includes(rule) && !(computerRules.ask ?? []).includes(rule)) : []),
     ]),
     /**
      * `serverCommand` allowlist entries (pin mode only): each installed Bot's connectors command

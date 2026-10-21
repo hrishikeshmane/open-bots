@@ -111,14 +111,58 @@ export function computerShotOf(item: { readonly toolName: string | null; readonl
   return value?.includeImage === true ? computerShotName(item.nativeId) : null;
 }
 
-/** A preview tool → a sentence; null for status reads that change nothing. */
-export function computerStepText(tool: string, input: Readonly<Record<string, unknown>>): string | null {
+/**
+ * Where a gated navigate stands: "asked" while the owner's OK is pending, refused, or failed;
+ * "allowed" once its confirm went through (the host replayed it). Absent: not gated.
+ */
+export type NavigateGate = "asked" | "allowed";
+
+/** The acts a confirm can follow: the one it is for is the latest of these before it. */
+const ACTS: ReadonlySet<string> = new Set(["preview_navigate", "preview_open", "preview_click", "preview_type", "preview_press", "preview_select"]);
+
+/**
+ * The gated navigates of a thread, by item id (computer-use phase 2): a `preview_navigate` whose
+ * next act in its run is the computer's `preview_confirm` of an open ("Open <site>? <url>", the
+ * host's navigateSummary). The navigate's own output is not in the chat (T3 keeps only ids of a
+ * tool's output), so the confirm decides: "allowed" once it completed without an error (the owner
+ * allowed it and the host replayed the navigate), else "asked" (waiting, denied, or refused).
+ */
+export function computerNavigateGates(items: ReadonlyArray<ChatItem>): ReadonlyMap<string, NavigateGate> {
+  const gates = new Map<string, NavigateGate>();
+  /** Per run: the latest act and whether it is a navigate. */
+  const lastAct = new Map<string | null, { readonly id: string; readonly navigate: boolean }>();
+  for (const item of items) {
+    if (item.kind !== "tool") continue;
+    const tool = computerToolOfItem(item);
+    if (tool === null) continue;
+    if (ACTS.has(tool)) {
+      lastAct.set(item.runId, { id: item.id, navigate: tool === "preview_navigate" });
+      continue;
+    }
+    if (tool !== "preview_confirm" || !isComputerConfirm(item.toolName, item.toolSource?.key ?? null)) continue;
+    const act = lastAct.get(item.runId);
+    const input = item.input.kind === "object" ? item.input.value : {};
+    if (act === undefined || !act.navigate || !/^Open \S+\? /.test(computerConfirmSummary(input) ?? "")) continue;
+    const allowed = item.status === "completed" && !item.outputFailed;
+    gates.set(act.id, allowed ? "allowed" : "asked");
+    // A later confirm (the Bot asked again) decides from here on; a newer act starts over.
+    if (allowed) lastAct.delete(item.runId);
+  }
+  return gates;
+}
+
+/**
+ * A preview tool → a sentence; null for status reads that change nothing. `gate`: a gated
+ * navigate's state (computerNavigateGates): "Asked to open example.com" until it is allowed.
+ */
+export function computerStepText(tool: string, input: Readonly<Record<string, unknown>>, gate: NavigateGate | null = null): string | null {
   const name = computerToolOf(tool) ?? tool.replace(/^t3_/, "");
   const element = target(input);
   switch (name) {
     case "preview_open":
       return siteOf(input.url) ? `Opened ${siteOf(input.url)}` : "Opened a browser tab";
     case "preview_navigate":
+      if (gate === "asked") return siteOf(input.url) ? `Asked to open ${siteOf(input.url)}` : "Asked to open a page";
       return siteOf(input.url) ? `Went to ${siteOf(input.url)}` : "Went to a page";
     case "preview_click":
       return element ? `Clicked ${element}` : "Clicked on the page";
@@ -162,11 +206,12 @@ export function computerStepText(tool: string, input: Readonly<Record<string, un
 /** The thread's browser steps, oldest first (at most `limit`, the latest). */
 export function computerSteps(items: ReadonlyArray<ChatItem>, options: { readonly locale?: string; readonly timeZone?: string; readonly limit?: number } = {}): ReadonlyArray<ComputerStep> {
   const steps: Array<ComputerStep> = [];
+  const gates = computerNavigateGates(items);
   for (const item of items) {
     const tool = item.kind === "tool" ? computerToolOfItem(item) : null;
     if (item.kind !== "tool" || tool === null) continue;
     const input = item.input.kind === "object" ? item.input.value : {};
-    const text = computerStepText(tool, input);
+    const text = computerStepText(tool, input, gates.get(item.id) ?? null);
     if (text === null) continue;
     const at = item.startedAt ?? item.updatedAt;
     steps.push({

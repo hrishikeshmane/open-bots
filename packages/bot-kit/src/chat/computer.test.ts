@@ -1,7 +1,8 @@
 import type { ChatItem } from "@open-bots/t3-adapter/types";
 import { describe, expect, it } from "vite-plus/test";
 
-import { computerShotName, computerShotOf, computerSteps, computerStepText, computerToolOf, isComputerConfirm, isComputerConfirmApproval, isComputerConfirmPrompt, isComputerTool, lastComputerActivity, siteOf } from "./computer.ts";
+import { computerNavigateGates, computerShotName, computerShotOf, computerSteps, computerStepText, computerToolOf, isComputerConfirm, isComputerConfirmApproval, isComputerConfirmPrompt, isComputerTool, lastComputerActivity, siteOf } from "./computer.ts";
+import { stepFor } from "./steps.ts";
 
 const tool = (id: string, t3Tool: string | null, value: Record<string, unknown>, status = "completed", minute = 41): ChatItem =>
   ({
@@ -105,5 +106,45 @@ describe("OpenBots' own computer tools", () => {
     expect(isComputerConfirmApproval({ requestKind: "command", prompt: 'mcp__computer__preview_confirm: {"token":"cu_A","summary":"s"}' }, null)).toBe(true);
     expect(isComputerConfirmApproval({ requestKind: "command", prompt: "rm -rf x" }, null)).toBe(false);
     expect(isComputerConfirmPrompt('Allow the computer MCP server to run tool "preview_confirm"?')).toBe(true);
+  });
+});
+
+describe("a gated navigate: asked until allowed", () => {
+  const ours = (id: string, name: string, value: Record<string, unknown>, over: Record<string, unknown> = {}): ChatItem =>
+    ({ ...(tool(id, null, value) as unknown as Record<string, unknown>), toolName: `mcp__computer__${name}`, toolSource: { key: "mcp:computer", name: "Computer", kind: "integration" }, ...over }) as unknown as ChatItem;
+  const OPEN = { token: "cu_AAAAAAAAAAAAAAAAAAAAAA", summary: "Open example.com? https://example.com/" };
+  const navigate = ours("n", "preview_navigate", { url: "example.com" });
+  const labels = (items: ReadonlyArray<ChatItem>) => computerSteps(items, { timeZone: "UTC" }).map((step) => step.text);
+
+  it("says Asked to open while its confirm waits, is denied or refused, and Went to once the confirm went through", () => {
+    expect(labels([navigate])).toEqual(["Went to example.com"]);
+    expect(labels([navigate, ours("c", "preview_confirm", OPEN, { status: "running" })])[0]).toBe("Asked to open example.com");
+    expect(labels([navigate, ours("c", "preview_confirm", OPEN, { status: "failed" })])[0]).toBe("Asked to open example.com");
+    expect(labels([navigate, ours("c", "preview_confirm", OPEN, { outputFailed: true })])[0]).toBe("Asked to open example.com");
+    expect(labels([navigate, ours("c", "preview_confirm", OPEN)])[0]).toBe("Went to example.com");
+    // Asked again after a refusal, then allowed: the latest confirm decides.
+    expect(labels([navigate, ours("c1", "preview_confirm", OPEN, { outputFailed: true }), ours("c2", "preview_confirm", OPEN)])[0]).toBe("Went to example.com");
+    expect(computerNavigateGates([navigate, ours("c", "preview_confirm", OPEN, { status: "running" })]).get("n")).toBe("asked");
+  });
+
+  it("only a confirm to open, right after the navigate in its run, is the navigate's", () => {
+    const send = { token: OPEN.token, summary: "Send data (POST) to example.com? https://example.com/f" };
+    expect(computerNavigateGates([navigate, ours("c", "preview_confirm", send, { status: "running" })]).size).toBe(0);
+    // A click came between: the confirm is the click's (a link it followed).
+    expect(computerNavigateGates([navigate, ours("k", "preview_click", { ref: "e1" }), ours("c", "preview_confirm", OPEN, { status: "running" })]).size).toBe(0);
+    // Reads in between don't change whose it is.
+    expect(computerNavigateGates([navigate, ours("s", "preview_snapshot", {}), ours("c", "preview_confirm", OPEN, { status: "running" })]).get("n")).toBe("asked");
+    // Another run's confirm is not this navigate's.
+    expect(computerNavigateGates([navigate, ours("c", "preview_confirm", OPEN, { status: "running", runId: "r2" })]).size).toBe(0);
+    // Another server's preview_confirm is not the computer's.
+    const other = { ...(ours("c", "preview_confirm", OPEN, { status: "running" }) as unknown as Record<string, unknown>), toolName: "preview_confirm", toolSource: { key: "mcp:other", name: "Other", kind: "integration" } } as unknown as ChatItem;
+    expect(computerNavigateGates([navigate, other]).size).toBe(0);
+  });
+
+  it("the chat's step row follows the gate (stepFor's navigateGate)", () => {
+    expect(stepFor(navigate, { navigateGate: "asked" })?.label).toBe("Asked to open example.com");
+    expect(stepFor(navigate, { navigateGate: "allowed" })?.label).toBe("Went to example.com");
+    expect(stepFor(navigate)?.label).toBe("Went to example.com");
+    expect(computerStepText("preview_navigate", {}, "asked")).toBe("Asked to open a page");
   });
 });

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Computer use phase 1 end to end through REAL T3 with a STUB model (docs/hld/computer-use.md): no
+// Computer use phases 1 and 2 end to end through REAL T3 with a STUB model (docs/hld/computer-use.md): no
 // model call, no credentials. A private throwaway stack (this checkout's launcher, a scratch state
 // dir under ~/opne-bots-dev/scratch, T3 on --t3-port, its control API on --control-port, the BUILT
 // bot-web on --web-port; never 3773/3774 or the shared 4773/4779/5174) runs a claude-bots Bot on the
@@ -7,29 +7,41 @@
 // the last tool results from each request to build its next call (the token and summary of a
 // needs_approval answer go back verbatim in preview_confirm).
 //
-// The Bot's own browser opens two fixture sites, `news.test` and `shop.test`, served by one
-// loopback server on --fixture-port. They are reachable only through the computer proxy's explicit
+// The Bot's own browser opens the fixture sites `news.test`, `shop.test` and `pop.test`, served by
+// one loopback server on --fixture-port. They are reachable only through the computer proxy's explicit
 // test allow (a dev launcher with OPEN_BOTS_COMPUTER_TEST_ALLOW set, for this private launcher only;
 // computer/proxy.mjs). In order:
 //   on:       Computer on through PUT /v1/bots/:bot/computer; the settings pin and allow the server;
+//   first:    Take over before the Bot opened anything (the browser starts on about:blank), type
+//             news.test into the address field (a local address is refused there), Give back → the
+//             Bot's snapshot sees that page;
 //   open:     preview_navigate http://news.test/ → needs_approval → preview_confirm {token, summary} →
-//             the card "Allow this in the browser?" with the summary, the token nowhere in the page →
-//             Allow once in bot-web → the navigation replays → preview_snapshot {includeImage} → the
-//             chat's step rows (bot-kit computerStepText) and the thumbnail (shots/<nativeId>.jpg);
+//             the card "Allow this in the browser?" with the summary, the token nowhere in the page,
+//             Allow once / Allow for this site / Deny → Allow for this site in bot-web (a browser-site
+//             rule) → the navigation replays → preview_snapshot {includeImage} → the chat's step rows
+//             ("Went to news.test") and the thumbnail (shots/<nativeId>.jpg);
+//   ruled:    a new chat (a new session, no grant) opens news.test with no card; "Sites this Bot may use";
 //   page:     Details › Computer: the live page (a painted frame), the site, the steps;
+//   popup:    the Bot clicks a target=_blank link to pop.test → needs_approval → Allow once → a second
+//             tab; the tab strip shows two tabs, the Bot's marked;
 //   held:     Take over → controller "you", "You're using the computer"; the Bot's preview_click
-//             answers owner_has_control; Give back → the next click works;
-//   shop:     a second site asks again; it sets a cookie → "Signed in to shop.test";
-//             Sign out of every site empties it;
-//   off:      the UI switch turns it off → the tool answers "off"; the settings no longer allow it.
-// With --shots DIR: the Computer page on / held / off / phone (390), dark and light, the card and
-// the chat with its thumbnail.
+//             answers owner_has_control; the owner closes the other tab; Give back → the next click works;
+//   download: the Bot opens a file twice → two downloads in the quarantine (0600); Save copies one
+//             into the Bot folder's downloads/ ("Saved to downloads/report.txt"); Delete removes the other;
+//   deny:     a navigate the owner denies reads "Asked to open deny.test" in the chat;
+//   shop:     a second site asks again (Allow for this site); it sets a cookie → "Signed in to shop.test";
+//             Remove one site; Sign out of every site with "Also forget the sites" empties both;
+//   off:      the UI switch turns it off → the running session's tool answers "The computer is off for
+//             this Bot."; a new chat lists no computer tools; the settings pin and ask nothing.
+// With --shots DIR: the Computer page Take over first / on / held / off / phone (390), dark and
+// light, the cards (site-card: Allow for this site), the downloads, the tabs, the chat with its thumbnail.
 //
 //   node scripts/ws.mjs build @open-bots/bot-web                    # the production build (B1)
 //   node scripts/qa/computer-e2e.ts [--t3-port 4551 --control-port 4552 --web-port 5551 --fixture-port 4553]
+//        (phase 2's QA used --t3-port 4651 --control-port 4652 --web-port 5651 --fixture-port 4653)
 //        [--out DIR] [--shots DIR] [--claude <native binary>] [--keep]
 //
-// About 3 minutes. Stops the private launcher (its browsers with it), the stub, the fixture server
+// About 4 minutes. Stops the private launcher (its browsers with it), the stub, the fixture server
 // and Chrome; deletes the state unless --keep.
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -64,7 +76,7 @@ const { values } = parseArgs({
   },
 });
 for (const port of [values["t3-port"], values["control-port"], values["web-port"], values["fixture-port"]]) {
-  if (["3773", "3774", "4773", "4779", "5174"].includes(port!)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's T3; 4773/4779/5174 the shared server)`);
+  if (["3773", "3774", "4773", "4779", "5174", "4883", "4889", "5284", "4983", "4989", "5384", "5083", "5089", "5484", "4412"].includes(port!)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's T3; 4773/4779/5174 the shared server; the rest other stacks')`);
 }
 if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
 const native = findNativeClaude(values.claude) as { path?: string; version?: string; error?: string };
@@ -95,12 +107,21 @@ const web = `http://127.0.0.1:${values["web-port"]}`;
 const PAGE = (title: string, color: string, body: string) =>
   `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>body{font:18px system-ui,sans-serif;margin:0;background:${color};color:#111}main{padding:48px}h1{font-size:44px;margin:0 0 16px}a{display:inline-block;margin-top:24px;padding:12px 20px;background:#111;color:#fff;border-radius:8px;text-decoration:none}</style></head><body><main>${body}</main></body></html>`;
 const fixtureHits: Array<string> = [];
+const REPORT = "Quarterly report: three stories.\n";
 const fixture = http.createServer((req, res) => {
   const host = String(req.headers.host ?? "").split(":")[0]!.toLowerCase();
   fixtureHits.push(`${req.method} ${host}${req.url}`);
   if (host === "news.test") {
     const more = req.url?.startsWith("/more");
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(PAGE(more ? "More news" : "Morning news", "#fde68a", more ? `<h1>More news</h1><p>The second page.</p>` : `<h1>Morning news</h1><p>Three stories for today.</p><a id="more" href="/more">More stories</a>`));
+    if (req.url === "/report.txt") {
+      res.writeHead(200, { "content-type": "text/plain", "content-disposition": 'attachment; filename="report.txt"' }).end(REPORT);
+      return;
+    }
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(PAGE(more ? "More news" : "Morning news", "#fde68a", more ? `<h1>More news</h1><p>The second page.</p>` : `<h1>Morning news</h1><p>Three stories for today.</p><a id="more" href="/more">More stories</a> <a id="pop" href="http://pop.test/" target="_blank">Pop-up page</a>`));
+    return;
+  }
+  if (host === "pop.test") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(PAGE("Pop-up page", "#bfdbfe", `<h1>Pop-up page</h1><p>Opened in a new tab.</p>`));
     return;
   }
   if (host === "shop.test") {
@@ -113,7 +134,7 @@ await new Promise<void>((resolve, reject) => {
   fixture.once("error", reject);
   fixture.listen(Number(values["fixture-port"]), "127.0.0.1", () => resolve());
 });
-const TEST_ALLOW = JSON.stringify(["news.test", "shop.test"].map((host) => ({ host, port: 80, to: `127.0.0.1:${values["fixture-port"]}` })));
+const TEST_ALLOW = JSON.stringify(["news.test", "shop.test", "pop.test"].map((host) => ({ host, port: 80, to: `127.0.0.1:${values["fixture-port"]}` })));
 
 // ---- the stub model (Anthropic Messages, streamed) -----------------------------------------------
 type Step = { readonly name: string; readonly input: Record<string, unknown> } | null;
@@ -135,6 +156,13 @@ const SCRIPTS: Record<string, (seen: ReadonlyArray<string>) => Step> = {
   click: (seen) => (seen.length === 0 ? { name: "mcp__computer__preview_click", input: { selector: "#more" } } : null),
   shop: (seen) => (seen.length === 0 ? nav("http://shop.test/") : seen.length === 1 ? confirmOf(seen[0]!) : null),
   status: (seen) => (seen.length === 0 ? { name: "mcp__computer__preview_status", input: {} } : null),
+  // Phase 2: the Bot after the owner took over first; a new chat under a saved site rule; a popup; downloads; a denied open.
+  peek: (seen) => (seen.length === 0 ? { name: "mcp__computer__preview_snapshot", input: {} } : null),
+  ruled: (seen) => (seen.length === 0 ? nav("http://news.test/more") : null),
+  popup: (seen) => (seen.length === 0 ? nav("http://news.test/") : seen.length === 1 ? { name: "mcp__computer__preview_click", input: { selector: "#pop" } } : seen.length === 2 ? confirmOf(seen[1]!) : null),
+  download: (seen) => (seen.length < 2 ? nav("http://news.test/report.txt") : null),
+  deny: (seen) => (seen.length === 0 ? nav("http://deny.test/") : seen.length === 1 ? confirmOf(seen[0]!) : null),
+  fresh: (seen) => (seen.length === 0 ? { name: "mcp__computer__preview_status", input: {} } : null),
 };
 const textOf = (content: unknown): string =>
   typeof content === "string" ? content : Array.isArray(content) ? content.map((block) => (block && typeof block === "object" && (block as { type?: unknown }).type === "text" ? String((block as { text?: unknown }).text ?? "") : "")).join("\n") : "";
@@ -314,27 +342,35 @@ try {
   await chat.goto(`${web}/bots/${slug}`);
   await chat.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
 
-  const chatNow = () => withT3Script(t3(), (client) => client.threadChat(threadId)) as Promise<ThreadChatView>;
+  const chatNow = (thread: string = threadId) => withT3Script(t3(), (client) => client.threadChat(thread)) as Promise<ThreadChatView>;
   /** Waits for the turn to end (not working, no card open). */
-  const turnDone = async (ms = 60_000) => {
+  const turnDone = async (ms = 60_000, thread: string = threadId) => {
     await sleep(1500);
     const deadline = Date.now() + ms;
     while (Date.now() < deadline) {
-      const view = await chatNow();
+      const view = await chatNow(thread);
       if (!view.activity.working && view.pending.approvals.length === 0) return true;
       await sleep(400);
     }
     return false;
   };
-  const send = (text: string) => withT3Script(t3(), (client) => client.send(threadId, text));
+  const send = (text: string, thread: string = threadId) => withT3Script(t3(), (client) => client.send(thread, text));
+  /** A new chat with the Bot (a new Claude session: no grant of the first chat's applies). */
+  const newChat = async (title: string) => withT3Script(t3(), (client) => client.launchThread({ projectId, title, model: MODEL, runtimeMode: "approval-required" }));
   const CARD = `[...document.querySelectorAll('[data-testid=approval-card]')].find((card) => card.innerText.includes('Allow this in the browser?'))`;
-  const cardInfo = () => chat.evaluate(`(() => { const card = ${CARD}; if (!card) return null; return { text: card.innerText, actions: [...card.querySelectorAll('[data-decision]')].map((button) => button.dataset.decision) }; })()`) as Promise<{ text: string; actions: Array<string> } | null>;
-  /** The card, approved through bot-web: its summary checked, the token nowhere in the page. */
-  const approveCard = async (label: string, summary: string, token: () => string | null, shotName?: string) => {
+  const cardInfo = () => chat.evaluate(`(() => { const card = ${CARD}; if (!card) return null; const site = card.querySelector('[data-testid=approval-site-allow]'); return { text: card.innerText, actions: [...card.querySelectorAll('[data-decision]')].map((button) => button.dataset.decision), site: site ? site.innerText.trim() : null }; })()`) as Promise<{ text: string; actions: Array<string>; site: string | null } | null>;
+  /**
+   * The card, answered through bot-web: its summary checked, the token nowhere in the page. A
+   * navigation's card offers Allow once, Allow for this site and Deny (never "Always allow").
+   * `decision`: accept (Allow once), site (Allow for this site) or decline (Deny).
+   */
+  const approveCard = async (label: string, summary: string, token: () => string | null, { shotName, decision = "accept" }: { shotName?: string; decision?: "accept" | "site" | "decline" } = {}) => {
     const shown = await waitTrue(chat, `!!(${CARD})`, 60_000);
+    // The site button waits on the launcher's rule check.
+    if (shown) await waitTrue(chat, `!!(${CARD})?.querySelector('[data-testid=approval-site-allow]')`, 10_000);
     const card = shown ? await cardInfo() : null;
     check(`${label}: the card reads "Allow this in the browser?" with the host's summary`, card !== null && card.text.includes(summary), card ?? "no card");
-    check(`${label}: it offers Allow once and Deny only`, card !== null && card.actions.includes("accept") && card.actions.includes("decline") && !card.actions.includes("always"), card?.actions);
+    check(`${label}: it offers Allow once, Allow for this site and Deny (no "Always allow")`, card !== null && card.actions.includes("accept") && card.actions.includes("decline") && card.site === "Allow for this site" && !/Always allow/i.test(card.text), card);
     const value = token();
     const page = (await chat.evaluate(`({ text: document.body.innerText, html: document.documentElement.outerHTML })`)) as { text: string; html: string };
     check(`${label}: the token is nowhere in the page (text or markup)`, value !== null && !page.text.includes(value) && !page.html.includes(value) && !/"token"\s*:\s*"cu_/.test(page.text), value ?? "no token seen by the stub");
@@ -347,34 +383,113 @@ try {
       await chat.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
       await sleep(300);
     }
-    if (shotName) await shot(chat, shotName);
-    const clicked = (await chat.evaluate(`(() => { const button = (${CARD})?.querySelector('[data-decision=accept]'); if (!button) return false; button.click(); return true; })()`)) as boolean;
-    check(`${label}: Allow once pressed in bot-web`, clicked);
+    if (shotName) {
+      await chat.evaluate(`(${CARD})?.scrollIntoView({ block: 'center' })`);
+      await shot(chat, shotName);
+    }
+    const selector = decision === "site" ? "[data-testid=approval-site-allow]" : `[data-decision=${decision}]`;
+    const clicked = (await chat.evaluate(`(() => { const button = (${CARD})?.querySelector(${JSON.stringify(selector)}); if (!button) return false; button.click(); return true; })()`)) as boolean;
+    check(`${label}: ${decision === "site" ? "Allow for this site" : decision === "accept" ? "Allow once" : "Deny"} pressed in bot-web`, clicked);
   };
-  const tokenSeen = (script: string) => () => /token "(cu_[A-Za-z0-9_-]{22})"/.exec(stubSeen[script]?.[0] ?? "")?.[1] ?? null;
+  const tokenSeen = (script: string, at = 0) => () => /token "(cu_[A-Za-z0-9_-]{22})"/.exec(stubSeen[script]?.[at] ?? "")?.[1] ?? null;
+  const browserRules = async () => {
+    const listed = await control.rules.list(slug);
+    return listed.ok ? listed.value.rules.filter((rule) => rule.kind === "browser-site").map((rule) => ({ id: rule.id, site: String((rule.match as { site?: unknown }).site ?? "") })) : [];
+  };
+  const viewState = (target: Page) => target.evaluate(`document.querySelector('[data-testid=computer-view]')?.dataset.state`) as Promise<string | undefined>;
+  /** Types into the address field and presses Enter (real key events: the field's own handler). */
+  const typeAddress = async (target: Page, text: string) => {
+    await target.evaluate(`(() => { const input = document.querySelector('[data-testid=computer-address]'); input.focus(); input.select(); return true; })()`);
+    await target.send("Input.insertText", { text });
+    await sleep(200);
+    for (const type of ["keyDown", "keyUp"]) await target.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
+  };
+  const statusNow = async () => {
+    const status = await control.computer.status(slug);
+    return status.ok ? status.value : null;
+  };
+  const waitStatus = async (test: (status: NonNullable<Awaited<ReturnType<typeof statusNow>>>) => boolean, ms = 20_000) => {
+    const deadline = Date.now() + ms;
+    let last = await statusNow();
+    while (Date.now() < deadline) {
+      if (last !== null && test(last)) return last;
+      await sleep(300);
+      last = await statusNow();
+    }
+    return last;
+  };
+  const painted = `(() => { const canvas = document.querySelector('[data-testid=computer-screen]'); if (!canvas || canvas.width < 10 || canvas.classList.contains('opacity-0')) return false; const blank = document.createElement('canvas'); blank.width = canvas.width; blank.height = canvas.height; return canvas.toDataURL() !== blank.toDataURL(); })()`;
 
-  // ---- open: gate, card, replay, snapshot with a thumbnail -----------------------------------------
+  // ---- first: Take over before the Bot opened anything --------------------------------------------
+  const computerUrl = `${web}/bots/${slug}/computer`;
+  const page = await chrome.newPage({ width: 1440, height: 900 });
+  await page.goto(computerUrl);
+  await page.waitFor("[data-testid=computer-view]", { timeout: 30_000 });
+  const firstBefore = await statusNow();
+  const takeShown = await waitTrue(page, `document.querySelector('[data-testid=computer-take]')?.dataset.state === 'idle' && !document.querySelector('[data-testid=computer-take]').disabled`, 15_000);
+  check("first: Take over shows while the Computer is on, before the browser runs", takeShown && firstBefore !== null && firstBefore.running === false, { running: firstBefore?.running, state: await viewState(page) });
+  await page.click("[data-testid=computer-take]");
+  const firstHeld = await waitTrue(page, `document.querySelector('[data-testid=computer-view]')?.dataset.state === 'control'`, 40_000);
+  const firstStatus = await statusNow();
+  check("first: pressing it starts the browser on a blank page and gives you the controller", firstHeld && firstStatus !== null && firstStatus.controller === "you" && firstStatus.running === true && (firstStatus.url === "about:blank" || firstStatus.url === null), firstStatus && { controller: firstStatus.controller, running: firstStatus.running, url: firstStatus.url });
+  const address = (await page.evaluate(`(() => { const input = document.querySelector('[data-testid=computer-address]'); return input ? { value: input.value, placeholder: input.placeholder } : null; })()`)) as { value: string; placeholder: string } | null;
+  check(`first: an empty address field "Type an address" while you hold it`, address !== null && address.value === "" && address.placeholder === "Type an address", address);
+  if (shotsDir) {
+    for (const dark of [true, false]) {
+      const themed = await chrome.newPage({ width: 1440, height: 900, dark });
+      await themed.goto(computerUrl);
+      await waitTrue(themed, `document.querySelector('[data-testid=computer-view]')?.dataset.state === 'control'`, 15_000);
+      await waitTrue(themed, painted, 15_000);
+      await shot(themed, `takeover-first-${dark ? "dark" : "light"}`);
+      await themed.close();
+    }
+  }
+  await typeAddress(page, "http://127.0.0.1:9/");
+  const localRefused = await waitTrue(page, `(document.querySelector('[data-testid=computer-address-error]')?.innerText ?? '').includes('on this computer or its network')`, 10_000);
+  check("first: a local address typed there is refused with the sentence (nothing opened)", localRefused, await page.evaluate(`document.querySelector('[data-testid=computer-address-error]')?.innerText ?? null`));
+  const hitsFirst = fixtureHits.length;
+  await typeAddress(page, "http://news.test/");
+  const ownerOpened = await waitStatus((status) => status.url === "http://news.test/");
+  check("first: the address you type opens there (no card: your own browsing)", ownerOpened?.url === "http://news.test/" && fixtureHits.slice(hitsFirst).some((hit) => hit === "GET news.test/") && (ownerOpened?.pending ?? []).length === 0, { url: ownerOpened?.url, hits: fixtureHits.slice(hitsFirst) });
+  const ownerLog = await waitTrue(page, `(document.querySelector('[data-testid=computer-log]')?.innerText ?? '').includes('You opened http://news.test/')`, 10_000);
+  check(`first: the steps say "You opened http://news.test/"`, ownerLog, await page.evaluate(`document.querySelector('[data-testid=computer-log]')?.innerText ?? null`));
+  if (shotsDir) await shot(page, "takeover-address");
+  await page.click("[data-testid=computer-release]");
+  const firstBack = await waitStatus((status) => status.controller === "agent", 15_000);
+  check("first: Give back hands it to the Bot", firstBack?.controller === "agent", firstBack?.controller);
+  await send("SCRIPT-peek");
+  check("first: the turn finishes", await turnDone());
+  check("first: the Bot's snapshot sees the page you opened (Morning news)", (stubSeen.peek?.[0] ?? "").includes("Morning news"), (stubSeen.peek?.[0] ?? "").slice(0, 300));
+
+  // ---- open: gate, card (Allow for this site), replay, snapshot with a thumbnail --------------------
   await send("SCRIPT-open");
-  await approveCard("open", "Open news.test? http://news.test/", tokenSeen("open"), "confirm-card");
+  await approveCard("open", "Open news.test? http://news.test/", tokenSeen("open"), { shotName: "site-card", decision: "site" });
   check("open: the turn finishes", await turnDone(90_000));
   check("open: Claude offered the computer's tools (and no preview_open)", (stubTools.open ?? []).includes("mcp__computer__preview_navigate") && (stubTools.open ?? []).includes("mcp__computer__preview_confirm") && !(stubTools.open ?? []).includes("mcp__computer__preview_open"), stubTools.open);
   const openSeen = stubSeen.open ?? [];
   check("open: the navigate answered needs_approval with a token and the summary", /needs the owner's approval/.test(openSeen[0] ?? "") && /token "cu_/.test(openSeen[0] ?? "") && (openSeen[0] ?? "").includes('summary "Open news.test? http://news.test/"'), openSeen[0]);
-  check("open: after Allow, the confirm replayed the navigation", /^Allowed by the owner\. Opened http:\/\/news\.test\//.test(openSeen[1] ?? ""), openSeen[1]);
+  check("open: after Allow for this site, the confirm replayed the navigation", /^Allowed by the owner\. Opened http:\/\/news\.test\//.test(openSeen[1] ?? ""), openSeen[1]);
   check("open: the snapshot answered with the page and a screenshot name", (openSeen[2] ?? "").includes("Morning news") && /Screenshot: toolu_stub_open_2_\d+\.jpg/.test(openSeen[2] ?? ""), (openSeen[2] ?? "").slice(-300));
   check("open: the fixture site was reached through the proxy", fixtureHits.some((hit) => hit.startsWith("GET news.test/")), fixtureHits);
+  const newsRules = await browserRules();
+  check("open: Allow for this site saved a browser-site rule for news.test", newsRules.some((rule) => rule.site === "news.test"), newsRules);
   const shotName = /Screenshot: (toolu_stub_open_2_\d+\.jpg)/.exec(openSeen[2] ?? "")?.[1] ?? null;
   const shotFile = shotName ? path.join(scratch, "computer", slug, "shots", shotName) : null;
   check("open: shots/<nativeId>.jpg is on disk (a JPEG)", shotFile !== null && fs.existsSync(shotFile) && fs.readFileSync(shotFile).subarray(0, 2).toString("hex") === "ffd8", shotFile);
   // The chat: expand the run's folds, then the step rows and the thumbnail.
   const expand = `(() => { for (const button of document.querySelectorAll('[data-testid=worked-toggle][aria-expanded=false], [data-testid=step-group][aria-expanded=false]')) button.click(); return true; })()`;
-  await chat.evaluate(expand);
-  await sleep(600);
-  await chat.evaluate(expand);
-  const expected = [computerStepText("mcp__computer__preview_navigate", { url: "http://news.test/" }), computerStepText("mcp__computer__preview_snapshot", { includeImage: true })].filter((text): text is string => text !== null);
+  const stepListText = async () => {
+    await chat.evaluate(expand);
+    await sleep(600);
+    await chat.evaluate(expand);
+    return (await chat.evaluate(`[...document.querySelectorAll('[data-testid=step-list]')].map((list) => list.innerText).join(' | ')`)) as string;
+  };
+  await stepListText();
+  const expected = [computerStepText("mcp__computer__preview_navigate", { url: "http://news.test/" }, "allowed"), computerStepText("mcp__computer__preview_snapshot", { includeImage: true })].filter((text): text is string => text !== null);
   const stepsShown = await waitTrue(chat, `(() => { const text = [...document.querySelectorAll('[data-testid=step-list]')].map((list) => list.innerText).join('\\n'); return ${JSON.stringify(expected)}.every((label) => text.includes(label)); })()`, 15_000);
-  const stepText = (await chat.evaluate(`[...document.querySelectorAll('[data-testid=step-list]')].map((list) => list.innerText).join(' | ')`)) as string;
-  check(`open: the chat shows the step rows (${expected.join(", ")})`, stepsShown, stepText.slice(0, 400));
+  const stepText = await stepListText();
+  check(`open: the chat shows the step rows (${expected.join(", ")})`, stepsShown && expected[0] === "Went to news.test", stepText.slice(0, 400));
+  check(`open: once allowed, the navigate no longer reads "Asked to open news.test"`, !stepText.includes("Asked to open news.test"), stepText.slice(0, 400));
   const thumb = await waitTrue(chat, `(() => { const img = document.querySelector('[data-testid=computer-shot] img'); return !!img && img.complete && img.naturalWidth > 0; })()`, 15_000);
   const thumbInfo = await chat.evaluate(`(() => { const img = document.querySelector('[data-testid=computer-shot] img'); return img ? { w: img.naturalWidth, h: img.naturalHeight, alt: img.alt } : null; })()`);
   check("open: the snapshot's tool row has its thumbnail (loaded, naturalWidth > 0)", thumb, thumbInfo);
@@ -385,13 +500,31 @@ try {
   const noToken = (await chat.evaluate(`!/cu_[A-Za-z0-9_-]{22}/.test(document.body.innerText + document.documentElement.outerHTML)`)) as boolean;
   check("open: no token anywhere in the chat after the run", noToken);
 
-  // ---- page: Details › Computer ------------------------------------------------------------------
-  const computerUrl = `${web}/bots/${slug}/computer`;
-  const page = await chrome.newPage({ width: 1440, height: 900 });
+  // ---- ruled: a new chat (a new session, no grant) opens the ruled site with no card -------------
+  const threadB = await newChat("Scout, again");
+  await send("SCRIPT-ruled", threadB);
+  let ruledCard: unknown = null;
+  const ruledDeadline = Date.now() + 8_000;
+  while (Date.now() < ruledDeadline && ruledCard === null) {
+    const pending = (await chatNow(threadB)).pending.approvals;
+    if (pending.length > 0) ruledCard = pending.map((approval) => ({ kind: approval.requestKind, prompt: approval.prompt }));
+    else await sleep(300);
+  }
+  check("ruled: no card asks in the new chat", ruledCard === null, ruledCard);
+  check("ruled: the turn finishes", await turnDone(60_000, threadB));
+  check("ruled: the new session's navigate to news.test answers without needs_approval (Opened)", /^Opened http:\/\/news\.test\/more/.test(stubSeen.ruled?.[0] ?? "") && !/needs the owner's approval/.test(stubSeen.ruled?.[0] ?? ""), stubSeen.ruled?.[0]);
+  const ruledSteps = await statusNow();
+  check(`ruled: the steps say "(allowed for this site)"`, (ruledSteps?.steps ?? []).some((step) => step.text === "Opened http://news.test/more (allowed for this site)"), (ruledSteps?.steps ?? []).slice(-3).map((step) => step.text));
+  // The page reads the Bot's rules when it opens (a rule saved from a card while it is open shows on the next open).
   await page.goto(computerUrl);
   await page.waitFor("[data-testid=computer-view]", { timeout: 30_000 });
-  const painted = `(() => { const canvas = document.querySelector('[data-testid=computer-screen]'); if (!canvas || canvas.width < 10 || canvas.classList.contains('opacity-0')) return false; const blank = document.createElement('canvas'); blank.width = canvas.width; blank.height = canvas.height; return canvas.toDataURL() !== blank.toDataURL(); })()`;
-  check("page: the live page is visible (a painted frame)", await waitTrue(page, painted, 25_000), await page.evaluate(`document.querySelector('[data-testid=computer-view]')?.dataset.state`));
+  const sitesShown = await waitTrue(page, `!!document.querySelector('[data-testid=computer-sites] [data-testid=computer-site][data-site="news.test"]')`, 15_000);
+  check(`ruled: the Computer page lists news.test under "Sites this Bot may use"`, sitesShown, await page.evaluate(`document.querySelector('[data-testid=computer-sites]')?.innerText ?? null`));
+
+  // ---- page: Details › Computer ------------------------------------------------------------------
+  await page.goto(computerUrl);
+  await page.waitFor("[data-testid=computer-view]", { timeout: 30_000 });
+  check("page: the live page is visible (a painted frame)", await waitTrue(page, painted, 25_000), await viewState(page));
   const view = (await page.evaluate(`(() => ({ state: document.querySelector('[data-testid=computer-view]')?.dataset.state, caption: document.querySelector('[data-testid=computer-caption]')?.innerText ?? null, log: document.querySelector('[data-testid=computer-log]')?.innerText ?? null, chip: document.querySelector('[data-testid=computer-chip]')?.innerText ?? null, help: document.querySelector('[data-testid=computer-help]')?.innerText ?? null, text: document.querySelector('[data-testid=computer-view]')?.innerText ?? '' }))()`)) as { state?: string; caption: string | null; log: string | null; chip: string | null; help: string | null; text: string };
   check("page: watching, with the site's address shown (news.test)", view.state === "watching" && (view.caption ?? "").includes("news.test"), view);
   check("page: the steps are listed (the open and the screenshot)", (view.log ?? "").includes("Opened http://news.test/") && (view.log ?? "").includes("Took a screenshot"), view.log);
@@ -417,6 +550,20 @@ try {
     }
   }
 
+  // ---- popup: a Bot's click opens another site in a new tab: gated, then a second tab ------------
+  await send("SCRIPT-popup");
+  await approveCard("popup", "Open pop.test? http://pop.test/", tokenSeen("popup", 1), { shotName: "confirm-card" });
+  check("popup: the turn finishes", await turnDone(90_000));
+  const popSeen = stubSeen.popup ?? [];
+  check("popup: the click on a target=_blank link to pop.test answered needs_approval (nothing opened yet)", /needs the owner's approval/.test(popSeen[1] ?? "") && (popSeen[1] ?? "").includes('summary "Open pop.test? http://pop.test/"'), popSeen[1]);
+  check("popup: after Allow, it opened as a second tab; the Bot keeps its own", /The page opened a new tab \(http:\/\/pop\.test\/\); the owner can see it\. You keep this tab\./.test(popSeen[2] ?? "") && fixtureHits.some((hit) => hit === "GET pop.test/"), popSeen[2]);
+  const twoTabs = await waitStatus((status) => status.tabs.length === 2, 15_000);
+  check("popup: the status lists two tabs, the Bot's on news.test, the other on pop.test", twoTabs?.tabs.length === 2 && twoTabs.tabs.some((tab) => tab.bot && tab.site === "news.test") && twoTabs.tabs.some((tab) => !tab.bot && tab.site === "pop.test"), twoTabs?.tabs);
+  const strip = await waitTrue(page, `document.querySelectorAll('[data-testid=computer-tabs] [data-testid=computer-tab]').length === 2`, 15_000);
+  const stripInfo = await page.evaluate(`[...document.querySelectorAll('[data-testid=computer-tab]')].map((tab) => ({ tab: tab.dataset.tab, bot: tab.hasAttribute('data-bot'), viewing: tab.hasAttribute('data-viewing'), text: tab.innerText }))`);
+  check(`popup: the tab strip shows two tabs, data-bot on one ("Bot's tab")`, strip && Array.isArray(stripInfo) && (stripInfo as Array<{ bot: boolean; viewing: boolean; text: string }>).filter((tab) => tab.bot).length === 1 && (stripInfo as Array<{ bot: boolean; viewing: boolean; text: string }>).some((tab) => tab.bot && tab.viewing && tab.text.includes("Bot's tab")), stripInfo);
+  if (shotsDir) await shot(page, "tabs");
+
   // ---- held: Take over, the Bot pauses, Give back ---------------------------------------------
   await waitTrue(page, `!!document.querySelector('[data-testid=computer-take]:not([disabled])')`, 15_000);
   await page.click("[data-testid=computer-take]");
@@ -425,10 +572,11 @@ try {
   check("held: Take over gives the controller to you", held && heldStatus.ok && heldStatus.value.controller === "you", heldStatus.ok ? heldStatus.value.controller : heldStatus.error);
   const heldCaption = (await page.evaluate(`document.querySelector('[data-testid=computer-caption]')?.innerText ?? ''`)) as string;
   check(`held: the page says "You're using the computer"`, heldCaption.startsWith("You're using the computer"), heldCaption);
+  const heldMark = fixtureHits.length;
   await send("SCRIPT-held");
   check("held: the turn finishes", await turnDone());
   check("held: the Bot's preview_click answered owner_has_control (it waits)", (stubSeen.held?.[0] ?? "").includes("The owner is using the computer. Wait, then try again."), stubSeen.held?.[0]);
-  check("held: the page did not change while held", !fixtureHits.some((hit) => hit.includes("news.test/more")), fixtureHits);
+  check("held: the page did not change while held", !fixtureHits.slice(heldMark).some((hit) => hit.includes("news.test/more")), fixtureHits.slice(heldMark));
   if (shotsDir) {
     for (const dark of [true, false]) {
       const themed = await chrome.newPage({ width: 1440, height: 900, dark });
@@ -439,6 +587,10 @@ try {
       await themed.close();
     }
   }
+  const closeShown = await waitTrue(page, `!!document.querySelector('[data-testid=computer-tab-close]')`, 10_000);
+  if (closeShown) await page.click("[data-testid=computer-tab-close]");
+  const oneTab = await waitStatus((status) => status.tabs.length === 1, 15_000);
+  check("held: while you hold it, the other tab closes from the strip (the Bot's stays)", closeShown && oneTab?.tabs.length === 1 && oneTab.tabs[0]!.bot === true, oneTab?.tabs);
   await waitTrue(page, `!!document.querySelector('[data-testid=computer-release]')`, 10_000);
   await page.click("[data-testid=computer-release]");
   const released = await waitTrue(page, `document.querySelector('[data-testid=computer-view]')?.dataset.state === 'watching'`, 15_000);
@@ -448,11 +600,60 @@ try {
   check("held: the turn after Give back finishes", await turnDone());
   check("held: the next act works (Clicked, now at news.test/more)", /^Clicked "More stories"\..*news\.test\/more/.test(stubSeen.click?.[0] ?? ""), stubSeen.click?.[0]);
 
-  // ---- shop: a second site asks again; its cookie shows as Signed in to; Sign out -------------
+  // ---- download: into the quarantine, Save to the Bot folder, Delete ------------------------------
+  await send("SCRIPT-download");
+  check("download: the turn finishes", await turnDone());
+  check("download: the Bot reads that the page downloaded report.txt and the owner can save it", (stubSeen.download ?? []).length === 2 && (stubSeen.download ?? []).every((text) => /The page downloaded report\.txt( and stayed on \S+)?; the owner can save it to your folder\./.test(text)), stubSeen.download);
+  const twoDone = await waitStatus((status) => status.downloads.filter((entry) => entry.state === "done").length === 2, 15_000);
+  const dls = twoDone?.downloads ?? [];
+  const quarantine = path.join(scratch, "computer", slug, "downloads");
+  const modes = dls.map((entry) => {
+    try {
+      return (fs.statSync(path.join(quarantine, entry.id)).mode & 0o777).toString(8);
+    } catch {
+      return "missing";
+    }
+  });
+  check("download: two downloads in the quarantine (<state>/computer/<bot>/downloads), each 0600", dls.length === 2 && dls.every((entry) => entry.name === "report.txt" && entry.site === "news.test" && entry.size === REPORT.length) && modes.every((mode) => mode === "600"), { dls, modes });
+  const listed = await waitTrue(page, `document.querySelectorAll('[data-testid=computer-downloads] [data-testid=computer-download][data-state=done]').length === 2`, 15_000);
+  check("download: the Computer page lists both under Downloads", listed, await page.evaluate(`document.querySelector('[data-testid=computer-downloads]')?.innerText ?? null`));
+  if (shotsDir) {
+    await page.evaluate(`document.querySelector('[data-testid=computer-downloads]')?.scrollIntoView({ block: 'center' })`);
+    await shot(page, "downloads");
+  }
+  const [keep, drop] = dls;
+  if (keep && drop) {
+    await page.click(`[data-testid=computer-download][data-download="${keep.id}"] [data-testid=computer-download-save]`);
+    const savedShown = await waitTrue(page, `(document.querySelector('[data-testid=computer-download][data-download="${keep.id}"] [data-testid=computer-download-saved]')?.innerText ?? '').includes('downloads/report.txt')`, 15_000);
+    const savedFile = path.join(folder, "downloads", "report.txt");
+    const savedMode = fs.existsSync(savedFile) ? (fs.statSync(savedFile).mode & 0o777).toString(8) : null;
+    check(`download: Save copies it into the Bot folder's downloads/ ("Saved to downloads/report.txt"), 0600`, savedShown && savedMode === "600" && fs.readFileSync(savedFile, "utf8") === REPORT, { saved: await page.evaluate(`document.querySelector('[data-testid=computer-download-saved]')?.innerText ?? null`), savedMode });
+    await page.click(`[data-testid=computer-download][data-download="${drop.id}"] [data-testid=computer-download-delete]`);
+    const deleted = await waitTrue(page, `!document.querySelector('[data-testid=computer-download][data-download="${drop.id}"]') && !!document.querySelector('[data-testid=computer-download][data-download="${keep.id}"]')`, 15_000);
+    check("download: Delete removes one (the page, the status and its file); the other stays", deleted && !fs.existsSync(path.join(quarantine, drop.id)) && fs.existsSync(path.join(quarantine, keep.id)) && !((await statusNow())?.downloads ?? []).some((entry) => entry.id === drop.id), (await statusNow())?.downloads);
+  } else check("download: Save and Delete", false, "fewer than two downloads");
+
+  // ---- deny: a navigate the owner denies reads "Asked to open" --------------------------------------
+  await send("SCRIPT-deny");
+  await approveCard("deny", "Open deny.test? http://deny.test/", tokenSeen("deny"), { decision: "decline" });
+  check("deny: the turn finishes", await turnDone(90_000));
+  const deniedSteps = await (async () => {
+    const deadline = Date.now() + 15_000;
+    let text = "";
+    while (Date.now() < deadline) {
+      text = await stepListText();
+      if (text.includes("Asked to open deny.test")) break;
+      await sleep(500);
+    }
+    return text;
+  })();
+  check(`deny: the chat labels the denied navigate "Asked to open deny.test" (and the allowed one "Went to news.test")`, deniedSteps.includes("Asked to open deny.test") && !deniedSteps.includes("Went to deny.test") && deniedSteps.includes("Went to news.test"), deniedSteps.slice(0, 600));
+
+  // ---- shop: a second site asks again; its cookie shows as Signed in to; Sites; Sign out -------------
   await send("SCRIPT-shop");
-  await approveCard("shop", "Open shop.test? http://shop.test/", tokenSeen("shop"));
+  await approveCard("shop", "Open shop.test? http://shop.test/", tokenSeen("shop"), { decision: "site" });
   check("shop: the turn finishes", await turnDone(90_000));
-  check("shop: a site not granted yet asked again, then opened after Allow", /needs the owner's approval/.test(stubSeen.shop?.[0] ?? "") && /^Allowed by the owner\. Opened http:\/\/shop\.test\//.test(stubSeen.shop?.[1] ?? ""), stubSeen.shop);
+  check("shop: a site not granted yet asked again, then opened after Allow for this site", /needs the owner's approval/.test(stubSeen.shop?.[0] ?? "") && /^Allowed by the owner\. Opened http:\/\/shop\.test\//.test(stubSeen.shop?.[1] ?? ""), stubSeen.shop);
   let signedIn: ReadonlyArray<string> = [];
   for (let tries = 0; tries < 20; tries += 1) {
     const status = await control.computer.status(slug);
@@ -463,13 +664,36 @@ try {
   check("shop: the API lists shop.test as signed in (the site set a cookie; news.test set none)", JSON.stringify(signedIn) === JSON.stringify(["shop.test"]), signedIn);
   const signedText = await waitTrue(page, `(document.querySelector('[data-testid=computer-signed-in]')?.innerText ?? '').includes('Signed in to shop.test')`, 15_000);
   check(`shop: the page says "Signed in to shop.test"`, signedText, await page.evaluate(`document.querySelector('[data-testid=computer-settings]')?.innerText ?? null`));
+  await page.goto(computerUrl);
+  await page.waitFor("[data-testid=computer-view]", { timeout: 30_000 });
+  const bothSites = await waitTrue(page, `['news.test', 'shop.test'].every((site) => !!document.querySelector('[data-testid=computer-site][data-site="' + site + '"]'))`, 15_000);
+  check("sites: the page lists news.test and shop.test (the API's browser-site rules)", bothSites && (await browserRules()).map((rule) => rule.site).sort().join(",") === "news.test,shop.test", await browserRules());
+  if (shotsDir) {
+    for (const dark of [true, false]) {
+      const phone = await chrome.newPage({ width: 390, height: 844, dark });
+      await phone.goto(computerUrl);
+      await waitTrue(phone, painted, 25_000);
+      await shot(phone, `phone-390-${dark ? "dark" : "light"}`);
+      await phone.evaluate(`document.querySelector('[data-testid=computer-settings]')?.scrollIntoView({ block: 'start' })`);
+      await shot(phone, `phone-390-settings-${dark ? "dark" : "light"}`);
+      await phone.close();
+    }
+  }
+  await page.click(`[data-testid=computer-site][data-site="news.test"] [data-testid=computer-site-remove]`);
+  const removed = await waitTrue(page, `!document.querySelector('[data-testid=computer-site][data-site="news.test"]') && !!document.querySelector('[data-testid=computer-site][data-site="shop.test"]')`, 15_000);
+  check("sites: Remove takes news.test off (page and rules); shop.test stays", removed && (await browserRules()).map((rule) => rule.site).join(",") === "shop.test", await browserRules());
   await page.click("[data-testid=computer-sign-out]");
-  await waitTrue(page, `!!document.querySelector('[data-testid=computer-sign-out-confirm]')`, 5_000);
+  const asked = await waitTrue(page, `!!document.querySelector('[data-testid=computer-sign-out-ask] [data-testid=signout-forget-sites]')`, 5_000);
+  check(`sign out: it asks, with "Also forget the sites this Bot may use" (the Bot has a saved site)`, asked, await page.evaluate(`document.querySelector('[data-testid=computer-sign-out-ask]')?.innerText ?? null`));
+  await page.click("[data-testid=signout-forget-sites]");
+  await sleep(300);
   await page.click("[data-testid=computer-sign-out-confirm]");
   const gone = await waitTrue(page, `!document.querySelector('[data-testid=computer-signed-in]')`, 15_000);
   const afterSignOut = await control.computer.status(slug);
   check("sign out: Sign out of every site empties Signed in to (page and API)", gone && afterSignOut.ok && afterSignOut.value.signedIn.length === 0, afterSignOut.ok ? afterSignOut.value.signedIn : afterSignOut.error);
   check("sign out: the browser's cookies are gone from disk (the profile was wiped)", !fs.existsSync(path.join(scratch, "computer", slug, "profile", "Default", "Cookies")), fs.readdirSync(path.join(scratch, "computer", slug, "profile")));
+  const sitesGone = await waitTrue(page, `!document.querySelector('[data-testid=computer-sites]')`, 10_000);
+  check("sign out: with the box ticked, the sites are forgotten too (no browser-site rule left; the list is gone)", sitesGone && (await browserRules()).length === 0, await browserRules());
 
   // ---- off: the UI switch, then the tool and the settings ---------------------------------------
   await page.click("[data-testid=computer-switch]");
@@ -489,7 +713,8 @@ try {
   }
   // The session started while it was on, so its computer server still runs: the call must not wait on a card.
   const folderDeny = () => (JSON.parse(fs.readFileSync(path.join(folder, ".claude", "settings.json"), "utf8")) as { permissions?: { deny?: Array<string> } }).permissions?.deny ?? [];
-  check("off: the Bot's folder settings deny every computer tool", folderDeny().includes("mcp__computer"), folderDeny().filter((rule) => rule.startsWith("mcp__")));
+  check("off: the Bot's folder settings deny only preview_confirm (not the whole server: a running session keeps its tools)", folderDeny().includes("mcp__computer__preview_confirm") && !folderDeny().includes("mcp__computer"), folderDeny().filter((rule) => rule.startsWith("mcp__")));
+  await sleep(4000); // Claude's settings watcher debounces
   await send("SCRIPT-status");
   let offCard: unknown = null;
   const offDeadline = Date.now() + 8_000;
@@ -504,16 +729,21 @@ try {
   }
   check("off: the turn finishes", await turnDone());
   const offAnswer = stubSeen.status?.[0] ?? "";
-  check("off: the tool answers that the computer is off (off, denied, or gone)", /The computer is off for this Bot\.|denied|No such tool available/i.test(offAnswer), offAnswer);
+  check(`off: the running session's tool answers "The computer is off for this Bot."`, offAnswer.includes("The computer is off for this Bot.") && !/No such tool available|denied/i.test(offAnswer), offAnswer);
+  const threadC = await newChat("Scout, after Off");
+  await send("SCRIPT-fresh", threadC);
+  check("off: the new chat's turn finishes", await turnDone(60_000, threadC));
+  check("off: a new chat after Off lists no computer tools", stubTools.fresh !== undefined && stubTools.fresh.length === 0, stubTools.fresh ?? "the stub saw no turn with tools");
   const offSettings = settingsNow();
   check(
-    "off: the settings no longer allow, enable, pin or permit the computer server",
+    "off: the settings no longer enable, pin or ask for the computer server (its read and act tools stay allowed while a Bot is turned off)",
     !(offSettings.enabledMcpjsonServers ?? []).includes("computer") &&
       !(offSettings.allowedMcpServers ?? []).some((entry) => entry.serverName === "computer") &&
-      !JSON.stringify(offSettings.permissions?.allow ?? []).includes("mcp__computer__") &&
       !JSON.stringify(offSettings.permissions?.ask ?? []).includes("mcp__computer__") &&
+      !(offSettings.permissions?.allow ?? []).includes("mcp__computer__preview_confirm") &&
+      (offSettings.permissions?.allow ?? []).includes("mcp__computer__preview_status") &&
       !JSON.stringify(offSettings).includes("computer/mcp.mjs"),
-    { enabled: offSettings.enabledMcpjsonServers, allowed: offSettings.allowedMcpServers },
+    { enabled: offSettings.enabledMcpjsonServers, allowed: offSettings.allowedMcpServers, allow: (offSettings.permissions?.allow ?? []).filter((rule) => rule.startsWith("mcp__computer")) },
   );
   check("off: the denies on <state>/computer stay", (offSettings.permissions?.deny ?? []).some((rule) => rule.includes(path.join(scratch, "computer"))));
   check("off: the Bot folder's .mcp.json has no computer server", mcpJson().mcpServers?.computer === undefined, Object.keys(mcpJson().mcpServers ?? {}));

@@ -30,6 +30,49 @@ export interface ComputerPendingAsk {
   readonly issuedAt: number | string | null;
 }
 
+/** A file the Bot's browser downloaded, kept apart from the Bot until the owner saves it (newest first). */
+export interface ComputerDownload {
+  readonly id: string;
+  /** The file's name as the host sanitized it (never a path). */
+  readonly name: string;
+  readonly url: string | null;
+  readonly site: string | null;
+  /** Bytes, when the host knows them. */
+  readonly size: number | null;
+  readonly state: "in_progress" | "done" | "failed" | "canceled";
+  readonly at: number | string | null;
+  /** Why it stopped, in the host's words ("Over 200 MB, so it was stopped."), or null. */
+  readonly note: string | null;
+  /** Where the owner saved it in the Bot's folder ("downloads/<name>"), once saved; null otherwise. */
+  readonly saved: string | null;
+}
+
+/** One of the browser's tabs: the Bot's own, and any a page opened for the owner to see. */
+export interface ComputerTab {
+  readonly id: string;
+  readonly url: string | null;
+  readonly site: string | null;
+  readonly title: string | null;
+  /** The Bot's tab (it acts here only; it can't be closed). */
+  readonly bot: boolean;
+  /** The tab the frames show. */
+  readonly viewing: boolean;
+}
+
+/**
+ * What the owner can send besides T3's stream input: open an address, back, reload (while holding
+ * control), and which tab to watch or close (`closeTab` while holding; never the Bot's tab).
+ */
+export type ComputerOwnerInput =
+  | { readonly type: "navigate"; readonly url: string }
+  | { readonly type: "back" }
+  | { readonly type: "reload" }
+  | { readonly type: "viewTab"; readonly tabId: string }
+  | { readonly type: "closeTab"; readonly tabId: string };
+
+/** The longest address the launcher takes. */
+export const MAX_ADDRESS_LENGTH = 2048;
+
 /** `GET /v1/bots/:bot/computer`. */
 export interface ComputerInfo {
   /** The owner's On/Off for this Bot. */
@@ -46,6 +89,10 @@ export interface ComputerInfo {
   readonly pending: ReadonlyArray<ComputerPendingAsk>;
   readonly lastStepAt: number | string | null;
   readonly steps: ReadonlyArray<ComputerStepRow>;
+  /** Files the browser downloaded (empty from an older launcher). */
+  readonly downloads: ReadonlyArray<ComputerDownload>;
+  /** The browser's tabs (empty from an older launcher: one tab, the Bot's). */
+  readonly tabs: ReadonlyArray<ComputerTab>;
 }
 
 /** One frame of the screencast (`GET …/computer/frame`): JPEG bytes and what the headers said. */
@@ -59,6 +106,10 @@ export interface ComputerFrame {
 
 const record = (value: unknown): Record<string, unknown> => (value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
 const str = (value: unknown): string | null => (typeof value === "string" ? value : null);
+const num = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null);
+/** A saved download's place in the Bot's folder: only `downloads/<name>`, never another path. */
+const savedPath = (value: unknown): string | null => (typeof value === "string" && /^downloads\/[^/\\]+$/.test(value) && !value.includes("..") ? value : null);
+const DOWNLOAD_STATES = new Set(["in_progress", "done", "failed", "canceled"]);
 const stamp = (value: unknown): number | string | null => (typeof value === "number" || typeof value === "string" ? value : null);
 
 export function controllerOf(value: unknown): ComputerController {
@@ -84,6 +135,20 @@ export function normalizeComputerInfo(raw: unknown): ComputerInfo {
     steps: (Array.isArray(body.steps) ? body.steps : []).map((entry) => {
       const item = record(entry);
       return { ts: stamp(item.ts), tool: str(item.tool), site: str(item.site), decision: str(item.decision), by: str(item.by), text: str(item.text), callId: str(item.callId), shot: str(item.shot) };
+    }),
+    downloads: (Array.isArray(body.downloads) ? body.downloads : []).flatMap((entry): ReadonlyArray<ComputerDownload> => {
+      const item = record(entry);
+      const id = str(item.id);
+      const name = str(item.name);
+      if (!id || !name) return [];
+      const state = typeof item.state === "string" && DOWNLOAD_STATES.has(item.state) ? (item.state as ComputerDownload["state"]) : "failed";
+      return [{ id, name, url: str(item.url), site: str(item.site), size: num(item.size), state, at: stamp(item.at), note: str(item.note), saved: savedPath(item.saved) }];
+    }),
+    tabs: (Array.isArray(body.tabs) ? body.tabs : []).flatMap((entry): ReadonlyArray<ComputerTab> => {
+      const item = record(entry);
+      const id = str(item.id);
+      if (!id) return [];
+      return [{ id, url: str(item.url), site: str(item.site), title: str(item.title), bot: item.bot === true, viewing: item.viewing === true }];
     }),
   };
 }

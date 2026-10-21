@@ -9,7 +9,7 @@ import * as http from "node:http";
 import * as path from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
 
-import { checkComputerInput, COMPUTER_ROUTE_SCOPES, computerView, SHOT_NAME } from "../src/control/computerApi.mjs";
+import { checkComputerInput, COMPUTER_ROUTE_SCOPES, computerRoutes, computerView, SHOT_NAME } from "../src/control/computerApi.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { DEVICE_SCOPES } from "../src/control/devices.mjs";
 import { ALL_SCOPES, ROUTE_SCOPES } from "../src/control/scopes.mjs";
@@ -24,6 +24,7 @@ const OWNER = "you@example.com";
 const WEB = `https://${HOST}`;
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9]);
 const TOKEN = "cu_AAAAAAAAAAAAAAAAAAAAAA";
+const DOWNLOAD = "0a1b2c3d-0000-4000-8000-000000000001";
 
 function machine() {
   const root = fs.realpathSync(scratchDir("openbots-computer-api-"));
@@ -116,6 +117,15 @@ function fakeHost() {
     signOut: async (botId) => {
       calls.push(["signOut", botId]);
       host.state.signedIn = [];
+    },
+    saveDownload: async (botId, id, options) => {
+      calls.push(["saveDownload", botId, id, options]);
+      if (id !== DOWNLOAD) throw Object.assign(new Error("There is no such download."), { status: 404, code: "not_found" });
+      return { saved: "downloads/report.pdf", path: "/secret/path" };
+    },
+    deleteDownload: async (botId, id) => {
+      calls.push(["deleteDownload", botId, id]);
+      return { ok: true };
     },
   };
   return host;
@@ -258,6 +268,24 @@ describe("computer routes", () => {
     assert.ok(!host.calls.some((entry) => entry[0] === "shot" && entry[2] !== "toolu_01.jpg" && entry[2] !== "missing.jpg"), "a bad name never reaches the host");
   });
 
+  it("downloads: listed without paths; save into the Bot folder; delete", async () => {
+    host.state.downloads = [{ id: DOWNLOAD, name: "report.pdf", url: "https://files.example/r.pdf", site: "files.example", size: 10, state: "done", at: "2026-10-21T00:00:00.000Z", saved: "downloads/report.pdf", file: "/state/computer/scout/downloads/x" }, { id: "x", name: 1, state: "weird" }];
+    const view = await request(port, { url: "/v1/bots/scout/computer", headers: auth() });
+    assert.deepEqual(view.json.downloads, [{ id: DOWNLOAD, name: "report.pdf", url: "https://files.example/r.pdf", site: "files.example", size: 10, state: "done", at: "2026-10-21T00:00:00.000Z", saved: "downloads/report.pdf" }, { id: "x", name: null, url: null, site: null, size: 0, state: "failed", at: null }]);
+    const saved = await request(port, { method: "POST", url: `/v1/bots/scout/computer/downloads/${DOWNLOAD}/save`, headers: auth() });
+    assert.equal(saved.status, 200, JSON.stringify(saved.json));
+    assert.deepEqual(saved.json, { saved: "downloads/report.pdf" });
+    const call = host.calls.findLast((entry) => entry[0] === "saveDownload");
+    assert.deepEqual(call.slice(0, 3), ["saveDownload", "scout", DOWNLOAD]);
+    assert.equal(call[3].folder, path.join(box.paths.projectsDir, "scout"), "the Bot's own folder, from the API's check");
+    assert.equal((await request(port, { method: "POST", url: "/v1/bots/scout/computer/downloads/0a1b2c3d-0000-4000-8000-00000000000f/save", headers: auth() })).status, 404);
+    for (const id of ["..", "a%2Fb", "short", "x".repeat(65)]) assert.equal((await request(port, { method: "POST", url: `/v1/bots/scout/computer/downloads/${id}/save`, headers: auth() })).status, 400, id);
+    assert.equal((await request(port, { method: "POST", url: `/v1/bots/nobody/computer/downloads/${DOWNLOAD}/save`, headers: auth() })).status, 404);
+    assert.deepEqual((await request(port, { method: "DELETE", url: `/v1/bots/scout/computer/downloads/${DOWNLOAD}`, headers: auth() })).json, { ok: true });
+    assert.deepEqual(host.calls.findLast((entry) => entry[0] === "deleteDownload"), ["deleteDownload", "scout", DOWNLOAD]);
+    delete host.state.downloads;
+  });
+
   it("DELETE profile: Sign out of every site", async () => {
     const answer = await request(port, { method: "DELETE", url: "/v1/bots/scout/computer/profile", headers: auth() });
     assert.deepEqual(answer.json, { signedIn: [] });
@@ -293,6 +321,32 @@ describe("computer routes", () => {
   });
 });
 
+describe("Sign out, also forgetting the sites", () => {
+  const routeOf = (routes, method, last) => routes.find(([m, parts]) => m === method && parts.at(-1) === last)[2];
+  it("?sites=forget revokes the browser-site rules after signing out; without it they stay", async () => {
+    const box = machine();
+    try {
+      const calls = [];
+      const host = { signOut: async (botId) => calls.push(["signOut", botId]) };
+      const routes = computerRoutes({ host, ensure: () => {}, paths: box.paths, readJson: async () => ({}), forgetSiteRules: async (botId) => (calls.push(["forget", botId]), 3) });
+      const signOut = routeOf(routes, "DELETE", "profile");
+      assert.deepEqual(await signOut({ url: "/v1/bots/scout/computer/profile?sites=forget" }, { bot: "scout" }), { signedIn: [], forgotSites: 3 });
+      assert.deepEqual(calls, [["signOut", "scout"], ["forget", "scout"]]);
+      assert.deepEqual(await signOut({ url: "/v1/bots/scout/computer/profile" }, { bot: "scout" }), { signedIn: [] });
+      assert.equal(calls.filter(([what]) => what === "forget").length, 1, "the rules stay without ?sites=forget");
+      for (const url of ["/v1/bots/scout/computer/profile?sites=keep", "/v1/bots/scout/computer/profile?sites=forget&sites=forget", "/v1/bots/scout/computer/profile?all=1"]) {
+        await assert.rejects(signOut({ url }, { bot: "scout" }), (error) => error.status === 400, url);
+      }
+      const unwired = routeOf(computerRoutes({ host, ensure: () => {}, paths: box.paths, readJson: async () => ({}) }), "DELETE", "profile");
+      const before = calls.length;
+      await assert.rejects(unwired({ url: "/v1/bots/scout/computer/profile?sites=forget" }, { bot: "scout" }), (error) => error.status === 503);
+      assert.equal(calls.length, before, "nothing half-done when the rules can't be forgotten");
+    } finally {
+      box.cleanup();
+    }
+  });
+});
+
 describe("without a computer host", () => {
   it("every computer route answers 503", async () => {
     const box = machine();
@@ -321,6 +375,8 @@ describe("the computer's scopes and checks", () => {
     assert.equal(COMPUTER_ROUTE_SCOPES["PUT /v1/bots/:bot/computer"], "admin");
     assert.equal(COMPUTER_ROUTE_SCOPES["POST /v1/bots/:bot/computer/input"], "computer");
     assert.equal(COMPUTER_ROUTE_SCOPES["DELETE /v1/bots/:bot/computer/profile"], "computer");
+    assert.equal(COMPUTER_ROUTE_SCOPES["POST /v1/bots/:bot/computer/downloads/:id/save"], "computer");
+    assert.equal(COMPUTER_ROUTE_SCOPES["DELETE /v1/bots/:bot/computer/downloads/:id"], "computer");
   });
 
   it("input: a clean copy of each type", () => {
@@ -328,6 +384,16 @@ describe("the computer's scopes and checks", () => {
     assert.deepEqual(checkComputerInput({ type: "wheel", x: 1, y: 2, deltaX: 0, deltaY: -120, modifiers: 0 }), { type: "wheel", x: 1, y: 2, deltaX: 0, deltaY: -120, modifiers: 0 });
     assert.deepEqual(checkComputerInput({ type: "dialog", accept: true }), { type: "dialog", accept: true });
     assert.deepEqual(checkComputerInput({ type: "text", text: "hello" }), { type: "text", text: "hello" });
+    assert.deepEqual(checkComputerInput({ type: "navigate", url: "news.example" }), { type: "navigate", url: "news.example" });
+    assert.deepEqual(checkComputerInput({ type: "back" }), { type: "back" });
+    assert.deepEqual(checkComputerInput({ type: "viewTab", tabId: "4B17F88253B3BB928B026FFED9733088" }), { type: "viewTab", tabId: "4B17F88253B3BB928B026FFED9733088" });
+    assert.deepEqual(checkComputerInput({ type: "closeTab", tabId: "T1" }), { type: "closeTab", tabId: "T1" });
+    for (const body of [{ type: "viewTab" }, { type: "viewTab", tabId: "" }, { type: "viewTab", tabId: "../x" }, { type: "closeTab", tabId: 3 }, { type: "closeTab", tabId: "T1", all: true }]) assert.throws(() => checkComputerInput(body), /tabId|unknown field/, JSON.stringify(body));
+    assert.deepEqual(computerView({ tabs: [{ id: "T1", url: "https://a.example/", site: "a.example", title: "A", bot: true, viewing: false, page: {} }, { id: 2 }] }, []).tabs, [{ id: "T1", url: "https://a.example/", site: "a.example", title: "A", bot: true, viewing: false }]);
+    assert.deepEqual(checkComputerInput({ type: "reload" }), { type: "reload" });
+    for (const body of [{ type: "navigate" }, { type: "navigate", url: "" }, { type: "navigate", url: 7 }, { type: "navigate", url: "a".repeat(2049) }, { type: "navigate", url: "x.example", target: "_blank" }, { type: "back", url: "x" }, { type: "reload", hard: true }]) {
+      assert.throws(() => checkComputerInput(body), /bad|url|unknown field/, JSON.stringify(body));
+    }
     assert.throws(() => checkComputerInput(null), /a JSON object/);
     assert.throws(() => checkComputerInput({ type: "dialog", accept: "yes" }), /accept/);
   });

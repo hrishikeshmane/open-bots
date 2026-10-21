@@ -3,8 +3,8 @@
  * ComposerPendingApprovalPanel.tsx (what is asked, `1/N`) and ComposerPendingApprovalActions.tsx
  * (two visible buttons, the rest behind "⋯" with warnings), on our rows and labels: the plain verb
  * title and the exact target (bot-kit feed), Deny and Allow once visible and never in "⋯" (bot-kit
- * `splitApprovalActions`), "Always allow" in "⋯" with its scope in its own label, "View full request"
- * one tap away. Props only; bot-web's DecisionDock renders it inside a ComposerBanner.
+ * `splitApprovalActions`), "Always allow" in "⋯" with its scope in its own label (a browser site's
+ * "Allow for this site" is a button of its own beside them), "View full request" one tap away. Props only; bot-web's DecisionDock renders it inside a ComposerBanner.
  */
 import { dockPositionLabel, FILE_CONTENT_NOTE, NO_COMMAND_DETAIL, NO_DETAIL, splitApprovalActions, type ApprovalAction } from "@open-bots/bot-kit/chat";
 import type { ApprovalDecision } from "@open-bots/t3-adapter/types";
@@ -15,7 +15,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/menu";
 import { useCardMemory } from "../lib/cardMemory";
 import { cn } from "../lib/utils";
 import { AppChip, appIcon } from "./AppTile";
-import { AlwaysAllowItem, CardError, EndedLine, KIND_ICON, useRunner, type AlwaysAllowOffer, type ApprovalRow, type CardCommand } from "./Cards";
+import { AlwaysAllowItem, CardError, EndedLine, KIND_ICON, refuseEnter, useRunner, type AlwaysAllowOffer, type ApprovalRow, type CardCommand } from "./Cards";
 import { ChatCardButton } from "./ChatCard";
 import { ComposerBanner } from "./ComposerBanner";
 
@@ -55,7 +55,10 @@ export const PendingApproval = memo(function PendingApproval(props: {
   // Nothing is allowed unseen: while the arguments are only a preview, only Deny works.
   const unseen = row.needsFullInput;
   const { visible, more } = splitApprovalActions(row.ended ? [] : row.actions);
-  const always = props.alwaysAllow && !props.alwaysAllow.next && !row.ended ? props.alwaysAllow : null;
+  const offer = props.alwaysAllow && !props.alwaysAllow.next && !row.ended ? props.alwaysAllow : null;
+  // "Allow for this site" is a button beside Allow once; any other rule is a "⋯" item.
+  const always = offer?.button ? null : offer;
+  const sideButton = offer?.button ? offer : null;
   const label = (action: ApprovalAction) => (busy === action.decision ? `${action.label}…` : action.label);
   const blocks = (action: ApprovalAction) => disabled || (unseen && action.decision !== "decline" && action.decision !== "cancel");
   const Detail = row.detailIsCommand ? "code" : "span";
@@ -173,12 +176,33 @@ export const PendingApproval = memo(function PendingApproval(props: {
               {label(action)}
             </ChatCardButton>
           ))}
+          {sideButton?.button ? (
+            <ChatCardButton
+              aria-description={`Saves a rule for exactly: ${sideButton.exact}`}
+              data-decision="always"
+              data-testid={sideButton.button.testId}
+              disabled={busy !== null || unseen || !row.approval.live}
+              onClick={() => void run("always", sideButton.onAlwaysAllow)}
+              // Enter never saves a rule (simplify §6 tests): a click, a tap or Space only.
+              onKeyDown={refuseEnter}
+              title={`Saves a rule for exactly: ${sideButton.exact}`}
+              tone="secondary"
+            >
+              {`${sideButton.button.label}${busy === "always" ? "…" : ""}`}
+            </ChatCardButton>
+          ) : null}
           {phone ? null : options}
         </ComposerBanner.Actions>
       </ComposerBanner.Row>
       <ComposerBanner.Body className="grid gap-1 pe-1 text-xs text-muted-foreground max-md:ps-1 max-md:text-[13px]">
         {/* "The server doesn't send the file's new content…" is under View full request (§1.7); any other note says why the card is as it is. */}
         {row.note && row.note !== FILE_CONTENT_NOTE ? <p data-testid="approval-note">{row.note}</p> : null}
+        {sideButton?.button ? (
+          <p data-testid="approval-always-exact">
+            {sideButton.button.label} saves a rule for exactly <span className="font-mono break-all text-foreground">{sideButton.exact}</span>, and nothing else.
+            {sideButton.note ? <> {sideButton.note}</> : null}
+          </p>
+        ) : null}
         {unseen ? (
           <p data-testid="approval-unseen" role={props.fullFailed ? "alert" : undefined}>
             {props.fullFailed ? "Couldn't load the whole request, so it can't be allowed yet. " : "Loading the whole request before it can be allowed…"}

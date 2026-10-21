@@ -181,6 +181,8 @@ export interface ThreadRules {
   readonly uses: Readonly<Record<string, RuleUse>>;
   /** Cards of this chat a rule of the Bot was made from ("Always allow"): their line says "Always allowed". */
   readonly savedFrom: ReadonlySet<string>;
+  /** Of those, the ones a browser-site rule was made from ("Allow for this site"): request id → the site. */
+  readonly savedSites: Readonly<Record<string, string>>;
   /** Request ids whose user Deny lost to a rule (the rule is suspended now). */
   readonly denyLost: ReadonlySet<string>;
   /** "Always allow" (or "Allow next time") on a card, for exactly the bytes its offer showed: null when done, else why not. */
@@ -197,6 +199,7 @@ const NO_USES: Readonly<Record<string, RuleUse>> = Object.freeze({});
 const NO_OFFERS: ReadonlyMap<string, RuleOffer> = new Map();
 const NO_TOOLS: Readonly<Record<string, string>> = Object.freeze({});
 const NO_IDS: ReadonlySet<string> = new Set();
+const NO_SITES: Readonly<Record<string, string>> = {};
 
 /** `devInstances`: a dev launcher's QA instances that get offers too (its `devRuleOfferInstances`, OPEN_BOTS_DEV_FAKE_RULE_OFFERS). */
 export function useThreadRules(threadId: string, chat: ThreadChatView | null, botSlug: string | null, devInstances: ReadonlyArray<string> = []): ThreadRules {
@@ -279,6 +282,7 @@ export function useThreadRules(threadId: string, chat: ThreadChatView | null, bo
   // The cards of this chat the Bot's rules were made from (their `origin`), read when the chat
   // opens and whenever a rule changes in this tab: "Always allowed", not "Allowed once" (QA pass 2).
   const [savedFrom, setSavedFrom] = useState<ReadonlySet<string>>(NO_IDS);
+  const [savedSites, setSavedSites] = useState<Readonly<Record<string, string>>>(NO_SITES);
   useEffect(() => {
     if (!active) return;
     let cancelled = false;
@@ -286,6 +290,9 @@ export function useThreadRules(threadId: string, chat: ThreadChatView | null, bo
       if (cancelled || !result.ok) return;
       const ids = new Set(result.value.rules.flatMap((rule) => (rule.origin.threadId === threadId ? [rule.origin.requestId] : [])));
       setSavedFrom((current) => (current.size === ids.size && [...ids].every((id) => current.has(id)) ? current : ids));
+      const sites: Record<string, string> = {};
+      for (const rule of result.value.rules) if (rule.origin.threadId === threadId && rule.kind === "browser-site" && typeof rule.match.site === "string") sites[rule.origin.requestId] = rule.match.site;
+      setSavedSites((current) => (JSON.stringify(current) === JSON.stringify(sites) ? current : sites));
     });
     return () => {
       cancelled = true;
@@ -377,6 +384,7 @@ export function useThreadRules(threadId: string, chat: ThreadChatView | null, bo
     webTools: active ? webTools : NO_TOOLS,
     uses: active ? uses : NO_USES,
     savedFrom: active ? savedFrom : NO_IDS,
+    savedSites: active ? savedSites : NO_SITES,
     denyLost: active ? denyLost : NO_IDS,
     alwaysAllow,
     afterUserAnswer,

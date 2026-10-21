@@ -8,7 +8,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { appendAudit, readAudit } from "./audit.mjs";
-import { CANT_ISOLATE } from "./box.mjs";
+import { BOX_DOWNLOADS, CANT_ISOLATE } from "./box.mjs";
+import { createDownloadStore, formatSize, MAX_DOWNLOAD_BYTES, MAX_QUARANTINE_BYTES, saveDownloadTo, SaveRefused } from "./downloads.mjs";
 import { classifyUrl, clickSummary, createGates, decideRequest, navigateSummary, normalizeUrl, secretField, sendSummary, siteOf, TAKE_OVER } from "./gates.mjs";
 import { computerPaths, ensureComputerDirs, privateDir } from "./paths.mjs";
 import { createLocalProvider } from "./provider.mjs";
@@ -32,6 +33,15 @@ const PERMISSIONS = ["geolocation", "notifications", "midi", "midiSysex", "video
 // The Payment Request API never reaches the browser's payment sheet: payments are the owner's
 // (Take over). A page script can't restore it (non-configurable on window).
 const PAYMENT_STUB = `(() => { try { const refuse = function PaymentRequest() { throw new DOMException("Payments are off in this browser. Ask the owner to take over.", "NotSupportedError"); }; for (const name of ["PaymentRequest", "PaymentResponse", "PaymentAddress"]) Object.defineProperty(window, name, { value: name === "PaymentRequest" ? refuse : undefined, configurable: false, writable: false }); } catch {} })();`;
+// The browser in the box has no popup blocker: a script opens a window only from a click or a key
+// (user activation), like a browser's own blocker. Not restorable by the page (non-configurable).
+// Only a first line: Playwright's own evaluations count as activation, so the host also closes any
+// tab that opens with no act of the Bot's in flight (onTargetCreated).
+const POPUP_STUB = `(() => { try { const original = window.open; Object.defineProperty(window, "open", { value: function open(...args) { if (navigator.userActivation && !navigator.userActivation.isActive) return null; return Reflect.apply(original, this, args); }, configurable: false, writable: false }); } catch {} })();`;
+/** How long a refused tab Playwright never handed over may wait before the host closes it itself. */
+const TAB_CLOSE_GRACE_MS = 5000;
+/** Tabs the pages may open besides the Bot's own. */
+export const MAX_EXTRA_TABS = 4;
 const READ_TOOLS = new Set(["preview_status", "preview_snapshot", "preview_wait_for", "preview_scroll", "preview_hover"]);
 const ACT_TOOLS = new Set(["preview_navigate", "preview_click", "preview_type", "preview_press", "preview_select"]);
 const MODIFIERS = ["Alt", "Control", "Meta", "Shift"];
@@ -82,8 +92,10 @@ function pointerTarget(args) {
  * The host (CONTRACT). `isEnabled(botId)` reads BotState.computer.enabled; `botIds()` lists the
  * Bots whose sockets `start()` opens. `provider` defaults to the local box; `testAllow` reaches the
  * proxy (proxy.mjs: used only by a dev launcher with OPEN_BOTS_COMPUTER_TEST_ALLOW set).
+ * `siteAllowed(botId, site)`: whether the owner saved "Allow for this site" for that Bot (its
+ * browser-site rules; the supervisor wires it): opening that site then needs no card.
  */
-export function createComputerHost({ paths, log = noop, isEnabled = () => false, botIds = () => [], provider = null, idleMs = IDLE_STOP_MS, launchTimeoutMs = LAUNCH_TIMEOUT_MS, viewerIdleMs = VIEWER_IDLE_MS, testAllow = [], env = process.env, gates = createGates(), settleMs = SETTLE_MS, verifyPeers = true } = {}) {
+export function createComputerHost({ paths, log = noop, isEnabled = () => false, botIds = () => [], siteAllowed = () => false, downloadCaps = { file: MAX_DOWNLOAD_BYTES, total: MAX_QUARANTINE_BYTES }, provider = null, idleMs = IDLE_STOP_MS, launchTimeoutMs = LAUNCH_TIMEOUT_MS, viewerIdleMs = VIEWER_IDLE_MS, testAllow = [], env = process.env, gates = createGates(), settleMs = SETTLE_MS, verifyPeers = true, tabCloseGraceMs = TAB_CLOSE_GRACE_MS } = {}) {
   const browsers = provider ?? createLocalProvider({ paths });
   /** botId -> entry */
   const bots = new Map();
@@ -97,14 +109,30 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
     }
   };
 
+  /** The owner's saved rule for a site (never throws: a broken store allows nothing). */
+  const ruled = (botId, site) => {
+    if (typeof site !== "string" || site === "") return false;
+    try {
+      return siteAllowed(botId, site) === true;
+    } catch {
+      return false;
+    }
+  };
+
   function entryOf(botId) {
     let entry = bots.get(botId);
     if (!entry) {
       const cp = computerPaths(paths, botId);
-      entry = { botId, cp, server: null, browser: null, starting: null, controller: "agent", queue: Promise.resolve(), idleTimer: null, lastStepAt: null, act: null, lastCtx: null, title: "", signedIn: readSignedIn(cp), frame: null, frameSeq: 0, viewerAt: 0, dialog: null, deniedAt: new Map() };
+      entry = { botId, cp, downloads: null, server: null, browser: null, starting: null, controller: "agent", queue: Promise.resolve(), idleTimer: null, lastStepAt: null, act: null, lastCtx: null, title: "", signedIn: readSignedIn(cp), frame: null, frameSeq: 0, viewerAt: 0, dialog: null, deniedAt: new Map() };
       bots.set(botId, entry);
     }
     return entry;
+  }
+
+  /** The Bot's download records (loaded on first use). */
+  function downloadsOf(entry) {
+    entry.downloads ??= createDownloadStore(entry.cp, { maxFile: downloadCaps.file, maxTotal: downloadCaps.total });
+    return entry.downloads;
   }
 
   /** Runs `fn` after the Bot's earlier operations (one act at a time per Bot, so the gates know whose request it is). */
@@ -224,28 +252,68 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
     }
   }
 
-  /** The browser facts the host listens to: requests (the gates), dialogs, popups, downloads, file choosers. */
+  /**
+   * The browser facts the host listens to: requests (the gates), tabs, dialogs, downloads, file
+   * choosers. The gates pause requests at the browser level (Fetch on the browser's own session),
+   * so a new tab's first request and an out-of-process frame's are decided too (measured: a tab's
+   * own session sees neither). Tabs are learned from Target.targetCreated, which comes before any
+   * of their requests.
+   */
   async function wireBrowser(entry, opened, proxy) {
     const { context, page, pid } = opened;
-    const cdp = await context.newCDPSession(page);
-    const { frameTree } = await cdp.send("Page.getFrameTree");
-    const browser = { context, page, pid, cdp, proxy, mainFrameId: frameTree.frame.id, screencast: false, viewerTimer: null, gone: false };
     const browserSession = await context.browser()?.newBrowserCDPSession().catch(() => null);
-    if (browserSession) {
+    if (!browserSession) throw new Error("the browser's requests can't be checked");
+    /** tabs: targetId -> tab; targets: every page target the browser has, targetId -> { openerId, act, firstDoc } */
+    const browser = { context, page, pid, proxy, browserSession, tabs: new Map(), targets: new Map(), closed: new Set(), closing: new Map(), frameTab: new Map(), viewing: null, screencastTab: null, viewerTimer: null, lastAckAt: 0, gone: false };
+    // Downloads land in the quarantine, named by their ids, as the box sees it (measured: the
+    // events reach this session; Playwright's own handling would pass a host path and delete the
+    // files when its context closes). Anything that fails leaves them denied.
+    browserSession.on("Browser.downloadWillBegin", (event) => onDownloadBegin(entry, browser, event));
+    browserSession.on("Browser.downloadProgress", (event) => onDownloadProgress(entry, browser, event));
+    try {
+      fs.mkdirSync(entry.cp.downloads, { recursive: true, mode: 0o700 });
+      await browserSession.send("Browser.setDownloadBehavior", { behavior: "allowAndName", downloadPath: BOX_DOWNLOADS, eventsEnabled: true });
+    } catch {
       await browserSession.send("Browser.setDownloadBehavior", { behavior: "deny" }).catch(noop);
-      for (const name of PERMISSIONS) await browserSession.send("Browser.setPermission", { permission: { name }, setting: "denied" }).catch(noop);
     }
+    for (const name of PERMISSIONS) await browserSession.send("Browser.setPermission", { permission: { name }, setting: "denied" }).catch(noop);
     await context.addInitScript(PAYMENT_STUB);
-    cdp.on("Fetch.requestPaused", (event) => void onPaused(entry, browser, event));
-    await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
-    cdp.on("Page.screencastFrame", (event) => onFrame(entry, browser, event));
-    // One tab per Bot: anything else that opens (--block-new-web-contents stops most) closes.
-    context.on("page", (other) => {
-      if (other === page) return;
-      const url = other.url();
-      void other.close().catch(noop);
-      if (entry.act) entry.act.notes.push(`The page tried to open a new window${url && url !== "about:blank" ? ` (${url})` : ""}; this browser keeps one tab.`);
-    });
+    await context.addInitScript(POPUP_STUB);
+    browserSession.on("Target.targetCreated", ({ targetInfo }) => onTargetCreated(entry, browser, targetInfo));
+    browserSession.on("Target.targetDestroyed", ({ targetId }) => targetGone(browser, targetId));
+    const botTab = await addTab(entry, browser, page, { bot: true });
+    browser.cdp = botTab.cdp;
+    browser.mainFrameId = botTab.id;
+    browser.viewing = botTab.id;
+    browser.targets.set(botTab.id, { openerId: null, act: null, firstDoc: false });
+    await browserSession.send("Target.setDiscoverTargets", { discover: true });
+    browserSession.on("Fetch.requestPaused", (event) => void onPaused(entry, browser, event));
+    await browserSession.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] });
+    context.on("page", (other) => void onNewPage(entry, browser, other));
+    const gone = () => void browserGone(entry, browser);
+    context.on("close", gone);
+    page.on("close", gone);
+    page.on("crash", gone);
+    return browser;
+  }
+
+  /** A tab the host shows and gates: its own session (screencast, input) and its page's events. */
+  async function addTab(entry, browser, page, { bot }) {
+    const cdp = await browser.context.newCDPSession(page);
+    const { targetInfo } = await cdp.send("Target.getTargetInfo");
+    const tab = { id: targetInfo.targetId, page, cdp, bot, title: "" };
+    browser.tabs.set(tab.id, tab);
+    // Which tab a frame is in (a request names only its frame).
+    cdp.on("Page.frameAttached", ({ frameId }) => browser.frameTab.set(frameId, tab.id));
+    await cdp.send("Page.enable").catch(noop);
+    const { frameTree } = await cdp.send("Page.getFrameTree").catch(() => ({ frameTree: null }));
+    const walk = (node) => {
+      if (!node) return;
+      browser.frameTab.set(node.frame.id, tab.id);
+      for (const child of node.childFrames ?? []) walk(child);
+    };
+    walk(frameTree);
+    cdp.on("Page.screencastFrame", (event) => onFrame(entry, browser, tab, event));
     page.on("dialog", (dialog) => {
       if (entry.controller === "you") {
         entry.dialog = dialog;
@@ -260,54 +328,180 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
       if (entry.act) entry.act.notes.push("The page asked for a file; files can't be given to this browser.");
       audit(entry, { tool: entry.act?.tool ?? "page", site: siteOf(page.url()), decision: "denied", text: "A file chooser was refused." });
     });
-    page.on("download", (download) => {
-      void download.cancel().catch(noop);
-      audit(entry, { tool: entry.act?.tool ?? "page", site: siteOf(page.url()), decision: "denied", text: "A download was refused." });
-    });
-    page.on("load", () => void page.title().then((title) => (entry.title = title), noop));
-    const gone = () => void browserGone(entry, browser);
-    context.on("close", gone);
-    page.on("close", gone);
-    page.on("crash", gone);
-    return browser;
+    page.on("load", () =>
+      void page.title().then((title) => {
+        tab.title = title;
+        if (tab.bot) entry.title = title;
+      }, noop),
+    );
+    if (!bot) page.on("close", () => removeTab(entry, browser, tab));
+    return tab;
+  }
+
+  function removeTab(entry, browser, tab) {
+    if (browser.tabs.get(tab.id) !== tab) return;
+    browser.tabs.delete(tab.id);
+    for (const [frameId, tabId] of browser.frameTab) if (tabId === tab.id) browser.frameTab.delete(frameId);
+    if (browser.viewing === tab.id) viewTab(entry, browser, browser.mainFrameId);
+  }
+
+  const extraTabs = (browser) => [...browser.targets.keys()].filter((id) => id !== browser.mainFrameId).length;
+
+  /**
+   * Closes a tab the host won't keep; whatever it still asks for fails at once. A tab Playwright
+   * hasn't handed over yet may still be paused for its debugger (it attaches with
+   * waitForDebuggerOnStart): closed there, it is never resumed, and a same-site opener shares its
+   * renderer, so the Bot's own tab would hang (seen under load: every evaluate timed out). Such a
+   * tab closes once Playwright has resumed it and handed it over (onNewPage), or after a grace.
+   */
+  function closeTarget(browser, targetId) {
+    browser.targets.delete(targetId);
+    browser.closed.add(targetId);
+    const tab = browser.tabs.get(targetId);
+    if (tab) {
+      void tab.page.close().catch(noop);
+      return;
+    }
+    if (browser.closing.has(targetId)) return;
+    const timer = setTimeout(() => {
+      browser.closing.delete(targetId);
+      if (!browser.gone) void browser.browserSession.send("Target.closeTarget", { targetId }).catch(noop);
+    }, tabCloseGraceMs);
+    timer.unref?.();
+    browser.closing.set(targetId, timer);
+  }
+
+  function targetGone(browser, targetId) {
+    browser.targets.delete(targetId);
+    clearTimeout(browser.closing.get(targetId));
+    browser.closing.delete(targetId);
+  }
+
+  /**
+   * A new tab. The browser in the box has no popup blocker of its own, so the host is one: a tab
+   * a page opens with no act of the Bot's in flight and without the owner holding the browser is
+   * closed (only a click or a key can open one); past MAX_EXTRA_TABS it is closed too.
+   */
+  function onTargetCreated(entry, browser, info) {
+    if (info.type !== "page" || browser.targets.has(info.targetId)) return;
+    const act = entry.act;
+    browser.targets.set(info.targetId, { openerId: info.openerId ?? null, act, firstDoc: true });
+    if (entry.controller === "you") return;
+    const url = info.url && info.url !== "about:blank" ? ` (${info.url})` : "";
+    if (!act) {
+      closeTarget(browser, info.targetId);
+      noteOnce(entry, siteOf(browser.page.url()), "The page tried to open a new tab on its own; it was closed.");
+      return;
+    }
+    if (extraTabs(browser) > MAX_EXTRA_TABS) {
+      closeTarget(browser, info.targetId);
+      act.notes.push(`The page opened another tab${url}; this browser keeps at most ${MAX_EXTRA_TABS} besides yours, so it was closed.`);
+    }
+  }
+
+  async function onNewPage(entry, browser, other) {
+    if (other === browser.page || browser.gone) return;
+    try {
+      const tab = await addTab(entry, browser, other, { bot: false });
+      if (!browser.targets.has(tab.id)) {
+        // Refused already (the popup blocker, a cap or a gate): Playwright has resumed it, so it closes now.
+        targetGone(browser, tab.id);
+        removeTab(entry, browser, tab);
+        await other.close().catch(noop);
+        return;
+      }
+      // The owner opened it: they look at it, as in their own browser.
+      if (entry.controller === "you") viewTab(entry, browser, tab.id);
+    } catch {
+      // closed while it was being wired
+    }
+  }
+
+  /** A note about the page's own doing, at most once a minute per site. */
+  function noteOnce(entry, site, text) {
+    const key = `${site}\u0000${text}`;
+    const last = entry.deniedAt.get(key) ?? 0;
+    if (Date.now() - last <= 60_000) return;
+    entry.deniedAt.set(key, Date.now());
+    audit(entry, { tool: "page", site, decision: "denied", text });
+  }
+
+  function onDownloadBegin(entry, browser, { guid, url, suggestedFilename }) {
+    const row = downloadsOf(entry).begin({ guid, url, suggestedFilename, site: siteOf(url) });
+    if (!row) return;
+    if (entry.act) {
+      entry.act.downloadName ??= row.name;
+      entry.act.notes.push(downloadNote(row.name));
+    }
+    (entry.downloadTools ??= new Map()).set(row.id, entry.act?.tool ?? "page");
+  }
+
+  function onDownloadProgress(entry, browser, event) {
+    const { row, cancel, finished } = downloadsOf(entry).progress(event);
+    if (!row) return;
+    if (cancel) void browser.browserSession?.send("Browser.cancelDownload", { guid: row.id }).catch(noop);
+    if (!finished) return;
+    const tool = entry.downloadTools?.get(row.id) ?? "page";
+    entry.downloadTools?.delete(row.id);
+    if (row.state === "done") audit(entry, { tool, site: row.site, decision: "free", text: `Downloaded ${row.name} (${formatSize(row.size)}) into the downloads; the owner can save it.` });
+    else audit(entry, { tool, site: row.site, decision: "denied", text: `The download of ${row.name} stopped${row.note ? `: ${row.note}` : "."}` });
   }
 
   async function onPaused(entry, browser, event) {
     const { requestId, request, resourceType, frameId } = event;
-    const act = entry.act;
+    if (browser.closed.has(frameId) || browser.closed.has(browser.frameTab.get(frameId))) {
+      await browser.browserSession.send("Fetch.failRequest", { requestId, errorReason: "Aborted" }).catch(noop);
+      return;
+    }
+    const target = browser.targets.get(frameId);
+    // A request in a tab's main frame (the tab's id is its main frame's), else in one of its frames.
+    const isMainFrame = target !== undefined;
+    const tabId = isMainFrame ? frameId : browser.frameTab.get(frameId) ?? (browser.targets.size === 1 ? browser.mainFrameId : null);
+    const tabTarget = tabId ? browser.targets.get(tabId) : undefined;
+    const newTab = isMainFrame && frameId !== browser.mainFrameId && target.firstDoc && resourceType === "Document";
+    if (newTab) target.firstDoc = false;
+    // An act owns the requests of the Bot's tab and of tabs opened while it ran; the rest are the pages' own.
+    const act = entry.act && (tabId === browser.mainFrameId || (tabTarget && tabTarget.act === entry.act)) ? entry.act : null;
     const ctx = act?.ctx ?? entry.lastCtx;
+    let pageUrl = tabId ? browser.tabs.get(tabId)?.page.url() ?? "" : "";
+    // A new tab is still blank: its page is the one that opened it (a cross-site submit asks once).
+    if ((pageUrl === "" || pageUrl === "about:blank") && tabTarget?.openerId) pageUrl = browser.tabs.get(tabTarget.openerId)?.page.url() ?? "";
     let decision;
     try {
       decision = decideRequest({
         request,
         resourceType,
-        isMainFrame: frameId === browser.mainFrameId,
-        pageUrl: browser.page.url(),
+        isMainFrame,
+        pageUrl,
         owner: entry.controller === "you",
         granted: (site) => (ctx ? gates.granted(entry.botId, ctx, site) : false),
         grantedOnce: (site) => (ctx ? gates.grantedOnce(entry.botId, ctx, site) : false),
+        ruled: (site) => ruled(entry.botId, site),
       });
     } catch {
       decision = { action: "fail", why: "The browser could not check that request." };
     }
+    const mainDocument = resourceType === "Document" && isMainFrame;
     if (decision.action === "continue") {
-      await browser.cdp.send("Fetch.continueRequest", { requestId }).catch(noop);
+      // A site opened by a click or a key under the owner's saved rule (preview_navigate writes its own step).
+      if (decision.by === "rule" && act && act.tool !== "preview_navigate" && act.tool !== "open_tab" && mainDocument) {
+        audit(entry, { tool: act.tool, site: decision.site, decision: "granted", by: "owner", callId: ctx?.callId, text: `Opened ${request.url} (allowed for this site)` });
+      }
+      if (newTab && act && act.tool !== "open_tab" && entry.controller !== "you") act.notes.push(`The page opened a new tab (${request.url}); the owner can see it. You keep this tab.`);
+      await browser.browserSession.send("Fetch.continueRequest", { requestId }).catch(noop);
       return;
     }
     // Recorded before the request is failed: the act may be answering while the fail is in flight.
     if (act && decision.action === "fail") act.refused ??= decision.why;
-    else if (act && decision.action === "gate") act.gated ??= decision;
+    else if (act && decision.action === "gate") act.gated ??= { ...decision, newTab: tabId !== browser.mainFrameId && mainDocument };
     // An aborted page load leaves the page it started from; a blocked one would show an error page.
-    const errorReason = resourceType === "Document" && frameId === browser.mainFrameId ? "Aborted" : "BlockedByClient";
-    await browser.cdp.send("Fetch.failRequest", { requestId, errorReason }).catch(noop);
+    await browser.browserSession.send("Fetch.failRequest", { requestId, errorReason: mainDocument ? "Aborted" : "BlockedByClient" }).catch(noop);
+    // A new tab whose page was stopped closes (the replay, if the owner allows it, opens it again).
+    if (mainDocument && frameId !== browser.mainFrameId && (newTab || act)) closeTarget(browser, frameId);
     if (!act) {
       // The page's own request, outside any act of the Bot's: failed, noted once a minute per site.
       const site = decision.site ?? siteOf(request.url);
-      const last = entry.deniedAt.get(site) ?? 0;
-      if (Date.now() - last > 60_000) {
-        entry.deniedAt.set(site, Date.now());
-        audit(entry, { tool: "page", site, decision: "denied", text: decision.action === "gate" ? `The page tried to send data (${decision.method}) to ${site} on its own; it was stopped.` : decision.why });
-      }
+      noteOnce(entry, site, decision.action === "gate" ? (mainDocument ? `The page tried to open ${site} on its own; it was stopped.` : `The page tried to send data (${decision.method}) to ${site} on its own; it was stopped.`) : decision.why);
     }
   }
 
@@ -318,6 +512,7 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
     clearInterval(browser.viewerTimer);
     entry.dialog = null;
     if (entry.controller === "you") entry.controller = "agent";
+    downloadsOf(entry).browserGone();
     await browsers.close(entry.botId).catch(noop);
     await browser.proxy.close().catch(noop);
     releaseRunLock(entry.cp);
@@ -362,20 +557,46 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
   function touchViewer(entry) {
     entry.viewerAt = Date.now();
     const browser = entry.browser;
-    if (!browser || browser.screencast) return;
-    browser.screencast = true;
-    browser.lastAckAt = 0;
-    void browser.cdp.send("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: 1280, maxHeight: 800, everyNthFrame: 1 }).catch(() => (browser.screencast = false));
+    if (!browser || browser.screencastTab) return;
+    startScreencast(entry, browser);
     browser.viewerTimer = setInterval(() => {
       if (Date.now() - entry.viewerAt < viewerIdleMs) return;
       clearInterval(browser.viewerTimer);
-      browser.screencast = false;
-      void browser.cdp.send("Page.stopScreencast").catch(noop);
+      stopScreencast(browser);
     }, Math.min(5000, viewerIdleMs));
     browser.viewerTimer.unref?.();
   }
 
-  function onFrame(entry, browser, { data, sessionId, metadata }) {
+  function startScreencast(entry, browser) {
+    const tab = browser.tabs.get(browser.viewing) ?? browser.tabs.get(browser.mainFrameId);
+    if (!tab) return;
+    browser.screencastTab = tab.id;
+    browser.lastAckAt = 0;
+    void tab.cdp.send("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: 1280, maxHeight: 800, everyNthFrame: 1 }).catch(() => {
+      if (browser.screencastTab === tab.id) browser.screencastTab = null;
+    });
+  }
+
+  function stopScreencast(browser) {
+    const tab = browser.tabs.get(browser.screencastTab);
+    browser.screencastTab = null;
+    if (tab) void tab.cdp.send("Page.stopScreencast").catch(noop);
+  }
+
+  /** Which tab the frames show (and the owner's input goes to). */
+  function viewTab(entry, browser, tabId) {
+    if (!browser.tabs.has(tabId) || browser.viewing === tabId) return;
+    browser.viewing = tabId;
+    entry.frame = null;
+    if (browser.screencastTab) {
+      stopScreencast(browser);
+      startScreencast(entry, browser);
+    }
+  }
+
+  function onFrame(entry, browser, tab, { data, sessionId, metadata }) {
+    // A tab no longer shown gets no ack, so it sends no more.
+    if (browser.screencastTab !== tab.id) return;
     const jpeg = Buffer.from(data, "base64");
     const size = jpegSize(jpeg) ?? { width: Math.round(metadata?.deviceWidth ?? 0), height: Math.round(metadata?.deviceHeight ?? 0) };
     entry.frame = { seq: ++entry.frameSeq, jpeg, width: size.width, height: size.height };
@@ -385,7 +606,7 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
     const wait = Math.max(0, FRAME_INTERVAL_MS - (Date.now() - (browser.lastAckAt ?? 0)));
     setTimeout(() => {
       browser.lastAckAt = Date.now();
-      if (browser.screencast) void browser.cdp.send("Page.screencastFrameAck", { sessionId }).catch(noop);
+      if (browser.screencastTab === tab.id) void tab.cdp.send("Page.screencastFrameAck", { sessionId }).catch(noop);
     }, wait).unref?.();
   }
 
@@ -416,9 +637,10 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
     if (act.refused) throw new HostError("refused", act.refused);
     if (act.gated) {
       const gated = act.gated;
-      const replay = gated.kind === "navigate" ? { tool: "preview_navigate", args: { url: gated.url } } : { tool, args };
+      // A gated new tab opens again as a second tab (an internal replay, not a Bot tool).
+      const replay = gated.kind === "navigate" ? (gated.newTab ? { tool: "open_tab", args: { url: gated.url } } : { tool: "preview_navigate", args: { url: gated.url } }) : { tool, args };
       const summary = gated.kind === "navigate" ? navigateSummary(gated.site, gated.url) : sendSummary(gated);
-      return gate(entry, ctx, { summary, site: gated.site, method: gated.method, url: gated.url, scope: gated.scope, replay });
+      return gate(entry, ctx, { kind: gated.kind === "navigate" ? "navigate" : "send", summary, site: gated.site, method: gated.method, url: gated.url, scope: gated.scope, replay });
     }
     if (failure) throw failure;
     if (act.notes.length > 0 && value && typeof value.text === "string") value.text = `${value.text}\n${act.notes.join("\n")}`;
@@ -426,8 +648,8 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
   }
 
   /** A needs_approval answer: the token, the host's summary, and the sentence the Bot reads. */
-  function gate(entry, ctx, { summary, site, method, url, scope, replay }) {
-    const issued = gates.issue({ botId: entry.botId, ctx, summary, site, method, url, scope, act: replay });
+  function gate(entry, ctx, { kind, summary, site, method, url, scope, replay }) {
+    const issued = gates.issue({ botId: entry.botId, ctx, kind, summary, site, method, url, scope, act: replay });
     audit(entry, { tool: replay.tool, site, decision: "denied", callId: ctx.callId, text: `Asked you: ${summary}` });
     return {
       gated: true,
@@ -520,17 +742,33 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
           audit(entry, { tool: name, site: "", decision: "refused", callId: ctx.callId, text: checked.why });
           throw new HostError("refused", checked.why);
         }
-        if (!checked.blank && !gates.granted(botId, ctx, checked.site) && !gates.grantedOnce(botId, ctx, checked.site)) {
-          return gate(entry, ctx, { summary: navigateSummary(checked.site, checked.url), site: checked.site, method: "GET", url: checked.url, scope: "session", replay: { tool: name, args: { url: checked.url, ...(args.readiness ? { readiness: args.readiness } : {}) } } });
+        const sessionGrant = !checked.blank && gates.granted(botId, ctx, checked.site);
+        const byRule = !checked.blank && !sessionGrant && !gates.grantedOnce(botId, ctx, checked.site) && ruled(botId, checked.site);
+        if (!checked.blank && !sessionGrant && !byRule && !gates.grantedOnce(botId, ctx, checked.site)) {
+          return gate(entry, ctx, { kind: "navigate", summary: navigateSummary(checked.site, checked.url), site: checked.site, method: "GET", url: checked.url, scope: "session", replay: { tool: name, args: { url: checked.url, ...(args.readiness ? { readiness: args.readiness } : {}) } } });
         }
         const browser = await ensureBrowser(entry);
         const waitUntil = args.readiness === "none" ? "commit" : args.readiness === "domContentLoaded" ? "domcontentloaded" : "load";
-        const result = await runAct(entry, ctx, name, args, async () => {
-          await browser.page.goto(checked.url, { waitUntil, timeout: DEFAULT_TIMEOUT_MS });
+        const result = await runAct(entry, ctx, name, args, async (act) => {
+          try {
+            await browser.page.goto(checked.url, { waitUntil, timeout: DEFAULT_TIMEOUT_MS });
+          } catch (error) {
+            // An address that is a file: the browser downloads it and stays on its page.
+            if (!/Download is starting/i.test(String(error?.message ?? ""))) throw error;
+            // Its download event may come just after the navigation gave up.
+            for (let waited = 0; act.downloadName === undefined && waited < 3000; waited += 50) await sleep(50);
+            const name = act.downloadName;
+            if (name !== undefined) act.notes = act.notes.filter((note) => note !== downloadNote(name));
+            return { downloaded: true, text: `The page downloaded ${name ?? "a file"} and stayed on ${browser.page.url()}; the owner can save it to your folder.` };
+          }
           entry.title = await browser.page.title().catch(() => "");
           return { text: `Opened ${browser.page.url()}${entry.title ? ` (${entry.title})` : ""}.` };
         });
-        if (!result.gated) audit(entry, { tool: name, site: pageSite(browser), decision: gates.granted(botId, ctx, checked.site) ? "granted" : "free", callId: ctx.callId, text: `Opened ${browser.page.url()}` });
+        // A file's address opened nothing: its step is the download's own.
+        if (!result.gated && !result.downloaded) {
+          if (byRule) audit(entry, { tool: name, site: pageSite(browser), decision: "granted", by: "owner", callId: ctx.callId, text: `Opened ${browser.page.url()} (allowed for this site)` });
+          else audit(entry, { tool: name, site: pageSite(browser), decision: sessionGrant ? "granted" : "free", callId: ctx.callId, text: `Opened ${browser.page.url()}` });
+        }
         return result;
       }
       case "preview_snapshot": {
@@ -595,7 +833,7 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
           what = `"${await labelOf(handle)}"`;
           const hit = await hitTest(browser, handle);
           if (hit.why && !force) {
-            return gate(entry, ctx, { summary: clickSummary(pageSite(browser) || "this page", what, hit.why), site: pageSite(browser), method: "CLICK", url: page.url(), scope: "once", replay: { tool: name, args, force: true } });
+            return gate(entry, ctx, { kind: "click", summary: clickSummary(pageSite(browser) || "this page", what, hit.why), site: pageSite(browser), method: "CLICK", url: page.url(), scope: "once", replay: { tool: name, args, force: true } });
           }
           point = hit.point ?? (await handle.boundingBox().then((box) => box && { x: box.x + box.width / 2, y: box.y + box.height / 2 }));
           await handle.dispose().catch(noop);
@@ -612,7 +850,7 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
               return under.src || "a frame";
             }
           }, point);
-          if (inFrame && !force) return gate(entry, ctx, { summary: clickSummary(pageSite(browser) || "this page", `at ${Math.round(point.x)},${Math.round(point.y)}`, "It is inside another site's frame."), site: pageSite(browser), method: "CLICK", url: page.url(), scope: "once", replay: { tool: name, args, force: true } });
+          if (inFrame && !force) return gate(entry, ctx, { kind: "click", summary: clickSummary(pageSite(browser) || "this page", `at ${Math.round(point.x)},${Math.round(point.y)}`, "It is inside another site's frame."), site: pageSite(browser), method: "CLICK", url: page.url(), scope: "once", replay: { tool: name, args, force: true } });
         }
         const before = page.url();
         const result = await runAct(entry, ctx, name, args, async () => {
@@ -700,6 +938,25 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
         if (!result.gated) audit(entry, { tool: name, site: pageSite(browser), decision: "free", callId: ctx.callId, text: result.text.replace(/\.$/, "") });
         return result;
       }
+      case "open_tab": {
+        // Only a replay reaches this (preview_confirm of a gated new tab): never a Bot tool.
+        const checked = classifyUrl(String(args.url ?? ""));
+        if (!checked.ok || checked.blank) throw new HostError("refused", checked.why ?? "That tab can't be opened.");
+        const browser = await ensureBrowser(entry);
+        if (extraTabs(browser) >= MAX_EXTRA_TABS) throw new HostError("refused", `This browser already has ${MAX_EXTRA_TABS} other tabs open; the owner can close some.`);
+        let opened = null;
+        const result = await runAct(entry, ctx, name, args, async () => {
+          opened = await browser.context.newPage();
+          try {
+            await opened.goto(checked.url, { waitUntil: "domcontentloaded", timeout: DEFAULT_TIMEOUT_MS });
+          } catch (error) {
+            if (!/Download is starting/i.test(String(error?.message ?? ""))) throw error;
+          }
+          return { text: `The page opened a new tab (${opened.url()}); the owner can see it. You keep this tab.` };
+        });
+        if (!result.gated) audit(entry, { tool: name, site: checked.site, decision: "granted", by: "owner", callId: ctx.callId, text: `Opened a new tab: ${opened?.url() ?? checked.url}` });
+        return result;
+      }
       case "preview_confirm": {
         if (typeof args.token !== "string" || typeof args.summary !== "string") throw badArgs("preview_confirm takes the token and summary from a needs_approval answer.");
         const confirmed = gates.confirm({ botId, ctx, token: args.token, summary: args.summary });
@@ -752,7 +1009,9 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
   async function dispatchInput(entry, input) {
     const browser = entry.browser;
     if (!browser) throw new HostError("browser_failed", "The browser isn't running.", { status: 409 });
-    const cdp = browser.cdp;
+    // Owner input goes to the tab the frames show.
+    const viewed = browser.tabs.get(browser.viewing) ?? browser.tabs.get(browser.mainFrameId);
+    const cdp = viewed.cdp;
     const modifiers = modifiersOf(input.modifiers);
     switch (input.type) {
       case "mouse": {
@@ -778,6 +1037,15 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
       case "text":
         if (typeof input.text === "string" && input.text.length > 0) await cdp.send("Input.insertText", { text: input.text.slice(0, 10_000) });
         return;
+      case "closeTab": {
+        const tab = browser.tabs.get(input.tabId);
+        if (!tab) throw new HostError("not_found", "That tab is gone.", { status: 404 });
+        if (tab.bot) throw new HostError("refused", "The Bot's own tab stays open.", { status: 409 });
+        closeTarget(browser, tab.id);
+        removeTab(entry, browser, tab);
+        audit(entry, { tool: "close_tab", site: siteOf(tab.page.url()), decision: "free", by: "owner", text: "You closed a tab." });
+        return;
+      }
       case "dialog": {
         const dialog = entry.dialog;
         entry.dialog = null;
@@ -786,8 +1054,32 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
         else await dialog.dismiss().catch(noop);
         return;
       }
+      case "navigate": {
+        // The owner's own browsing: no gate, but never this computer, its network or another scheme.
+        const checked = classifyUrl(normalizeUrl(typeof input.url === "string" ? input.url.slice(0, 2048) : ""));
+        if (!checked.ok) throw new HostError("refused", checked.why, { status: 409 });
+        const page = viewed.page;
+        audit(entry, { tool: "owner_navigate", site: checked.site, decision: "free", by: "owner", text: `You opened ${checked.url}` });
+        await ownerGo(() => page.goto(checked.url, { waitUntil: "commit", timeout: DEFAULT_TIMEOUT_MS }));
+        return;
+      }
+      case "back":
+        await ownerGo(() => viewed.page.goBack({ waitUntil: "commit", timeout: DEFAULT_TIMEOUT_MS }));
+        return;
+      case "reload":
+        await ownerGo(() => viewed.page.reload({ waitUntil: "commit", timeout: DEFAULT_TIMEOUT_MS }));
+        return;
       default:
         throw new HostError("bad_args", "That isn't a browser input.");
+    }
+  }
+
+  /** An owner's navigation: its failure (a name that doesn't resolve, a refused address) is theirs to read. */
+  async function ownerGo(run) {
+    try {
+      await run();
+    } catch (error) {
+      throw new HostError("browser_failed", friendlyError(error), { status: 502 });
     }
   }
 
@@ -807,6 +1099,8 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
       signedIn: [...entry.signedIn],
       lastStepAt: entry.lastStepAt ?? readAudit(entry.cp.audit, { limit: 1 })[0]?.ts ?? null,
       pending: gates.pending(botId),
+      downloads: downloadsOf(entry).list(50),
+      tabs: browser ? [...browser.tabs.values()].map((tab) => ({ id: tab.id, url: tab.page.url(), site: siteOf(tab.page.url()) || null, title: (tab.bot ? entry.title : tab.title) || null, bot: tab.bot, viewing: tab.id === browser.viewing })) : [],
       ...(entry.dialog ? { dialog: { type: entry.dialog.type(), message: entry.dialog.message().slice(0, 500), defaultValue: entry.dialog.defaultValue?.() ?? "" } } : {}),
     };
   }
@@ -818,6 +1112,8 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
     }
     fs.rmSync(entry.cp.signedIn, { force: true });
     entry.signedIn = [];
+    downloadsOf(entry).wipe();
+    privateDir(entry.cp.downloads);
   }
 
   // -------------------------------------------------------------- the API (CONTRACT)
@@ -929,6 +1225,13 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
         }
         return { controller: statusOf(botId).controller };
       }
+      if (input.type === "viewTab") {
+        // Which tab the frames show: any time (the `computer` scope), holding it or not.
+        if (!entry.browser) throw new HostError("not_running", "The Bot's browser isn't open.", { status: 409 });
+        if (!entry.browser.tabs.has(input.tabId)) throw new HostError("not_found", "That tab is gone.", { status: 404 });
+        viewTab(entry, entry.browser, input.tabId);
+        return { controller: statusOf(botId).controller };
+      }
       if (entry.controller !== "you") throw new HostError("not_in_control", "Take over first.", { status: 409 });
       await dispatchInput(entry, input);
       bumpIdle(entry);
@@ -946,6 +1249,44 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
       } catch {
         return null;
       }
+    },
+    /**
+     * What a waiting approval asks (the rule card's check; never spends it): `{ site, kind:
+     * "navigate"|"send"|"click", method, url, summary }`, or null for a token this Bot's browser
+     * didn't issue, or one used or expired.
+     */
+    tokenInfo(botId, token) {
+      return gates.info(botId, token);
+    },
+    /**
+     * Copies a finished download into the Bot folder's `downloads/` (`folder`: the Bot's folder,
+     * from the API's own check): `{ saved: "downloads/<name>" }`. A HostError with a status
+     * otherwise (404 no such download, 409 not finished or the place refused).
+     */
+    async saveDownload(botId, id, { folder }) {
+      const entry = entryOf(botId);
+      const row = downloadsOf(entry).get(id);
+      if (!row) throw new HostError("not_found", "There is no such download.", { status: 404 });
+      if (row.state !== "done") throw new HostError("not_done", "That download didn't finish, so there is nothing to save.", { status: 409 });
+      try {
+        const saved = saveDownloadTo({ source: downloadsOf(entry).fileOf(row.id), name: row.name, folder });
+        downloadsOf(entry).markSaved(row.id, saved);
+        audit(entry, { tool: "save_download", site: row.site, decision: "free", by: "owner", text: `You saved ${row.name} to the Bot's folder as ${saved}.` });
+        return { saved };
+      } catch (error) {
+        if (error instanceof SaveRefused) throw new HostError(error.code, error.message, { status: error.status });
+        throw error;
+      }
+    },
+    /** Deletes a download (canceling it first while it still comes): `{ ok: true }`; 404 for none. */
+    async deleteDownload(botId, id) {
+      const entry = entryOf(botId);
+      const row = downloadsOf(entry).get(id);
+      if (!row) throw new HostError("not_found", "There is no such download.", { status: 404 });
+      if (row.state === "in_progress") await entry.browser?.browserSession?.send("Browser.cancelDownload", { guid: row.id }).catch(noop);
+      downloadsOf(entry).remove(row.id);
+      audit(entry, { tool: "delete_download", site: row.site, decision: "free", by: "owner", text: `You deleted the download ${row.name}.` });
+      return { ok: true };
     },
     /** Pending approvals of a Bot (also in `status`). */
     pending(botId) {
@@ -984,6 +1325,9 @@ function launcherAlive(pid) {
     return true;
   }
 }
+
+/** What the Bot reads when a page it acted on downloaded a file. */
+const downloadNote = (name) => `The page downloaded ${name}; the owner can save it to your folder.`;
 
 function originOf(url) {
   try {

@@ -23,8 +23,8 @@ export function assertComputerBotId(botId) {
 }
 
 /**
- * One Bot's computer files (CONTRACT "Paths"). `profile/`, `home/` and `tmp/` are the only dirs the
- * box can write; `shots/` holds the screenshots the chat shows; `host.sock` is the MCP server's way
+ * One Bot's computer files (CONTRACT "Paths"). `profile/`, `home/`, `tmp/` and `downloads/` are the
+ * only dirs the box can write; `shots/` holds the screenshots the chat shows; `host.sock` is the MCP server's way
  * in, `proxy.sock` the box's only way out. The rest are the host's own: the run lock, the audit,
  * the proxy's log, and the generated box wrapper with its synthesized passwd and group.
  */
@@ -38,6 +38,10 @@ export function computerPaths(paths, botId) {
     home: path.join(dir, "home"),
     tmp: path.join(dir, "tmp"),
     shots: path.join(dir, "shots"),
+    /** The quarantine (0700): what pages downloaded, each file named by its download id, 0600. The box writes here. */
+    downloads: path.join(dir, "downloads"),
+    /** What each download is: `[{ id, name, url, site, size, state, at, note? }]` (0600). */
+    downloadsJson: path.join(dir, "downloads.json"),
     sock: path.join(dir, "host.sock"),
     runJson: path.join(dir, "run.json"),
     audit: path.join(dir, "audit.jsonl"),
@@ -64,6 +68,6 @@ export function privateDir(dir) {
 export function ensureComputerDirs(paths, botId) {
   const cp = computerPaths(paths, botId);
   privateDir(computerRoot(paths));
-  for (const dir of [cp.dir, cp.profile, cp.home, cp.tmp, cp.shots]) privateDir(dir);
+  for (const dir of [cp.dir, cp.profile, cp.home, cp.tmp, cp.shots, cp.downloads]) privateDir(dir);
   return cp;
 }

@@ -16,7 +16,7 @@ import type { FileArea, FileEntry } from "../files/index.ts";
 import { normalizeHandoffRecords, type HandoffRecord } from "../handoffs/record.ts";
 import { normalizeHandoffSettings, type HandoffSettings } from "../handoffs/policy.ts";
 import { normalizeRoomLines, normalizeRoomView, type RoomLine, type RoomView } from "./rooms.ts";
-import { frameFromHeaders, normalizeComputerInfo, type ComputerController, type ComputerFrame, type ComputerInfo } from "./computer.ts";
+import { frameFromHeaders, normalizeComputerInfo, type ComputerController, type ComputerFrame, type ComputerInfo, type ComputerOwnerInput } from "./computer.ts";
 import type { ComputerStreamInput } from "@open-bots/t3-adapter/types";
 
 export * from "./rooms.ts";
@@ -1617,12 +1617,24 @@ export function makeControlClient(options: ControlClientOptions) {
       /** PUT {enabled}: On/Off (the computer only: 403 `local_only` on a phone). */
       setEnabled: (botId: string, enabled: boolean) => computerInfo(call<unknown>("PUT", `/v1/bots/${segment(botId)}/computer`, { json: { enabled } })),
       frame: computerFrame,
-      /** POST input: Take over, Give back, and the owner's pointer, keys and text while holding control (409 otherwise). */
-      input: (botId: string, input: ComputerStreamInput) => call<{ readonly controller: ComputerController }>("POST", `/v1/bots/${segment(botId)}/computer/input`, { json: input }),
+      /**
+       * POST input: Take over (it starts the browser when it isn't running), Give back, and the owner's pointer,
+       * keys, text and address while holding control (409 `not_in_control` otherwise; 409 `refused` for an
+       * address it never opens); which tab to watch, and closing one.
+       */
+      input: (botId: string, input: ComputerStreamInput | ComputerOwnerInput) => call<{ readonly controller: ComputerController }>("POST", `/v1/bots/${segment(botId)}/computer/input`, { json: input }),
       /** GET shots/:name: a chat screenshot's JPEG bytes (404: none). */
       shot: (botId: string, name: string) => call<Uint8Array>("GET", `/v1/bots/${segment(botId)}/computer/shots/${segment(name)}`),
-      /** DELETE profile: Sign out of every site (the Bot's browser closes and forgets its cookies). */
-      signOut: (botId: string) => call<{ readonly signedIn: ReadonlyArray<string> }>("DELETE", `/v1/bots/${segment(botId)}/computer/profile`),
+      /**
+       * DELETE profile: Sign out of every site (the Bot's browser closes and forgets its cookies and downloads);
+       * `forgetSites`: also the sites it may use (its browser-site rules; `forgotSites` says how many).
+       */
+      signOut: (botId: string, options: { readonly forgetSites?: boolean } = {}) =>
+        call<{ readonly signedIn: ReadonlyArray<string>; readonly forgotSites?: number }>("DELETE", `/v1/bots/${segment(botId)}/computer/profile${options.forgetSites ? "?sites=forget" : ""}`),
+      /** POST downloads/:id/save: copies a downloaded file into the Bot's folder (`saved`: "downloads/<name>"). */
+      saveDownload: (botId: string, id: string) => call<{ readonly saved: string }>("POST", `/v1/bots/${segment(botId)}/computer/downloads/${segment(id)}/save`, { json: {} }),
+      /** DELETE downloads/:id: forgets a downloaded file. */
+      deleteDownload: (botId: string, id: string) => call<{ readonly ok: boolean }>("DELETE", `/v1/bots/${segment(botId)}/computer/downloads/${segment(id)}`),
     },
     /** Phones over remote access (./devices.ts; docs/hld/phone-loop.md §7.6). */
     devices: {

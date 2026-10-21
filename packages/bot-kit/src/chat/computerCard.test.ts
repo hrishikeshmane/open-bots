@@ -121,4 +121,22 @@ describe("the computer's confirm card", () => {
     expect(steps.some((step) => step.label === `Asked you: ${SUMMARY}`)).toBe(true);
     expect(JSON.stringify(rows.map((row) => ({ ...row, approval: undefined })))).not.toContain(TOKEN);
   });
+
+  it("a navigate the browser gated reads Asked to open until its confirm goes through, then Went to", () => {
+    const stepsOf = (chat: ThreadChatView) => {
+      const rows = createBotFeedDeriver()(chat, { expandedRunIds: new Set(chat.runs.map((run) => run.id)), now: Date.parse("2026-10-14T12:00:00Z"), locale: "en-US", timeZone: "UTC", approvalGate: null, computerPendingSummary: null });
+      return rows.filter((row) => row.kind === "steps").flatMap((row) => (row as { readonly steps: ReadonlyArray<{ readonly label: string }> }).steps.map((step) => step.label));
+    };
+    const withNavigate = (chat: ThreadChatView, confirmStatus: string) => {
+      const index = chat.items.findIndex((item) => item.kind === "tool");
+      const confirm = chat.items[index]! as unknown as Record<string, unknown>;
+      const navigate = { ...confirm, id: "nav-1", nativeId: "toolu_nav_1", toolName: "mcp__computer__preview_navigate", status: "completed", input: { kind: "object", value: { url: "https://shop.example/cart" } } };
+      const items = [...chat.items.slice(0, index), navigate, { ...confirm, status: confirmStatus }, ...chat.items.slice(index + 1)];
+      return { ...chat, items } as unknown as ThreadChatView;
+    };
+    expect(stepsOf(withNavigate(chatFor("claude", { token: TOKEN, summary: SUMMARY }, "accept"), "running"))).toContain("Asked to open shop.example/cart");
+    const done = stepsOf(withNavigate(chatFor("claude", { token: TOKEN, summary: SUMMARY }, "accept"), "completed"));
+    expect(done).toContain("Went to shop.example/cart");
+    expect(done).not.toContain("Asked to open shop.example/cart");
+  });
 });

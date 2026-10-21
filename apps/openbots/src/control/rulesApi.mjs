@@ -13,6 +13,10 @@
 //                                                    on the computer or a phone (its device token: `approve` scope; its claims are its own)
 //   DELETE /v1/rules/claims {threadId, requestId, owner}
 //
+// A computer confirm card (`mcp__computer__preview_confirm`) to open a site checks as `kind:
+// "browser-site"`, summary `Use <site> in the browser` ("Allow for this site"); a send or a click
+// checks with its `note` (never a rule). Creating it answers the card Allow once, so the replay runs.
+//
 // 404: not a thread of this Bot; 409: the card does not qualify, a broken store or altered audit;
 // 503: the launcher is not connected to T3 yet.
 import * as Bots from "./bots.mjs";

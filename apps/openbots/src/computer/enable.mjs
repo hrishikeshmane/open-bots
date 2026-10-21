@@ -86,16 +86,39 @@ export function computerBots(paths) {
   return bots;
 }
 
+/** Every Bot folder whose stored state has its Computer turned off (`computer.enabled === false`: on once, not merely never on). */
+export function computerOffBots(paths) {
+  const off = [];
+  for (const folder of botFolderPaths(paths)) {
+    const botId = path.basename(folder);
+    try {
+      if (storedBotState(paths, botId)?.computer?.enabled === false) off.push(botId);
+    } catch {
+      // unreadable: not known to be off
+    }
+  }
+  return off;
+}
+
 /** No Bot has its Computer on: nothing allowed, asked or pinned. */
-export const NO_COMPUTER_RULES = Object.freeze({ bots: [], pins: [], allow: [], ask: [], mismatched: [] });
+export const NO_COMPUTER_RULES = Object.freeze({ bots: [], pins: [], allow: [], ask: [], mismatched: [], off: [] });
 
 /**
  * The Claude rules for the Bots whose Computer is on (botsSettings.mjs managedRules): each such
  * Bot's `.mcp.json` command line pinned (`serverCommand`) when it is exactly ours, the read and act
  * tools allowed by exact name, `preview_confirm` on ask. `mismatched`: Bots that are on but whose
  * entry is missing or changed (not pinned, so it does not start).
+ *
+ * `off`: the Bots turned off. While there is one, the read and act tools stay allowed even with no
+ * Computer on (nothing pinned, nothing asked): a session that started while its Computer was on
+ * keeps its running server, and its next call must reach it and answer "The computer is off for
+ * this Bot." rather than wait on a card (measured on native Claude 2.1.303: removing an allow
+ * mid-session makes the next call ask; a deny drops the tools, "No such tool available"). A new
+ * session gets no tools: the Bot folder's `.mcp.json` entry is gone, so no server starts (and with
+ * no Computer on, `computer` is not in the allowlist either). Its folder denies `preview_confirm`
+ * (botFolderSettings.mjs COMPUTER_OFF_DENY), so no card asks for a computer that is off.
  */
-export function claudeComputerRules(paths, { bots = computerBots(paths) } = {}) {
+export function claudeComputerRules(paths, { bots = computerBots(paths), off = computerOffBots(paths) } = {}) {
   const pins = [];
   const pinned = [];
   const mismatched = [];
@@ -107,13 +130,14 @@ export function claudeComputerRules(paths, { bots = computerBots(paths) } = {}) 
       pinned.push(bot.botId);
     } else mismatched.push(bot.botId);
   }
-  if (pins.length === 0) return { ...NO_COMPUTER_RULES, mismatched };
+  if (pins.length === 0) return { ...NO_COMPUTER_RULES, mismatched, off, allow: off.length > 0 ? [...READ, ...ACT].map(claudeToolRule) : [] };
   return {
     bots: pinned,
     pins,
     allow: [...READ, ...ACT].map(claudeToolRule),
     ask: CONFIRM.map(claudeToolRule),
     mismatched,
+    off,
   };
 }
 

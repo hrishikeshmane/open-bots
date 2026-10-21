@@ -67,4 +67,46 @@ describe("the computer's client", () => {
       ["DELETE", "/v1/bots/scout/computer/profile", null],
     ]);
   });
+
+  it("reads downloads and tabs defensively; an older launcher has none", async () => {
+    const info = normalizeComputerInfo({
+      enabled: true,
+      downloads: [
+        { id: "g1", name: "report.pdf", size: 2048, state: "done", site: "news.test", at: 5, path: "/secret/where", saved: "downloads/report.pdf" },
+        { id: "g2", name: "big.zip", size: -1, state: "weird", note: "Over 200 MB, so it was stopped.", saved: "../../etc/passwd" },
+        { name: "no-id.txt" },
+      ],
+      tabs: [{ id: "t1", url: "https://news.test/", site: "news.test", title: "News", bot: true, viewing: false }, { id: "t2", viewing: true }, { url: "x" }],
+    });
+    expect(info.downloads).toEqual([
+      { id: "g1", name: "report.pdf", url: null, site: "news.test", size: 2048, state: "done", at: 5, note: null, saved: "downloads/report.pdf" },
+      { id: "g2", name: "big.zip", url: null, site: null, size: null, state: "failed", at: null, note: "Over 200 MB, so it was stopped.", saved: null },
+    ]);
+    expect(JSON.stringify(info)).not.toContain("/secret/where");
+    expect(info.tabs).toEqual([
+      { id: "t1", url: "https://news.test/", site: "news.test", title: "News", bot: true, viewing: false },
+      { id: "t2", url: null, site: null, title: null, bot: false, viewing: true },
+    ]);
+    expect(normalizeComputerInfo({ enabled: true }).downloads).toEqual([]);
+    expect(normalizeComputerInfo({ enabled: true }).tabs).toEqual([]);
+  });
+
+  it("an address, a tab, Sign out that forgets the sites, and a download's Save and Delete go to their routes", async () => {
+    const { calls, fetch } = fakeFetch((_url, init) => json(200, init.method === "DELETE" ? { signedIn: [], forgotSites: 2 } : { saved: "downloads/a.pdf", controller: "you" }));
+    const client = makeControlClient({ url: "http://127.0.0.1:4779", token: "tok", fetch });
+    await client.computer.input("scout", { type: "navigate", url: "news.test" });
+    await client.computer.input("scout", { type: "viewTab", tabId: "t2" });
+    const out = await client.computer.signOut("scout", { forgetSites: true });
+    expect(out.ok && out.value.forgotSites).toBe(2);
+    const saved = await client.computer.saveDownload("scout", "g/1");
+    expect(saved.ok && saved.value.saved).toBe("downloads/a.pdf");
+    await client.computer.deleteDownload("scout", "g1");
+    expect(calls.map((call) => [call.init.method, call.url.replace("http://127.0.0.1:4779", ""), call.init.body ?? null])).toEqual([
+      ["POST", "/v1/bots/scout/computer/input", JSON.stringify({ type: "navigate", url: "news.test" })],
+      ["POST", "/v1/bots/scout/computer/input", JSON.stringify({ type: "viewTab", tabId: "t2" })],
+      ["DELETE", "/v1/bots/scout/computer/profile?sites=forget", null],
+      ["POST", "/v1/bots/scout/computer/downloads/g%2F1/save", "{}"],
+      ["DELETE", "/v1/bots/scout/computer/downloads/g1", null],
+    ]);
+  });
 });

@@ -155,17 +155,29 @@ describe("turning a Bot's Computer on and off (Claude)", () => {
     assert.equal(readBotMcpJson(m.paths, "shop-bot").doc, null, "the file goes with its last server");
     const after = settingsOf(m);
     assert.ok(!after.allowedMcpServers.some((item) => item.serverName === "computer"));
-    assert.ok(!after.permissions.allow?.some((rule) => rule.startsWith("mcp__computer")));
+    // Turned off: the read and act tools stay allowed (a running session's next call reaches its
+    // server and answers "off" instead of asking); nothing pinned, the confirm neither allowed nor asked.
+    for (const rule of computerAllows) assert.ok(after.permissions.allow.includes(rule), rule);
+    assert.ok(!after.permissions.allow.includes(CONFIRM_RULE));
     assert.ok(!after.permissions.ask.includes(CONFIRM_RULE));
     assert.ok(!after.enabledMcpjsonServers.includes("computer"));
     for (const dir of computerSpellings(m)) assert.ok(after.permissions.deny.includes(`Edit(/${dir}/**)`), "the denies stay");
     assert.deepEqual(host.calls, ["listen shop-bot", "unlisten shop-bot"]);
-    // A session that started while it was on keeps its server: the Bot's own folder denies every computer tool (no card for an off computer).
+    // A session that started while it was on keeps its server: the Bot's own folder denies only the
+    // confirm (no card for an off computer); a deny of the whole server would drop the tools mid-session.
     const folderDeny = (slug) => JSON.parse(fs.readFileSync(path.join(m.paths.projectsDir, slug, ".claude", "settings.json"), "utf8")).permissions?.deny ?? [];
-    assert.ok(folderDeny("shop-bot").includes("mcp__computer"), "turned off: denied in its folder");
-    assert.ok(!folderDeny("plain-bot").includes("mcp__computer"), "never on: nothing to deny");
+    const computerDenies = (slug) => folderDeny(slug).filter((rule) => rule.startsWith("mcp__computer"));
+    assert.deepEqual(computerDenies("shop-bot"), [CONFIRM_RULE], "turned off: the confirm denied in its folder, nothing else");
+    assert.deepEqual(computerDenies("plain-bot"), [], "never on: nothing to deny");
+    // A folder still carrying phase 1's deny of every computer tool gets the confirm's instead.
+    const folderFile = path.join(m.paths.projectsDir, "shop-bot", ".claude", "settings.json");
+    const legacy = JSON.parse(fs.readFileSync(folderFile, "utf8"));
+    legacy.permissions.deny = legacy.permissions.deny.map((rule) => (rule === CONFIRM_RULE ? "mcp__computer" : rule));
+    fs.writeFileSync(folderFile, JSON.stringify(legacy));
+    await ensure();
+    assert.deepEqual(computerDenies("shop-bot"), [CONFIRM_RULE], "phase 1's deny replaced");
     await setComputerEnabled({ paths: m.paths, botId: "shop-bot", enabled: true, host, ensure });
-    assert.ok(!folderDeny("shop-bot").includes("mcp__computer"), "on again: the deny goes");
+    assert.deepEqual(computerDenies("shop-bot"), [], "on again: the deny goes");
   });
 
   it("strips hand-added mcp__computer__ allows, keeps the user's other allows", async () => {
@@ -182,13 +194,14 @@ describe("turning a Bot's Computer on and off (Claude)", () => {
     for (const rule of [CONFIRM_RULE, "mcp__computer__*", "mcp__computer"]) assert.ok(!allow.includes(rule), rule);
     assert.ok(allow.includes("Bash(ls:*)"));
     for (const rule of computerAllows) assert.ok(allow.includes(rule), rule);
-    // While off, a hand-added computer allow is dropped too.
+    // While off, a hand-added confirm or wildcard allow is dropped too; the read and act tools stay ours.
     await setComputerEnabled({ paths: m.paths, botId: "shop-bot", enabled: false, ensure: () => ensureClaude(m) });
     const later = settingsOf(m);
-    later.permissions.allow = [...(later.permissions.allow ?? []), claudeToolRule("preview_click")];
+    later.permissions.allow = [...(later.permissions.allow ?? []), CONFIRM_RULE, "mcp__computer__*"];
     fs.writeFileSync(file, JSON.stringify(later));
     ensureClaude(m);
-    assert.ok(!(settingsOf(m).permissions.allow ?? []).some((rule) => rule.startsWith("mcp__computer")));
+    const offAllow = (settingsOf(m).permissions.allow ?? []).filter((rule) => rule.startsWith("mcp__computer"));
+    assert.deepEqual([...offAllow].sort(), [...computerAllows].sort());
   });
 
   it("does not pin a changed entry (and says so), and refuses a Bot without a state or folder", async () => {

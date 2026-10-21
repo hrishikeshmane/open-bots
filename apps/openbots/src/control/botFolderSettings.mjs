@@ -33,11 +33,15 @@ export { botClaudeTempDirs };
 
 const SETTINGS = "settings.json";
 /**
- * Every tool of the `computer` server, denied in the folder of a Bot whose Computer was turned
- * off: a session that started while it was on keeps its server running, and without this its next
- * browser call would wait on a permission card for a computer that is off.
+ * The computer's `preview_confirm`, denied in the folder of a Bot whose Computer was turned off: a
+ * session that started while it was on keeps its server running, and a confirm there would wait on
+ * a card for a computer that is off. Only the confirm: a deny of the whole server drops its tools
+ * from the running session ("No such tool available"), while its read and act tools stay allowed
+ * (enable.mjs claudeComputerRules `off`) and answer "The computer is off for this Bot."
  */
-export const COMPUTER_OFF_DENY = "mcp__computer";
+export const COMPUTER_OFF_DENY = "mcp__computer__preview_confirm";
+/** The deny phase 1 wrote (every computer tool): still ours, so the next ensure replaces it. */
+const LEGACY_COMPUTER_OFF_DENY = "mcp__computer";
 const MAX_SETTINGS_BYTES = 2 * 1024 * 1024;
 /** Under the control dir: `<slug>.env` per Bot (read- and write-denied to Bots with the control dir). */
 export const BOT_SHELL_DIR = "bot-shell";
@@ -389,7 +393,7 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
     const seat = isSeat ? seatDenyPlan(paths, folder, seats) : { rules: [], sandboxRead: [], sandboxWrite: [] };
     if (isSeat && (plan.truncated > 0 || temp.truncated > 0)) seatsTruncated.push(folder);
     const denies = [...plan.rules, ...temp.rules, ...seat.rules, ...(isSeat ? seatOwnSessionRules(paths, folder) : []), ...(computerOff.has(path.basename(folder)) ? [COMPUTER_OFF_DENY] : [])];
-    const ownRule = (rule) => rule === COMPUTER_OFF_DENY || managedRule(paths, rule) || (isSeat && seatManagedRule(paths, rule));
+    const ownRule = (rule) => rule === COMPUTER_OFF_DENY || rule === LEGACY_COMPUTER_OFF_DENY || managedRule(paths, rule) || (isSeat && seatManagedRule(paths, rule));
     const ownEntry = (entry) => managedDenyRead(paths, entry) || (isSeat && seatManagedEntry(paths, entry));
     const dir = path.join(folder, ".claude");
     const dirStat = lstatOrNull(dir);
