@@ -42,7 +42,7 @@ import { runtimeConfig } from "../../connection/runtimeConfig";
 import { useBotRecord } from "../../lib/bots";
 import { revokeBotGrants, saveBotGrants, useBotConnectors, useConnectorCatalog, useConnectorsOverview, useExecutor } from "../../lib/connectors";
 import { AppsSetupLine } from "./AppsSetup";
-import { AllowUnsandboxedDialog, AppMark, ClassChips, ExecutorGate, ExecutorProblems, Notice, PHONE_TAP, SandboxNotice, Section, SmallButton, SWITCH_HIT } from "./parts";
+import { AllowUnsandboxedDialog, AppMark, ClassChips, ExecutorGate, Notice, PHONE_TAP, SandboxNotice, Section, SmallButton, SWITCH_HIT } from "./parts";
 
 const devBuild = () => import.meta.env.DEV || runtimeConfig().allowAnyBotProvider === true;
 const GRANT_ROWS: ReadonlyArray<ToolClassName> = ["read", "write", "outbound", "destructive", "financial"];
@@ -117,8 +117,8 @@ export function BotAppsPage() {
           >
             {(status) => (
               <>
+                {/* Apps' diagnostics are Settings › Advanced › Apps, never here. */}
                 <AppsSetupLine status={status} />
-                <ExecutorProblems status={status} />
                 <GrantEditor botName={name} setup={Boolean(search.setup)} slug={slug} spec={record.spec} state={record.state} />
               </>
             )}

@@ -1,10 +1,11 @@
 /**
- * Settings' six sections (simplify-v04 change 9): General · Notifications · Phone · Safety ·
- * Advanced · About. The URL's #hash picks one: a section's own id, or any anchor inside it (the
+ * Settings' seven sections (simplify-v04 change 9; Providers after T3's, 2026-10-20): General ·
+ * Providers · Notifications · Phone · Safety · Advanced · About. The URL's #hash picks one: a section's own id, or any anchor inside it (the
  * links that predate the sections, #handoffs, #this-device, #devices…, still land).
  */
 export const SETTINGS_SECTIONS = [
   { id: "general", title: "General" },
+  { id: "providers", title: "Providers" },
   { id: "notifications", title: "Notifications" },
   { id: "phone", title: "Phone" },
   { id: "safety", title: "Safety" },
@@ -19,6 +20,10 @@ const ANCHORS: Readonly<Record<string, SettingsSectionId>> = {
   "new-bots": "general",
   routines: "general",
   appearance: "general",
+  claude: "providers",
+  codex: "providers",
+  "settings-file": "providers",
+  "builtin-providers": "providers",
   "this-device": "notifications",
   "push-events": "notifications",
   "push-bots": "notifications",
@@ -32,8 +37,7 @@ const ANCHORS: Readonly<Record<string, SettingsSectionId>> = {
   "bots-runtime": "advanced",
   sandbox: "advanced",
   mcp: "advanced",
-  "settings-file": "advanced",
-  codex: "advanced",
+  apps: "advanced",
   servers: "advanced",
   diagnostics: "advanced",
 };

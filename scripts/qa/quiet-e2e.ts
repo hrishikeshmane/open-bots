@@ -210,6 +210,8 @@ function pageState() {
     appearance: all("[data-testid=appearance-control]").filter(vis).length,
     accountReadiness: vis(q("[data-testid=account-readiness]")),
     accountHost: vis(q("[data-testid=account-panel]")) ? text(q("[data-testid=account-panel] [data-slot=account-identity]")) : null,
+    accountPlanCard: !!q("[data-testid=account-panel] [data-testid=plan-card]"),
+    accountProviders: vis(q("[data-testid=account-providers]")) ? text(q("[data-testid=account-providers]")) : null,
     footer: all("[data-testid=sidebar] > div:last-child > *").filter(vis).map((element) => element.getAttribute("data-testid")),
     accountRow: vis(q("[data-testid=account-row]")),
     accountRowText: text(q("[data-testid=account-row]")),
@@ -697,6 +699,7 @@ try {
   const sheet = p("account-sheet-390");
   const popover = p("account-popover-1440");
   check("2: the account panel names the server without its version (no plumbing)", popover?.accountHost !== null && popover?.accountHost !== undefined && !/server \d|nightly/.test(popover.accountHost), popover?.accountHost);
+  check("2: the account menu has no plan card; one Providers line opens Settings › Providers", popover?.accountPlanCard === false && sheet?.accountPlanCard === false && /^Providers/.test(popover?.accountProviders ?? ""), { popover: popover?.accountProviders, sheet: sheet?.accountProviders });
   check("2: the theme appears once in the account menu, nowhere at rest (1440 and 390)", popover?.appearance === 1 && popover.themeToggle === 0 && sheet?.appearance === 1, { popover: popover?.appearance, sheet: sheet?.appearance, toggle: popover?.themeToggle });
   check(
     "2/S5: readiness: the account menu lists it only while something needs you",
@@ -831,11 +834,11 @@ try {
   );
   check("S6: …the one the rule sent says so: 'Allowed by your rule (Chief of Staff → Inbox Triage)'", inboxPeers.some((peer) => (peer.consent ?? "").startsWith("Allowed by your rule (Chief of Staff → Inbox Triage)")), inboxPeers.map((peer) => peer.consent));
 
-  // ---- M5 part B: the setup wizard, New Bot in one tap, Settings in six sections ------------------
+  // ---- M5 part B: the setup wizard, New Bot in one tap, Settings in seven sections ------------------
   const sstate = (label: string) => json(label, `return (${settingsState.toString()})();`);
   const wstate = (label: string) => json(label, `return (${wizardState.toString()})();`);
   const countIn = (label: string, root: string | null, full = false) => json(label, `return (${countAtoms.toString()})(${JSON.stringify(root)}, ${full});`);
-  const SECTION_IDS = ["general", "notifications", "phone", "safety", "advanced", "about"];
+  const SECTION_IDS = ["general", "providers", "notifications", "phone", "safety", "advanced", "about"];
   const sectionSteps = (width: number) =>
     SECTION_IDS.flatMap((id) => [{ goto: `${web}/settings#${id}` }, { waitFor: "[data-testid=settings]" }, ...dark, { sleep: 1_200 }, sstate(`settings-${id}-${width}`), countIn(`count:settings-${id}-${width}`, "[data-testid=main-pane]", true), ...shots(`m5b-settings-${id}-${width}`)]);
   const m5b = browse("m5b", [
@@ -905,7 +908,7 @@ try {
     waitUntil("location.pathname === '/' && !document.querySelector('[data-testid=roster-row][data-slug=research-analyst-2]') && !!document.querySelector('[data-testid=roster-row][data-slug=research-analyst]')", 40_000),
     { sleep: 800 },
     json("undone", "return { path: location.pathname, rows: [...document.querySelectorAll('[data-testid=roster-row]')].map((r) => r.getAttribute('data-slug')) };"),
-    // 9. Settings: six sections at 1440 and 390.
+    // 9. Settings: seven sections at 1440 and 390 (Providers since 2026-10-20).
     ...sectionSteps(1440),
     { viewport: [390, 844] },
     ...sectionSteps(390),
@@ -920,7 +923,7 @@ try {
   if (fs.existsSync(m5bBeforeFile)) {
     const old = JSON.parse(fs.readFileSync(m5bBeforeFile, "utf8")) as Record<string, { total: number } | number | null>;
     const total = (value: unknown) => (typeof value === "object" && value !== null ? (value as { total: number }).total : "?");
-    const table = ["| Screen | Before | After |", "| --- | ---: | ---: |", `| Get ready → setup wizard, 1440 | ${total(old["setup-1440"])} | ${m5bCounts["setup-1440"]?.total ?? "?"} |`, `| New Bot, 1440 | ${total(old["new-bot-1440"])} | ${m5bCounts["new-bot-1440"]?.total ?? "?"} |`, `| Customize (the form), whole page, 1440 | ${total(old["customize-1440"])} | ${m5bCounts["customize-1440"]?.total ?? "?"} |`, `| Settings, whole page (before: one page, ${old.settingsSections ?? "?"} sections) | ${total(old["settings-all-1440"])} | ${["general", "notifications", "phone", "safety", "advanced", "about"].map((id) => m5bCounts[`settings-${id}-1440`]?.total ?? "?").join(" / ")} |`].join("\n");
+    const table = ["| Screen | Before | After |", "| --- | ---: | ---: |", `| Get ready → setup wizard, 1440 | ${total(old["setup-1440"])} | ${m5bCounts["setup-1440"]?.total ?? "?"} |`, `| New Bot, 1440 | ${total(old["new-bot-1440"])} | ${m5bCounts["new-bot-1440"]?.total ?? "?"} |`, `| Customize (the form), whole page, 1440 | ${total(old["customize-1440"])} | ${m5bCounts["customize-1440"]?.total ?? "?"} |`, `| Settings, whole page (before: one page, ${old.settingsSections ?? "?"} sections) | ${total(old["settings-all-1440"])} | ${SECTION_IDS.map((id) => m5bCounts[`settings-${id}-1440`]?.total ?? "?").join(" / ")} |`].join("\n");
     fs.writeFileSync(path.join(out, "counts-m5b.md"), `${table}\n`);
     say(table);
   }
@@ -967,12 +970,12 @@ try {
   say(`settings rows per section (1440/390): ${rowsTable}`);
   fs.writeFileSync(path.join(out, "settings-rows.json"), JSON.stringify(Object.fromEntries(SECTION_IDS.map((id, index) => [id, { 1440: sections1440[index], 390: sections390[index] }])), null, 2));
   check("9: each section opens by its #hash", sections1440.every((entry, index) => entry?.section === SECTION_IDS[index]), sections1440.map((entry) => entry?.section));
-  check("9: at 1440 the sidebar lists the six sections in place of the roster", sections1440.every((entry) => entry?.sidebarNav === true && entry.roster === false && entry.nav.length === 6), sections1440.map((entry) => entry && { nav: entry.nav, roster: entry.roster }));
-  check("9: at 390 the six sections are chips", sections390.every((entry) => entry?.nav.length === 6), sections390.map((entry) => entry?.nav));
+  check("9: at 1440 the sidebar lists the seven sections in place of the roster", sections1440.every((entry) => entry?.sidebarNav === true && entry.roster === false && entry.nav.length === SECTION_IDS.length), sections1440.map((entry) => entry && { nav: entry.nav, roster: entry.roster }));
+  check("9: at 390 the seven sections are chips", sections390.every((entry) => entry?.nav.length === SECTION_IDS.length), sections390.map((entry) => entry?.nav));
   check("9: at most 10 rows per section before a fold (1440 and 390)", [...sections1440, ...sections390].every((entry) => entry !== null && entry.rows <= 10), rowsTable);
-  check("9: the theme appears once in Settings (General), readiness once (Advanced › Diagnostics)", sections1440.reduce((sum, entry) => sum + (entry?.theme ?? 0), 0) === 1 && sections1440[0]?.theme === 1 && sections1440.reduce((sum, entry) => sum + (entry?.readiness ?? 0), 0) === 1 && (sections1440[4]?.readiness ?? 0) === 1, sections1440.map((entry) => entry && { theme: entry.theme, readiness: entry.readiness }));
+  check("9: the theme appears once in Settings (General), readiness once (Advanced › Diagnostics)", sections1440.reduce((sum, entry) => sum + (entry?.theme ?? 0), 0) === 1 && sections1440[0]?.theme === 1 && sections1440.reduce((sum, entry) => sum + (entry?.readiness ?? 0), 0) === 1 && (sections1440[SECTION_IDS.indexOf("advanced")]?.readiness ?? 0) === 1, sections1440.map((entry) => entry && { theme: entry.theme, readiness: entry.readiness }));
   check("9: no shortcut list and no locked runtime row", sections1440.every((entry) => entry !== null && !entry.shortcuts && !entry.runtimeRow));
-  const safetySection = sections1440[3];
+  const safetySection = sections1440[SECTION_IDS.indexOf("safety")];
   // It says what holds when rules exist too (QA v0.4 B13: "always" sat above a rule that sends without asking).
   check("9/S4: Safety leads with 'Bots ask before they act', naming the rules' exception", /Bots ask before they act, except where a rule/.test(safetySection?.safetyLine ?? ""), safetySection?.safetyLine);
   check(

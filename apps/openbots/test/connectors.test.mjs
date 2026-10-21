@@ -314,6 +314,23 @@ describe("connectors through the control API (fake Executor)", () => {
     assert.equal((await request(port, { url: "/v1/executor/connections/a%2Fb", headers: auth() })).status, 400);
   });
 
+  it("connect flow (fake): a sign-in whose OAuth setup failed stays pending and says so", async () => {
+    const fixture = path.join(machine.paths.executorDir, "fake", "fixture.json");
+    const good = fs.readFileSync(fixture);
+    const value = JSON.parse(good.toString("utf8"));
+    value.apps.find((app) => app.slug === "slack").connectFailure = "OAuthSetupFailed";
+    fs.writeFileSync(fixture, JSON.stringify(value));
+    try {
+      const started = await request(port, { method: "POST", url: "/v1/executor/connections", ...json({ app: "app_fake_slack", requirement: "slack" }) });
+      const polled = await request(port, { url: `/v1/executor/connections/${started.json.connection}`, headers: auth() });
+      assert.equal(polled.json.state, "pending");
+      assert.equal(polled.json.failure, "OAuthSetupFailed");
+      assert.equal(polled.json.account, undefined);
+    } finally {
+      fs.writeFileSync(fixture, good);
+    }
+  });
+
   it("revoke: the .mcp.json entry, bundle, manifest, record and rules go; a running adapter stops", async () => {
     const folder = path.join(machine.paths.projectsDir, "qa-mail");
     const entry = readJson(path.join(folder, ".mcp.json")).mcpServers.connectors;

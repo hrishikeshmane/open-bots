@@ -1151,9 +1151,10 @@ export function botRunBlocker(report: Pick<ReadinessReport, "blocked"> | null, s
     };
   }
   const summary = blocked.summary.trim().replace(/[.\s]+$/u, "");
-  return { checkId: blocked.id, title: blocked.title, message: `${blocked.title}: ${summary}. See Settings › Advanced › Bots runtime.`, action: blocked.action, since: from };
+  return { checkId: blocked.id, title: blocked.title, message: `${blocked.title}: ${summary}. See Settings › ${blocked.id === "mcp" ? "Advanced › Bots runtime" : "Providers"}.`, action: blocked.action, since: from };
 }
 
 export { explainRunFailure, matchesBlocker, trackBlockerSince, type RunBlocker } from "./runFailure.ts";
 export { CODEX_VERIFY_COMMAND, codexBotBlocker, codexReadinessChecks, codexReadinessWarnings, codexRunBlocker, codexWarningsOf, type CodexReadinessInput } from "./codex.ts";
+export { builtinProviderChecks, claudeLoginLabel, codexLoginLabel, isProviderCheck, providerRows, providersLine, USAGE_NOT_REPORTED, type ProviderDot, type ProviderRow, type ProviderRowAction, type ProviderRowId } from "./providers.ts";
 export { setupWizard, wizardTitle, SETUP_STEP_TITLES, type SetupStep, type SetupStepId, type SetupStepState, type SetupWizard } from "./wizard.ts";

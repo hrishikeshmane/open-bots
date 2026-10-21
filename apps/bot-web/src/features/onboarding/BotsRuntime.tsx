@@ -6,7 +6,7 @@
  * go to the launcher's `PUT /v1/bots-provider/options`.
  */
 import type { BotsProviderInfo } from "@open-bots/bot-kit/control";
-import { mcpServerLabel, mcpWarnings, parseMcpServerNames, reviewOptIns, sandboxState, settingsWarnings, type OptInReview, type ReadinessCheck, type ReadinessWarning } from "@open-bots/bot-kit/readiness";
+import { mcpServerLabel, mcpWarnings, parseMcpServerNames, reviewOptIns, sandboxState, settingsWarnings, type OptInReview, type ReadinessWarning } from "@open-bots/bot-kit/readiness";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -25,7 +25,7 @@ import { CircleAlertIcon, InfoIcon, OctagonAlertIcon, TriangleAlertIcon, XIcon }
 import { useState } from "react";
 
 import { setBotsOptions } from "../connection/launcher";
-import { CommandLine, PHONE_HIT, PHONE_INPUT, PHONE_TAP, StatusGlyph } from "../connection/ui";
+import { PHONE_HIT, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
 import { itemTail } from "./readinessText";
 
 function Chip(props: { readonly children: string; readonly tone?: "allowed" | "denied" | "optin"; readonly onRemove?: () => void }) {
@@ -391,37 +391,6 @@ export function SettingsFilePanel(props: { readonly info: BotsProviderInfo | nul
         {props.info.settingsPath}
       </p>
       {warnings.length > 0 ? <WarningList testId="settings-warnings" warnings={warnings} /> : <p className="text-[12.5px] text-muted-foreground">No problems on the last ensure.</p>}
-    </div>
-  );
-}
-
-/**
- * Codex Bots' approvals in Settings (FI-04): the readiness row (Allow once only until the offline
- * checks pass, with the command) and every Codex warning, the T3-UI notice included. Null until
- * Codex Bots are set up and nothing warns.
- */
-export function CodexPanel(props: { readonly check: ReadinessCheck | null; readonly warnings: ReadonlyArray<ReadinessWarning> }) {
-  const { check, warnings } = props;
-  if ((check === null || check.status === "off") && warnings.length === 0) return null;
-  return (
-    <div className="grid gap-2.5" data-testid="codex-panel">
-      {check !== null && check.status !== "off" ? (
-        <div className="grid gap-1.5">
-          <p className="flex items-start gap-2 text-[12.5px] text-foreground max-md:text-[14px]" data-status={check.status} data-testid="codex-approvals-summary">
-            <StatusGlyph className="mt-0.5 shrink-0" status={check.status} />
-            <span className="min-w-0">{check.summary}</span>
-          </p>
-          {check.hint && check.status !== "ok" ? <p className="text-[12.5px] text-muted-foreground max-md:text-[13.5px]">{check.hint}</p> : null}
-          {check.status !== "ok" && check.commands.length > 0 ? (
-            <div className="grid max-w-lg gap-1.5">
-              {check.commands.map((command) => (
-                <CommandLine command={command} key={command} />
-              ))}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-      <WarningList testId="codex-warnings" warnings={warnings} />
     </div>
   );
 }

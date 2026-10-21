@@ -1,4 +1,4 @@
-import { codexWarningsOf, type ReadinessCheck, type ReadinessReport, type ReadinessWarning } from "@open-bots/bot-kit/readiness";
+import { codexWarningsOf, isProviderCheck, type ReadinessCheck, type ReadinessReport, type ReadinessWarning } from "@open-bots/bot-kit/readiness";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
@@ -15,9 +15,9 @@ import { recheckCodexBots, setUpCodexBots } from "../../lib/codexBots";
 import { useReadiness } from "./useReadiness";
 
 
+// The providers' checks (the Bots' Claude and Codex, the server's own) are Settings › Providers'.
 const GROUPS: ReadonlyArray<{ readonly id: ReadinessCheck["group"]; readonly title: string; readonly note?: string }> = [
   { id: "server", title: "Server" },
-  { id: "providers", title: "Built-in providers", note: "The server's own, which Bots never use: OpenBots keeps them off. Bots use their own instance below." },
   { id: "bots", title: "Bots runtime" },
   { id: "next", title: "Next" },
 ];
@@ -153,7 +153,7 @@ export function ActionButton(props: { readonly item: ReadinessCheck; readonly en
   );
 }
 
-function CheckRow(props: {
+export function CheckRow(props: {
   readonly item: ReadinessCheck;
   readonly info: ReturnType<typeof launcherInfo>;
   readonly environmentId: EnvironmentId | null;
@@ -215,13 +215,13 @@ function CheckRow(props: {
   );
 }
 
-/** The grouped checklist: every check, as Get ready showed it. Settings › Advanced › Diagnostics. */
+/** The grouped checklist: every check but the providers' (Settings › Providers). Settings › Advanced › Diagnostics. */
 export function ReadinessChecklist(props: { readonly report: ReadinessReport; readonly info: ReturnType<typeof launcherInfo>; readonly environmentId: EnvironmentId | null; readonly httpBaseUrl: string | null }) {
   const codexWarnings = codexWarningsOf(props.report.warnings);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5" data-testid="readiness-checklist">
       {GROUPS.map((group) => {
-        const items = props.report.checks.filter((item) => item.group === group.id);
+        const items = props.report.checks.filter((item) => item.group === group.id && !isProviderCheck(item));
         if (items.length === 0) return null;
         return (
           <section className="grid gap-1.5" data-testid={`readiness-group-${group.id}`} key={group.id}>
@@ -242,7 +242,7 @@ export function ReadinessChecklist(props: { readonly report: ReadinessReport; re
 }
 
 /**
- * Settings › Advanced › Diagnostics: the whole checklist, unchanged from the old Get ready page,
+ * Settings › Advanced › Diagnostics: the checklist (the providers' checks are Settings › Providers),
  * with its Re-check (the setup wizard polls instead).
  */
 export function Diagnostics() {

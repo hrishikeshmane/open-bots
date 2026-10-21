@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { settingsSectionOf } from "./sections";
+import { SETTINGS_SECTIONS, settingsSectionOf } from "./sections";
 
 describe("settingsSectionOf", () => {
   it("opens a section by its id, an anchor inside it, or General", () => {
@@ -11,5 +11,12 @@ describe("settingsSectionOf", () => {
     expect(settingsSectionOf("#diagnostics")).toBe("advanced");
     expect(settingsSectionOf("")).toBe("general");
     expect(settingsSectionOf("#nope")).toBe("general");
+  });
+  it("puts Providers between General and Notifications, and lands the provider links there", () => {
+    expect(SETTINGS_SECTIONS.map((section) => section.id)).toEqual(["general", "providers", "notifications", "phone", "safety", "advanced", "about"]);
+    expect(settingsSectionOf("#providers")).toBe("providers");
+    for (const anchor of ["#claude", "#codex", "#settings-file", "#builtin-providers"]) expect(settingsSectionOf(anchor)).toBe("providers");
+    // Advanced keeps the launcher, the sandbox, MCP, apps and Diagnostics.
+    for (const anchor of ["#sandbox", "#mcp", "#apps", "#diagnostics", "#bots-runtime"]) expect(settingsSectionOf(anchor)).toBe("advanced");
   });
 });

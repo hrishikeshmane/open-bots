@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { modelCostHints, modelLabel, pickNewBotModel, recommendedMissingNote, resolveDefaultBotModel, restrictBotsModels } from "@open-bots/bot-kit/prefs";
-import { codexWarningsOf, safetyCheckNeedingLook } from "@open-bots/bot-kit/readiness";
+import { safetyCheckNeedingLook } from "@open-bots/bot-kit/readiness";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { FoldedSettingsSection } from "@open-bots/bot-ui/components/FoldedSettingsSection";
 import { SettingsGroup } from "@open-bots/bot-ui/components/SettingsGroup";
@@ -25,12 +25,15 @@ import { ConnectionNotice } from "../connection/ConnectionNotice";
 import { useActiveServer } from "../connection/health";
 import { launcherInfo, useLauncher } from "../connection/launcher";
 import { ServerList } from "../connection/ServerList";
-import { CodexPanel, McpPanel, SandboxPanel, SettingsFilePanel } from "../onboarding/BotsRuntime";
+import { McpPanel, SandboxPanel } from "../onboarding/BotsRuntime";
+import { appsProblems, ExecutorProblems, executorLine } from "../connectors/parts";
+import { useExecutor } from "../../lib/connectors";
 import { readinessSummary } from "../onboarding/readinessText";
 import { useReadiness } from "../onboarding/useReadiness";
 import { PHONE_TAP } from "../connection/ui";
 import { useIsPhoneCredential } from "../../connection/control";
 import { DevicesSettings } from "./DevicesSettings";
+import { ProvidersSettings } from "./ProvidersSettings";
 import { PushSettings } from "./PushSettings";
 import { RoutineZoneSection } from "./RoutineZone";
 import { RulesSettings } from "./RulesSettings";
@@ -132,9 +135,6 @@ export function SettingsPage() {
   const hash = useLocation({ select: (location) => location.hash.replace(/^#/, "") });
   const section: SettingsSectionId = settingsSectionOf(hash);
   const title = SETTINGS_SECTIONS.find((entry) => entry.id === section)?.title ?? "Settings";
-  const codexApprovals = report.checks.find((item) => item.id === "codex-approvals") ?? null;
-  const codexWarnings = codexWarningsOf(report.warnings);
-  const codexShown = (codexApprovals !== null && codexApprovals.status !== "off") || codexWarnings.length > 0;
   const botsStatus = useAtomValue(t3.bots.providerStatusAtom(environment?.environmentId ?? null));
   // Which models ran here: the default-model hints say "on your plan" only for those (FI-02).
   const proven = useProvenModels(environment?.environmentId ?? null);
@@ -142,7 +142,9 @@ export function SettingsPage() {
   const phone = useIsPhoneCredential();
   const safety = safetyCheckNeedingLook(report);
   const sandbox = report.checks.find((item) => item.id === "sandbox") ?? null;
-  const targeted = { sandbox: useTargeted("sandbox"), mcp: useTargeted("mcp"), file: useTargeted("settings-file"), codex: useTargeted("codex"), servers: useTargeted("servers"), diagnostics: useTargeted("diagnostics") };
+  const executor = useExecutor();
+  const apps = "value" in executor && executor.value?.configured ? executor.value : null;
+  const targeted = { sandbox: useTargeted("sandbox"), mcp: useTargeted("mcp"), apps: useTargeted("apps"), servers: useTargeted("servers"), diagnostics: useTargeted("diagnostics") };
   // An anchor inside a section (#handoffs, #this-device…): bring it into view once it renders.
   useEffect(() => {
     if (hash === "" || hash === section) return;
@@ -156,7 +158,7 @@ export function SettingsPage() {
       {/* T3's settings page: a scrolling column, its readable container, sections 32px apart. */}
       <div className="topbar-scroll-fade min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <WorkspacePageContainer className="gap-8" data-section={section} data-testid="settings">
-          {/* Phones have no sidebar: the six sections as a row of chips (desktop and tablet: the sidebar's nav). */}
+          {/* Phones have no sidebar: the sections as a row of chips (desktop and tablet: the sidebar's nav). */}
           {mode === "phone" ? <SectionChips current={section} /> : null}
           <ConnectionNotice />
           {section === "general" ? (
@@ -183,6 +185,14 @@ export function SettingsPage() {
                 />
               </Section>
             </>
+          ) : null}
+          {section === "providers" ? (
+            // The Bots' providers are the computer's (a phone's token can't set them up).
+            phone ? (
+              <p className="px-3 text-sm text-muted-foreground sm:px-4">Providers are set up on the computer.</p>
+            ) : (
+              <ProvidersSettings />
+            )
           ) : null}
           {section === "notifications" ? <PushSettings /> : null}
           {section === "phone" ? <DevicesSettings /> : null}
@@ -237,12 +247,17 @@ export function SettingsPage() {
                       <FoldedSettingsSection id="mcp" summary={report.checks.find((item) => item.id === "mcp")?.summary ?? null} targeted={targeted.mcp} title="MCP servers">
                         <div className="px-3 py-3 sm:px-4"><McpPanel info={bots} /></div>
                       </FoldedSettingsSection>
-                      <FoldedSettingsSection id="settings-file" summary="Rewritten by the launcher; your own keys stay" targeted={targeted.file} title="settings.json">
-                        <div className="px-3 py-3 sm:px-4"><SettingsFilePanel info={bots} /></div>
-                      </FoldedSettingsSection>
-                      {codexShown ? (
-                        <FoldedSettingsSection id="codex" summary={codexApprovals?.summary ?? null} targeted={targeted.codex} title="Codex Bots">
-                          <div className="px-3 py-3 sm:px-4"><CodexPanel check={codexApprovals} warnings={codexWarnings} /></div>
+                      {/* Apps' diagnostics live here (and in Diagnostics), never in Connect apps. */}
+                      {apps !== null ? (
+                        <FoldedSettingsSection
+                          id="apps"
+                          summary={appsProblems(apps).length > 0 ? `${appsProblems(apps).length} to look at` : executorLine(apps)}
+                          targeted={targeted.apps}
+                          title="Apps"
+                        >
+                          <div className="grid gap-2 px-3 py-3 sm:px-4" data-testid="settings-apps">
+                            {appsProblems(apps).length > 0 ? <ExecutorProblems status={apps} /> : <p className="text-xs text-muted-foreground">Nothing to fix.</p>}
+                          </div>
                         </FoldedSettingsSection>
                       ) : null}
                     </>

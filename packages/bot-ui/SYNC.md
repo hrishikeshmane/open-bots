@@ -46,6 +46,7 @@ After every T3 bump, run `npm run sync-ui` to list the upstream changes, then
 | `src/components/empty.tsx` | `apps/web/src/components/ui/empty.tsx` | copy | `88d104a35f` |
 | `src/components/FoldedSettingsSection.tsx` | `apps/web/src/components/settings/FoldedSettingsSection.tsx` | adapted | `88d104a35f` | opens on a targeted #hash instead of the settings-search context; the outside-header variant dropped
 | `src/components/group.tsx` | `apps/web/src/components/ui/group.tsx` | copy | `88d104a35f` |
+| `src/components/Icons.tsx` | `apps/web/src/components/Icons.tsx` | copy | `88d104a35f` |
 | `src/components/input-group.tsx` | `apps/web/src/components/ui/input-group.tsx` | copy | `88d104a35f` |
 | `src/components/input.tsx` | `apps/web/src/components/ui/input.tsx` | copy | `88d104a35f` |
 | `src/components/kbd.tsx` | `apps/web/src/components/ui/kbd.tsx` | copy | `88d104a35f` |
@@ -55,6 +56,8 @@ After every T3 bump, run `npm run sync-ui` to list the upstream changes, then
 | `src/components/number-field.tsx` | `apps/web/src/components/ui/number-field.tsx` | copy | `88d104a35f` |
 | `src/components/popover.tsx` | `apps/web/src/components/ui/popover.tsx` | copy | `88d104a35f` |
 | `src/components/preview-card.tsx` | `apps/web/src/components/ui/preview-card.tsx` | copy | `88d104a35f` |
+| `src/components/ProviderRow.tsx` | `apps/web/src/components/settings/ProviderInstanceCard.tsx` | adapted | `88d104a35f` | the list row only (mode "list": the provider icon, name, status dot and "headline · detail" line, classes as upstream); the instance editor, switch, version advisories, accent colours and settings writes dropped; an action and an expandable body take the switch's place
+| `src/components/ProviderRow.tsx` | `apps/web/src/components/settings/providerStatus.ts` | adapted | `88d104a35f` | merged into ProviderRow.tsx: PROVIDER_STATUS_STYLES as upstream; getProviderSummary is bot-kit readiness providerRows (our checks, plain words)
 | `src/components/qr-code.tsx` | `apps/web/src/components/ui/qr-code.tsx` | copy | `88d104a35f` |
 | `src/components/radio-group.tsx` | `apps/web/src/components/ui/radio-group.tsx` | copy | `88d104a35f` |
 | `src/components/RightPanelSheet.tsx` | `apps/web/src/components/RightPanelSheet.tsx` | copy | `88d104a35f` |

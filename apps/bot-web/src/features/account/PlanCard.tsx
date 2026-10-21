@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { botsUsage, type PlanMeter } from "@open-bots/bot-kit/usage";
+import { USAGE_NOT_REPORTED } from "@open-bots/bot-kit/readiness";
+import { botsUsage } from "@open-bots/bot-kit/usage";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 import type { ReactNode } from "react";
@@ -42,8 +43,9 @@ function RecentUsage(props: { readonly environmentId: EnvironmentId }) {
 }
 
 /**
- * The plan meter card (mockup `.plan`): plan name and reset time, the bar, "38% of this week".
- * `breakdown` is the footer's right side, where F3 puts the per-Bot shares.
+ * The plan meter card (mockup `.plan`), under its provider in Settings › Providers: plan name and
+ * reset time, the bar, "38% of this week". `breakdown` is the footer's right side, where F3 puts the
+ * per-Bot shares. The provider row above names the login, so the card never says it again.
  */
 export function PlanCard(props: {
   readonly environmentId: EnvironmentId | null;
@@ -51,7 +53,7 @@ export function PlanCard(props: {
   readonly showRecent?: boolean | undefined;
   readonly className?: string | undefined;
 }) {
-  const { meter, fallback } = usePlan(props.environmentId);
+  const { meter } = usePlan(props.environmentId);
   const now = Date.now();
   const window = meter?.window ?? null;
   return (
@@ -62,7 +64,7 @@ export function PlanCard(props: {
     >
       <div className="flex items-baseline justify-between gap-3">
         <b className="truncate text-[14px] font-semibold text-strong max-md:text-[16px]" data-testid="plan-label">
-          {meter?.label ?? fallback ?? "Plan usage"}
+          {meter?.account.plan ?? "Usage"}
         </b>
         {window?.resetsAt ? <span className="shrink-0 text-[12.5px] text-muted-foreground max-md:text-[13.5px]">{formatReset(window.resetsAt, now)}</span> : null}
       </div>
@@ -92,7 +94,7 @@ export function PlanCard(props: {
         </>
       ) : (
         <p className="text-[12.5px] text-muted-foreground max-md:text-[13.5px]" data-testid="plan-note">
-          {meter?.note ?? (props.environmentId === null ? "Connect a server to see plan usage." : "This server reports no plan windows (subscription logins do; Bedrock and API keys don't).")}
+          {props.environmentId === null ? "Connect a server to see plan usage." : (meter?.note ?? `${USAGE_NOT_REPORTED}.`)}
         </p>
       )}
       {props.showRecent && props.environmentId !== null ? (

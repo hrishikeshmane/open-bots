@@ -183,6 +183,12 @@
       "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
     },
     {
+      "upstream": "components/Icons.tsx",
+      "local": "src/components/Icons.tsx",
+      "mode": "copy",
+      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+    },
+    {
       "upstream": "components/ui/input-group.tsx",
       "local": "src/components/input-group.tsx",
       "mode": "copy",
@@ -235,6 +241,20 @@
       "local": "src/components/preview-card.tsx",
       "mode": "copy",
       "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+    },
+    {
+      "upstream": "components/settings/ProviderInstanceCard.tsx",
+      "local": "src/components/ProviderRow.tsx",
+      "mode": "adapted",
+      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "note": "the list row only (mode \"list\": the provider icon, name, status dot and \"headline · detail\" line, classes as upstream); the instance editor, switch, version advisories, accent colours and settings writes dropped; an action and an expandable body take the switch's place"
+    },
+    {
+      "upstream": "components/settings/providerStatus.ts",
+      "local": "src/components/ProviderRow.tsx",
+      "mode": "adapted",
+      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "note": "merged into ProviderRow.tsx: PROVIDER_STATUS_STYLES as upstream; getProviderSummary is bot-kit readiness providerRows (our checks, plain words)"
     },
     {
       "upstream": "components/ui/qr-code.tsx",

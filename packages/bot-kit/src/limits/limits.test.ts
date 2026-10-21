@@ -423,7 +423,7 @@ describe("the 80% plan-window warning", () => {
 
   it("stays quiet below 80% and says not reported without windows", () => {
     expect(planNotice(plan([{ ...session, usedPercent: 79 }, weekly])).state).toBe("ok");
-    expect(planNotice(plan([], "bedrock"))).toMatchObject({ state: "not-reported", text: "Plan usage: not reported", detail: "Amazon Bedrock does not report plan windows." });
+    expect(planNotice(plan([], "bedrock"))).toMatchObject({ state: "not-reported", text: "Plan usage: not reported", detail: "Usage isn't reported for this account." });
     expect(planNotice(null)).toMatchObject({ state: "none", text: "Plan usage: not reported" });
     expect(planWarningEvent(planNotice(plan([weekly])), "x")).toBeNull();
   });

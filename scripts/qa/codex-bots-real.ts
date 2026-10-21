@@ -340,9 +340,9 @@ try {
     "setup",
     [
       ...pairing(),
-      // Every check is Settings › Advanced › Diagnostics now (the setup wizard shows only what blocks).
-      { goto: `${web}/settings#diagnostics` },
-      { waitFor: "[data-testid=readiness]" },
+      // The Bots\' providers and their checks are Settings › Providers (#codex opens Codex; a Claude that needs you opens by itself).
+      { goto: `${web}/settings#codex` },
+      { waitFor: "[data-testid=provider-codex-checks]" },
       { sleep: 2000 },
       probe("s.botsSetup", rowAction("bots-instance", "readiness-setup-bots")),
       until("s.botsInstance", `${rowStatus("bots-instance")} === 'ok'`, 30_000),

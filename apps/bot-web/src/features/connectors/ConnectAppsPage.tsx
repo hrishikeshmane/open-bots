@@ -10,7 +10,7 @@
  * or token. Granting an app to a Bot is the Bot's Apps page (or a chat's card); adding one grants
  * nothing.
  */
-import { appAttention, appsPower, botsUsingApp, canTurnOn, CODEX_NO_APPS, SIGN_INS_LINE } from "@open-bots/bot-kit/connectors";
+import { appAttention, appsPower, botsUsingApp, canTurnOn, CODEX_NO_APPS, GOOGLE_KEY_GUIDE_URL, GOOGLE_KEY_LINE, needsGoogleKey, SIGN_INS_LINE } from "@open-bots/bot-kit/connectors";
 import type { CatalogApp, ConnectorsOverview, ExecutorStatus } from "@open-bots/bot-kit/control";
 import { Badge } from "@open-bots/bot-ui/components/badge";
 import { Button } from "@open-bots/bot-ui/components/button";
@@ -29,7 +29,7 @@ import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { useIsPhoneCredential } from "../../connection/control";
 import { useBotDirectory } from "../../lib/bots";
 import { disconnectAccount, executorDashboardLink, refreshConnectors, removeApp, turnOnApps, useConnectorCatalog, useConnectorsOverview, useExecutor } from "../../lib/connectors";
-import { AppMark, ExecutorGate, ExecutorProblems, executorLine, LINK_TAP, PHONE_TAP, Section, SmallButton } from "./parts";
+import { AppMark, ExecutorGate, executorLine, LINK_TAP, PHONE_TAP, Section, SmallButton } from "./parts";
 import { resetConnectFlow, useConnectFlow } from "./useConnectFlow";
 
 /** The page: the same content under the shell's header (Back on a phone). */
@@ -194,7 +194,7 @@ function ConnectAppsBody(props: { readonly status: ExecutorStatus }) {
     <div className="grid gap-6" data-testid="connect-apps-page">
       <HeldApps status={props.status} />
       <AppsSetupLine status={props.status} />
-      <ExecutorProblems status={props.status} />
+      {/* No diagnostics here (the keys file, the launcher's findings): Settings › Advanced › Apps has them. */}
       {/* One search for the apps here and the catalog below (T3's InputGroup), always there. */}
       <InputGroup className="rounded-full">
         <InputGroupAddon>
@@ -257,7 +257,9 @@ function AppRow(props: {
   const bots = botsUsingApp(props.overview, app.slug);
   const requirement = app.requirements[0] ?? null;
   const account = app.accounts[0] ?? null;
-  const { flow, start, cancel, reset } = useConnectFlow(app, requirement?.name ?? null);
+  const { flow, failure, start, cancel, reset } = useConnectFlow(app, requirement?.name ?? null);
+  // The sign-in page failed for want of the user's own Google sign-in key: say how, once, on this tile.
+  const googleKey = app.state !== "connected" && needsGoogleKey(app, failure);
   const [confirm, setConfirm] = useState(false);
   const [removing, setRemoving] = useState(false);
   const tools = app.tools.length;
@@ -344,6 +346,14 @@ function AppRow(props: {
         {/* An app with no sign-in (a custom one) that isn't connected keeps its way out too. */}
         {app.state !== "connected" && requirement === null && flow.status !== "waiting" && flow.status !== "starting" ? <AppMenu app={app} onDisconnect={null} onRemove={() => setRemoving(true)} /> : null}
       </div>
+      {googleKey ? (
+        <p className="col-span-2 col-start-2 text-xs text-muted-foreground" data-testid="google-key-line">
+          {GOOGLE_KEY_LINE}{" "}
+          <a className={cn("font-medium text-foreground underline underline-offset-2", LINK_TAP)} href={GOOGLE_KEY_GUIDE_URL} rel="noopener noreferrer" target="_blank">
+            How
+          </a>
+        </p>
+      ) : null}
       {flow.status === "failed" ? (
         <p className="col-span-2 col-start-2 text-xs text-destructive-foreground" role="alert">
           {flow.error}{" "}

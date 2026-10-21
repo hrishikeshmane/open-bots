@@ -66,7 +66,7 @@ describe("selectPlanMeter", () => {
     const codex = account({ instanceId: "codex", driver: "codex", displayName: null, windows: [window("primary", "weekly", 5)] });
     expect(selectPlanMeter({ accounts: [bedrock, codex], sourceErrors: [] }, { preferInstanceIds: ["claude-bots"] })?.label).toBe("Codex");
     const only = selectPlanMeter({ accounts: [bedrock], sourceErrors: [] }, { preferInstanceIds: ["claude-bots"] });
-    expect(only).toMatchObject({ label: "Amazon Bedrock", window: null, note: "Amazon Bedrock does not report plan windows." });
+    expect(only).toMatchObject({ label: "Amazon Bedrock", window: null, note: "Usage isn't reported for this account." });
     const failed = selectPlanMeter({ accounts: [account({ unavailable: { reason: "probeFailed", message: "Usage endpoint timed out." } })], sourceErrors: [] });
     expect(failed?.note).toBe("Usage endpoint timed out.");
   });

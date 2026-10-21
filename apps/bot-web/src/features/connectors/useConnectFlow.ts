@@ -33,6 +33,12 @@ const DONE_MS = 8_000;
 const IDLE: ConnectFlow = { status: "idle" };
 
 const flows = new Map<string, ConnectFlow>();
+/**
+ * The last sign-in failure the app runtime recorded for an app (`OAuthSetupFailed` when its sign-in
+ * page said "Callback URL not valid"), kept past a Cancel so the tile can say what to do; cleared
+ * once a connect completes.
+ */
+const failures = new Map<string, string>();
 const tabs = new Map<string, Window | null>();
 /** Cancel pressed while the link was still being made: cancel that connection once it exists. */
 const cancelRequested = new Set<string>();
@@ -42,6 +48,7 @@ const pageVisible = () => typeof document === "undefined" || document.visibility
 
 function setAppFlow(key: string, next: ConnectFlow) {
   flows.set(key, next);
+  if (next.status === "done") failures.delete(key);
   for (const listener of listeners) listener();
   if (next.status === "done" && next.seen) {
     setTimeout(() => {
@@ -106,6 +113,11 @@ export function useConnectFlow(app: CatalogApp | null, requirement: string | nul
     () => flows.get(key) ?? IDLE,
     () => IDLE,
   );
+  const failure = useSyncExternalStore(
+    subscribe,
+    () => failures.get(key) ?? null,
+    () => null,
+  );
 
   // Polls while this app's flow waits; a row that unmounts stops, the remounted one resumes.
   const waiting = flow.status === "waiting" ? flow.connection : null;
@@ -118,6 +130,11 @@ export function useConnectFlow(app: CatalogApp | null, requirement: string | nul
       const current = flows.get(key);
       if (current?.status !== "waiting" || current.connection !== waiting) return;
       if (!result.ok) return setAppFlow(key, { status: "failed", error: result.error });
+      // A failed attempt leaves the connection pending with the runtime's error tag: remember it.
+      if (result.value.failure && failures.get(key) !== result.value.failure) {
+        failures.set(key, result.value.failure);
+        for (const listener of listeners) listener();
+      }
       const state = result.value.state;
       if (state === "completed") setAppFlow(key, { status: "done", account: result.value.account ?? null, seen: pageVisible() });
       else if (state === "expired") setAppFlow(key, { status: "failed", error: "The connect link expired (30 minutes). Start again." });
@@ -145,5 +162,5 @@ export function useConnectFlow(app: CatalogApp | null, requirement: string | nul
   }, [flow, key]);
 
   const reset = useCallback(() => setAppFlow(key, IDLE), [key]);
-  return { flow, start, cancel, reset };
+  return { flow, failure, start, cancel, reset };
 }

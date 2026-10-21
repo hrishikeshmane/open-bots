@@ -15,8 +15,8 @@ const ConnectAppsDialog = lazy(() => import("../connectors/ConnectAppsPage").the
 
 /**
  * Sidebar footer (desktop/tablet), Grok's (calm-ui §1.1): your avatar, then one "Connect apps" pill
- * with the connected apps' icons. The avatar opens the account menu above it (the host, its plan
- * meter, appearance, readiness, Settings); its dot shows only while the connection isn't healthy.
+ * with the connected apps' icons. The avatar opens the account menu above it (the host, Connect
+ * apps, Providers, appearance, readiness, Settings); its dot shows only while the connection isn't healthy.
  * Phones show the sheet from the home bar instead.
  */
 export function AccountFooterRow() {
@@ -59,7 +59,7 @@ export function AccountFooterRow() {
               </span>
             </PopoverTrigger>
             <PopoverPopup align="start" data-testid="account-popover" side="top" sideOffset={8} width="md">
-              <AccountPanel className="min-w-0" onNavigate={() => setOpen(false)} showRecent />
+              <AccountPanel className="min-w-0" onNavigate={() => setOpen(false)} />
             </PopoverPopup>
           </Popover>
           <ConnectAppsPill
@@ -112,7 +112,6 @@ export function AccountSheetButton({ mode }: ToolbarItemProps) {
                 ) : null
               }
               onNavigate={() => setOpen(false)}
-              showRecent
             />
           </DrawerContent>
         </DrawerPopup>
@@ -125,9 +124,9 @@ export function AccountSheetButton({ mode }: ToolbarItemProps) {
 export function AccountPage() {
   return (
     <>
-      <PageHeader noDetailsToggle subtitle="Server, plan, appearance" title="Account" />
+      <PageHeader noDetailsToggle subtitle="Server, providers, appearance" title="Account" />
       <PageBody narrow>
-        <AccountPanel className="max-w-md" showRecent />
+        <AccountPanel className="max-w-md" />
       </PageBody>
     </>
   );

@@ -65,6 +65,20 @@ here, and the page says so. Executor reaches no other address on this computer.
 OpenAPI and GraphQL services aren't custom apps yet: Executor adds those by writing an app for
 them (its dashboard gives you a prompt for your coding agent).
 
+### Google
+
+Gmail, Google Calendar, Drive, Docs and Sheets need a Google sign-in key (an OAuth client) you
+create once; until then their sign-in page says "Callback URL not valid".
+
+1. In [Google Cloud console](https://console.cloud.google.com/), pick or create a project and
+   enable the APIs you want (Gmail API, Google Calendar API, Google Drive API, Docs, Sheets).
+2. **APIs & Services › OAuth consent screen**: External (Internal on Workspace); add yourself as a test user.
+3. **Credentials › Create credentials › OAuth client ID**, type **Web application**, with the
+   redirect URI `http://127.0.0.1:<port>/api/oauth/callback`: the apps runtime's port on this
+   computer (4312 for an installed OpenBots; `openbots executor status` prints it).
+4. Copy the client ID and secret into the Google app in the apps dashboard (Connect apps › **⋯**
+   › **Open the apps dashboard**), then press **Connect** again.
+
 ### From the terminal
 
 For scripts, the same setup:

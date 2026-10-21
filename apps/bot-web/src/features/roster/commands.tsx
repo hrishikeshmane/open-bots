@@ -51,6 +51,7 @@ const SETTINGS: ReadonlyArray<readonly [id: string, title: string, keywords: Rea
   ["new-bots", "Default model for new Bots", ["provider", "model", "runtime", "supervised"]],
   ["routines", "Routine time zone", ["routines", "time zone", "timezone", "reminders", "clock"]],
   ["appearance", "Appearance", ["theme", "dark", "light", "system"]],
+  ["providers", "Providers", ["claude", "codex", "sign in", "login", "bedrock", "plan", "usage"]],
   ["notifications", "Notifications", ["alerts", "sound", "push"]],
   ["bots-runtime", "Bots runtime", ["sandbox", "mcp", "settings.json", "launcher"]],
   ["shortcuts", "Keyboard shortcuts", ["keys", "hotkeys"]],
@@ -60,7 +61,8 @@ const SETTINGS: ReadonlyArray<readonly [id: string, title: string, keywords: Rea
 
 /** Opens /settings and scrolls to a section once it has rendered. */
 function openSettings(navigate: (to: string) => void, id: string) {
-  navigate("/settings");
+  // The #hash picks the section the anchor is in (settingsSectionOf).
+  navigate(`/settings#${id}`);
   const started = performance.now();
   const reveal = () => {
     const element = document.getElementById(id);

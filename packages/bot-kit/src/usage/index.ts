@@ -51,8 +51,8 @@ export function primaryWindow(windows: ReadonlyArray<PlanWindowView>): PlanWindo
 function unavailableNote(account: PlanAccountView): string | null {
   if (account.windows.length > 0) return null;
   if (account.unavailable?.reason === "unsupported" || account.authType === "bedrock" || account.authType === "apiKey") {
-    const how = account.authType === "bedrock" ? "Amazon Bedrock" : account.authType === "apiKey" ? "An API key" : "This login";
-    return `${how} does not report plan windows.`;
+    // T3's words: the provider row above already names the login.
+    return "Usage isn't reported for this account.";
   }
   if (account.unavailable?.reason === "probeFailed") return account.unavailable.message ?? "Plan usage could not be read this time.";
   return account.unavailable?.message ?? "No plan windows reported yet.";

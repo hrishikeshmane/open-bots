@@ -8,7 +8,6 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@open-bots/bot
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { AppTile } from "@open-bots/bot-ui/chat/AppTile";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { Link } from "@tanstack/react-router";
 import { ShieldAlertIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
@@ -143,28 +142,30 @@ export function executorLine(status: ExecutorStatus): string {
 }
 
 /**
- * The banner when apps are set up but something needs fixing, in words (never a command): a
- * computer that can't run them is AppsSetupLine's ("Use another computer"), and a managed
- * Executor that's down starts again by itself (Connect apps), so neither shows here.
+ * What needs fixing about apps, in words (never a command), for Settings › Advanced › Apps only:
+ * Connect apps and a Bot's Apps page show none of it. A computer that can't run apps is
+ * AppsSetupLine's ("Use another computer"), and a managed Executor that's down starts again by
+ * itself (Connect apps), so neither shows here.
  */
-export function ExecutorProblems(props: { readonly status: ExecutorStatus }) {
-  const { status } = props;
+export function appsProblems(status: ExecutorStatus): ReadonlyArray<string> {
   const problems: Array<string> = [];
   if (!status.reachable && status.mode === "external") problems.push(`Your apps server at ${status.url?.replace(/^https?:\/\//, "") ?? "its address"} isn't answering. Start it again on its computer.`);
   else if (!status.reachable && status.mode === "managed" && appsHostProblem(status) === null && status.turnOn?.state === "failed" && status.turnOn.reason === "start") problems.push(`Apps didn't start${status.turnOn.error ? `: ${status.turnOn.error}` : "."}`);
   if (status.keyFile && !status.keyFile.ok) problems.push(`The apps key file ${status.keyFile.problem}.`);
-  if (status.protection && !status.protection.ok) problems.push("Bots could read your apps' keys: run Set up in Settings › Advanced › Diagnostics to rewrite the bots settings.");
+  if (status.protection && !status.protection.ok) problems.push("Bots could read your apps' keys: run Set up under Settings › Providers › Claude to rewrite the bots settings.");
   for (const finding of status.findings.filter((item) => item.level === "warn")) problems.push(finding.message);
   for (const problem of status.problems) problems.push(problem);
+  return problems;
+}
+
+export function ExecutorProblems(props: { readonly status: ExecutorStatus }) {
+  const problems = appsProblems(props.status);
   if (problems.length === 0) return null;
   return (
     <div className="grid gap-2 rounded-xl border border-warning/30 bg-warning-surface px-4 py-3 text-[13px] text-warning-foreground" data-testid="executor-problems" role="status">
       {problems.map((problem) => (
         <span key={problem}>{problem}</span>
       ))}
-      <Link className="text-xs underline underline-offset-2" hash="diagnostics" to="/settings">
-        Diagnostics
-      </Link>
     </div>
   );
 }

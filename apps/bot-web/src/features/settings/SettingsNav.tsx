@@ -1,5 +1,5 @@
 /**
- * The six Settings sections as navigation. Desktop and tablet: the sidebar shows them in place of
+ * The Settings sections as navigation. Desktop and tablet: the sidebar shows them in place of
  * the roster on /settings (the `settings` sidebar slot), as T3's AppSidebarLayout swaps in its
  * SettingsSidebarNav. Ours follows that nav's rows (icon, label, the current one filled) but is
  * written here: T3's imports its `ui/sidebar` kit, settings search and scope stores, none of which
@@ -8,12 +8,13 @@
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
-import { ArrowLeftIcon, BellIcon, InfoIcon, Settings2Icon, ShieldIcon, SmartphoneIcon, WrenchIcon, type LucideIcon } from "lucide-react";
+import { ArrowLeftIcon, BellIcon, BotIcon, InfoIcon, Settings2Icon, ShieldIcon, SmartphoneIcon, WrenchIcon, type LucideIcon } from "lucide-react";
 
 import { SETTINGS_SECTIONS, settingsSectionOf, type SettingsSectionId } from "./sections";
 
 const ICONS: Readonly<Record<SettingsSectionId, LucideIcon>> = {
   general: Settings2Icon,
+  providers: BotIcon,
   notifications: BellIcon,
   phone: SmartphoneIcon,
   safety: ShieldIcon,

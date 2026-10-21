@@ -415,7 +415,8 @@ try {
     { waitFor: "[data-testid=details-usage]" },
     { sleep: 3000 },
   ];
-  const usage = [{ goto: `${web}/account` }, { waitFor: "[data-testid=plan-card]" }, { sleep: 5000 }];
+  // Usage is the plan card under Claude in Settings › Providers (the account menu has none since 2026-10-20).
+  const usage = [{ goto: `${web}/settings#providers` }, { waitFor: "[data-testid=plan-card]" }, { sleep: 5000 }];
   const mark = { eval: "Date.now()" };
   const priceSteps = path.join(root, "price-steps.json");
   fs.writeFileSync(priceSteps, JSON.stringify([{ goto: relink }, { waitFor: "[data-testid=app-shell]" }, mark, ...pages, mark, ...usage, mark, { sleep: 65_000 }, mark, ...usage, ...pages, mark]), { mode: 0o600 });

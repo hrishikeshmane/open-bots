@@ -1,16 +1,17 @@
 import { appsNeedingAttention } from "@open-bots/bot-kit/connectors";
-import { safetyCheckNeedingLook } from "@open-bots/bot-kit/readiness";
+import { providerRows, providersLine, safetyCheckNeedingLook } from "@open-bots/bot-kit/readiness";
 import { useTheme, type ThemePreference } from "@open-bots/bot-ui/hooks/useTheme";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
-import { ChevronRightIcon, ClipboardCheckIcon, MonitorIcon, MoonIcon, PlugIcon, Settings2Icon, SunIcon } from "lucide-react";
+import { useAtomValue } from "@effect/atom-react";
+import { BotIcon, ChevronRightIcon, ClipboardCheckIcon, MonitorIcon, MoonIcon, PlugIcon, Settings2Icon, SunIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { ConnectionNotice } from "../connection/ConnectionNotice";
 import { hostInitials, hostOf, shortHostLabel, useActiveServer } from "../connection/health";
 import { HealthDot } from "../connection/ui";
 import { useReadiness } from "../onboarding/useReadiness";
-import { PlanCard } from "./PlanCard";
+import { t3 } from "../../connection/client";
 import { useConnectorCatalog, useConnectorsOverview, useExecutor } from "../../lib/connectors";
 import { useIsPhoneCredential } from "../../connection/control";
 import { AppMark } from "../connectors/parts";
@@ -107,6 +108,27 @@ function ReadinessRow(props: { readonly onNavigate?: (() => void) | undefined })
   );
 }
 
+/** One line for the providers ("Claude signed in", "Sign in to Claude"): opens Settings › Providers. */
+function ProvidersRow(props: { readonly onNavigate?: (() => void) | undefined }) {
+  const { report, environment } = useReadiness();
+  const environmentId = environment?.environmentId ?? null;
+  const claude = useAtomValue(t3.bots.providerStatusAtom(environmentId));
+  const codex = useAtomValue(t3.bots.codexProviderStatusAtom(environmentId));
+  // The providers are the computer's (a phone's token can't set them up).
+  if (useIsPhoneCredential() || environment === null) return null;
+  const rows = providerRows(report, { claude, codex });
+  const needsYou = rows.some((row) => row.needsYou);
+  return (
+    <Link className={cn(ROW, "hover:bg-row-hover")} data-testid="account-providers" hash="providers" onClick={props.onNavigate} to="/settings">
+      <span className="ico">
+        <BotIcon className={cn("size-3.5 max-md:size-4", needsYou && "text-warning")} />
+      </span>
+      <RowText detail={providersLine(rows)} title="Providers" />
+      <ChevronRightIcon className="size-3 text-faint" />
+    </Link>
+  );
+}
+
 /** "Gmail, Calendar · 2 connected", "Set up Executor", … for the Connect apps row (`~/lib/connectors`). */
 function useConnectAppsDetail(): { readonly detail: string; readonly attention: ReadonlyArray<string>; readonly connected: ReadonlyArray<string> } {
   const executor = useExecutor();
@@ -188,14 +210,13 @@ export function ConnectAppsRow(props: { readonly onNavigate?: (() => void) | und
 }
 
 /**
- * The account sheet's content (mockup `.acct-inner`): who and where, the plan meter, then
- * Connect apps, `extraRows` (other features' footer rows on phones, e.g. Hidden Bots),
- * Appearance, Readiness and Settings.
+ * The account sheet's content (mockup `.acct-inner`): who and where, then Connect apps, Providers
+ * (one line; the plan card is Settings › Providers'), `extraRows` (other features' footer rows on
+ * phones, e.g. Hidden Bots), Appearance, Readiness and Settings.
  */
 export function AccountPanel(props: {
   readonly onNavigate?: (() => void) | undefined;
   readonly extraRows?: ReactNode;
-  readonly showRecent?: boolean | undefined;
   readonly className?: string | undefined;
 }) {
   const { environment, health } = useActiveServer();
@@ -215,9 +236,9 @@ export function AccountPanel(props: {
         </div>
       </div>
       <ConnectionNotice showNone />
-      <PlanCard environmentId={environment?.environmentId ?? null} showRecent={props.showRecent} />
       <div className="-mx-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5">
         <ConnectAppsRow onNavigate={props.onNavigate} />
+        <ProvidersRow onNavigate={props.onNavigate} />
         {props.extraRows}
         <div className={ROW}>
           <span className="ico">
@@ -231,7 +252,7 @@ export function AccountPanel(props: {
           <span className="ico">
             <Settings2Icon className="size-3.5 max-md:size-4" />
           </span>
-          <RowText detail="Default model, notifications, sandbox, MCP, servers" title="Settings" />
+          <RowText detail="Default model, notifications, sandbox, servers" title="Settings" />
           <ChevronRightIcon className="size-3 text-faint" />
         </Link>
       </div>

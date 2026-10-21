@@ -187,8 +187,8 @@ try {
     "setup",
     [
       ...pairing(),
-      { goto: `${web}/settings#diagnostics` },
-      { waitFor: "[data-testid=readiness]" },
+      { goto: `${web}/settings#codex` },
+      { waitFor: "[data-testid=provider-codex-checks]" },
       { sleep: 2000 },
       probe("s.codexSetup", rowAction("codex-bots-instance", "readiness-setup-codex-bots")),
       until("s.codexInstance", `${rowStatus("codex-bots-instance")} === 'ok'`, 45_000),

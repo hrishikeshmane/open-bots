@@ -741,6 +741,10 @@ function fakeConnectionState(paths, config, id) {
   const record = list.find((entry) => entry.connection === id);
   if (!record) throw new GuardError(404, "Executor: no such connection");
   if (record.state === "pending" && Date.parse(record.expiresAt) < Date.now()) record.state = "expired";
+  // A fixture app with `connectFailure` (an error tag, e.g. "OAuthSetupFailed") never completes: like a
+  // real sign-in page that failed, the connection stays pending with the failure recorded on it.
+  const failing = record.state === "pending" ? (fakeApp(readFixture(config), record.app).connectFailure ?? null) : null;
+  if (typeof failing === "string") return { connection: id, state: "pending", app: record.app, requirement: record.requirement, failure: failing };
   if (record.state === "pending") {
     const fixture = readFixture(config);
     const app = fakeApp(fixture, record.app);

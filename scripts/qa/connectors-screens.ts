@@ -303,9 +303,27 @@ try {
     { sleep: 2500 },
     ...everywhere("editor", () => [{ goto: `${web}/bots/${slug}/apps` }, { waitFor: "[data-testid=grant-card]" }]),
     ...everywhere("apps", () => [{ goto: `${web}/apps` }, { waitFor: "[data-testid=app-row]" }]),
+    // Connect apps shows the grid, the search, "N connected" and one trust line, never diagnostics (they are Settings › Advanced › Apps).
+    { goto: `${web}/apps` },
+    { waitFor: "[data-testid=app-row]" },
+    { eval: `JSON.stringify({ calm: true, problems: !!document.querySelector('[data-testid=connect-apps-page] [data-testid=executor-problems]'), search: !!document.querySelector('[data-testid=apps-search]'), trust: document.querySelectorAll('[data-testid=apps-trust-line]').length })` },
+    { goto: `${web}/settings#apps` },
+    { waitFor: "[data-testid=settings-apps]" },
+    { eval: `JSON.stringify({ advanced: true, line: document.querySelector('[data-testid=fold-apps]')?.textContent ?? null })` },
     ...everywhere("details", details),
     ...everywhere("audit", () => [{ goto: `${web}/bots/${slug}/apps/activity` }, { waitFor: "[data-testid=activity-row]" }]),
   ]);
+  const parsed = second.evals.flatMap((value) => {
+    try {
+      return [JSON.parse(String(value)) as Record<string, unknown>];
+    } catch {
+      return [];
+    }
+  });
+  const calm = parsed.find((value) => value.calm === true);
+  check("apps: Connect apps has the search and one trust line, and no diagnostics", calm?.problems === false && calm.search === true && calm.trust === 1, calm);
+  const advanced = parsed.find((value) => value.advanced === true);
+  check("apps: Settings › Advanced › Apps says where apps run", typeof advanced?.line === "string" && advanced.line.length > 0, advanced);
   report = { screenshots: [...report.screenshots, ...first.screenshots, ...second.screenshots], pageErrors: [...report.pageErrors, ...first.pageErrors, ...second.pageErrors], evals: [...report.evals, ...first.evals, ...second.evals] };
 } finally {
   try {

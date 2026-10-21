@@ -1399,10 +1399,14 @@ evidence: FOUNDATION.md §14.
   minute, private stack, real CDP touches at 390×844) checks taps against the built bundle: a tap
   on a roster row or a pin opens the chat, a 250 ms press is still a tap, a 750 ms long press opens
   the actions sheet, and a message opens its sheet on a long press only.
-- **Settings, setup and New Bot (v0.4 M5 part B)**: Settings is six sections (General · Notifications ·
-  Phone · Safety · Advanced · About, `features/settings/sections.ts`) picked by the URL hash:
-  `/settings#<section>` or any anchor inside one (`#handoffs`, `#this-device`, `#devices`,
-  `#diagnostics`…, `settingsSectionOf`); a command may `navigate("/settings#diagnostics")`. Rows sit
+- **Settings, setup and New Bot (v0.4 M5 part B)**: Settings is seven sections (General · Providers ·
+  Notifications · Phone · Safety · Advanced · About, `features/settings/sections.ts`) picked by the URL hash:
+  `/settings#<section>` or any anchor inside one (`#handoffs`, `#this-device`, `#devices`, `#claude`, `#codex`,
+  `#diagnostics`…, `settingsSectionOf`); a command may `navigate("/settings#diagnostics")`. Providers
+  (`ProvidersSettings.tsx`, after T3's Providers settings) is one bot-ui `ProviderRow` per provider (bot-kit
+  readiness `providerRows`: "Signed in · Amazon Bedrock", the one action), opening to its readiness checks
+  (`provider-<id>`, `provider-<id>-checks`; they are not in Diagnostics, `isProviderCheck`), with the plan
+  card (`plan-card`) under the provider whose account it reads. Rows sit
   in T3's `SettingsGroup` (copy) through `rows.tsx` `Section`; the long tail folds in
   `FoldedSettingsSection` (adapted: opens when the hash names its id, `useTargeted`). Keep each
   section at ≤10 rows before a fold. `/welcome` is the setup wizard (`onboarding/SetupWizard.tsx` on

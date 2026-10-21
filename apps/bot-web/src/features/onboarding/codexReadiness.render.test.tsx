@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 /**
  * FI-04: the Codex readiness warnings (Allow once only until the offline checks pass, and the
- * T3-UI approvals notice) are shown: under the Codex approvals row on Get ready, and in Settings.
+ * T3-UI approvals notice) are shown under the Codex approvals row (Settings › Providers › Codex).
  */
 import { normalizeCodexBotsInfo } from "@open-bots/bot-kit/control";
-import { CODEX_VERIFY_COMMAND, codexReadinessChecks, codexReadinessWarnings, type ReadinessReport } from "@open-bots/bot-kit/readiness";
+import { CODEX_VERIFY_COMMAND, codexReadinessChecks, codexWarningsOf, codexReadinessWarnings, type ReadinessReport } from "@open-bots/bot-kit/readiness";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -14,8 +14,7 @@ vi.mock("../../lib/codexBots", () => ({ CODEX_T3_WARNING: "t3 warning", recheckC
 vi.mock("../../connection/control", () => ({ useLauncherControl: () => null }));
 vi.mock("./useReadiness", () => ({ useReadiness: () => ({}) }));
 
-const { ReadinessChecklist } = await import("./ReadinessChecklist");
-const { CodexPanel } = await import("./BotsRuntime");
+const { CheckRow } = await import("./ReadinessChecklist");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -31,6 +30,10 @@ function report(verified: Record<string, unknown>): ReadinessReport {
   return { checks, warnings: codexReadinessWarnings(input), ready: true, blocked: [], unverified: [], done: 0, total: checks.length, attention: 0 };
 }
 
+/** The Codex approvals row as Settings › Providers shows it under Codex. */
+const approvalsRow = (shown: ReadinessReport) =>
+  createElement("ul", null, createElement(CheckRow, { item: shown.checks.find((item) => item.id === "codex-approvals")!, info: null, environmentId: null, httpBaseUrl: null, codexWarnings: codexWarningsOf(shown.warnings) }));
+
 function render(element: ReturnType<typeof createElement>) {
   const container = document.createElement("div");
   document.body.append(container);
@@ -40,8 +43,8 @@ function render(element: ReturnType<typeof createElement>) {
 }
 
 describe("Codex readiness warnings are shown (FI-04)", () => {
-  it("Get ready: the Codex approvals row warns Allow once only, opens to the command and every Codex warning", () => {
-    const view = render(createElement(ReadinessChecklist, { report: report({}), info: null, environmentId: null, httpBaseUrl: null }));
+  it("the Codex approvals row warns Allow once only, opens to the command and every Codex warning", () => {
+    const view = render(approvalsRow(report({})));
     try {
       const row = view.container.querySelector('[data-testid="check-codex-approvals"]')!;
       expect(row.getAttribute("data-status")).toBe("warning");
@@ -60,35 +63,14 @@ describe("Codex readiness warnings are shown (FI-04)", () => {
     }
   });
 
-  it("Get ready: once verified, the row is ok and names no internal server UI", () => {
-    const view = render(createElement(ReadinessChecklist, { report: report({ state: "verified", reason: null, stamp: {} }), info: null, environmentId: null, httpBaseUrl: null }));
+  it("once verified, the row is ok and names no internal server UI", () => {
+    const view = render(approvalsRow(report({ state: "verified", reason: null, stamp: {} })));
     try {
       const row = view.container.querySelector('[data-testid="check-codex-approvals"]')!;
       expect(row.getAttribute("data-status")).toBe("ok");
       expect(view.container.textContent).not.toMatch(/\bT3\b/);
     } finally {
       view.unmount();
-    }
-  });
-
-  it("Settings: the Codex panel says Allow once only with the command, and lists the warnings", () => {
-    const shown = report({});
-    const check = shown.checks.find((item) => item.id === "codex-approvals")!;
-    const view = render(createElement(CodexPanel, { check, warnings: shown.warnings }));
-    try {
-      const panel = view.container.querySelector('[data-testid="codex-panel"]')!;
-      expect(panel.querySelector('[data-testid="codex-approvals-summary"]')?.getAttribute("data-status")).toBe("warning");
-      expect(panel.querySelector('[data-testid="command-line"]')?.textContent).toContain(CODEX_VERIFY_COMMAND);
-      expect(panel.querySelectorAll('[data-testid="readiness-warning"]').length).toBe(1);
-    } finally {
-      view.unmount();
-    }
-    // Not set up and nothing to say: no panel.
-    const none = render(createElement(CodexPanel, { check: { ...check, status: "off" }, warnings: [] }));
-    try {
-      expect(none.container.querySelector('[data-testid="codex-panel"]')).toBeNull();
-    } finally {
-      none.unmount();
     }
   });
 });

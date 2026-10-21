@@ -20,6 +20,7 @@ export { connectorApp, type ConnectorApp };
 export * from "./access.ts";
 export * from "./appRequest.ts";
 export * from "./appsSetup.ts";
+export * from "./googleSignIn.ts";
 
 /** Every class, least to most consequential. */
 export const CLASS_ORDER: ReadonlyArray<ToolClassName> = ["read", "write", "outbound", "destructive", "financial"];
