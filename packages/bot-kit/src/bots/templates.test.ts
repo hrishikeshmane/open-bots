@@ -1,6 +1,25 @@
+import * as Result from "effect/Result";
 import { describe, expect, it } from "vite-plus/test";
 
-import { APPROVAL_PROMISE, BOT_TEMPLATES, findTemplate, templateOutcome } from "./templates.ts";
+import { KNOWN_APP_SLUGS } from "./apps.ts";
+import { botColor } from "./avatar.ts";
+import { buildExport, parseImport } from "./bundle.ts";
+import { lintSpec } from "./lint.ts";
+import { draftFromTemplate, planNewBot, type PlanContext } from "./plan.ts";
+import { APPROVAL_PROMISE, BOT_TEMPLATES, findTemplate, OPENBOT_TEMPLATE, TEMPLATE_CATEGORIES, templateOutcome, type BotTemplate } from "./templates.ts";
+
+const model = { instanceId: "fake", model: "default" };
+const context: PlanContext = {
+  root: "/home/u/opne-bots-dev/projects",
+  taken: [],
+  now: "2026-10-14T07:30:00.000Z",
+  createdWith: "open-bots@0.0.1",
+  driver: "claudeAgent",
+};
+const planned = (template: BotTemplate) => planNewBot({ draft: draftFromTemplate(template, { model, avatar: template.avatar }), template, context });
+const FIRST_FOUR = ["chief-of-staff", "inbox-triage", "expense-manager", "research-analyst"];
+/** Words the catalog copy must never use (other products' names and internal terms). */
+const BANNED = /grok|\bt3\b|x\.ai|thread|seat/i;
 
 describe("template cards", () => {
   it("say what it does, when it runs, which apps, and that nothing sends without approval", () => {
@@ -24,5 +43,83 @@ describe("template cards", () => {
       expect(card.runs.length, template.id).toBeLessThanOrEqual(32);
       expect(card.apps.length, template.id).toBeLessThanOrEqual(40);
     }
+  });
+});
+
+describe("the catalog", () => {
+  it("is twelve templates with unique ids, the four starters first", () => {
+    expect(BOT_TEMPLATES).toHaveLength(12);
+    expect(BOT_TEMPLATES.slice(0, 4).map((template) => template.id)).toEqual(FIRST_FOUR);
+    expect(new Set(BOT_TEMPLATES.map((template) => template.id)).size).toBe(BOT_TEMPLATES.length);
+    expect(BOT_TEMPLATES).not.toContain(OPENBOT_TEMPLATE);
+  });
+
+  it("files every template under a known category and uses every category", () => {
+    for (const template of [...BOT_TEMPLATES, OPENBOT_TEMPLATE]) expect(TEMPLATE_CATEGORIES, template.id).toContain(template.category);
+    expect(new Set(BOT_TEMPLATES.map((template) => template.category))).toEqual(new Set(TEMPLATE_CATEGORIES));
+  });
+
+  it("gives every template short lowercase search keywords and a short tagline", () => {
+    for (const template of [...BOT_TEMPLATES, OPENBOT_TEMPLATE]) {
+      expect(template.keywords.length, template.id).toBeGreaterThanOrEqual(4);
+      expect(template.keywords.length, template.id).toBeLessThanOrEqual(8);
+      for (const keyword of template.keywords) {
+        expect(keyword.trim(), template.id).not.toBe("");
+        expect(keyword, template.id).toBe(keyword.toLowerCase());
+      }
+      expect(template.tagline.length, template.id).toBeLessThanOrEqual(60);
+      expect(template.description.length, template.id).toBeLessThanOrEqual(400);
+    }
+  });
+
+  it("decodes every template as a BotSpec that lints clean", () => {
+    for (const template of BOT_TEMPLATES) {
+      const plan = planned(template);
+      expect(plan.slug, template.id).toBe(template.id);
+      expect(plan.spec.name, template.id).toBe(template.name);
+      expect(lintSpec(plan.spec), template.id).toEqual([]);
+      expect(botColor(template.avatar.color), template.id).toBeDefined();
+    }
+  });
+
+  it("round-trips every template through export and import, clean", () => {
+    for (const template of BOT_TEMPLATES) {
+      const { spec } = planned(template);
+      const exported = buildExport({ spec, now: "2026-10-14T08:00:00.000Z", createdWith: "OpenBots@0.0.2" });
+      if (!exported.ok) throw new Error(`${template.id}: export blocked`);
+      const imported = parseImport(exported.text);
+      if (Result.isFailure(imported)) throw new Error(`${template.id}: ${imported.failure.message}`);
+      expect(imported.success.lint, template.id).toEqual([]);
+      expect(imported.success.spec.name, template.id).toBe(template.name);
+      expect(imported.success.spec.starterRoutines, template.id).toEqual(spec.starterRoutines);
+      expect(imported.success.spec.requiredConnectors, template.id).toEqual(spec.requiredConnectors);
+    }
+  });
+
+  it("only suggests read-only, optional connectors to known apps in the new templates", () => {
+    for (const template of BOT_TEMPLATES.slice(4)) {
+      expect(template.requiredConnectors.length, template.id).toBeLessThanOrEqual(3);
+      for (const connector of template.requiredConnectors) {
+        expect(connector.classes, `${template.id} ${connector.app}`).toEqual(["read"]);
+        expect(connector.optional, `${template.id} ${connector.app}`).toBe(true);
+        expect(KNOWN_APP_SLUGS, `${template.id} ${connector.app}`).toContain(connector.app);
+      }
+    }
+  });
+
+  it("starts the new templates paused, with a schedule and at most three routines", () => {
+    for (const template of BOT_TEMPLATES.slice(4)) {
+      expect(template.starterRoutines.length, template.id).toBeGreaterThanOrEqual(1);
+      expect(template.starterRoutines.length, template.id).toBeLessThanOrEqual(3);
+      for (const routine of template.starterRoutines) {
+        expect(routine.schedule.type, routine.id).not.toBe("webhook");
+        if (routine.quietToken !== undefined) expect(routine.prompt, routine.id).toContain("answer exactly NO_REPLY.");
+      }
+      expect(planned(template).skippedRoutines, template.id).toEqual([]);
+    }
+  });
+
+  it("never uses other products' names or internal terms in its copy", () => {
+    for (const template of [...BOT_TEMPLATES, OPENBOT_TEMPLATE]) expect(JSON.stringify(template), template.id).not.toMatch(BANNED);
   });
 });

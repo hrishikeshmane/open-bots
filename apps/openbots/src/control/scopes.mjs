@@ -13,6 +13,7 @@
 // phone's own subscription (notify/control.mjs `assertOwnSubscription`), and a renewal only when
 // it is due (server.mjs).
 import { CHAT_ROUTE_SCOPES } from "./chatsApi.mjs";
+import { DRAFT_ROUTE_SCOPES } from "./draftsApi.mjs";
 import { FILE_ROUTE_SCOPES } from "./files.mjs";
 import { HANDOFF_ROUTE_SCOPES } from "./handoffsApi.mjs";
 import { ROOM_ROUTE_SCOPES } from "./roomsApi.mjs";
@@ -29,6 +30,8 @@ export const ROUTE_SCOPES = Object.freeze({
   ...CHAT_ROUTE_SCOPES,
   // Rooms (roomsApi.mjs): a phone reads them, writes in them and stops them; making, changing and deleting stay on the computer.
   ...ROOM_ROUTE_SCOPES,
+  // "Describe a Bot" (draftsApi.mjs): a model turn on the computer's server, so it stays on the computer.
+  ...DRAFT_ROUTE_SCOPES,
   "GET /v1/health": "read",
   "GET /v1/bots-provider": "read",
   "POST /v1/bots-provider/ensure": "admin",
@@ -41,14 +44,21 @@ export const ROUTE_SCOPES = Object.freeze({
   "POST /v1/codex-bots/approval-check": "approve",
   "GET /v1/executor": "admin",
   "GET /v1/executor/catalog": "admin",
-  "POST /v1/executor/connections": "admin",
+  "POST /v1/executor/sign-in": "admin",
+  "POST /v1/executor/sign-in/complete": "admin",
+  "POST /v1/executor/sign-in/submit": "admin",
+  "GET /v1/executor/sign-in-keys": "admin",
+  "PUT /v1/executor/sign-in-keys/:family": "admin",
+  "DELETE /v1/executor/sign-in-keys/:family": "admin",
+  "POST /v1/executor/accounts/:id/rename": "admin",
   "GET /v1/executor/connections/:id": "admin",
   "POST /v1/executor/connections/:id/cancel": "admin",
   "POST /v1/executor/disconnect": "admin",
-  "POST /v1/executor/dashboard-link": "admin",
   "POST /v1/executor/turn-on": "admin",
   "POST /v1/executor/remote": "admin",
   "GET /v1/executor/available": "admin",
+  "GET /v1/executor/icons/:file": "read",
+  "GET /v1/executor/live": "read",
   "POST /v1/executor/apps": "admin",
   "POST /v1/executor/apps/custom": "admin",
   "POST /v1/executor/apps/remove": "admin",

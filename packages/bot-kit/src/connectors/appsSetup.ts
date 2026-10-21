@@ -7,11 +7,13 @@
  * sign-in page is named for what it is).
  */
 import type { ExecutorStatus } from "../control/index.ts";
+import { urlErrorLine } from "./appsCopy.ts";
 
 /** The safety model in one line, wherever apps are introduced. */
 export const APPS_SAFETY_LINE = "Reads run. Writes, sends and deletes ask you first. Move money is off.";
-/** Apps with no vendor MCP server one can just add: the apps dashboard (Connect apps' "⋯") sets them up. */
-export const NO_PRESET_LINE = "Gmail, Google Calendar, Slack or GitHub: set them up in the apps dashboard (Connect apps › ⋯), since each needs an app registered with the vendor.";
+/** A search that finds no app (apps-v2 Appendix B): the way on is its address. */
+export const NO_PRESET_LINE = "Add it from its URL.";
+export const noAppLine = (query: string) => `No app called “${query.trim()}”. ${NO_PRESET_LINE}`;
 /** Where sign-ins live, said once (the trust line's tooltip). */
 export const SIGN_INS_LINE = "Sign-ins stay on your computer; OpenBots and your Bots never see a password or token.";
 
@@ -147,7 +149,21 @@ export function addAppErrorText(error: { readonly code?: string | undefined; rea
       return "Apps aren't set up yet. Try again in a moment.";
     case "local_only":
       return "Add apps from your computer.";
-    default:
+    case "url_unreachable":
+    case "not_an_app":
+    case "timeout":
+    case "needs_key":
+    case "slug_granted":
+      return urlErrorLine(error.code, { name: "" });
+    // OpenBots' own words (the launcher's): say them as they are.
+    case "unreachable":
+    case "app_held":
+    case "delete_failed":
+    case "still_there":
+    case "sandbox_required":
       return error.error;
+    default:
+      // Executor's own words never reach the page (apps-v2 §4); Diagnostics has them.
+      return error.code === undefined ? error.error : "Something went wrong.";
   }
 }

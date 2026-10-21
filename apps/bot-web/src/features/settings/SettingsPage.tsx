@@ -26,7 +26,7 @@ import { useActiveServer } from "../connection/health";
 import { launcherInfo, useLauncher } from "../connection/launcher";
 import { ServerList } from "../connection/ServerList";
 import { McpPanel, SandboxPanel } from "../onboarding/BotsRuntime";
-import { appsProblems, ExecutorProblems, executorLine } from "../connectors/parts";
+import { appsProblems, ExecutorProblems } from "../connectors/parts";
 import { useExecutor } from "../../lib/connectors";
 import { readinessSummary } from "../onboarding/readinessText";
 import { useReadiness } from "../onboarding/useReadiness";
@@ -40,6 +40,7 @@ import { RulesSettings } from "./RulesSettings";
 import { HandoffSettings } from "./HandoffSettings";
 import { Row, Section, SwitchRow, useTargeted } from "./rows";
 import { SETTINGS_SECTIONS, settingsSectionOf, type SettingsSectionId } from "./sections";
+import { AppsRuntimePanel, SignInKeysPanel } from "../connectors/AppsRuntime";
 import { Diagnostics } from "../onboarding/ReadinessChecklist";
 import { SectionChips } from "./SettingsNav";
 
@@ -144,7 +145,8 @@ export function SettingsPage() {
   const sandbox = report.checks.find((item) => item.id === "sandbox") ?? null;
   const executor = useExecutor();
   const apps = "value" in executor && executor.value?.configured ? executor.value : null;
-  const targeted = { sandbox: useTargeted("sandbox"), mcp: useTargeted("mcp"), apps: useTargeted("apps"), servers: useTargeted("servers"), diagnostics: useTargeted("diagnostics") };
+  const problems = apps === null ? [] : appsProblems(apps);
+  const targeted = { sandbox: useTargeted("sandbox"), mcp: useTargeted("mcp"), apps: useTargeted("apps"), servers: useTargeted("servers"), diagnostics: useTargeted("diagnostics"), appsRuntime: useTargeted("apps-runtime"), signInKeys: useTargeted("sign-in-keys") };
   // An anchor inside a section (#handoffs, #this-device…): bring it into view once it renders.
   useEffect(() => {
     if (hash === "" || hash === section) return;
@@ -247,19 +249,6 @@ export function SettingsPage() {
                       <FoldedSettingsSection id="mcp" summary={report.checks.find((item) => item.id === "mcp")?.summary ?? null} targeted={targeted.mcp} title="MCP servers">
                         <div className="px-3 py-3 sm:px-4"><McpPanel info={bots} /></div>
                       </FoldedSettingsSection>
-                      {/* Apps' diagnostics live here (and in Diagnostics), never in Connect apps. */}
-                      {apps !== null ? (
-                        <FoldedSettingsSection
-                          id="apps"
-                          summary={appsProblems(apps).length > 0 ? `${appsProblems(apps).length} to look at` : executorLine(apps)}
-                          targeted={targeted.apps}
-                          title="Apps"
-                        >
-                          <div className="grid gap-2 px-3 py-3 sm:px-4" data-testid="settings-apps">
-                            {appsProblems(apps).length > 0 ? <ExecutorProblems status={apps} /> : <p className="text-xs text-muted-foreground">Nothing to fix.</p>}
-                          </div>
-                        </FoldedSettingsSection>
-                      ) : null}
                     </>
                   ) : (
                     <Section id="launcher" title="Launcher">
@@ -276,6 +265,25 @@ export function SettingsPage() {
                   <FoldedSettingsSection id="diagnostics" summary={readinessSummary(report)} targeted={targeted.diagnostics} title="Diagnostics">
                     <div className="px-3 py-3 sm:px-4">
                       <Diagnostics />
+                    </div>
+                  </FoldedSettingsSection>
+                  {/* The apps runtime's own details and what needs fixing about apps live only here (apps-v2 §0.3;
+                      never in Connect apps); the sign-in keys too. `#apps` lands on it as well. */}
+                  <span aria-hidden="true" className="block scroll-mt-4" id="apps" />
+                  <FoldedSettingsSection
+                    id="apps-runtime"
+                    summary={problems.length > 0 ? `${problems.length} to look at` : "Where apps run, its version and log"}
+                    targeted={targeted.appsRuntime || targeted.apps}
+                    title="Apps runtime"
+                  >
+                    <div className="grid gap-3 px-3 py-3 sm:px-4" data-testid="settings-apps">
+                      {apps !== null && problems.length > 0 ? <ExecutorProblems status={apps} /> : null}
+                      <AppsRuntimePanel />
+                    </div>
+                  </FoldedSettingsSection>
+                  <FoldedSettingsSection id="sign-in-keys" summary="Google and Microsoft" targeted={targeted.signInKeys} title="Sign-in keys">
+                    <div className="px-3 py-3 sm:px-4">
+                      <SignInKeysPanel />
                     </div>
                   </FoldedSettingsSection>
                 </section>

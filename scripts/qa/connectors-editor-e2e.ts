@@ -311,17 +311,17 @@ try {
 
   // Connect apps (the production build; C-001 was first seen under a StrictMode dev build): Connect
   // on a not-connected app finishes (the fake Executor completes on the first poll) instead of
-  // sticking at "Opening Executor…".
+  // sticking at "Connecting…".
   const connect = browse([
     { goto: pairLink() },
     { waitFor: "[data-testid=app-shell]" },
     { sleep: 2500 },
     { goto: `${web}/apps` },
-    { waitFor: "[data-testid=app-row][data-app=slack] [data-testid=connect-app]" },
-    { click: "[data-testid=app-row][data-app=slack] [data-testid=connect-app]" },
-    until(`document.querySelector('[data-testid=app-row][data-app=slack]')?.dataset.state === 'connected'`),
-    // The row moved to "Connected" (a remount) and still says so (B3).
-    until(`document.querySelector('[data-testid=app-row][data-app=slack] [data-testid=connect-done]')?.textContent`),
+    { waitFor: "[data-testid=app-card][data-card='app:app_fake_slack'] [data-testid=card-connect]" },
+    { click: "[data-testid=app-card][data-card='app:app_fake_slack'] [data-testid=card-connect]" },
+    until(`document.querySelector("[data-testid=app-card][data-card='app:app_fake_slack']")?.dataset.state === 'connected'`),
+    // The card (re-sorted, remounted) still says who it is connected as (B3).
+    until(`document.querySelector("[data-testid=app-card][data-card='app:app_fake_slack'] [data-testid=app-card-line]")?.textContent`),
   ]);
   check("Connect finishes: Slack is connected (C-001)", connect.evals[0] === "true", connect.error ?? connect.evals[0]);
   // Phone tap targets (C-002): every button and link on the F5 pages is at least 44 px.
@@ -335,10 +335,14 @@ try {
     { sleep: 2500 },
     { viewport: [390, 844] },
     { goto: `${web}/apps` },
-    { waitFor: "[data-testid=app-bots] a" },
+    { waitFor: "[data-testid=card-connect]" },
     { sleep: 600 },
-    // Refresh is in the header's "⋯" and Disconnect in each tile's "⋯" (calm-ui §1.7): their menus' triggers.
-    measure(["[data-testid=apps-menu]", "[data-testid=app-bots] a", "[data-testid=app-more]", "[data-testid=connect-app]"]),
+    // The grid's own controls, then an app's detail (Bots with access, an account's "⋯", Remove).
+    measure(["[data-testid=card-connect]", "[data-testid=apps-connected-summary]", "[data-testid=add-from-url]"]),
+    { click: "[data-testid=app-card][data-card='app:app_fake_gmail'] button" },
+    { waitFor: "[data-testid=app-detail] [data-testid=detail-bot]" },
+    { sleep: 600 },
+    measure(["[data-testid=detail-bot]", "[data-testid=detail-account-more]", "[data-testid=detail-add-account]", "[data-testid=detail-remove]"]),
     { goto: page },
     { waitFor: card("gmail") },
     { sleep: 600 },
@@ -352,7 +356,7 @@ try {
   const small = sizes.filter(([, size]) => size !== null && (size[0] < 44 || size[1] < 44));
   check("phone: every F5 button and link is a 44 px target (C-002)", phone.error === undefined && sizes.length > 0 && small.length === 0, small.length > 0 ? small : (phone.error ?? `${sizes.length} measured`));
   await control.removeConnectors(slug);
-  check("…and the moved row shows 'Connected as …' (B3)", /^Connected( as .+)?\. Bots granted Slack get its tools/.test(String(connect.evals[1] ?? "")), connect.evals[1]);
+  check("…and the moved card shows the account it is connected as (B3)", /Slack \(fake\)|fake/.test(String(connect.evals[1] ?? "")), connect.evals[1]);
 } catch (error) {
   check("no unexpected error", false, error instanceof Error ? error.message : String(error));
 } finally {

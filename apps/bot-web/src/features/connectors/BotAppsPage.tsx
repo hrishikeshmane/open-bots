@@ -34,7 +34,7 @@ import { Switch } from "@open-bots/bot-ui/components/switch";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { CheckIcon, LockIcon, PlusIcon, SparklesIcon } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { useServerInfo } from "../../connection/hooks";
@@ -49,7 +49,7 @@ const GRANT_ROWS: ReadonlyArray<ToolClassName> = ["read", "write", "outbound", "
 
 export function BotAppsPage() {
   const { slug } = useParams({ strict: false }) as { slug: string };
-  const search = useSearch({ strict: false }) as { setup?: string | number | boolean };
+  const search = useSearch({ strict: false }) as { setup?: string | number | boolean; add?: string };
   const { directory, record } = useBotRecord(slug);
   const executor = useExecutor();
   const name = record?.spec?.name ?? slug;
@@ -119,7 +119,7 @@ export function BotAppsPage() {
               <>
                 {/* Apps' diagnostics are Settings › Advanced › Apps, never here. */}
                 <AppsSetupLine status={status} />
-                <GrantEditor botName={name} setup={Boolean(search.setup)} slug={slug} spec={record.spec} state={record.state} />
+                <GrantEditor add={typeof search.add === "string" ? search.add : null} botName={name} setup={Boolean(search.setup)} slug={slug} spec={record.spec} state={record.state} />
               </>
             )}
           </ExecutorGate>
@@ -130,6 +130,8 @@ export function BotAppsPage() {
 }
 
 function GrantEditor(props: {
+  /** Connect apps' "Give to a Bot": this app starts in the editor, read only, unsaved. */
+  readonly add?: string | null;
   readonly slug: string;
   readonly botName: string;
   readonly setup: boolean;
@@ -159,6 +161,14 @@ function GrantEditor(props: {
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [result, setResult] = useState<{ readonly kind: "saved" | "revoked"; readonly value?: GrantResult } | null>(null);
   const loaded = connectors.status === "ready" || (connectors.status === "error" && connectors.httpStatus === 404);
+
+  // Give to a Bot (Connect apps' detail): the app joins the draft once the saved grant is read.
+  const added = useRef(false);
+  useEffect(() => {
+    if (added.current || !props.add || !loaded || current.some((draft) => draft.slug === props.add)) return;
+    added.current = true;
+    setDrafts(addApp(current, props.add));
+  }, [props.add, loaded, current]);
 
   // A save elsewhere (another tab) shows up once nothing is being edited.
   useEffect(() => {
@@ -228,7 +238,7 @@ function GrantEditor(props: {
         </div>
       ) : paused === "app_held" ? (
         <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-[13px] text-destructive-foreground" data-paused="app_held" data-testid="apps-paused" role="status">
-          <span className="font-semibold">Paused: another app took one of its apps' names.</span> None of its apps run until you remove that app in the apps dashboard (Connect apps says which).
+          <span className="font-semibold">Paused: another app took one of its apps' names.</span> None of its apps run until you remove that app in Connect apps (it says which).
         </div>
       ) : paused === "above_ceiling" ? (
         <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-[13px] text-destructive-foreground" data-paused="above_ceiling" data-testid="apps-paused" role="status">

@@ -13,7 +13,6 @@ const answer = { current: null as unknown };
 vi.mock("../../lib/connectors", () => ({
   removeApp: async () => answer.current,
   disconnectAccount: async () => ({ ok: true, value: {} }),
-  executorDashboardLink: async () => ({ ok: false, error: "no", status: 0 }),
   refreshConnectors: async () => undefined,
   useConnectorCatalog: () => ({ status: "loading" }),
   useConnectorsOverview: () => ({ status: "loading" }),
@@ -57,10 +56,11 @@ describe("Remove an app", () => {
     expect($("remove-app-twins")).toBeNull();
   });
 
-  it("a delete Executor refused after the Bots lost it still names them", async () => {
+  it("a delete the runtime refused after the Bots lost it still names them", async () => {
     answer.current = { ok: false, status: 502, code: "delete_failed", error: "Executor didn't remove Team Wiki (502).", lost: { bots: ["scout"], failed: ["chief"] } };
     await render([]);
     await act(async () => $("confirm-remove-app")!.click());
-    expect($("remove-app-error")?.textContent).toBe("Executor didn't remove Team Wiki (502). Scout lost it already. Chief of Staff has no apps until you give them again.");
+    // Never the runtime's own words (apps-v2 §4): those are in Diagnostics.
+    expect($("remove-app-error")?.textContent).toBe("Team Wiki wasn't removed. Try again. Scout lost it already. Chief of Staff has no apps until you give them again.");
   });
 });

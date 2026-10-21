@@ -1,17 +1,16 @@
 import { Drawer, DrawerContent, DrawerHandle, DrawerPopup, DrawerTitle } from "@open-bots/bot-ui/components/drawer";
 import { Popover, PopoverPopup, PopoverTrigger } from "@open-bots/bot-ui/components/popover";
 import { Link } from "@tanstack/react-router";
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 
 import type { ToolbarItemProps } from "../../app/registry/types";
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { SheetDone } from "../../app/shell/Toolbar";
 import { shortHostLabel, useActiveServer } from "../connection/health";
+import { openConnectApps } from "../connectors/dialogStore";
 import { useRegistry } from "../settings/useRegistry";
 import { AccountPanel, ConnectAppsPill, HostAvatar } from "./AccountPanel";
 
-/** Grok's apps dialog, loaded on first open (it is the /apps page's content). */
-const ConnectAppsDialog = lazy(() => import("../connectors/ConnectAppsPage").then((module) => ({ default: module.ConnectAppsDialog })));
 
 /**
  * Sidebar footer (desktop/tablet), Grok's (calm-ui §1.1): your avatar, then one "Connect apps" pill
@@ -22,9 +21,6 @@ const ConnectAppsDialog = lazy(() => import("../connectors/ConnectAppsPage").the
 export function AccountFooterRow() {
   const { environment, health } = useActiveServer();
   const [open, setOpen] = useState(false);
-  const [apps, setApps] = useState(false);
-  // Mounted from the first open on, so closing it plays the dialog's exit.
-  const [appsLoaded, setAppsLoaded] = useState(false);
   return (
     <div className="flex min-w-0 items-center gap-2 ps-0.5" data-testid="account-row">
       {environment === null ? (
@@ -62,17 +58,8 @@ export function AccountFooterRow() {
               <AccountPanel className="min-w-0" onNavigate={() => setOpen(false)} />
             </PopoverPopup>
           </Popover>
-          <ConnectAppsPill
-            onOpen={() => {
-              setAppsLoaded(true);
-              setApps(true);
-            }}
-          />
-          {appsLoaded ? (
-            <Suspense fallback={null}>
-              <ConnectAppsDialog onOpenChange={setApps} open={apps} />
-            </Suspense>
-          ) : null}
+          {/* Grok's apps dialog (the connectors feature's one dialog, loaded on first open). */}
+          <ConnectAppsPill onOpen={() => openConnectApps()} />
         </>
       )}
     </div>

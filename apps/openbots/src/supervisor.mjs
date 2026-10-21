@@ -302,6 +302,8 @@ if (config.control) {
       roomHost,
       // A side chat's delete reads and deletes the thread through the launcher's own session.
       t3Connect: limitsSession === null ? null : t3Connector({ url: config.t3Url, session: limitsSession }),
+      // "Describe a Bot": one line per draft (never the text).
+      log: note,
       // A phone's narrowed session on the server, through the pinned server's CLI (remote/deviceSessions.mjs).
       deviceSessions: createDeviceSessions({ command: config.command, env: config.extraEnv ?? {}, t3Home: config.t3Home }),
       remoteVerifier: () => remoteManager.verifyNow(),

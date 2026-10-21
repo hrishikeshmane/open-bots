@@ -242,6 +242,8 @@ export const IMPORT_FORMATS = [
   "claude-plugin",
   "claude-subagent",
   "agent-plugin",
+  /** "Describe a Bot": a draft one model turn made from text the owner wrote or pasted (bots/describe.ts). */
+  "pasted-text",
 ] as const;
 
 export const Provenance = Schema.Struct({

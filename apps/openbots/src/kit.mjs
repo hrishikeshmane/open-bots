@@ -21,6 +21,8 @@ export const KIT_ENTRIES = Object.freeze({
   "bot-kit/rooms": "packages/bot-kit/src/rooms/index.ts",
   "bot-kit/domain/room": "packages/bot-kit/src/domain/room.ts",
   "bot-kit/bots/directory": "packages/bot-kit/src/bots/directory.ts",
+  // "Describe a Bot" (control/draftsApi.mjs): the prompt and the text's limits.
+  "bot-kit/bots/describe": "packages/bot-kit/src/bots/describe.ts",
   // `openbots sign` (signCli.mjs): the canonical spec and the SSHSIG check.
   "bot-kit/bots/signature": "packages/bot-kit/src/bots/signature.ts",
   "bot-kit/notify": "packages/bot-kit/src/notify/index.ts",

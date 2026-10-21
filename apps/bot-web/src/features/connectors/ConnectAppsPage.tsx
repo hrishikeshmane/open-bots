@@ -1,241 +1,320 @@
 /**
- * Connect apps (v0.4 M10; calm-ui §1.7: Grok's apps dialog in T3's Dialog). The sidebar footer's
- * pill opens it over the page you are on (`ConnectAppsDialog`); `/apps` is the same content as a
- * page (the palette, deep links, phones). Always the grid (2026-10-20, one tap): the first Connect
- * or Add sets apps up in the background (AppsSetup.tsx), with one quiet progress line, and a
- * computer that can't run them gets "Use another computer". The grid: the apps in Executor, the account each is
- * signed in with, which Bots use it, Connect or "Connected" (Disconnect and Remove in its "⋯"), and Add an app
- * (Executor's own catalog, or a custom MCP server). Executor's own details are the header's "⋯".
- * Connecting opens Executor's own page (its one-use connect link); OpenBots never sees a password
- * or token. Granting an app to a Bot is the Bot's Apps page (or a chat's card); adding one grants
- * nothing.
+ * Connect apps as OpenBots' own (docs/design/apps-v2.md §1; calm-ui §1.7: Grok's apps dialog in T3's
+ * Dialog). The sidebar's pill opens it over the page you are on (`ConnectAppsDialog`, one for the
+ * whole app: `openConnectApps(view)` from anywhere); `/apps` is the same body as a page. One search
+ * (names, lines, categories; a pasted URL becomes Add from a URL), the chips, Recommended, every
+ * app A–Z as Grok's cards, and the quiet Add from a URL row. Tapping a card opens its detail; its
+ * end control does its own thing. Signing in happens here too (a popup to the service and back to
+ * our own page, a key form, the one-time sign-in key): nothing of the apps runtime shows; its
+ * address, version, log and diagnostics are in Settings › Advanced. Adding or connecting an app
+ * gives no Bot anything: that's the Bot's Apps page or a chat's card.
  */
-import { appAttention, appsPower, botsUsingApp, canTurnOn, CODEX_NO_APPS, GOOGLE_KEY_GUIDE_URL, GOOGLE_KEY_LINE, needsGoogleKey, SIGN_INS_LINE } from "@open-bots/bot-kit/connectors";
-import type { CatalogApp, ConnectorsOverview, ExecutorStatus } from "@open-bots/bot-kit/control";
-import { Badge } from "@open-bots/bot-ui/components/badge";
+import {
+  APP_GROUPS,
+  appsPower,
+  canTurnOn,
+  CODEX_NO_APPS,
+  connectedCards,
+  connectedCount,
+  filterCards,
+  MORE_GROUPS,
+  noAppLine,
+  pastedUrl,
+  recommendedCards,
+  SIGN_INS_LINE,
+  type AppCard,
+  type AppGroupId,
+} from "@open-bots/bot-kit/connectors";
+import type { CatalogApp, ExecutorStatus } from "@open-bots/bot-kit/control";
 import { Button } from "@open-bots/bot-ui/components/button";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@open-bots/bot-ui/components/input-group";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
-import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "@open-bots/bot-ui/components/menu";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@open-bots/bot-ui/components/input-group";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
-import { toast } from "~/lib/toast";
+import { Toggle, ToggleGroup } from "@open-bots/bot-ui/components/toggle-group";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { Link } from "@tanstack/react-router";
-import { CircleCheckIcon, EllipsisIcon, ExternalLinkIcon, PlusIcon, RefreshCwIcon, SearchIcon, Trash2Icon, UnplugIcon } from "lucide-react";
-import { AddApps, AppsSetupLine, HeldApps } from "./AppsSetup";
-import { useEffect, useState } from "react";
+import { toast } from "~/lib/toast";
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, LinkIcon, PlusIcon, SearchIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { useIsPhoneCredential } from "../../connection/control";
-import { useBotDirectory } from "../../lib/bots";
-import { disconnectAccount, executorDashboardLink, refreshConnectors, removeApp, turnOnApps, useConnectorCatalog, useConnectorsOverview, useExecutor } from "../../lib/connectors";
-import { AppMark, ExecutorGate, executorLine, LINK_TAP, PHONE_TAP, Section, SmallButton } from "./parts";
-import { resetConnectFlow, useConnectFlow } from "./useConnectFlow";
+import { removeApp, turnOnApps, useAppsLive, useConnectorsOverview, useExecutor } from "../../lib/connectors";
+import { AddFromUrlView } from "./AddFromUrl";
+import { AppCardView } from "./AppCard";
+import { AppDetailView } from "./AppDetail";
+import { AppsSetupLine, HeldApps } from "./AppsSetup";
+import { useAppCards } from "./appsModel";
+import { clearFocus, currentView, mountAppsPage, openConnectApps, popView, pushView, setAppsDialogOpen, useAppsDialog, type AppsView } from "./dialogStore";
+import { AppMark, ExecutorGate } from "./parts";
+import { KeyFormView, SignInKeyView } from "./SignInViews";
+import { resetConnectFlow } from "./useConnectFlow";
 
-/** The page: the same content under the shell's header (Back on a phone). */
+/** The page: the same body under the shell's header (Back on a phone). `?app=<id>`: back from a same-tab sign-in. */
 export function ConnectAppsPage() {
-  const executor = useExecutor();
-  const status = "value" in executor ? executor.value : null;
+  useEffect(() => mountAppsPage(), []);
+  useEffect(() => {
+    const app = new URLSearchParams(window.location.search).get("app");
+    if (app) openConnectApps({ kind: "grid" }, { focus: `app:${app}` });
+  }, []);
   return (
     <>
-      <PageHeader actions={status?.configured ? <ExecutorMenu status={status} /> : null} noDetailsToggle title="Connect apps" />
+      <PageHeader actions={<ConnectedSummary />} noDetailsToggle title="Connect apps" />
       <PageBody>
-        <ConnectAppsContent />
+        <ConnectAppsBody page />
       </PageBody>
     </>
   );
 }
 
-/** The dialog over the current page (the sidebar footer's pill): Grok's apps dialog. */
-export function ConnectAppsDialog(props: { readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
-  const executor = useExecutor();
-  const status = "value" in executor ? executor.value : null;
+/** The one dialog over the current page (the sidebar footer's pill, first-run cards, chat cards). */
+export function ConnectAppsDialog() {
+  const dialog = useAppsDialog();
+  const view = currentView(dialog);
   return (
-    <Dialog onOpenChange={props.onOpenChange} open={props.open}>
-      <DialogPopup bottomStickOnMobile className="max-w-3xl" data-testid="connect-apps-dialog">
+    <Dialog onOpenChange={setAppsDialogOpen} open={dialog.open}>
+      <DialogPopup bottomStickOnMobile className="max-w-3xl" data-testid="connect-apps-dialog" data-view={view.kind}>
         <DialogHeader className="flex-row items-center gap-3 pe-14">
-          <DialogTitle className="min-w-0 flex-1 text-xl font-semibold">Connect apps</DialogTitle>
-          {status?.configured ? <ConnectedSummary /> : null}
-          {status?.configured ? <ExecutorMenu status={status} /> : null}
+          {view.kind === "grid" ? (
+            <DialogTitle className="min-w-0 flex-1 text-xl font-semibold">Connect apps</DialogTitle>
+          ) : (
+            <>
+              <button aria-label="Back" className="-ms-1.5 grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" data-testid="apps-back" onClick={popView} type="button">
+                <ChevronLeftIcon className="size-4" />
+              </button>
+              <DialogTitle className="min-w-0 flex-1 truncate text-base font-medium text-muted-foreground">{crumb(view)}</DialogTitle>
+            </>
+          )}
+          {view.kind === "grid" ? <ConnectedSummary /> : null}
         </DialogHeader>
         <DialogDescription className="sr-only">Connect your apps; then give each Bot only the ones it needs.</DialogDescription>
         {/* T3's scrolling dialog body (DialogPanel: ScrollArea with its fade). */}
         <DialogPanel>
-          <ConnectAppsContent />
+          <ConnectAppsBody />
         </DialogPanel>
       </DialogPopup>
     </Dialog>
   );
 }
 
-/** "3 connected" with the apps' icons (Grok's header summary). */
+const crumb = (view: AppsView) => (view.kind === "yours" ? "Your apps" : view.kind === "url" ? "Connect apps" : view.kind === "sign-in-key" ? (view.family === "google" ? "Google sign-in key" : "Microsoft sign-in key") : "Connect apps");
+
+/** "N connected" with up to 4 icons and a chevron (Grok's header): opens Your apps. Hidden at 0; on a phone only the icons. */
 function ConnectedSummary() {
-  const catalog = useConnectorCatalog();
-  const connected = ("value" in catalog ? (catalog.value?.apps ?? []) : []).filter((app) => app.state === "connected");
-  if (connected.length === 0) return null;
+  const executor = useExecutor();
+  const status = "value" in executor ? executor.value : null;
+  const { cards } = useAppCards(status);
+  // Signed in (or signed out: still yours), not apps added and never signed in to.
+  const list = connectedCards(cards ?? []).filter((card) => card.state !== "not_signed_in");
+  const count = connectedCount(cards ?? []);
+  if (list.length === 0) return null;
   return (
-    <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground" data-testid="apps-connected-summary">
+    <button
+      aria-label={`${count} connected${list.some((card) => card.state === "signed_out") ? `, ${list.filter((card) => card.state === "signed_out").map((card) => card.name).join(", ")} signed out` : ""}`}
+      className="flex shrink-0 items-center gap-2 rounded-full px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-md:min-h-11"
+      data-testid="apps-connected-summary"
+      onClick={() => pushView({ kind: "yours" })}
+      type="button"
+    >
       <span aria-hidden="true" className="flex -space-x-1">
-        {connected.slice(0, 4).map((app) => (
-          <AppMark className="rounded-[5px] ring-2 ring-popover" key={app.id} size={16} slug={app.slug} />
+        {list.slice(0, 4).map((card) => (
+          <AppMark className="rounded-[5px] ring-2 ring-popover" icons={card.icons} key={card.key} size={16} slug={card.tile} />
         ))}
       </span>
-      {connected.length} connected
-    </span>
-  );
-}
-
-/** Executor's own details, out of the way: where it runs, Refresh, its dashboard. */
-function ExecutorMenu(props: { readonly status: ExecutorStatus }) {
-  const [refreshing, setRefreshing] = useState(false);
-  const refresh = async () => {
-    setRefreshing(true);
-    await refreshConnectors();
-    setRefreshing(false);
-  };
-  const realExecutor = props.status.mode !== "fake" && props.status.reachable;
-  return (
-    <Menu>
-      <MenuTrigger
-        render={
-          <Button aria-label="Apps options" className={PHONE_TAP} data-testid="apps-menu" size="icon-sm" variant="ghost">
-            {refreshing ? <Spinner className="size-4" /> : <EllipsisIcon />}
-          </Button>
-        }
-      />
-      <MenuPopup align="end">
-        <MenuGroup>
-          <MenuGroupLabel data-testid="executor-line">{executorLine(props.status)}</MenuGroupLabel>
-          <MenuItem aria-label="Refresh" data-testid="apps-refresh" disabled={refreshing} onClick={() => void refresh()}>
-            <RefreshCwIcon /> Refresh
-          </MenuItem>
-          {realExecutor ? (
-            <MenuItem onClick={() => void openExecutorDashboard("/apps")}>
-              <ExternalLinkIcon /> Open the apps dashboard
-            </MenuItem>
-          ) : null}
-        </MenuGroup>
-      </MenuPopup>
-    </Menu>
-  );
-}
-
-/** Opens Executor's dashboard (a one-use pairing link) in a new tab, opened during the click. */
-async function openExecutorDashboard(path: "/apps/add" | "/apps"): Promise<string | null> {
-  const tab = window.open("about:blank", "_blank");
-  if (tab) tab.opener = null;
-  const link = await executorDashboardLink(path);
-  if (!link.ok) {
-    tab?.close();
-    return link.error;
-  }
-  if (tab) tab.location.href = link.value.url;
-  return null;
-}
-
-/** What the page and the dialog show: the grid, set up or not (the first Connect sets apps up). */
-function ConnectAppsContent() {
-  const executor = useExecutor();
-  return (
-    <ExecutorGate executor={executor} notConfigured={(off) => <ConnectAppsBody status={off} />}>
-      {(ready) => <ConnectAppsBody status={ready} />}
-    </ExecutorGate>
+      <span className="max-sm:hidden">{count} connected</span>
+      <ChevronRightIcon aria-hidden="true" className="size-3.5" />
+    </button>
   );
 }
 
 /** Once a page load: apps set up here but not answering start again by themselves, quietly. */
 let restartTried = false;
 
-/** Opens Executor's dashboard at its catalog to add apps there. */
-function AddInExecutor(props: { readonly label?: string; readonly path?: "/apps/add" | "/apps" } = {}) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const open = async () => {
-    setBusy(true);
-    setError(await openExecutorDashboard(props.path ?? "/apps/add"));
-    setBusy(false);
-  };
+function ConnectAppsBody(props: { readonly page?: boolean }) {
+  useAppsLive();
+  const executor = useExecutor();
+  const dialog = useAppsDialog();
+  const view = currentView(dialog);
   return (
-    <Button className={PHONE_TAP} data-testid="add-in-executor" disabled={busy} onClick={() => void open()} size="sm" title={error ?? "Set it up in the apps dashboard (opens in a new tab)"} variant="ghost">
-      <PlusIcon /> {props.label ?? "Add apps"} <ExternalLinkIcon className="size-3 opacity-60" />
-    </Button>
+    <>
+      {/* The page's back crumb (the dialog's is in its header). */}
+      {props.page && view.kind !== "grid" ? (
+        <button className="mb-4 inline-flex items-center gap-1 rounded-lg px-1 text-sm text-muted-foreground hover:text-foreground" data-testid="apps-back" onClick={popView} type="button">
+          <ChevronLeftIcon className="size-4" /> {view.kind === "yours" ? "Connect apps" : crumb(view) === "Connect apps" ? "All apps" : crumb(view)}
+        </button>
+      ) : null}
+      <ExecutorGate executor={executor} notConfigured={(off) => <AppsViews status={off} />}>
+        {(ready) => <AppsViews status={ready} />}
+      </ExecutorGate>
+    </>
   );
 }
 
-function ConnectAppsBody(props: { readonly status: ExecutorStatus }) {
-  const on = props.status.configured && props.status.reachable;
-  const catalog = useConnectorCatalog();
-  const overview = useConnectorsOverview();
-  const directory = useBotDirectory();
+function AppsViews(props: { readonly status: ExecutorStatus }) {
+  const dialog = useAppsDialog();
+  const view = currentView(dialog);
+  const { cards, error, apps } = useAppCards(props.status);
+  switch (view.kind) {
+    case "yours":
+      return <YourApps cards={cards ?? []} status={props.status} />;
+    case "detail": {
+      const card = (cards ?? []).find((candidate) => candidate.key === view.key || (candidate.app !== null && `app:${candidate.app.id}` === view.key));
+      return card ? <AppDetailView card={card} status={props.status} /> : <Loading />;
+    }
+    case "url":
+      return <AddFromUrlView url={view.url} />;
+    case "key":
+      return <KeyFormView appId={view.appId} />;
+    case "sign-in-key":
+      return <SignInKeyView appId={view.appId} family={view.family} {...(view.step ? { step: view.step } : {})} />;
+    default:
+      return <Grid apps={apps} cards={cards} error={error} focus={dialog.focus} notice={dialog.notice} status={props.status} />;
+  }
+}
+
+function Loading() {
+  return (
+    <p className="inline-flex items-center gap-2 px-1 text-sm text-muted-foreground">
+      <Spinner className="size-4" /> Loading apps
+    </p>
+  );
+}
+
+const PAGE = 40;
+
+function Grid(props: { readonly status: ExecutorStatus; readonly cards: ReadonlyArray<AppCard> | null; readonly apps: ReadonlyArray<CatalogApp>; readonly error: string | null; readonly focus: string | null; readonly notice: string | null }) {
   const phone = useIsPhoneCredential();
+  const overview = useConnectorsOverview();
   const [query, setQuery] = useState("");
-  // Before apps are set up there are no apps yet: the grid is the one-tap apps and Add.
-  const all = !on ? [] : "value" in catalog ? (catalog.value?.apps ?? null) : null;
+  const [group, setGroup] = useState<AppGroupId | "all">("all");
+  const [shown, setShown] = useState(PAGE);
   const down = props.status.configured && props.status.mode === "managed" && !props.status.reachable && appsPower(props.status) === "down" && canTurnOn(props.status);
   useEffect(() => {
     if (!down || phone || restartTried) return;
     restartTried = true;
     void turnOnApps();
   }, [down, phone]);
-  const needle = query.trim().toLowerCase();
-  const apps = all === null ? null : all.filter((app) => needle === "" || `${app.name} ${app.slug}`.toLowerCase().includes(needle));
-  const names = new Map(directory.records.map((record) => [record.slug, record.spec?.name ?? record.slug]));
-  const connected = (apps ?? []).filter((app) => app.state === "connected");
-  const toConnect = (apps ?? []).filter((app) => app.state === "not_connected");
-  const unavailable = (apps ?? []).filter((app) => app.state !== "connected" && app.state !== "not_connected");
-  const used = "value" in overview ? (overview.value ?? null) : null;
-  const [added, setAdded] = useState<{ readonly name: string; readonly needsAccount: boolean; readonly note?: string | undefined } | null>(null);
-  const canOpenExecutor = props.status.mode !== "fake" && props.status.reachable;
-  const policy = used?.policy ?? null;
-  // Grants name apps by slug: two apps on one slug (Executor's dashboard allows it) share their Bots.
-  const twinsOf = (app: CatalogApp) => (all ?? []).filter((other) => other.slug === app.slug && other.id !== app.id).map((other) => other.name);
-  const tiles = (list: ReadonlyArray<CatalogApp>) => list.map((app) => <AppRow app={app} botNames={names} canOpenExecutor={canOpenExecutor} key={app.id} overview={used} twins={twinsOf(app)} />);
+  useEffect(() => {
+    if (props.focus === null) return;
+    const timer = setTimeout(clearFocus, 4_000);
+    return () => clearTimeout(timer);
+  }, [props.focus]);
+  useEffect(() => setShown(PAGE), [query, group]);
+  const url = pastedUrl(query);
+  const filtering = query.trim().length > 0 || group !== "all";
+  const list = useMemo(() => filterCards(props.cards ?? [], { query: url === null ? query : "", group }), [props.cards, query, group, url]);
+  const recommended = useMemo(() => recommendedCards(props.cards ?? []), [props.cards]);
+  const sentinel = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const node = sentinel.current;
+    if (node === null || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((seen) => {
+      if (seen.some((entry) => entry.isIntersecting)) setShown((count) => count + PAGE);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [list.length, shown]);
+  const policy = "value" in overview ? (overview.value?.policy ?? null) : null;
+  const moreLabel = MORE_GROUPS.find((entry) => entry.id === group)?.label ?? "More";
+  const focusOf = (card: AppCard) => props.focus !== null && (props.focus === card.key || (card.app !== null && props.focus === `app:${card.app.id}`));
+  const cardsOf = (cards: ReadonlyArray<AppCard>) => cards.map((card) => <AppCardView card={card} focused={focusOf(card)} key={card.key} status={props.status} />);
+  const stopped = props.status.configured && !props.status.reachable && !down && props.status.turnOn?.state !== "starting";
   return (
-    <div className="grid gap-6" data-testid="connect-apps-page">
+    <div className="grid gap-5" data-testid="connect-apps-page">
       <HeldApps status={props.status} />
-      <AppsSetupLine status={props.status} />
-      {/* No diagnostics here (the keys file, the launcher's findings): Settings › Advanced › Apps has them. */}
-      {/* One search for the apps here and the catalog below (T3's InputGroup), always there. */}
-      <InputGroup className="rounded-full">
-        <InputGroupAddon>
-          <SearchIcon aria-hidden="true" />
-        </InputGroupAddon>
-        <InputGroupInput aria-label="Search apps" data-testid="apps-search" onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Search apps" value={query} />
-      </InputGroup>
-      {added ? (
+      {/* One search for every app; a pasted address becomes Add from a URL (T3's InputGroup, a pill). */}
+      <div className="grid gap-2">
+        <InputGroup className="rounded-full">
+          <InputGroupAddon>
+            <SearchIcon aria-hidden="true" />
+          </InputGroupAddon>
+          <InputGroupInput aria-label="Search apps, or paste a URL" data-testid="apps-search" onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Search apps, or paste a URL" value={query} />
+        </InputGroup>
+        <AppsSetupLine status={props.status} />
+        {/* No diagnostics here (the keys file, the launcher's findings): Settings › Advanced › Apps has them. */}
+        {stopped ? <AppsStopped status={props.status} /> : null}
+      </div>
+      {/* The chips: one row (it scrolls sideways on a phone), More for the rest. */}
+      <div className="topbar-scroll-fade -mx-1 flex items-center gap-1 overflow-x-auto px-1 [scrollbar-width:none]">
+        <ToggleGroup aria-label="Categories" className="shrink-0" onValueChange={(value) => setGroup((value[0] as AppGroupId | "all" | undefined) ?? "all")} value={[MORE_GROUPS.some((entry) => entry.id === group) ? "" : group]} variant="pill">
+          <Toggle data-group="all" data-testid="apps-chip" value="all">
+            All
+          </Toggle>
+          {APP_GROUPS.map((entry) => (
+            <Toggle data-group={entry.id} data-testid="apps-chip" key={entry.id} value={entry.id}>
+              {entry.label}
+            </Toggle>
+          ))}
+        </ToggleGroup>
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button className={cn("shrink-0 rounded-full font-normal", MORE_GROUPS.some((entry) => entry.id === group) ? "text-foreground" : "text-muted-foreground")} data-testid="apps-chip-more" size="sm" variant="ghost">
+                {moreLabel} <ChevronDownIcon className="size-3.5" />
+              </Button>
+            }
+          />
+          <MenuPopup align="start">
+            {MORE_GROUPS.map((entry) => (
+              <MenuItem data-group={entry.id} data-testid="apps-chip-more-item" key={entry.id} onClick={() => setGroup(entry.id)}>
+                {entry.label}
+              </MenuItem>
+            ))}
+          </MenuPopup>
+        </Menu>
+      </div>
+      {props.notice ? (
         <p className="enter-fade px-1 text-xs text-success-foreground" data-testid="app-added" role="status">
-          <CircleCheckIcon aria-hidden="true" className="me-1 inline size-3.5 align-[-2px]" />
-          Added {added.name}. {added.needsAccount ? "Connect it below to sign in." : "It needs no sign-in."} No Bot can use it until you give it access.{added.note ? ` ${added.note}` : ""}
+          {props.notice}
         </p>
       ) : null}
-      {apps === null ? (
-        catalog.status === "error" && on ? (
-          <p className="px-1 text-xs text-destructive-foreground" role="alert">
-            {catalog.error}
+      {url !== null ? (
+        <button className="flex items-center gap-3 rounded-xl px-2 py-2.5 text-start hover:bg-row-hover" data-testid="apps-url-row" onClick={() => pushView({ kind: "url", url })} type="button">
+          <span className="grid size-10 place-items-center rounded-xl bg-control text-muted-foreground">
+            <LinkIcon className="size-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-medium text-strong">Add from a URL</span>
+            <span className="block truncate text-xs text-muted-foreground">{url}</span>
+          </span>
+        </button>
+      ) : null}
+      {props.cards === null ? (
+        props.error ? (
+          <p className="px-1 text-xs text-muted-foreground" role="status">
+            Apps aren't answering right now.
           </p>
         ) : (
-          <p className="inline-flex items-center gap-2 px-1 text-sm text-muted-foreground">
-            <Spinner className="size-4" /> Loading apps
-          </p>
+          <Loading />
         )
       ) : null}
-      {connected.length > 0 ? (
-        <Section grid testId="connected-apps" title="Connected">
-          {tiles(connected)}
-        </Section>
+      {!filtering && recommended.length > 0 ? (
+        <section className="grid gap-1.5" data-testid="apps-recommended">
+          <h3 className="px-1 text-sm text-foreground/70">Recommended</h3>
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 sm:grid-cols-2">{cardsOf(recommended)}</div>
+        </section>
       ) : null}
-      {toConnect.length > 0 ? (
-        <Section grid testId="unconnected-apps" title="Not connected">
-          {tiles(toConnect)}
-        </Section>
+      {props.cards !== null && url === null ? (
+        <section className="grid gap-1.5" data-testid="apps-all">
+          <h3 className="px-1 text-sm text-foreground/70">{filtering ? `${list.length} ${list.length === 1 ? "app" : "apps"}` : "All apps"}</h3>
+          {list.length === 0 ? (
+            <p className="px-1 py-2 text-xs text-muted-foreground" data-testid="no-preset-line">
+              {query.trim().length > 0 ? noAppLine(query) : "No apps here yet."}
+            </p>
+          ) : (
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 sm:grid-cols-2">{cardsOf(list.slice(0, shown))}</div>
+          )}
+          {list.length > shown ? <div aria-hidden="true" className="h-8" ref={sentinel} /> : null}
+        </section>
       ) : null}
-      {unavailable.length > 0 ? (
-        <Section grid testId="unavailable-apps" title="Needs attention">
-          {tiles(unavailable)}
-        </Section>
-      ) : null}
-      <AddApps existing={(all ?? []).flatMap((app) => [app.name, app.slug])} onAdded={(name, needsAccount, note) => setAdded({ name, needsAccount, note })} query={query} status={props.status} />
-      {/* Grok's one quiet line under it all; where apps run is the header's "⋯". */}
+      {/* The quiet row, last (Grok's ghost row). */}
+      {phone ? null : (
+        <button className="flex items-center gap-3 rounded-xl px-2 py-2 text-start text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:min-h-11" data-testid="add-from-url" onClick={() => pushView({ kind: "url", url: url ?? "" })} type="button">
+          <PlusIcon className="size-4" />
+          <span className="min-w-0 flex-1 text-sm">Add from a URL</span>
+          <span className="text-xs text-faint">MCP, OpenAPI or GraphQL</span>
+        </button>
+      )}
       <p className="px-1 text-xs text-muted-foreground" data-testid="apps-trust-line" title={SIGN_INS_LINE}>
         A Bot gets an app only when you give it one, and asks before it sends or changes anything
         {policy?.sandboxed === false ? " (without the sandbox, an approved shell command is not held to that)" : ""}. {CODEX_NO_APPS}
@@ -244,157 +323,39 @@ function ConnectAppsBody(props: { readonly status: ExecutorStatus }) {
   );
 }
 
-function AppRow(props: {
-  readonly app: CatalogApp;
-  readonly overview: ConnectorsOverview | null;
-  readonly botNames: ReadonlyMap<string, string>;
-  /** Executor's own dashboard can be opened (a real, reachable Executor). */
-  readonly canOpenExecutor: boolean;
-  /** Other apps on this app's slug: a Remove takes it from their Bots too. */
-  readonly twins?: ReadonlyArray<string>;
-}) {
-  const { app } = props;
-  const bots = botsUsingApp(props.overview, app.slug);
-  const requirement = app.requirements[0] ?? null;
-  const account = app.accounts[0] ?? null;
-  const { flow, failure, start, cancel, reset } = useConnectFlow(app, requirement?.name ?? null);
-  // The sign-in page failed for want of the user's own Google sign-in key: say how, once, on this tile.
-  const googleKey = app.state !== "connected" && needsGoogleKey(app, failure);
-  const [confirm, setConfirm] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const tools = app.tools.length;
-  // Needs attention: what is wrong in words (never Executor's tag) and only the action that fixes it.
-  const attention = app.state === "connected" || app.state === "not_connected" ? null : appAttention(app);
-  // The "Connected" moment plays once, on the tile that landed under Connected (it remounts
-  // there), when you can see it: a one-time glow, the line fades in, its check pops. Until the
-  // refreshed list moves the tile, the line shows in place without it (and no Connect button).
-  const done = flow.status === "done" && flow.seen ? flow : null;
-  const landed = done !== null && app.state === "connected";
+/** Apps set up but not answering after the one quiet restart (§4): one line and Start apps. */
+function AppsStopped(props: { readonly status: ExecutorStatus }) {
+  const [busy, setBusy] = useState(false);
+  const managed = props.status.mode === "managed";
   return (
-    // Grok's tile: a 40px icon, the name and one line, and the state or the one action at the end.
-    <div className={cn("grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-xl py-2.5", landed && "fresh-highlight")} data-app={app.slug} data-state={app.state} data-testid="app-row">
-      <AppMark className="rounded-xl" slug={app.slug} size={40} />
-      <div className="min-w-0">
-        <div className="truncate text-sm font-medium text-strong">{app.name}</div>
-        <div className="truncate text-xs text-muted-foreground" title={app.state === "connected" ? `${account?.label ?? ""} · ${tools} tool${tools === 1 ? "" : "s"}` : undefined}>
-          {app.state === "connected" ? (
-            <>
-              {account ? (
-                <span className="text-foreground" data-testid="app-account">
-                  {account.label}
-                </span>
-              ) : (
-                `${tools} tool${tools === 1 ? "" : "s"}`
-              )}
-              {bots.length > 0 ? (
-                <span data-testid="app-bots">
-                  {" · "}
-                  {bots.map((slug, index) => (
-                    <span key={slug}>
-                      {index > 0 ? ", " : null}
-                      <Link className={cn("hover:text-foreground hover:underline", LINK_TAP)} params={{ slug }} to="/bots/$slug/apps">
-                        {props.botNames.get(slug) ?? slug}
-                      </Link>
-                    </span>
-                  ))}
-                </span>
-              ) : null}
-            </>
-          ) : app.state === "not_connected" ? (
-            `Sign in with ${requirement?.providerName ?? app.name}`
-          ) : (
-            <span data-testid="app-attention">{attention?.line}</span>
-          )}
-        </div>
-      </div>
-      <div className="flex shrink-0 items-center gap-1">
-        {flow.status === "waiting" || flow.status === "starting" ? (
-          <>
-            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="connect-waiting">
-              <Spinner className="size-3.5" />
-              {flow.status === "starting" ? "Opening sign-in…" : flow.url && flow.tabOpened ? "Finish signing in in the new tab" : flow.url ? null : "Connecting…"}
-            </span>
-            {/* The one-tap Connect went on after apps were set up: no click left to open a tab with. */}
-            {flow.status === "waiting" && flow.url && !flow.tabOpened ? (
-              <SmallButton className="rounded-full" data-testid="open-sign-in" render={<a href={flow.url} rel="noopener noreferrer" target="_blank" />} variant="secondary">
-                Sign in <ExternalLinkIcon className="size-3 opacity-60" />
-              </SmallButton>
-            ) : null}
-            <SmallButton onClick={() => void cancel()} variant="ghost">
-              Cancel
-            </SmallButton>
-          </>
-        ) : flow.status === "done" && app.state !== "connected" ? null : app.state === "connected" ? (
-          <>
-            {/* Neutral, as Grok's (T3's outline Badge): a connected app is a fact, not an alert. */}
-            <Badge data-testid="app-connected" size="sm" variant="outline">
-              Connected
-            </Badge>
-            <AppMenu app={app} onDisconnect={account && requirement ? () => setConfirm(true) : null} onRemove={() => setRemoving(true)} />
-          </>
-        ) : requirement && app.state === "not_connected" ? (
-          <SmallButton className="rounded-full" data-testid="connect-app" onClick={() => void start()} variant="secondary">
-            Connect
-          </SmallButton>
-        ) : requirement && attention?.action === "reconnect" ? (
-          <SmallButton className="rounded-full" data-testid="connect-app" onClick={() => void start()} variant="secondary">
-            Reconnect
-          </SmallButton>
-        ) : attention?.action === "add-in-executor" && props.canOpenExecutor ? (
-          <AddInExecutor label="Set up" path="/apps/add" />
-        ) : null}
-        {/* An app with no sign-in (a custom one) that isn't connected keeps its way out too. */}
-        {app.state !== "connected" && requirement === null && flow.status !== "waiting" && flow.status !== "starting" ? <AppMenu app={app} onDisconnect={null} onRemove={() => setRemoving(true)} /> : null}
-      </div>
-      {googleKey ? (
-        <p className="col-span-2 col-start-2 text-xs text-muted-foreground" data-testid="google-key-line">
-          {GOOGLE_KEY_LINE}{" "}
-          <a className={cn("font-medium text-foreground underline underline-offset-2", LINK_TAP)} href={GOOGLE_KEY_GUIDE_URL} rel="noopener noreferrer" target="_blank">
-            How
-          </a>
-        </p>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-1" data-testid="apps-stopped">
+      <p className="min-w-0 flex-1 text-xs text-muted-foreground">Apps aren't running.</p>
+      {managed ? (
+        <Button
+          className="rounded-full"
+          data-testid="apps-start"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            void turnOnApps().finally(() => setBusy(false));
+          }}
+          size="xs"
+          variant="secondary"
+        >
+          {busy ? <Spinner className="size-3.5" /> : null} Start apps
+        </Button>
       ) : null}
-      {flow.status === "failed" ? (
-        <p className="col-span-2 col-start-2 text-xs text-destructive-foreground" role="alert">
-          {flow.error}{" "}
-          <button className="underline underline-offset-2" onClick={reset} type="button">
-            Dismiss
-          </button>
-        </p>
-      ) : done !== null ? (
-        <p className={cn("col-span-2 col-start-2 text-xs text-success-foreground", landed && "enter-fade")} data-testid="connect-done" role="status">
-          <CircleCheckIcon aria-hidden="true" className={cn("me-1 inline size-3.5 align-[-2px]", landed && "enter-pop")} />
-          Connected{done.account ? ` as ${done.account.label}` : ""}. Bots granted {app.name} get its tools in their next conversation.
-        </p>
-      ) : null}
-      <RemoveAppDialog app={app} botNames={props.botNames} bots={bots.map((slug) => props.botNames.get(slug) ?? slug)} onOpenChange={setRemoving} open={removing} twins={props.twins ?? []} />
-      {account && requirement ? <DisconnectDialog account={account.label} accountId={account.id} app={app} bots={bots.map((slug) => props.botNames.get(slug) ?? slug)} onOpenChange={setConfirm} open={confirm} requirement={requirement.name} /> : null}
     </div>
   );
 }
 
-/** A tile's "⋯": Disconnect (an app signed in with an account), Remove (every app it is shown for). */
-function AppMenu(props: { readonly app: CatalogApp; readonly onDisconnect: (() => void) | null; readonly onRemove: () => void }) {
+/** Your apps (Grok's installed view): signed-out apps first. */
+function YourApps(props: { readonly cards: ReadonlyArray<AppCard>; readonly status: ExecutorStatus }) {
+  const list = connectedCards(props.cards);
   return (
-    <Menu>
-      <MenuTrigger
-        render={
-          <Button aria-label={`${props.app.name} options`} className={PHONE_TAP} data-testid="app-more" size="icon-xs" variant="ghost">
-            <EllipsisIcon />
-          </Button>
-        }
-      />
-      <MenuPopup align="end">
-        {props.onDisconnect ? (
-          <MenuItem data-testid="disconnect-app" onClick={props.onDisconnect} variant="destructive">
-            <UnplugIcon /> Disconnect
-          </MenuItem>
-        ) : null}
-        <MenuItem data-testid="remove-app" onClick={props.onRemove} variant="destructive">
-          <Trash2Icon /> Remove
-        </MenuItem>
-      </MenuPopup>
-    </Menu>
+    <div className="grid gap-1.5" data-testid="your-apps">
+      {list.length === 0 ? <p className="px-1 text-sm text-muted-foreground">No apps connected yet.</p> : <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 sm:grid-cols-2">{list.map((card) => <AppCardView card={card} key={card.key} status={props.status} />)}</div>}
+    </div>
   );
 }
 
@@ -413,14 +374,15 @@ export function RemoveAppDialog(props: { readonly app: CatalogApp; readonly bots
     const result = await removeApp(props.app);
     setBusy(false);
     if (!result.ok) {
-      // Executor's delete failed after the Bots lost it (the launcher fails closed): say who.
+      // The runtime's delete failed after the Bots lost it (the launcher fails closed): say who.
       const lost = "lost" in result ? result.lost : undefined;
       const took = lost && lost.bots.length > 0 ? ` ${botList(lost.bots, props.botNames)} lost it already.` : "";
       const none = lost && lost.failed.length > 0 ? ` ${botList(lost.failed, props.botNames)} ${lost.failed.length === 1 ? "has" : "have"} no apps until you give them again.` : "";
-      return setError(`${result.error}${took}${none}`);
+      return setError(`${result.code === "delete_failed" ? `${props.app.name} wasn't removed. Try again.` : "Something went wrong."}${took}${none}`);
     }
     resetConnectFlow(props.app);
     props.onOpenChange(false);
+    popView();
     // A Bot whose grant couldn't be applied without the app keeps no apps at all until it is (the launcher's fail-closed).
     if (result.value.failed.length > 0) {
       const ids = result.value.failed.map((entry) => entry.botId);
@@ -434,8 +396,8 @@ export function RemoveAppDialog(props: { readonly app: CatalogApp; readonly bots
           <DialogTitle className="text-lg">Remove {props.app.name}?</DialogTitle>
           <DialogDescription>
             {props.bots.length > 0
-              ? `${props.bots.join(", ")} ${props.bots.length === 1 ? "loses" : "lose"} it now. The app and its tools are deleted; adding it back grants it to no Bot.`
-              : "The app and its tools are deleted. No Bot has it."}
+              ? `${props.bots.join(", ")} ${props.bots.length === 1 ? "loses" : "lose"} it now. Adding it back gives it to no Bot.`
+              : "No Bot has it. Adding it back later is one tap."}
             {props.twins.length > 0 ? <span data-testid="remove-app-twins">{` ${props.twins.join(", ")} ${props.twins.length === 1 ? "has" : "have"} the same name (${props.app.slug}), so ${props.twins.length === 1 ? "its" : "their"} Bots lose it too.`}</span> : null}
           </DialogDescription>
         </DialogHeader>
@@ -451,64 +413,6 @@ export function RemoveAppDialog(props: { readonly app: CatalogApp; readonly bots
           <Button className={cn(busy && "opacity-80")} data-testid="confirm-remove-app" disabled={busy} onClick={() => void run()} variant="destructive">
             {busy ? <Spinner className="size-4" /> : null} Remove
           </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
-  );
-}
-
-function DisconnectDialog(props: {
-  readonly app: CatalogApp;
-  readonly requirement: string;
-  readonly account: string;
-  readonly accountId: string;
-  readonly bots: ReadonlyArray<string>;
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [revocation, setRevocation] = useState<"manual" | null>(null);
-  const run = async () => {
-    setBusy(true);
-    setError(null);
-    const result = await disconnectAccount(props.app, props.requirement, props.accountId);
-    setBusy(false);
-    if (!result.ok) return setError(result.error);
-    // No stale "Connected as …" on the row once its account is gone.
-    resetConnectFlow(props.app);
-    if (result.value.revocation === "manual") return setRevocation("manual");
-    props.onOpenChange(false);
-  };
-  return (
-    <Dialog onOpenChange={props.onOpenChange} open={props.open}>
-      <DialogPopup data-testid="disconnect-dialog">
-        <DialogHeader>
-          <DialogTitle className="text-lg">
-            Disconnect {props.app.name} ({props.account})?
-          </DialogTitle>
-          <DialogDescription>
-            {revocation === "manual"
-              ? `Disconnected. ${props.app.name} still lists OpenBots' access: revoke it in your ${props.app.requirements[0]?.providerName ?? props.app.name} account settings too.`
-              : props.bots.length > 0
-                ? `${props.bots.join(", ")} ${props.bots.length === 1 ? "loses" : "lose"} ${props.app.name} from their next call; their grants stay, and work again when you reconnect. The sign-in is deleted when no other app uses it.`
-                : `The account is unlinked, and its sign-in deleted when no other app uses it.`}
-          </DialogDescription>
-        </DialogHeader>
-        {error ? (
-          <p className="px-6 text-xs text-destructive-foreground" role="alert">
-            {error}
-          </p>
-        ) : null}
-        <DialogFooter>
-          <Button onClick={() => props.onOpenChange(false)} type="button" variant="ghost">
-            {revocation ? "Done" : "Cancel"}
-          </Button>
-          {revocation ? null : (
-            <Button className={cn(busy && "opacity-80")} data-testid="confirm-disconnect" disabled={busy} onClick={() => void run()} variant="destructive">
-              {busy ? <Spinner className="size-4" /> : null} Disconnect
-            </Button>
-          )}
         </DialogFooter>
       </DialogPopup>
     </Dialog>

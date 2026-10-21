@@ -18,6 +18,7 @@ import { ensureBotsSettings } from "./control/botsSettings.mjs";
 import { assertManagedRoots, controlPaths } from "./control/config.mjs";
 import {
   checkKeyFile,
+  DEFAULT_CATALOG_URL,
   DEFAULT_EXECUTOR_PORT,
   ensureManagedKeys,
   executorHostProblem,
@@ -29,7 +30,7 @@ import {
   removeExecutorConfig,
   writeExecutorConfig,
 } from "./control/executor.mjs";
-import { sidecarStatus, startSidecar, stopSidecar } from "./control/executorSidecar.mjs";
+import { allowedHttpOrigins, sidecarStatus, startSidecar, stopSidecar } from "./control/executorSidecar.mjs";
 import { ensureExecutorRuntime } from "./executorFetch.mjs";
 import { REPO_ROOT } from "./paths.mjs";
 
@@ -190,6 +191,12 @@ export async function executorCommand(sub, values, layout, { say, die }) {
       say(`Executor: ${config.mode}${config.url ? ` at ${config.url}` : ""}`);
       if (result.reapplied) say("bots settings rewritten: Executor's key file and data dir are denied to Bots");
       if (config.mode === "managed") say("start it with `openbots executor start` (or `openbots start`)");
+      if (config.mode === "external") {
+        // What OpenBots needs from an Executor it doesn't run (research 22 §3, §4): the apps catalog, and sign-ins that come back to OpenBots.
+        const origins = allowedHttpOrigins(paths, config);
+        say(`for the apps catalog, run it with EXECUTOR_CATALOG_URL=${DEFAULT_CATALOG_URL}`);
+        say(`so sign-ins come back to OpenBots, also with EXECUTOR_URL_ALLOW_HTTP_ORIGINS='${JSON.stringify(origins.length > 0 ? origins : ["http://127.0.0.1:<the OpenBots web port>"])}' (OpenBots' web origins; its return page is /apps/callback)`);
+      }
       return;
     }
     case "start": {

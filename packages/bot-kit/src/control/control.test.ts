@@ -300,3 +300,23 @@ describe("roomAsShown (v0.5 review must-fix)", () => {
     expect(roomAsShown(stopped)).toBe(stopped);
   });
 });
+
+describe("drafts.write (Describe a Bot)", () => {
+  it("posts the text and returns the reply and the model; an empty reply is a 502, the launcher's refusals come through", async () => {
+    const replies = [
+      json(200, { reply: '{"name":"Garden Helper"}', model: { instanceId: "fake", model: "default" } }),
+      json(200, { reply: "  ", model: { instanceId: "fake", model: "default" } }),
+      json(409, { error: "A draft is already being written.", code: "busy" }),
+      json(200, { reply: "{}", model: null }),
+    ];
+    const { calls, fetch } = fakeFetch(() => replies.shift()!);
+    const client = makeControlClient({ url: "http://127.0.0.1:4779", token: "tok", fetch });
+    expect(await client.drafts.write("A Bot that tends my garden.")).toEqual({ ok: true, value: { reply: '{"name":"Garden Helper"}', model: { instanceId: "fake", model: "default" } } });
+    expect(calls[0]?.url).toBe("http://127.0.0.1:4779/v1/drafts");
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(calls[0]?.init.body).toBe(JSON.stringify({ text: "A Bot that tends my garden." }));
+    expect(await client.drafts.write("A Bot that tends my garden.")).toEqual({ ok: false, status: 502, error: "The model didn't answer: the reply was empty.", code: "no_answer" });
+    expect(await client.drafts.write("A Bot that tends my garden.")).toEqual({ ok: false, status: 409, error: "A draft is already being written.", code: "busy" });
+    expect(await client.drafts.write("A Bot that tends my garden.")).toEqual({ ok: true, value: { reply: "{}", model: { instanceId: "", model: "" } } });
+  });
+});

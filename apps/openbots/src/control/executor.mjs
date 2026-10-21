@@ -5,8 +5,8 @@
 //   - catalog: the apps a Bot could be granted, with their tools and connectors-mcp classes
 //     (`connectors-mcp catalog`, the same classifier and names the Bot's adapter uses);
 //   - accounts: which account is linked to each app;
-//   - the connect flow: a one-use Executor connect link the user opens (Executor's own page,
-//     no dashboard pairing), then polling the connection until it completes;
+//   - signing in (executorSignIn.mjs): Executor's account-connection API, returning to OpenBots'
+//     own page; a connection's state is polled here as the live feed's fallback;
 //   - disconnect: unlink the account from the app, and delete it when nothing else uses it.
 //
 // Modes (<state>/control/executor.json, written by `openbots executor setup`):
@@ -31,6 +31,7 @@ import { canonicalPath, REPO_ROOT } from "../paths.mjs";
 import { cleanEnv } from "../env.mjs";
 import { launcherPorts } from "./endpoints.mjs";
 import { ensureRoot, GuardError, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
+import { appDetailView, overviewStatuses } from "./executorShape.mjs";
 
 /** The Executor release this launcher runs and is tested against (CONNECTORS.md §7). */
 export const EXECUTOR_VERSION = "2.0.0-beta.18";
@@ -39,6 +40,11 @@ export const EXECUTOR_CONFIG_FILE = "executor.json";
 /** The connectors adapter this launcher wires Bots to (Node 24 runs its TypeScript in a checkout; the package runs its bundle). */
 export const CONNECTORS_CLI = kitFile("connectors-mcp/cli");
 export const MODES = ["managed", "external", "fake"];
+/**
+ * Executor's public app feed (research 22 §3: local Executor has none by default, so a one-tap
+ * managed Executor listed only our presets). A managed Executor reads it unless setup names another.
+ */
+export const DEFAULT_CATALOG_URL = "https://catalog.executor.sh/index.json";
 const RESERVED_PORTS = new Set([3773, 3774]);
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const MAX_FIXTURE_BYTES = 2 * 1024 * 1024;
@@ -173,15 +179,6 @@ export function validateLocalOrigin(raw) {
 }
 
 /**
- * A link Executor returned opens Executor itself: same scheme and port as the configured URL,
- * on a loopback host (Executor may spell it localhost), never one of the user's T3 ports.
- */
-function isExecutorLink(link, config) {
-  const base = new URL(config.url);
-  return link.protocol === base.protocol && portOf(link) === portOf(base) && LOOPBACK.has(link.hostname) && !RESERVED_PORTS.has(portOf(link)) && !link.username && !link.password;
-}
-
-/**
  * Checks an Executor config against the launcher's paths: absolute paths, never inside the
  * projects dir (Bot folders) or the repo, a fixture only under <state>/executor (fake, dev only).
  */
@@ -215,6 +212,8 @@ export function validateExecutorConfig(value, paths, { dev = false } = {}) {
       executorVersion: typeof value.executorVersion === "string" ? value.executorVersion : EXECUTOR_VERSION,
       ...(value.catalogUrl === undefined || value.catalogUrl === null ? {} : { catalogUrl: validateCatalogUrl(value.catalogUrl) }),
       ...(Array.isArray(value.localOrigins) && value.localOrigins.length > 0 ? { localOrigins: [...new Set(value.localOrigins.map(validateLocalOrigin))].slice(0, 20) } : {}),
+      // bot-web origins a sign-in returns to (`<origin>/apps/callback`), beyond the registered ones (executorSignIn.mjs).
+      ...(Array.isArray(value.callbackOrigins) && value.callbackOrigins.length > 0 ? { callbackOrigins: [...new Set(value.callbackOrigins.map(validateLocalOrigin))].slice(0, 20) } : {}),
     };
   }
   return out;
@@ -358,20 +357,22 @@ export async function executorRequest(config, method, route, options) {
   return call(config, method, route, options);
 }
 
-async function call(config, method, route, { body, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+async function call(config, method, route, { body, timeoutMs = REQUEST_TIMEOUT_MS, stream = false, signal } = {}) {
   const key = readKey(config.keyFile);
   let response;
   try {
     response = await fetch(new URL(route, config.url), {
       method,
-      headers: { authorization: `Bearer ${key}`, accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      headers: { authorization: `Bearer ${key}`, accept: stream ? "text/event-stream" : "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(timeoutMs),
+      // A stream (the live feed) runs until its caller aborts it.
+      signal: stream ? signal : signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
       redirect: "error",
     });
   } catch (error) {
     throw new ExecutorError(503, `Executor is not reachable at ${config.url} (${error?.cause?.code ?? error?.name ?? "error"})`, "unreachable");
   }
+  if (stream && response.ok) return { body: response.body };
   const text = await response.text();
   let value = null;
   try {
@@ -383,7 +384,10 @@ async function call(config, method, route, { body, timeoutMs = REQUEST_TIMEOUT_M
   if (!response.ok) {
     const tag = typeof value?._tag === "string" ? value._tag : null;
     const message = typeof value?.message === "string" ? value.message.slice(0, 300) : `HTTP ${response.status}`;
-    throw new ExecutorError(response.status >= 500 ? 502 : response.status === 404 ? 404 : 409, `Executor: ${tag ? `${tag}: ` : ""}${message}`, tag);
+    const error = new ExecutorError(response.status >= 500 ? 502 : response.status === 404 ? 404 : 409, `Executor: ${tag ? `${tag}: ` : ""}${message}`, tag);
+    // Executor's own words and fields (a sign-in's `reason`, an import's `code`): mapped to plain words by the caller.
+    error.executor = { status: response.status, tag, message, ...(isRecord(value) ? { fields: value } : {}) };
+    throw error;
   }
   return value;
 }
@@ -440,48 +444,73 @@ export function runConnectorsCli(args, { cwd, timeoutMs = 120_000 } = {}) {
 let catalogCache = null;
 /** Bumped on every change (connect, disconnect…): a listing that started before it is never cached. */
 let catalogGeneration = 0;
+const changeListeners = new Set();
+/** Called on every change OpenBots makes or learns of (the live feed, executorLive.mjs, tells bot-web). */
+export function onExecutorChange(listener) {
+  changeListeners.add(listener);
+  return () => changeListeners.delete(listener);
+}
 export const invalidateCatalog = () => {
   catalogCache = null;
   catalogGeneration += 1;
+  for (const listener of changeListeners) {
+    try {
+      listener();
+    } catch {
+      // a listener's failure never stops a write
+    }
+  }
 };
 
-/** Executor apps with their provider names and auth methods (managed/external), keyed by app id. */
+/** A fake app's status from its fixture (dev QA): what a real overview would say. */
+function fakeStatus(app) {
+  if (!(app.requirements ?? []).length) return "no_sign_in";
+  const linked = Object.values(app.accounts ?? {}).flat();
+  if (app.failWith === "AccountRequired" || linked.length === 0) return "not_signed_in";
+  if (/OAuth|Credentials|AccountNotFound|Reconnect/.test(app.failWith ?? "")) return "signed_out";
+  if (/Unavailable|Upstream/.test(app.failWith ?? "")) return "down";
+  return "connected";
+}
+
+/**
+ * Executor apps beyond what connectors-mcp lists, keyed by app id: each requirement's provider,
+ * cardinality and sign-in methods (a key's fields, an OAuth issuer), the app's own icons, the
+ * catalog package it came from, and its status with its linked accounts (executorShape.mjs).
+ */
 async function appDetails(config) {
   if (config.mode === "fake") {
     const fixture = readFixture(config);
     return new Map(
-      (fixture?.apps ?? []).map((app) => [
-        app.id ?? `app_${app.slug}`,
-        Object.fromEntries((app.requirements ?? []).map((req) => [req.name, { providerName: app.name ?? app.slug, methods: [{ method: "fake", type: "secrets", label: "Fake account" }] }])),
-      ]),
+      (fixture?.apps ?? []).map((app) => {
+        const id = app.id ?? `app_${app.slug}`;
+        const info = fixture.accountInfo ?? {};
+        return [
+          id,
+          {
+            requirements: Object.fromEntries(
+              (app.requirements ?? []).map((req) => [
+                req.name,
+                { providerName: req.providerName ?? app.name ?? app.slug, cardinality: req.cardinality === "one" ? "one" : "many", health: false, methods: Array.isArray(req.methods) ? req.methods : [{ method: "oauth", type: "oauth2", label: `Sign in with ${app.name ?? app.slug}` }] },
+              ]),
+            ),
+            icons: Array.isArray(app.icons) ? app.icons.filter((icon) => typeof icon?.url === "string" && icon.url.startsWith("data:image/")) : [],
+            copiedFrom: app.copiedFrom?.name ?? null,
+            deployed: true,
+            status: fakeStatus(app),
+            accounts: Object.values(app.accounts ?? {})
+              .flat()
+              .map((accountId) => ({ id: accountId, label: info[accountId]?.label ?? accountId, provider: info[accountId]?.provider ?? null, method: info[accountId]?.method ?? null, signIn: /OAuth|Reconnect/.test(app.failWith ?? "") ? "reconnect" : "saved", health: null, createdAt: info[accountId]?.createdAt ?? null })),
+          },
+        ];
+      }),
     );
   }
-  const apps = await call(config, "GET", "/v1/apps?owner=local");
+  const [apps, overview] = await Promise.all([call(config, "GET", "/v1/apps?owner=local"), call(config, "GET", "/dashboard/api/overview").catch(() => null)]);
+  const statuses = overviewStatuses(overview);
   return new Map(
-    (Array.isArray(apps) ? apps : []).filter(isRecord).map((app) => {
-      const accounts = isRecord(app.requirements?.accounts) ? app.requirements.accounts : {};
-      return [
-        app.id,
-        Object.fromEntries(
-          Object.entries(accounts).map(([name, req]) => {
-            const definition = isRecord(req?.definition) ? req.definition : {};
-            const auth = isRecord(definition.auth) ? definition.auth : {};
-            return [
-              name,
-              {
-                providerName: typeof definition.name === "string" ? definition.name : name,
-                cardinality: req?.cardinality === "many" ? "many" : "one",
-                methods: Object.entries(auth).map(([method, declared]) => ({
-                  method,
-                  type: declared?.type === "oauth2" ? "oauth2" : "secrets",
-                  label: typeof declared?.label === "string" ? declared.label : declared?.type === "oauth2" ? `Sign in with ${definition.name ?? name}` : method,
-                })),
-              },
-            ];
-          }),
-        ),
-      ];
-    }),
+    (Array.isArray(apps) ? apps : [])
+      .filter((app) => isRecord(app) && typeof app.id === "string")
+      .map((app) => [app.id, { ...appDetailView(app), ...(statuses.has(app.id) ? { status: statuses.get(app.id).status, accounts: statuses.get(app.id).accounts } : {}) }]),
   );
 }
 
@@ -496,11 +525,16 @@ async function accountDetails(config) {
   );
 }
 
+/** connectors-mcp's state when Executor's overview couldn't say (an older Executor, a failed read). */
+const statusOfState = (app) => (app.state === "connected" ? "connected" : app.state === "not_connected" ? ((app.requirements ?? []).length > 0 ? "not_signed_in" : "no_sign_in") : app.state === "blocked" ? "blocked" : "not_deployed");
+
 /**
  * GET /v1/executor/catalog: every app a Bot could be granted, with its requirements (provider
- * name, auth methods), the linked accounts, and its tools with connectors-mcp names and classes.
- * Without Executor that is a state, not an error (every Bot chat reads it, R3-008): no apps,
- * `configured: false`, as `GET /v1/executor` says. Acting without it (connect, grants) is a 409.
+ * name, cardinality, sign-in methods with a key's fields), the linked accounts (sign-in state and
+ * health), its icons, its `status` (executorShape.mjs `appStatus`), and its tools with
+ * connectors-mcp names and classes. Without Executor that is a state, not an error (every Bot chat
+ * reads it, R3-008): no apps, `configured: false`, as `GET /v1/executor` says. Acting without it
+ * (connect, grants) is a 409.
  */
 export async function executorCatalog(paths, config, { fresh = false } = {}) {
   if (config === null) return { version: 1, configured: false, mode: null, apps: [], at: new Date().toISOString() };
@@ -518,13 +552,27 @@ export async function executorCatalog(paths, config, { fresh = false } = {}) {
     throw new GuardError(502, "connectors-mcp catalog printed no JSON");
   }
   const [details, accounts] = await Promise.all([appDetails(config).catch(() => new Map()), accountDetails(config).catch(() => new Map())]);
-  const apps = (Array.isArray(listed.apps) ? listed.apps : []).map((app) => ({
-    ...app,
-    requirements: (app.requirements ?? []).map((req) => ({ ...req, ...(details.get(app.id)?.[req.name] ?? { providerName: req.name, methods: [] }) })),
-    accounts: Object.entries(app.accounts ?? {}).flatMap(([requirement, ids]) =>
-      (Array.isArray(ids) ? ids : []).map((id) => ({ requirement, id, label: accounts.get(id)?.label ?? id, method: accounts.get(id)?.method ?? null })),
-    ),
-  }));
+  const apps = (Array.isArray(listed.apps) ? listed.apps : []).map((app) => {
+    const detail = details.get(app.id) ?? null;
+    const live = new Map((detail?.accounts ?? []).map((account) => [account.id, account]));
+    return {
+      ...app,
+      status: detail?.status ?? statusOfState(app),
+      icons: detail?.icons ?? [],
+      copiedFrom: detail?.copiedFrom ?? null,
+      requirements: (app.requirements ?? []).map((req) => ({ ...req, ...(detail?.requirements?.[req.name] ?? { providerName: req.name, cardinality: "one", health: false, methods: [] }) })),
+      accounts: Object.entries(app.accounts ?? {}).flatMap(([requirement, ids]) =>
+        (Array.isArray(ids) ? ids : []).map((id) => ({
+          requirement,
+          id,
+          label: live.get(id)?.label ?? accounts.get(id)?.label ?? id,
+          method: live.get(id)?.method ?? accounts.get(id)?.method ?? null,
+          signIn: live.get(id)?.signIn ?? null,
+          health: live.get(id)?.health ?? null,
+        })),
+      ),
+    };
+  });
   const value = { version: 1, configured: true, mode: config.mode, apps, ...(listed.error ? { error: listed.error } : {}), at: new Date().toISOString() };
   // A connect or disconnect while this listing ran makes it stale: answer with it, don't cache it.
   if (generation === catalogGeneration) catalogCache = { key, at: Date.now(), value };
@@ -532,27 +580,6 @@ export async function executorCatalog(paths, config, { fresh = false } = {}) {
 }
 
 // ---- connect / disconnect -----------------------------------------------------------------
-
-/**
- * POST /v1/executor/connections { app, requirement, scope?, account? }: a one-use connect link
- * for Executor's own page (`/account-connect/<con_…>#token=…`, no dashboard pairing needed),
- * valid 30 minutes. The user finishes there; bot-web polls `connectionState`.
- */
-export async function startConnection(paths, config, body) {
-  if (config === null) throw new GuardError(409, "Apps aren't set up yet");
-  if (!isRecord(body)) throw new GuardError(400, "body must be { app, requirement }");
-  const app = seg(body.app, APP_ID, "app id");
-  const requirement = seg(body.requirement, NAME, "requirement");
-  const scope = body.scope === "app" ? "app" : "user";
-  const account = body.account === undefined ? undefined : seg(body.account, APP_ID, "account id") && body.account;
-  if (config.mode === "fake") return fakeStartConnection(paths, config, { app: body.app, requirement: body.requirement, account });
-  const link = await call(config, "POST", `/account-connect/api/apps/${app}/accounts/${scope}/${requirement}/connections`, { body: account === undefined ? {} : { account } });
-  if (!isRecord(link) || typeof link.connection !== "string" || typeof link.url !== "string") throw new GuardError(502, "Executor returned no connect link");
-  const url = new URL(link.url);
-  // Only Executor's own origin: the page this link opens is Executor's.
-  if (!isExecutorLink(url, config)) throw new GuardError(502, "Executor's connect link points somewhere else; refusing");
-  return { connection: link.connection, url: url.href, expiresAt: link.expiresAt ?? null, state: "pending" };
-}
 
 /** GET /v1/executor/connections/:id: `{ connection, state: pending|completed|expired|cancelled, account? }`. */
 export async function connectionState(paths, config, id) {
@@ -612,23 +639,6 @@ export async function disconnect(paths, config, body) {
   }
   invalidateCatalog();
   return { unlinked: true, deleted: true, revocation: revocation?.revocation === "manual" ? "manual" : revocation?.revocation === "automatic" ? "automatic" : null };
-}
-
-/** Dashboard paths a link may open: Executor's app list, its catalog, one app, accounts. */
-const DASHBOARD_PATHS = [/^\/apps$/, /^\/apps\/add$/, /^\/apps\/app_[A-Za-z0-9_-]{1,120}$/, /^\/accounts$/];
-
-/** POST /v1/executor/dashboard-link { path }: a one-use (5 min) pairing link into Executor's dashboard at `path`. */
-export async function dashboardLink(config, body) {
-  if (config === null) throw new GuardError(409, "Apps aren't set up yet");
-  if (config.mode === "fake") throw new GuardError(409, "the fake Executor has no dashboard");
-  const target = typeof body?.path === "string" ? body.path : "/apps";
-  if (!DASHBOARD_PATHS.some((pattern) => pattern.test(target))) throw new GuardError(400, "path must be /apps, /apps/add, /apps/<app id> or /accounts");
-  const pairing = await call(config, "POST", "/auth/pair", { body: {} });
-  if (typeof pairing?.url !== "string") throw new GuardError(502, "Executor returned no pairing link");
-  const url = new URL(pairing.url);
-  if (!isExecutorLink(url, config)) throw new GuardError(502, "Executor's pairing link points somewhere else; refusing");
-  url.pathname = target;
-  return { url: url.href, expiresAt: pairing.expiresAt ?? null };
 }
 
 // ---- status -------------------------------------------------------------------------------
@@ -722,29 +732,11 @@ function fakeApp(fixture, appId) {
   return app;
 }
 
-function fakeStartConnection(paths, config, { app, requirement, account }) {
-  const fixture = readFixture(config);
-  const target = fakeApp(fixture, app);
-  if (!(target.requirements ?? []).some((req) => req.name === requirement)) throw new GuardError(422, `Executor: RequirementMismatch: ${requirement}`);
-  const connection = `con_fake_${crypto.randomBytes(6).toString("hex")}`;
-  const now = Date.now();
-  writeConnections(config, [
-    ...readConnections(config),
-    { connection, app, requirement, ...(account ? { account } : {}), createdAt: new Date(now).toISOString(), expiresAt: new Date(now + CONNECTION_TTL_MS).toISOString(), state: "pending" },
-  ]);
-  // No page to open: the fake "finishes in the browser" on the first poll.
-  return { connection, url: null, expiresAt: new Date(now + CONNECTION_TTL_MS).toISOString(), state: "pending", fake: true };
-}
-
 function fakeConnectionState(paths, config, id) {
   const list = readConnections(config);
   const record = list.find((entry) => entry.connection === id);
   if (!record) throw new GuardError(404, "Executor: no such connection");
   if (record.state === "pending" && Date.parse(record.expiresAt) < Date.now()) record.state = "expired";
-  // A fixture app with `connectFailure` (an error tag, e.g. "OAuthSetupFailed") never completes: like a
-  // real sign-in page that failed, the connection stays pending with the failure recorded on it.
-  const failing = record.state === "pending" ? (fakeApp(readFixture(config), record.app).connectFailure ?? null) : null;
-  if (typeof failing === "string") return { connection: id, state: "pending", app: record.app, requirement: record.requirement, failure: failing };
   if (record.state === "pending") {
     const fixture = readFixture(config);
     const app = fakeApp(fixture, record.app);

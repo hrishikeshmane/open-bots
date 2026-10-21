@@ -584,14 +584,24 @@ export interface RemoteExecutorResult {
   readonly message: string;
 }
 
+/** An app's icon: OpenBots' own icon route (`/v1/executor/icons/<file>`, read with the bearer) or an installed app's `data:` image. */
+export interface AppIcon {
+  readonly url: string;
+  readonly theme: "light" | "dark" | null;
+}
+
 /** One app Executor's own catalog offers (`GET /v1/executor/available`). */
 export interface AvailableAppEntry {
   readonly id: string;
   readonly package: string;
   readonly name: string;
   readonly description: string;
+  /** The feed's free-text category ("email", "developer tools"); bot-kit `appGroup` maps it to a chip. */
   readonly category: string | null;
-  readonly auth: ReadonlyArray<{ readonly kind: "oauth2" | "secrets"; readonly label: string | null }>;
+  /** Its place in the feed: the first 45 are hand-picked (research 22 §3). */
+  readonly rank?: number;
+  readonly auth: ReadonlyArray<{ readonly method?: string; readonly kind: "oauth2" | "secrets"; readonly label: string | null }>;
+  readonly icons?: ReadonlyArray<AppIcon>;
   /** Executor has an app made from it already. */
   readonly added: boolean;
 }
@@ -628,13 +638,39 @@ export interface CatalogTool {
   readonly kind: "query" | "mutation";
 }
 
+/** One field of a key or credentials form (a `secrets` method's schema). */
+export interface SignInField {
+  readonly name: string;
+  readonly label: string;
+  /** A password input, never shown again. */
+  readonly secret: boolean;
+  readonly required: boolean;
+  readonly hint: string | null;
+  readonly pattern?: string;
+}
+
+export interface SignInMethod {
+  readonly method: string;
+  readonly type: "oauth2" | "secrets";
+  readonly label: string;
+  /** A key's fields (`secrets`). */
+  readonly fields?: ReadonlyArray<SignInField>;
+  /** Whose sign-in key an OAuth method needs (apps-v2 §2.2): `google`, `microsoft`. */
+  readonly family?: "google" | "microsoft";
+  readonly issuer?: string;
+  /** `client_credentials`: the id and secret are the credential. */
+  readonly grant?: "client_credentials";
+}
+
 export interface CatalogRequirement {
   readonly name: string;
   readonly scope: "app" | "user";
   readonly provider: string;
   /** "Google", "Slack": what the user signs in to. */
   readonly providerName: string;
-  readonly methods: ReadonlyArray<{ readonly method: string; readonly type: "oauth2" | "secrets"; readonly label: string }>;
+  /** `many`: several accounts may be linked (each sign-in adds one). */
+  readonly cardinality?: "one" | "many";
+  readonly methods: ReadonlyArray<SignInMethod>;
 }
 
 export interface CatalogAccount {
@@ -643,7 +679,14 @@ export interface CatalogAccount {
   /** Executor's account label (often the email). */
   readonly label: string;
   readonly method: string | null;
+  /** `reconnect`: signed out (sign in again). */
+  readonly signIn?: "saved" | "reconnect" | "unavailable" | null;
+  /** The last check: `credentials_rejected`/`forbidden` (sign in again), `upstream_unavailable` (its server is down). */
+  readonly health?: "healthy" | "credentials_rejected" | "forbidden" | "upstream_unavailable" | "check_failed" | null;
 }
+
+/** One status per app (the launcher's `appStatus`, research 22 §5). */
+export type AppStatus = "connected" | "not_signed_in" | "signed_out" | "down" | "not_deployed" | "no_sign_in" | "blocked";
 
 /** One app a Bot could be granted, as connectors-mcp catalogues it (names and classes a Bot would see). */
 export interface CatalogApp {
@@ -651,6 +694,11 @@ export interface CatalogApp {
   readonly slug: string;
   readonly name: string;
   readonly state: CatalogAppState;
+  /** The launcher's status (absent on an older launcher: read `state`). */
+  readonly status?: AppStatus;
+  readonly icons?: ReadonlyArray<AppIcon>;
+  /** The catalog package it was added from (`@executor.sh/gmail`), or null (a custom app). */
+  readonly copiedFrom?: string | null;
   readonly reason?: string;
   readonly requirements: ReadonlyArray<CatalogRequirement>;
   readonly accounts: ReadonlyArray<CatalogAccount>;
@@ -676,13 +724,32 @@ export interface ExecutorCatalog {
   readonly at: string;
 }
 
-/** A one-use Executor connect link (`url` null for the fake Executor: it completes on the first poll). */
-export interface ConnectionLink {
-  readonly connection: string;
-  readonly url: string | null;
-  readonly expiresAt: string | null;
-  readonly state: "pending";
-  readonly fake?: boolean;
+/** `POST /v1/executor/sign-in`: what signing in to one app requirement needs next (apps-v2 §2). */
+export type SignInStart =
+  /** Open the service's sign-in page (the popup); it returns to `/apps/callback`. */
+  | { readonly kind: "redirect"; readonly connection: string; readonly authorizationUrl: string; readonly expiresAt: string | null; readonly redirectUri: string }
+  /** Done already (the fake, or a service that needs no page). */
+  | { readonly kind: "completed"; readonly connection: string; readonly account: { readonly id: string; readonly label: string } }
+  /** The key or credentials form. */
+  | { readonly kind: "fields"; readonly connection: string; readonly method: string; readonly label: string; readonly fields: ReadonlyArray<SignInField>; readonly providerName: string; readonly expiresAt: string | null }
+  /** The owner's own sign-in key is needed first (Google, Microsoft: the guided card, §2.2). */
+  | { readonly kind: "client-required"; readonly connection: string; readonly method: string; readonly family: "google" | "microsoft" | null; readonly issuer: string | null; readonly redirectUri: string; readonly providerName: string };
+
+/** `POST /v1/executor/sign-in/complete` and `…/submit`: the account now linked. */
+export interface SignInDone {
+  readonly account: { readonly id: string; readonly label: string };
+  readonly app?: string | null;
+  readonly appName?: string | null;
+}
+
+/** The owner's sign-in key for a family (`GET /v1/executor/sign-in-keys`): never its secret. */
+export interface SignInKey {
+  readonly family: "google" | "microsoft";
+  readonly clientId: string;
+  readonly issuers: ReadonlyArray<string>;
+  readonly ids: ReadonlyArray<string>;
+  readonly hasSecret: boolean;
+  readonly createdAt: string | null;
 }
 
 export interface ConnectionState {
@@ -1199,6 +1266,23 @@ export function makeControlClient(options: ControlClientOptions) {
       /** Stop all (the roster's): every room stops (a phone may: it only narrows). */
       stopAll: async (): Promise<ControlResult<unknown>> => call<unknown>("POST", "/v1/rooms/stop-all", { json: {} }),
     },
+    /**
+     * "Describe a Bot" (research 23 §3(c)): the launcher runs ONE model turn on the server's text
+     * generation, in a throwaway chat it deletes, and returns the reply as the model wrote it (turn
+     * it into a draft with bots `parseDescribeReply`). 400/413 for the text (bots
+     * `describeTextProblem`), 409 while another draft is being written, 502 when the model didn't
+     * answer, 503 when the launcher can't reach the server's text generation. Computer only.
+     */
+    drafts: {
+      write: async (text: string): Promise<ControlResult<{ readonly reply: string; readonly model: { readonly instanceId: string; readonly model: string } }>> => {
+        const result = await call<unknown>("POST", "/v1/drafts", { json: { text } });
+        if (!result.ok) return result;
+        const value = record(result.value);
+        const model = record(value.model);
+        if (typeof value.reply !== "string" || value.reply.trim() === "") return { ok: false, status: 502, error: "The model didn't answer: the reply was empty.", code: "no_answer" };
+        return { ok: true, value: { reply: value.reply, model: { instanceId: typeof model.instanceId === "string" ? model.instanceId : "", model: typeof model.model === "string" ? model.model : "" } } };
+      },
+    },
     rules: {
       /** The Bot's rules for its Rules page; `status: "broken"` (with `problem`) answers nothing. */
       list: async (botId: string): Promise<ControlResult<BotRulesView>> => {
@@ -1294,9 +1378,19 @@ export function makeControlClient(options: ControlClientOptions) {
     executor: () => call<ExecutorStatus>("GET", "/v1/executor"),
     /** Every grantable app with requirements, linked accounts and classed tools. */
     executorCatalog: (options: { readonly fresh?: boolean } = {}) => call<ExecutorCatalog>("GET", `/v1/executor/catalog${options.fresh ? "?fresh=1" : ""}`),
-    /** A one-use connect link for Executor's own page (open it in a new tab), then poll `connection`. */
-    startConnection: (input: { readonly app: string; readonly requirement: string; readonly scope?: "app" | "user"; readonly account?: string }) =>
-      call<ConnectionLink>("POST", "/v1/executor/connections", { json: input }),
+    /** Starts signing in to an app requirement (`account`: that account again; `method`: a key instead of the browser). */
+    signIn: (input: { readonly app: string; readonly requirement: string; readonly method?: string; readonly account?: string; readonly label?: string; readonly origin?: string }) =>
+      call<SignInStart>("POST", "/v1/executor/sign-in", { json: input }),
+    /** Our return page's URL (`/apps/callback?code=…&state=…`) → the account. */
+    completeSignIn: (callbackUrl: string) => call<SignInDone>("POST", "/v1/executor/sign-in/complete", { json: { callbackUrl } }),
+    /** A key or credentials for a `fields` sign-in (`check: false`: Connect anyway, unchecked). */
+    submitSignIn: (input: { readonly connection: string; readonly method: string; readonly fields: Readonly<Record<string, string>>; readonly label?: string; readonly check?: boolean }) =>
+      call<SignInDone>("POST", "/v1/executor/sign-in/submit", { json: input }),
+    signInKeys: () => call<{ readonly keys: ReadonlyArray<SignInKey> }>("GET", "/v1/executor/sign-in-keys"),
+    saveSignInKey: (family: "google" | "microsoft", input: { readonly clientId: string; readonly clientSecret: string }) =>
+      call<{ readonly keys: ReadonlyArray<SignInKey> }>("PUT", `/v1/executor/sign-in-keys/${family}`, { json: input }),
+    removeSignInKey: (family: "google" | "microsoft") => call<{ readonly keys: ReadonlyArray<SignInKey> }>("DELETE", `/v1/executor/sign-in-keys/${family}`),
+    renameAccount: (id: string, label: string) => call<{ readonly account: { readonly id: string; readonly label: string } }>("POST", `/v1/executor/accounts/${segment(id)}/rename`, { json: { label } }),
     connection: (id: string) => call<ConnectionState>("GET", `/v1/executor/connections/${segment(id)}`),
     cancelConnection: (id: string) => call<ConnectionState>("POST", `/v1/executor/connections/${segment(id)}/cancel`, { json: {} }),
     /** Unlinks an account from an app (and deletes it from Executor's vault when nothing else uses it). */
@@ -1308,6 +1402,8 @@ export function makeControlClient(options: ControlClientOptions) {
     remoteExecutor: (host: string) => call<RemoteExecutorResult>("POST", "/v1/executor/remote", { json: { host } }),
     /** Executor's own catalog of apps to add (empty when Executor has no catalog feed). */
     availableApps: () => call<AvailableApps>("GET", "/v1/executor/available"),
+    /** An app icon's bytes (`/v1/executor/icons/<file>`, an `AppIcon.url`), read with the bearer: bot-web shows it from a blob. */
+    executorIcon: (url: string) => (/^\/v1\/executor\/icons\/[0-9a-f]{16}\.(svg|png|webp)$/.test(url) ? call<Uint8Array>("GET", url) : Promise.resolve({ ok: false as const, status: 400, error: "not an app icon" })),
     /** Adds an app from Executor's catalog (grants it to no Bot). */
     addCatalogApp: (input: { readonly entry: string; readonly name?: string }) => call<AddedApp>("POST", "/v1/executor/apps", { json: input }),
     /** Adds a custom app from an MCP server URL (https, or http on this computer; grants it to no Bot). */
@@ -1316,9 +1412,6 @@ export function makeControlClient(options: ControlClientOptions) {
     removeApp: (id: string) => call<RemovedApp>("POST", "/v1/executor/apps/remove", { json: { id } }),
     /** Gives a held-back slug back once its app is gone from Executor (409 `still_there` before). */
     releaseHeldApp: (slug: string) => call<{ readonly released: string }>("POST", "/v1/executor/held/release", { json: { slug } }),
-    /** A one-use pairing link into Executor's own dashboard (add apps from its catalog). */
-    executorDashboardLink: (path: "/apps" | "/apps/add" | "/accounts" | `/apps/${string}` = "/apps/add") =>
-      call<{ readonly url: string; readonly expiresAt: string | null }>("POST", "/v1/executor/dashboard-link", { json: { path } }),
     getBundleFile: (botId: string, name: string) =>
       call<Uint8Array>("GET", `/v1/connectors/${segment(botId)}/bundle/${segment(name)}`),
     removeBundleFile: (botId: string, name: string) =>

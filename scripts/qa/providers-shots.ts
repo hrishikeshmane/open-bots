@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Settings › Providers, the account menu and Connect apps (2026-10-20 tour), at 1440 and 390, dark
 // and light, with checks: Providers between General and Notifications with Claude and Codex rows,
-// the account menu without the plan card, Connect apps without diagnostics, and a Google tile whose
-// sign-in failed its OAuth setup saying how to make the key (the fake Executor's `connectFailure`).
+// the account menu without the plan card, Connect apps without diagnostics, and the Google sign-in
+// key card (apps v2) saying how to make the key in the app itself, never through a link to a guide.
 //
 // On a PRIVATE throwaway stack: this checkout's launcher with a scratch state dir, the server on
 // --t3-port, its launcher API on --control-port, this checkout's production build on --web-port,
@@ -105,12 +105,11 @@ try {
   );
   const ensured = await control.ensureBotsProvider();
   if (!ensured.ok) throw new Error(`bots provider: ${ensured.error}`);
-  // The fake Executor, Gmail not connected yet and its sign-in failing its OAuth setup (a missing Google key).
+  // The fake Executor, Gmail not connected yet.
   const fixture = JSON.parse(fs.readFileSync(path.join(repo, "packages/connectors-mcp/integration/fake-executor.json"), "utf8"));
   const gmail = fixture.apps.find((app: { slug: string }) => app.slug === "gmail");
   delete gmail.accounts;
   gmail.failWith = "AccountRequired";
-  gmail.connectFailure = "OAuthSetupFailed";
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-fixture-"));
   fs.writeFileSync(path.join(scratch, "fixture.json"), JSON.stringify(fixture), { mode: 0o600 });
   writeExecutorConfig(paths, { version: 1, mode: "fake", fixture: installFakeFixture(paths, path.join(scratch, "fixture.json")) }, { dev: true });
@@ -122,8 +121,8 @@ try {
       : [{ goto: `${web}/` }, { waitFor: "[data-testid=account-sheet-button]" }, { sleep: 1500 }, { click: "[data-testid=account-sheet-button]" }, { waitFor: "[data-testid=account-panel]" }];
   const connectApps = (width: number) =>
     width > 500
-      ? [{ goto: `${web}/` }, { waitFor: "[data-testid=connect-apps]" }, { sleep: 1500 }, { click: "[data-testid=connect-apps]" }, { waitFor: "[data-testid=connect-apps-dialog] [data-testid=app-row]" }]
-      : [{ goto: `${web}/apps` }, { waitFor: "[data-testid=app-row]" }];
+      ? [{ goto: `${web}/` }, { waitFor: "[data-testid=connect-apps]" }, { sleep: 1500 }, { click: "[data-testid=connect-apps]" }, { waitFor: "[data-testid=connect-apps-dialog] [data-testid=app-card]" }]
+      : [{ goto: `${web}/apps` }, { waitFor: "[data-testid=app-card]" }];
   const report = browse([
     { goto: pairLink() },
     { waitFor: "[data-testid=app-shell]" },
@@ -145,12 +144,14 @@ try {
     ...connectApps(1440),
     { sleep: 1200 },
     { eval: `JSON.stringify({ dialog: true, problems: !!document.querySelector('[data-testid=connect-apps-dialog] [data-testid=executor-problems]'), google: !!document.querySelector('[data-testid=google-key-line]'), trust: document.querySelectorAll('[data-testid=connect-apps-dialog] [data-testid=apps-trust-line]').length, text: document.querySelector('[data-testid=connect-apps-dialog]')?.innerText ?? '' })` },
-    // Connect Gmail: its sign-in fails its OAuth setup, so the tile says how to make the key (and keeps it past Cancel).
-    { eval: "(() => { const row = document.querySelector('[data-testid=connect-apps-dialog] [data-testid=app-row][data-app=gmail]'); row?.querySelector('[data-testid=connect-app]')?.click(); return !!row; })()" },
-    until("document.querySelector('[data-testid=google-key-line]')"),
-    { eval: "(() => { const row = document.querySelector('[data-testid=app-row][data-app=gmail]'); [...(row?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === 'Cancel')?.click(); return 'cancelled'; })()" },
-    { sleep: 800 },
-    { eval: `JSON.stringify({ google: true, line: document.querySelector('[data-testid=app-row][data-app=gmail] [data-testid=google-key-line]')?.innerText ?? null, href: document.querySelector('[data-testid=google-key-line] a')?.getAttribute('href') ?? null, others: document.querySelectorAll('[data-testid=google-key-line]').length })` },
+    // The Google sign-in key card (Settings › Advanced › Sign-in keys › Set up): Show me how opens its steps in place.
+    { goto: `${web}/settings#sign-in-keys` },
+    { waitFor: "[data-family=google] [data-testid=sign-in-key-replace]" },
+    { click: "[data-family=google] [data-testid=sign-in-key-replace]" },
+    { waitFor: "[data-testid=sign-in-key]" },
+    { click: "[data-testid=sign-in-key-how]" },
+    until("document.querySelector('[data-testid=sign-in-key] ol li')"),
+    { eval: `JSON.stringify({ google: true, steps: document.querySelectorAll('[data-testid=sign-in-key] ol li').length, guide: [...document.querySelectorAll('[data-testid=sign-in-key] a')].filter((a) => /github\\.com|connectors\\.md/.test(a.getAttribute('href') ?? '')).length, lines: document.querySelectorAll('[data-testid=google-key-line]').length })` },
     { screenshot: path.join(values.out!, "connect-apps-google-key-1440-light.png") },
     ...everywhere("settings-providers", () => [{ goto: `${web}/settings#providers` }, { waitFor: "[data-testid=provider-claude]" }]),
     ...everywhere("settings-advanced", () => [{ goto: `${web}/settings#apps` }, { waitFor: "[data-testid=settings]" }]),
@@ -176,10 +177,10 @@ try {
   check("the account menu has no plan card and one Providers line", menu?.plan === false && /^Providers/.test(String(menu?.providers ?? "")), menu);
   check("the account menu doesn't say Amazon Bedrock", !/Amazon Bedrock|plan windows/.test(String(menu?.text ?? "")), menu?.text);
   const dialog = find("dialog");
-  check("Connect apps: no diagnostics, one trust line, no Google line before a failed sign-in", dialog?.problems === false && dialog.trust === 1 && dialog.google === false, dialog);
+  check("Connect apps: no diagnostics, one trust line, no Google \"How\" line", dialog?.problems === false && dialog.trust === 1 && dialog.google === false, dialog);
   check("Connect apps: no T3, thread, seat or Executor in its words", !/\bT3\b|\bthread|\bseat|Executor/.test(String(dialog?.text ?? "")), dialog?.text);
   const google = find("google");
-  check("a failed Gmail sign-in: its tile says Google apps need a sign-in key, with How to the guide", /Google apps need a Google sign-in key you create once\. How/.test(String(google?.line ?? "")) && String(google?.href ?? "").endsWith("connectors.md#google") && google?.others === 1, google);
+  check("the Google sign-in key card shows how in place (no link to a guide)", Number(google?.steps ?? 0) > 0 && google?.guide === 0 && google?.lines === 0, google);
   check("no page errors", report.pageErrors.length === 0 && !report.error, report.error ?? report.pageErrors.slice(0, 3));
   process.stdout.write(`${report.screenshots.length} screenshots in ${values.out}\n`);
 } finally {

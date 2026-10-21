@@ -101,11 +101,13 @@ describe("a custom app's URL as typed", () => {
 });
 
 describe("the launcher's refusals in words", () => {
-  it("by code, else its own message", () => {
+  it("by code; the runtime's own words never (apps-v2 §4)", () => {
     expect(addAppErrorText({ code: "name_taken", error: "x" })).toMatch(/another name/);
     expect(addAppErrorText({ code: "launcher_port", error: "x" })).toMatch(/belongs to OpenBots/);
-    expect(addAppErrorText({ code: "slug_granted", error: "a Bot's saved grant already names it" })).toBe("a Bot's saved grant already names it");
-    expect(addAppErrorText({ error: "Could not reach this MCP server." })).toBe("Could not reach this MCP server.");
+    expect(addAppErrorText({ code: "slug_granted", error: "a Bot's saved grant already names it" })).toBe("A Bot's apps already use that name. Choose another.");
+    expect(addAppErrorText({ code: "url_unreachable", error: "Executor: CatalogImportFailed: …" })).toBe("Couldn't reach that address.");
+    expect(addAppErrorText({ code: "import_failed", error: "Executor: CatalogImportFailed: …" })).toBe("Something went wrong.");
+    expect(addAppErrorText({ code: "app_held", error: "Another app was added under \"slack\"…" })).toMatch(/Another app/);
   });
 });
 

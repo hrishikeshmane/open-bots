@@ -16,7 +16,26 @@ import * as path from "node:path";
 
 import { APP_DIR } from "../paths.mjs";
 import { cleanEnv } from "../env.mjs";
-import { executorDirs } from "./executor.mjs";
+import { DEFAULT_CATALOG_URL, executorDirs, validateLocalOrigin } from "./executor.mjs";
+import { readAllowedOrigins } from "./token.mjs";
+
+/**
+ * The http origins on this computer a managed Executor may reach or send a browser back to
+ * (`EXECUTOR_URL_ALLOW_HTTP_ORIGINS`): local apps the owner added, and bot-web's own origins (the
+ * registered ones in origins.json and any a sign-in added), whose `/apps/callback` is OpenBots'
+ * sign-in return page (research 22 §4). Loopback http origins only, never 3773/3774.
+ */
+export function allowedHttpOrigins(paths, config) {
+  const origins = [...(config.localOrigins ?? []), ...(config.callbackOrigins ?? [])];
+  for (const origin of readAllowedOrigins(paths.controlDir)) {
+    try {
+      origins.push(validateLocalOrigin(origin));
+    } catch {
+      // https or another host: not one Executor needs listed
+    }
+  }
+  return [...new Set(origins)].slice(0, 40);
+}
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -157,6 +176,7 @@ export function managedCommand(paths, config, { runtime, storage = "file" } = {}
   if (typeof runtime?.binary !== "string") throw new Error("the managed Executor has no runtime installed");
   const dirs = executorDirs(paths);
   const port = new URL(config.url).port || "4312";
+  const allowed = allowedHttpOrigins(paths, config);
   const env = {
     DO_NOT_TRACK: "1",
     EXECUTOR_DISABLE_ANALYTICS: "1",
@@ -169,9 +189,9 @@ export function managedCommand(paths, config, { runtime, storage = "file" } = {}
     // Executor's discovery at http://127.0.0.1:<any port>); a local app the owner added is
     // allowed by its exact origin only.
     EXECUTOR_URL_ALLOW_LOOPBACK_HTTP: "false",
-    ...(Array.isArray(config.localOrigins) && config.localOrigins.length > 0 ? { EXECUTOR_URL_ALLOW_HTTP_ORIGINS: JSON.stringify(config.localOrigins) } : {}),
-    // Executor's app catalog (empty without one); `openbots executor setup --catalog-url`.
-    ...(config.catalogUrl ? { EXECUTOR_CATALOG_URL: config.catalogUrl } : {}),
+    ...(allowed.length > 0 ? { EXECUTOR_URL_ALLOW_HTTP_ORIGINS: JSON.stringify(allowed) } : {}),
+    // Executor's app catalog: the public feed unless `openbots executor setup --catalog-url` named another.
+    EXECUTOR_CATALOG_URL: config.catalogUrl ?? DEFAULT_CATALOG_URL,
     // workerd looks for Debian-style CA paths; point it at the host bundle when there is one.
     ...(process.env.SSL_CERT_FILE === undefined && fs.existsSync("/etc/pki/tls/certs/ca-bundle.crt") ? { SSL_CERT_FILE: "/etc/pki/tls/certs/ca-bundle.crt" } : {}),
   };

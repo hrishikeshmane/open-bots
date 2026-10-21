@@ -203,6 +203,7 @@ steps.push(
   { sleep: 1200 },
   // The guard: the tiles create on the default model's instance; never on anything but the fake agent.
   { eval: `(() => { const t = ${q("[data-testid=template-tiles]")}.dataset.instance; if (t !== ${JSON.stringify(instance)}) throw new Error('refusing to create a Bot on ' + t); return t; })()` },
+  probe("c.rows", `document.querySelectorAll('[data-testid^=template-create-]').length`),
   { click: "[data-testid=template-create-inbox-triage]" },
   probe("c.path", pathAfter("/bots/new")),
   slugOfPath("c.slug"),
@@ -325,6 +326,7 @@ try {
   check("Skip intro: BotState.intro is skipped", (got("b.state") as { status?: string } | null)?.status === "skipped", got("b.state"));
 
   const c = String(got("c.slug") ?? "");
+  check("New Bot lists the catalog's twelve templates", got("c.rows") === 12, got("c.rows"));
   check("one tap on a template that suggests apps: its chat opens, no Connect apps detour", got("c.path") === `/bots/${c}` && got("c.search") === "", [got("c.path"), got("c.search")]);
   check("…on the intro's reply and card", got("c.reply") === true && got("c.card") === true);
   check("template Bot: no intro chip or bubble, nothing of the intro", got("c.chips") === 0 && got("c.bubbles") === 0 && got("c.hidden") === true, [got("c.chips"), got("c.bubbles"), got("c.hidden")]);

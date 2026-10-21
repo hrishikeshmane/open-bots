@@ -45,8 +45,9 @@ const blank = (overrides: Partial<BotDraft> = {}): BotDraft => ({
 });
 
 describe("templates", () => {
-  it("are the four starters, each a valid BotSpec that lints clean", () => {
-    expect(BOT_TEMPLATES.map((template) => template.id)).toEqual(["chief-of-staff", "inbox-triage", "expense-manager", "research-analyst"]);
+  it("are the catalog's twelve, the four starters first, each a valid BotSpec that lints clean", () => {
+    expect(BOT_TEMPLATES.map((template) => template.id).slice(0, 4)).toEqual(["chief-of-staff", "inbox-triage", "expense-manager", "research-analyst"]);
+    expect(BOT_TEMPLATES).toHaveLength(12);
     for (const template of BOT_TEMPLATES) {
       const plan = planNewBot({ draft: draftFromTemplate(template, { model, avatar: template.avatar }), template, context: context() });
       expect(plan.slug).toBe(template.id);

@@ -27,6 +27,7 @@ fixtures/*.json        recorded T3 event streams, one per script run
 | `/persona` | Replies with the instruction files this session read when it started: `CLAUDE.md` and the files it `@`-imports, and theirs, up to five hops inside the folder, or `AGENTS.md` alone. Like Claude and Codex, a session never reads them again, so this shows whether a persona or memory edit reached the session (`src/instructions.ts`; bot-web restarts a Bot's sessions after such an edit). |
 | `/recall` | Replies with this conversation's earlier messages, one line each. With `--resume` they are kept in `$OPEN_BOTS_FAKE_STATE_DIR` (else the temp dir) `/openbots-fake-sessions/` and read back when T3 resumes the session, like Claude's transcript: a test can see what carried over into a run. |
 | first line exactly `[open-bots intro]` | `scripts/intro.json`: bot-web's creation intro (bot-kit `bots/intro.ts`), whatever the default script. |
+| first line exactly `[open-bots describe]` | `scripts/describe.json`: the launcher's "Describe a Bot" turn (`POST /v1/drafts`, bot-kit `bots/describe.ts`), one JSON draft, whatever the default script. |
 | anything else | Echo, or the script named in `OPEN_BOTS_FAKE_DEFAULT_SCRIPT`. |
 
 Scripts are read from disk on every message, so edits apply to the next one. Extra
@@ -108,6 +109,7 @@ exactly one *kind* key, plus options for that kind. Any step may carry a `"note"
 | `memory-edit` | A MEMORY.md edit that asks first: the file-change card (path only), Allow, Deny, or Stop while it waits | reasoning, file_change, approval_request, assistant_message (`allow`, `deny`) |
 | `stale-approval` | The card a Stop leaves open on real Claude: asks to edit MEMORY.md and ends the turn without waiting (`ask.leaveOpen`) | reasoning, file_change, approval_request still pending, run `completed` (`default`) |
 | `question` | Question card: a single choice and a free-text field, with branching | user_input_request (`lisbon`, plus `custom`, a custom answer that takes the `*` branch) |
+| `describe` | The answer to the launcher's "Describe a Bot" turn: one JSON object (bot-kit describe.ts `DescribeDraft`), a "Garden Helper" with a weekend routine, Google Calendar and `weatherly`, an app OpenBots doesn't know (the draft drops it and says so) | assistant_message |
 | `intro` | A new Bot's answer to the creation intro: a role summary, a three-field question card, then a USER.md edit that asks first | user_input_request, file_change, approval_request, assistant_message (`answer` saves, `skip` declines the save) |
 | `secret` | Secret card through T3's real `request_secret` | secret_request (`saved` or `declined`), dynamic_tool `t3-code.request_secret` (`save`, `decline`) |
 | `plan` | A todo list that advances, then a proposed plan | todo_list, proposed_plan |

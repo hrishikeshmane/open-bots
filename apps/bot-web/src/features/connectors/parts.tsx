@@ -1,7 +1,9 @@
 /** Pieces the connectors pages and the details section share. */
 import type { ConnectorAppKind } from "@open-bots/bot-kit/chat";
 import { appsHostProblem, CLASS_LABEL, CLASS_ORDER, classLabel, connectorApp } from "@open-bots/bot-kit/connectors";
-import type { ConnectorsOverview, ExecutorStatus, ToolClassName } from "@open-bots/bot-kit/control";
+import { iconFor } from "@open-bots/bot-kit/connectors";
+import type { AppIcon, ConnectorsOverview, ExecutorStatus, ToolClassName } from "@open-bots/bot-kit/control";
+import { useTheme } from "@open-bots/bot-ui/hooks/useTheme";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@open-bots/bot-ui/components/empty";
@@ -19,10 +21,25 @@ export const SWITCH_HIT = "relative max-md:pointer-coarse:after:absolute max-md:
 /** A text link in a small line: a 44px tall target on phones. */
 export const LINK_TAP = "max-md:inline-flex max-md:min-h-11 max-md:items-center";
 import { setUnsandboxedConnectors, type Loadable } from "../../lib/connectors";
+import { useAppIconSrc } from "../../lib/connectors/icons";
 
-/** The app's brand tile, from its Executor slug. */
-export function AppMark(props: { readonly slug: string; readonly size?: 14 | 16 | 20 | 32 | 40; readonly className?: string }) {
-  return <AppTile app={connectorApp(props.slug)} className={props.className} size={props.size ?? 20} />;
+/**
+ * The app's icon: its own (the catalog's, from our origin; an installed app's `data:` image) for
+ * the theme, in a tile with a hairline ring in dark (apps-v2 §6), else bot-ui's brand tile from its slug.
+ */
+export function AppMark(props: { readonly slug: string; readonly size?: 14 | 16 | 20 | 32 | 40 | 48; readonly className?: string | undefined; readonly icons?: ReadonlyArray<AppIcon> | undefined }) {
+  const { resolved } = useTheme();
+  const icon = iconFor(props.icons ?? [], resolved === "dark" ? "dark" : "light");
+  const src = useAppIconSrc(icon?.url ?? null);
+  const size = props.size ?? 20;
+  if (src !== null) {
+    return (
+      <span aria-hidden="true" className={cn("grid shrink-0 place-items-center overflow-hidden bg-white dark:ring-1 dark:ring-border-soft", props.className)} data-icon="own" style={{ width: size, height: size }}>
+        <img alt="" className="size-[72%] object-contain" decoding="async" draggable={false} src={src} />
+      </span>
+    );
+  }
+  return <AppTile app={connectorApp(props.slug)} className={props.className} size={size === 48 ? 40 : size} />;
 }
 
 /** Class chips in severity order; sending, deleting and money stand out. */
@@ -134,13 +151,6 @@ export function ExecutorGate(props: { readonly executor: Loadable<ExecutorStatus
   return <>{props.children(status)}</>;
 }
 
-/** Where apps run, in one line (the header's "⋯"): and whether they answer. */
-export function executorLine(status: ExecutorStatus): string {
-  if (status.mode === "fake") return "Stand-in apps (dev)";
-  const where = status.url?.replace(/^https?:\/\//, "") ?? "";
-  return `${status.mode === "managed" ? "Apps run on this computer" : "Apps run on your own server"} · ${where}${status.reachable ? "" : " · not answering"}`;
-}
-
 /**
  * What needs fixing about apps, in words (never a command), for Settings › Advanced › Apps only:
  * Connect apps and a Bot's Apps page show none of it. A computer that can't run apps is
@@ -162,7 +172,7 @@ export function ExecutorProblems(props: { readonly status: ExecutorStatus }) {
   const problems = appsProblems(props.status);
   if (problems.length === 0) return null;
   return (
-    <div className="grid gap-2 rounded-xl border border-warning/30 bg-warning-surface px-4 py-3 text-[13px] text-warning-foreground" data-testid="executor-problems" role="status">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-warning-foreground" data-testid="executor-problems" role="status">
       {problems.map((problem) => (
         <span key={problem}>{problem}</span>
       ))}

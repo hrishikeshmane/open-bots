@@ -17,6 +17,9 @@ const NAMES: Readonly<Record<string, string>> = {
   hubspot: "HubSpot",
 };
 
+/** The app slugs OpenBots knows by name: the only apps a template or a described Bot may ask for. */
+export const KNOWN_APP_SLUGS: ReadonlyArray<string> = Object.keys(NAMES);
+
 /** "google-calendar" → "Google Calendar"; unknown slugs are title-cased word by word. */
 export function appName(slug: string): string {
   return NAMES[slug] ?? slug.split(/[-_]+/).filter(Boolean).map((word) => word[0]!.toUpperCase() + word.slice(1)).join(" ");

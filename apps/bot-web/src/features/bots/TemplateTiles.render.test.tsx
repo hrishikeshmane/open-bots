@@ -54,11 +54,11 @@ afterEach(async () => {
   root = null;
   host = null;
 });
-async function render() {
+async function render(props: Parameters<typeof TemplateTiles>[0] = {}) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root!.render(createElement(TemplateTiles, {})));
+  await act(async () => root!.render(createElement(TemplateTiles, props)));
   return host;
 }
 
@@ -97,10 +97,26 @@ describe("New Bot's tiles", () => {
     expect(view.querySelector("[data-testid=no-provider]")).toBeNull();
     // One row per template, each saying what it does; the approval promise said once, not per row.
     const rows = view.querySelectorAll("[data-testid^=template-create-]");
-    expect(rows.length).toBe(4);
+    expect(rows.length).toBe(12);
     expect(view.querySelectorAll("[data-testid=template-does]").length).toBe(rows.length);
     expect([...view.querySelectorAll("[data-testid=template-waits]")].map((node) => node.textContent)).toEqual(["Nothing sends until you approve it."]);
     // Customize waits in each row's "⋯" (the whole row is Create).
     expect(view.querySelectorAll("[data-testid^=template-more-]").length).toBe(rows.length);
+  });
+
+  it("show the first four when compact (Home, setup) and exactly the rows asked for (the catalog's search)", async () => {
+    state.defaultModel = { instanceId: "claude-bots", model: "claude-haiku-4-5" };
+    state.path = "/";
+    const ids = (view: HTMLElement) => [...view.querySelectorAll("[data-testid^=template-create-]")].map((node) => node.getAttribute("data-testid"));
+    expect(ids(await render({ compact: true }))).toEqual(["chief-of-staff", "inbox-triage", "expense-manager", "research-analyst"].map((id) => `template-create-${id}`));
+    await act(async () => root?.unmount());
+    host?.remove();
+    const { searchTemplates } = await import("@open-bots/bot-kit/bots");
+    const view = await render({ templates: searchTemplates("trip") });
+    expect(ids(view)).toEqual(["template-create-travel-planner"]);
+    await act(async () => root?.unmount());
+    host?.remove();
+    const empty = await render({ templates: [] });
+    expect(empty.querySelectorAll("[data-slot=settings-row]").length).toBe(0);
   });
 });

@@ -21,11 +21,17 @@
 //                                                     (prepare: an accept; an allowed file change's missing folders are made, RC4-01)
 //   GET    /v1/executor                                Executor status (mode, reachable, key file, protection, sidecar, findings)
 //   GET    /v1/executor/catalog[?fresh=1]              grantable apps: requirements, linked accounts, tools with classes
-//   POST   /v1/executor/connections {app,requirement}  a one-use Executor connect link { connection, url, expiresAt }
+//   POST   /v1/executor/sign-in {app,requirement,method?,account?}  sign in inside OpenBots (executorSignIn.mjs):
+//                                                     { kind: redirect|completed|fields|client-required, connection, … }
+//   POST   /v1/executor/sign-in/complete {callbackUrl} our return page's URL (/apps/callback) → { account, app }
+//   POST   /v1/executor/sign-in/submit {connection,method,fields,check?}  a key or credentials (checked first) → { account }
+//   GET|PUT|DELETE /v1/executor/sign-in-keys[/:family] the owner's Google / Microsoft sign-in key (never its secret)
+//   POST   /v1/executor/accounts/:id/rename {label}
+//   GET    /v1/executor/icons/:file                    an app icon from our origin (cached)
+//   GET    /v1/executor/live                           SSE: apps' status as Executor pushes it, and OpenBots' own changes
 //   GET    /v1/executor/connections/:id                { state: pending|completed|expired|cancelled } (completed refreshes Bots)
 //   POST   /v1/executor/connections/:id/cancel
 //   POST   /v1/executor/disconnect {app,requirement,account}  unlink (and delete when unused); refreshes Bots
-//   POST   /v1/executor/dashboard-link {path}          a one-use pairing link into Executor's dashboard
 //   POST   /v1/executor/turn-on {}                     Turn on apps: set up (managed), install the pinned release and start Executor, in the background (`turnOn.progress`)
 //   POST   /v1/executor/remote {host}                  apps on another computer (user@host): coming soon (`{ state: "coming_soon" }`)
 //   GET    /v1/executor/available                      Executor's own catalog of apps to add, each with `added`
@@ -47,6 +53,8 @@
 //   GET|POST|DELETE /v1/bots/:botId/folder             folder info / create it exclusively / delete it
 //                                                      (bot.json or made here; no .git anywhere; no symlink)
 //   DELETE /v1/bots/:botId/chats/:threadId              delete a side chat and what it left outside the folder (chatsApi.mjs)
+//   POST   /v1/drafts {text}                           "Describe a Bot": one model turn on the server's text generation
+//                                                     in a throwaway chat → { reply, model } (draftsApi.mjs)
 //   GET    /v1/bots/:botId/spec, GET /v1/bots/:botId/memory   bot.json and the memory files' list (a phone reads them here)
 //   GET|PUT /v1/bots/:botId/memory/<path>              a memory file (MEMORY.md, USER.md, memory/**/*.md): never
 //                                                      through a symlink, atomic, If-Match on its revision
@@ -111,6 +119,9 @@ import * as Executor from "./executor.mjs";
 import { sidecarStatus } from "./executorSidecar.mjs";
 import * as ExecutorApps from "./executorApps.mjs";
 import * as ExecutorRemote from "./executorRemote.mjs";
+import { iconReply } from "./executorIcons.mjs";
+import * as SignIn from "./executorSignIn.mjs";
+import { createExecutorLive, EventStream, liveStream } from "./executorLive.mjs";
 import { turnOnExecutor } from "../executorCli.mjs";
 import * as Grants from "./grants.mjs";
 import { fdChecksAvailable, GuardError } from "./fsguard.mjs";
@@ -125,6 +136,7 @@ import { rulesRoutes } from "./rulesApi.mjs";
 import { handoffsRoutes } from "./handoffsApi.mjs";
 import { roomsRoutes } from "./roomsApi.mjs";
 import { chatsRoutes } from "./chatsApi.mjs";
+import { draftsRoutes } from "./draftsApi.mjs";
 import { createLimitsService } from "../limits/service.mjs";
 import { MAX_NOTIFICATIONS_BODY, readNotificationsConfig } from "../notify/config.mjs";
 import { MAX_SUBSCRIBE_BODY, notificationsRoutes } from "../notify/control.mjs";
@@ -310,6 +322,8 @@ export async function startControlServer({
   roomHost = null,
   /** The launcher's T3 session (limits/t3.mjs t3Connector), for a side chat's delete; null: none here. */
   t3Connect = null,
+  /** One line per "Describe a Bot" draft (draftsApi.mjs; never the text); by default as an onError note. */
+  log = (line) => onError(new Error(line)),
   /** Phones' credentials (devices.mjs); one is made on the control dir when not given. */
   devices = null,
   /**
@@ -494,6 +508,10 @@ export async function startControlServer({
   /** The Executor config, read per request (`openbots executor setup` may change it while we run). */
   const executorConfig = () => Executor.readExecutorConfig(paths, { dev: paths.dev }).config;
   const refreshedConnections = new Set();
+  /** One live feed from Executor, shared by every tab (executorLive.mjs). */
+  /** A bot-web origin this API answers (origins.json or this process's own): where a sign-in may return. */
+  const allowedOrigin = (origin) => extraOrigins.includes(origin) || readAllowedOrigins(paths.controlDir).includes(origin);
+  const executorLive = createExecutorLive({ paths, dev: paths.dev === true, onError, invalidate: () => Executor.invalidateCatalog() });
   /**
    * Turn on apps (POST /v1/executor/turn-on): one at a time, in the background (a first start
    * downloads Executor); GET /v1/executor reports it as `turnOn` so the page can wait for it.
@@ -619,12 +637,35 @@ export async function startControlServer({
     ["POST", ["v1", "executor", "remote"], async (request) => ExecutorRemote.remoteExecutor(await readJson(request, 1024))],
     // Adding apps inside OpenBots (executorApps.mjs): Executor's catalog, an entry from it, a custom MCP server.
     ["GET", ["v1", "executor", "available"], () => ExecutorApps.availableApps(executorConfig())],
+    // App icons from our own origin (executorIcons.mjs), and the live status feed (executorLive.mjs).
+    ["GET", ["v1", "executor", "icons", ":file"], (_request, params) => iconReply(paths, params.file)],
+    ["GET", ["v1", "executor", "live"], (_request, _params, context) => liveStream(executorLive, context.cors)],
     ["POST", ["v1", "executor", "apps"], async (request) => ExecutorApps.addCatalogApp(paths, executorConfig(), await readJson(request, 4096))],
     ["POST", ["v1", "executor", "apps", "custom"], async (request) => ExecutorApps.addCustomApp(paths, executorConfig(), await readJson(request, 4096))],
     ["POST", ["v1", "executor", "apps", "remove"], async (request) => ExecutorApps.removeApp(paths, executorConfig(), await readJson(request, 1024))],
     ["POST", ["v1", "executor", "held", "release"], async (request) => ExecutorApps.releaseHeldApp(paths, executorConfig(), await readJson(request, 1024))],
     ["GET", ["v1", "executor", "catalog"], (request) => Executor.executorCatalog(paths, executorConfig(), { fresh: query(request).get("fresh") === "1" })],
-    ["POST", ["v1", "executor", "connections"], async (request) => Executor.startConnection(paths, executorConfig(), await readJson(request))],
+    // Signing in inside OpenBots (executorSignIn.mjs): a browser sign-in returning to our own page, a key form, the owner's sign-in keys.
+    ["POST", ["v1", "executor", "sign-in"], async (request, _params, context) => {
+      const body = await readJson(request, 4096);
+      if (executorConfig() === null) throw new GuardError(409, "Apps aren't set up yet", "executor_off");
+      const origin = SignIn.returnOrigin({ origin: context.origin ?? body?.origin, remote: context.remote, allowed: allowedOrigin });
+      const started = await SignIn.startSignIn(paths, executorConfig(), body, { origin });
+      if (started.kind === "completed") started.refreshed = await Grants.refreshGrants(paths, {}, { dev: paths.dev });
+      return started;
+    }],
+    ["POST", ["v1", "executor", "sign-in", "complete"], async (request) => {
+      const done = await SignIn.completeSignIn(paths, executorConfig(), await readJson(request, 16 * 1024), { allowed: allowedOrigin });
+      return { ...done, refreshed: await Grants.refreshGrants(paths, {}, { dev: paths.dev }) };
+    }],
+    ["POST", ["v1", "executor", "sign-in", "submit"], async (request) => {
+      const done = await SignIn.submitSignIn(paths, executorConfig(), await readJson(request, 64 * 1024));
+      return { ...done, refreshed: await Grants.refreshGrants(paths, {}, { dev: paths.dev }) };
+    }],
+    ["GET", ["v1", "executor", "sign-in-keys"], () => SignIn.listSignInKeys(executorConfig())],
+    ["PUT", ["v1", "executor", "sign-in-keys", ":family"], async (request, params) => SignIn.saveSignInKey(executorConfig(), params.family, await readJson(request, 4096))],
+    ["DELETE", ["v1", "executor", "sign-in-keys", ":family"], (_request, params) => SignIn.removeSignInKey(executorConfig(), params.family)],
+    ["POST", ["v1", "executor", "accounts", ":id", "rename"], async (request, params) => SignIn.renameAccount(executorConfig(), params.id, await readJson(request, 1024))],
     ["GET", ["v1", "executor", "connections", ":id"], async (_request, params) => {
       const state = await Executor.connectionState(paths, executorConfig(), params.id);
       // A newly connected account: Bots granted its app get their tools now, not at the next save.
@@ -642,7 +683,6 @@ export async function startControlServer({
       const result = await Executor.disconnect(paths, executorConfig(), await readJson(request));
       return { ...result, refreshed: await Grants.refreshGrants(paths, {}, { dev: paths.dev }) };
     }],
-    ["POST", ["v1", "executor", "dashboard-link"], async (request) => Executor.dashboardLink(executorConfig(), await readJson(request))],
     // Per-Bot grants (grants.mjs): one request applies a grant end to end; DELETE revokes all.
     ["GET", ["v1", "connectors"], () => Grants.connectorsOverview(paths)],
     ["POST", ["v1", "connectors", "refresh"], async (request) => {
@@ -786,6 +826,7 @@ export async function startControlServer({
     ...rulesRoutes({ paths, answerer: rulesAnswerer, claims: ruleClaims, readJson }),
     ...handoffsRoutes({ worker: handoffWorker, readJson }),
     ...roomsRoutes({ host: roomHost, readJson }),
+    ...draftsRoutes({ paths, connect: t3Connect, readJson, schedule: (run, ms) => scheduleSweep(() => (closed ? undefined : run()), ms), log }),
     ...chatsRoutes({ paths, connect: t3Connect, inUse: handoffWorker === null ? null : (botId, threadId) => handoffWorker.chatInUse(botId, threadId), schedule: (run, ms) => scheduleSweep(() => (closed ? undefined : run()), ms), log: (message) => onError(new Error(message)) }),
     // Phones (devices.mjs; docs/hld/phone-loop.md §7.6 to §7.8). The claim itself (no bearer) is
     // answered before the bearer check, below.
@@ -1018,8 +1059,9 @@ export async function startControlServer({
       const scopes = device === null ? ALL_SCOPES : device.scopes;
       // Every route has a scope (scopes.mjs); none means refused (fail closed).
       if (route.scope === null || !scopes.includes(route.scope)) return send(response, 403, { error: LOCAL_ONLY_MESSAGE, code: "local_only", scope: route.scope }, cors);
-      const context = { device, deviceId: device?.id ?? null, remote: isRemote, can: (scope) => scopes.includes(scope) };
+      const context = { device, deviceId: device?.id ?? null, remote: isRemote, can: (scope) => scopes.includes(scope), cors, origin: origin ?? null };
       const result = await route.handler(request, route.params, context);
+      if (result instanceof EventStream) return result.start(request, response);
       if (result instanceof Bots.Reply) return send(response, 200, result.body, { ...cors, ...result.headers });
       return send(response, 200, result, cors);
     } catch (error) {
@@ -1059,6 +1101,7 @@ export async function startControlServer({
   if (typeof deviceSessions?.reconcile === "function") scheduleSweep(reconcileDevices, 3_000);
   server.on("close", () => {
     closed = true;
+    executorLive.close();
     if (codexTimer !== null) clearInterval(codexTimer);
     clearInterval(pruneTimer);
   });

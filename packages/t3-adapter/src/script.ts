@@ -38,6 +38,7 @@ import { RpcClient, RpcSerialization } from "effect/rpc";
 import { Socket } from "effect/socket";
 
 import { toThreadChatView } from "./chatView.ts";
+import { runDraftTurn, type DraftTurnInput, type DraftTurnResult } from "./draftTurn.ts";
 import { toT3ProviderInstance, toT3RuntimeMode } from "./modes.ts";
 import { userMessagesIn } from "./olderMessages.ts";
 import { pendingApprovalTarget } from "./policy.ts";
@@ -70,6 +71,7 @@ import { reservedServerReason } from "./reservedHosts.ts";
 import { newId } from "./uuid.ts";
 
 export { TERMINAL_RUN_STATUSES } from "./threadView.ts";
+export { DraftTurnError, runDraftTurn, type DraftTurnIds, type DraftTurnInput, type DraftTurnOps, type DraftTurnResult } from "./draftTurn.ts";
 export type { ThreadItemView, ThreadView } from "./threadView.ts";
 /** @deprecated names kept for existing scripts: the same plain types as the live thread slice. */
 export type ScriptThreadView = ThreadView;
@@ -728,6 +730,14 @@ export interface RoutinesSession {
   readonly launchThread: (input: { readonly projectId: string; readonly title: string; readonly model: ModelRef }) => Promise<string>;
   readonly deleteProject: (projectId: string) => Promise<void>;
   readonly threadUsage: (threadId: string) => Promise<{ readonly runs: ReadonlyArray<{ readonly id: string }>; readonly turns: ReadonlyArray<{ readonly runId: string | null; readonly tokens: number | null; readonly partial: boolean }> }>;
+  /**
+   * The launcher's "Describe a Bot" turn (`POST /v1/drafts`, draftTurn.ts): a project on the given
+   * fresh folder, one Supervised chat on `model` with `prompt` as its first message, every approval
+   * declined and every question or secret turned down, the final reply read once the run is final;
+   * the run interrupted at `timeoutMs`. The chat and the project are deleted in every case. Rejects
+   * with a `DraftTurnError` (its `draft`: the ids, for the caller's transcript cleanup).
+   */
+  readonly draftTurn: (input: DraftTurnInput) => Promise<DraftTurnResult>;
 }
 
 /** What `chatRecord` reads. */
@@ -821,6 +831,21 @@ export function withRoutinesSession<A>(options: ScriptOptions, body: (session: R
           threadUsage: (threadId) =>
             Effect.runPromise(
               client.threadRecordUsage(threadId).pipe(Effect.map(seatUsageOf)),
+            ),
+          draftTurn: (input) =>
+            runDraftTurn(
+              {
+                ensureProject: (project) => Effect.runPromise(client.ensureProject(project).pipe(Effect.map(String), Effect.mapError(scriptError))),
+                launchThread: (thread) => Effect.runPromise(client.launchThread({ ...thread, runtimeMode: RUNTIME_MODES.supervised }).pipe(Effect.map(String))),
+                thread: (threadId) => Effect.runPromise(client.thread(threadId).pipe(Effect.mapError(scriptError))),
+                respond: (threadId, requestId, decision) => Effect.runPromise(client.respond(threadId, requestId, decision)),
+                declineSecret: (threadId, turnItemId) => Effect.runPromise(client.answerSecret(threadId, turnItemId, "decline")),
+                interrupt: (threadId) => Effect.runPromise(client.interrupt(threadId)),
+                nativeIds: (threadId) => Effect.runPromise(client.threadProjectionJson(threadId).pipe(Effect.map(nativeSessionIds), Effect.mapError(scriptError))),
+                deleteThread: (threadId) => Effect.runPromise(client.deleteThread(threadId)),
+                deleteProject: (projectId) => Effect.runPromise(client.deleteProject(projectId).pipe(Effect.mapError(scriptError))),
+              },
+              input,
             ),
         }),
       catch: scriptError,

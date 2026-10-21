@@ -867,9 +867,18 @@ try {
     { waitFor: "[data-testid=template-tiles]" },
     ...dark,
     { sleep: 1_200 },
-    json("new-bot", "return { tiles: document.querySelectorAll('[data-testid^=template-create-]').length, customize: document.querySelectorAll('[data-testid^=template-more-]').length, form: !!document.querySelector('[data-testid=new-bot-form]'), kbd: document.querySelectorAll('[data-testid=template-gallery] kbd').length };"),
+    json("new-bot", "return { tiles: document.querySelectorAll('[data-testid^=template-create-]').length, customize: document.querySelectorAll('[data-testid^=template-more-]').length, form: !!document.querySelector('[data-testid=new-bot-form]'), kbd: document.querySelectorAll('[data-testid=template-gallery] kbd').length, search: !!document.querySelector('[data-testid=template-search]'), chips: document.querySelectorAll('[data-testid^=template-category-]').length, describe: !!document.querySelector('[data-testid=template-describe]') };"),
     countIn("count:new-bot-1440", "[data-testid=main-pane]", true),
     ...shots("m5b-new-bot-1440"),
+    // The catalog's search and chips filter the rows (bot-kit catalog.ts).
+    { type: ["[data-testid=template-search]", "meeting"] },
+    { sleep: 500 },
+    json("new-bot-search", "return [...document.querySelectorAll('[data-testid^=template-create-]')].map((b) => b.getAttribute('data-testid'));"),
+    { goto: `${web}/bots/new` },
+    { waitFor: "[data-testid=template-category-Learning]" },
+    { click: "[data-testid=template-category-Learning]" },
+    { sleep: 500 },
+    json("new-bot-chip", "return [...document.querySelectorAll('[data-testid^=template-create-]')].map((b) => b.getAttribute('data-testid'));"),
     { goto: `${web}/bots/new/inbox-triage` },
     { waitFor: "[data-testid=new-bot-form]" },
     ...dark,
@@ -943,10 +952,16 @@ try {
   // buttons (the counter took a 7-line card as one control), plus two section titles and the one
   // promise. The owner asked for the "when · apps" line back (one per row); the counter takes it and
   // its two parts as three.
-  check(`8: New Bot at 1440 has ${m5bCounts["new-bot-1440"]?.total} elements (four template rows: face, name, two lines, Customize, Create; Start blank, New room; the promise once)`, (m5bCounts["new-bot-1440"]?.total ?? 99) <= 41, m5bCounts["new-bot-1440"]?.items);
+  // Re-baselined for the catalog (feat/bot-catalog): twelve rows, the search and the chips, and the Describe row.
+  check(`8: New Bot at 1440 has ${m5bCounts["new-bot-1440"]?.total} elements (twelve template rows: face, name, two lines, Customize, Create; the search and seven chips; Start blank, New room, Describe; the promise once)`, (m5bCounts["new-bot-1440"]?.total ?? 999) <= 50, m5bCounts["new-bot-1440"]?.items);
   check(`8: the short form has ${m5bCounts["customize-1440"]?.total} elements (the full form was ~60 by hand)`, (m5bCounts["customize-1440"]?.total ?? 99) <= 24, m5bCounts["customize-1440"]?.items);
-  const gallery = m5b.get("new-bot") as { tiles: number; customize: number; form: boolean; kbd: number } | undefined;
-  check("8: New Bot shows four one-tap rows, each with Customize in its ⋯, no form, no key hints", gallery?.tiles === 4 && gallery.customize === 4 && !gallery.form && gallery.kbd === 0, gallery);
+  const gallery = m5b.get("new-bot") as { tiles: number; customize: number; form: boolean; kbd: number; search: boolean; chips: number; describe: boolean } | undefined;
+  check("8: New Bot shows twelve one-tap rows, each with Customize in its ⋯, no form, no key hints", gallery?.tiles === 12 && gallery.customize === 12 && !gallery.form && gallery.kbd === 0, gallery);
+  check("8: …under a search and category chips (All and six), with Describe the Bot you want at the end", gallery?.search === true && gallery.chips === 7 && gallery.describe === true, gallery);
+  const searched = m5b.get("new-bot-search") as Array<string> | undefined;
+  check("8: searching 'meeting' leaves Meeting Prep", searched?.includes("template-create-meeting-prep") === true && searched.length < 12, searched);
+  const chipped = m5b.get("new-bot-chip") as Array<string> | undefined;
+  check("8: the Learning chip leaves Research Analyst and Study Buddy", JSON.stringify(chipped) === JSON.stringify(["template-create-research-analyst", "template-create-study-buddy"]), chipped);
   const form = m5b.get("form") as { fields: Array<string>; hidden: Array<string>; more: boolean; asks: string | null } | undefined;
   check("8: Customize: name, what it does, one avatar button and the model; the rest under More options", form?.fields.length === 4 && form.hidden.length === 0 && form.more, form);
   check("8/S4: the form keeps its one 'asks before it acts' line", /asks before it acts/.test(form?.asks ?? ""), form?.asks);

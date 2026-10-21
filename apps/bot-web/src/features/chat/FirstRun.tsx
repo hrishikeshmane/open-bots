@@ -18,16 +18,17 @@ import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { ArrowUpIcon, CheckIcon } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useShell } from "../../app/shell/ShellContext";
 import { launcherControlClient } from "../../connection/control";
 import { renameBot, restartSessionsForEdit, storeFirstRun } from "../../lib/bots";
 import { useConnectorCatalog, useExecutor } from "../../lib/connectors";
+import { connectCard } from "../connectors/AppCard";
+import { useAppCards } from "../connectors/appsModel";
+import { openConnectApps } from "../connectors/dialogStore";
 import { AppMark } from "../connectors/parts";
 
-/** The apps dialog the sidebar pill opens, loaded on first open. */
-const ConnectAppsDialog = lazy(() => import("../connectors/ConnectAppsPage").then((module) => ({ default: module.ConnectAppsDialog })));
 
 /** What each offered app does, in Grok's one line. */
 const APP_LINES: Readonly<Record<string, string>> = {
@@ -41,7 +42,8 @@ export interface FirstRunContext {
   /** This computer can't run apps: the cards say so instead of offering Connect. */
   readonly appsElsewhere: boolean;
   readonly connected: ReadonlySet<string>;
-  readonly openApps: () => void;
+  /** Connect on a card: Connect apps opens at that app and its sign-in starts (apps-v2 §5). */
+  readonly openApps: (slug: string) => void;
   /** Phones don't pull the keyboard up by themselves. */
   readonly autoFocus: boolean;
 }
@@ -145,20 +147,20 @@ export function useFirstRun(input: { readonly record: BotRecord | null; readonly
   const catalog = useConnectorCatalog();
   const apps = "value" in catalog ? (catalog.value?.apps ?? null) : null;
   const connected = useMemo(() => new Set((apps ?? []).filter((app) => app.state === "connected").map((app) => app.slug)), [apps]);
-  const [appsOpen, setAppsOpen] = useState(false);
-  const [appsLoaded, setAppsLoaded] = useState(false);
-  const openApps = useCallback(() => {
-    setAppsLoaded(true);
-    setAppsOpen(true);
-  }, []);
+  const { cards } = useAppCards(status);
+  const openApps = useCallback(
+    (slug: string) => {
+      const card = (cards ?? []).find((candidate) => candidate.key === `entry:${slug}` || candidate.app?.slug === slug) ?? null;
+      openConnectApps(card === null ? { kind: "grid" } : { kind: "detail", key: card.key });
+      // Started during the click, so its window may open.
+      if (card !== null && (card.state === "connect" || card.state === "not_signed_in" || card.state === "signed_out")) void connectCard(card, status);
+    },
+    [cards, status],
+  );
   const appsElsewhere = appsHostProblem(status) !== null;
   const autoFocus = shell.mode !== "phone";
   const context = useMemo((): FirstRunContext | null => (current === null ? null : { answer, appsElsewhere, connected, openApps, autoFocus }), [current, answer, appsElsewhere, connected, openApps, autoFocus]);
-  const dialog: ReactNode = appsLoaded ? (
-    <Suspense fallback={null}>
-      <ConnectAppsDialog onOpenChange={setAppsOpen} open={appsOpen} />
-    </Suspense>
-  ) : null;
+  const dialog: ReactNode = null;
   return { rows, active: current !== null && bubbles.length > 0, waiting: firstRunWaiting(current), skip, context, dialog };
 }
 
@@ -284,7 +286,7 @@ function FirstRunApp(props: { readonly slug: string; readonly context: FirstRunC
           Connected
         </Badge>
       ) : (
-        <Button className="rounded-full max-md:h-11" data-testid="first-run-connect" disabled={context === null} onClick={() => context?.openApps()} size="sm" variant="secondary">
+        <Button className="rounded-full max-md:h-11" data-testid="first-run-connect" disabled={context === null} onClick={() => context?.openApps(slug)} size="sm" variant="secondary">
           Connect
         </Button>
       )}

@@ -112,6 +112,12 @@ function named(name: string, input: string, dirs: ReadonlyArray<string>): Select
 export const INTRO_MARKER_LINE = /^\s*\[open-bots intro\][^\S\r\n]*(?:\r?\n|$)/;
 
 /**
+ * The launcher's "Describe a Bot" turn (`POST /v1/drafts`): its prompt's first line is exactly
+ * this (bot-kit `bots/describe.ts` DESCRIBE_MARKER, kept in step by hand).
+ */
+export const DESCRIBE_MARKER_LINE = /^\s*\[open-bots describe\][^\S\r\n]*(?:\r?\n|$)/;
+
+/**
  * A handoff or an answer the OpenBots launcher delivered (bot-kit handoffs envelope): `<handoff-N …>`
  * with the task in `<task-N>`, or `<answer-N …>` with the answer in `<context-N>`. Kept in step by
  * hand (this package doesn't depend on bot-kit).
@@ -169,6 +175,8 @@ export function selectScript(prompt: string, options: SelectOptions = {}): Selec
   }
   // A new Bot's intro answers with a role summary and a question card, like a real Bot would.
   if (INTRO_MARKER_LINE.test(prompt)) return named("intro", "", dirs);
+  // A "Describe a Bot" draft answers with one JSON object, like the model the launcher asks.
+  if (DESCRIBE_MARKER_LINE.test(prompt)) return named("describe", "", dirs);
   const scenario = parseScenario(prompt);
   switch (scenario.kind) {
     case "list":

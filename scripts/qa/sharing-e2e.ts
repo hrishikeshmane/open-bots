@@ -215,6 +215,9 @@ try {
   check("c: every template row says what it does; when it runs and which apps are its tooltip and name", cards.length === BOT_TEMPLATES.length && cards.every((card) => card.does && card.runs && card.apps && card.title?.startsWith(`${card.runs} · ${card.apps}`) && card.label?.includes(`When: ${card.runs}`)), cards);
   check("c: and the page says once that nothing sends until you approve it", JSON.stringify(promises) === JSON.stringify(["Nothing sends until you approve it."]), promises);
   check("c: the chief of staff row", cards[0]?.runs === "Weekdays at 7:30 AM · 2 more" && cards[0]?.apps === "Gmail, Google Calendar, Slack", cards[0]);
+  // The catalog (feat/bot-catalog): twelve rows under a search; a new job reads only, optionally.
+  check("c: New Bot has the catalog's twelve rows and its search", cards.length === 12 && (await page.evaluate("!!document.querySelector('[data-testid=template-search]')")) === true, cards.length);
+  check("c: the meeting prep row", cards.find((card) => card.id === "template-create-meeting-prep")?.runs?.startsWith("Weekdays at 4:30 PM") === true, cards.find((card) => card.id === "template-create-meeting-prep"));
   await shot(page, "templates-1440");
 
   // ---- b: unsigned, unproven and tampered files ------------------------------------------------

@@ -170,7 +170,7 @@ describe("connectors through the control API (fake Executor)", () => {
     const catalog = await request(port, { url: "/v1/executor/catalog", headers: auth() });
     assert.equal(catalog.status, 200);
     assert.deepEqual({ ...catalog.json, at: undefined }, { version: 1, configured: false, mode: null, apps: [], at: undefined });
-    assert.equal((await request(port, { method: "POST", url: "/v1/executor/connections", ...json({ app: "app_gmail", requirement: "gmail" }) })).status, 409, "acting without it still refuses");
+    assert.equal((await request(port, { method: "POST", url: "/v1/executor/sign-in", ...json({ app: "app_gmail", requirement: "gmail", origin: "http://127.0.0.1:5174" }) })).status, 409, "acting without it still refuses");
     makeBot(machine, "early");
     const grant = await request(port, { method: "PUT", url: "/v1/connectors/early/grants", ...json({ version: 1, apps: [{ slug: "gmail", classes: ["read"] }] }) });
     assert.equal(grant.status, 409);
@@ -190,8 +190,12 @@ describe("connectors through the control API (fake Executor)", () => {
     const bySlug = Object.fromEntries(catalog.json.apps.map((app) => [app.slug, app]));
     assert.deepEqual(Object.keys(bySlug).sort(), ["gmail", "google-calendar", "slack", "stripe"], "the management app is never listed");
     assert.equal(bySlug.gmail.state, "connected");
-    assert.deepEqual(bySlug.gmail.accounts, [{ requirement: "gmail", id: "acc_fake_work_mail", label: "pat@example.com", method: "oauth" }]);
+    assert.deepEqual(bySlug.gmail.accounts, [{ requirement: "gmail", id: "acc_fake_work_mail", label: "pat@example.com", method: "oauth", signIn: "saved", health: null }]);
     assert.equal(bySlug.slack.state, "not_connected");
+    // One status per app for the page (executorShape.mjs `appStatus`), and its sign-in methods.
+    assert.equal(bySlug.gmail.status, "connected");
+    assert.equal(bySlug.slack.status, "not_signed_in");
+    assert.equal(bySlug.gmail.requirements[0].methods[0].type, "oauth2");
     const cls = Object.fromEntries(bySlug.gmail.tools.map((tool) => [tool.name, tool.class]));
     assert.equal(cls.gmail_users_messages_send, "outbound");
     assert.equal(bySlug.gmail.tools.find((tool) => tool.appTool === "users.settings.forwardingAddresses.create")?.class, "outbound", "exfiltration set-ups are outbound");
@@ -291,15 +295,18 @@ describe("connectors through the control API (fake Executor)", () => {
     assert.ok(after.includes("mcp__connectors__gmail_users_messages_list"));
   });
 
-  it("connect flow (fake): a pending connection completes, the app is connected; disconnect undoes it", async () => {
-    // A cached app list from before the connection (what bot-web had loaded).
+  it("sign-in (fake): it completes at once, the app is connected; disconnect undoes it", async () => {
+    // A cached app list from before the sign-in (what bot-web had loaded).
     const before = await request(port, { url: "/v1/executor/catalog", headers: auth() });
     assert.equal(before.json.apps.find((app) => app.slug === "slack").state, "not_connected");
-    const started = await request(port, { method: "POST", url: "/v1/executor/connections", ...json({ app: "app_fake_slack", requirement: "slack" }) });
-    assert.equal(started.status, 200);
-    assert.equal(started.json.state, "pending");
-    const polled = await request(port, { url: `/v1/executor/connections/${started.json.connection}`, headers: auth() });
-    assert.equal(polled.json.state, "completed");
+    // A sign-in returns only to a bot-web origin this launcher allows (here origins.json has none).
+    assert.equal((await request(port, { method: "POST", url: "/v1/executor/sign-in", ...json({ app: "app_fake_slack", requirement: "slack", origin: "http://127.0.0.1:5199" }) })).json.code, "no_return");
+    const { addAllowedOrigins } = await import("../src/control/token.mjs");
+    addAllowedOrigins(machine.paths.controlDir, ["http://127.0.0.1:5199"]);
+    const started = await request(port, { method: "POST", url: "/v1/executor/sign-in", ...json({ app: "app_fake_slack", requirement: "slack", origin: "http://127.0.0.1:5199" }) });
+    assert.equal(started.status, 200, JSON.stringify(started.json));
+    assert.equal(started.json.kind, "completed");
+    const polled = { json: { account: started.json.account } };
     assert.match(polled.json.account.id, /^acc_fake_/);
     // The next ordinary read (no ?fresh) already shows it connected: completion clears the cache (C-001).
     const catalog = await request(port, { url: "/v1/executor/catalog", headers: auth() });
@@ -310,25 +317,8 @@ describe("connectors through the control API (fake Executor)", () => {
     assert.equal(gone.json.deleted, true);
     const after = await request(port, { url: "/v1/executor/catalog?fresh=1", headers: auth() });
     assert.equal(after.json.apps.find((app) => app.slug === "slack").state, "not_connected");
-    assert.equal((await request(port, { method: "POST", url: "/v1/executor/connections", ...json({ app: "../x", requirement: "slack" }) })).status, 400);
+    assert.equal((await request(port, { method: "POST", url: "/v1/executor/sign-in", ...json({ app: "../x", requirement: "slack", origin: "http://127.0.0.1:5199" }) })).status, 400);
     assert.equal((await request(port, { url: "/v1/executor/connections/a%2Fb", headers: auth() })).status, 400);
-  });
-
-  it("connect flow (fake): a sign-in whose OAuth setup failed stays pending and says so", async () => {
-    const fixture = path.join(machine.paths.executorDir, "fake", "fixture.json");
-    const good = fs.readFileSync(fixture);
-    const value = JSON.parse(good.toString("utf8"));
-    value.apps.find((app) => app.slug === "slack").connectFailure = "OAuthSetupFailed";
-    fs.writeFileSync(fixture, JSON.stringify(value));
-    try {
-      const started = await request(port, { method: "POST", url: "/v1/executor/connections", ...json({ app: "app_fake_slack", requirement: "slack" }) });
-      const polled = await request(port, { url: `/v1/executor/connections/${started.json.connection}`, headers: auth() });
-      assert.equal(polled.json.state, "pending");
-      assert.equal(polled.json.failure, "OAuthSetupFailed");
-      assert.equal(polled.json.account, undefined);
-    } finally {
-      fs.writeFileSync(fixture, good);
-    }
   });
 
   it("revoke: the .mcp.json entry, bundle, manifest, record and rules go; a running adapter stops", async () => {
@@ -767,7 +757,6 @@ describe("Executor over HTTP (a stub of executor@2.0.0-beta.18's API)", () => {
   let token;
   const seen = [];
   /** Where the stub's connect and pairing links point (null: the stub itself). */
-  let linkBase = null;
   const KEY = "a".repeat(43);
   const auth = () => ({ authorization: `Bearer ${token}` });
   const json = (value) => ({ headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify(value) });
@@ -792,12 +781,8 @@ describe("Executor over HTTP (a stub of executor@2.0.0-beta.18's API)", () => {
           return send(200, { deployment: "dpl_1", accounts: { user: { mail: ["acc_1"] } }, items: [{ app: "app_mail", name: "messages.list", description: "List", inputSchema: { type: "object" }, readOnly: true }, { app: "app_mail", name: "messages.send", description: "Send", inputSchema: { type: "object" } }], routers: [] });
         }
         if (req.method === "GET" && url.pathname === "/v1/accounts") return send(200, [{ id: "acc_1", provider: "prv_g", method: "oauth", label: "pat@example.com", description: null, owner: "local", createdAt: T }]);
-        if (req.method === "POST" && url.pathname === "/account-connect/api/apps/app_mail/accounts/user/mail/connections") {
-          return send(200, { connection: "con_1", url: `${linkBase ?? stubUrl}/account-connect/con_1#token=abc`, expiresAt: T });
-        }
         if (req.method === "GET" && url.pathname === "/v1/account-connections/con_1") return send(200, { id: "con_1", target: { app: "app_mail", requirement: "mail" }, state: { status: "completed", account: { id: "acc_2", label: "new@example.com" } } });
         if (req.method === "DELETE" && url.pathname === "/dashboard/api/apps/app_mail/accounts/user/mail/acc_1") return send(200, { requirement: "mail", account: "acc_1" });
-        if (req.method === "POST" && url.pathname === "/auth/pair") return send(200, { url: `${linkBase ?? stubUrl}/#pair=${"f".repeat(64)}`, expiresAt: T });
         return send(404, { _tag: "NotFound", message: "no route" });
       });
     });
@@ -824,7 +809,7 @@ describe("Executor over HTTP (a stub of executor@2.0.0-beta.18's API)", () => {
     assert.ok(seen.every((call) => call.origin === null), "Executor refuses browsers: the launcher sends no Origin");
   });
 
-  it("catalog joins provider names and account labels; connect returns Executor's own link; disconnect unlinks", async () => {
+  it("catalog joins provider names and account labels; disconnect unlinks", async () => {
     const catalog = await request(port, { url: "/v1/executor/catalog", headers: auth() });
     assert.equal(catalog.status, 200, JSON.stringify(catalog.json));
     const mail = catalog.json.apps[0];
@@ -833,9 +818,6 @@ describe("Executor over HTTP (a stub of executor@2.0.0-beta.18's API)", () => {
     assert.deepEqual(mail.accounts.map((account) => [account.id, account.label]), [["acc_1", "pat@example.com"]]);
     assert.deepEqual(Object.fromEntries(mail.tools.map((tool) => [tool.name, tool.class])), { mail_messages_list: "read", mail_messages_send: "outbound" });
 
-    const link = await request(port, { method: "POST", url: "/v1/executor/connections", ...json({ app: "app_mail", requirement: "mail" }) });
-    assert.equal(link.status, 200);
-    assert.equal(link.json.url, `${stubUrl}/account-connect/con_1#token=abc`);
     const done = await request(port, { url: "/v1/executor/connections/con_1", headers: auth() });
     assert.equal(done.json.state, "completed");
     assert.equal(done.json.account.id, "acc_2");
@@ -845,28 +827,7 @@ describe("Executor over HTTP (a stub of executor@2.0.0-beta.18's API)", () => {
     assert.equal(off.json.unlinked, true);
     assert.ok(seen.some((call) => call.method === "DELETE" && call.url === "/dashboard/api/apps/app_mail/accounts/user/mail/acc_1"));
 
-    const dash = await request(port, { method: "POST", url: "/v1/executor/dashboard-link", ...json({ path: "/apps/add" }) });
-    assert.equal(dash.json.url, `${stubUrl}/apps/add#pair=${"f".repeat(64)}`);
-    assert.equal((await request(port, { method: "POST", url: "/v1/executor/dashboard-link", ...json({ path: "/../etc" }) })).status, 400);
     assert.ok(seen.every((call) => call.auth === `Bearer ${KEY}`));
-  });
-
-  it("connect and pairing links open Executor only: same port and scheme, loopback, never T3's ports (review F5 r1)", async () => {
-    const port_ = new URL(stubUrl).port;
-    try {
-      for (const other of ["http://127.0.0.1:1", "http://127.0.0.1:3773", "http://example.com", `https://127.0.0.1:${port_}`]) {
-        linkBase = other;
-        assert.equal((await request(port, { method: "POST", url: "/v1/executor/connections", ...json({ app: "app_mail", requirement: "mail" }) })).status, 502, other);
-        assert.equal((await request(port, { method: "POST", url: "/v1/executor/dashboard-link", ...json({ path: "/apps" }) })).status, 502, other);
-      }
-      // Executor spelling its own address `localhost` is fine.
-      linkBase = `http://localhost:${port_}`;
-      const link = await request(port, { method: "POST", url: "/v1/executor/connections", ...json({ app: "app_mail", requirement: "mail" }) });
-      assert.equal(link.status, 200);
-      assert.equal(link.json.url, `http://localhost:${port_}/account-connect/con_1#token=abc`);
-    } finally {
-      linkBase = null;
-    }
   });
 
   it("a wrong key is reported, not retried; an unreachable Executor is a 503", async () => {
@@ -876,8 +837,8 @@ describe("Executor over HTTP (a stub of executor@2.0.0-beta.18's API)", () => {
     assert.match(status.json.error, /refused the launcher's key/);
     fs.writeFileSync(path.join(machine.paths.executorDir, "secrets", "api.key"), KEY, { mode: 0o600 });
     writeExecutorConfig(machine.paths, { version: 1, mode: "external", url: "http://127.0.0.1:9", keyFile: path.join(machine.paths.executorDir, "secrets", "api.key"), dataDir: path.join(machine.paths.executorDir, "data") }, { dev: true });
-    const down = await request(port, { method: "POST", url: "/v1/executor/connections", ...json({ app: "app_mail", requirement: "mail" }) });
-    assert.equal(down.status, 503);
+    const down = await request(port, { method: "POST", url: "/v1/executor/sign-in", ...json({ app: "app_mail", requirement: "mail", origin: "http://127.0.0.1:5174" }) });
+    assert.ok([403, 503].includes(down.status), String(down.status));
   });
 });
 

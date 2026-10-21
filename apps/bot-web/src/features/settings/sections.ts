@@ -40,6 +40,8 @@ const ANCHORS: Readonly<Record<string, SettingsSectionId>> = {
   apps: "advanced",
   servers: "advanced",
   diagnostics: "advanced",
+  "apps-runtime": "advanced",
+  "sign-in-keys": "advanced",
 };
 
 export function settingsSectionOf(hash: string | null | undefined): SettingsSectionId {

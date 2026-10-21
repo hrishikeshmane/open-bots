@@ -190,7 +190,7 @@ describe("appAttention (C-003)", () => {
   const of = (state: CatalogApp["state"], reason?: string) => appAttention({ state, name: "Notion", ...(reason === undefined ? {} : { reason }) });
 
   it("says what is wrong without Executor's tags, and offers only the action that fixes it", () => {
-    expect(of("unhealthy", "AppNotDeployed")).toEqual({ line: "Not added yet: set it up in the apps dashboard", action: "add-in-executor" });
+    expect(of("unhealthy", "AppNotDeployed")).toEqual({ line: "Not set up yet: add it in Connect apps", action: "add-in-executor" });
     expect(of("not_installed", "not_found").action).toBe("add-in-executor");
     expect(of("unhealthy", "AuthExpired")).toEqual({ line: "Sign-in expired: connect it again", action: "reconnect" });
     expect(of("unhealthy", "OAuthRefreshFailed").action).toBe("reconnect");

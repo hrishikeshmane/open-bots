@@ -14,6 +14,7 @@ import { useReadiness } from "../onboarding/useReadiness";
 import { t3 } from "../../connection/client";
 import { useConnectorCatalog, useConnectorsOverview, useExecutor } from "../../lib/connectors";
 import { useIsPhoneCredential } from "../../connection/control";
+import type { CatalogApp } from "@open-bots/bot-kit/control";
 import { AppMark } from "../connectors/parts";
 
 /**
@@ -129,24 +130,25 @@ function ProvidersRow(props: { readonly onNavigate?: (() => void) | undefined })
   );
 }
 
-/** "Gmail, Calendar · 2 connected", "Set up Executor", … for the Connect apps row (`~/lib/connectors`). */
-function useConnectAppsDetail(): { readonly detail: string; readonly attention: ReadonlyArray<string>; readonly connected: ReadonlyArray<string> } {
+/** "Gmail, Calendar · 2 connected", … for the Connect apps row (`~/lib/connectors`). */
+function useConnectAppsDetail(): { readonly detail: string; readonly attention: ReadonlyArray<string>; readonly connected: ReadonlyArray<CatalogApp>; readonly signedOut: ReadonlyArray<string> } {
   const executor = useExecutor();
   const catalog = useConnectorCatalog();
   const overview = useConnectorsOverview();
   const status = "value" in executor ? executor.value : null;
-  if (executor.status === "no-control") return { detail: "Any app with an MCP server", attention: [], connected: [] };
-  if (status !== null && !status.configured) return { detail: "Connect apps", attention: [], connected: [] };
-  if (status !== null && !status.reachable) return { detail: "Apps not answering", attention: [], connected: [] };
+  if (executor.status === "no-control") return { detail: "Gmail, Calendar, Notion and more", attention: [], connected: [], signedOut: [] };
+  if (status !== null && !status.configured) return { detail: "Connect apps", attention: [], connected: [], signedOut: [] };
+  if (status !== null && !status.reachable) return { detail: "Apps aren't running", attention: [], connected: [], signedOut: [] };
   const apps = "value" in catalog ? (catalog.value?.apps ?? []) : [];
   // Apps a Bot is granted that don't work now: flagged like the roster flags Bots that need you (C-007).
   const attention = appsNeedingAttention(apps, "value" in overview ? (overview.value ?? null) : null);
-  const connected = apps.filter((app) => app.state === "connected");
-  const slugs = connected.map((app) => app.slug);
-  if (attention.length > 0) return { detail: `${attention.join(", ")} ${attention.length === 1 ? "needs" : "need"} attention`, attention, connected: slugs };
-  if (connected.length === 0) return { detail: apps.length > 0 ? `${apps.length} to connect` : "Any app with an MCP server", attention, connected: slugs };
+  const connected = apps.filter((app) => app.state === "connected" || app.status === "signed_out");
+  // Signed out (apps-v2 §2.3): the amber dot too, and the pill's accessible name says it.
+  const signedOut = apps.filter((app) => app.status === "signed_out").map((app) => app.name);
+  if (attention.length > 0) return { detail: `${attention.join(", ")} ${attention.length === 1 ? "needs" : "need"} attention`, attention, connected, signedOut };
+  if (connected.length === 0) return { detail: apps.length > 0 ? `${apps.length} to connect` : "Gmail, Calendar, Notion and more", attention, connected, signedOut };
   const names = connected.slice(0, 2).map((app) => app.name).join(", ");
-  return { detail: `${names}${connected.length > 2 ? ` +${connected.length - 2}` : ""} · ${connected.length} connected`, attention, connected: slugs };
+  return { detail: `${names}${connected.length > 2 ? ` +${connected.length - 2}` : ""} · ${connected.length} connected`, attention, connected, signedOut };
 }
 
 /**
@@ -154,12 +156,15 @@ function useConnectAppsDetail(): { readonly detail: string; readonly attention: 
  * the connected apps' icons at its end, and an amber count while an app a Bot uses needs attention.
  */
 export function ConnectAppsPill(props: { readonly onOpen: () => void }) {
-  const { detail, attention, connected } = useConnectAppsDetail();
+  const { detail, attention, connected, signedOut } = useConnectAppsDetail();
   if (useIsPhoneCredential()) return null;
+  const flagged = new Set([...attention, ...signedOut]);
+  const label = ["Connect apps", connected.length > 0 ? `${connected.length} connected` : null, ...signedOut.map((name) => `${name} is signed out`)].filter(Boolean).join(", ");
   return (
     <button
+      aria-label={label}
       className="press flex h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-control px-3.5 text-[13px] font-medium text-strong hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-      data-attention={attention.length > 0 || undefined}
+      data-attention={flagged.size > 0 || undefined}
       data-testid="connect-apps"
       onClick={props.onOpen}
       title={detail}
@@ -168,16 +173,15 @@ export function ConnectAppsPill(props: { readonly onOpen: () => void }) {
       <span className="truncate">Connect apps</span>
       {connected.length > 0 ? (
         <span aria-hidden="true" className="flex shrink-0 -space-x-1">
-          {connected.slice(0, 3).map((slug) => (
-            <AppMark className="rounded-[5px] ring-2 ring-control" key={slug} size={16} slug={slug} />
+          {connected.slice(0, 3).map((app) => (
+            <AppMark className="rounded-[5px] ring-2 ring-control" icons={app.icons} key={app.id} size={16} slug={app.slug} />
           ))}
         </span>
       ) : null}
-      {attention.length > 0 ? (
+      {flagged.size > 0 ? (
         <span className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-warning-foreground" data-testid="connect-apps-attention">
           <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
-          {attention.length}
-          <span className="sr-only"> {attention.length === 1 ? "app needs" : "apps need"} attention</span>
+          {flagged.size}
         </span>
       ) : null}
     </button>

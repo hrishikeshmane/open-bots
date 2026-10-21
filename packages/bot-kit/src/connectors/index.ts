@@ -20,7 +20,8 @@ export { connectorApp, type ConnectorApp };
 export * from "./access.ts";
 export * from "./appRequest.ts";
 export * from "./appsSetup.ts";
-export * from "./googleSignIn.ts";
+export * from "./appsCatalog.ts";
+export * from "./appsCopy.ts";
 
 /** Every class, least to most consequential. */
 export const CLASS_ORDER: ReadonlyArray<ToolClassName> = ["read", "write", "outbound", "destructive", "financial"];
@@ -273,7 +274,7 @@ export function appsNeedingAttention(apps: ReadonlyArray<CatalogApp> | null, ove
   return (apps ?? []).filter((app) => granted.has(app.slug) && app.state !== "connected").map((app) => app.name);
 }
 
-/** What fixes an app that needs attention: sign in again, add it in Executor, or nothing to do here. */
+/** What fixes an app that needs attention: sign in again, add it again in Connect apps, or nothing to do here. */
 export type AttentionAction = "reconnect" | "add-in-executor" | null;
 
 /** Executor error tags that mean the sign-in itself is the problem (expired, revoked, missing). */
@@ -287,13 +288,13 @@ export function appAttention(app: Pick<CatalogApp, "state" | "reason" | "name">)
   const reason = app.reason ?? "";
   switch (app.state) {
     case "not_installed":
-      return { line: "Not added yet: set it up in the apps dashboard", action: "add-in-executor" };
+      return { line: "Not set up yet: add it in Connect apps", action: "add-in-executor" };
     case "blocked":
       return { line: "The apps vault's own management app: never given to Bots", action: null };
     case "unhealthy":
-      if (reason === "AppNotDeployed") return { line: "Not added yet: set it up in the apps dashboard", action: "add-in-executor" };
+      if (reason === "AppNotDeployed") return { line: "Not set up yet: add it in Connect apps", action: "add-in-executor" };
       if (reason === "account_mismatch") return { line: "The account a Bot is pinned to is no longer signed in", action: "reconnect" };
-      if (reason === "ambiguous_slug") return { line: "Two apps have this name: rename one in the apps dashboard", action: null };
+      if (reason === "ambiguous_slug") return { line: "Two apps have this name: remove one in Connect apps", action: null };
       if (reason.startsWith("router_errors")) return { line: "This app can't be reached right now: try again later", action: null };
       if (SIGN_IN_TAG.test(reason)) return { line: "Sign-in expired: connect it again", action: "reconnect" };
       return { line: "Unavailable right now: try again later", action: null };

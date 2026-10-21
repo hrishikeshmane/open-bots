@@ -2,7 +2,8 @@
  * F5: connectors. Apps reach Bots through Executor (the launcher fronts it) and the per-Bot
  * connectors-mcp adapter; data and actions come from `~/lib/connectors`.
  *
- *   /apps                       Connect apps: Executor's apps, their accounts, which Bots use them
+ *   /apps                       Connect apps: every app, its accounts, which Bots use them (and the dialog)
+ *   /apps/callback              our own sign-in return page (no shell)
  *   /bots/$slug/apps            a Bot's grants (app, account, classes); ?setup=1 after create
  *   /bots/$slug/apps/activity   the Bot's connector audit
  *
@@ -11,11 +12,28 @@
  */
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
 import { ActivityIcon, PlugIcon, ShieldCheckIcon } from "lucide-react";
+import { lazy, Suspense, useEffect, useState } from "react";
 
 import { defineFeature, type CommandContext } from "../../app/registry/types";
 import { isPhoneCredential } from "../../connection/control";
 import { computerOnlyPage } from "../connection/LocalOnly";
 import { AppsDetails } from "./AppsDetails";
+import { openConnectApps, useAppsDialog } from "./dialogStore";
+
+/** The one Connect apps dialog, loaded the first time anything opens it. */
+const ConnectAppsDialog = lazy(() => import("./ConnectAppsPage").then((module) => ({ default: module.ConnectAppsDialog })));
+function ConnectAppsOverlay() {
+  const { open } = useAppsDialog();
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    if (open) setLoaded(true);
+  }, [open]);
+  return loaded ? (
+    <Suspense fallback={null}>
+      <ConnectAppsDialog />
+    </Suspense>
+  ) : null;
+}
 
 const isBot = ({ selection }: CommandContext) => selection.kind === "bot";
 /** Connecting apps and granting them stay on the computer (a phone's token can't). */
@@ -24,17 +42,19 @@ const slugOf = ({ selection }: CommandContext) => (selection.kind === "bot" ? se
 
 export default defineFeature({
   id: "connectors",
-  routes: ({ shell }) => {
+  routes: ({ root, shell }) => {
     const page = (path: string, load: () => Promise<Record<string, unknown>>, name: string, computer?: string) => {
       const component = lazyRouteComponent(load as never, name as never);
       return createRoute({ getParentRoute: () => shell, path, component: computer === undefined ? component : computerOnlyPage(computer, component as never) });
     };
     return [
       page("/apps", () => import("./ConnectAppsPage"), "ConnectAppsPage", "Connect apps"),
+      createRoute({ getParentRoute: () => root, path: "/apps/callback", component: lazyRouteComponent(() => import("./AppsCallbackPage"), "AppsCallbackPage") }),
       page("/bots/$slug/apps", () => import("./BotAppsPage"), "BotAppsPage", "This Bot's apps"),
       page("/bots/$slug/apps/activity", () => import("./ActivityPage"), "ActivityPage"),
     ];
   },
+  overlays: [{ id: "connectors.dialog", component: ConnectAppsOverlay }],
   // After F3's Profile 20, Computer and usage 30, Routines 40 and Memory 50: the mockup's order stays whole.
   details: [{ id: "connectors.apps", order: 60, title: "Apps", bare: true, when: (selection) => selection.kind === "bot", component: AppsDetails }],
   commands: [
@@ -45,7 +65,7 @@ export default defineFeature({
       group: "Apps",
       keywords: ["gmail", "calendar", "slack", "executor", "connectors", "accounts", "sign in", "integrations"],
       when: onComputer,
-      run: ({ navigate }) => navigate("/apps"),
+      run: () => openConnectApps(),
     },
     {
       id: "connectors.bot-apps",

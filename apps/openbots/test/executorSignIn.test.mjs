@@ -1,0 +1,274 @@
+// Apps v2 §2 (research 22 §11 steps 1, 4, 5, 7): signing in inside OpenBots, end to end against the
+// fake Executor over HTTP and its fake authorization server (scripts/qa/fake-executor-http.mjs).
+// A browser sign-in returns to OpenBots' own /apps/callback; Google's apps need the owner's sign-in
+// key (one per issuer covers them all); a key is checked with the service before it is saved;
+// accounts can be added, renamed and signed in again.
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as http from "node:http";
+import * as os from "node:os";
+import * as path from "node:path";
+import { after, before, describe, it } from "node:test";
+
+import { startFakeExecutorHttp } from "../../../scripts/qa/fake-executor-http.mjs";
+import { controlPaths } from "../src/control/config.mjs";
+import { writeExecutorConfig } from "../src/control/executor.mjs";
+import { allowReturnOrigin, parseCallbackUrl, reasonCode, returnOrigin } from "../src/control/executorSignIn.mjs";
+import { managedCommand } from "../src/control/executorSidecar.mjs";
+import { startControlServer } from "../src/control/server.mjs";
+import { addAllowedOrigins, ensureControlToken } from "../src/control/token.mjs";
+import { resolveLayout } from "../src/paths.mjs";
+
+const WEB = "http://127.0.0.1:5399";
+const KEY = "s".repeat(43);
+
+function request(port, { method = "GET", url, headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: "127.0.0.1", port, method, path: url, headers: { host: `127.0.0.1:${port}`, ...headers } }, (res) => {
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("end", () => {
+        const raw = Buffer.concat(chunks).toString("utf8");
+        let json = null;
+        try {
+          json = raw ? JSON.parse(raw) : null;
+        } catch {
+          json = null;
+        }
+        resolve({ status: res.statusCode, json, headers: res.headers, raw });
+      });
+    });
+    req.on("error", reject);
+    if (body !== undefined) req.write(body);
+    req.end();
+  });
+}
+
+/** What a person does on the fake service's page: Allow (as `email`) or Deny; the browser lands on our return page. */
+async function decide(authorizationUrl, decision, email = "pat@example.com") {
+  const page = await fetch(authorizationUrl);
+  assert.equal(page.status, 200, "the service's sign-in page opens");
+  const authorize = new URL(authorizationUrl);
+  const decideUrl = new URL("/fake-auth/decide", authorize.origin);
+  decideUrl.searchParams.set("state", authorize.searchParams.get("state"));
+  decideUrl.searchParams.set("redirect_uri", authorize.searchParams.get("redirect_uri"));
+  decideUrl.searchParams.set("decision", decision);
+  decideUrl.searchParams.set("email", email);
+  const back = await fetch(decideUrl, { redirect: "manual" });
+  assert.equal(back.status, 302);
+  return back.headers.get("location");
+}
+
+describe("pure parts", () => {
+  it("a sign-in returns only to an allowed loopback bot-web origin, never a phone's", () => {
+    const allowed = (origin) => origin === WEB;
+    assert.equal(returnOrigin({ origin: WEB, allowed }), WEB);
+    assert.throws(() => returnOrigin({ origin: WEB, remote: true, allowed }), (error) => error.code === "phone");
+    assert.throws(() => returnOrigin({ origin: "http://127.0.0.1:5398", allowed }), (error) => error.code === "no_return");
+    assert.throws(() => returnOrigin({ origin: "https://box.tail1234.ts.net", allowed: () => true }), (error) => error.code === "no_return");
+    assert.throws(() => returnOrigin({ origin: undefined, allowed }), (error) => error.code === "no_return");
+  });
+
+  it("the return page's URL is our path on an allowed origin; the services' reasons have codes", () => {
+    const allowed = (origin) => origin === WEB;
+    assert.equal(parseCallbackUrl(`${WEB}/apps/callback?code=a&state=b`, { allowed }).searchParams.get("code"), "a");
+    for (const bad of [`${WEB}/apps/callbackx?code=a`, "http://127.0.0.1:5398/apps/callback?code=a", "https://evil.example/apps/callback?code=a", "nope", 7]) assert.throws(() => parseCallbackUrl(bad, { allowed }), /return page|origin/, String(bad));
+    assert.deepEqual(["access_denied", "denied", "redirect_uri_mismatch", "sign_in_expired", "scope_exceeded", "client_registration_required", "service_unavailable", "weird"].map(reasonCode), ["cancelled", "cancelled", "redirect_mismatch", "expired", "missing_permission", "client_required", "down", "failed"]);
+  });
+});
+
+describe("a managed Executor learns a new return origin once", () => {
+  it("bot-web's registered origins are in EXECUTOR_URL_ALLOW_HTTP_ORIGINS from the start; another is recorded and Executor restarts", async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-origins-")));
+    try {
+      const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(root, "state") } });
+      fs.mkdirSync(layout.root, { recursive: true });
+      const paths = controlPaths(layout, { home: root });
+      addAllowedOrigins(paths.controlDir, [WEB, "https://box.tail1234.ts.net"]);
+      const config = writeExecutorConfig(paths, { version: 1, mode: "managed" }, { dev: true });
+      const runtime = { runtime: { binary: "/x/executor" } };
+      assert.equal(managedCommand(paths, config, runtime).env.EXECUTOR_URL_ALLOW_HTTP_ORIGINS, JSON.stringify([WEB]), "loopback http origins only");
+      let restarts = 0;
+      assert.equal(await allowReturnOrigin(paths, config, WEB, { restart: async () => restarts++ }), config);
+      assert.equal(restarts, 0, "already allowed: no restart");
+      const next = await allowReturnOrigin(paths, config, "http://localhost:5399", { restart: async () => restarts++ });
+      assert.equal(restarts, 1);
+      assert.deepEqual(next.callbackOrigins, ["http://localhost:5399"]);
+      assert.deepEqual(JSON.parse(managedCommand(paths, next, runtime).env.EXECUTOR_URL_ALLOW_HTTP_ORIGINS).sort(), ["http://127.0.0.1:5399", "http://localhost:5399"]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("signing in against the fake Executor over HTTP", () => {
+  let root;
+  let paths;
+  let fake;
+  let server;
+  let port;
+  let token;
+  const browser = () => ({ authorization: `Bearer ${token}`, "content-type": "application/json", origin: WEB });
+  const post = (url, value, headers = browser()) => request(port, { method: "POST", url, headers, body: JSON.stringify(value) });
+  const catalog = async () => (await request(port, { url: "/v1/executor/catalog?fresh=1", headers: browser() })).json;
+  const appOf = async (slug) => (await catalog()).apps.find((app) => app.slug === slug);
+
+  before(async () => {
+    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-signin-")));
+    const state = path.join(root, "state");
+    fs.mkdirSync(state, { recursive: true });
+    const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: state } });
+    paths = controlPaths(layout, { home: root });
+    const keyFile = path.join(root, "executor.key");
+    fs.writeFileSync(keyFile, KEY, { mode: 0o600 });
+    fake = await startFakeExecutorHttp({ key: KEY, allowHttpOrigins: [WEB] });
+    writeExecutorConfig(paths, { version: 1, mode: "external", url: fake.url, keyFile, dataDir: path.join(root, "executor-data") }, { dev: true });
+    token = ensureControlToken(paths.controlDir);
+    addAllowedOrigins(paths.controlDir, [WEB]);
+    server = await startControlServer({ port: 0, paths, launcherVersion: "0.0.1", t3Version: "test", dev: true, ensureOnStart: false });
+    port = server.address().port;
+  });
+  after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await fake.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("lists the feed with icons on our origin, and adds Gmail", async () => {
+    const listed = (await request(port, { url: "/v1/executor/available", headers: browser() })).json;
+    const gmail = listed.entries.find((entry) => entry.id === "gmail");
+    assert.equal(gmail.rank, 0);
+    assert.equal(gmail.category, "email");
+    assert.match(gmail.icons[0].url, /^\/v1\/executor\/icons\/[0-9a-f]{16}\.svg$/);
+    assert.ok(!JSON.stringify(listed).includes("catalog.executor.sh"), "no remote address reaches the page");
+    const added = await post("/v1/executor/apps", { entry: "gmail" });
+    assert.equal(added.status, 200, JSON.stringify(added.json));
+    const app = await appOf("gmail");
+    assert.equal(app.status, "not_signed_in");
+    assert.equal(app.copiedFrom, "@executor.sh/gmail");
+    assert.equal(app.requirements[0].cardinality, "many");
+    assert.deepEqual(app.requirements[0].methods.map((method) => [method.type, method.family]), [["oauth2", "google"]]);
+    assert.match(app.icons[0].url, /^data:image\/svg\+xml;base64,/);
+  });
+
+  it("Google without a sign-in key: the guided card (client-required) with our fixed return address", async () => {
+    const app = await appOf("gmail");
+    const started = await post("/v1/executor/sign-in", { app: app.id, requirement: "gmail" });
+    assert.equal(started.status, 200, JSON.stringify(started.json));
+    assert.equal(started.json.kind, "client-required");
+    assert.equal(started.json.family, "google");
+    assert.equal(started.json.issuer, "https://accounts.google.com");
+    assert.equal(started.json.redirectUri, `${WEB}/apps/callback`);
+  });
+
+  it("the sign-in key is saved under Google's issuer (never returned); then Gmail signs in in the popup and returns to /apps/callback", async () => {
+    assert.equal((await request(port, { method: "PUT", url: "/v1/executor/sign-in-keys/google", headers: browser(), body: JSON.stringify({ clientId: "123.apps.googleusercontent.com" }) })).json.code, "client_secret");
+    const saved = await request(port, { method: "PUT", url: "/v1/executor/sign-in-keys/google", headers: browser(), body: JSON.stringify({ clientId: "123.apps.googleusercontent.com", clientSecret: "GOCSPX-secret" }) });
+    assert.equal(saved.status, 200, JSON.stringify(saved.json));
+    assert.deepEqual(saved.json.keys.map((entry) => [entry.family, entry.clientId, entry.issuers]), [["google", "123.apps.googleusercontent.com", ["https://accounts.google.com"]]]);
+    assert.ok(!JSON.stringify(saved.json).includes("GOCSPX"), "the secret never comes back");
+    assert.equal(fake.state.clients[0].secret, "GOCSPX-secret");
+
+    const app = await appOf("gmail");
+    const started = await post("/v1/executor/sign-in", { app: app.id, requirement: "gmail" });
+    assert.equal(started.json.kind, "redirect", JSON.stringify(started.json));
+    assert.equal(new URL(started.json.authorizationUrl).searchParams.get("redirect_uri"), `${WEB}/apps/callback`);
+    assert.equal(new URL(started.json.authorizationUrl).searchParams.get("client_id"), "123.apps.googleusercontent.com", "the stored key, named on the start");
+    const callbackUrl = await decide(started.json.authorizationUrl, "allow");
+    assert.ok(callbackUrl.startsWith(`${WEB}/apps/callback?`), callbackUrl);
+    const done = await post("/v1/executor/sign-in/complete", { callbackUrl });
+    assert.equal(done.status, 200, JSON.stringify(done.json));
+    assert.equal(done.json.account.label, "pat@example.com");
+    assert.equal(done.json.app, app.id);
+    assert.equal((await appOf("gmail")).status, "connected");
+    assert.ok(fake.seen.filter((call) => call.path.startsWith("/v1/")).every((call) => call.path !== "/account-connect"), "no Executor page");
+  });
+
+  it("another account, a Deny (cancelled, nothing saved), renaming, and signing in again keeps the same account", async () => {
+    const app = await appOf("gmail");
+    const second = await post("/v1/executor/sign-in", { app: app.id, requirement: "gmail" });
+    await post("/v1/executor/sign-in/complete", { callbackUrl: await decide(second.json.authorizationUrl, "allow", "work@example.com") });
+    assert.deepEqual((await appOf("gmail")).accounts.map((account) => account.label).sort(), ["pat@example.com", "work@example.com"]);
+
+    const denied = await post("/v1/executor/sign-in", { app: app.id, requirement: "gmail" });
+    const refused = await post("/v1/executor/sign-in/complete", { callbackUrl: await decide(denied.json.authorizationUrl, "deny") });
+    assert.equal(refused.status, 409);
+    assert.equal(refused.json.code, "cancelled");
+    assert.equal(refused.json.detail.app, app.id);
+    assert.equal((await appOf("gmail")).accounts.length, 2);
+
+    const work = (await appOf("gmail")).accounts.find((account) => account.label === "work@example.com");
+    const renamed = await post(`/v1/executor/accounts/${work.id}/rename`, { label: "Work" });
+    assert.equal(renamed.json.account.label, "Work");
+    assert.equal((await post(`/v1/executor/accounts/${work.id}/rename`, { label: "two\nlines" })).json.code, "bad_label");
+
+    fake.setAccount(work.id, { signIn: "reconnect" });
+    assert.equal((await appOf("gmail")).accounts.find((account) => account.id === work.id).signIn, "reconnect");
+    const again = await post("/v1/executor/sign-in", { app: app.id, requirement: "gmail", account: work.id });
+    await post("/v1/executor/sign-in/complete", { callbackUrl: await decide(again.json.authorizationUrl, "allow") });
+    const after = await appOf("gmail");
+    assert.equal(after.accounts.length, 2, "the same account, not a third");
+    assert.equal(after.accounts.find((account) => account.id === work.id).signIn, "saved");
+  });
+
+  it("a key: its fields from the app, checked with the service first; a refused key and an unchecked one say so; Connect anyway saves", async () => {
+    await post("/v1/executor/apps", { entry: "resend" });
+    const app = await appOf("resend");
+    const started = await post("/v1/executor/sign-in", { app: app.id, requirement: "resend" });
+    assert.equal(started.json.kind, "fields", JSON.stringify(started.json));
+    assert.deepEqual(started.json.fields.map((field) => [field.name, field.label, field.secret]), [["token", "API key", true]]);
+    const bad = await post("/v1/executor/sign-in/submit", { connection: started.json.connection, method: started.json.method, fields: { token: "bad-key" } });
+    assert.equal(bad.status, 422);
+    assert.equal(bad.json.code, "key_rejected");
+    const unchecked = await post("/v1/executor/sign-in/submit", { connection: started.json.connection, method: started.json.method, fields: { token: "unchecked-key" } });
+    assert.equal(unchecked.json.code, "check_failed");
+    const anyway = await post("/v1/executor/sign-in/submit", { connection: started.json.connection, method: started.json.method, fields: { token: "unchecked-key" }, check: false });
+    assert.equal(anyway.status, 200, JSON.stringify(anyway.json));
+    assert.equal((await appOf("resend")).status, "connected");
+    assert.equal((await post("/v1/executor/sign-in/submit", { connection: started.json.connection, method: "apiKey", fields: { token: 5 } })).json.code, "fields_invalid");
+  });
+
+  it("an app with dynamic registration signs in with no key; a two-method app can be asked for its key instead", async () => {
+    await post("/v1/executor/apps", { entry: "airtable" });
+    const airtable = await appOf("airtable");
+    const started = await post("/v1/executor/sign-in", { app: airtable.id, requirement: "airtable" });
+    assert.equal(started.json.kind, "redirect");
+    await post("/v1/executor/sign-in/complete", { callbackUrl: await decide(started.json.authorizationUrl, "allow") });
+    assert.equal((await appOf("airtable")).status, "connected");
+
+    await post("/v1/executor/apps", { entry: "slack" });
+    const slack = await appOf("slack");
+    assert.deepEqual(slack.requirements[0].methods.map((method) => method.type), ["secrets", "oauth2"]);
+    assert.equal((await post("/v1/executor/sign-in", { app: slack.id, requirement: "slack" })).json.kind, "client-required", "a browser sign-in first");
+    assert.equal((await post("/v1/executor/sign-in", { app: slack.id, requirement: "slack", method: "token" })).json.kind, "fields");
+    assert.equal((await post("/v1/executor/sign-in", { app: slack.id, requirement: "slack", method: "nope" })).json.code, "bad_method");
+  });
+
+  it("an Executor that refuses our return address says so in a code (external: its owner adds the origin)", async () => {
+    const other = "http://127.0.0.1:5398";
+    addAllowedOrigins(paths.controlDir, [other]);
+    const app = await appOf("airtable");
+    const refused = await post("/v1/executor/sign-in", { app: app.id, requirement: "airtable" }, { ...browser(), origin: other });
+    assert.equal(refused.status, 409, JSON.stringify(refused.json));
+    assert.equal(refused.json.code, "return_refused");
+    assert.match(refused.json.detail.raw, /redirect/i, "Executor's own words only in detail (Diagnostics)");
+  });
+
+  it("Microsoft's key goes under both of its issuers; Remove takes each away", async () => {
+    const saved = await request(port, { method: "PUT", url: "/v1/executor/sign-in-keys/microsoft", headers: browser(), body: JSON.stringify({ clientId: "00000000-aaaa-bbbb-cccc-000000000000", clientSecret: "ms-secret" }) });
+    assert.deepEqual(saved.json.keys.find((entry) => entry.family === "microsoft").issuers.sort(), ["https://login.microsoftonline.com/common/oauth2/v2.0/token", "https://login.microsoftonline.com/common/v2.0"]);
+    const replaced = await request(port, { method: "PUT", url: "/v1/executor/sign-in-keys/microsoft", headers: browser(), body: JSON.stringify({ clientId: "11111111-aaaa-bbbb-cccc-000000000000", clientSecret: "ms-secret-2" }) });
+    assert.equal(replaced.json.keys.find((entry) => entry.family === "microsoft").clientId, "11111111-aaaa-bbbb-cccc-000000000000");
+    assert.equal(fake.state.clients.filter((client) => client.issuer.includes("microsoftonline")).length, 2, "replaced, not added");
+    const removed = await request(port, { method: "DELETE", url: "/v1/executor/sign-in-keys/microsoft", headers: browser() });
+    assert.deepEqual(removed.json.keys.map((entry) => entry.family), ["google"]);
+    assert.equal((await request(port, { method: "DELETE", url: "/v1/executor/sign-in-keys/yahoo", headers: browser() })).status, 404);
+  });
+
+  it("a phone can't start a sign-in, and a request from an unknown origin is refused before it reaches Executor", async () => {
+    const before = fake.seen.length;
+    const unknown = await post("/v1/executor/sign-in", { app: "app_x", requirement: "x" }, { ...browser(), origin: "http://127.0.0.1:5397" });
+    assert.equal(unknown.status, 403);
+    assert.equal(fake.seen.length, before);
+  });
+});

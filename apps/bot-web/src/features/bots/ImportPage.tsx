@@ -14,6 +14,7 @@ import {
   byRisk,
   describeSchedule,
   convertMausbotTeam,
+  DRAFT_NOTICE,
   MAUSBOT_FORMAT_NAMES,
   MAX_MAUSBOT_BYTES,
   mausbotFormatOf,
@@ -309,14 +310,18 @@ function Findings(props: { readonly findings: ReadonlyArray<LintFinding> }) {
   );
 }
 
-interface PreviewItem {
+export interface PreviewItem {
   readonly parsed: ParsedImport;
   /** What a team importer couldn't carry over for this member. */
   readonly notes: ReadonlyArray<string>;
   readonly lead: boolean;
 }
 
-function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem>; readonly team: TeamImport | null; readonly source: string | null }) {
+/**
+ * The preview and install of one Bot or a team. `draft`: a Bot drafted from the owner's description
+ * (New Bot › Describe, bot-kit describe.ts): the same pipeline and consent, said to be a draft.
+ */
+export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem>; readonly team: TeamImport | null; readonly source: string | null; readonly draft?: boolean }) {
   const { team } = props;
   const [selected, setSelected] = useState(0);
   // A team installs only once every member was opened here: one click never installs a Bot the
@@ -402,6 +407,12 @@ function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem>; read
       }}
     >
       {team !== null ? <TeamSummary items={props.items} onSelect={select} seen={seen} selected={selected} team={team} /> : null}
+      {props.draft ? (
+        <Alert data-testid="draft-notice" variant="info">
+          <InfoIcon />
+          <AlertDescription>{DRAFT_NOTICE}</AlertDescription>
+        </Alert>
+      ) : null}
 
       <div className="flex items-start gap-4 rounded-xl border border-border-soft bg-surface p-4 shadow-card" data-testid="import-bot-card">
         <BotAvatar color={spec.avatar.color} shape={spec.avatar.shape} size={52} />
@@ -415,7 +426,7 @@ function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem>; read
                 {spec.label}
               </span>
             ) : null}
-            <span className="rounded-md bg-control px-1.5 py-px text-[11px] font-medium text-muted-foreground">Imported</span>
+            <span className="rounded-md bg-control px-1.5 py-px text-[11px] font-medium text-muted-foreground">{props.draft ? "Draft" : "Imported"}</span>
           </div>
           <p className="text-[13px] text-muted-foreground">{spec.description || "No description."}</p>
           <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11.5px] text-faint">
@@ -426,7 +437,7 @@ function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem>; read
             <span>{spec.provenance.createdWith}</span>
             <span className="inline-flex items-center gap-1 text-muted-foreground" data-testid="import-pinned" title={parsed.integrity}>
               {parsed.pinned ? <ShieldCheckIcon className="size-3 text-success" /> : <InfoIcon className="size-3" />}
-              {parsed.pinned ? "integrity checked" : team !== null ? "converted here (no author's digest)" : "unpinned (no digest)"}
+              {parsed.pinned ? "integrity checked" : team !== null ? "converted here (no author's digest)" : props.draft ? "drafted here" : "unpinned (no digest)"}
             </span>
             {legacyFile ? (
               <span data-testid="import-legacy-file" title="Exported before the OpenBots name. It imports the same way; new exports end in .openbots.json.">
@@ -434,7 +445,8 @@ function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem>; read
               </span>
             ) : null}
           </div>
-          <SignatureLine check={parsed.signature} github={github} />
+          {/* A draft is the owner's own: no one to have signed it. */}
+          {props.draft ? null : <SignatureLine check={parsed.signature} github={github} />}
         </div>
       </div>
 
@@ -620,7 +632,7 @@ function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem>; read
       >
         <Button className={PHONE_TAP} data-testid="import-install" disabled={blocked} onClick={() => void install()} type="button">
           {busy ? <Spinner className="size-4" /> : null}
-          {busy ? "Installing…" : props.items.length > 1 ? `Install ${props.items.length} Bots` : "Install Bot"}
+          {busy ? (props.draft ? "Creating…" : "Installing…") : props.draft ? "Create Bot" : props.items.length > 1 ? `Install ${props.items.length} Bots` : "Install Bot"}
           {busy ? null : <ChordHint chord="mod+enter" className="border-primary-foreground/20 bg-primary-foreground/12 text-primary-foreground" />}
         </Button>
       </ActionBar>

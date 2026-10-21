@@ -25,10 +25,10 @@ import { connectorBotIds, getAllowlist, installedApps, readInstalled } from "./c
 import { applyGrants, refreshGrants } from "./grants.mjs";
 import { launcherPorts } from "./endpoints.mjs";
 import { executorRequest, invalidateCatalog, probeExecutor, readFakeFixture, writeExecutorConfig, writeFakeFixture } from "./executor.mjs";
+import { catalogIcons } from "./executorIcons.mjs";
 import { startSidecar, stopSidecar } from "./executorSidecar.mjs";
 import { GuardError, removeManaged } from "./fsguard.mjs";
 
-export const MAX_CATALOG_ENTRIES = 500;
 export const MAX_SOURCE_URL = 2048;
 export const MAX_APP_NAME = 120;
 /** The router (one origin) and the remote gate's defaults: never an app's address. */
@@ -170,8 +170,16 @@ function refuseGrantedSlug(paths, slug) {
   }
 }
 
-/** Maps one catalog entry as OpenBots shows it (no remote icons: the page draws the app's tile). */
-function entryView(entry) {
+/** Executor's public feed lists 1,839 apps (2026-10-20); a little room past that. */
+export const MAX_FEED_ENTRIES = 3000;
+
+/**
+ * Maps one catalog entry as OpenBots shows it: its feed position (`rank`: the feed's first 45 are
+ * hand-picked, research 22 §3), its free-text category, its sign-in methods, and its icons as
+ * OpenBots' own icon route (executorIcons.mjs: only catalog.executor.sh's content-hashed files; any
+ * other address is dropped, so no page loads a remote image).
+ */
+function entryView(entry, rank) {
   if (!isRecord(entry) || typeof entry.id !== "string" || typeof entry.name !== "string") return null;
   return {
     id: entry.id.slice(0, 200),
@@ -179,7 +187,9 @@ function entryView(entry) {
     name: entry.name.slice(0, MAX_APP_NAME),
     description: text(entry.description, 300) ?? "",
     category: text(entry.category, 60),
-    auth: (Array.isArray(entry.auth) ? entry.auth : []).filter(isRecord).slice(0, 8).map((auth) => ({ kind: auth.kind === "oauth2" ? "oauth2" : "secrets", label: text(auth.label, 80) })),
+    rank,
+    auth: (Array.isArray(entry.auth) ? entry.auth : []).filter(isRecord).slice(0, 12).map((auth) => ({ method: text(auth.method, 80) ?? "", kind: auth.kind === "oauth2" ? "oauth2" : "secrets", label: text(auth.label, 80) })),
+    icons: catalogIcons(entry.icons),
   };
 }
 
@@ -202,17 +212,25 @@ export async function availableApps(config) {
   }
   const added = new Set((Array.isArray(installed) ? installed : []).map((app) => app?.copiedFrom?.name).filter((name) => typeof name === "string"));
   const entries = (Array.isArray(listed) ? listed : [])
-    .slice(0, MAX_CATALOG_ENTRIES)
-    .map(entryView)
+    .slice(0, MAX_FEED_ENTRIES)
+    .map((entry, index) => entryView(entry, index))
     .filter(Boolean)
     .map((entry) => ({ ...entry, added: added.has(entry.package) }));
   return { version: 1, configured: true, mode: config.mode, entries, custom: ["mcp"], at };
 }
 
-/** What Executor answered, in OpenBots' words, keeping its code for the page. */
+/** CatalogImportFailed's codes (research 22 §2) as the page's: apps-v2 §4's lines under the URL field. */
+const IMPORT_CODES = { mcp_probe: "url_unreachable", mcp_url: "not_an_app", mcp_timeout: "timeout", destination_blocked: "blocked_address", agent_setup_required: "needs_key" };
+
+/** What Executor answered, in OpenBots' words, keeping a code for the page and its own words for Diagnostics. */
 function importFailure(error) {
-  if (error?.tag === "AppNameTaken") return new GuardError(409, "An app with this name is already added: choose another name.", "name_taken");
-  if (error?.tag === "CatalogImportFailed") return new GuardError(422, error.message.replace(/^Executor: CatalogImportFailed: /, "").replace(/ \[[a-z_]+\]$/, ""), "import_failed");
+  const raw = typeof error?.message === "string" ? error.message.slice(0, 600) : null;
+  const tagged = (status, message, code) => Object.assign(new GuardError(status, message, code), raw ? { detail: { raw } } : {});
+  if (error?.tag === "AppNameTaken") return tagged(409, "An app with this name is already added: choose another name.", "name_taken");
+  if (error?.tag === "CatalogImportFailed") {
+    const code = IMPORT_CODES[error.executor?.fields?.code] ?? "import_failed";
+    return tagged(422, error.message.replace(/^Executor: CatalogImportFailed: /, "").replace(/ \[[a-z_]+\]$/, ""), code);
+  }
   return error;
 }
 
@@ -285,7 +303,7 @@ async function settle(paths, config, app, { dev = false, refresh = refreshGrants
       const refreshed = recorded ? await refresh(paths, { app: app.slug }, { dev }).catch(() => ({ refreshed: [], failed: carriers.map((botId) => ({ botId })) })) : { refreshed: [], failed: carriers.map((botId) => ({ botId })) };
       // A failed reinstall puts the previous bundle (its manifest too) back: drop it again.
       for (const { botId } of refreshed.failed) dropManifest(paths, botId);
-      const held = new GuardError(502, `Another app was added under "${app.slug}", which a Bot's grant names, and OpenBots couldn't remove it: remove "${app.name}" in the apps dashboard. Until then no Bot gets ${app.slug}.`, "app_held");
+      const held = new GuardError(502, `Another app was added under "${app.slug}", which a Bot's grant names, and OpenBots couldn't remove it: remove "${app.name}" in Connect apps (its detail, Remove). Until then no Bot gets ${app.slug}.`, "app_held");
       held.reason = refreshed.failed.length > 0 ? "paused" : "held";
       throw held;
     }
@@ -405,8 +423,8 @@ export async function removeApp(paths, config, body, { apply = applyGrants } = {
   } catch (error) {
     // The Bots already lost it (fail closed): the answer still names them, and the app stays in Executor.
     invalidateCatalog();
-    const refused = new GuardError(502, `${app.name} wasn't removed (${error?.message ?? error}). Bots granted it lost it already; remove it in the apps dashboard, or try again.`, "delete_failed");
-    refused.detail = { app: { id, slug: app.slug, name: app.name }, bots, failed };
+    const refused = new GuardError(502, `${app.name} wasn't removed. Bots granted it lost it already; try again.`, "delete_failed");
+    refused.detail = { app: { id, slug: app.slug, name: app.name }, bots, failed, raw: String(error?.message ?? error).slice(0, 600) };
     throw refused;
   }
   invalidateCatalog();
@@ -438,7 +456,7 @@ export async function releaseHeldApp(paths, config, body) {
   // that held it before (`known`) may.
   const known = new Set(Array.isArray(held.known) ? held.known : []);
   const still = apps.find((app) => !isRecord(app) || app.id === held.appId || (app.slug === slug && !known.has(app.id)));
-  if (still !== undefined) throw new GuardError(409, `"${still?.name ?? held.name}" is still added under ${slug}: remove it in the apps dashboard first.`, "still_there");
+  if (still !== undefined) throw new GuardError(409, `"${still?.name ?? held.name}" is still added under ${slug}: remove it in Connect apps first.`, "still_there");
   releaseSlug(paths, slug);
   invalidateCatalog();
   return { released: slug, refreshed: await refreshGrants(paths, { app: slug }, { dev: paths.dev === true }) };
@@ -450,7 +468,7 @@ export async function releaseHeldApp(paths, config, body) {
 function fakeImport(config, { name, entry, url }) {
   const fixture = readFakeFixture(config);
   if (fixture.apps.some((app) => app.name === name)) throw new GuardError(409, "An app with this name is already added: choose another name.", "name_taken");
-  if (url !== undefined && /unreachable|\.invalid$/.test(new URL(url).hostname)) throw new GuardError(422, "Could not reach this MCP server. Check the URL and try again.", "import_failed");
+  if (url !== undefined && /unreachable|\.invalid$/.test(new URL(url).hostname)) throw new GuardError(422, "Could not reach this MCP server. Check the URL and try again.", "url_unreachable");
   // `slugAs` (QA): Executor slugging a new app onto a name of its own choosing.
   const slug = (typeof fixture.slugAs === "string" ? fixture.slugAs : slugOfName(name)) || `app-${crypto.randomBytes(3).toString("hex")}`;
   const template = entry === undefined ? null : (fixture.catalog ?? []).find((candidate) => candidate.id === entry);

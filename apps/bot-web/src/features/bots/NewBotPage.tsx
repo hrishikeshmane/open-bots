@@ -1,14 +1,19 @@
 /**
  * `/bots/new`: one tap on a template creates the Bot (simplify-v04 change 8); Customize opens the form.
  *
- *   /bots/new              the gallery (a tile or 1–4 creates, B starts blank, I imports; New room once
+ *   /bots/new              the gallery: a search and category chips over the template rows (a tile or
+ *                          1–9 creates, / searches, B starts blank, I imports, D describes; New room once
  *                          there are two Bots)
+ *   /bots/new/describe     Describe a Bot: one model turn drafts it into the import preview (bot-kit describe.ts)
  *   /bots/new/<template>   the form, from a template (chief-of-staff, inbox-triage…): short, the rest under More options
  *   /bots/new/blank        the form, blank (power users go straight here)
  */
 import {
   appName,
   botsNamed,
+  catalogCategories,
+  searchTemplates,
+  type TemplateCategory,
   draftFromTemplate,
   findTemplate,
   hiddenInDraft,
@@ -22,6 +27,8 @@ import {
   type BotTemplate,
 } from "@open-bots/bot-kit/bots";
 import { Button } from "@open-bots/bot-ui/components/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@open-bots/bot-ui/components/input-group";
+import { Toggle, ToggleGroup } from "@open-bots/bot-ui/components/toggle-group";
 import { SettingsSection } from "@open-bots/bot-ui/components/settingsLayout";
 import { WorkspacePageContainer } from "@open-bots/bot-ui/components/WorkspacePageContainer";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
@@ -29,8 +36,8 @@ import { Switch } from "@open-bots/bot-ui/components/switch";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { MIN_ROOM_BOTS } from "@open-bots/bot-kit/rooms";
-import { ArrowLeftIcon, ChevronRightIcon, FileUpIcon, PlusIcon, UsersIcon } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { ArrowLeftIcon, ChevronRightIcon, FileUpIcon, PlusIcon, SearchIcon, SparklesIcon, UsersIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { PageHeader } from "../../app/shell/PageHeader";
 import { CREATED_WITH } from "../../app/version";
@@ -40,6 +47,7 @@ import { PHONE_HIT, PHONE_TAP } from "../connection/ui";
 import { BotForm, FormRow, FormSection } from "./BotForm";
 import { createBot, useBotDirectory } from "../../lib/bots";
 import { ActionBar, ChordHint, DirectoryGate, HiddenCharsAlert, isSubmitChord, sameNameHint } from "./parts";
+import { DescribeBot } from "./DescribeBot";
 import { TemplateTiles } from "./TemplateTiles";
 import { sameModel, useBotProviderChoices } from "./providers";
 
@@ -47,6 +55,7 @@ export function NewBotPage() {
   const { template: start } = useParams({ strict: false }) as { template?: string };
   const template = findTemplate(start);
   const directory = useBotDirectory();
+  const describing = start === "describe";
   const showForm = template !== undefined || start === "blank";
   return (
     <>
@@ -57,14 +66,14 @@ export function NewBotPage() {
           </Button>
         }
         noDetailsToggle
-        subtitle={showForm ? (template ? `From the ${template.name} template` : "Blank") : undefined}
+        subtitle={showForm ? (template ? `From the ${template.name} template` : "Blank") : describing ? "Describe it" : undefined}
         title="New Bot"
       />
       {/* T3's page container (WorkspacePageContainer), scrolling under the header. */}
       <div className="topbar-scroll-fade min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <WorkspacePageContainer>
           <DirectoryGate directory={directory}>
-            {showForm ? <NewBotForm key={template?.id ?? "blank"} template={template} /> : <TemplateGallery />}
+            {describing ? <DescribeBot /> : showForm ? <NewBotForm key={template?.id ?? "blank"} template={template} /> : <TemplateGallery />}
           </DirectoryGate>
         </WorkspacePageContainer>
       </div>
@@ -72,16 +81,26 @@ export function NewBotPage() {
   );
 }
 
-/** The four templates, one tap each, and "Start blank" (B); I imports. */
+/** The catalog (a search, category chips, one tap per template), "Start blank" (B) and "Describe" (D); I imports. */
 function TemplateGallery() {
   const navigate = useNavigate();
   const visibleBots = useBotDirectory().records.filter((record) => record.state?.placement.hidden !== true).length;
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<TemplateCategory | null>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const shown = useMemo(() => searchTemplates(query, category), [query, category]);
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
-      if (event.key.toLowerCase() === "b") {
+      if (event.key === "/") {
+        event.preventDefault();
+        search.current?.focus();
+      } else if (event.key.toLowerCase() === "d") {
+        event.preventDefault();
+        void navigate({ to: "/bots/new/describe" });
+      } else if (event.key.toLowerCase() === "b") {
         event.preventDefault();
         void navigate({ to: "/bots/new/blank" });
       } else if (event.key.toLowerCase() === "i") {
@@ -98,13 +117,61 @@ function TemplateGallery() {
     <div className="grid min-w-0 gap-8" data-testid="template-gallery">
       {/* T3's settings layout: a section title over one group of rows (the tiles are those rows). */}
       <SettingsSection title="Start from a template" variant="plain">
-        <TemplateTiles autoFocus keys />
+        <div className="grid min-w-0 gap-3">
+          {/* Connect apps' search (T3's InputGroup) and the routine dialog's chips (T3's ToggleGroup). */}
+          <InputGroup className="rounded-full">
+            <InputGroupAddon>
+              <SearchIcon aria-hidden="true" />
+            </InputGroupAddon>
+            <InputGroupInput
+              aria-label="Search templates"
+              data-testid="template-search"
+              onChange={(event) => setQuery(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && query !== "") {
+                  event.preventDefault();
+                  setQuery("");
+                }
+              }}
+              placeholder="Search templates"
+              ref={search}
+              value={query}
+            />
+          </InputGroup>
+          <ToggleGroup
+            aria-label="Category"
+            className="flex-wrap"
+            data-testid="template-categories"
+            onValueChange={(value) => {
+              const next = value[0];
+              setCategory(next === undefined || next === "all" ? null : (next as TemplateCategory));
+            }}
+            value={[category ?? "all"]}
+            variant="default"
+          >
+            {(["all", ...catalogCategories()] as const).map((chip) => (
+              <Toggle className="h-7 rounded-full px-3 text-xs max-md:h-9 max-md:px-3.5" data-testid={`template-category-${chip}`} key={chip} value={chip}>
+                {chip === "all" ? "All" : chip}
+              </Toggle>
+            ))}
+          </ToggleGroup>
+          <TemplateTiles autoFocus keys templates={shown} />
+          {shown.length === 0 ? (
+            <p className="px-3 text-sm text-muted-foreground sm:px-4" data-testid="template-none">
+              No template matches.{" "}
+              <Link className="font-medium text-foreground underline underline-offset-2" data-testid="template-none-describe" to="/bots/new/describe">
+                Describe the Bot you want
+              </Link>
+            </p>
+          ) : null}
+        </div>
       </SettingsSection>
       <SettingsSection title="Or start your own">
         <OwnRow description="Name, persona and model; nothing else." icon={<PlusIcon />} testId="template-blank" title="Start blank" titleHint="Start blank (B)" to="/bots/new/blank" />
         {/* The quiet way into New room besides ⌘K (v0.5 QA design note): where you go to make
             something, and only once there are Bots enough for one. Nothing on the resting screens. */}
         {visibleBots >= MIN_ROOM_BOTS ? <OwnRow description="Two to four of your Bots in one conversation." icon={<UsersIcon />} testId="template-new-room" title="New room" to="/rooms/new" /> : null}
+        <OwnRow description="Say what it should do; you check the draft before it's created." icon={<SparklesIcon />} testId="template-describe" title="Describe the Bot you want" titleHint="Describe the Bot you want (D)" to="/bots/new/describe" />
       </SettingsSection>
     </div>
   );

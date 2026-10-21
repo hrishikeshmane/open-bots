@@ -68,16 +68,10 @@ them (its dashboard gives you a prompt for your coding agent).
 ### Google
 
 Gmail, Google Calendar, Drive, Docs and Sheets need a Google sign-in key (an OAuth client) you
-create once; until then their sign-in page says "Callback URL not valid".
-
-1. In [Google Cloud console](https://console.cloud.google.com/), pick or create a project and
-   enable the APIs you want (Gmail API, Google Calendar API, Google Drive API, Docs, Sheets).
-2. **APIs & Services › OAuth consent screen**: External (Internal on Workspace); add yourself as a test user.
-3. **Credentials › Create credentials › OAuth client ID**, type **Web application**, with the
-   redirect URI `http://127.0.0.1:<port>/api/oauth/callback`: the apps runtime's port on this
-   computer (4312 for an installed OpenBots; `openbots executor status` prints it).
-4. Copy the client ID and secret into the Google app in the apps dashboard (Connect apps › **⋯**
-   › **Open the apps dashboard**), then press **Connect** again.
+create once. Press **Connect** on any Google app: Connect apps opens the **Google sign-in key** card,
+which walks you through it (Open Google Cloud, **Show me how**, the exact redirect address to copy,
+then the client ID and secret). **Save and sign in** goes on to Google's page. Microsoft apps work the
+same way. Settings › Advanced › Sign-in keys shows, replaces or removes a saved key.
 
 ### From the terminal
 

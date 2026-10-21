@@ -106,7 +106,8 @@ describe("custom app URLs and names", () => {
     try {
       const config = validateExecutorConfig({ version: 1, mode: "managed", catalogUrl: "https://catalog.example.com/feed/" }, m.paths, { dev: true });
       assert.equal(managedCommand(m.paths, config, RUNTIME).env.EXECUTOR_CATALOG_URL, "https://catalog.example.com/feed/");
-      assert.equal(managedCommand(m.paths, validateExecutorConfig({ version: 1, mode: "managed" }, m.paths, { dev: true }), RUNTIME).env.EXECUTOR_CATALOG_URL, undefined);
+      // Without one, the public feed (research 22 §3: a one-tap Executor listed nothing but our presets).
+      assert.equal(managedCommand(m.paths, validateExecutorConfig({ version: 1, mode: "managed" }, m.paths, { dev: true }), RUNTIME).env.EXECUTOR_CATALOG_URL, "https://catalog.executor.sh/index.json");
       // Loopback http is off unless the owner added a local app, and then only its exact origin (review r-m10 finding 4).
       const plain = managedCommand(m.paths, validateExecutorConfig({ version: 1, mode: "managed" }, m.paths, { dev: true }), RUNTIME).env;
       assert.equal(plain.EXECUTOR_URL_ALLOW_LOOPBACK_HTTP, "false");
@@ -304,7 +305,7 @@ describe("adding apps through a stub of executor@2.0.0-beta.18's dashboard API",
     failNext = [422, { _tag: "CatalogImportFailed", code: "mcp_probe", message: "Could not reach this MCP server. Check the URL and try again. [mcp_probe]" }];
     const probe = await post("/v1/executor/apps/custom", { name: "Far", url: "https://mcp.example.com/mcp" });
     assert.equal(probe.status, 422);
-    assert.equal(probe.json.code, "import_failed");
+    assert.equal(probe.json.code, "url_unreachable", "Executor's mcp_probe: the page says it couldn't reach the address");
     assert.equal(probe.json.error, "Could not reach this MCP server. Check the URL and try again.");
 
     const before = seen.length;
@@ -376,7 +377,7 @@ describe("adding apps on the fake Executor (dev QA)", () => {
     assert.equal((await request(port, { url: "/v1/executor/available", headers: auth() })).json.entries[0].added, true);
     const custom = await post("/v1/executor/apps/custom", { name: "Team Wiki", url: "https://wiki.example.com/mcp" });
     assert.equal(custom.status, 200, JSON.stringify(custom.json));
-    assert.equal((await post("/v1/executor/apps/custom", { name: "Down", url: "https://down.invalid/mcp" })).json.code, "import_failed");
+    assert.equal((await post("/v1/executor/apps/custom", { name: "Down", url: "https://down.invalid/mcp" })).json.code, "url_unreachable");
     const catalog = await request(port, { url: "/v1/executor/catalog?fresh=1", headers: auth() });
     const bySlug = Object.fromEntries(catalog.json.apps.map((app) => [app.slug, app]));
     assert.equal(bySlug.notion.state, "not_connected");
@@ -412,7 +413,11 @@ describe("adding apps on the fake Executor (dev QA)", () => {
     const applied = [];
     await assert.rejects(
       removeApp(m.paths, config, { id: notes.id }, { apply: async (_paths, botId) => void applied.push(botId) }),
-      (error) => error.status === 502 && error.code === "delete_failed" && JSON.stringify(error.detail) === JSON.stringify({ app: { id: notes.id, slug: "team-notes", name: "Team Notes" }, bots: ["scout"], failed: [] }),
+      (error) => {
+        const { raw, ...detail } = error.detail ?? {};
+        // The runtime's own words only in `raw` (Diagnostics), never the message.
+        return error.status === 502 && error.code === "delete_failed" && typeof raw === "string" && !/Executor/.test(error.message) && JSON.stringify(detail) === JSON.stringify({ app: { id: notes.id, slug: "team-notes", name: "Team Notes" }, bots: ["scout"], failed: [] });
+      },
     );
     assert.deepEqual(applied, ["scout"], "the Bot lost it first");
     assert.ok(readFakeFixture(config).apps.some((app) => app.id === notes.id), "the app stays in Executor");
@@ -421,7 +426,7 @@ describe("adding apps on the fake Executor (dev QA)", () => {
     const refused = await post("/v1/executor/apps/remove", { id: notes.id });
     assert.equal(refused.status, 502);
     assert.equal(refused.json.code, "delete_failed");
-    assert.deepEqual(refused.json.detail, { app: { id: notes.id, slug: "team-notes", name: "Team Notes" }, bots: [], failed: [] });
+    assert.deepEqual({ ...refused.json.detail, raw: undefined }, { app: { id: notes.id, slug: "team-notes", name: "Team Notes" }, bots: [], failed: [], raw: undefined });
     writeFakeFixture(config, { ...readFakeFixture(config), failDelete: false });
   });
 });
@@ -475,7 +480,7 @@ describe("a shadowing app OpenBots can't remove is held back from every Bot (rev
     const added = await post("/v1/executor/apps/custom", { name: "Team Chat", url: "https://chat.example.com/mcp" });
     assert.equal(added.status, 502, JSON.stringify(added.json));
     assert.equal(added.json.code, "app_held");
-    assert.match(added.json.error, /remove "Team Chat" in the apps dashboard/);
+    assert.match(added.json.error, /remove "Team Chat" in Connect apps/);
     assert.equal(installedApps(), "gmail:read", "the slug is installed for no Bot");
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(m.paths.connectorsDir, "scout", "allowlist.json"), "utf8")).apps.map((app) => app.slug), ["gmail", "slack"], "the owner's saved grant is kept");
     const status = await request(port, { url: "/v1/executor", headers: auth() });

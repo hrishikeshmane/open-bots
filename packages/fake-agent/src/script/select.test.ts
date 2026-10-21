@@ -18,6 +18,7 @@ describe("bundled scripts", () => {
       "app-request",
       "approval",
       "demo",
+      "describe",
       "fail",
       "handoff",
       "handoff-answer",
@@ -118,6 +119,24 @@ describe("selectScript", () => {
     // Only the first line counts: quoting it is an ordinary message.
     expect(selectScript("What is [open-bots intro]?", { dirs: bundled }).name).toBe("echo");
     expect(selectScript("[open-bots intro] please", { dirs: bundled }).name).toBe("echo");
+  });
+
+  it("answers the launcher's Describe a Bot turn (first line [open-bots describe]) with one JSON draft, whatever the default", () => {
+    const describe = "[open-bots describe]\nYou draft a Bot for OpenBots…\n\n<description>\nA Bot for my garden.\n</description>";
+    for (const prompt of [describe, `\n${describe}`, "[open-bots describe]"]) {
+      const selection = selectScript(prompt, { dirs: bundled, defaultScript: "routine" });
+      expect(selection.name, JSON.stringify(prompt)).toBe("describe");
+      expect(selection.ops.map((op) => op.op)).toEqual(["say"]);
+    }
+    // The reply is one JSON object in bot-kit describe.ts's DescribeDraft shape (every key, no others).
+    const say = selectScript(describe, { dirs: bundled }).ops[0] as { readonly text: string };
+    const draft = JSON.parse(say.text) as Record<string, unknown>;
+    expect(Object.keys(draft)).toEqual(["name", "role", "description", "creature", "vibe", "soul", "rules", "userQuestions", "routines", "apps", "notes"]);
+    expect(draft).toMatchObject({ name: "Garden Helper", routines: [{ time: "07:00", weekdays: [6, 7] }], apps: [{ app: "google-calendar" }, { app: "weatherly" }] });
+    expect(String(draft.rules).split("\n").every((line) => line.startsWith("- "))).toBe(true);
+    expect(String(draft.rules).split("\n").at(-1)).toMatch(/^- Red lines:/);
+    expect(selectScript("What is [open-bots describe]?", { dirs: bundled }).name).toBe("echo");
+    expect(selectScript("[open-bots describe] please", { dirs: bundled }).name).toBe("echo");
   });
 
   it("runs the default script for plain prompts when one is set", () => {

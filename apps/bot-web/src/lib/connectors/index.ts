@@ -18,8 +18,12 @@
  *   saveBotGrants(slug, drafts)  apply a grant end to end (launcher: allowlist, rules bundle,
  *                                .mcp.json, managed rules); an empty grant revokes all
  *   revokeBotGrants(slug)        revoke every app of the Bot
- *   startConnect(app, req)       an Executor connect link (open it), then pollConnection(id)
- *   disconnectAccount(app, req, account)
+ *   startSignIn(app, req, opts)  sign in inside OpenBots (a popup to the service, back to /apps/callback;
+ *                                a key form; the sign-in key card), then pollConnection(id) as the fallback
+ *   completeSignIn(url)          the return page's URL → the account; submitSignIn(…) a key
+ *   saveSignInKey / removeSignInKey / useSignInKeys   the owner's Google / Microsoft sign-in key
+ *   renameAccount(id, label), disconnectAccount(app, req, account)
+ *   useAppsLive()                the launcher's live feed (one stream per tab): the catalog re-reads on a change
  *   turnOnApps()                 set apps up: the launcher installs and starts Executor (then poll useExecutor)
  *   ensureAppsOn()               the first Connect or Add: apps on already, or set up now (one tap)
  *   connectRemoteComputer(host)  "Use another computer" (user@host): coming soon
@@ -34,7 +38,6 @@ import type {
   RemovedApp,
   AvailableApps,
   CatalogApp,
-  ConnectionLink,
   ConnectionState,
   ConnectorAuditPage,
   ConnectorsOverview,
@@ -48,6 +51,9 @@ import type {
   GrantResult,
   RemoteExecutorResult,
   RevokeResult,
+  SignInDone,
+  SignInKey,
+  SignInStart,
 } from "@open-bots/bot-kit/control";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
@@ -139,7 +145,7 @@ const LOADING: Loadable<never> = { status: "loading", value: null };
  * snapshot is the entry's state object itself (replaced on every change, stable otherwise), so a
  * change re-renders without any memo the compiler could cache.
  */
-function useResource<A>(key: string | null, fetch: (client: ControlClient) => Promise<ControlResult<A>>, { refreshMs }: { readonly refreshMs?: number } = {}): Loadable<A> {
+function useResource<A>(key: string | null, fetch: (client: ControlClient) => Promise<ControlResult<A>>, { refreshMs, staleMs = STALE_MS }: { readonly refreshMs?: number; readonly staleMs?: number } = {}): Loadable<A> {
   const control = useLauncherControl();
   const owner = ownerOf(control);
   const state = useSyncExternalStore(subscribe, () => {
@@ -150,7 +156,7 @@ function useResource<A>(key: string | null, fetch: (client: ControlClient) => Pr
   useEffect(() => {
     if (key === null) return;
     const current = entry(key);
-    const stale = current.owner !== owner || current.state.status !== "ready" || Date.now() - current.state.at > STALE_MS;
+    const stale = current.owner !== owner || current.state.status !== "ready" || Date.now() - current.state.at > staleMs;
     if (stale) void load(key, launcherControlClient(control), owner, fetch);
     if (refreshMs === undefined) return;
     const timer = setInterval(() => void load(key, launcherControlClient(control), owner, fetch), refreshMs);
@@ -200,7 +206,8 @@ export function useExecutor(): Loadable<ExecutorStatus> {
 
 /** Executor's own catalog of apps to add (Connect apps' "Add an app"). */
 export function useAvailableApps(enabled = true): Loadable<AvailableApps> {
-  return useResource(enabled ? "available" : null, keyed("available", (client) => client.availableApps()));
+  // The whole feed (~1,800 apps): read once a few minutes; the live feed re-reads it after a change.
+  return useResource(enabled ? "available" : null, keyed("available", (client) => client.availableApps()), { staleMs: 5 * 60_000 });
 }
 
 export function useConnectorCatalog(): Loadable<ExecutorCatalog> {
@@ -375,13 +382,174 @@ export async function revokeBotGrants(slug: string): Promise<ActionResult<Revoke
   return result.ok ? { ok: true, value: result.value } : { ok: false, error: result.error, status: result.status };
 }
 
-/** An Executor connect link for one app requirement (null url: the fake Executor completes on the first poll). */
-export async function startConnect(app: CatalogApp, requirement: string): Promise<ActionResult<ConnectionLink>> {
+/** Executor's own words of the last refusals (Settings › Advanced › Diagnostics, "Copy details"); never on the page itself. */
+const rawErrors: Array<{ readonly at: string; readonly what: string; readonly code: string | undefined; readonly raw: string }> = [];
+const rawListeners = new Set<() => void>();
+export function recordRawError(what: string, result: { readonly code?: string | undefined; readonly error: string; readonly detail?: Readonly<Record<string, unknown>> | undefined }): string {
+  const raw = typeof result.detail?.raw === "string" ? result.detail.raw : result.error;
+  rawErrors.unshift({ at: new Date().toISOString(), what, code: result.code, raw });
+  rawErrors.splice(20);
+  for (const listener of rawListeners) listener();
+  return `${what}: ${result.code ?? "error"}: ${raw}`;
+}
+let rawSnapshot: ReadonlyArray<(typeof rawErrors)[number]> = [];
+export function useRawErrors(): ReadonlyArray<(typeof rawErrors)[number]> {
+  return useSyncExternalStore(
+    (listener) => {
+      const wrapped = () => {
+        rawSnapshot = [...rawErrors];
+        listener();
+      };
+      rawListeners.add(wrapped);
+      return () => rawListeners.delete(wrapped);
+    },
+    () => rawSnapshot,
+  );
+}
+
+const failure = <A,>(result: Extract<ControlResult<A>, { ok: false }>, what: string): ActionResult<never> & { readonly raw?: string } => {
+  const raw = result.code === undefined || result.code === "unreachable" ? undefined : recordRawError(what, result);
+  return { ok: false, error: result.error, status: result.status, ...(result.code === undefined ? {} : { code: result.code }), ...(raw === undefined ? {} : { raw }) };
+};
+
+/**
+ * Starts signing in to one app requirement (apps-v2 §2): the launcher answers `redirect` (open the
+ * service's page; it returns to /apps/callback on this origin), `completed`, `fields` (the key
+ * form) or `client-required` (the sign-in key card). `account`: sign that account in again.
+ */
+export async function startSignIn(app: Pick<CatalogApp, "id" | "name">, requirement: string, options: { readonly method?: string; readonly account?: string } = {}): Promise<ActionResult<SignInStart> & { readonly raw?: string }> {
   const control = launcherControlClient();
   if (control === null) return missing;
-  const scope = app.requirements.find((req) => req.name === requirement)?.scope ?? "user";
-  const result = await control.startConnection({ app: app.id, requirement, scope });
-  return result.ok ? { ok: true, value: result.value } : { ok: false, error: result.error, status: result.status };
+  const result = await control.signIn({ app: app.id, requirement, ...options, origin: window.location.origin });
+  if (result.ok && result.value.kind === "completed") void afterWrite().catch(() => undefined);
+  return result.ok ? { ok: true, value: result.value } : failure(result, `Sign in to ${app.name}`);
+}
+
+/** The return page: its own URL to the launcher, which finishes the sign-in. */
+export async function completeSignIn(callbackUrl: string): Promise<ActionResult<SignInDone> & { readonly raw?: string; readonly detail?: Readonly<Record<string, unknown>> }> {
+  const control = launcherControlClient();
+  if (control === null) return missing;
+  const result = await control.completeSignIn(callbackUrl);
+  if (result.ok) void afterWrite().catch(() => undefined);
+  return result.ok ? { ok: true, value: result.value } : { ...failure(result, "Finish signing in"), ...(result.detail === undefined ? {} : { detail: result.detail }) };
+}
+
+/** A key or credentials (checked with the service first, unless `check: false`: Connect anyway). */
+export async function submitSignIn(input: { readonly appName: string; readonly connection: string; readonly method: string; readonly fields: Readonly<Record<string, string>>; readonly check?: boolean }): Promise<ActionResult<SignInDone> & { readonly raw?: string }> {
+  const control = launcherControlClient();
+  if (control === null) return missing;
+  const result = await control.submitSignIn({ connection: input.connection, method: input.method, fields: input.fields, ...(input.check === false ? { check: false } : {}) });
+  if (result.ok) await afterWrite();
+  return result.ok ? { ok: true, value: result.value } : failure(result, `Connect ${input.appName}`);
+}
+
+export function useSignInKeys(): Loadable<{ readonly keys: ReadonlyArray<SignInKey> }> {
+  return useResource("sign-in-keys", keyed("sign-in-keys", (client) => client.signInKeys()));
+}
+
+export async function saveSignInKey(family: "google" | "microsoft", clientId: string, clientSecret: string): Promise<ActionResult<{ readonly keys: ReadonlyArray<SignInKey> }>> {
+  const control = launcherControlClient();
+  if (control === null) return missing;
+  const result = await control.saveSignInKey(family, { clientId: clientId.trim(), clientSecret: clientSecret.trim() });
+  await refreshConnectors("sign-in-keys");
+  return result.ok ? { ok: true, value: result.value } : failure(result, "Save the sign-in key");
+}
+
+export async function removeSignInKey(family: "google" | "microsoft"): Promise<ActionResult<{ readonly keys: ReadonlyArray<SignInKey> }>> {
+  const control = launcherControlClient();
+  if (control === null) return missing;
+  const result = await control.removeSignInKey(family);
+  await refreshConnectors("sign-in-keys");
+  return result.ok ? { ok: true, value: result.value } : failure(result, "Remove the sign-in key");
+}
+
+export async function renameAccount(id: string, label: string): Promise<ActionResult<{ readonly account: { readonly id: string; readonly label: string } }>> {
+  const control = launcherControlClient();
+  if (control === null) return missing;
+  const result = await control.renameAccount(id, label.trim());
+  await refreshConnectors("catalog");
+  return result.ok ? { ok: true, value: result.value } : failure(result, "Rename the account");
+}
+
+// ---- the live feed (GET /v1/executor/live: SSE, read with the bearer) --------------------
+
+let liveUsers = 0;
+let liveAbort: AbortController | null = null;
+let liveRefresh: ReturnType<typeof setTimeout> | null = null;
+let liveUp = false;
+const liveListeners = new Set<() => void>();
+/** Whether the launcher's live stream is open (flows poll less while it is). */
+export const appsLiveUp = () => liveUp;
+/** Called on every live event (a sign-in flow looks again at once). */
+export function onAppsChange(listener: () => void): () => void {
+  liveListeners.add(listener);
+  return () => liveListeners.delete(listener);
+}
+
+function openLive() {
+  const control = readLauncherControl();
+  if (control === null) return;
+  const abort = new AbortController();
+  liveAbort = abort;
+  let retry = 1_000;
+  const run = async () => {
+    while (!abort.signal.aborted) {
+      try {
+        const response = await fetch(`${control.url.replace(/\/+$/, "")}/v1/executor/live`, { headers: { authorization: `Bearer ${control.token}`, accept: "text/event-stream" }, signal: abort.signal });
+        if (!response.ok || response.body === null) throw new Error(`live ${response.status}`);
+        liveUp = true;
+        retry = 1_000;
+        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer = "";
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += value;
+          let at: number;
+          while ((at = buffer.indexOf("\n\n")) !== -1) {
+            const block = buffer.slice(0, at);
+            buffer = buffer.slice(at + 2);
+            if (/^event: (apps|change)$/m.test(block)) {
+              for (const listener of liveListeners) listener();
+              if (liveRefresh !== null) clearTimeout(liveRefresh);
+              // Several frames in a burst (an add, then its sign-in) read the catalog once.
+              liveRefresh = setTimeout(() => {
+                liveRefresh = null;
+                void refreshConnectors("catalog");
+                void refreshConnectors("available");
+              }, 250);
+            }
+          }
+        }
+      } catch {
+        // offline, the launcher restarting: try again below
+      }
+      liveUp = false;
+      if (abort.signal.aborted) return;
+      await new Promise((resolve) => setTimeout(resolve, retry));
+      retry = Math.min(retry * 2, 30_000);
+    }
+  };
+  void run();
+}
+
+/** Keeps the launcher's live feed open while mounted (one stream per tab, shared). */
+export function useAppsLive(): void {
+  const control = useLauncherControl();
+  const owner = ownerOf(control);
+  useEffect(() => {
+    if (owner === null) return;
+    liveUsers += 1;
+    if (liveUsers === 1) openLive();
+    return () => {
+      liveUsers -= 1;
+      if (liveUsers === 0) {
+        liveAbort?.abort();
+        liveAbort = null;
+        liveUp = false;
+      }
+    };
+  }, [owner]);
 }
 
 /** One poll of a connection; a completed one refreshes the catalog and the Bots it unlocked. */
@@ -404,14 +572,6 @@ export async function disconnectAccount(app: CatalogApp, requirement: string, ac
   const scope = app.requirements.find((req) => req.name === requirement)?.scope ?? "user";
   const result = await control.disconnectAccount({ app: app.id, requirement, account, scope });
   await afterWrite();
-  return result.ok ? { ok: true, value: result.value } : { ok: false, error: result.error, status: result.status };
-}
-
-/** A one-use pairing link into Executor's own dashboard (add apps from its catalog). */
-export async function executorDashboardLink(path: "/apps/add" | "/apps" | "/accounts" = "/apps/add"): Promise<ActionResult<{ readonly url: string }>> {
-  const control = launcherControlClient();
-  if (control === null) return missing;
-  const result = await control.executorDashboardLink(path);
   return result.ok ? { ok: true, value: result.value } : { ok: false, error: result.error, status: result.status };
 }
 
@@ -453,12 +613,18 @@ export async function turnOnApps({ timeoutMs = 180_000 }: { readonly timeoutMs?:
  * "Setting up apps… N%" from `useExecutor`) and this resolves once they answer, or with why not.
  */
 export async function ensureAppsOn(): Promise<ActionResult<null>> {
+  const result = await appsOnNow();
+  return result.ok ? { ok: true, value: null } : result;
+}
+
+/** `ensureAppsOn`, saying whether apps had to be set up just now (true: no click is left to open a window with). */
+export async function appsOnNow(): Promise<ActionResult<boolean>> {
   const control = launcherControlClient();
   if (control === null) return missing;
   const status = await control.executor();
-  if (status.ok && status.value.configured && status.value.reachable) return { ok: true, value: null };
+  if (status.ok && status.value.configured && status.value.reachable) return { ok: true, value: false };
   const result = await turnOnApps();
-  return result.ok ? { ok: true, value: null } : result;
+  return result.ok ? { ok: true, value: true } : result;
 }
 
 /** "Use another computer": apps on another computer (user@host). Not built yet: the launcher answers `coming_soon`. */

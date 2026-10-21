@@ -89,15 +89,27 @@ export function useOneTapCreate() {
   return { create, busy, error, ready, signedOut, noProvider: providers.loaded && providers.choices.length === 0, instanceId: providers.defaultModel?.instanceId ?? null };
 }
 
+/** How many templates the compact rows show (Home, the phone home, the setup wizard): the first four. */
+export const COMPACT_TEMPLATES = 4;
+
 /**
- * The four templates as rows on T3's settings markup (SettingsGroup; a row's title `text-sm
+ * The templates as rows on T3's settings markup (SettingsGroup; a row's title `text-sm
  * font-medium`, lines `text-xs`): the Bot's face, its name, what it does, when it runs and its apps;
  * the whole row is Create and Customize is its "⋯". The approval
- * promise is said once, under the rows. `keys`: 1–4 move to a row's Create (the New Bot page; the
- * tooltip says so). `compact` (Home, the phone home, the setup wizard): the same rows.
+ * promise is said once, under the rows. `keys`: 1–9 move to a row's Create (the New Bot page; the
+ * tooltip says so). `templates`: the rows to show (New Bot's search and chips); `compact` (Home, the
+ * phone home, the setup wizard): the first four.
  */
-export function TemplateTiles(props: { readonly keys?: boolean; readonly compact?: boolean; readonly onCreated?: (slug: string) => void; readonly autoFocus?: boolean }) {
+export function TemplateTiles(props: {
+  readonly keys?: boolean;
+  readonly compact?: boolean;
+  readonly templates?: ReadonlyArray<BotTemplate>;
+  readonly onCreated?: (slug: string) => void;
+  readonly autoFocus?: boolean;
+}) {
   const oneTap = useOneTapCreate();
+  const templates = props.templates ?? (props.compact ? BOT_TEMPLATES.slice(0, COMPACT_TEMPLATES) : BOT_TEMPLATES);
+  const count = templates.length;
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const onCreated = props.onCreated;
 
@@ -111,7 +123,7 @@ export function TemplateTiles(props: { readonly keys?: boolean; readonly compact
       if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
       if (document.querySelector("[role=dialog],[role=alertdialog]") !== null) return;
       const index = Number(event.key) - 1;
-      if (Number.isInteger(index) && index >= 0 && index < BOT_TEMPLATES.length) {
+      if (Number.isInteger(index) && index >= 0 && index < Math.min(9, count)) {
         // A digit only moves to its row: Enter or a tap creates (a stray key never makes a Bot).
         event.preventDefault();
         refs.current[index]?.focus();
@@ -119,13 +131,13 @@ export function TemplateTiles(props: { readonly keys?: boolean; readonly compact
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [props.keys, props.autoFocus]);
+  }, [props.keys, props.autoFocus, count]);
 
   const onKeyDown = (index: number) => (event: KeyboardEvent<HTMLButtonElement>) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (step === undefined) return;
     event.preventDefault();
-    refs.current[Math.min(BOT_TEMPLATES.length - 1, Math.max(0, index + step))]?.focus();
+    refs.current[Math.min(count - 1, Math.max(0, index + step))]?.focus();
   };
   const disabled = oneTap.busy !== null || !oneTap.ready;
   // A tap can't create yet: the rows say so by looking it, and one line says what to do.
@@ -157,8 +169,9 @@ export function TemplateTiles(props: { readonly keys?: boolean; readonly compact
           )}
         </p>
       ) : null}
+      {count === 0 ? null : (
       <SettingsGroup className="min-w-0">
-        {BOT_TEMPLATES.map((template, index) => {
+        {templates.map((template, index) => {
           const busy = oneTap.busy === template.id;
           const outcome = templateOutcome(template);
           return (
@@ -178,7 +191,7 @@ export function TemplateTiles(props: { readonly keys?: boolean; readonly compact
                 // When it runs and which apps it uses: the tooltip and the name, not a third line (calm-ui §1.8, QA MVP).
                 data-apps={outcome.apps}
                 data-runs={outcome.runs}
-                title={`${outcome.runs} · ${outcome.apps}${props.keys ? ` · Create (${index + 1})` : ""}`}
+                title={`${outcome.runs} · ${outcome.apps}${props.keys && index < 9 ? ` · Create (${index + 1})` : ""}`}
                 type="button"
               >
                 <span className="shrink-0">
@@ -210,6 +223,7 @@ export function TemplateTiles(props: { readonly keys?: boolean; readonly compact
           );
         })}
       </SettingsGroup>
+      )}
       {oneTap.error ? (
         <p className="px-3 text-xs text-destructive-foreground sm:px-4" data-testid="template-error" role="alert">
           {oneTap.error}

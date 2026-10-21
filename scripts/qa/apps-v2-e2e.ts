@@ -1,0 +1,439 @@
+#!/usr/bin/env node
+// Apps v2 end to end (docs/design/apps-v2.md, research 22 §11): Connect apps as OpenBots' own, in a
+// headless Chrome (scripts/qa/cdp.mjs) on a PRIVATE throwaway stack against the fake Executor over
+// HTTP and its fake authorization server (scripts/qa/fake-executor-http.mjs; `external` mode, so the
+// launcher's real routes run). No real service, no model turn.
+//
+//   grid      the feed's apps as cards with their own icons (from our origin), Recommended, chips,
+//             search, a pasted URL; nothing of the runtime in any word
+//   popup     Airtable (dynamic registration): Connect opens a popup to the service, Allow, our
+//             /apps/callback finishes it, the card turns Connected without a reload
+//   google    Gmail: the one-time sign-in key card (the exact redirect address), Save and sign in,
+//             the popup, Connected
+//   key       Resend: the key form, a refused key in plain words, then a good one
+//   detail    Gmail's detail: what it can do, accounts; Add another account; Rename; Disconnect
+//   deny      a Deny on the service's page: "Sign-in cancelled. Nothing was saved."
+//   url       Add from a URL: an unreachable address, then one that needs no sign-in
+//   dialog    the sidebar pill's dialog, N connected, Your apps
+//   runtime   Settings › Advanced › Apps runtime has the address (and only there)
+// Shots at 1440 and 390, dark and light (--shots DIR, default /tmp/apps-v2-shots).
+//
+//   node scripts/ws.mjs build @open-bots/bot-web
+//   node scripts/qa/apps-v2-e2e.ts [--t3-port 4957 --control-port 4958 --web-port 5357] [--shots DIR] [--keep]
+import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
+import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+// @ts-ignore: plain JS modules
+import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
+// @ts-ignore
+import { writeExecutorConfig } from "../../apps/openbots/src/control/executor.mjs";
+// @ts-ignore
+import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
+// @ts-ignore
+import { launchChrome } from "./cdp.mjs";
+// @ts-ignore
+import { startFakeExecutorHttp } from "./fake-executor-http.mjs";
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const { values } = parseArgs({
+  options: {
+    "t3-port": { type: "string", default: "4957" },
+    "control-port": { type: "string", default: "4958" },
+    "web-port": { type: "string", default: "5357" },
+    shots: { type: "string", default: "/tmp/apps-v2-shots" },
+    keep: { type: "boolean", default: false },
+  },
+});
+const RESERVED = ["3773", "3774", "4773", "4779", "5174", "4883", "4889", "5284", "4983", "4989", "5384"];
+for (const port of [values["web-port"]!, values["t3-port"]!, values["control-port"]!]) if (RESERVED.includes(port)) throw new Error(`port ${port} is not this run's`);
+if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
+const shots = values.shots!;
+fs.mkdirSync(shots, { recursive: true });
+const web = `http://127.0.0.1:${values["web-port"]}`;
+const scratchState = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-apps-v2-state-")));
+const KEY = `k${"q".repeat(42)}`;
+const keyFile = path.join(scratchState, "fake-executor.key");
+fs.writeFileSync(keyFile, KEY, { mode: 0o600 });
+const fake = await startFakeExecutorHttp({ key: KEY, allowHttpOrigins: [web] });
+const env: Record<string, string | undefined> = {
+  ...process.env,
+  OPEN_BOTS_DEV: "1",
+  OPEN_BOTS_DEV_DIR: scratchState,
+  OPEN_BOTS_T3_PORT: values["t3-port"],
+  OPEN_BOTS_CONTROL_PORT: values["control-port"],
+  OPEN_BOTS_WEB_PORT: values["web-port"],
+  // The catalog's icons from the fake (a DEV launcher only), never catalog.executor.sh.
+  OPEN_BOTS_DEV_APP_ICONS_URL: fake.iconsUrl,
+};
+for (const key of Object.keys(env)) if (/^(OPEN_BOTS_(T3_HOME|SERVER_HOME|SERVER_PORT)$|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)/.test(key)) delete env[key];
+const layout = resolveLayout({ dev: true, env });
+const paths = controlPaths(layout, { env });
+const openbotsBin = path.join(repo, "apps/openbots/bin/openbots.mjs");
+const openbots = (...args: Array<string>) => execFileSync(process.execPath, [openbotsBin, "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
+
+let failures = 0;
+const check = (label: string, ok: boolean, detail?: unknown) => {
+  process.stdout.write(`${ok ? "ok  " : "FAIL"} ${label}${ok || detail === undefined ? "" : `\n     ${JSON.stringify(detail).slice(0, 700)}`}\n`);
+  if (!ok) failures += 1;
+};
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+process.stdout.write(`private stack: server :${values["t3-port"]}, launcher API :${values["control-port"]}, web :${values["web-port"]}; fake Executor ${fake.url} (state ${scratchState})\n`);
+writeExecutorConfig(paths, { version: 1, mode: "external", url: fake.url, keyFile, dataDir: path.join(scratchState, "fake-executor-data") }, { dev: true });
+openbots("start", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!);
+const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(paths.controlDir, "token"), "utf8").trim() });
+const manage = { url: `http://127.0.0.1:${values["t3-port"]}`, token: (JSON.parse(openbots("token", "--json", "--scope", "providers:manage", "--scope", "orchestration:operate", "--scope", "orchestration:read")) as { token: string }).token };
+await withT3Script(manage, (client) => client.upsertLocalAcpInstance({ instanceId: "fake", displayName: "Fake agent", commandPath: process.execPath, commandArgs: [path.join(repo, "packages/fake-agent/src/main.ts")] }));
+await control.ensureBotsProvider();
+const pairLink = () => {
+  const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
+  if (!link) throw new Error("no pairing link");
+  return link;
+};
+
+const chrome = await launchChrome();
+type Page = Awaited<ReturnType<typeof chrome.newPage>>;
+/** A real click (a user gesture: a popup may open), at the element's centre. */
+async function press(page: Page, selector: string) {
+  const box = (await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; el.scrollIntoView({ block: "center" }); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`)) as { x: number; y: number } | null;
+  if (box === null) throw new Error(`no element ${selector}`);
+  for (const type of ["mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, x: box.x, y: box.y, button: "left", clickCount: 1 });
+}
+async function typeInto(page: Page, selector: string, text: string) {
+  await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ""); el.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await page.send("Input.insertText", { text });
+}
+/** Polls an expression in the page until it is truthy. */
+async function until(page: Page, expression: string, timeout = 15_000): Promise<boolean> {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    try {
+      if (await page.evaluate(`(() => { try { return !!(${expression}); } catch { return false; } })()`)) return true;
+    } catch {
+      // navigating
+    }
+    await sleep(150);
+  }
+  return false;
+}
+const text = (page: Page, selector: string) => page.evaluate(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? null`) as Promise<string | null>;
+/** The popup the click opened: the page target at the fake service's sign-in page. */
+async function popupAt(fragment: string, timeoutMs = 15_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const { targetInfos } = (await chrome.send("Target.getTargets")) as { targetInfos: Array<{ targetId: string; type: string; url: string }> };
+    const target = targetInfos.find((info) => info.type === "page" && info.url.includes(fragment));
+    if (target) return { targetId: target.targetId, ...(await chrome.attach(target.targetId)) };
+    await sleep(200);
+  }
+  throw new Error(`no popup at ${fragment}`);
+}
+const seenCallbacks = new Set<string>();
+let popupTarget: string | null = null;
+async function popupDecide(decision: "allow" | "deny", email?: string) {
+  popupTarget = null;
+  const popup = await popupAt("/fake-auth/authorize");
+  await popup.send("Page.enable").catch(() => undefined);
+  if (email) await popup.evaluate(`(() => { const el = document.querySelector("[data-testid=fake-auth-email]"); el.value = ${JSON.stringify(email)}; return true; })()`);
+  await popup.evaluate(`document.querySelector("[data-testid=fake-auth-${decision}]").click(), true`);
+  // Our return page says how it went in its title (read from the target: the page changed origin).
+  const deadline = Date.now() + 15_000;
+  let last = "";
+  while (Date.now() < deadline) {
+    const { targetInfos } = (await chrome.send("Target.getTargets")) as { targetInfos: Array<{ targetId: string; url: string; title: string }> };
+    // A navigation to another origin may give the window a new target: follow it by its address.
+    const still = targetInfos.find((info) => info.targetId === popup.targetId || (info.url.includes("/apps/callback") && !seenCallbacks.has(info.targetId)));
+    if (!still) {
+      if (popupTarget) seenCallbacks.add(popupTarget);
+      return last.length > 0 ? `${last} (closed itself)` : "closed";
+    }
+    if (still.url.includes("/apps/callback") && / · OpenBots$/.test(still.title) && !still.title.startsWith("Connecting")) {
+      last = still.title;
+      popupTarget = still.targetId;
+    }
+    await sleep(100);
+  }
+  if (popupTarget) seenCallbacks.add(popupTarget);
+  return last.length > 0 ? last : "timed out";
+}
+const noRuntime = async (page: Page, where: string) => {
+  const words = (await page.evaluate(`(document.querySelector("[data-testid=connect-apps-dialog]") ?? document.querySelector("[data-testid=main-pane]") ?? document.body).innerText`)) as string;
+  check(`${where}: nothing of the runtime (no "Executor", address or port)`, !/executor|127\.0\.0\.1:\d+(?!\/apps\/callback)|dashboard/i.test(words.replace(/http:\/\/127\.0\.0\.1:\d+\/apps\/callback/g, "")), words.slice(0, 400));
+};
+
+const SIZES: ReadonlyArray<readonly [string, number, number]> = [
+  ["1440", 1440, 900],
+  ["390", 390, 844],
+];
+/** Every size and theme of one screen: `open(page)` brings the page there. */
+async function shoot(name: string, open: (page: Page) => Promise<void>) {
+  for (const dark of [false, true]) {
+    for (const [label, width, height] of SIZES) {
+      const page = await chrome.newPage({ width, height, dark });
+      await page.goto(pairLink());
+      await page.waitFor("[data-testid=app-shell]");
+      await page.evaluate(`localStorage.setItem("openbots:theme", ${JSON.stringify(dark ? "dark" : "light")}), document.documentElement.classList.toggle("dark", ${dark}), true`);
+      try {
+        await open(page);
+        await sleep(900);
+        await page.screenshot(path.join(shots, `${name}-${label}-${dark ? "dark" : "light"}.png`));
+      } catch (error) {
+        check(`shot ${name} ${label} ${dark ? "dark" : "light"}`, false, String(error));
+      }
+      await page.close();
+    }
+  }
+}
+
+try {
+  const page = await chrome.newPage({ width: 1440, height: 900 });
+  await page.goto(pairLink());
+  await page.waitFor("[data-testid=app-shell]");
+  await sleep(1500);
+
+  // ---- grid
+  await page.goto(`${web}/apps`);
+  await page.waitFor("[data-testid=apps-recommended] [data-testid=app-card]");
+  const recommended = (await page.evaluate(`[...document.querySelectorAll("[data-testid=apps-recommended] [data-testid=app-card]")].map((el) => el.querySelector("button span").textContent)`)) as Array<string>;
+  check("grid: Recommended is ≤ 6 not-yet-connected apps, first-run apps first", recommended.length === 6 && recommended[0] === "Gmail" && recommended[1] === "Google Calendar", recommended);
+  const total = (await page.evaluate(`document.querySelectorAll("[data-testid=apps-all] [data-testid=app-card]").length`)) as number;
+  check("grid: All apps lists the feed A–Z (the presets standing in for their namesakes)", total >= 30, total);
+  await page.waitFor("[data-testid=app-card] [data-icon=own] img");
+  const icon = (await page.evaluate(`document.querySelector("[data-testid=app-card] [data-icon=own] img")?.src ?? null`)) as string | null;
+  check("icons: the catalog's own, read from our origin (a blob), never a remote address", icon !== null && icon.startsWith("blob:"), icon);
+  check("icons: the fake's icon route was read through the launcher's cache", fs.existsSync(path.join(paths.executorDir, "icon-cache")) && fs.readdirSync(path.join(paths.executorDir, "icon-cache")).length > 0);
+  await noRuntime(page, "grid");
+  await press(page, "[data-testid=apps-chip][data-group=calendar]");
+  await sleep(300);
+  const calendar = (await page.evaluate(`[...document.querySelectorAll("[data-testid=apps-all] [data-testid=app-card] button > span:first-child")].map((el) => el.textContent)`)) as Array<string>;
+  check("chips: Calendar narrows the grid and hides Recommended", calendar.includes("Google Calendar") && calendar.includes("Calendly") && !calendar.includes("Gmail") && !(await page.evaluate(`!!document.querySelector("[data-testid=apps-recommended]")`)), calendar);
+  await press(page, "[data-testid=apps-chip][data-group=all]");
+  await typeInto(page, "[data-testid=apps-search]", "resend");
+  await sleep(300);
+  const found = (await page.evaluate(`[...document.querySelectorAll("[data-testid=apps-all] [data-testid=app-card]")].map((el) => el.dataset.card)`)) as Array<string>;
+  check("search: by name", JSON.stringify(found) === JSON.stringify(["entry:resend"]), found);
+  await typeInto(page, "[data-testid=apps-search]", "zzzz");
+  await sleep(200);
+  check("search: none found says how to add it", ((await text(page, "[data-testid=no-preset-line]")) ?? "").includes("Add it from its URL."));
+  await typeInto(page, "[data-testid=apps-search]", "");
+
+  // ---- popup sign-in (dynamic registration)
+  await press(page, "[data-card='entry:airtable'] [data-testid=card-connect]");
+  check("popup: the card says to finish in the window", await until(page, `[...document.querySelectorAll("[data-card='entry:airtable']")].some((el) => el.innerText.includes("Finish in the window that opened"))`));
+  const said = await popupDecide("allow");
+  check("popup: our /apps/callback finishes it, says so and closes itself", /^Airtable is connected · OpenBots \(closed itself\)$/.test(said ?? ""), said);
+  check("popup: the card turns Connected without a reload (BroadcastChannel / live feed)", await until(page, `[...document.querySelectorAll("[data-testid=app-card]")].some((el) => el.innerText.startsWith("Airtable") && el.dataset.state === "connected")`));
+  check("popup: no Executor page was ever opened", fake.seen.every((call: { path: string }) => !call.path.startsWith("/account-connect") && call.path !== "/auth/pair"));
+
+  // ---- Google: the sign-in key card
+  await press(page, "[data-card='entry:gmail'] [data-testid=card-connect]");
+  await page.waitFor("[data-testid=sign-in-key]");
+  const redirect = (await page.evaluate(`document.querySelector("[data-testid=sign-in-key-redirect]").value`)) as string;
+  check("google: the card shows the exact return address", redirect === `${web}/apps/callback`, redirect);
+  check("google: three steps", (await page.evaluate(`document.querySelectorAll("[data-testid=sign-in-key-step]").length`)) === 3);
+  await noRuntime(page, "google key");
+  for (const [label, width] of [["1440", 1440], ["390", 390]] as const) {
+    if (width === 390) await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+    await sleep(400);
+    await page.screenshot(path.join(shots, `google-key-${label}-light.png`));
+  }
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await typeInto(page, "[data-testid=sign-in-key-client-id]", "123-fake.apps.googleusercontent.com");
+  await typeInto(page, "[data-testid=sign-in-key-client-secret]", "GOCSPX-fake");
+  await press(page, "[data-testid=sign-in-key-save]");
+  const google = await popupDecide("allow");
+  check("google: Save and sign in → the popup → connected", /Gmail is connected/.test(google ?? ""), google);
+  check("google: the key is stored under Google's issuer, its secret in the runtime only", fake.state.clients.some((client: { issuer: string; secret: string }) => client.issuer === "https://accounts.google.com" && client.secret === "GOCSPX-fake"));
+
+  // ---- key form
+  await page.goto(`${web}/apps`);
+  await page.waitFor("[data-card='entry:resend']");
+  await press(page, "[data-card='entry:resend'] [data-testid=card-connect]");
+  await page.waitFor("[data-testid=key-form]");
+  check("key: the app's field, as a password", (await page.evaluate(`document.querySelector("[data-testid=key-field]").type`)) === "password");
+  await sleep(300);
+  for (const [label, width] of [["1440", 1440], ["390", 390]] as const) {
+    if (width === 390) await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+    await sleep(400);
+    await page.screenshot(path.join(shots, `key-form-${label}-light.png`));
+  }
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await typeInto(page, "[data-testid=key-field]", "bad-key");
+  await press(page, "[data-testid=key-form-connect]");
+  await page.waitFor("[data-testid=key-form-error]");
+  check("key: a refused key in plain words", (await text(page, "[data-testid=key-form-error]")) === "Resend didn't accept this key.");
+  await typeInto(page, "[data-testid=key-field]", "re_good_key");
+  await press(page, "[data-testid=key-form-connect]");
+  check("key: a good one connects", await until(page, `!document.querySelector("[data-testid=key-form]")`));
+
+  // ---- detail, accounts
+  await page.goto(`${web}/apps`);
+  await page.waitFor("[data-card='entry:gmail']");
+  await page.click("[data-card='entry:gmail'] button");
+  await page.waitFor("[data-testid=app-detail]");
+  const capabilities = (await page.evaluate(`[...document.querySelectorAll("[data-testid=detail-capability]")].map((el) => el.innerText.replace(/\\s+/g, " "))`)) as Array<string>;
+  check("detail: what it can do, each but reads asking first", capabilities.some((line) => /^Reads \(\d+\)$/.test(line)) && capabilities.some((line) => /Sends \(\d+\) asks first/.test(line)), capabilities);
+  check("detail: its account", ((await text(page, "[data-testid=detail-accounts]")) ?? "").includes("pat@example.com"));
+  await noRuntime(page, "detail");
+  await press(page, "[data-testid=detail-add-account]");
+  const second = await popupDecide("allow", "work@example.com");
+  check("accounts: Add another account signs in a second one", /Gmail is connected/.test(second ?? ""), second);
+  check("accounts: two now", await until(page, `document.querySelectorAll("[data-testid=detail-account]").length === 2`));
+  await page.evaluate(`[...document.querySelectorAll("[data-testid=detail-account]")].find((el) => el.innerText.includes("work@example.com")).querySelector("[data-testid=detail-account-more]").click(), true`);
+  await page.waitFor("[data-testid=detail-account-rename]");
+  await page.click("[data-testid=detail-account-rename]");
+  await page.waitFor("[data-testid=rename-account-input]");
+  await typeInto(page, "[data-testid=rename-account-input]", "Work");
+  await page.click("[data-testid=rename-account-save]");
+  check("accounts: Rename", await until(page, `[...document.querySelectorAll("[data-testid=detail-account-label]")].some((el) => el.textContent === "Work")`));
+  for (const [label, width] of [["1440", 1440], ["390", 390]] as const) {
+    if (width === 390) await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+    await sleep(400);
+    await page.screenshot(path.join(shots, `detail-${label}-light.png`));
+  }
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await page.evaluate(`[...document.querySelectorAll("[data-testid=detail-account]")].find((el) => el.innerText.includes("Work")).querySelector("[data-testid=detail-account-more]").click(), true`);
+  await page.waitFor("[data-testid=detail-account-disconnect]");
+  await page.click("[data-testid=detail-account-disconnect]");
+  await page.waitFor("[data-testid=confirm-disconnect]");
+  await page.click("[data-testid=confirm-disconnect]");
+  await until(page, `/revoked too|account settings/.test(document.querySelector("[data-testid=disconnect-line]")?.textContent ?? "")`);
+  check("disconnect: says whether the service's access is revoked too", /revoked too|account settings/.test((await text(page, "[data-testid=disconnect-line]")) ?? ""), await text(page, "[data-testid=disconnect-line]"));
+  await page.evaluate(`[...document.querySelectorAll("[data-testid=disconnect-dialog] button")].find((el) => el.textContent === "Done").click(), true`);
+  check("disconnect: one account left", await until(page, `document.querySelectorAll("[data-testid=detail-account]").length === 1`));
+
+  // ---- deny
+  await page.goto(`${web}/apps`);
+  await page.waitFor("[data-card='entry:posthog']");
+  await press(page, "[data-card='entry:posthog'] [data-testid=card-connect]");
+  const denied = await popupDecide("deny");
+  check("deny: our page says it plainly", /Sign-in cancelled\. Nothing was saved\./.test(denied ?? ""), denied);
+  check("deny: the card says so quietly", await until(page, `(document.querySelector("[data-card='entry:posthog'] [data-testid=app-card-line]")?.textContent ?? "").includes("Sign-in cancelled")`));
+
+  // ---- add from a URL
+  await typeInto(page, "[data-testid=apps-search]", "https://unreachable.example/mcp");
+  await page.waitFor("[data-testid=apps-url-row]");
+  await page.click("[data-testid=apps-url-row]");
+  await page.waitFor("[data-testid=url-address]");
+  check("url: the pasted address and a name from it", (await page.evaluate(`document.querySelector("[data-testid=url-address]").value + " | " + document.querySelector("[data-testid=url-name]").value`)) === "https://unreachable.example/mcp | Unreachable");
+  await press(page, "[data-testid=url-add]");
+  await page.waitFor("[data-testid=url-field-error]");
+  check("url: an unreachable server in plain words", (await text(page, "[data-testid=url-field-error]")) === "Couldn't reach that address.", await text(page, "[data-testid=url-field-error]"));
+  await press(page, "[data-testid=url-kind-openapi]");
+  check("url: OpenAPI and GraphQL say not yet", ((await text(page, "[data-testid=url-kind-soon]")) ?? "").includes("can't add OpenAPI or GraphQL apps yet"));
+  await press(page, "[data-testid=url-kind-mcp]");
+  await typeInto(page, "[data-testid=url-address]", "https://tools.example/mcp");
+  for (const [label, width] of [["1440", 1440], ["390", 390]] as const) {
+    if (width === 390) await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+    await sleep(400);
+    await page.screenshot(path.join(shots, `add-url-${label}-light.png`));
+  }
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await press(page, "[data-testid=url-add]");
+  await page.waitFor("[data-testid=app-added]");
+  check("url: an app with no sign-in is added and said so", ((await text(page, "[data-testid=app-added]")) ?? "").startsWith("Added Tools. It needs no sign-in."), await text(page, "[data-testid=app-added]"));
+
+  // ---- the dialog from the sidebar pill
+  await page.goto(`${web}/`);
+  await page.waitFor("[data-testid=connect-apps]");
+  await page.click("[data-testid=connect-apps]");
+  await page.waitFor("[data-testid=connect-apps-dialog] [data-testid=app-card]");
+  const summary = (await text(page, "[data-testid=apps-connected-summary]")) ?? "";
+  check("dialog: N connected in its header", /\d+ connected/.test(summary), summary);
+  await noRuntime(page, "dialog");
+  await page.click("[data-testid=apps-connected-summary]");
+  await page.waitFor("[data-testid=your-apps]");
+  const yours = (await page.evaluate(`[...document.querySelectorAll("[data-testid=your-apps] [data-testid=app-card]")].map((el) => el.innerText.split("\\n")[0])`)) as Array<string>;
+  check("your apps: the connected apps", ["Airtable", "Gmail", "Resend"].every((name) => yours.includes(name)), yours);
+
+  // ---- the runtime's details only in Settings
+  await page.goto(`${web}/settings#apps-runtime`);
+  await page.waitFor("[data-testid=apps-runtime]");
+  const runtime = (await text(page, "[data-testid=apps-runtime]")) ?? "";
+  check("settings: Apps runtime shows where it runs (only here)", runtime.includes(fake.url.replace("http://", "")) || runtime.includes(fake.url), runtime);
+  check("console: no page errors", page.consoleErrors.filter((line: string) => !/favicon|ERR_|401|404|net::/.test(line)).length === 0, page.consoleErrors.slice(0, 5));
+
+  // ---- shots of the rest at both sizes and themes
+  await shoot("grid", async (p) => {
+    await p.goto(`${web}/apps`);
+    await p.waitFor("[data-testid=apps-recommended] [data-testid=app-card]");
+  });
+  await shoot("dialog", async (p) => {
+    await p.goto(`${web}/`);
+    await p.waitFor("[data-testid=app-shell]");
+    await sleep(800);
+    const pill = (await p.evaluate(`!!document.querySelector("[data-testid=connect-apps]")`)) as boolean;
+    if (pill) await p.click("[data-testid=connect-apps]");
+    else await p.goto(`${web}/apps`);
+    await p.waitFor("[data-testid=app-card]");
+  });
+  await shoot("your-apps", async (p) => {
+    await p.goto(`${web}/apps`);
+    await p.waitFor("[data-testid=apps-connected-summary]");
+    await p.click("[data-testid=apps-connected-summary]");
+    await p.waitFor("[data-testid=your-apps]");
+  });
+  await shoot("signing-in", async (p) => {
+    await p.goto(`${web}/apps`);
+    await p.waitFor("[data-card='entry:sentry'] [data-testid=card-connect]");
+    await press(p, "[data-card='entry:sentry'] [data-testid=card-connect]");
+    await p.waitFor("[data-testid=card-connecting]");
+  });
+  await shoot("callback", async (p) => {
+    await p.goto(`${web}/apps/callback?error=access_denied&state=nope`);
+    await until(p, `document.querySelector("[data-testid=apps-callback]")?.dataset.state === "failed"`);
+  });
+  await shoot("detail", async (p) => {
+    await p.goto(`${web}/apps`);
+    await p.waitFor("[data-card='entry:gmail'] button");
+    await p.click("[data-card='entry:gmail'] button");
+    await p.waitFor("[data-testid=app-detail]");
+  });
+  const keyApps = ["stripe", "firecrawl", "calendly", "openai"];
+  await shoot("key-form", async (p) => {
+    const id = keyApps.shift() ?? "mailchimp";
+    await p.goto(`${web}/apps`);
+    await p.waitFor("[data-testid=apps-search]");
+    await typeInto(p, "[data-testid=apps-search]", id);
+    await p.waitFor(`[data-card='entry:${id}'] [data-testid=card-connect]`);
+    await press(p, `[data-card='entry:${id}'] [data-testid=card-connect]`);
+    await p.waitFor("[data-testid=key-form]");
+  });
+  await shoot("google-key", async (p) => {
+    await p.goto(`${web}/settings#sign-in-keys`);
+    await p.waitFor("[data-family=google] [data-testid=sign-in-key-replace]");
+    await p.click("[data-family=google] [data-testid=sign-in-key-replace]");
+    await p.waitFor("[data-testid=sign-in-key]");
+  });
+  await shoot("add-url", async (p) => {
+    await p.goto(`${web}/apps`);
+    await p.waitFor("[data-testid=apps-search]");
+    await typeInto(p, "[data-testid=apps-search]", "https://mcp.example.com/mcp");
+    await p.waitFor("[data-testid=apps-url-row]");
+    await p.click("[data-testid=apps-url-row]");
+    await p.waitFor("[data-testid=url-address]");
+  });
+  const closePopups = async () => {
+    const { targetInfos } = (await chrome.send("Target.getTargets")) as { targetInfos: Array<{ targetId: string; type: string; url: string }> };
+    for (const info of targetInfos.filter((entry) => entry.type === "page" && entry.url.includes("/fake-auth/"))) await chrome.send("Target.closeTarget", { targetId: info.targetId }).catch(() => undefined);
+  };
+  await closePopups();
+  process.stdout.write(`${fs.readdirSync(shots).filter((file) => file.endsWith(".png")).length} shots in ${shots}\n`);
+} finally {
+  chrome.close();
+  try {
+    openbots("stop");
+  } catch {
+    // already stopped
+  }
+  await fake.close();
+  if (!values.keep) fs.rmSync(scratchState, { recursive: true, force: true });
+}
+process.stdout.write(failures === 0 ? "all checks passed\n" : `${failures} check(s) failed\n`);
+if (failures > 0) process.exit(1);
