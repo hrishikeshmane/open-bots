@@ -292,7 +292,7 @@ describe("saved rules: what bot-web shows and sends", () => {
 });
 
 describe("roomAsShown (v0.5 review must-fix)", () => {
-  const paused = { slug: "crew", problem: null, name: "Crew", purpose: null, members: [], state: "paused", pausedReason: "budget", queued: [], working: null, pending: [], budget: { day: "2026-10-19", spent: 280_000, estimated: 0, limit: 280_000 }, updatedAt: null } as const;
+  const paused = { slug: "crew", problem: null, name: "Crew", purpose: null, members: [], state: "paused", pausedReason: "budget", queued: [], working: null, pending: [], budget: { day: "2026-10-19", spent: 280_000, estimated: 0, limit: 280_000, perTurn: 20_000 }, updatedAt: null } as const;
   it("shows a budget pause only while today's spend is at the limit", () => {
     expect(roomAsShown(paused)).toBe(paused);
     expect(roomAsShown({ ...paused, budget: { ...paused.budget, day: "2026-10-20", spent: 0 } })).toMatchObject({ state: "active", pausedReason: null });

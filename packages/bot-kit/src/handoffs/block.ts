@@ -17,6 +17,7 @@
 import { findHiddenChars } from "../bots/hidden.ts";
 import { lookalikeProblem } from "../chat/destination.ts";
 import { HANDOFF_FENCE, replyBlocks, type ReplyHandoff } from "../chat/fenced.ts";
+import { handoffTaskProblem } from "../chat/maintenance.ts";
 import { outPathSegments } from "../files/index.ts";
 
 export { HANDOFF_FENCE };
@@ -135,6 +136,9 @@ export function parseHandoffBlock(
   if (hasControl(to, false) || hasControl(task, false)) return fail("control", 'Its "to" and "task" must be one line of plain text.');
   if (hasControl(context, true)) return fail("control", 'Its "context" has control characters.');
   if (task.length > MAX_HANDOFF_TASK) return fail("task", `Its task is longer than ${MAX_HANDOFF_TASK} characters.`);
+  // `/compact` never reaches another Bot as its task (chat/maintenance.ts).
+  const slash = handoffTaskProblem(task);
+  if (slash !== null) return fail("task", slash);
   if (context.length > MAX_HANDOFF_CONTEXT) return fail("context", `Its context is longer than ${MAX_HANDOFF_CONTEXT.toLocaleString("en-US")} characters.`);
   let files: ReadonlyArray<string> = [];
   if (value.files !== undefined) {

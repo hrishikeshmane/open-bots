@@ -29,7 +29,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@open-bots/bot-ui/compon
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@open-bots/bot-ui/components/button";
-import { ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, EllipsisIcon, PinIcon, PinOffIcon, PlusIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, EllipsisIcon, PinIcon, PinOffIcon, PlusIcon, StarIcon } from "lucide-react";
 import { createSidebarListMotion } from "@open-bots/bot-ui/lib/Sidebar.motion";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
@@ -267,7 +267,7 @@ function DesktopRow(props: {
         <Link
           aria-current={active ? "page" : undefined}
           aria-keyshortcuts="Shift+F10"
-          aria-label={`${[row.name, row.label, status.toLowerCase()].filter(Boolean).join(", ")}: ${row.statusLine}`}
+          aria-label={`${[row.name, row.primary ? "primary" : null, row.label, status.toLowerCase()].filter(Boolean).join(", ")}: ${row.statusLine}`}
           className={cn(
             // Grok's row in T3's colours (calm-ui §1.1): a big face, the name and one line, nothing
             // else at rest. The state is the badge on the face (named by the line and the label).
@@ -284,8 +284,9 @@ function DesktopRow(props: {
         >
           <RosterAvatar badge="list" row={row} size={36} />
           <span className="min-w-0">
-            <span className={cn("block min-w-0 truncate text-[14px] leading-normal text-strong", row.unread ? "font-semibold" : "font-medium")} dir="auto">
-              {row.name}
+            <span className={cn("flex min-w-0 items-center gap-1 text-[14px] leading-normal text-strong", row.unread ? "font-semibold" : "font-medium")} dir="auto">
+              <span className="min-w-0 truncate">{row.name}</span>
+              <PrimaryStar primary={row.primary} />
             </span>
             {/* min-h: a line still loading keeps the row's height. Unread reads in the full colour. */}
             <span
@@ -340,6 +341,11 @@ function DesktopRow(props: {
       <RowMenuPopup context finalFocus={linkRef} row={row} sections={props.sections} />
     </ContextMenu>
   );
+}
+
+/** The primary Bot's star by its name: T3's favourite star (ModelListRow.tsx), filled. */
+function PrimaryStar(props: { readonly primary: boolean }) {
+  return props.primary ? <StarIcon aria-hidden="true" className="size-3 shrink-0 fill-current text-warning" data-testid="roster-primary-star" /> : null;
 }
 
 // ---- phone home ------------------------------------------------------------------------------
@@ -528,7 +534,7 @@ export function PhoneRow(props: { readonly row: RosterRow; readonly now: number;
   const status = STATUS_TEXT[row.status];
   return (
     <Link
-      aria-label={[row.name, row.label, status.toLowerCase(), row.statusLine].filter(Boolean).join(", ")}
+      aria-label={[row.name, row.primary ? "primary" : null, row.label, status.toLowerCase(), row.statusLine].filter(Boolean).join(", ")}
       className="grid w-full touch-manipulation grid-cols-[48px_minmax(0,1fr)] items-center gap-3.5 px-5 py-2.5 text-start select-none [-webkit-touch-callout:none] active:bg-row-hover focus-visible:bg-row-hover focus-visible:outline-none"
       data-slug={row.slug}
       data-status={row.status}
@@ -542,8 +548,9 @@ export function PhoneRow(props: { readonly row: RosterRow; readonly now: number;
       <RosterAvatar badge="list" className="mx-px" row={row} size={46} />
       <span className="min-w-0">
         {/* The name and one line (Grok): no tag, time, word or dot; unread reads bold. */}
-        <span className={cn("block min-w-0 truncate text-[16px] leading-normal text-strong", row.unread ? "font-semibold" : "font-medium")} dir="auto">
-          {row.name}
+        <span className={cn("flex min-w-0 items-center gap-1 text-[16px] leading-normal text-strong", row.unread ? "font-semibold" : "font-medium")} dir="auto">
+          <span className="min-w-0 truncate">{row.name}</span>
+          <PrimaryStar primary={row.primary} />
         </span>
         <span
           className={cn(

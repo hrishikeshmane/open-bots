@@ -140,17 +140,24 @@ export function envelopeOf(prompt: string): { readonly kind: "handoff" | "answer
 /**
  * A room message the OpenBots launcher delivered (bot-kit rooms envelope): `<room-N …>` with the
  * member's own mention name in `<roster-N>you=@Name …`, the owner's message in the last
- * `<from-N kind="owner">`, and in round 2 the task a member handed over (`handoff="yes"`). Kept in
- * step by hand (this package doesn't depend on bot-kit).
+ * `<from-N kind="owner">`, in round 2 the task a member handed over (`handoff="yes"`), and the
+ * catch-up of what the room said since its last turn (`<since-N>`, QA's `/since` echoes it). Kept
+ * in step by hand (this package doesn't depend on bot-kit).
  */
-export function roomEnvelopeOf(prompt: string): { readonly you: string; readonly owner: string; readonly handoff: { readonly from: string; readonly task: string } | null } | null {
+export function roomEnvelopeOf(prompt: string): { readonly you: string; readonly owner: string; readonly handoff: { readonly from: string; readonly task: string } | null; readonly since: string | null } | null {
   const head = /^<room-([0-9a-f]{8}) /.exec(prompt.trimStart());
   if (head === null) return null;
   const nonce = head[1]!;
   const you = new RegExp(`<roster-${nonce}>you=@([A-Za-z0-9_-]+)`).exec(prompt)?.[1] ?? "";
   const owners = [...prompt.matchAll(new RegExp(`<from-${nonce} kind="owner">([\\s\\S]*?)</from-${nonce}>`, "g"))];
   const handed = new RegExp(`<from-${nonce} kind="bot" name="@([^"]*)" handoff="yes">@[^ ]+ handed this to you: ([\\s\\S]*?)</from-${nonce}>`).exec(prompt);
-  return { you, owner: owners.at(-1)?.[1]?.trim() ?? "", handoff: handed === null ? null : { from: handed[1]!, task: handed[2]!.trim() } };
+  const sinceBody = new RegExp(`<since-${nonce}[^>]*>([\\s\\S]*?)</since-${nonce}>`).exec(prompt)?.[1] ?? null;
+  // One line each, "owner: …" or "@Name: …", without the tags.
+  const since =
+    sinceBody === null
+      ? null
+      : [...sinceBody.matchAll(new RegExp(`<from-${nonce} kind="(owner|bot)"(?: name="@([^"]*)")?[^>]*>([\\s\\S]*?)</from-${nonce}>`, "g"))].map((match) => `${match[1] === "owner" ? "owner" : `@${match[2]}`}: ${match[3]!.trim()}`).join("\n");
+  return { you, owner: owners.at(-1)?.[1]?.trim() ?? "", handoff: handed === null ? null : { from: handed[1]!, task: handed[2]!.trim() }, since };
 }
 
 export function selectScript(prompt: string, options: SelectOptions = {}): Selection {
@@ -161,6 +168,8 @@ export function selectScript(prompt: string, options: SelectOptions = {}): Selec
   if (room !== null) {
     const text = room.handoff?.task ?? room.owner;
     const mine = text.split("\n").map((line) => new RegExp(`^\\[@${room.you}\\]\\s+(.*)$`, "i").exec(line.trim())?.[1]).find((line) => line !== undefined);
+    // `/since` (QA): says the catch-up it was given, so a test can see what it read without being woken.
+    if ((mine ?? text).trim() === "/since") return { name: "since", ops: [{ op: "say", text: room.since === null ? "Nothing since my last turn." : `Since my last turn:\n${room.since}`, chunkMs: 0 }], vars: {} };
     if (mine !== undefined) return selectScript(mine, options);
     if (text.startsWith("/")) return selectScript(text, options);
     return { ...named("room-reply", text, dirs), vars: { input: text, from: room.you } };

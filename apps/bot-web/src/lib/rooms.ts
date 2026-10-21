@@ -8,6 +8,7 @@
  * closed: no launcher, no rooms (the routes are the launcher's).
  */
 import type { RoomLine, RoomView } from "@open-bots/bot-kit/control";
+import { MAX_ROOM_BOTS, roomWakes } from "@open-bots/bot-kit/rooms";
 import { newRoomMessageId, roomAsShown } from "@open-bots/bot-kit/control";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
@@ -29,6 +30,8 @@ export interface RoomsList {
   readonly status: "loading" | "ready" | "off" | "error";
   readonly rooms: ReadonlyArray<RoomView>;
   readonly max: number;
+  /** The most Bots a room takes (the launcher's). */
+  readonly maxBots: number;
   readonly problem: string | null;
 }
 
@@ -39,8 +42,8 @@ export interface RoomPage {
   readonly problem: string | null;
 }
 
-const LIST_LOADING: RoomsList = { status: "loading", rooms: [], max: 8, problem: null };
-const LIST_OFF: RoomsList = { status: "off", rooms: [], max: 8, problem: null };
+const LIST_LOADING: RoomsList = { status: "loading", rooms: [], max: 8, maxBots: MAX_ROOM_BOTS, problem: null };
+const LIST_OFF: RoomsList = { status: "off", rooms: [], max: 8, maxBots: MAX_ROOM_BOTS, problem: null };
 const PAGE_LOADING: RoomPage = { status: "loading", room: null, lines: [], problem: null };
 const PAGE_OFF: RoomPage = { status: "off", room: null, lines: [], problem: null };
 
@@ -89,7 +92,7 @@ export function refreshRooms(): Promise<void> {
   }
   listInflight = control.rooms
     .list()
-    .then((result) => publishList(result.ok ? { status: "ready", rooms: result.value.rooms.map(roomAsShown), max: result.value.max, problem: null } : { ...list, status: list.status === "ready" ? "ready" : "error", problem: result.error }))
+    .then((result) => publishList(result.ok ? { status: "ready", rooms: result.value.rooms.map(roomAsShown), max: result.value.max, maxBots: result.value.maxBots, problem: null } : { ...list, status: list.status === "ready" ? "ready" : "error", problem: result.error }))
     .finally(() => {
       listInflight = null;
     });
@@ -260,10 +263,11 @@ const noLauncher = { ok: false, error: "Pair with the launcher to use rooms." } 
 export const roomMessageId = (): string => newRoomMessageId(Date.now(), (count) => crypto.getRandomValues(new Uint8Array(count)));
 
 /** The owner writes. `id`: from `roomMessageId()` (keep it for a retry). */
-export async function postToRoom(slug: string, id: string, text: string): Promise<Outcome<{ readonly unknown: ReadonlyArray<{ readonly name: string; readonly reason: string }> }>> {
+/** `replyTo`: the member's reply this answers (Reply): with no mention, only its Bot wakes. */
+export async function postToRoom(slug: string, id: string, text: string, replyTo: string | null = null): Promise<Outcome<{ readonly unknown: ReadonlyArray<{ readonly name: string; readonly reason: string }> }>> {
   const control = launcherControlClient();
   if (control === null) return noLauncher;
-  const result = await control.rooms.post(slug, { id, text });
+  const result = await control.rooms.post(slug, replyTo === null ? { id, text } : { id, text, replyTo });
   void refreshRoom(slug);
   return result.ok ? { ok: true, value: result.value } : { ok: false, error: result.error };
 }
@@ -325,4 +329,21 @@ export function shortTokens(count: number): string {
   if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(count >= 10_000_000 ? 0 : 1).replace(/\.0$/, "")}M`;
   if (count >= 1_000) return `${Math.round(count / 1_000)}k`;
   return String(Math.max(0, Math.round(count)));
+}
+
+/**
+ * The composer's footer before a send (research 25 §6.5): who the message goes to, from its
+ * mentions, `@everyone` or a Reply's Bot (else the lead), and once there is text, about what today
+ * comes to with it: today's spend plus one turn (`perTurn`, today's median) for each Bot it wakes.
+ * "Goes to all 5 · about 95k of 1M today", "Goes to Writer and Editor · about 61k of 1M today".
+ */
+export function roomSendLine(room: Pick<RoomView, "members" | "budget">, text: string, options: { readonly replyTo?: string | null | undefined; readonly nameOf: (slug: string) => string }): string {
+  const wakes = roomWakes(text, room.members.map((member) => ({ slug: member.slug, mentionName: member.mentionName, lead: member.role === "lead" })), { replyTo: options.replyTo ?? null });
+  const lead = room.members.find((member) => member.role === "lead")?.slug ?? null;
+  const slugs = wakes.mentions.length > 0 ? wakes.mentions : lead === null ? [] : [lead];
+  const names = slugs.map(options.nameOf);
+  const who = wakes.everyone ? `all ${slugs.length}` : names.length <= 1 ? (names[0] ?? "the lead") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  if (text.trim() === "") return `Goes to ${who}`;
+  const about = room.budget.spent + slugs.length * room.budget.perTurn;
+  return `Goes to ${who} · about ${shortTokens(about)} of ${shortTokens(room.budget.limit)} today`;
 }

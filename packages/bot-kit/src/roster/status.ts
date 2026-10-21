@@ -10,6 +10,7 @@ import type { AttentionInput, ThreadPendingPreview } from "@open-bots/t3-adapter
 import { INTRO_TITLE, introAttemptOf, isIntroMessage } from "../bots/intro.ts";
 import { webCallLabel } from "../chat/approvals.ts";
 import { classifyConnectorTool, connectorTool } from "../chat/connectors.ts";
+import { isComputerConfirm } from "../chat/computer.ts";
 import { explainRunFailure, type RunBlocker } from "../readiness/runFailure.ts";
 import { displayRecipient, presentOutboundDraft } from "../chat/drafts.ts";
 import { dayKey, epochOf } from "../chat/format.ts";
@@ -17,6 +18,9 @@ import { withoutQuote } from "../chat/messageActions.ts";
 import { modelUnavailable, providerErrorReply, signedOutMessage } from "../chat/providerErrors.ts";
 import { planLimitLabel, replyMarker } from "../routines/outcome.ts";
 import { deriveAttention, type Attention } from "./attention.ts";
+
+/** A computer confirm (preview_confirm) on the sidebar and in pushes: never its summary or token. */
+const BROWSER_ASK = "Wants to use the browser";
 
 /**
  * The roster's five states, in triage order (research 02 §S4: needs attention > unread > working):
@@ -96,6 +100,7 @@ function pendingDetailLabel(detail: ThreadPendingPreview): string | null {
   const tool = detail.tool;
   if (tool?.kind === "tool") {
     const source = tool.toolSource?.key ?? null;
+    if (isComputerConfirm(tool.toolName, source)) return BROWSER_ASK;
     const connector = connectorTool(tool.toolName, source);
     if (connector !== null) {
       const draft = classifyConnectorTool(connector) === "outbound" ? presentOutboundDraft(tool.toolName, tool.input, source) : null;
@@ -105,11 +110,13 @@ function pendingDetailLabel(detail: ThreadPendingPreview): string | null {
       return `Wants to use ${connector.app.label}`;
     }
     if (isConnectorTool(tool.toolName, source)) return "Wants to use an app";
+    if (detail.requestKind === "mcp-elicitation" && detail.appName === "computer") return BROWSER_ASK;
     if (detail.requestKind === "mcp-elicitation" && detail.appName) return `Wants to use ${detail.appName}`;
     return "Wants to use a tool";
   }
   if (tool?.kind === "command") return "Wants to run a command";
   if (tool?.kind === "file_change") return "Wants to edit files";
+  if (detail.requestKind === "mcp-elicitation" && detail.appName === "computer") return BROWSER_ASK;
   if (detail.requestKind === "mcp-elicitation") return detail.appName ? `Wants to use ${detail.appName}` : "Wants to use an app";
   return null;
 }

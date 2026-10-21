@@ -247,7 +247,7 @@
       "local": "src/components/ProviderRow.tsx",
       "mode": "adapted",
       "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
-      "note": "the list row only (mode \"list\": the provider icon, name, status dot and \"headline · detail\" line, classes as upstream); the instance editor, switch, version advisories, accent colours and settings writes dropped; an action and an expandable body take the switch's place"
+      "note": "the list row only (mode \"list\": the provider icon, name, status dot and \"headline \u00b7 detail\" line, classes as upstream); the instance editor, switch, version advisories, accent colours and settings writes dropped; an action and an expandable body take the switch's place"
     },
     {
       "upstream": "components/settings/providerStatus.ts",
@@ -472,6 +472,20 @@
       "local": "src/markdown/incremental.ts",
       "mode": "copy",
       "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+    },
+    {
+      "upstream": "components/chat/ContextWindowMeter.tsx",
+      "local": "src/chat/ContextWindowMeter.tsx",
+      "mode": "adapted",
+      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "note": "the ring, popover, bar and button as upstream; our plain ContextWindowView (the adapter's port of lib/contextWindow.ts), the formatters merged in, \"Chat context\" and \"Tidy up\" (OpenBots' words), `lines` and `footer` slots (what loads each turn; Start fresh\u2026), test ids; composerFloatingLayerProps dropped"
+    },
+    {
+      "upstream": "lib/contextWindow.ts",
+      "local": "src/chat/ContextWindowMeter.tsx",
+      "mode": "adapted",
+      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "note": "formatContextWindowTokens merged into ContextWindowMeter.tsx (the snapshot math is the adapter's contextWindow.ts)"
     }
   ]
 }

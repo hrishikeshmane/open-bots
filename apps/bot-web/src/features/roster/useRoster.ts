@@ -23,7 +23,7 @@ import { useServerInfo, useShellState } from "../../connection/hooks";
 import { useOpenHandoffs } from "../../lib/handoffs";
 import { usePrefs } from "../../lib/prefs";
 import { useCodexRunBlocker, useRunBlocker } from "../onboarding/useReadiness";
-import { useBotDirectory, type BotDirectory } from "./botData";
+import { primarySlugOf, useBotDirectory, type BotDirectory } from "./botData";
 import { toRosterInput } from "./model";
 import { cachedPreview, usePreviewVersion } from "./previews";
 
@@ -56,11 +56,14 @@ export function useRoster(options: { readonly previews?: boolean } = {}): Roster
     // The other Bot as its own row names it (no hidden characters).
     const names = new Map(directory.records.map((record) => [record.slug, displayName(record.spec?.name ?? "") || record.slug] as const));
     const nameOf = (slug: string) => names.get(slug) ?? slug;
+    // One star even if two states say so (a move stopped half way): bot-kit primaryBotSlug.
+    const primary = primarySlugOf(directory.records);
     const inputs = directory.records.map((record) =>
       toRosterInput(
         record,
         withPreviews && environmentId !== null && record.homeThread ? cachedPreview(environmentId, record.homeThread.id) : undefined,
         open.status === "ready" ? rosterHandoffs(open.records, record.slug, nameOf, (threadId) => cardChats.has(threadId)) : null,
+        record.slug === primary,
       ),
     );
     return buildRosterView(inputs, {

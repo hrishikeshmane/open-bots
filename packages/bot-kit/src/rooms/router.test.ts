@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { decodeRoomState } from "../domain/room.ts";
-import { addTurn, budgetLabel, budgetToday, DEFAULT_ROOM_BUDGET, MAX_ROOM_BUDGET, MIN_TURN_ESTIMATE, newRouter, onAdvance, onNewDay, onOwnerMessage, onResume, onStop, onTurnFinished, type RouterContext, type RouterState, type RouterStep } from "./router.ts";
+import { scanMentions } from "./mentions.ts";
+import { addTurn, budgetLabel, budgetToday, DEFAULT_ROOM_BUDGET, MAX_ROOM_BOTS, MAX_ROOM_BUDGET, MIN_TURN_ESTIMATE, wakeEstimate, newRouter, onAdvance, onNewDay, onOwnerMessage, onResume, onStop, onTurnFinished, type RouterContext, type RouterState, type RouterStep } from "./router.ts";
 
 const id = (n: number) => `rm_${String(n).padStart(26, "0")}`;
 const members = [
@@ -345,5 +346,62 @@ describe("RoomRouter", () => {
       updatedAt: "2026-10-18T00:00:00Z",
     });
     expect(state.router.chain?.current?.slug).toBe("writer");
+  });
+
+  it("six Bots and @everyone, plus two handoffs, fit one message's turns: 8 of the 12 a chain holds, the lead last in round 1", () => {
+    expect(MAX_ROOM_BOTS).toBe(6);
+    const six = [
+      { slug: "chief", mentionName: "Chief", role: "lead" as const },
+      ...["writer", "editor", "researcher", "designer", "analyst"].map((slug) => ({ slug, mentionName: slug[0]!.toUpperCase() + slug.slice(1), role: "member" as const })),
+    ];
+    const team: RouterContext = { members: six, today: ctx.today, budget: 1_000_000, maxHandoffs: 2 };
+    const mentions = scanMentions("@everyone what's blocking launch?", six.map((member) => ({ ...member, lead: member.role === "lead" }))).mentions;
+    let step = onOwnerMessage(newRouter(team.today), { id: id(1), text: "@everyone what's blocking launch?", mentions }, team);
+    const woke: Array<string> = [];
+    let n = 2;
+    while (step.wake !== null) {
+      woke.push(`${step.wake.slug}:${step.wake.round}`);
+      // The first two members hand on; everyone else just answers.
+      const text = woke.length === 1 ? handoff("Researcher", "Check the numbers.") : woke.length === 2 ? handoff("Analyst", "Chart it.") : "Done.";
+      step = reply(step.router, text, n, {}, team);
+      n += 1;
+      expect(step.router.chain === null || step.router.chain.pending.length <= 12).toBe(true);
+    }
+    expect(woke).toEqual(["writer:1", "editor:1", "researcher:1", "designer:1", "analyst:1", "chief:1", "researcher:2", "analyst:2"]);
+    expect(step.log.some((line) => line.kind === "event" && line.event?.code === "refused")).toBe(false);
+    // The chain round-trips through RoomState at its widest (8 pending once the first reply handed on).
+    const wide = onOwnerMessage(newRouter(team.today), { id: id(30), text: "x", mentions }, team);
+    const handed = reply(wide.router, handoff("Researcher"), 31, {}, team);
+    expect(() => decodeRoomState({ stateVersion: 1, slug: "team", environmentId: "env", folder: "/x", members: [], router: handed.router, placement: { pinned: false, hidden: false, section: null, label: null }, createdAt: "2026-10-18T00:00:00Z", updatedAt: "2026-10-18T00:00:00Z" })).not.toThrow();
+  });
+
+  it("while handoffs are paused (Settings, or a switch that can't be read), a member's block asks nobody and says so", () => {
+    const paused = { ...ctx, handoffsPaused: true };
+    let step = onOwnerMessage(newRouter(ctx.today), { id: id(1), text: "x", mentions: [] }, paused);
+    step = reply(step.router, handoff("Writer"), 2, {}, paused);
+    expect(step.wake).toBeNull();
+    expect(step.log.map((line) => line.kind)).toEqual(["reply", "event"]);
+    expect(step.log[1]).toMatchObject({ event: { code: "refused", slug: "researcher" }, text: "Researcher wanted to ask Writer Bot, but handoffs are paused, so nobody else was asked." });
+    expect(step.router.chain).toBeNull();
+    // Not paused: the same block wakes Writer in round 2.
+    const on = reply(onOwnerMessage(newRouter(ctx.today), { id: id(1), text: "x", mentions: [] }, ctx).router, handoff("Writer"), 2);
+    expect(on.wake?.slug).toBe("writer");
+  });
+
+  it("estimates a turn as the median of today's turns read whole, else 20k", () => {
+    expect(wakeEstimate(undefined)).toBe(MIN_TURN_ESTIMATE);
+    let budget = budgetToday(undefined, ctx.today);
+    expect(wakeEstimate(budget)).toBe(20_000);
+    budget = addTurn(budget, "r1", 19_000);
+    budget = addTurn(budget, "r2", 25_000);
+    budget = addTurn(budget, "r3", 17_000);
+    // Unreadable and partial turns aren't samples.
+    budget = addTurn(budget, "r4", null);
+    budget = addTurn(budget, "r5", 2_000, true);
+    expect(budget.turns).toEqual([19_000, 25_000, 17_000]);
+    expect(wakeEstimate(budget)).toBe(19_000);
+    expect(wakeEstimate(addTurn(budget, "r6", 21_000))).toBe(20_000);
+    // A new day starts with no samples.
+    expect(budgetToday(budget, "2026-10-19").turns).toEqual([]);
   });
 });

@@ -169,3 +169,27 @@ describe("room seats (rooms phase 1, R2/R3)", () => {
     assert.deepEqual(seatDenyPlan(host.paths, path.join(host.layout.projectsDir, "chief")).rules, []);
   });
 });
+
+describe("room seats at the most a host takes (research 25 §6.5: 8 rooms of 6 Bots)", () => {
+  it("every one of the 48 seats is isolated in full: no plan cut short, each denies its five siblings and the other seven rooms", async () => {
+    const big = machine();
+    try {
+      const kit = await importKit("bot-kit/rooms");
+      const bots = ["chief", "writer", "editor", "researcher", "designer", "analyst"];
+      for (const slug of bots) big.bot(slug);
+      const team = bots.map((slug, index) => ({ slug, mentionName: slug[0].toUpperCase() + slug.slice(1), name: slug, lead: index === 0 }));
+      for (let room = 1; room <= 8; room += 1) for (const bot of bots) writeSeatFolder(big.paths, kit, { room: `room-${room}`, roomName: `Room ${room}`, bot, roster: team });
+      ensureBotsSettings(big.paths, { env: { PATH: "/usr/bin:/bin" } });
+      assert.equal(roomSeatFolders(big.paths).length, 48);
+      assert.deepEqual(seatsNotIsolated(big.paths), [], "no seat's deny plan was truncated");
+      const folder = seatFolder(big.paths, "room-3", "writer");
+      const denyRead = settingsOf(folder).sandbox.filesystem.denyRead;
+      for (const sibling of bots.filter((bot) => bot !== "writer")) assert.ok(denyRead.includes(fs.realpathSync(seatFolder(big.paths, "room-3", sibling))), sibling);
+      for (let room = 1; room <= 8; room += 1) if (room !== 3) assert.ok(denyRead.includes(fs.realpathSync(path.join(big.paths.roomsDir, `room-${room}`))), `room-${room}`);
+      assert.match(fs.readFileSync(path.join(seatFolder(big.paths, "room-3", "chief"), "AGENTS.md"), "utf8"), /You are this room's lead/);
+      assert.doesNotMatch(fs.readFileSync(path.join(folder, "AGENTS.md"), "utf8"), /You are this room's lead/);
+    } finally {
+      big.cleanup();
+    }
+  });
+});

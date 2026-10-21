@@ -10,6 +10,9 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createChatSweeper } from "./control/chatSweep.mjs";
+import { listBots, storedBotState } from "./control/bots.mjs";
+import { createComputerHost } from "./computer/host.mjs";
+import { testAllowFromEnv } from "./computer/proxy.mjs";
 import { startControlServer } from "./control/server.mjs";
 import { cleanEnv } from "./env.mjs";
 import { createErrorBudget, ERROR_EXIT_CODE, ERROR_WINDOW_MS } from "./errorBudget.mjs";
@@ -57,6 +60,7 @@ let handoffWorker = null;
 let roomHost = null;
 let chatSweeper = null;
 let remoteManager = null;
+let computerHost = null;
 /**
  * How binding the web app's and the launcher API's ports went: `{ web, control }`, each
  * `{ ok: true }` or `{ ok: false, code, message }` once tried. `openbots start` waits for both
@@ -147,6 +151,8 @@ function shutdown(signal, exitCode = 0) {
   roomHost?.stop();
   chatSweeper?.stop();
   void remoteManager?.stop();
+  // Every Bot's browser and socket (the boxes also die with this process: bwrap --die-with-parent).
+  void computerHost?.close().catch((error) => note(`could not close the computer host: ${error?.message ?? error}`));
   const done = () => {
     try {
       fs.rmSync(statePath, { force: true });
@@ -290,9 +296,20 @@ if (config.control) {
     // One origin: the router hands `/v1/*` to the launcher API and the rest to the web app, these listeners.
     destinations: { launcher: () => controlServer, web: () => webServer },
   });
+  // Each Bot's own browser (computer/host.mjs): sockets for the Bots whose computer is on; browsers start on first use.
+  const computerPaths = config.control.paths;
+  computerHost = createComputerHost({
+    paths: computerPaths,
+    log: note,
+    isEnabled: (botId) => storedBotState(computerPaths, botId)?.computer?.enabled === true,
+    botIds: () => listBots(computerPaths).bots.map((bot) => bot.botId),
+    // A QA run's fixture sites on loopback (dev launchers only; OPEN_BOTS_COMPUTER_TEST_ALLOW, proxy.mjs).
+    testAllow: computerPaths.dev === true ? testAllowFromEnv(process.env) : [],
+  });
   try {
     controlServer = await startControlServer({
       ...config.control,
+      computerHost,
       limits,
       notifier,
       sessionRestarter,
@@ -348,6 +365,10 @@ if (config.control) {
   }
   chatSweeper.start();
   note("chat sweep started (chats deleted on the server directly)");
+  computerHost.start().then(
+    () => note("computer host started (each Bot's own browser)"),
+    (error) => note(`computer host not started: ${error?.message ?? error}`),
+  );
   try {
     notifier?.reload();
   } catch (error) {

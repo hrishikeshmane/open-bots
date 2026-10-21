@@ -53,6 +53,8 @@ export function RoutineProposalCard(props: {
   readonly onCreate?: (() => void) | undefined;
   readonly onEdit?: (() => void) | undefined;
   readonly onOpen?: (() => void) | undefined;
+  /** An offer OpenBots made (the primary Bot's Look ahead): the owner may say Not now. */
+  readonly onNotNow?: (() => void) | undefined;
 }) {
   const { view, state } = props;
   if (state.kind === "invalid" || view === null) {
@@ -130,6 +132,11 @@ export function RoutineProposalCard(props: {
             {props.onEdit ? (
               <ChatCardButton className={cn(state.kind === "creating" && "pointer-events-none opacity-50")} data-testid="proposal-edit" onClick={props.onEdit} tone="ghost">
                 <PencilIcon className="size-3.5" /> Edit first
+              </ChatCardButton>
+            ) : null}
+            {props.onNotNow ? (
+              <ChatCardButton className={cn(state.kind === "creating" && "pointer-events-none opacity-50")} data-testid="proposal-not-now" onClick={props.onNotNow} tone="ghost">
+                Not now
               </ChatCardButton>
             ) : null}
           </>

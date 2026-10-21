@@ -74,6 +74,7 @@ exactly one *kind* key, plus options for that kind. Any step may carry a `"note"
 | `secret: label` | `reason` (required), `placeholder`, `timeoutMs`, `toolRow`, `onSaved`, `onDeclined`, `onCancelled`, `onUnavailable` | `tools/call request_secret` on T3's MCP endpoint, plus a `t3-code.request_secret` tool row | `secret_request` (and a `dynamic_tool`) |
 | `slow: label` | `ms` (default 10000), `as: think/tool/plan` | a visible reasoning line, a running tool or a running plan entry, then a cancellable wait | the pending-row label for Stop tests |
 | `compact: summary` | `ms` | `compaction_update` and `compaction_summary_chunk` | `compaction` |
+| `usage: { used, size }` | | `usage_update` (`size` 0: window unknown) | the chat's context usage (the composer's ring) |
 | `fail: message` | | the prompt fails with an ACP internal error | `error`, run `failed` |
 | `end: stopReason` | | ends the turn now (`end_turn`, `cancelled`, `max_tokens`, `max_turn_requests`, `refusal`) | |
 

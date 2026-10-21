@@ -13,6 +13,10 @@
  * Write (BotState through the control API, T3 through the adapter; each refreshes the directory)
  *   updateBotState(slug, { pinned?, hidden?, section?, tag? })   roster row actions
  *   markBotRead(slug)        marks the home chat read
+ *   setPrimary(slug, on)     the roster's star (bots/primary.ts): one primary Bot; its Look ahead
+ *                            routine turns off with the star (setEnabled, never a delete) and on again
+ *   markOffer(slug, offer, outcome)   Not now / Dismiss on an offer (BotState.offers)
+ *   primarySlugOf(records)   the one primary Bot of a directory, or null
  *   rememberSentDestinations(slug, keys)   where a draft went (known destinations, hashes)
  *   moveBotProvider          a Bot on a disallowed instance (codex) → the bots instance, one click
  *   switchBotModel           the chat's model switch: the edit save with only the model (bot.json too)
@@ -69,5 +73,7 @@ export {
   type SaveReport,
   type SessionRestartReport,
 } from "./lifecycle";
+export { lookAheadRoutineId, lookAheadToggles, markOffer, primarySlugOf, setPrimary } from "./primary";
 export { pendingSessionRestarts, restartBotSessions, restartSessionsForEdit, SessionRestarter } from "./sessions";
+export { canTidyUp, startFresh, tidyUpChat, tidyUpUnavailable } from "./freshStart";
 export { archiveBotChat, deleteBotChat, refreshBotChatArchive, renameBotChat, startBotChat, titleChatFromFirstMessage, useBotChats, type BotChats } from "./chats";

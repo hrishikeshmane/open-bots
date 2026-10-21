@@ -23,7 +23,7 @@
 import { hiddenLabel, revealSegments, revealText } from "../bots/hidden.ts";
 
 /** Tag names the envelopes use (the stripper's list): handoffs', and the room envelope's (rooms phase 1, Fable r1 change 7). */
-export const ENVELOPE_TAGS: ReadonlyArray<string> = ["handoff", "task", "context", "files", "answer", "asked", "room", "roster", "digest", "from", "notes"];
+export const ENVELOPE_TAGS: ReadonlyArray<string> = ["handoff", "task", "context", "files", "answer", "asked", "room", "roster", "digest", "from", "notes", "since"];
 /** What a removed tag-shaped sequence reads as, on the card and in the envelope. */
 export const REMOVED_TAG_TEXT = "⟦removed: tag-like text⟧";
 

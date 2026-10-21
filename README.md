@@ -13,7 +13,7 @@ OpenBots is a web app for one person. You make a few Bots and chat with them.
 Each Bot has its own job, memory and apps.
 They run on the `claude` and `codex` tools you already use, with your own plans.
 
-Status: 0.6.0-alpha.1, a private alpha. It installs on Linux x64 only.
+Status: 0.6.0-alpha.2, a private alpha. It installs on Linux x64 only.
 There's no Mac or Windows install yet: from a Mac, [connect](#use-it-from-your-mac) to a Linux machine.
 
 ## What it does
@@ -21,9 +21,11 @@ There's no Mac or Windows install yet: from a Mac, [connect](#use-it-from-your-m
 - Chat with Bots from your browser or phone.
 - Every write, send or delete waits for your tap.
 - Bots keep memory in plain files you can edit.
+- **Fresh start:** a long chat can be tidied up, or started fresh. Memory and routines stay; the old chat is kept.
+- **Primary Bot:** star one Bot. It offers a weekday look-ahead routine, and stays quiet on quiet days.
 - Routines run jobs on a schedule, and catch up on a run they missed.
 - Bots use your apps: about 1,800 of them, like Gmail, Notion or Linear. One tap connects one.
-- Bots hand tasks to each other, with your OK. [Rooms](docs/guide/rooms.md) put 2 to 4 Bots in one chat.
+- Bots hand tasks to each other, with your OK. [Rooms](docs/guide/rooms.md) put 2 to 6 Bots in one chat.
 - Share a Bot, or a team of them, as a file. Imports arrive paused, with no apps.
 
 ## Install
@@ -76,6 +78,16 @@ Until npm, use the one file from the release: `node openbots-connect.mjs you@you
 Run `openbots url` and scan the QR code with your phone. Turn on pushes when it asks.
 It needs [Tailscale](https://tailscale.com/) on both, so only your own devices can reach it. Step by step: [Your phone](docs/guide/remote-access.md).
 
+## Rooms
+
+A room is one conversation with 2 to 6 of your Bots.
+Press Ctrl+K and pick **New room…**, or pick **New room** on the New Bot page. Name nobody and the lead answers. `@Name` wakes that Bot, and `@everyone` wakes them all, the lead last.
+Each Bot keeps its own folder and asks before it acts.
+A daily token budget caps the room: 1M tokens by default. **Stop room** stops it.
+Claude Bots only for now. More: [Rooms](docs/guide/rooms.md).
+
+<img src="docs/showcase/room-1440-dark.png" width="560" alt="A room called Offsite: Research Analyst and Expense Manager answer a question about Lisbon in turn, then Chief of Staff, the lead, works on the next one; under the composer, 33k of the 1M daily budget used">
+
 ## Connect apps
 
 1. Press **Connect apps** at the bottom of the sidebar.
@@ -89,6 +101,15 @@ Apps need glibc 2.35 or newer on Linux. An older system says so.
 More: [Connected apps](docs/guide/connectors.md).
 
 <img src="docs/showcase/connect-apps-1440-light.png" width="560" alt="Connect apps: a search box, categories, Recommended apps with their icons, then every app A to Z">
+
+## A Bot's own computer
+
+A Bot can use a web browser of its own: open pages, read them, click and type.
+Turn it on per Bot: tap its name at the top of its chat, then **More › Computer**. It's off until you do.
+The first time a Bot opens a new site, sends a form or posts somewhere, it asks you first.
+Sign-ins, codes and payments are yours: press **Take over**, do it, then **Give back**. The Bot waits and sees nothing while you hold it.
+Each Bot's browser is apart from your own browser and your other Bots, and it can't reach your computer or your network.
+**Sign out of every site** forgets everything the Bot was signed in to.
 
 ## Safety
 

@@ -1,6 +1,6 @@
 /**
- * Usage and notifications, the first card under More: Computer (status, opens the computer view; only once Bots have
- * one), Usage this week (the Bot's runs and plan share, with a breakdown), Notifications (the launcher's per-Bot push switch).
+ * Usage and notifications, the first card under More: Computer (status, opens the Computer page: the Bot's own browser,
+ * On/Off and Sign out there; only when the launcher has one, docs/hld/computer-use.md), Usage this week (the Bot's runs and plan share, with a breakdown), Notifications (the launcher's per-Bot push switch).
  */
 import { useAtomValue } from "@effect/atom-react";
 import { botPushOn } from "@open-bots/bot-kit/notify";
@@ -15,7 +15,7 @@ import type { DetailsSectionProps } from "../../app/registry/types";
 import { t3 } from "../../connection/client";
 import { setBotPush, usePush } from "../../lib/push";
 import { formatPercent, formatTokens } from "../account/format";
-import { useBotBrowser } from "../connection/launcher";
+import { useLauncherComputer } from "../../connection/launcherComputer";
 import { computerStatus } from "./computerStatus";
 import { useSelectedBot } from "./useSelectedBot";
 import type { DetailsBot } from "./useDetailsBot";
@@ -25,13 +25,11 @@ import { browserZone, PaneSection, RowButton, RowList, RowStatic, UsageMeter, us
 function ComputerRow(props: { readonly bot: DetailsBot; readonly nowMs: number }) {
   const navigate = useNavigate();
   const threadId = props.bot.homeThread?.id ?? null;
-  const computer = useAtomValue(t3.computer.computerAtom(props.bot.environmentId, threadId));
   const chat = useAtomValue(t3.thread.chatOutlineAtom(props.bot.environmentId, threadId));
-  // Bots get no browser in the MVP (its tabs could share the user's sign-ins): the launcher says so.
-  // While it doesn't answer, what it said last; never a guess (QA pass 2, shot 39: "Idle ›").
-  const browser = useBotBrowser();
-  const status = computerStatus(computer, chat, { nowMs: props.nowMs, timeZone: browserZone(), botBrowser: browser.allowed, checking: browser.checking });
-  // Nothing that isn't built is on screen (simplify-v04 change 2): no row until a Bot has a computer to watch.
+  // The Bot's own browser, from the launcher (never T3's: its tabs could share your sign-ins).
+  const computer = useLauncherComputer(props.bot.slug, { fast: false });
+  const status = computerStatus(computer, chat, { nowMs: props.nowMs, timeZone: browserZone() });
+  // Nothing that isn't built is on screen (simplify-v04 change 2): no row without a launcher computer.
   if (!status.available) return null;
   return (
     <RowButton

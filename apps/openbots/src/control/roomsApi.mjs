@@ -2,13 +2,14 @@
 // room and what the owner did; the room host (roomHost.mjs) does the rest, and the room's log is the
 // only source of what the feed shows.
 //
-//   GET    /v1/rooms                     { rooms, max }: every room, its seats, router state, today's spend
+//   GET    /v1/rooms                     { rooms, max, maxBots }: every room, its seats, router state, today's spend
 //   POST   /v1/rooms {name, purpose?, bots, lead, budget?}   make one (Claude Bots only, the grant none)
 //   GET    /v1/rooms/:room               one room
 //   PUT    /v1/rooms/:room {name?, purpose?, budget?}        change one
 //   DELETE /v1/rooms/:room               delete it: its seats, their folders, chats and transcripts, its log
 //   GET    /v1/rooms/:room/log?since=&limit=                 the feed's lines
-//   POST   /v1/rooms/:room/messages {id, text}               the owner writes (a fixed id: a repeat changes nothing)
+//   POST   /v1/rooms/:room/messages {id, text, replyTo?}     the owner writes (a fixed id: a repeat changes nothing;
+//                                                             replyTo: a member's reply, so only its Bot wakes unless others are mentioned)
 //   POST   /v1/rooms/:room/stop          Stop room
 //   POST   /v1/rooms/:room/resume        Resume (refused while over budget)
 //   POST   /v1/rooms/stop-all            Stop all (the roster's): every room stops
@@ -64,7 +65,7 @@ export function roomsRoutes({ host, readJson }) {
       return needHost().log(room(params.room), { since, limit });
     }],
     ["POST", ["v1", "rooms", ":room", "messages"], async (request, params) => {
-      const body = await object(request, ["id", "text"]);
+      const body = await object(request, ["id", "text", "replyTo"]);
       return needHost().post(room(params.room), body);
     }],
     ["POST", ["v1", "rooms", ":room", "stop"], async (_request, params) => ({ room: await needHost().stopRoom(room(params.room)) })],

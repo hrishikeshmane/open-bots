@@ -209,6 +209,8 @@ export const RoomMemberState = Schema.Struct({
   outside: defaultArray(Schema.String, 200),
   /** The seat's earlier chats (a fresh one per wake: R5), for the room's delete sweep. */
   earlierThreads: defaultArray(Schema.String, 200),
+  /** The newest log line this seat was given (its envelope's catch-up starts after it); none before its first wake. */
+  seenThrough: Schema.optional(Schema.String.check(Schema.isPattern(/^rm_[0-9A-HJKMNP-TV-Z]{26}$/, { expected: "a room message id" }))),
 });
 export type RoomMemberState = typeof RoomMemberState.Type;
 
@@ -275,6 +277,8 @@ export const RoomBudget = Schema.Struct({
   estimatedInRow: withDefault(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)), 0),
   /** Run ids counted today (the newest 200). */
   runs: Schema.Array(Schema.String).check(Schema.isMaxLength(200)),
+  /** The tokens of each turn read whole today (the newest 200): the composer's estimate is their median. */
+  turns: withDefault(Schema.Array(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).check(Schema.isMaxLength(200)), []),
 });
 export type RoomBudget = typeof RoomBudget.Type;
 

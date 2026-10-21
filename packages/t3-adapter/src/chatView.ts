@@ -30,7 +30,9 @@ import {
 import { resolveT3McpToolDefinition, resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import { compactDynamicToolOutput, htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 
+import { contextWindowView, latestProviderTurnTokenUsage } from "./contextWindow.ts";
 import { serverCopy, serverNote, serverSentence } from "./copy.ts";
+import { presentResumeCompaction } from "./resumeCompaction.ts";
 import { scheduledTaskIdOfMessageId } from "./scheduledRuns.ts";
 import { shareStructure } from "./structural.ts";
 import { isoOrNull } from "./time.ts";
@@ -81,7 +83,7 @@ export function toChatQuestions(value: unknown): ReadonlyArray<ChatQuestion> {
   if (!Array.isArray(value)) return [];
   return value.map((raw) => {
     const question = raw as Record<string, unknown>;
-    return {
+    return presentResumeCompaction({
       id: String(question.id),
       header: String(question.header ?? ""),
       question: String(question.question ?? ""),
@@ -95,7 +97,7 @@ export function toChatQuestions(value: unknown): ReadonlyArray<ChatQuestion> {
       allowCustomAnswer: question.allowCustomAnswer !== false,
       required: question.required !== false,
       initialAnswer: str(question.initialAnswer),
-    };
+    });
   });
 }
 
@@ -583,6 +585,12 @@ export function createChatViewMapper() {
         providerReportedAt: working && activityRun ? providerReportedAt(projection, activityRun.runId) : null,
       },
       items: viewItems,
+      // T3's ChatView: the newest live turn report, the active provider thread, the compactions.
+      context: contextWindowView(
+        rows,
+        latestProviderTurnTokenUsage(projection.providerTurns),
+        projection.providerThreads.find((thread) => thread.id === projection.thread.activeProviderThreadId),
+      ),
       pending: {
         approvals: open(pendingRequests.approvals).map((approval) => {
           const link = requestLink(approval.requestId);

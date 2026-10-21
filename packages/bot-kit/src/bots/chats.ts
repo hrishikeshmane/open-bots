@@ -63,6 +63,8 @@ export interface BotChat {
   /** When something last happened there (ISO), for the order and the list's time. */
   readonly activityAt: string;
   readonly thread: ThreadSummary;
+  /** An earlier home chat (Start fresh, BotState `previousThreadIds`): kept with the Bot, never deleted alone. */
+  readonly earlier?: boolean;
 }
 
 const activityOf = (thread: ThreadSummary) => [thread.latestUserMessageAt, thread.latestRunStartedAt, thread.createdAt].filter((value): value is string => typeof value === "string" && value !== "").sort().at(-1) ?? thread.createdAt;
@@ -85,6 +87,9 @@ function chatOf(thread: ThreadSummary, home: boolean, archived: boolean, routine
   return { threadId: thread.id, title, home, archived, routineId, handoffId, activityAt: activityOf(thread), thread };
 }
 
+/** `chatOf`, marking an earlier home chat (it ran no routine of its own: never a run's chat). */
+const withEarlier = (chat: BotChat, earlier: ReadonlySet<string>): BotChat => (earlier.has(chat.threadId) ? { ...chat, earlier: true, routineId: null } : chat);
+
 export function botChats(input: {
   readonly projectId: string | null;
   readonly homeThreadId: string | null;
@@ -97,8 +102,11 @@ export function botChats(input: {
   readonly runRoutines?: ReadonlyMap<string, string | null>;
   /** Thread → the handoff record that ran there (`handoffChatThreads`). */
   readonly handoffThreads?: ReadonlyMap<string, string>;
+  /** Earlier home chats (BotState `previousThreadIds`, Start fresh). */
+  readonly previousThreadIds?: ReadonlyArray<string>;
 }): { readonly home: BotChat | null; readonly chats: ReadonlyArray<BotChat>; readonly archived: ReadonlyArray<BotChat> } {
   if (input.projectId === null) return { home: null, chats: [], archived: [] };
+  const earlier = new Set(input.previousThreadIds ?? []);
   const routines = input.routines ?? [];
   const made = new Set(input.madeThreadIds ?? []);
   const runRoutines = input.runRoutines ?? new Map<string, string | null>();
@@ -106,10 +114,10 @@ export function botChats(input: {
   const mine = input.threads.filter((thread) => thread.projectId === input.projectId);
   const homeThread = mine.find((thread) => thread.id === input.homeThreadId) ?? null;
   const newest = (a: BotChat, b: BotChat) => (a.activityAt < b.activityAt ? 1 : a.activityAt > b.activityAt ? -1 : a.threadId.localeCompare(b.threadId));
-  const chats = mine.filter((thread) => thread.id !== input.homeThreadId).map((thread) => chatOf(thread, false, false, routines, made, runRoutines, handoffs)).toSorted(newest);
+  const chats = mine.filter((thread) => thread.id !== input.homeThreadId).map((thread) => withEarlier(chatOf(thread, false, false, routines, made, runRoutines, handoffs), earlier)).toSorted(newest);
   const archived = (input.archivedThreads ?? [])
     .filter((thread) => thread.projectId === input.projectId && thread.id !== input.homeThreadId)
-    .map((thread) => chatOf(thread, false, true, routines, made, runRoutines, handoffs))
+    .map((thread) => withEarlier(chatOf(thread, false, true, routines, made, runRoutines, handoffs), earlier))
     .toSorted(newest);
   return { home: homeThread === null ? null : chatOf(homeThread, true, false, routines, made, runRoutines, handoffs), chats, archived };
 }

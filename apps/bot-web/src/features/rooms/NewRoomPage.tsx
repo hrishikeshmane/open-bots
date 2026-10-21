@@ -1,9 +1,9 @@
 /**
- * `/rooms/new`: make a room (rooms phase 1, R10): a name, 2-4 of your Claude Bots, the lead (who
+ * `/rooms/new`: make a room (rooms phase 1, R10): a name, 2-6 of your Claude Bots, the lead (who
  * answers when nobody is mentioned) and a daily budget. Codex Bots can't join yet (each seat is
  * isolated by its folder's own settings, which codex-bots can't take: R3), and say so.
  */
-import { budgetLabel, DEFAULT_ROOM_BUDGET, MAX_ROOM_BUDGET, MIN_ROOM_BUDGET } from "@open-bots/bot-kit/rooms";
+import { budgetLabel, DEFAULT_ROOM_BUDGET, MAX_ROOM_BUDGET, MIN_ROOM_BOTS, MIN_ROOM_BUDGET } from "@open-bots/bot-kit/rooms";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Input } from "@open-bots/bot-ui/components/input";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
@@ -18,11 +18,9 @@ import { useBotDirectory } from "../../lib/bots";
 import { createRoom, useRooms } from "../../lib/rooms";
 import { PHONE_INPUT, PHONE_TAP } from "../connection/ui";
 
-const MAX_BOTS = 4;
-
 export function NewRoomPage() {
   const directory = useBotDirectory();
-  const { rooms, max } = useRooms();
+  const { rooms, max, maxBots: MAX_BOTS } = useRooms();
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [purpose, setPurpose] = useState("");
@@ -41,7 +39,7 @@ export function NewRoomPage() {
     });
   };
   const full = rooms.length >= max;
-  const ready = name.trim() !== "" && picked.length >= 2 && lead !== null && !full;
+  const ready = name.trim() !== "" && picked.length >= MIN_ROOM_BOTS && lead !== null && !full;
   const create = async () => {
     const thousands = Number(budget);
     if (!Number.isFinite(thousands) || thousands * 1000 < MIN_ROOM_BUDGET || thousands * 1000 > MAX_ROOM_BUDGET) {
@@ -73,7 +71,9 @@ export function NewRoomPage() {
             <Input className={PHONE_INPUT} data-testid="new-room-purpose" maxLength={400} onChange={(event) => setPurpose(event.currentTarget.value)} placeholder="Plan and write the launch post" value={purpose} />
           </label>
           <fieldset className="grid gap-1.5">
-            <legend className="mb-1.5 text-[13px] font-medium text-strong max-md:text-[15px]">Bots (2 to 4)</legend>
+            <legend className="mb-1.5 text-[13px] font-medium text-strong max-md:text-[15px]" data-testid="new-room-bots-legend">
+              Bots ({MIN_ROOM_BOTS} to {MAX_BOTS})
+            </legend>
             <div className="grid gap-px rounded-xl border border-border-soft bg-surface p-1">
               {bots.length === 0 ? <p className="p-3 text-[13px] text-muted-foreground">Make a Bot or two first.</p> : null}
               {bots.map((record) => {

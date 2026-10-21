@@ -209,6 +209,8 @@ run `npm run overlay` (or `npm run setup`) so it gets mounted. New dependencies:
   behind", 1 min to 12 h, for routine-calendar-e2e's fresh routines),
   `OPEN_BOTS_DEV_FAKE_RULE_OFFERS=1` (a DEV launcher only: dock-e2e's "Always allow" offers on the
   fake agent's cards; offers only, a rule is still made from claude-bots cards alone),
+  `OPEN_BOTS_DEV_FAKE_COMPACT=1` (a DEV launcher only: fresh-start-e2e's Tidy up on the fake agent;
+  T3 can't compact on an ACP agent, so that turn fails in the server, only the send is tested),
   `OPEN_BOTS_VITE_WATCH=0` (bot-web's Vite dev server without a file watcher: an e2e that serves the
   sources once, on a host whose inotify instances are all taken). Host-specific settings
   (FOUNDATION.md §11l; path lists `:`-separated, relative to `$HOME` or absolute):
@@ -400,6 +402,7 @@ project roots. Code: `apps/openbots/src/control/`; typed client: `@open-bots/bot
 | `DELETE /v1/bots/:bot/chats/:thread` | deletes one side chat (docs/hld/side-chats.md, `chatsApi.mjs`): the launcher reads the thread from T3 with its own session (its project must be the stored state's, in the Bot folder; never the stored home thread or an earlier one: 409), takes its runs' native session ids from T3's record, deletes the thread, then removes only those sessions' transcripts and per-session files (each only when it ran in the Bot folder), their Codex rollouts and T3's log of the thread (`planChatTranscripts`); the same sessions and log are swept again at 3 s, 15 s and 2 min (a Claude session T3 closes after the delete writes its transcript back within a second with no `cwd`; named by the chat's own session id from T3's record, in the Bot's project dir, it goes too, while one recording another folder, a link or a non-file stays: `knownSessions`, QA-2 B2): `{ deleted, transcripts }`. 503 without the launcher's T3 session (a sidecar) or when T3 doesn't answer (only T3's not-found is a 404). A chat a phone's server session deletes itself skips this route: the supervisor's chat sweep (`chatSweep.mjs`, a minute after start, then hourly, the same guarded session) keeps the native session ids of every listed chat of each Bot's project (active and archived, never the home chats) in `control/chat-sweep.json`, and once T3's record of a kept chat (or of a recorded `chatThreadIds` one, in the Bot folder) is deleted in this project (`deletedAt`) removes its sessions and log the same way (`removeChatTranscripts`; none of a session a home or listed chat uses), again at each sweep for a day. T3 never hard-deletes a thread, so "no such thread" for a home, listed or kept chat means another database (a reset or restored home, a migration): then, and while the current home chat doesn't read as present in the project, nothing of that Bot's is removed. A failed list, an unreadable record or an unreachable server removes nothing either. `chatRecord` reads the project list once per session |
 | `POST /v1/bots/:bot/chats/capture` `{}` | right before a Bot's delete (bot-web, before removing its project): the launcher lists every thread of the stored state's project from T3 (active and archived) into `<bots-state>/<bot>/threads.json` (6 h), so the folder delete sweeps their logs too (side chats, routines' fresh-chat runs); recorded `chatThreadIds` never name what is swept: `{ threads }`. Phone scopes: `CHAT_ROUTE_SCOPES` (admin), and a BotState write that changes `chatThreadIds` is admin (`chatThreadIdsChanged`) |
 | `POST /v1/drafts` `{text}` | New Bot › Describe (research 23, `draftsApi.mjs`): ONE turn on T3's `textGenerationModelSelection` (the chat titles' model: claude-bots on Haiku, the `fake` instance on a dev launcher without `--with-claude`; any other instance is a 503), never a Bot's chat: bot-kit `describePrompt(text)` (≤20,000 characters: 400/413) in a throwaway project and Supervised chat in `<state>/drafts/<id>/` (adapter `draftTurn`: every approval and question declined, 150 s), then the chat, project, folder and its transcripts go (swept again at 3 s, 15 s, 2 min). One at a time (409). `{ reply, model }`; bot-web turns the reply into a draft with `parseDescribeReply` → `parseImport` (the import preview, `draft-notice`). Admin scope. The fake agent answers the describe marker with `scripts/describe.json` |
+| `POST /v1/bots/:bot/fresh-start` `{ expectHome, newThreadId }` | Start fresh (research 25 §6.2, `freshStart.mjs`, bot-kit `planFreshStart`): both chats must be the Bot's and the home quiet (409), the new chat made empty, pinned, auto-settle off, the state written over the revision read (412), home-bound routines moved (a paused one stays paused), then the old chat unpinned and renamed "Before 21 Oct"; nothing deleted. Idempotent per `newThreadId` (a retry finishes what a failure left). Scope `state` (a phone may) |
 | `GET`/`PUT /v1/bots/:botId/memory/<path>` | a memory file of a Bot folder (`MEMORY.md`, `USER.md` or `memory/…/<name>.md`, up to 4 segments, never an instruction name such as AGENTS.md): `{ path, contents, size, revision }` / `{ contents }` written atomically (512 KiB cap, mode kept). No symlink on the way (403), regular single-link files only (409; also 409 when it vanishes mid-save); missing: 404 `no such memory file`. ETag = content-hash revision; over an existing file PUT needs `If-Match` (428 without, 412 stale); a new file takes none |
 | `GET /v1/notifications` | push through ntfy (FOUNDATION.md §13): `{ config, tokenSet, configured, worker: { state, detail, since }, lastSent, counts, protection, server, defaultClickOrigin, problems }`. `config`: `enabled`, `server`, `topic`, `allowPrivateNetwork`, `privacy` (`summary`/`title-only`), `events` (`needsYou`, `routineDone`, `failed`, `limits`), `quietHours` (`enabled`, `start`, `end`, `timeZone`), `maxPerBotPerHour`, `clickOrigin`, `mutedBots`. Never the token. Off until enabled with a topic |
 | `PUT /v1/notifications` | a patch of `config` plus `token` (a string sets it, `null`/`""` removes it, absent keeps it, except that a new server origin removes it: `tokenCleared`); 16 KiB; unknown fields and wrong types 400. The server is SSRF-checked when it, `allowPrivateNetwork` or `enabled` changes: 400 `private_address` (needs `allowPrivateNetwork`), `blocked_address` (link-local, metadata, reserved: always; the launcher's own ports on loopback: always), `https_required`, `bad_url`; `no_topic` when enabling without one; an unresolvable name saves with `warning`. Then the notifier starts, reloads or stops |
@@ -419,6 +422,7 @@ project roots. Code: `apps/openbots/src/control/`; typed client: `@open-bots/bot
 | `GET`/`DELETE /v1/devices/self`, `POST …/self/renew`, `POST …/self/renewed` | this credential: `{ device, scopes, local, remote, renewDueAt }` (the master token: `device: null`, every scope) / Sign out this phone / a fresh pairing and a rotated token (the old one works 2 minutes or until the new one is used) / revoke the sessions from before the renewal |
 | `GET /v1/devices`, `DELETE /v1/devices`, `DELETE /v1/devices/:id` | `admin`: the phones; Revoke all phones (voids codes); Revoke one. A revoke removes the record, its Web Push subscriptions and its server sessions (by label): `{ revoked, sessionsRevoked, sessionsProblem }` |
 | `GET /v1/remote`, `POST /v1/remote/check`, `POST /v1/remote/off` | `admin`: `{ state, host, ports, owner, urls, verifiedAt, off, problem, devices, gate, router, layout }`; a check now (the supervisor's re-verification); off (never on: `openbots url` / `remote enable` only) |
+| `GET`/`PUT /v1/bots/:bot/computer`, `GET …/computer/frame?after=N`, `POST …/computer/input`, `GET …/computer/shots/:name`, `DELETE …/computer/profile` | a Bot's own browser (docs/hld/computer-use.md, `computerApi.mjs` on the supervisor's host; 503 without one): status `{ enabled, running, url, site, title, controller, signedIn, pending (never a token), steps (last 50) }` / On-Off `{ enabled }` through `computer/enable.mjs` (`admin`) / a ≤25 s frame long-poll: 200 `image/jpeg` with `x-frame-seq`, `-width`, `-height`, `x-controller`, 204 nothing newer, 409 off or not open; it ends when the client goes or the API closes / a strict `ComputerStreamInput` (Take over, Give back, pointer, keys, text: `computer` scope; 409 `not_in_control`) / a chat screenshot `<id>.jpg` (`image/jpeg`, nosniff, CSP sandbox) / Sign out of every site (`computer`) |
 | `GET /v1/bots/:botId/spec`, `GET /v1/bots/:botId/memory` | `read`: bot.json `{ contents }` and the memory files `{ files: [{ path, size }] }` of a Bot folder, regular files only, never through a link (a phone's server session can't read files) |
 
 **Remote requests and scopes:** a request is remote when its Host is the remote launcher name or it
@@ -1120,6 +1124,20 @@ export default defineFeature({
   landing, pacing, reload, USER.md, rename, Connect, one turn, no replay). Test ids `first-run`
   (`data-bubble`), `first-run-field`, `first-run-answer`, `first-run-app` (`data-app`),
   `first-run-connect`, `home-openbot`, `wizard-openbot`.
+- **The primary Bot** (research 25 §6.4 M1; bot-kit `bots/primary.ts`, bot-web `lib/bots/primary.ts`,
+  `features/chat/PrimaryOffer.tsx`): the roster row menu's Make primary / Remove primary (T3's
+  favourite star, computer only; a phone's state write can't change `primary`) writes
+  `BotState.primary` through `setPrimaryBySlug` (If-Match; every other star cleared first;
+  `primaryBotSlug` reads two the same everywhere). OpenBot is made starred (`newBotState`). A
+  primary Bot's home chat ends with OpenBots' own `offer` feed row (zero model turns, after OpenBot's
+  first run): the existing routine card for "Look ahead" (weekdays 08:30, source
+  `proposal:primary-look-ahead:<slug>`); Not now / the bubble's ✕ write `BotState.offers` (the offer
+  ledger: `not-now` until starred again, `dismissed` for good). Remove primary turns that routine off
+  with `setEnabled(false)`; starring again turns nothing on: the offer comes back and its Create turns
+  that same routine on (`setEnabled`, no second task, blocked while the cap's pause holds). QA: `node
+  scripts/qa/primary-e2e.ts [--t3-port 4711 --control-port 4712 --web-port 5111] [--out DIR]`
+  (private stack, fake agent, 33 checks). Test ids `row-action-primary`, `sheet-action-primary`, `roster-primary-star`,
+  `primary-offer`, `primary-offer-bubble`, `primary-offer-dismiss`, `proposal-not-now`.
 - **Handoff deliveries go into a NEW side chat** of the receiving Bot (an answer into a new chat of
   the sender; `handoffWorker.mjs` `deliveryChat`, with the launcher's T3 session): after a detach T3
   resumes a chat's earlier conversation, which the delivery's start check refuses. The home chat
@@ -1145,6 +1163,15 @@ export default defineFeature({
   `npm run verify:rooms-isolation` (one real Haiku turn, a private stack),
   `node scripts/qa/rooms-e2e.ts [--t3-port 4987 --control-port 4988 --web-port 5387] [--out DIR]` (the
   production build first; the fake agent runs `[@Name] /command` lines of a room message).
+  As a team (research 25 §6.5): 2-6 Bots (`MAX_ROOM_BOTS` in bot-kit `rooms/router.ts` and
+  `roomSeats.mjs`, `maxBots` in `GET /v1/rooms`); `@everyone`/`@all` wakes every member, the lead last
+  (`scanMentions`); bot-kit `roomWakes` is the one rule for who a message wakes (a leading quote's
+  `@Name` never routes; `replyTo`, a member's reply, wakes only its Bot unless the owner mentions
+  someone); Settings' Pause handoffs refuses members' blocks too (read fail closed); each wake's
+  envelope has `<since-N>`, what the room said after the seat's `seenThrough` (8,000 characters, oldest
+  cut first). Room rows carry the chat's `message-toolbar` (`message-quote` says Reply) and your bubble
+  a `bubble-quote`; the composer footer is `roomSendLine` ("Goes to all 5 · about 95k of 1M today");
+  New room's legend is `new-room-bots-legend`. The fake agent's `/since` echoes its catch-up.
 - **QA:** `node scripts/qa/bots-lifecycle.ts [--web-port N] [--control-port N]` runs create →
   edit → export → import → duplicate → rename/hide → a failed create's rollback → a doctored
   bot.json (no copy, export or blind save) → delete through the UI on :4773 with the fake
@@ -1170,7 +1197,7 @@ export default defineFeature({
   runs the creation intro end to end on a private throwaway stack with this checkout's fake agent: the
   intro shows no chip and never the owner's bubble (simplify-v04 change 2: its reply says it), question
   card, reload, answers, Skip intro, a template through Connect apps, T3 replaying the repeated command,
-  40 checks, and create → intro → question card at 1440×900 and 390×844 in both themes. It checks the
+  OpenBot starred at creation, 42 checks, and create → intro → question card at 1440×900 and 390×844 in both themes. It checks the
   form's provider before every Create (the default may be the real `claude-bots`). Restart intro and the delete cleanup:
   `node scripts/qa/lifecycle-cleanup-e2e.ts [--web-port 5211 --t3-port 4811 --control-port 4812]` on a
   private throwaway stack whose launcher serves the built web app (40 checks; the intro shows no chip
@@ -1466,6 +1493,19 @@ evidence: FOUNDATION.md §14.
   too; Deny never in "⋯"; Enter never Always allow; scoped Always-allow labels; "Asks first"; nothing
   folded or auto-dismissed), the composer usable while a card waits, and change 6's folds. Shots in
   `DIR/dock`, both themes; ~5 min.
+- **Fresh start and the context ring (research 25 §6.2)**: `node scripts/qa/fresh-start-e2e.ts
+  [--t3-port 4701 --control-port 4702 --web-port 5101] [--out DIR]` on a private stack (the fake
+  agent's `usage` step reports 150k/200k): the ring and its popover, Tidy up's `/compact` (a chip,
+  never a bubble), T3's resume question in our words and answered Keep everything on a routine's
+  run (the launcher's rulesAnswerer.mjs), Start fresh (state, pins, "Before <day>", routines,
+  memory, a clean `/recall`) and the route's idempotency; 35 checks, ~3 min. Tidy up shows only
+  where T3 can compact (adapter `supportsCompact`: never an ACP-registry agent). Test ids
+  `context-ring` (has `data-percent`), `context-popover`, `context-label`, `context-line` (has
+  `data-key`), `context-summarised`, `context-tidy-up`, `context-start-fresh`, `fresh-start-dialog`,
+  `fresh-start-copy`, `fresh-start-confirm`, `fresh-start-error`, `fresh-start-hint`,
+  `home-chat-menu`, `home-chat-tidy-up`, `home-chat-start-fresh`; a Tidy up chip is an `event-chip`
+  with `data-icon="compaction"`. On real Claude: `node scripts/qa/changelog-wave1-real.ts --t3-port 4761
+  --control-port 4762 [--dry-run]` (Haiku, 4 calls: Tidy up after one turn, one `@everyone` in a room of two).
 - **Fake provider**: `packages/fake-agent` is registered on the isolated server as instance
   `fake` (driver `acpRegistry`, local command). `/script <name>` plays a step script
   (`demo` walks the mockup; `inbox-draft`, `approval`, `memory-edit`, `question`, `secret`, `plan`, `tools`,

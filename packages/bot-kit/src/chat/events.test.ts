@@ -65,6 +65,11 @@ describe("routine chips for routines made outside the agent", () => {
     ]);
   });
 
+  it("leaves out routines made before the chat began (Start fresh moved them here)", () => {
+    expect(routineFeedEvents([routine({})], "t1", "en-US", null, at(6))).toEqual([]);
+    expect(routineFeedEvents([routine({})], "t1", "en-US", null, at(4))).toHaveLength(1);
+  });
+
   it("shares one chip for routines created together (a template's starter set)", () => {
     const events = routineFeedEvents(
       [

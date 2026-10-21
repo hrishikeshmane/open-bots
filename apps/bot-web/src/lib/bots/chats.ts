@@ -110,6 +110,8 @@ export function useBotChats(slug: string | null, options: { readonly archived?: 
   const projectId = record?.project?.id ?? null;
   const homeThreadId = record?.homeThread?.id ?? null;
   const made = record?.state?.chatThreadIds;
+  // Earlier home chats (Start fresh): listed as "Before 21 Oct", never deleted alone.
+  const previous = record?.state?.previousThreadIds;
   // The chats handoffs ran in, from the ledger (never a title): folded in their own row.
   const ledger = useBotHandoffs(slug);
   // …and the chats the ledger names apart from its records (an earlier attempt's, a trimmed record's).
@@ -135,8 +137,8 @@ export function useBotChats(slug: string | null, options: { readonly archived?: 
   const runRoutines = useRunRoutines(environmentId, candidates);
   const listed = useMemo(() => {
     if (slug === null || record === null || shell === null) return null;
-    return botChats({ projectId, homeThreadId, threads: shell.threads, archivedThreads, routines: routines.routines, runRoutines, handoffThreads, ...(made ? { madeThreadIds: made } : {}) });
-  }, [slug, record, shell, archivedThreads, routines.routines, runRoutines, handoffThreads, projectId, homeThreadId, made]);
+    return botChats({ projectId, homeThreadId, threads: shell.threads, archivedThreads, routines: routines.routines, runRoutines, handoffThreads, ...(made ? { madeThreadIds: made } : {}), ...(previous ? { previousThreadIds: previous } : {}) });
+  }, [slug, record, shell, archivedThreads, routines.routines, runRoutines, handoffThreads, projectId, homeThreadId, made, previous]);
   // The chips keep their identity while what they show stays (the home feed re-derives on a change).
   const fresh = listed === null ? [] : routineChatLinks([...listed.chats, ...listed.archived]);
   const linksKey = fresh.map((link) => `${link.threadId}\u0000${link.routineId}\u0000${link.title}\u0000${link.at}\u0000${link.status}`).join("\u0001");

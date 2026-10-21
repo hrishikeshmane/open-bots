@@ -14,7 +14,7 @@ import { useMemo } from "react";
 
 import type { Command, CommandContext, PaletteSource } from "../../app/registry/types";
 import { useShell } from "../../app/shell/ShellContext";
-import { markAllRead, markRead, markUnread, moveToSection, setPinned, showStopNotice, stopBots } from "./actions";
+import { markAllRead, markRead, markUnread, moveToSection, setPinned, setPrimaryBot, showStopNotice, stopBots } from "./actions";
 import { botPath, STATUS_TEXT, stopNotice, stoppableRows, unreadRows } from "./model";
 import { RosterAvatar, StatusDot } from "./parts";
 import { isPhoneCredential } from "../../connection/control";
@@ -157,6 +157,10 @@ function useCurrentBotCommands(): ReadonlyArray<Command> {
     const commands: Array<Command> = [
       { id: "pin", title: row.pinned ? `Unpin ${row.name}` : `Pin ${row.name}`, keywords: ["pin", "favorite", "top"], run: () => void setPinned(row, !row.pinned) },
     ];
+    // The star is the computer's (a phone's state writes can't set it).
+    if (!isPhoneCredential()) {
+      commands.push({ id: "primary", title: row.primary ? `Remove ${row.name} as primary` : `Make ${row.name} primary`, keywords: ["primary", "star", "favorite", "look ahead"], run: () => void setPrimaryBot(row, !row.primary) });
+    }
     if (row.stoppable) commands.push({ id: "stop", title: `Stop ${row.name}`, keywords: ["interrupt", "cancel", "halt"], run: () => void stopBots([row.slug]) });
     if (row.unread && row.status !== "needs-you") commands.push({ id: "read", title: `Mark ${row.name} read`, keywords: ["seen"], run: () => void markRead(row) });
     else if (row.canMarkUnread) commands.push({ id: "unread", title: `Mark ${row.name} unread`, keywords: ["later", "remind"], run: () => void markUnread(row) });

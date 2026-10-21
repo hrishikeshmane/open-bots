@@ -305,6 +305,12 @@ describe("plans, slow steps, compaction and endings", () => {
     ]);
   });
 
+  it("reports context usage (ACP usage_update) for the ring", async () => {
+    const { updates } = await run(ops([{ usage: { used: 150_000, size: 200_000 } }]));
+    expect(updates).toEqual([{ sessionUpdate: "usage_update", used: 150_000, size: 200_000 }]);
+    expect(() => ops([{ usage: { used: -1, size: 0 } }])).toThrow();
+  });
+
   it("fails the turn and ends with a chosen stop reason", async () => {
     expect((await run(ops([{ fail: "Gmail is down" }, { say: "never" }]))).outcome).toEqual({
       type: "fail",

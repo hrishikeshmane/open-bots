@@ -1124,6 +1124,15 @@ stays on the computer (`admin`), as feat/files decided and its review kept; the 
 this on your computer." there, and an attachment card in the chat has no Open on a phone. A phone
 also never resumes a saved rule (admin) but may revoke one.
 
+**Computer (feat/computer-use, docs/hld/computer-use.md):** its routes join the scope table
+(`computerApi.mjs` `COMPUTER_ROUTE_SCOPES`), and a phone newly paired holds the new `computer` scope:
+it watches a Bot's own browser (`read`), takes over to sign in, solve a check or pay, and signs the
+Bot out of every site (`computer`). Turning a Bot's computer on or off stays on the computer
+(`admin`). A device record keeps the scopes it was claimed with (`devices.json`; a renewal rotates
+the token, never the scopes), so a phone paired before this scope existed gets 403 `local_only` on
+Take over and Sign out until it is paired again; the page then says "Pair this phone again to take
+over." Nothing widens an existing phone by itself, as with `files` and `upload`.
+
 **Not in phase C:** device tokens for local browsers (Q6, the first v1.x item), the narrowed
 desktop pairing (Q16), CSP on loopback, a per-device app lock (Q14).
 

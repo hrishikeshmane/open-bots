@@ -14,6 +14,8 @@
  *              revision it was read at). A bot.json written elsewhere only after the owner's
  *              review (specGate "save").
  *   place      PUT state (pin, hide, section, tag), If-Match
+ *   primary    PUT state: the star (bots/primary.ts), cleared on every other Bot first; an offer's
+ *              Not now / Dismiss (BotState.offers), If-Match, re-read on a race
  *   remember   PUT state with where a draft went added to knownDestinations (hashes), If-Match
  *   delete     t3.bots.remove (routines, project, threads) → DELETE folder (and, outside it, Claude's
  *              transcripts and T3's logs of the Bot's chats) → connectors → caps → state
@@ -43,7 +45,9 @@ import {
   specGate,
   withIntro,
   withModelState,
+  withOfferMark,
   withPlacement,
+  withPrimary,
   type BotRecord,
   type EditPlan,
   type IntroGrant,
@@ -52,7 +56,7 @@ import {
 } from "@open-bots/bot-kit/bots";
 import { rememberDestinations } from "@open-bots/bot-kit/chat";
 import type { BotsModels, BotTranscriptsRemoval, ControlClient } from "@open-bots/bot-kit/control";
-import { BOT_SPEC_FILE, decodeBotState, integrityOf, type BotFirstRun, type BotIntro, type BotState } from "@open-bots/bot-kit/domain";
+import { BOT_SPEC_FILE, decodeBotState, integrityOf, type BotFirstRun, type BotIntro, type BotOfferMark, type BotState } from "@open-bots/bot-kit/domain";
 import { modelUnavailableHere } from "@open-bots/bot-kit/prefs";
 import { BOTS_PROVIDER_INSTANCE_ID, sendFailure, type BotWorkspace, type ChatSendInput, type CommandResult, type CreateBotWorkspaceInput, type EnvironmentId, type ModelRef, type UpdateBotInput } from "@open-bots/t3-adapter";
 
@@ -198,6 +202,8 @@ export function makeLifecycle(deps: LifecycleDeps) {
       return failed(`Couldn't save the Bot's local state (${stored.error}); nothing was kept.`);
     }
     deps.primeBotJson(environmentId, plan.workspaceRoot, plan.files["bot.json"] ?? "", made.value.projectId);
+    // OpenBot comes starred (bots/primary.ts): no other Bot keeps a star beside it. Not a stop.
+    if (state.primary) await clearOtherStars(control, plan.slug).catch(() => undefined);
     await deps.refresh(control);
     return { ok: true, value: { slug: plan.slug } };
   }
@@ -510,6 +516,73 @@ export function makeLifecycle(deps: LifecycleDeps) {
   const setHiddenBySlug = (control: ControlClient, slug: string, hidden: boolean) => setPlacementBySlug(control, slug, { hidden });
 
   /**
+   * Re-reads a Bot's stored state, applies `update` (null: nothing to change) and writes it over
+   * that revision, once more on a race. "missing" when the Bot has no stored state. Never throws.
+   */
+  async function updateStateBySlug(control: ControlClient, slug: string, update: (state: BotState) => BotState | null): Promise<ActionResult<{ readonly changed: boolean }> | { readonly ok: false; readonly error: "missing" }> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const read = await control.botState(slug);
+      if (!read.ok) return read.status === 404 ? { ok: false, error: "missing" } : failed(read.error);
+      let state: BotState;
+      try {
+        state = decodeBotState(read.value);
+      } catch (cause) {
+        return failed(`Its stored state is invalid: ${String(cause)}`);
+      }
+      const next = update(state);
+      if (next === null) return { ok: true, value: { changed: false } };
+      const written = await control.putBotState(slug, botStateJson(next), { ifMatch: read.etag ?? null });
+      if (written.ok) return { ok: true, value: { changed: true } };
+      if (written.status !== 412 || attempt >= 1) return failed(changedElsewhere(written.status, written.error));
+    }
+    return failed(CHANGED_ELSEWHERE);
+  }
+
+  /** Takes the star off every Bot but `slug` (the launcher's listing says which have one): the slugs it took it from. */
+  async function clearOtherStars(control: ControlClient, slug: string): Promise<ActionResult<ReadonlyArray<string>>> {
+    const listing = await control.listBots();
+    if (!listing.ok) return failed(listing.error);
+    const starred = listing.value.bots.filter((entry) => entry.botId !== slug && (entry.state as { primary?: unknown } | null)?.primary === true).map((entry) => entry.botId);
+    const cleared: Array<string> = [];
+    for (const other of starred) {
+      const result = await updateStateBySlug(control, other, (state) => (state.primary ? withPrimary(state, false, deps.now()) : null));
+      if (!result.ok && result.error !== "missing") return failed(result.error);
+      if (result.ok && result.value.changed) cleared.push(other);
+    }
+    return { ok: true, value: cleared };
+  }
+
+  /**
+   * Makes a Bot the primary one, or not (bots/primary.ts). At most one: starring takes the star off
+   * every other Bot first, then sets it (a stop half way leaves two, which `primaryBotSlug` reads
+   * the same everywhere). `unstarred`: the Bots that lost it (their Look ahead routines turn off).
+   */
+  async function setPrimaryBySlug(control: ControlClient, slug: string, primary: boolean): Promise<ActionResult<{ readonly unstarred: ReadonlyArray<string> }>> {
+    const unstarred: Array<string> = [];
+    if (primary) {
+      const cleared = await clearOtherStars(control, slug);
+      if (!cleared.ok) {
+        await deps.refresh(control);
+        return failed(cleared.error);
+      }
+      unstarred.push(...cleared.value);
+    }
+    const written = await updateStateBySlug(control, slug, (state) => (state.primary === primary ? null : withPrimary(state, primary, deps.now())));
+    await deps.refresh(control);
+    if (!written.ok) return failed(written.error === "missing" ? "This Bot has no stored state yet: pin or edit it once, then try again." : written.error);
+    if (!primary) unstarred.push(slug);
+    return { ok: true, value: { unstarred } };
+  }
+
+  /** Records the owner's Not now or Dismiss on an offer (BotState.offers), so it doesn't come back. */
+  async function markOfferBySlug(control: ControlClient, slug: string, offer: string, outcome: BotOfferMark["outcome"]): Promise<ActionResult> {
+    const written = await updateStateBySlug(control, slug, (state) => (state.offers?.some((mark) => mark.offer === offer && mark.outcome === outcome) ? null : withOfferMark(state, offer, outcome, deps.now())));
+    await deps.refresh(control);
+    if (!written.ok) return failed(written.error === "missing" ? "This Bot has no stored state to remember that in." : written.error);
+    return { ok: true, value: undefined };
+  }
+
+  /**
    * Adds where a draft just went (chat `DestinationView.keys`) to the Bot's known destinations
    * (BotState, hashes only), so the next draft to the same place doesn't flag a first send. Reads
    * the stored state and writes it back over that revision, once more if something else wrote in
@@ -758,7 +831,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
     return { ok: true, value: undefined };
   }
 
-  return { createBot, duplicateBot, saveBot, switchBotModel, moveBotProvider, placeBot, setPlacementBySlug, setHiddenBySlug, deleteBot, rememberDestinationsBySlug, sendIntro, restartIntro, storeFirstRun, renameBot };
+  return { createBot, duplicateBot, saveBot, switchBotModel, moveBotProvider, placeBot, setPlacementBySlug, setHiddenBySlug, setPrimaryBySlug, markOfferBySlug, deleteBot, rememberDestinationsBySlug, sendIntro, restartIntro, storeFirstRun, renameBot };
 }
 
 /** What sendIntro did: sent it, recorded it as skipped (the chat had started), or nothing was due. */

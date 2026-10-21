@@ -4,7 +4,8 @@
  * unfolding its runs), and, folded, the archived ones. "+" starts a new chat; each side chat has
  * Rename, Archive (or Unarchive, with Undo in a toast) and Delete (asked first: the chat and its
  * messages go for good), in its ⋯ menu, which a long press on the row opens on touch (the shared
- * hold, `~/lib/hold`). The home chat is the Bot's: none of those. The persona, memory, apps and
+ * hold, `~/lib/hold`). The home chat is the Bot's: none of those; its ⋯ has Tidy up and Start fresh…
+ * (research 25 §6.2), and an earlier home chat ("Before 21 Oct") is never deleted alone. The persona, memory, apps and
  * rules are the Bot's, so they apply in every chat. On phones it is in the details sheet; opening
  * a chat closes the sheet.
  */
@@ -27,14 +28,18 @@ import { toast } from "~/lib/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftRightIcon, ChevronRightIcon, HouseIcon, MessageCircleIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, Repeat2Icon, Trash2Icon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftRightIcon, ChevronRightIcon, HistoryIcon, HouseIcon, MessageCircleIcon, Minimize2Icon, MoreHorizontalIcon, PencilIcon, PlusIcon, Repeat2Icon, RotateCcwIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
 import { useShell } from "../../app/shell/ShellContext";
 import { t3 } from "../../connection/client";
 import { useIsPhoneCredential } from "../../connection/control";
-import { archiveBotChat, deleteBotChat, renameBotChat, startBotChat, useBotChats } from "../../lib/bots";
+import type { EnvironmentId } from "@open-bots/t3-adapter";
+import { useServerInfo } from "../../connection/hooks";
+import { archiveBotChat, canTidyUp, deleteBotChat, renameBotChat, startBotChat, tidyUpChat, useBotChats } from "../../lib/bots";
+import { launcherInfo, useLauncher } from "../connection/launcher";
+import { useFreshStart } from "../chat/FreshStart";
 import { useBotHandoffs } from "../../lib/handoffs";
 import { useHandoffBots } from "../chat/handoffChat";
 import { useLongPress } from "../../lib/hold";
@@ -139,7 +144,7 @@ export function ChatRow(props: {
     if (actions === null || draft.trim() === chat.title) return setRenaming(false);
     if ((await act(() => actions.onRename(chat, draft))) === null) setRenaming(false);
   };
-  const icon = props.icon ?? (chat.home ? <HouseIcon /> : chat.routineId !== null ? <Repeat2Icon /> : <MessageCircleIcon />);
+  const icon = props.icon ?? (chat.home ? <HouseIcon /> : chat.earlier ? <HistoryIcon /> : chat.routineId !== null ? <Repeat2Icon /> : <MessageCircleIcon />);
   const heading = props.heading ?? <span className={cn(chat.archived && "text-muted-foreground")}>{chat.title}</span>;
   return (
     <div data-archived={chat.archived || undefined} data-home={chat.home || undefined} data-testid={props.testId ?? "chat-row"} data-thread={chat.threadId} role="listitem">
@@ -227,8 +232,9 @@ export function ChatRow(props: {
                   <MenuItem data-testid={chat.archived ? "chat-unarchive" : "chat-archive"} onClick={() => void act(() => actions.onArchive(chat, !chat.archived))}>
                     {chat.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />} {chat.archived ? "Unarchive" : "Archive"}
                   </MenuItem>
-                  <MenuSeparator />
-                  {actions.onDelete === null ? (
+                  {/* An earlier home chat goes with the Bot, never alone (the launcher refuses it too). */}
+                  {chat.earlier ? null : <MenuSeparator />}
+                  {chat.earlier ? null : actions.onDelete === null ? (
                     <MenuItem data-testid="chat-delete-computer" disabled>
                       <Trash2Icon /> Delete from a computer
                     </MenuItem>
@@ -313,6 +319,44 @@ function RoutineGroup(props: {
   );
 }
 
+/** The home chat's ⋯: Tidy up (T3's own `/compact`, when its model offers it) and Start fresh…. */
+function HomeChatMenu(props: { readonly chat: BotChat; readonly environmentId: EnvironmentId | null; readonly onStartFresh: (() => void) | null; readonly onNote: (text: string) => void }) {
+  const info = useServerInfo(props.environmentId);
+  const devInstances = launcherInfo(useLauncher())?.devCompactInstances;
+  const provider = info?.providers.find((candidate) => candidate.instanceId === props.chat.thread.model.instanceId) ?? null;
+  const canTidy = canTidyUp(provider, devInstances) && props.environmentId !== null;
+  if (!canTidy && props.onStartFresh === null) return null;
+  const tidy = async () => {
+    if (props.environmentId === null) return;
+    const done = await tidyUpChat(props.environmentId, props.chat.threadId);
+    if (done.ok) toast({ title: "Tidying up the home chat" });
+    else props.onNote(done.error);
+  };
+  return (
+    <Menu>
+      <MenuTrigger
+        aria-label="More for the home chat"
+        className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-control hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-popup-open:bg-control max-md:size-11"
+        data-testid="home-chat-menu"
+      >
+        <MoreHorizontalIcon className="size-4" />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        {canTidy ? (
+          <MenuItem data-testid="home-chat-tidy-up" onClick={() => void tidy()}>
+            <Minimize2Icon /> Tidy up
+          </MenuItem>
+        ) : null}
+        {props.onStartFresh !== null ? (
+          <MenuItem data-testid="home-chat-start-fresh" onClick={props.onStartFresh}>
+            <RotateCcwIcon /> Start fresh…
+          </MenuItem>
+        ) : null}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
 export function ChatsSection(props: DetailsSectionProps) {
   const state = useSelectedBot(props.selection);
   const slug = state.status === "ready" ? state.bot.slug : null;
@@ -335,6 +379,7 @@ export function ChatsSection(props: DetailsSectionProps) {
   const [showKept, setShowKept] = useState(false);
   const [confirm, setConfirm] = useState<BotChat | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const freshStart = useFreshStart({ slug, name: botName });
   // A chat just made opens once the server lists it (its page shows only the Bot's own chats).
   const [opening, setOpening] = useState<string | null>(null);
   const listed = chats.chats.some((chat) => chat.threadId === opening);
@@ -424,7 +469,16 @@ export function ChatsSection(props: DetailsSectionProps) {
       variant="plain"
     >
       <RowList className="mx-0" label="Chats">
-        <ChatRow actions={null} chat={home} current={currentId === home.threadId} heading="Home chat" nowMs={nowMs} onOpen={() => open(home)} subtitle={whenText(home.activityAt, nowMs)} />
+        <ChatRow
+          actions={null}
+          chat={home}
+          current={currentId === home.threadId}
+          extra={<HomeChatMenu chat={home} environmentId={chats.environmentId} onNote={(text) => setNote({ text, tone: "error" })} onStartFresh={freshStart.open} />}
+          heading="Home chat"
+          nowMs={nowMs}
+          onOpen={() => open(home)}
+          subtitle={whenText(home.activityAt, nowMs)}
+        />
         {starting || opening !== null ? (
           // At once: the chat appears here while the server makes it.
           <div aria-live="polite" className={cn(ROW, "text-muted-foreground")} data-testid="chat-pending" role="listitem">
@@ -493,6 +547,7 @@ export function ChatsSection(props: DetailsSectionProps) {
           ) : null}
         </div>
       ) : null}
+      {freshStart.dialog}
       <AlertDialog onOpenChange={(next) => (next ? undefined : setConfirm(null))} open={confirm !== null}>
         <AlertDialogPopup>
           <AlertDialogHeader>

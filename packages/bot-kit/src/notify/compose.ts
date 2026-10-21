@@ -17,11 +17,15 @@ import { chatPathSegment } from "../bots/chats.ts";
 import { stripHiddenChars } from "../bots/hidden.ts";
 import { webCallLabel } from "../chat/approvals.ts";
 import { classifyConnectorTool, connectorTool } from "../chat/connectors.ts";
+import { isComputerConfirm } from "../chat/computer.ts";
 import type { RunOutcome } from "../routines/outcome.ts";
 import { outcomeOfRun, runReplies } from "../routines/runs.ts";
 import { routineOfRun } from "../routines/waits.ts";
 import type { PushPrivacy } from "./config.ts";
 import type { PushCandidate } from "./events.ts";
+
+/** A computer confirm (preview_confirm) on the sidebar and in pushes: never its summary or token. */
+const BROWSER_ASK = "Wants to use the browser";
 
 /** What a finished or failed run pushes as: a failure (with a category), a plan-limit hit, a routine done. */
 export type RunPush =
@@ -83,6 +87,7 @@ export function needsYouDetail(kind: string | null | undefined, preview?: Thread
   const tool = preview?.tool ?? null;
   if (tool?.kind === "tool") {
     const source = tool.toolSource?.key ?? null;
+    if (isComputerConfirm(tool.toolName, source)) return BROWSER_ASK;
     const connector = connectorTool(tool.toolName, source);
     if (connector !== null) {
       const label = plainLabel(connector.app.label, 30);
@@ -102,7 +107,7 @@ export function needsYouDetail(kind: string | null | undefined, preview?: Thread
   }
   if (tool?.kind === "command") return "Wants to run a command";
   if (tool?.kind === "file_change") return "Wants to edit files";
-  if (preview?.requestKind === "mcp-elicitation") return "Wants to use an app";
+  if (preview?.requestKind === "mcp-elicitation") return preview.appName === "computer" ? BROWSER_ASK : "Wants to use an app";
   switch (kind) {
     case "file-change":
       return "Wants to edit files";

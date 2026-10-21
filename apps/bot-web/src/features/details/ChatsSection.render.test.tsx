@@ -12,7 +12,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 vi.mock("../../connection/client", () => ({ t3: { routines: { listAtom: () => null } } }));
 vi.mock("../../connection/control", () => ({ useIsPhoneCredential: () => false }));
-vi.mock("../../lib/bots", () => ({ archiveBotChat: async () => ({ ok: true }), deleteBotChat: async () => ({ ok: true }), renameBotChat: async () => ({ ok: true }), startBotChat: async () => ({ ok: true }), useBotChats: () => null }));
+vi.mock("../../lib/bots", () => ({ archiveBotChat: async () => ({ ok: true }), canTidyUp: () => false, deleteBotChat: async () => ({ ok: true }), renameBotChat: async () => ({ ok: true }), startBotChat: async () => ({ ok: true }), tidyUpChat: async () => ({ ok: true }), useBotChats: () => null }));
+vi.mock("../../connection/hooks", () => ({ useServerInfo: () => null }));
+vi.mock("../connection/launcher", () => ({ launcherInfo: () => null, useLauncher: () => ({ state: "none" }) }));
+vi.mock("../chat/FreshStart", () => ({ useFreshStart: () => ({ open: null, dialog: null }) }));
 vi.mock("../../lib/presence", () => ({ botChatOfPath: () => null }));
 vi.mock("./useSelectedBot", () => ({ useSelectedBot: () => ({ status: "loading" }) }));
 
@@ -127,5 +130,17 @@ describe("a long press in the Chats list", () => {
     pointer(row(), "pointerdown", "touch");
     act(() => void vi.advanceTimersByTime(1_000));
     expect(document.querySelector('[data-testid="chat-rename"]')).toBeNull();
+  });
+});
+
+describe("an earlier home chat (Start fresh)", () => {
+  it("keeps Rename and Archive but never offers Delete", () => {
+    render({ chat: chat({ earlier: true, title: "Before 21 Oct" }) });
+    pointer(row(), "pointerdown", "touch");
+    act(() => void vi.advanceTimersByTime(520));
+    expect(document.querySelector('[data-testid="chat-rename"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="chat-archive"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="chat-delete"]')).toBeNull();
+    expect(document.querySelector('[data-testid="chat-delete-computer"]')).toBeNull();
   });
 });

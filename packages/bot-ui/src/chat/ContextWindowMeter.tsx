@@ -1,0 +1,222 @@
+// Adapted from T3 Code apps/web/src/components/chat/ContextWindowMeter.tsx @ 88d104a35f (SYNC.md),
+// with the formatters of lib/contextWindow.ts and ContextWindowMeter.logic.ts merged in. The ring,
+// its popover, the progress bar and the compact button keep upstream's markup and classes. Changed:
+// the snapshot is our plain ContextWindowView (the adapter's port of T3's math); the title is "Chat
+// context"; the button says "Tidy up" (OpenBots' word for compact) with a hint under it; a `lines`
+// slot (what loads each turn) sits under the bar and a `footer` slot (Start fresh…) under the button;
+// test ids, an optional controlled open state. Dropped: composerFloatingLayerProps (T3's composer focus scope, not in bot-web).
+import type { ContextWindowView } from "@open-bots/t3-adapter/types";
+import { Minimize2Icon } from "lucide-react";
+import type { ReactNode } from "react";
+
+import { Button } from "../components/button";
+import { Popover, PopoverPopup, PopoverTrigger } from "../components/popover";
+
+function formatPercentage(value: number | null): string | null {
+  if (value === null || !Number.isFinite(value)) {
+    return null;
+  }
+  if (value < 10) {
+    return `${value.toFixed(1).replace(/\.0$/, "")}%`;
+  }
+  return `${Math.round(value)}%`;
+}
+
+/** lib/contextWindow.ts `formatContextWindowTokens`. */
+export function formatContextWindowTokens(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) {
+    return "0";
+  }
+  if (value < 1_000) {
+    return `${Math.round(value)}`;
+  }
+  if (value < 10_000) {
+    return `${(value / 1_000).toFixed(1).replace(/\.0$/, "")}k`;
+  }
+  if (value < 999_500) {
+    return `${Math.round(value / 1_000)}k`;
+  }
+  return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}m`;
+}
+
+/** ContextWindowMeter.logic.ts, with "summarises" for "compacts" (OpenBots' words). */
+function formatContextWindowCompactionMessage(modelDisplayName: string | null | undefined, autoCompactThreshold?: number | null): string {
+  if (typeof autoCompactThreshold === "number" && autoCompactThreshold > 0) {
+    return `Summarises itself at ${autoCompactThreshold.toLocaleString("en-US")} tokens.`;
+  }
+  return modelDisplayName ? `${modelDisplayName} summarises the chat by itself when it fills up.` : "It summarises the chat by itself when it fills up.";
+}
+
+function formatContextWindowCost(cost: { readonly amount: number; readonly currency: string }): string {
+  const fractionDigits = Math.abs(cost.amount) > 0 && Math.abs(cost.amount) < 0.01 ? 4 : 2;
+  return `${cost.currency} ${cost.amount.toFixed(fractionDigits)}`;
+}
+
+export function ContextWindowMeter(props: {
+  usage: ContextWindowView;
+  modelDisplayName?: string | null;
+  onCompact?: (() => void) | undefined;
+  compactDisabled?: boolean | undefined;
+  compactDisabledReason?: string | null | undefined;
+  /** Under the button ("Uses one turn on Haiku"). */
+  compactHint?: string | null | undefined;
+  /** Under the bar: what loads each turn, how often it was summarised. */
+  lines?: ReactNode;
+  /** Under the button: Start fresh… */
+  footer?: ReactNode;
+  /** Controlled open state (a footer action that opens a dialog closes the popover first). */
+  open?: boolean | undefined;
+  onOpenChange?: ((open: boolean) => void) | undefined;
+}) {
+  const { usage, modelDisplayName, onCompact, compactDisabled, compactDisabledReason } = props;
+  const usedPercentage = formatPercentage(usage.usedPercentage);
+  const normalizedPercentage = Math.max(0, Math.min(100, usage.usedPercentage ?? 0));
+  const radius = 9.75;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference * (1 - normalizedPercentage / 100);
+  const totalProcessedTokens = usage.totalProcessedTokens ?? null;
+  const showTotalProcessed = totalProcessedTokens !== null && totalProcessedTokens > 0;
+  const isOverloaded = normalizedPercentage > 90;
+  const usageColor = isOverloaded
+    ? "var(--color-error)"
+    : "color-mix(in oklab, var(--color-muted-foreground) 72%, transparent)";
+  const label =
+    usage.maxTokens !== null && usedPercentage
+      ? `${usedPercentage} · ${formatContextWindowTokens(usage.usedTokens)}/${formatContextWindowTokens(usage.maxTokens)}`
+      : formatContextWindowTokens(usage.usedTokens);
+
+  return (
+    <Popover {...(props.open === undefined ? {} : { open: props.open })} {...(props.onOpenChange ? { onOpenChange: (open: boolean) => props.onOpenChange?.(open) } : {})}>
+      <PopoverTrigger
+        openOnHover
+        delay={150}
+        closeDelay={onCompact || props.footer ? 150 : 0}
+        render={
+          <Button
+            size="icon-sm"
+            variant="ghost-muted"
+            className="size-7"
+            data-testid="context-ring"
+            data-percent={usage.usedPercentage === null ? undefined : Math.round(normalizedPercentage)}
+            aria-label={
+              usage.maxTokens !== null && usedPercentage
+                ? `Chat context ${usedPercentage} used`
+                : `Chat context ${formatContextWindowTokens(usage.usedTokens)} tokens used`
+            }
+          >
+            <span className="relative flex size-5 items-center justify-center">
+              <svg
+                viewBox="0 0 24 24"
+                className="-rotate-90 absolute inset-0 size-full transform-gpu mx-0!"
+                aria-hidden="true"
+              >
+                <circle
+                  cx="12"
+                  cy="12"
+                  r={radius}
+                  fill="none"
+                  className="stroke-muted-foreground/24"
+                  strokeWidth="3"
+                />
+                <circle
+                  cx="12"
+                  cy="12"
+                  r={radius}
+                  fill="none"
+                  stroke={usageColor}
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  strokeDasharray={circumference}
+                  strokeDashoffset={dashOffset}
+                  className="transition-[stroke-dashoffset,stroke] duration-500 ease-out motion-reduce:transition-none"
+                />
+              </svg>
+            </span>
+          </Button>
+        }
+      />
+      <PopoverPopup
+        tooltipStyle
+        side="top"
+        align="end"
+        padding="none"
+        width="sm"
+        className="text-left whitespace-normal"
+        data-testid="context-popover"
+      >
+        <div className="flex flex-col gap-2 p-(--floating-content-inset)">
+          <div className="flex items-center justify-between gap-3">
+            <div className="font-medium text-muted-foreground text-xs">Chat context</div>
+            <div className="text-secondary-label text-2xs tabular-nums" data-testid="context-label">
+              {label}
+            </div>
+          </div>
+          {usage.maxTokens !== null ? (
+            <div
+              className="h-1.5 w-full overflow-hidden rounded-full bg-muted/60"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(normalizedPercentage)}
+              aria-label="Chat context used"
+            >
+              <div
+                className="h-full rounded-full transition-[width,background-color] duration-500 ease-out motion-reduce:transition-none"
+                style={{ width: `${normalizedPercentage}%`, backgroundColor: usageColor }}
+              />
+            </div>
+          ) : null}
+          {props.lines}
+          {showTotalProcessed ? (
+            <div className="flex items-center justify-between gap-3 text-2xs leading-4">
+              <span className="text-secondary-label">Total processed</span>
+              <span className="font-medium tabular-nums text-secondary-label">
+                {formatContextWindowTokens(totalProcessedTokens)}
+              </span>
+            </div>
+          ) : null}
+          {usage.cost != null ? (
+            <div className="flex items-center justify-between gap-3 text-2xs leading-4">
+              <span className="text-secondary-label">Cost</span>
+              <span className="font-medium tabular-nums text-secondary-label">
+                {formatContextWindowCost(usage.cost)}
+              </span>
+            </div>
+          ) : null}
+          {usage.compactsAutomatically ? (
+            <div className="mt-1 text-pretty text-secondary-label text-2xs font-medium">
+              {formatContextWindowCompactionMessage(modelDisplayName, usage.autoCompactThreshold)}
+            </div>
+          ) : null}
+          {onCompact ? (
+            <>
+              <Button
+                size="xs"
+                variant="outline"
+                className="mt-1 w-full justify-center"
+                data-testid="context-tidy-up"
+                disabled={compactDisabled}
+                onClick={onCompact}
+              >
+                <Minimize2Icon aria-hidden="true" />
+                Tidy up
+              </Button>
+              {compactDisabled && compactDisabledReason ? (
+                <div className="text-pretty text-secondary-label text-2xs">
+                  {compactDisabledReason}
+                </div>
+              ) : props.compactHint ? (
+                <div className="text-pretty text-secondary-label text-2xs">{props.compactHint}</div>
+              ) : null}
+            </>
+          ) : null}
+          {props.footer}
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+export function ContextWindowMeterPlaceholder() {
+  return <span aria-hidden="true" className="size-7 shrink-0" />;
+}

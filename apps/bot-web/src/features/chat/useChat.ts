@@ -8,6 +8,7 @@ import {
   draftEditMessageId,
   feedDisclosureReducer,
   INITIAL_DISCLOSURE,
+  isComputerConfirmApproval,
   resolveDispatch,
   routineChipSources,
   routineFeedEvents,
@@ -42,6 +43,7 @@ import { startTransition, useCallback, useEffect, useMemo, useReducer, useRef, u
 
 import { t3 } from "../../connection/client";
 import { useServerInfo } from "../../connection/hooks";
+import { useComputerPendingSummary } from "../../connection/launcherComputer";
 import { appAtomRegistry } from "../../lib/atomRegistry";
 import { runCommand } from "../../lib/commands";
 import { observeRoutines, useRoutineLog } from "../../lib/routineLog";
@@ -141,6 +143,9 @@ export function useChat(
   const editGrant = useEditGrant(environmentId, threadId, chat, attendedRun);
   // Saved approval rules ("Always allow"): the launcher's offers for open cards, and what rules allowed.
   const threadRules = useThreadRules(threadId, chat, botSlug, options.ruleOfferInstances);
+  // The Bot's computer asking to go ahead on Codex: the card's summary comes from the launcher (CONTRACT M3).
+  const computerAsks = isBot && (chat?.pending.approvals.some((approval) => approval.requestKind === "mcp-elicitation" && isComputerConfirmApproval(approval, null)) ?? false);
+  const computerPendingSummary = useComputerPendingSummary(botSlug, computerAsks);
   const onCodex = chat?.model.instanceId === CODEX_BOTS_INSTANCE_ID;
   const runBlocker = onCodex ? codexBlocker : claudeRunBlocker;
   const codexBlockerRef = useRef(codexBlocker);
@@ -194,10 +199,12 @@ export function useChat(
     const clock = routineClock(routines.routines, { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, nowMs: Date.now() });
     return clock.basis === "server" ? clock.label : clock.basis === "local" ? null : (routineLog.serverZone ?? null);
   }, [routines.routines, routineLog.serverZone]);
-  // "Created routine" chips for routines made outside the agent (details pane, starter routines).
+  // "Created routine" chips for routines made outside the agent (details pane, starter routines),
+  // never for one made before this chat began (Start fresh moved it from the earlier home chat).
+  const chatCreatedAt = useAtomValue(t3.thread.summaryAtom(environmentId, threadId))?.createdAt ?? null;
   const events = useMemo(
-    () => [...routineFeedEvents(routineChipSources(routineLog, chatRoutines, threadId), threadId, undefined, routineZone), ...extraEvents],
-    [routineLog, chatRoutines, threadId, routineZone, extraEvents],
+    () => [...routineFeedEvents(routineChipSources(routineLog, chatRoutines, threadId), threadId, undefined, routineZone, chatCreatedAt), ...extraEvents],
+    [routineLog, chatRoutines, threadId, routineZone, extraEvents, chatCreatedAt],
   );
   const runTitles = routineLog.runTitles;
   const rows: ReadonlyArray<BotFeedRow> = useMemo(
@@ -227,8 +234,9 @@ export function useChat(
             chatLinks,
             handoffs,
             signInTo,
+            computerPendingSummary,
           }),
-    [chat, deriver, disclosure.expandedRunIds, localMessages, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, runBlocker, serverStartedAt, approvalGate, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, threadRules.savedFrom, threadRules.webTools, chatLinks, handoffs, signInTo],
+    [computerPendingSummary, chat, deriver, disclosure.expandedRunIds, localMessages, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, runBlocker, serverStartedAt, approvalGate, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, threadRules.savedFrom, threadRules.webTools, chatLinks, handoffs, signInTo],
   );
 
   // Drop optimistic rows the server echoed (or queued).

@@ -22,8 +22,9 @@ export interface RosterRecord {
  * `t3.thread.previewsAtom` (T3's shell carries none): undefined while unknown, null for none.
  * `handoffs`: its lines from the launcher's ledger (bot-kit handoffs `rosterHandoffs`), if any.
  * A chat with no message but OpenBot's first run previews the script's last line (its feed rows are ours, not T3's).
+ * `primary`: it is the one primary Bot (`~/lib/bots` primarySlugOf: the star).
  */
-export function toRosterInput(record: RosterRecord, preview?: ThreadPreview | null, handoffs: RosterHandoffs | null = null): RosterBotInput {
+export function toRosterInput(record: RosterRecord, preview?: ThreadPreview | null, handoffs: RosterHandoffs | null = null, primary = false): RosterBotInput {
   const placement = record.state?.placement;
   const thread = record.homeThread;
   const firstRunLine = preview === null ? firstRunLastLine(record.state?.firstRun) : null;
@@ -50,6 +51,7 @@ export function toRosterInput(record: RosterRecord, preview?: ThreadPreview | nu
             pendingDetail: preview?.pending ?? null,
           },
     handoffs,
+    primary,
   };
 }
 

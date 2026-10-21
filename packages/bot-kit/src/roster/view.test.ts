@@ -38,6 +38,7 @@ const bot = (slug: string, overrides: Partial<Omit<RosterBotInput, "placement">>
   placement: { section: overrides.section ?? null, pinned: overrides.pinned ?? false, hidden: overrides.hidden ?? false },
   thread: overrides.thread === undefined ? thread({ id: `${slug}-home` }) : overrides.thread,
   ...(overrides.handoffs !== undefined ? { handoffs: overrides.handoffs } : {}),
+  ...(overrides.primary !== undefined ? { primary: overrides.primary } : {}),
 });
 
 const at = (hhmm: string) => `2026-10-14T${hhmm}:00.000Z`;
@@ -155,6 +156,9 @@ describe("status line and word", () => {
     expect(waiting(null, { web: "fetch" })).toBe("Wants to fetch a web page");
     expect(waiting({ kind: "file_change", id: "f1", paths: ["notes.md"] })).toBe("Wants to edit files");
     expect(waiting(tool("mcp__github__create_issue", { title: "x" }))).toBe("Wants to use a tool");
+    // A browser confirm says so, never its summary or token (Claude's ask and Codex's elicitation).
+    expect(waiting(tool("mcp__computer__preview_confirm", { token: "cu_x", summary: "Open shop.example?" }))).toBe("Wants to use the browser");
+    expect(waiting(null, { requestKind: "mcp-elicitation", appName: "computer" })).toBe("Wants to use the browser");
     expect(waiting(null, { requestKind: "mcp-elicitation", appName: "Linear" })).toBe("Wants to use Linear");
     // Nothing linked: the kind's words.
     expect(waiting(null)).toBe("Needs your approval");
@@ -495,6 +499,11 @@ describe("handoffs in the roster (QA v0.2 design note; Fable as-built r1)", () =
     expect(toRosterRow(bot("a", { handoffs: waiting, thread: thread({ status: "failed", lastError: "boom", latestRunCompletedAt: at("09:00") }) })).status).toBe("needs-you");
     const working = toRosterRow(bot("a", { handoffs: waiting, thread: thread({ status: "running", activeRunId: "run-1" }) }));
     expect(working).toMatchObject({ status: "needs-you", statusLine: "Waits for you · Handoff to Inbox Concierge", stoppable: true });
+  });
+
+  it("carries the primary Bot's star (absent: not primary)", () => {
+    expect(toRosterRow(bot("a", { primary: true })).primary).toBe(true);
+    expect(toRosterRow(bot("a")).primary).toBe(false);
   });
 
   it("leaves a pending request its line: it is the newest thing in the chat", () => {

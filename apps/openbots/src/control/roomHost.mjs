@@ -3,7 +3,8 @@
 // working with every tab closed. It is the ONLY writer of every room's files (roomStore.mjs) and the
 // only consumer of room seats' threads (R5a: the handoff worker never touches them).
 //
-//   post     an owner message: bot-kit rooms `scanMentions`, then the RoomRouter (`onOwnerMessage`);
+//   post     an owner message: bot-kit rooms `roomWakes` (mentions, `@everyone`, a Reply's Bot), then
+//            the RoomRouter (`onOwnerMessage`);
 //   wake     the router's running turn: checks first (isolation, notes, persona copy, model, the
 //            target's cap on automatic work for a handoff turn), then the room envelope delivered
 //            with the handoff worker's own discipline (freshDelivery.mjs: reserve, restart, verify,
@@ -28,6 +29,7 @@ import { readBotsModels, seatsNotIsolated } from "./botsSettings.mjs";
 import { BOTS_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, FAKE_INSTANCE_ID } from "./botState.mjs";
 import { deliverFresh } from "./freshDelivery.mjs";
 import { GuardError } from "./fsguard.mjs";
+import { readHandoffSettings } from "./handoffs.mjs";
 import { handoffBots } from "./handoffWorker.mjs";
 import { appendRoomLog, installId, listRoomSlugs, loadRoomKit, newRoomMessageId, readRoom, readRoomLog, removeRoomFiles, writeRoomSpec, writeRoomState } from "./roomStore.mjs";
 import { MAX_ROOM_BOTS, MAX_ROOMS, MAX_SEAT_NOTES_BYTES, readSeatNotes, removeRoomDir, removeSeatFolder, roomDirs, roomSeatFolders, seatFolder, seatLinks, seatNotesSize, seatOf, seatShellName, seatSourceDigest, strangersIn, writeSeatFolder } from "./roomSeats.mjs";
@@ -141,12 +143,26 @@ export function createRoomHost({
     return new Map(botMembers(spec).map((member) => [member.slug, bots.find((bot) => bot.botId === member.slug)?.name ?? member.mentionName]));
   };
   const botMembers = (spec) => spec.members.filter((member) => member.kind === "bot");
+  /**
+   * Settings' Pause handoffs covers rooms too (research 25 §6.5). Fails closed: a switch that can't be
+   * read (a broken file reads as paused in readHandoffSettings; anything that throws here) is paused.
+   */
+  const handoffsPaused = async () => {
+    try {
+      const kit = await loadHandoffsKit();
+      const read = readHandoffSettings(paths, { normalize: kit.normalizeHandoffSettings });
+      return read.problem !== null || read.settings.paused === true;
+    } catch {
+      return true;
+    }
+  };
   const contextOf = async (spec, state) => ({
     members: botMembers(spec).map((member) => ({ slug: member.slug, mentionName: member.mentionName, role: member.role })),
     names: namesOf(spec),
     today: await today(),
     budget: spec.policy.dailyTokenBudget ?? (await loadRoomsKit()).DEFAULT_ROOM_BUDGET,
     maxHandoffs: spec.policy.handoffs?.maxPerOwnerMessage ?? 2,
+    handoffsPaused: await handoffsPaused(),
     ...(maxEstimatedInRow === null ? {} : { maxEstimatedInRow }),
     state,
   });
@@ -443,21 +459,29 @@ export function createRoomHost({
 
   // ---- the owner's message, Stop, Resume ---------------------------------------------------------
 
-  async function post(slug, { id, text }) {
+  async function post(slug, { id, text, replyTo }) {
     const kit = await loadRoomsKit();
     if (typeof text !== "string" || text.trim() === "" || text.length > 20_000) throw new GuardError(400, "text: 1-20,000 characters");
     if (typeof id !== "string" || !/^rm_[0-9A-HJKMNP-TV-Z]{26}$/.test(id)) throw new GuardError(400, "id: a room message id (rm_ + a ULID)");
+    if (replyTo !== undefined && (typeof replyTo !== "string" || !/^rm_[0-9A-HJKMNP-TV-Z]{26}$/.test(replyTo))) throw new GuardError(400, "replyTo: a room message id (rm_ + a ULID)");
     const { result } = await update(slug, async ({ spec, state, ctx }) => {
       // A repeated send (a retry after a lost answer) is the same message: nothing new.
       const recent = await readRoomLog(paths, slug, { limit: 200, days: 2 });
       if (recent.lines.some((line) => line.id === id) || state.router.queue.some((queued) => queued.id === id) || state.router.chain?.rootId === id) return { result: { id, repeated: true } };
-      const scan = kit.scanMentions(text, botMembers(spec).map((member) => ({ slug: member.slug, mentionName: member.mentionName })));
+      // A Reply names a member's reply in this room's log (its author is the seat the host read it from, never the text).
+      let replyAuthor = null;
+      if (replyTo !== undefined) {
+        const quoted = recent.lines.find((line) => line.id === replyTo) ?? (await readRoomLog(paths, slug, { limit: 2000, days: 14 })).lines.find((line) => line.id === replyTo);
+        if (quoted === undefined || quoted.kind !== "reply" || quoted.author.kind !== "bot") throw new GuardError(400, "That message isn't a member's reply in this room.");
+        replyAuthor = quoted.author.slug;
+      }
+      const scan = kit.roomWakes(text, botMembers(spec).map((member) => ({ slug: member.slug, mentionName: member.mentionName, lead: member.role === "lead" })), { replyTo: replyAuthor });
       // A new day lifts a budget pause first (as the tick would), so a message sent before the tick
       // never resumes yesterday's held turn: only this message goes.
       const day = kit.onNewDay(state.router, ctx);
       const step = kit.onOwnerMessage(day.router, { id, text: text.trim(), mentions: scan.mentions }, ctx);
       if (step.refused) throw conflict(step.refused);
-      return { state: { ...state, router: step.router }, log: [...day.log, ...step.log], result: { id, mentions: scan.mentions, unknown: scan.unknown } };
+      return { state: { ...state, router: step.router }, log: [...day.log, ...step.log], result: { id, mentions: scan.mentions, unknown: scan.unknown, everyone: scan.everyone, ...(scan.replyTo ? { replyTo: scan.replyTo } : {}) } };
     });
     kick();
     return result;
@@ -555,7 +579,30 @@ export function createRoomHost({
     return null;
   }
 
-  /** The room envelope for `turn`: the roster, this exchange's replies so far, the owner's message. */
+  /**
+   * What the room said since `seenThrough` (the newest line this seat was given; none: what the read
+   * holds), outside this exchange: the owner's messages, members' replies and handoff lines. The
+   * envelope bounds it (roomCatchUp: 8,000 characters, the oldest cut first).
+   */
+  const catchUp = (lines, chain, seenThrough, mentionOf) => {
+    const from = seenThrough ? lines.findIndex((line) => line.id === seenThrough) + 1 : 0;
+    const exchange = new Set([chain.rootId, ...chain.replies]);
+    return lines
+      .slice(from)
+      .filter((line) => !exchange.has(line.id) && line.causation.rootId !== chain.rootId)
+      .flatMap((line) => {
+        if (line.kind === "owner") return [{ kind: "owner", name: "", text: line.text, at: line.createdAt }];
+        if (line.kind === "reply" && line.author.kind === "bot") return [{ kind: "bot", name: mentionOf(line.author.slug), text: line.text, at: line.createdAt }];
+        if (line.kind === "handoff" && line.handoff) return [{ kind: "handoff", name: mentionOf(line.handoff.from), to: mentionOf(line.handoff.to), text: line.handoff.task, at: line.createdAt }];
+        return [];
+      });
+  };
+
+  /**
+   * The room envelope for `turn`: the roster, what the room said since this member's last turn, this
+   * exchange's replies so far, the owner's message. `{ text, through }`: `through` is the newest log
+   * line it covers (the seat's `seenThrough` once it is delivered).
+   */
   async function envelopeFor(spec, state, turn, nonce) {
     const kit = await loadRoomsKit();
     const chain = state.router.chain;
@@ -563,7 +610,9 @@ export function createRoomHost({
     const owner = lines.find((line) => line.id === chain.rootId);
     const mentionOf = (slug) => botMembers(spec).find((member) => member.slug === slug)?.mentionName ?? slug;
     const digest = chain.replies.map((id) => lines.find((line) => line.id === id)).filter(Boolean).map((line) => ({ kind: "bot", name: mentionOf(line.author.slug), text: line.text }));
-    return kit.roomEnvelope({
+    const seat = state.members.find((member) => member.slug === turn.slug);
+    const since = catchUp(lines, chain, seat?.seenThrough ?? null, mentionOf);
+    const text = kit.roomEnvelope({
       nonce,
       room: spec.name,
       messageId: chain.rootId,
@@ -574,8 +623,10 @@ export function createRoomHost({
       owner: owner?.text ?? "",
       // Its room memory, read by the launcher (never an @-import the seat could point elsewhere: M2).
       notes: readSeatNotes(paths, spec.slug, turn.slug) ?? "",
+      since,
       ...(turn.handoff ? { handoff: { from: mentionOf(turn.handoff.from), task: turn.handoff.task, context: turn.handoff.context } } : {}),
     });
+    return { text, through: lines.at(-1)?.id ?? null };
   }
 
   /** Wakes the room's running turn (outside the single writer: persist() steps into it). */
@@ -618,7 +669,7 @@ export function createRoomHost({
       }
     }
     const nonce = turn.delivery?.nonce ?? crypto.randomBytes(4).toString("hex");
-    const text = await envelopeFor(spec, state, turn, nonce);
+    const { text, through } = await envelopeFor(spec, state, turn, nonce);
     if (!turn.wokenAt) await update(slug, ({ state: current }) => (current.router.chain?.current?.id !== turn.id ? null : { state: { ...current, router: { ...current.router, chain: { ...current.router.chain, current: { ...current.router.chain.current, wokenAt: nowIso(now()) } } } } }));
     const handoffs = await loadHandoffsKit();
     const delivery = await loadDeliveryKit();
@@ -649,7 +700,11 @@ export function createRoomHost({
     });
     if (result.outcome === "refused") await finish(slug, turn.id, { kind: "failed", reason: result.reason });
     else if (result.outcome === "stopped") await finish(slug, turn.id, { kind: "failed", reason: "You stopped the room." });
-    else if (result.outcome === "started") log(`rooms: ${slug}: woke ${turn.slug} (round ${turn.round})`);
+    else if (result.outcome === "started") {
+      // It has read the room through here: its next catch-up starts after it.
+      if (through !== null) await update(slug, ({ state: current }) => ({ state: { ...current, members: current.members.map((candidate) => (candidate.slug === turn.slug ? { ...candidate, seenThrough: through } : candidate)) } })).catch(() => undefined);
+      log(`rooms: ${slug}: woke ${turn.slug} (round ${turn.round})`);
+    }
   }
 
   /**
@@ -944,7 +999,7 @@ export function createRoomHost({
       router: { state: read.state.router.state, pausedReason: read.state.router.pausedReason ?? null, queued: read.state.router.queue.map((queued) => queued.id), rootId: read.state.router.chain?.rootId ?? null },
       working: working === null ? null : { slug: working.slug, round: working.round, since: working.delivery?.startedAt ?? working.wokenAt ?? null, needsYou: needsYou(read.state, working.slug) },
       pending: (read.state.router.chain?.pending ?? []).map((turn) => turn.slug),
-      budget: { day: budget.day, spent: budget.spent, estimated: budget.estimated, limit: ctx.budget },
+      budget: { day: budget.day, spent: budget.spent, estimated: budget.estimated, limit: ctx.budget, perTurn: kit.wakeEstimate(budget) },
       updatedAt: read.state.updatedAt,
     };
   }
@@ -959,7 +1014,7 @@ export function createRoomHost({
   async function list() {
     const rooms = [];
     for (const slug of listRoomSlugs(paths)) rooms.push(await view(slug).catch((error) => ({ slug, problem: String(error?.message ?? error) })));
-    return { rooms, max: MAX_ROOMS };
+    return { rooms, max: MAX_ROOMS, maxBots: MAX_ROOM_BOTS };
   }
 
   async function logOf(slug, { since = null, limit = 500 } = {}) {

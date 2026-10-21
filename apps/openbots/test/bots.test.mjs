@@ -112,6 +112,9 @@ describe("validateBotState", () => {
     assert.equal(validateBotState(attempted), attempted);    // OpenBot's scripted first run.
     const firstRun = botState("openbot", { firstRun: { script: "openbot", step: "done", ownerName: "Ada", botName: "Penny", at: T } });
     assert.equal(validateBotState(firstRun), firstRun);
+    // The primary Bot's star and the offers the owner turned down (bots/primary.ts).
+    const primary = botState("openbot", { primary: true, offers: [{ offer: "look-ahead", outcome: "not-now", at: T }] });
+    assert.equal(validateBotState(primary), primary);
   });
 
   const cases = [
@@ -149,6 +152,10 @@ describe("validateBotState", () => {
     ["an unknown first-run step", () => botState("a", { firstRun: { script: "openbot", step: "intro" } }), /firstRun\.step: must be one of name, bot-name, done/],
     ["a multi-line owner name", () => botState("a", { firstRun: { script: "openbot", step: "bot-name", ownerName: "A\nB" } }), /firstRun\.ownerName: must be a single line/],
     ["an unknown first-run key", () => botState("a", { firstRun: { script: "openbot", step: "name", text: "hi" } }), /firstRun\.text: unknown key/],
+    ["an unknown offer outcome", () => botState("a", { offers: [{ offer: "look-ahead", outcome: "later", at: T }] }), /offers\[0\]\.outcome: must be one of not-now, dismissed/],
+    ["an offer id that isn't kebab-case", () => botState("a", { offers: [{ offer: "Look ahead", outcome: "not-now", at: T }] }), /offers\[0\]\.offer: must be a kebab-case id/],
+    ["a repeated offer", () => botState("a", { offers: [{ offer: "look-ahead", outcome: "not-now", at: T }, { offer: "look-ahead", outcome: "dismissed", at: T }] }), /offers: must not repeat an offer/],
+    ["an unknown offer key", () => botState("a", { offers: [{ offer: "look-ahead", outcome: "not-now", at: T, why: "x" }] }), /offers\[0\]\.why: unknown key/],
     ["a negative usage count", () => botState("a", { usage: { windowStartedAt: T, runs: -1 } }), /usage\.runs: must be a non-negative integer/],
     ["a known destination that isn't a hash (an address)", () => botState("a", { knownDestinations: ["mail:lilet@northwind.example"] }), /knownDestinations\[0\]: must be 16 lowercase hex digits/],
     ["a repeated known destination", () => botState("a", { knownDestinations: ["0123456789abcdef", "0123456789abcdef"] }), /knownDestinations: must not repeat an id/],

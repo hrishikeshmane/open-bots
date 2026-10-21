@@ -9,7 +9,7 @@ import { summarizeToolGroup, type WorkLogPresentationEntry } from "@t3tools/clie
 /** One step line as the summary needs it (bot-kit `StepRow`'s icon, label, mono, status, app). */
 export interface WorkStepInput {
   readonly id: string;
-  /** bot-kit `StepIcon`: thought, command, edit, search, web, read, tool, app, t3, helper, approval, question, compaction, unknown. */
+  /** bot-kit `StepIcon`: thought, command, edit, search, web, browser, read, tool, app, t3, helper, approval, question, compaction, unknown. */
   readonly kind: string;
   readonly label: string;
   /** The code part (a program, a file, a pattern). */
@@ -36,6 +36,9 @@ function toEntry(step: WorkStepInput): WorkLogPresentationEntry {
       return { ...base, tone: "tool", itemType: "file_search" };
     case "web":
       return { ...base, tone: "tool", itemType: "web_search" };
+    case "browser":
+      // The Bot's own browser: T3 counts its preview_* tools as the browser ("Used browser 2 times"), not a web search.
+      return { ...base, tone: "tool", itemType: "dynamic_tool", toolTitle: "preview_navigate" };
     case "app":
       return step.app ? { ...base, tone: "tool", itemType: "dynamic_tool", toolSource: { key: step.app.slug, name: step.app.label, kind: "integration" } } : { ...base, tone: "tool", itemType: "dynamic_tool" };
     case "approval":

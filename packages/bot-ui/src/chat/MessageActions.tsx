@@ -86,6 +86,8 @@ export function MessageToolbar(props: {
   readonly reaction: string | null;
   readonly onReact: (emoji: string) => void;
   readonly onQuote: () => void;
+  /** "Quote in reply" (a room says "Reply": it wakes the Bot it quotes). */
+  readonly quoteLabel?: string | undefined;
   readonly onCopy: () => Promise<boolean> | boolean;
   readonly onSendAgain?: (() => void) | undefined;
   readonly onEdit?: (() => void) | undefined;
@@ -158,7 +160,7 @@ export function MessageToolbar(props: {
           <ToolButton buttonRef={reactButton} label="React" onClick={() => setPicking(true)} testId="message-react">
             <SmilePlusIcon />
           </ToolButton>
-          <ToolButton label="Quote in reply" onClick={props.onQuote} testId="message-quote">
+          <ToolButton label={props.quoteLabel ?? "Quote in reply"} onClick={props.onQuote} testId="message-quote">
             <QuoteIcon />
           </ToolButton>
           <ToolButton

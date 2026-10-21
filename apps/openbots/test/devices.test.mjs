@@ -136,6 +136,9 @@ describe("what a phone may change", () => {
   it("placement, the intro and appended destinations; nothing else", () => {
     assert.doesNotThrow(() => assertDeviceStateChange(stored, { ...stored, placement: { pinned: true }, knownDestinations: ["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"], updatedAt: "x" }));
     assert.doesNotThrow(() => assertDeviceStateChange(stored, { ...JSON.parse(JSON.stringify(stored)), grants: { apps: [] } }), "the same value in another key order");
+    // Not now on an offer only hides it; the star itself is the computer's.
+    assert.doesNotThrow(() => assertDeviceStateChange(stored, { ...stored, offers: [{ offer: "look-ahead", outcome: "not-now", at: "x" }] }));
+    assert.throws(() => assertDeviceStateChange({ ...stored, primary: false }, { ...stored, primary: true }), (error) => error.status === 403 && error.code === "local_only");
     // The home thread and earlier ones are the computer's (a Bot's delete sweeps their logs: code review r2).
     for (const change of [{ model: "opus" }, { providerInstanceId: "claudeAgent" }, { grants: { apps: ["gmail"] } }, { knownDestinations: [] }, { routines: [{}] }, { homeThreadId: "t2" }, { previousThreadIds: ["t-other-bots-home"] }]) {
       assert.throws(() => assertDeviceStateChange(stored, { ...stored, ...change }), (error) => error.status === 403 && error.code === "local_only", JSON.stringify(change));

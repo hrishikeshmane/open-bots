@@ -1,6 +1,7 @@
 /**
  * A roster row's actions as menu items: right-click (context menu) and the hover "…" button render
- * the same list. Pin, hide and section are BotState (~/lib/bots `updateBotState`); read state is
+ * the same list. Pin, hide, section and the primary star are BotState (~/lib/bots `updateBotState`,
+ * `setPrimary`); read state is
  * T3's; Edit, Duplicate, Export and Delete open the bots feature's pages.
  */
 import type { RosterRow } from "@open-bots/bot-kit/roster";
@@ -20,11 +21,13 @@ import {
   ShareIcon,
   SquareIcon,
   SquarePenIcon,
+  StarIcon,
+  StarOffIcon,
   TagIcon,
   Trash2Icon,
 } from "lucide-react";
 
-import { hideBot, markRead, markUnread, moveToSection, setPinned, stopBots } from "./actions";
+import { hideBot, markRead, markUnread, moveToSection, setPinned, setPrimaryBot, stopBots } from "./actions";
 import { botPath } from "./model";
 import { promptNewSection, promptTag } from "./ui";
 import { useIsPhoneCredential } from "../../connection/control";
@@ -39,6 +42,13 @@ export function RowMenuItems(props: { readonly row: RosterRow; readonly sections
         {row.pinned ? <PinOffIcon /> : <PinIcon />}
         {row.pinned ? "Unpin" : "Pin"}
       </MenuItem>
+      {/* The primary Bot's star (bots/primary.ts; T3's favourite star): the computer's, like a Bot's settings. */}
+      {phone ? null : (
+        <MenuItem data-testid="row-action-primary" onClick={() => void setPrimaryBot(row, !row.primary)}>
+          {row.primary ? <StarOffIcon /> : <StarIcon />}
+          {row.primary ? "Remove primary" : "Make primary"}
+        </MenuItem>
+      )}
       {row.unread && row.status !== "needs-you" ? (
         <MenuItem data-testid="row-action-read" onClick={() => void markRead(row)}>
           <CircleIcon />

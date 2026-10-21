@@ -14,8 +14,8 @@
 //
 // The botId is the Bot's local slug, i.e. its folder name. Inside the projects dir this module
 // only lists names, lstats, creates a Bot folder exclusively (POST …/folder) with its creation
-// marker, deletes one on request (DELETE …/folder), and writes the `connectors` server of a Bot
-// folder's `.mcp.json` for grants.mjs (the agent may not edit that file). It never reads or moves a
+// marker, deletes one on request (DELETE …/folder), and writes the `connectors` and `computer` servers of a Bot
+// folder's `.mcp.json` for grants.mjs and computer/enable.mjs (the agent may not edit that file). It never reads or moves a
 // `.openbots/state.json` it finds there:
 // nothing in open-bots writes that file, so one in a Bot folder was written by something else
 // (the Bot's own agent could have) and is reported as a problem, never trusted.
@@ -311,6 +311,8 @@ export function putBotState(paths, botId, value, { ifMatch, ifNoneMatch } = {}) 
   const stored = storedPlacementOf(existing);
   validateBotState(value, { write: { storedSection: stored.section, storedProvider: stored.provider, dev: paths.dev === true } });
   if (value.slug !== botId) throw new GuardError(400, `slug: must equal the bot id "${botId}"`);
+  // `computer` is the launcher's (computer/enable.mjs): what is stored stays, whatever the body says.
+  value = withStoredComputer(value, stored.computer);
   if (existing !== null) {
     if (ifNoneMatch !== undefined && unquote(ifNoneMatch) === "*") throw new GuardError(412, "a state for this Bot already exists");
     if (ifMatch === undefined) throw new GuardError(428, "If-Match is required to change a stored state: send the revision (ETag) it was read at");
@@ -324,17 +326,47 @@ export function putBotState(paths, botId, value, { ifMatch, ifNoneMatch } = {}) 
   return new Reply(value, { etag: etag(revisionOf(Buffer.from(raw))) });
 }
 
-/** The section and provider instance in stored state bytes (null each: none, or unreadable). */
+/** The section, provider instance and computer switch in stored state bytes (null each: none, or unreadable). */
 function storedPlacementOf(raw) {
-  if (raw === null) return { section: null, provider: null };
+  if (raw === null) return { section: null, provider: null, computer: null };
   try {
     const stored = JSON.parse(raw.toString("utf8"));
     const section = stored?.placement?.section;
     const provider = stored?.providerInstanceId;
-    return { section: typeof section === "string" ? section : null, provider: typeof provider === "string" ? provider : null };
+    const computer = typeof stored?.computer?.enabled === "boolean" ? { enabled: stored.computer.enabled } : null;
+    return { section: typeof section === "string" ? section : null, provider: typeof provider === "string" ? provider : null, computer };
   } catch {
-    return { section: null, provider: null };
+    return { section: null, provider: null, computer: null };
   }
+}
+
+/** `value` with the stored `computer` (or none), in its place. */
+function withStoredComputer(value, computer) {
+  const sameAsStored = computer === null ? !Object.hasOwn(value, "computer") : value.computer?.enabled === computer.enabled && Object.keys(value.computer).length === 1;
+  if (sameAsStored) return value;
+  const { computer: _sent, ...rest } = value;
+  return computer === null ? rest : { ...rest, computer: { enabled: computer.enabled } };
+}
+
+/**
+ * Sets BotState.computer.enabled (computer/enable.mjs, the only caller): read, changed, checked
+ * and written by atomic rename, with `updatedAt`. 404 without a stored state. Returns the state.
+ */
+export function setBotComputer(paths, botId, enabled) {
+  assertBotId(botId);
+  if (typeof enabled !== "boolean") throw new GuardError(400, "enabled must be true or false");
+  const raw = readManaged(paths.botsStateDir, [botId, STATE_FILE], { maxBytes: MAX_STORED_BYTES });
+  if (raw === null) throw new GuardError(404, "not found");
+  let state;
+  try {
+    state = JSON.parse(raw.toString("utf8"));
+  } catch {
+    throw new GuardError(409, "the Bot's stored state is not valid JSON");
+  }
+  const next = { ...state, computer: { enabled }, updatedAt: new Date().toISOString() };
+  validateBotState(next);
+  writeManaged(paths.botsStateDir, [botId, STATE_FILE], `${JSON.stringify(next)}\n`);
+  return next;
 }
 
 /** Removes the creation marker from a Bot folder whose create finished (best effort). */
@@ -645,8 +677,14 @@ export function ceilingViolation(ceiling, apps) {
 
 const MCP_JSON = ".mcp.json";
 const MAX_MCP_JSON_BYTES = 1024 * 1024;
-/** Server keys the launcher owns in a Bot's `.mcp.json`: the connectors adapter (v1: interactive only). */
-export const MANAGED_MCP_KEYS = ["connectors", "connectors-unattended"];
+/**
+ * Server keys the launcher owns in a Bot's `.mcp.json`: the connectors adapter (v1: interactive
+ * only) and the Bot's browser (`computer`, computer/enable.mjs). Never part of an export or an
+ * import (`.mcp.json` is a harness file, bot-kit domain/files.ts), and written only here.
+ */
+export const MANAGED_MCP_KEYS = ["connectors", "connectors-unattended", "computer"];
+/** Which managed keys one writer owns: a connectors write never touches `computer`, and back. */
+const MCP_KEY_GROUPS = { connectors: ["connectors", "connectors-unattended"], computer: ["computer"] };
 
 /** `<projects>/<botId>` when it is a Bot folder (plain directory, regular bot.json); throws otherwise. */
 export function botFolder(paths, botId) {
@@ -676,21 +714,32 @@ export function readBotMcpJson(paths, botId) {
  * with no servers is removed. Returns `{ path, removed, kept }` (kept: the other server keys).
  */
 export function writeBotMcpConnectors(paths, botId, entry) {
+  return writeBotMcpEntry(paths, botId, "connectors", entry);
+}
+
+/**
+ * The same for one launcher-owned key (`connectors` or `computer`): `entry` as that server (null
+ * removes it), the other managed key's entry and every other server kept. `kept`: the servers
+ * that are not the launcher's.
+ */
+export function writeBotMcpEntry(paths, botId, key, entry) {
+  const owned = MCP_KEY_GROUPS[key];
+  if (owned === undefined) throw new GuardError(500, `internal: ${key} is not a managed .mcp.json key`);
   const { root, folder } = botFolder(paths, botId);
   const { doc, raw } = readBotMcpJson(paths, botId);
   if (raw !== null && doc === null) throw new GuardError(409, `the Bot's ${MCP_JSON} is not a JSON object; fix or remove it by hand first`);
   const servers = doc !== null && typeof doc.mcpServers === "object" && doc.mcpServers !== null && !Array.isArray(doc.mcpServers) ? { ...doc.mcpServers } : {};
-  for (const key of MANAGED_MCP_KEYS) delete servers[key];
-  const kept = Object.keys(servers);
+  for (const name of owned) delete servers[name];
+  const kept = Object.keys(servers).filter((name) => !MANAGED_MCP_KEYS.includes(name));
   const target = path.join(folder, MCP_JSON);
   if (entry === null) {
     if (raw === null) return { path: target, removed: false, kept };
-    if (kept.length === 0 && Object.keys(doc ?? {}).every((key) => key === "mcpServers")) {
+    if (Object.keys(servers).length === 0 && Object.keys(doc ?? {}).every((name) => name === "mcpServers")) {
       removeManaged(root, [botId, MCP_JSON], { allowDot: true });
       return { path: target, removed: true, kept };
     }
   }
-  const next = { ...(doc ?? {}), mcpServers: entry === null ? servers : { connectors: entry, ...servers } };
+  const next = { ...(doc ?? {}), mcpServers: entry === null ? servers : { [key]: entry, ...servers } };
   // The temp file outside the folder, and read back after the rename (fsguard `tempDirs`, `verify`).
   writeManaged(root, [botId, MCP_JSON], `${JSON.stringify(next, null, 2)}\n`, { allowDot: true, tempDirs: botFolderTempDirs(paths), verify: true });
   return { path: target, removed: entry === null, kept };
@@ -706,8 +755,10 @@ export function writeBotMcpConnectors(paths, botId, entry) {
  * providerLogs, codexSessions, bytes, kept }`; what it could not
  * remove is in `kept` and never fails the delete (a retry removes the rest).
  */
-export function removeBotFolder(paths, botId, { knownSessions = null } = {}) {
+export function removeBotFolder(paths, botId, { knownSessions = null, computerHost = null } = {}) {
   assertBotId(botId);
+  // The Bot's browser state (<state>/computer/<bot>: profile, shots, audit) goes with it (CONTRACT W).
+  removeComputer(computerHost, botId);
   // `knownSessions` (a Set) collects the sessions found the Bot's, for the delete's later sweeps.
   const options = { ...transcriptOptions(paths, botId), knownSessions };
   const root = projectsRoot(paths);
@@ -726,6 +777,16 @@ export function removeBotFolder(paths, botId, { knownSessions = null } = {}) {
   const deleted = removeManaged(root, [botId], { recursive: true });
   removeManaged(paths.botsStateDir, [botId, CREATION_FILE]);
   return { deleted, transcripts: removeLeftovers(paths, botId, options) };
+}
+
+/** `host.remove(botId)` when a computer host is given; never fails the delete (the host logs). */
+function removeComputer(host, botId) {
+  if (host === null || typeof host?.remove !== "function") return;
+  try {
+    Promise.resolve(host.remove(botId)).catch(() => {});
+  } catch {
+    // A host that throws keeps nothing from the folder delete.
+  }
 }
 
 /**

@@ -5,6 +5,7 @@
 import { realCommand } from "@open-bots/t3-adapter/policy";
 import { UNREPORTED_STATUS, type ChatItem, type ChatItemOf, type ThreadChatView } from "@open-bots/t3-adapter/types";
 
+import { computerShotOf, computerStepText, computerToolOfItem, isComputerConfirmPrompt } from "./computer.ts";
 import { connectorActionLabel, connectorTool, type ConnectorApp, type ConnectorCatalog } from "./connectors.ts";
 import { bareLabel, baseName, epochOf, firstLine, liveThoughtLine } from "./format.ts";
 import { liveSignInRetry } from "./providerErrors.ts";
@@ -15,6 +16,8 @@ export type StepIcon =
   | "edit"
   | "search"
   | "web"
+  /** The Bot's own browser (the `computer` server): T3's summary counts these as "Used browser". */
+  | "browser"
   | "read"
   | "tool"
   | "app"
@@ -41,6 +44,8 @@ export interface StepRow {
   readonly app: ConnectorApp | null;
   /** How long the step took (settled steps), for the expanded log. */
   readonly durationMs: number | null;
+  /** A browser screenshot's file name (`GET …/computer/shots/<name>`), for the step's thumbnail; absent otherwise. */
+  readonly shot?: string | null;
 }
 
 export interface StepOptions {
@@ -89,6 +94,24 @@ function toolStep(item: ChatItemOf<"tool">, declined: StepOptions["declined"], k
       markdown: false,
       status: stepStatus(item, item.outputFailed),
       app: connector.app,
+    };
+  }
+  // The Bot's browser (docs/hld/computer-use.md): "Opened shop.example", "Clicked “Search”". Its
+  // arguments never expand (typed text may be a password; a confirm carries its token): the address only.
+  const browser = computerToolOfItem(item);
+  if (browser !== null) {
+    const input = item.input.kind === "object" ? item.input.value : {};
+    const text = computerStepText(browser, input) ?? (browser === "preview_status" ? "Checked the browser" : humanizeType(browser.replace(/^preview_/, "")));
+    const shot = computerShotOf(item);
+    return {
+      icon: "browser",
+      label: declined ? `${declined === "declined" ? "Declined" : "Not run"}: ${text}` : text,
+      mono: null,
+      detail: browser !== "preview_confirm" && typeof input.url === "string" ? input.url : null,
+      markdown: false,
+      status: declined ? "neutral" : stepStatus(item, item.outputFailed),
+      app: null,
+      ...(shot !== null ? { shot } : {}),
     };
   }
   if (item.t3Tool) {
@@ -233,12 +256,13 @@ function stepBody(item: ChatItem, options: StepOptions): StepBody | null {
     case "approval": {
       const outcome = requestOutcome?.(item.requestId) ?? "Answered";
       // A no is the user's choice, not a failure: never painted red.
-      return { ...base, icon: "approval", label: outcome, mono: null, detail: item.prompt, markdown: false, status: "neutral", app: null };
+      // A computer confirm's prompt carries its token (Claude) or says "MCP" (Codex): never shown.
+      return { ...base, icon: "approval", label: outcome, mono: null, detail: isComputerConfirmPrompt(item.prompt) ? null : item.prompt, markdown: false, status: "neutral", app: null };
     }
     case "question":
       return { ...base, icon: "question", label: item.answers ? "Answered a question" : "Question dismissed", mono: null, detail: null, markdown: false, status: "neutral", app: null };
     case "compaction":
-      return live ? null : { ...base, icon: "compaction", label: "Compacted context", mono: null, detail: item.summary, markdown: true, status: "ok", app: null };
+      return live ? null : { ...base, icon: "compaction", label: "Tidied up", mono: null, detail: item.summary, markdown: true, status: "ok", app: null };
     case "error": {
       // Recovered or stopped retries (failed errors are cards; live retries are the pending row).
       const progress = item.retry ? `${item.retry.attempt}${item.retry.maxAttempts ? `/${item.retry.maxAttempts}` : ""}` : null;
@@ -281,7 +305,7 @@ export function derivePendingStatus(chat: Pick<ThreadChatView, "items" | "activi
   if (items.some((item) => item.kind === "secret" && item.secretStatus === "pending")) return null;
   const runStart = chat.activity.workStartedAt;
   const compaction = items.find((item) => item.kind === "compaction" && isLiveItem(item));
-  if (compaction) return { label: "Compacting context", since: runStart };
+  if (compaction) return { label: "Tidying up", since: runStart };
   const last = items.findLast((item) => item.kind !== "todo" && item.kind !== "checkpoint");
   const tool = items.findLast(
     (item) => isLiveItem(item) && (item.kind === "tool" || item.kind === "command" || item.kind === "file_change" || item.kind === "file_search" || item.kind === "web_search" || item.kind === "subagent"),

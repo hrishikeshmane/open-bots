@@ -20,6 +20,7 @@ import {
   Audience,
   BotSlug,
   defaultArray,
+  Id,
   Integrity,
   IsoDateTime,
   Line,
@@ -197,6 +198,22 @@ export const BotIntro = Schema.Struct({
 export type BotIntro = typeof BotIntro.Type;
 
 /** Where OpenBot's scripted first run is (bot-kit `bots/firstRun.ts`). */
+/** What the owner said to an offer OpenBots made in a Bot's chat (bots/primary.ts): Not now, or Dismiss. */
+export const OFFER_OUTCOMES = ["not-now", "dismissed"] as const;
+export const MAX_OFFER_MARKS = 64;
+
+/**
+ * One offer the owner turned down (the primary Bot's Look ahead, later ones too), so the same offer
+ * doesn't come back: `not-now` until the Bot is made primary again, `dismissed` for good.
+ */
+export const BotOfferMark = Schema.Struct({
+  /** The offer's id ("look-ahead"). */
+  offer: Id,
+  outcome: Schema.Literals(OFFER_OUTCOMES),
+  at: IsoDateTime,
+});
+export type BotOfferMark = typeof BotOfferMark.Type;
+
 export const FIRST_RUN_STEPS = ["name", "bot-name", "done"] as const;
 
 /**
@@ -217,6 +234,10 @@ export const BotFirstRun = Schema.Struct({
 });
 export type BotFirstRun = typeof BotFirstRun.Type;
 
+/** Whether the Bot's Computer (its own browser) is on. */
+export const BotComputer = Schema.Struct({ enabled: Schema.Boolean });
+export type BotComputer = typeof BotComputer.Type;
+
 const BotStateFields = Schema.Struct({
   stateVersion: Schema.Literal(BOT_STATE_VERSION),
   /** Local folder name; may differ from spec.id (uniqueSlug on collision). */
@@ -235,7 +256,10 @@ const BotStateFields = Schema.Struct({
    */
   chatThreadIds: defaultArray(ThreadId, 1_000),
   placement: RosterPlacement,
-  /** The default target for webhooks and, later, channels. */
+  /**
+   * The owner's primary Bot (the roster's star; bots/primary.ts): at most one at a time, it offers
+   * a daily Look ahead. Later also the default target for webhooks and channels.
+   */
   primary: Schema.Boolean,
   providerInstanceId: Schema.NullOr(Schema.String),
   model: Schema.NullOr(Schema.String),
@@ -267,6 +291,22 @@ const BotStateFields = Schema.Struct({
   knownDestinations: Schema.optional(Schema.Array(KnownDestinationId).check(Schema.isMaxLength(MAX_KNOWN_DESTINATION_IDS), Schema.isUnique())),
   intro: Schema.optional(BotIntro),
   firstRun: Schema.optional(BotFirstRun),
+  /**
+   * The Bot's own browser (docs/hld/computer-use.md). The launcher owns it (`PUT
+   * /v1/bots/:bot/computer`); a state write keeps the stored value. Optional, never defaulted:
+   * absent means off, and a state without it encodes without it.
+   */
+  computer: Schema.optional(BotComputer),
+  /**
+   * Offers the owner turned down (bots/primary.ts). Optional, never defaulted, like
+   * knownDestinations: a state without it encodes without it.
+   */
+  offers: Schema.optional(
+    Schema.Array(BotOfferMark).check(
+      Schema.isMaxLength(MAX_OFFER_MARKS),
+      uniqueBy((mark: BotOfferMark) => mark.offer, "offer"),
+    ),
+  ),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });

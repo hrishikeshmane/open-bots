@@ -75,6 +75,7 @@ describe("roster records", () => {
       placement: { section: "Daily", pinned: true, hidden: false },
       thread: null,
       handoffs: null,
+      primary: false,
     });
     expect(toRosterInput({ slug: "x", project: null, homeThread: null, spec: null, state: null })).toMatchObject({ name: "x", avatar: null, placement: { section: null, pinned: false, hidden: false } });
   });

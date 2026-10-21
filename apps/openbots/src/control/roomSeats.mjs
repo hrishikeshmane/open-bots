@@ -21,7 +21,7 @@ import { assertSegment, ensureRoot, readManaged, removeManaged, resolveManaged, 
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 /** At most this many rooms, of at most this many Bots: every seat's deny lists stay literal and short (R2). */
 export const MAX_ROOMS = 8;
-export const MAX_ROOM_BOTS = 4;
+export const MAX_ROOM_BOTS = 6;
 export const MAX_SEAT_NOTES_BYTES = 512 * 1024;
 const MAX_PERSONA_BYTES = 1024 * 1024;
 const unique = (values) => [...new Set(values)];
@@ -180,7 +180,7 @@ export function writeSeatFolder(paths, kit, { room, roomName, purpose, bot, rost
   const write = (name, text, mode = 0o644) => writeManaged(paths.roomsDir, [room, bot, name], text, { mode, tempDirs });
   write("SOUL.md", soul);
   write("IDENTITY.md", identity);
-  write("AGENTS.md", kit.seatAgentsMd(agents));
+  write("AGENTS.md", kit.seatAgentsMd(agents, { lead: me?.lead === true }));
   write("ROOM.md", kit.seatRoomMd({ name: roomName, purpose, you: me?.mentionName ?? bot, roster }));
   write("CLAUDE.md", kit.seatClaudeMd());
   const notes = resolveManaged(paths.roomsDir, [room, bot, "NOTES.md"]);
@@ -189,7 +189,7 @@ export function writeSeatFolder(paths, kit, { room, roomName, purpose, bot, rost
 }
 
 /** bot-kit rooms persona's SEAT_FILES_VERSION (kept in step by a test): a new shape rewrites every seat. */
-export const SEAT_FILES_VERSION = 2;
+export const SEAT_FILES_VERSION = 3;
 
 /**
  * The links in a seat's folder (security review M2), walked with lstat (never following one), at most

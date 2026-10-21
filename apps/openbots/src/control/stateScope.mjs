@@ -8,7 +8,8 @@ import { chatThreadIdsChanged } from "./chatsApi.mjs";
 import { LOCAL_ONLY_MESSAGE } from "./scopes.mjs";
 
 // Not the home thread or earlier ones: the computer's (a Bot's delete sweeps their logs; code review r2).
-const DEVICE_KEYS = new Set(["placement", "intro", "firstRun", "usage", "updatedAt", "knownDestinations"]);
+// `offers`: Not now / Dismiss on an offer (bots/primary.ts) only hides it, so a phone may say it too.
+const DEVICE_KEYS = new Set(["placement", "intro", "firstRun", "usage", "updatedAt", "knownDestinations", "offers"]);
 
 /** JSON with object keys sorted, so two encodings of one value compare equal. */
 export function stableJson(value) {

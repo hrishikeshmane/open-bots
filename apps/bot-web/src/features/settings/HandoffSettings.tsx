@@ -82,7 +82,7 @@ export function HandoffSettings() {
           description={
             settings?.pausedBy === "stop"
               ? "Paused for all Bots when you stopped a Bot. Allowed handoffs wait until you turn this off."
-              : "Each handoff, and each answer back, waits for your OK. On: none go."
+              : "Each handoff, and each answer back, waits for your OK. On: none go, and Bots in a room can't ask each other."
           }
           disabled={settings === null || phone}
           onCheckedChange={(paused) => void save({ paused })}

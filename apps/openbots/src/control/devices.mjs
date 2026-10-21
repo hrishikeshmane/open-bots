@@ -35,7 +35,7 @@ const TOKEN = /^obd_(dev_[0-9a-f]{16})\.([A-Za-z0-9_-]{43})$/;
 const MAX_LABEL = 40;
 
 /** Every scope a phone holds: all but `admin` and `device:mint` (scopes.mjs). */
-export const DEVICE_SCOPES = Object.freeze(["read", "approve", "state", "memory", "limits", "push:self", "presence", "device:self", "files", "upload"]);
+export const DEVICE_SCOPES = Object.freeze(["read", "approve", "state", "memory", "limits", "push:self", "presence", "device:self", "files", "upload", "computer"]);
 
 const sha256 = (text) => crypto.createHash("sha256").update(text).digest();
 const hashHex = (text) => `sha256-${sha256(text).toString("hex")}`;

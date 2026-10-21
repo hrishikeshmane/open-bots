@@ -493,7 +493,7 @@ describe.skipIf(!hasFake)("feed: fake-agent scripts", () => {
       expect.stringMatching(/^Edited/),
       expect.stringMatching(/^Edited/),
       "Ran npm",
-      "Compacted context",
+      "Tidied up",
     ]);
     expect(only(rows, "chip")).toEqual([]);
   });
@@ -962,3 +962,32 @@ describe("a real Codex run on a model Bedrock refuses", () => {
   });
 });
 
+
+describe("feed: Tidy up", () => {
+  const chat = replayThreadChat(approvals.stream)!;
+  const withText = (text: string, extra: Partial<Extract<ChatItem, { kind: "user" }>> = {}): ThreadChatView => {
+    let done = false;
+    const items = chat.items.map((item) => {
+      if (done || item.kind !== "user") return item;
+      done = true;
+      return { ...item, text, ...extra } as ChatItem;
+    });
+    return { ...chat, items };
+  };
+
+  it("shows the owner's /compact as a chip, never a bubble", () => {
+    const rows = derive(withText("/compact"));
+    expect(only(rows, "user").map((row) => row.text)).not.toContain("/compact");
+    expect(only(rows, "chip").find((row) => row.tag === "tidy-up")).toMatchObject({ icon: "compaction", text: "You tidied up this chat" });
+  });
+
+  it("keeps another agent's /compact a bubble, with who sent it", () => {
+    const rows = derive(withText("/compact", { createdBy: "agent" } as never));
+    expect(only(rows, "user").some((row) => row.text === "/compact" && row.attribution === "Sent by another agent")).toBe(true);
+  });
+
+  it("shows no bubble for a Tidy up on its way", () => {
+    const rows = derive(chat, { localMessages: [{ messageId: "local-1", text: "/compact", createdAt: "2026-10-14T11:59:00Z", status: "sending" }] });
+    expect(only(rows, "user").map((row) => row.text)).not.toContain("/compact");
+  });
+});

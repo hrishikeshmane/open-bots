@@ -93,3 +93,5 @@ After every T3 bump, run `npm run sync-ui` to list the upstream changes, then
 | `src/markdown/highlight.ts` | `apps/web/src/lib/incrementalHighlighting.ts` | adapted | `88d104a35f` | merged into highlight.ts (see lib/syntaxHighlighting.ts)
 | `src/markdown/HighlightedCodeLines.tsx` | `apps/web/src/components/chat/HighlightedCodeLines.tsx` | copy | `88d104a35f` |
 | `src/markdown/incremental.ts` | `apps/web/src/markdown-incremental.ts` | copy | `88d104a35f` |
+| `src/chat/ContextWindowMeter.tsx` | `apps/web/src/components/chat/ContextWindowMeter.tsx` | adapted | `88d104a35f` | the ring, popover, bar and button as upstream; our plain ContextWindowView (the adapter's port of lib/contextWindow.ts), the formatters merged in, "Chat context" and "Tidy up" (OpenBots' words), `lines` and `footer` slots (what loads each turn; Start fresh…), test ids; composerFloatingLayerProps dropped
+| `src/chat/ContextWindowMeter.tsx` | `apps/web/src/lib/contextWindow.ts` | adapted | `88d104a35f` | formatContextWindowTokens merged into ContextWindowMeter.tsx (the snapshot math is the adapter's contextWindow.ts)

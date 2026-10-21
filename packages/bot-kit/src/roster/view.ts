@@ -61,6 +61,8 @@ export interface RosterBotInput {
   readonly thread: RosterThread | null;
   /** Its handoffs, from the launcher's ledger; absent or null: nothing to say (or no launcher). */
   readonly handoffs?: RosterHandoffs | null;
+  /** The owner's primary Bot (BotState.primary, one at a time: bots/primary.ts `primaryBotSlug`). */
+  readonly primary?: boolean;
 }
 
 export interface RosterRow {
@@ -91,6 +93,8 @@ export interface RosterRow {
   readonly pendingRequestId: string | null;
   /** A handoff or an answer waits for the owner's tap in its chat (the ledger's): the row needs you. */
   readonly handoffWaiting: boolean;
+  /** The primary Bot: the star by its name, and Remove primary in its menu. */
+  readonly primary: boolean;
 }
 
 export interface RosterSectionView {
@@ -209,6 +213,7 @@ export function toRosterRow(bot: RosterBotInput, options: Pick<RosterViewOptions
     activeRunId: bot.thread?.activeRunId ?? null,
     pendingRequestId: bot.thread?.pendingRuntimeRequest?.id ?? null,
     handoffWaiting: waiting !== null,
+    primary: bot.primary === true,
   };
 }
 

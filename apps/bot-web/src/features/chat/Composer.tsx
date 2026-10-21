@@ -138,6 +138,8 @@ export const Composer = memo(forwardRef<
     readonly mentions?: ReadonlyArray<{ readonly mention: string; readonly name: string; readonly face?: ReactNode }> | undefined;
     /** A quiet line in the composer's bottom row (a room's cost line). */
     readonly footer?: ReactNode | undefined;
+    /** Left of Send, as T3 puts its context meter (the context ring). */
+    readonly beforeSend?: ReactNode | undefined;
     /** The text as it is typed (a room's cost line says who it would wake). */
     readonly onTextChange?: ((text: string) => void) | undefined;
   }
@@ -182,7 +184,7 @@ export const Composer = memo(forwardRef<
   const [mentionClosed, setMentionClosed] = useState<string | null>(null);
   const mentionQuery = props.mentions ? (/(?:^|[\s(])@([A-Za-z0-9_-]{0,24})$/u.exec(text.slice(0, caret))?.[1] ?? null) : null;
   const mentionKey = mentionQuery === null ? null : `${caret}:${mentionQuery}`;
-  const mentionChoices = mentionQuery === null || mentionClosed === mentionKey ? [] : (props.mentions ?? []).filter((member) => member.mention.toLowerCase().startsWith(mentionQuery.toLowerCase())).slice(0, 6);
+  const mentionChoices = mentionQuery === null || mentionClosed === mentionKey ? [] : (props.mentions ?? []).filter((member) => member.mention.toLowerCase().startsWith(mentionQuery.toLowerCase())).slice(0, 8);
   const pickMention = (member: { readonly mention: string }) => {
     if (mentionQuery === null) return;
     const start = caret - mentionQuery.length;
@@ -604,6 +606,7 @@ export const Composer = memo(forwardRef<
           ↵ {dispatchLabel(dispatch).toLowerCase()} · {mod}↵ {dispatchLabel(alternate).toLowerCase()}
         </span>
       ) : null}
+      {props.beforeSend}
       {showStop ? stopButton : null}
       {!showStop || text.trim() || images.length > 0 || docs.length > 0 ? sendButton : null}
     </span>

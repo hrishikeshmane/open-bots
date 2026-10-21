@@ -62,3 +62,5 @@ export { firedAtOfMessageId, scheduledTaskIdOfMessageId, scheduledTriggerOfMessa
 export { toRoutineRuns } from "./routineRuns.ts";
 export { BOT_FOLDER_FILES } from "./botsFlow.ts";
 export { SESSION_RESTART_REASON, sessionRestartPlan, type SessionRestartPlan } from "./sessionRestart.ts";
+export { contextWindowLabel, formatContextWindowCost, formatContextWindowPercentage, formatContextWindowTokens } from "./contextWindow.ts";
+export { isResumeCompactionQuestion, keepEverythingAnswers, RESUME_COMPACTION_ANSWERS } from "./resumeCompaction.ts";

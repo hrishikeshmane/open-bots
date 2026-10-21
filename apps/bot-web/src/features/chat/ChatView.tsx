@@ -5,7 +5,7 @@
  */
 import { useAtomValue } from "@effect/atom-react";
 import { handoffChatLinks, introCutOff } from "@open-bots/bot-kit/bots";
-import { chatSafetyLine, decisionAnnouncement, draftDeliveries, knownDestinationCheck, quotedMessageKey, shortBotName, splitDecisions, splitQuote, type BotFeedRow } from "@open-bots/bot-kit/chat";
+import { chatSafetyLine, decisionAnnouncement, draftDeliveries, TIDY_UP_COMMAND, knownDestinationCheck, quotedMessageKey, shortBotName, splitDecisions, splitQuote, type BotFeedRow } from "@open-bots/bot-kit/chat";
 import { splitFileTrailers } from "@open-bots/bot-kit/files";
 import { grantAccount } from "@open-bots/bot-kit/connectors";
 import { RECOMMENDED_BOT_MODEL, modelUnavailableHere, modelsRanInChat, restrictBotsModels, switchTargetModel } from "@open-bots/bot-kit/prefs";
@@ -26,7 +26,7 @@ import { toast } from "~/lib/toast";
 import { t3 } from "../../connection/client";
 import { useConnectionStatus, useServerInfo } from "../../connection/hooks";
 import { launcherControlClient, useLauncherControl } from "../../connection/control";
-import { archiveBotChat, botModelProblem, botProviderProblem, modelOf, rememberSentDestinations, switchBotModel, titleChatFromFirstMessage, useBotChats, useBotDirectory, useBotRecord } from "../../lib/bots";
+import { archiveBotChat, botModelProblem, botProviderProblem, modelOf, rememberSentDestinations, switchBotModel, canTidyUp, tidyUpUnavailable, titleChatFromFirstMessage, useBotChats, useBotDirectory, useBotRecord } from "../../lib/bots";
 import { uploadToInbox } from "../../lib/files";
 import { usePrefs } from "../../lib/prefs";
 import { revealDetailsSection, useBotAccess, useBotConnectorCatalog, useBotConnectors, useConnectorCatalog } from "../../lib/connectors";
@@ -47,6 +47,7 @@ import type { ProposalContext } from "./ProposalRow";
 import { useAppChat } from "./appChat";
 import { FindBar } from "./find/FindBar";
 import { useFirstRun } from "./FirstRun";
+import { usePrimaryOffer } from "./PrimaryOffer";
 import { useChatFind } from "./find/useChatFind";
 import { IntroRestart, type IntroFailure } from "./IntroRestart";
 import { ModelBlockedCard, type ModelSwitchAction } from "./ModelSwitch";
@@ -58,6 +59,8 @@ import { useProvenModels } from "../account/usePlan";
 import { launcherInfo, useLauncher } from "../connection/launcher";
 import { useRunContext } from "../onboarding/useReadiness";
 import { useChat } from "./useChat";
+import { ContextRing } from "./ContextRing";
+import { useFreshStart } from "./FreshStart";
 import { usePhoneHeaderFit } from "./usePhoneHeaderFit";
 
 function useDelayed(flag: boolean, ms: number): boolean {
@@ -528,9 +531,12 @@ export function ChatView(props: {
   useLayoutEffect(() => {
     endFirstRun.current = firstRunSkip;
   }, [firstRunSkip]);
+  // The primary Bot's Look ahead offer (PrimaryOffer.tsx): after the home chat's rows, zero model turns.
+  const primaryOffer = usePrimaryOffer({ record: props.isBot && sideChat === null ? botRecord : null, threadId, environmentId });
+  const primaryOfferContext = primaryOffer.context;
   const feedActions = useMemo(
-    (): FeedActions => ({ ...actions, ...(modelSwitch === null ? {} : { modelSwitch }), proposals, apps, botSlug: linkSlug, handoffs, botFolder, chatScope, firstRun: firstRunContext }),
-    [actions, modelSwitch, proposals, apps, linkSlug, handoffs, botFolder, chatScope, firstRunContext],
+    (): FeedActions => ({ ...actions, ...(modelSwitch === null ? {} : { modelSwitch }), proposals, apps, botSlug: linkSlug, handoffs, botFolder, chatScope, firstRun: firstRunContext, primaryOffer: primaryOfferContext }),
+    [actions, modelSwitch, proposals, apps, linkSlug, handoffs, botFolder, chatScope, firstRunContext, primaryOfferContext],
   );
   // The decisions dock (simplify-v04 change 5): what waits on you leaves the feed for the dock above
   // the composer. A handoff waits while its card offers a tap (on a phone too: the dock says where
@@ -546,7 +552,11 @@ export function ChatView(props: {
   );
   const decisions = useMemo(() => splitDecisions(rows, handoffWaits), [rows, handoffWaits]);
   const firstRunRows = firstRun.rows;
-  const feedRows = useMemo(() => (firstRunRows.length === 0 ? decisions.feed : [...firstRunRows, ...decisions.feed]), [firstRunRows, decisions.feed]);
+  const offerRows = primaryOffer.rows;
+  const feedRows = useMemo(
+    () => (firstRunRows.length === 0 && offerRows.length === 0 ? decisions.feed : [...firstRunRows, ...decisions.feed, ...offerRows]),
+    [firstRunRows, decisions.feed, offerRows],
+  );
   // Cards that hold the turn (a handoff's doesn't: its run is over): while one waits a steer would
   // restart the turn and close it with nobody's answer, so messages queue and nothing offers to steer.
   const blocking = decisions.dock.filter((row) => row.kind === "approval" || row.kind === "draft" || row.kind === "question" || row.kind === "secret").length;
@@ -788,6 +798,28 @@ export function ChatView(props: {
     </header>
   );
 
+  // The context ring (research 25 §6.2): Tidy up sends T3's own `/compact` through the same send;
+  // Start fresh… only in a Bot's home chat (the launcher moves the home).
+  const freshStart = useFreshStart({ slug: props.isBot && sideChat === null ? slugOfBot : null, name: bot.name });
+  const tidyUp = canTidyUp(listed, launcherInfo(useLauncher())?.devCompactInstances);
+  const tidyUpReason = offline ? "Offline" : tidyUpUnavailable(chat, tidyUp);
+  const onTidyUp = useCallback(() => void send(TIDY_UP_COMMAND, { dispatch: "start" }), [send]);
+  const context = chat?.context ?? null;
+  const ring =
+    context === null ? null : (
+      <ContextRing
+        botSlug={props.isBot ? slugOfBot : null}
+        context={context}
+        modelName={modelName && modelName !== "default" ? modelName : (provider?.displayName ?? null)}
+        onStartFresh={freshStart.open ?? undefined}
+        onTidyUp={tidyUp && !archived ? onTidyUp : undefined}
+        spec={props.isBot ? (botRecord?.spec ?? null) : null}
+        tidyUpReason={tidyUpReason}
+      />
+    );
+  // A home chat after Start fresh opens empty: one quiet line says where the earlier one went.
+  const startedFresh = props.isBot && sideChat === null && (botRecord?.state?.previousThreadIds?.length ?? 0) > 0;
+
   const botStyle = bot.color ? ({ "--bot": bot.color } as React.CSSProperties) : undefined;
   // The composer floats over the feed (mockup .composer-wrap): leave its height plus breathing room.
   const bottomInset = composerHeight + (phone ? 40 : 68);
@@ -848,6 +880,11 @@ export function ChatView(props: {
                   A separate chat. Same persona, memory, apps and rules; it doesn't see the home chat.
                 </p>
               ) : null}
+              {startedFresh ? (
+                <p className="max-w-sm text-[13px] text-muted-foreground" data-testid="fresh-start-hint">
+                  A fresh start. Memory, routines and apps carried over; the earlier chat is in Chats.
+                </p>
+              ) : null}
               {archived ? null : <p className="text-xs text-faint">Ask for anything. It asks before anything leaves.</p>}
             </div>
             )
@@ -855,6 +892,7 @@ export function ChatView(props: {
         />
       )}
       {firstRun.dialog}
+      {freshStart.dialog}
       <div
         className={cn(
           "pointer-events-none absolute inset-x-0 bottom-0 z-10",
@@ -864,6 +902,7 @@ export function ChatView(props: {
         <div className="pointer-events-auto mx-auto max-w-(--chat-max-width)" ref={composerBox}>
           <Composer
             above={above}
+            beforeSend={ring}
             dock={
               chat === null ? null : (
                 <DecisionDock actions={feedActions} bot={bot} controller={controller} drafts={drafts} environmentId={environmentId} note={sentWhileWaiting ? "Sent. It reads this after you answer." : phone && handoffNote !== null && !archived ? handoffNote : null} noteTestId={sentWhileWaiting || !phone || handoffNote === null ? undefined : "handoff-chat-note"} phone={phone} rows={decisions.dock} threadId={threadId} />

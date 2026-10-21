@@ -13,6 +13,7 @@
 //   2. nothing unbuilt is on screen: no Computer link, no mic, no "Idle", no approval-mode menu in a
 //      Bot's composer, no server card, no "N projects", no server version in the account panel, no
 //      theme button in the footer (the theme once, in the account menu), readiness at most once;
+//      the Bot panel's Computer row is built since computer use phase 1 (it says Off by default);
 //   3. "Asks first · <apps>" in every chat's pill (home chats, a side chat; 1440 and 390): a shield
 //      named by it while the Bot simply asks first, its words in full once a rule acts (calm-ui §1.3);
 //   4. the roster's state is the face's badge (calm-ui §1.1), said in words by the row's line and
@@ -270,7 +271,11 @@ function pageState() {
     chatStatus: all("[data-testid=chat-status][data-tone]").filter(vis).map(text),
     idleWord: /\bIdle\b/.test(text(main)),
     computerLinks: all('a[href*="/computer"]').filter(vis).length,
-    computerRow: !!q("[data-testid=details-computer]"),
+    // The launcher's Computer row (docs/hld/computer-use.md): its text, or null when there is none.
+    computerRow: (() => {
+      const row = q("[data-testid=details-computer]");
+      return row ? text(row) : null;
+    })(),
     mic: all('[aria-label="Voice coming soon"]').length,
     modeChip: vis(q("[data-testid=mode-chip]")),
     modelChip: vis(q("[data-testid=model-chip]")),
@@ -690,7 +695,8 @@ try {
   );
   check("1: ⌘\\ closes it, and a stored 'open' survives a reload", p("panel-key-closed")?.pane === false && p("panel-reloaded")?.pane === true, { key: p("panel-key-closed")?.pane, reloaded: p("panel-reloaded")?.pane });
   check("1: Home, New Bot and Settings have no panel and no toggle, even with it stored open (and ⌘\\ does nothing there)", ["panel-home", "panel-home-key", "panel-new-bot", "panel-settings"].every((label) => p(label)?.pane === false && p(label)?.toggles.length === 0), ["panel-home", "panel-home-key", "panel-new-bot", "panel-settings"].map((label) => [label, p(label)?.pane, p(label)?.toggles]));
-  check("2: the Bot panel has no Computer row", p("panel-open")?.computerRow === false, p("panel-open")?.computerRow);
+  // Built since computer use phase 1: the row opens the Bot's own Computer page, off by default.
+  check("2: the Bot panel's Computer row is the launcher's, and says Off (a Bot's computer is off by default)", typeof p("panel-open")?.computerRow === "string" && /^Computer\s*Off$/.test(p("panel-open")!.computerRow!), p("panel-open")?.computerRow);
   check("3/S4: a side chat's pill carries 'Asks first · No apps' (1440)", p("side-chat-1440")?.path.includes("/chats/") === true && pillSafety(p("side-chat-1440")), { path: p("side-chat-1440")?.path, safety: p("side-chat-1440")?.safety });
   check("3/S4: …and on a phone", p("side-chat-390")?.path.includes("/chats/") === true && pillSafety(p("side-chat-390")), { path: p("side-chat-390")?.path, safety: p("side-chat-390")?.safety });
   check("1: a tablet opens the panel as T3's right sheet with ⌘\\, Done closes it; closed by default", p("tablet-closed")?.drawer === false && p("tablet-open")?.drawer === true && p("tablet-done")?.drawer === false, { closed: p("tablet-closed")?.drawer, open: p("tablet-open")?.drawer, done: p("tablet-done")?.drawer });

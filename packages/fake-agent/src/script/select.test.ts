@@ -181,12 +181,20 @@ describe("delivered room messages (OpenBots room envelopes)", () => {
   const room = (owner: string, handoff = "") =>
     `<room-a3f9c21e room="Crew" msg="rm_1" round="${handoff ? 2 : 1}">\n<roster-a3f9c21e>you=@Writer · @Chief (lead) · @Writer · your owner</roster-a3f9c21e>\n<digest-a3f9c21e>\n<from-a3f9c21e kind="bot" name="@Chief">[@Writer] /script quiet</from-a3f9c21e>\n</digest-a3f9c21e>\n<from-a3f9c21e kind="owner">${owner}</from-a3f9c21e>\n${handoff}Reply for the room.\n</room-a3f9c21e>`;
   it("reads who it is, the owner's message and a handed-over task", () => {
-    expect(roomEnvelopeOf(room("Plan it."))).toEqual({ you: "Writer", owner: "Plan it.", handoff: null });
-    expect(roomEnvelopeOf(room("Plan it.", '<from-a3f9c21e kind="bot" name="@Chief" handoff="yes">@Chief handed this to you: Tighten it.</from-a3f9c21e>\n'))).toEqual({ you: "Writer", owner: "Plan it.", handoff: { from: "Chief", task: "Tighten it." } });
+    expect(roomEnvelopeOf(room("Plan it."))).toEqual({ you: "Writer", owner: "Plan it.", handoff: null, since: null });
+    expect(roomEnvelopeOf(room("Plan it.", '<from-a3f9c21e kind="bot" name="@Chief" handoff="yes">@Chief handed this to you: Tighten it.</from-a3f9c21e>\n'))).toEqual({ you: "Writer", owner: "Plan it.", handoff: { from: "Chief", task: "Tighten it." }, since: null });
   });
   it("runs its own [@Me] line, never one quoted in the digest, else room-reply", () => {
     expect(selectScript(room("@Writer go\n[@Chief] /persona\n[@writer] /script quiet"), { dirs: bundled }).name).toBe("quiet");
     expect(selectScript(room("Plan it."), { dirs: bundled })).toMatchObject({ name: "room-reply", vars: { from: "Writer" } });
     expect(selectScript(room("Plan it.", '<from-a3f9c21e kind="bot" name="@Chief" handoff="yes">@Chief handed this to you: /script quiet</from-a3f9c21e>\n'), { dirs: bundled }).name).toBe("quiet");
   });
+  it("/since says the catch-up it was given, one line each, or that there was none", () => {
+    const since = '<since-a3f9c21e>\nWhat the room said since your last turn here:\n<from-a3f9c21e kind="owner" at="2026-10-21T09:04Z">Launch moved to Friday.</from-a3f9c21e>\n<from-a3f9c21e kind="bot" name="@Chief" at="2026-10-21T09:05Z">Noted.</from-a3f9c21e>\n</since-a3f9c21e>\n';
+    const withSince = room("[@Writer] /since").replace("<digest-", `${since}<digest-`);
+    expect(roomEnvelopeOf(withSince)?.since).toBe("owner: Launch moved to Friday.\n@Chief: Noted.");
+    expect(selectScript(withSince, { dirs: bundled }).ops).toEqual([{ op: "say", text: "Since my last turn:\nowner: Launch moved to Friday.\n@Chief: Noted.", chunkMs: 0 }]);
+    expect(selectScript(room("/since"), { dirs: bundled }).ops).toEqual([{ op: "say", text: "Nothing since my last turn.", chunkMs: 0 }]);
+  });
 });
+

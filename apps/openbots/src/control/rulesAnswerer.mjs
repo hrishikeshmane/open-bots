@@ -14,6 +14,11 @@
 // RULE_DAILY_CAP fetches a day in routine runs, and each use of either in a routine's run is
 // pushed (ruleEvents.mjs → the notifier; Fable round 1 change 8, step 4 review): what the body or
 // the URL carries is unmatched, so how often and whether you see it are the levers left.
+//
+// One question card too: T3's own "Compact it before continuing?" (Claude's resume question, the
+// adapter's resumeCompaction.ts), asked when an idle chat of 100k+ tokens resumes. On a routine's
+// run nobody is there to tap it and the run would wait for good, so it is answered Keep everything
+// (no summary turn, nothing written or spent). On the owner's own turn the card is theirs.
 import * as path from "node:path";
 
 import { importKit } from "../kit.mjs";
@@ -323,6 +328,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
   const problems = new Map();
   const seen = new Set();
   let answered = 0;
+  let answeredQuestions = 0;
 
   /** The Bot a thread belongs to: `{ botId, folder, identity }` or null. */
   const botOf = (thread) => {
@@ -429,6 +435,39 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     }
   }
 
+  /** T3's resume question on a routine's run: Keep everything (above). Anything else is left alone. */
+  async function considerQuestion(threadId, requestId) {
+    const key = `question ${threadId} ${requestId}`;
+    if (seen.has(key) || lookups === null) return;
+    seen.add(key);
+    const thread = threads.get(threadId);
+    if (thread === undefined || botOf(thread) === null) return;
+    const { keepEverythingAnswers } = await loadScriptClient();
+    let chat = null;
+    let question = null;
+    // The shell can name a request before the thread's projection holds it.
+    for (const waitMs of [0, 250, 750, 2000]) {
+      if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+      if (stopping || lookups === null) return;
+      chat = await lookups.threadChat(threadId);
+      question = (chat.pending?.questions ?? []).find((candidate) => candidate.requestId === requestId) ?? null;
+      if (question !== null) break;
+    }
+    if (question === null || chat === null) return;
+    const answers = keepEverythingAnswers(question.questions);
+    if (answers === null) return;
+    const run = question.runId === null ? null : (chat.runs ?? []).find((candidate) => candidate.id === question.runId);
+    if (typeof run?.scheduledTaskId !== "string" || run.scheduledTaskId === "") return;
+    if (stopping || lookups === null || !claims.claim(threadId, requestId, "rule")) return;
+    try {
+      await lookups.answer(threadId, requestId, answers);
+      answeredQuestions += 1;
+      log(`resume question: answered Keep everything on routine ${run.scheduledTaskId}'s run in ${threadId}`);
+    } finally {
+      claims.release(threadId, requestId, "rule");
+    }
+  }
+
   function onItem(item) {
     if (item.kind === "snapshot") {
       projects.clear();
@@ -444,6 +483,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       threads.set(thread.id, thread);
       const pending = thread.pendingRuntimeRequest;
       if (pending && pending.kind !== "user_input") void consider(thread.id, pending.id).catch((error) => log(`rules: ${error?.message ?? error}`));
+      else if (pending) void considerQuestion(thread.id, pending.id).catch((error) => log(`resume question: ${error?.message ?? error}`));
     }
   }
 
@@ -569,6 +609,6 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       }
       return { ok: true, rule, existing, answered: answeredOrigin, summary: seen.qualified.summary };
     },
-    status: () => ({ connected: lookups !== null, answered, problems: Object.fromEntries(problems) }),
+    status: () => ({ connected: lookups !== null, answered, answeredQuestions, problems: Object.fromEntries(problems) }),
   };
 }

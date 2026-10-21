@@ -1,7 +1,7 @@
 import type { ChatItem } from "@open-bots/t3-adapter/types";
 import { describe, expect, it } from "vite-plus/test";
 
-import { computerSteps, lastComputerActivity, siteOf } from "./computer.ts";
+import { computerShotName, computerShotOf, computerSteps, computerStepText, computerToolOf, isComputerConfirm, isComputerConfirmApproval, isComputerConfirmPrompt, isComputerTool, lastComputerActivity, siteOf } from "./computer.ts";
 
 const tool = (id: string, t3Tool: string | null, value: Record<string, unknown>, status = "completed", minute = 41): ChatItem =>
   ({
@@ -57,5 +57,53 @@ describe("the computer's action log", () => {
     expect(JSON.stringify(steps)).not.toContain("hunter2");
     expect(lastComputerActivity(items)).toBe("2026-10-14T14:43:05.000Z");
     expect(lastComputerActivity([])).toBeNull();
+  });
+});
+
+describe("OpenBots' own computer tools", () => {
+  const ours = (id: string, toolName: string, value: Record<string, unknown>, nativeId: string | null = null): ChatItem =>
+    ({ ...(tool(id, null, value) as unknown as Record<string, unknown>), toolName, nativeId, toolSource: { key: "mcp:computer", name: "Computer", kind: "integration" } }) as unknown as ChatItem;
+
+  it("matches the computer server's names on Claude and Codex, and T3's", () => {
+    expect(computerToolOf("mcp__computer__preview_click")).toBe("preview_click");
+    expect(computerToolOf("computer.preview_navigate")).toBe("preview_navigate");
+    expect(computerToolOf("t3_preview_open")).toBe("preview_open");
+    expect(computerToolOf("mcp__connectors__preview_click")).toBeNull();
+    expect(computerToolOf("mcp__computer__evil")).toBeNull();
+    expect(isComputerTool("mcp__computer__preview_snapshot")).toBe(true);
+    expect(isComputerTool("Read")).toBe(false);
+  });
+
+  it("labels our steps, a screenshot and a confirm (its summary, never its token)", () => {
+    const items = [
+      ours("a", "mcp__computer__preview_navigate", { url: "https://www.shop.example/cart?x=1" }),
+      ours("b", "computer.preview_click", { ref: "e3" }),
+      ours("c", "mcp__computer__preview_snapshot", { includeImage: true }),
+      ours("d", "mcp__computer__preview_confirm", { token: "cu_AAAAAAAAAAAAAAAAAAAAAA", summary: "Buy 1 item at shop.example?" }),
+      ours("e", "mcp__computer__preview_status", {}),
+    ];
+    const steps = computerSteps(items, { timeZone: "UTC" });
+    expect(steps.map((step) => step.text)).toEqual(["Went to shop.example/cart", "Clicked on the page", "Took a screenshot", "Asked you: Buy 1 item at shop.example?"]);
+    expect(JSON.stringify(steps)).not.toContain("cu_");
+    expect(lastComputerActivity(items)).not.toBeNull();
+    expect(computerStepText("preview_confirm", {})).toBe("Asked you before going ahead");
+  });
+
+  it("a thumbnail only for the computer server's snapshot with an image", () => {
+    expect(computerShotOf(ours("c", "mcp__computer__preview_snapshot", { includeImage: true }, "toolu_01X") as never)).toBe("toolu_01X.jpg");
+    expect(computerShotOf(ours("c", "mcp__computer__preview_snapshot", {}, "toolu_01X") as never)).toBeNull();
+    expect(computerShotOf(ours("c", "mcp__computer__preview_click", { includeImage: true }, "toolu_01X") as never)).toBeNull();
+    expect(computerShotOf(ours("c", "mcp__computer__preview_snapshot", { includeImage: true }, "../x") as never)).toBeNull();
+    expect(computerShotName("call_1")).toBe("call_1.jpg");
+  });
+
+  it("knows a confirm by its call, its Codex elicitation or its prompt", () => {
+    expect(isComputerConfirm("mcp__computer__preview_confirm", null)).toBe(true);
+    expect(isComputerConfirm("computer.preview_confirm", "mcp:computer")).toBe(true);
+    expect(isComputerConfirm("mcp__computer__preview_click", "mcp:computer")).toBe(false);
+    expect(isComputerConfirmApproval({ requestKind: "mcp-elicitation", prompt: "x", appName: "computer", nativeId: "mcp-elicitation:computer" }, null)).toBe(true);
+    expect(isComputerConfirmApproval({ requestKind: "command", prompt: 'mcp__computer__preview_confirm: {"token":"cu_A","summary":"s"}' }, null)).toBe(true);
+    expect(isComputerConfirmApproval({ requestKind: "command", prompt: "rm -rf x" }, null)).toBe(false);
+    expect(isComputerConfirmPrompt('Allow the computer MCP server to run tool "preview_confirm"?')).toBe(true);
   });
 });

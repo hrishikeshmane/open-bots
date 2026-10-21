@@ -711,3 +711,38 @@ describe("the answerer's watch drops the session on a refused bearer only", () =
     }
   });
 });
+
+describe("T3's resume question on a routine's run", () => {
+  const T3_QUESTION = "This session is 2h 5m old and uses 140,000 tokens. Compact it before continuing?";
+  const question = (text) => ({ id: text, header: "Resume session", question: text, options: [], multiSelect: false, allowCustomAnswer: true, required: true, initialAnswer: null, ...(text === T3_QUESTION ? { kind: "resume-compaction" } : {}) });
+  const chatWith = ({ text = T3_QUESTION, scheduledTaskId = "task-1" } = {}) => ({
+    runs: [{ id: "run-1", scheduledTaskId }],
+    pending: { approvals: [], questions: [{ requestId: "req-1", runId: "run-1", questions: [question(text)], live: true }] },
+  });
+  const run = async (m, chat) => {
+    const answers = [];
+    const watch = async (_options, { signal, onOpen, onItem }) => {
+      onOpen({ threadChat: async () => chat, answer: async (...args) => answers.push(args), respond: async () => {}, pendingPreview: async () => null, runRoutineId: async () => null, routines: async () => [] });
+      onItem({ kind: "snapshot", projects: [{ id: "project-1", title: "Scout", workspaceRoot: m.folder }], threads: [{ id: "thread-1", projectId: "project-1", pendingRuntimeRequest: { id: "req-1", kind: "user_input" } }] });
+      await new Promise((resolve) => signal.addEventListener("abort", resolve));
+    };
+    const answerer = createRulesAnswerer({ paths: m.paths, t3Url: "http://127.0.0.1:4773", session: { token: () => "t", invalidate: () => {} }, claims: createClaims(), watch });
+    answerer.start();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    answerer.stop();
+    return { answers, status: answerer.status() };
+  };
+
+  it("answers Keep everything (T3's own label) for a routine's run", async () => {
+    const m = machine();
+    const { answers, status } = await run(m, chatWith());
+    assert.deepEqual(answers, [["thread-1", "req-1", { [T3_QUESTION]: "Keep full history" }]]);
+    assert.equal(status.answeredQuestions, 1);
+  });
+
+  it("leaves it to the owner on their own turn, and never answers a Bot's own question", async () => {
+    const m = machine();
+    assert.deepEqual((await run(m, chatWith({ scheduledTaskId: null }))).answers, []);
+    assert.deepEqual((await run(m, chatWith({ text: "Which venue?" }))).answers, []);
+  });
+});

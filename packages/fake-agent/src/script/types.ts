@@ -132,6 +132,8 @@ export type Op =
       readonly as: "think" | "tool" | "plan";
     }
   | { readonly op: "compact"; readonly summary: string; readonly ms: number }
+  /** ACP `usage_update`: how full the context is (`size` 0: the window is unknown). */
+  | { readonly op: "usage"; readonly used: number; readonly size: number }
   | { readonly op: "fail"; readonly message: string }
   | { readonly op: "end"; readonly stopReason: StopReason };
 

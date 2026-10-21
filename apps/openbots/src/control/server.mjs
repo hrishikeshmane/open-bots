@@ -62,6 +62,12 @@
 //                                                     the server; GET …/files/inbox|out[/<path>] lists (one work budget,
 //                                                     `truncated`; `?path=` looks files up) or downloads (an attachment,
 //                                                     nosniff); DELETE …/files/inbox/:name (files.mjs)
+//   GET|PUT /v1/bots/:botId/computer {enabled}        a Bot's own browser: status (the site, who holds control, signed-in
+//                                                     sites, pending asks without tokens, the last steps) / On-Off (admin)
+//   GET    /v1/bots/:botId/computer/frame?after=N     a ≤25 s long-poll: 200 image/jpeg (x-frame-seq/-width/-height,
+//                                                     x-controller), 204 nothing newer; POST …/computer/input (Take over);
+//                                                     GET …/computer/shots/:name (a chat screenshot); DELETE …/computer/profile
+//                                                     (Sign out of every site): computerApi.mjs
 //   GET|PUT /v1/notifications                          push via ntfy: config (never the token), worker state;
 //                                                      PUT patches (SSRF-checked server), the notifier reloads
 //   POST   /v1/notifications/test                      one test push with the saved config (5 a minute)
@@ -136,7 +142,9 @@ import { rulesRoutes } from "./rulesApi.mjs";
 import { handoffsRoutes } from "./handoffsApi.mjs";
 import { roomsRoutes } from "./roomsApi.mjs";
 import { chatsRoutes } from "./chatsApi.mjs";
+import { computerRoutes } from "./computerApi.mjs";
 import { draftsRoutes } from "./draftsApi.mjs";
+import { freshStartRoutes } from "./freshStart.mjs";
 import { createLimitsService } from "../limits/service.mjs";
 import { MAX_NOTIFICATIONS_BODY, readNotificationsConfig } from "../notify/config.mjs";
 import { MAX_SUBSCRIBE_BODY, notificationsRoutes } from "../notify/control.mjs";
@@ -320,6 +328,10 @@ export async function startControlServer({
   handoffWorker = null,
   /** The room host (roomHost.mjs, with the launcher's T3 session); null: rooms are off (503). */
   roomHost = null,
+  /** The computer host (../computer/host.mjs, the supervisor's); null: the computer routes answer 503. */
+  computerHost = null,
+  /** ../computer/enable.mjs `setComputerEnabled` (tests pass a stand-in); null: loaded on first use. */
+  computerSetEnabled = null,
   /** The launcher's T3 session (limits/t3.mjs t3Connector), for a side chat's delete; null: none here. */
   t3Connect = null,
   /** One line per "Describe a Bot" draft (draftsApi.mjs; never the text); by default as an onError note. */
@@ -423,6 +435,8 @@ export async function startControlServer({
     }
   };
   let closed = false;
+  /** Aborted when the API closes: open long-polls answer at once instead of holding the close. */
+  const closing = new AbortController();
   /**
    * After a Bot's folder delete: its conversation is swept again at each of `resweepMs` (T3 logs
    * closing the deleted threads' sessions to their files later; bots.mjs sweepDeletedBot, RC3-05).
@@ -788,7 +802,7 @@ export async function startControlServer({
       // The sessions this sweep finds the Bot's: a later sweep takes their transcripts again even
       // when a closing session wrote one back without its folder (QA-2 B2).
       const knownSessions = new Set();
-      const result = Bots.removeBotFolder(paths, params.bot, { knownSessions });
+      const result = Bots.removeBotFolder(paths, params.bot, { knownSessions, computerHost });
       sweepLater(params.bot, { ...threads, knownSessions });
       // Its room seats go with it (folders, chats, transcripts), and rooms left short pause (R2).
       if (roomHost !== null) void roomHost.botDeleted(params.bot).catch((error) => onError(error));
@@ -826,7 +840,10 @@ export async function startControlServer({
     ...rulesRoutes({ paths, answerer: rulesAnswerer, claims: ruleClaims, readJson }),
     ...handoffsRoutes({ worker: handoffWorker, readJson }),
     ...roomsRoutes({ host: roomHost, readJson }),
+    // A Bot's computer (computerApi.mjs). Its frame long-poll ends when the client goes or this API closes.
+    ...computerRoutes({ host: computerHost ?? null, ensure: () => ensure(), paths, readJson, setEnabled: computerSetEnabled, signal: closing.signal }),
     ...draftsRoutes({ paths, connect: t3Connect, readJson, schedule: (run, ms) => scheduleSweep(() => (closed ? undefined : run()), ms), log }),
+    ...freshStartRoutes({ paths, connect: t3Connect, readJson, serverZone: (limits ?? { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }).timeZone, log: (message) => onError(new Error(message)) }),
     ...chatsRoutes({ paths, connect: t3Connect, inUse: handoffWorker === null ? null : (botId, threadId) => handoffWorker.chatInUse(botId, threadId), schedule: (run, ms) => scheduleSweep(() => (closed ? undefined : run()), ms), log: (message) => onError(new Error(message)) }),
     // Phones (devices.mjs; docs/hld/phone-loop.md §7.6 to §7.8). The claim itself (no bearer) is
     // answered before the bearer check, below.
@@ -1062,7 +1079,8 @@ export async function startControlServer({
       const context = { device, deviceId: device?.id ?? null, remote: isRemote, can: (scope) => scopes.includes(scope), cors, origin: origin ?? null };
       const result = await route.handler(request, route.params, context);
       if (result instanceof EventStream) return result.start(request, response);
-      if (result instanceof Bots.Reply) return send(response, 200, result.body, { ...cors, ...result.headers });
+      // A Reply may carry its own status (the computer's 204: no newer frame).
+      if (result instanceof Bots.Reply) return send(response, result.status ?? 200, result.body, { ...cors, ...result.headers });
       return send(response, 200, result, cors);
     } catch (error) {
       // With CORS headers, so bot-web can read why (a 409 or 412 is an answer, not an outage).
@@ -1099,8 +1117,14 @@ export async function startControlServer({
   pruneTimer.unref();
   // At start: any device-labelled session or pairing no registered phone owns is revoked.
   if (typeof deviceSessions?.reconcile === "function") scheduleSweep(reconcileDevices, 3_000);
+  const close = server.close.bind(server);
+  server.close = (callback) => {
+    closing.abort();
+    return close(callback);
+  };
   server.on("close", () => {
     closed = true;
+    closing.abort();
     executorLive.close();
     if (codexTimer !== null) clearInterval(codexTimer);
     clearInterval(pruneTimer);

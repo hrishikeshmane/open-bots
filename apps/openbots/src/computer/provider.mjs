@@ -1,0 +1,83 @@
+// The ComputerProvider seam (docs/hld/computer-use.md "The box"): what gives a Bot a browser.
+// Phase 1 has one, `local`: the headless shell in a bwrap box on this computer (box.mjs). Phase 2
+// adds `cdp-url` (a self-hosted browser on loopback), phase 3 containers, microVMs and hosted
+// providers; host.mjs only ever calls `open` and `close`.
+import { assertSandboxed, chromeArgs, findBoxPid, findHeadlessShell, findSandboxTools, killBox, loadPlaywright, seccompTrial, writeBox, writeManagedPrefs } from "./box.mjs";
+import { ensureComputerDirs } from "./paths.mjs";
+
+/** The viewport every Bot's page has (frames and screenshots are at most this wide). */
+export const VIEWPORT = Object.freeze({ width: 1280, height: 800 });
+
+/**
+ * The local provider. `open(botId, { launchTimeoutMs })` starts the Bot's box and resolves
+ * `{ context, page, pid, trial }` after the seccomp trial; `close(botId)` closes the
+ * browser (cookies flush) and kills the box's process group by its PID. The proxy is the host's:
+ * it must listen on `proxy.sock` before `open`.
+ */
+export function createLocalProvider({ paths, playwright = null, trialWaitMs = 3000 } = {}) {
+  let driver = playwright;
+  /** The seccomp trial passed once this launcher run (it is still checked on every launch). */
+  let trialPassed = false;
+  /** botId -> what `open` resolved, until `close`. */
+  const open = new Map();
+  return {
+    kind: "local",
+    get trialPassed() {
+      return trialPassed;
+    },
+    async open(botId, { launchTimeoutMs = 5000 } = {}) {
+      const cp = ensureComputerDirs(paths, botId);
+      const tools = findSandboxTools(paths);
+      const chrome = findHeadlessShell(paths);
+      driver ??= loadPlaywright(paths);
+      writeBox({ cp, tools, chromeDir: chrome.dir });
+      writeManagedPrefs(cp.profile);
+      const args = chromeArgs();
+      const options = {
+        executablePath: cp.wrapper,
+        headless: true,
+        chromiumSandbox: true,
+        env: {},
+        timeout: launchTimeoutMs,
+        viewport: VIEWPORT,
+        args,
+        acceptDownloads: false,
+        // Playwright turns Chrome's popup blocker off by default; one tab per Bot wants it on.
+        ignoreDefaultArgs: ["--disable-popup-blocking"],
+        handleSIGINT: false,
+        handleSIGTERM: false,
+        handleSIGHUP: false,
+      };
+      assertSandboxed(args, options);
+      let context;
+      try {
+        context = await driver.chromium.launchPersistentContext(cp.profile, options);
+      } catch (error) {
+        // A launch that hung or failed leaves no box behind.
+        killBox(findBoxPid(cp.profile));
+        throw error;
+      }
+      const pid = findBoxPid(cp.profile);
+      try {
+        if (pid === null) throw new Error("the browser's box could not be found after it started");
+        const trial = await seccompTrial(pid, { waitMs: trialWaitMs });
+        trialPassed = true;
+        const page = context.pages()[0] ?? (await context.newPage());
+        const opened = { context, page, pid, trial };
+        open.set(botId, opened);
+        return opened;
+      } catch (error) {
+        await Promise.race([context.close().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 2000))]);
+        killBox(pid);
+        throw error;
+      }
+    },
+    async close(botId) {
+      const opened = open.get(botId);
+      open.delete(botId);
+      if (!opened) return;
+      await Promise.race([opened.context.close().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 5000))]);
+      killBox(opened.pid);
+    },
+  };
+}

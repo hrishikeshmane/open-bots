@@ -469,6 +469,8 @@ export function runScript<E>(ops: Ops, host: ScriptHost<E>, context: RunContext)
         return slow(op.label, op.ms, op.as);
       case "compact":
         return compactContext(op.summary, op.ms);
+      case "usage":
+        return host.update({ sessionUpdate: "usage_update", used: op.used, size: op.size } as SessionUpdate).pipe(Effect.as(null));
       case "fail":
         return Effect.succeed({ type: "fail", message: op.message });
       case "end":

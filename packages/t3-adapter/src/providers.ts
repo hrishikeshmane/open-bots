@@ -14,6 +14,16 @@ import type { ProviderView, ServerInfo } from "./types.ts";
  */
 const IMAGE_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
 
+/**
+ * Whether "Tidy up" can run on this provider: T3's `providerSupportsManualCompaction` (it lists
+ * `compact`, ContextWindowMeter.logic.ts), but never on an ACP-registry agent. T3's registry flavor
+ * has no `compactThread`, so its server fails `/compact` there ("This provider does not support
+ * context compaction", RunExecutionService) whatever the agent lists. Claude and Codex compact.
+ */
+export function supportsCompact(provider: Pick<ServerProvider, "driver" | "slashCommands">): boolean {
+  return provider.driver !== "acpRegistry" && (provider.slashCommands ?? []).some((command) => command.name === "compact");
+}
+
 export function toProviderView(provider: ServerProvider): ProviderView {
   return {
     instanceId: provider.instanceId,
@@ -31,6 +41,7 @@ export function toProviderView(provider: ServerProvider): ProviderView {
     homePath: provider.runtimePaths?.homePath ?? null,
     models: provider.models.map((model) => ({ slug: model.slug, name: model.name, isDefault: model.isDefault === true })),
     imageAttachments: IMAGE_DRIVERS.has(provider.driver),
+    supportsCompact: supportsCompact(provider),
   };
 }
 

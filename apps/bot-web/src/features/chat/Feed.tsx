@@ -19,8 +19,10 @@ import { summarizeWorkSteps, type EnvironmentId } from "@open-bots/t3-adapter";
 import { browserTimeZone, installZone, useRoutineClock } from "~/lib/routineClock";
 
 import { FirstRunRow, type FirstRunContext } from "./FirstRun";
+import { PrimaryOfferRow, type PrimaryOfferContext } from "./PrimaryOffer";
 import { AttachmentStrip, HtmlArtifact } from "./Attachments";
 import { ChatLinkRow } from "./ChatLinkRow";
+import { ComputerShot } from "./ComputerShot";
 import { ChatFilesProvider } from "./FileCards";
 import { MessageActionsProvider, ReplyMessage, UserMessage, type MessageActions } from "./MessageRows";
 import { ModelUnavailableCard, type ModelSwitchAction } from "./ModelSwitch";
@@ -85,6 +87,8 @@ export interface FeedActions {
   readonly chatScope?: string | null;
   /** OpenBot's home chat while its scripted first run shows (FirstRun.tsx); null elsewhere. */
   readonly firstRun?: FirstRunContext | null;
+  /** The primary Bot's home chat while it offers Look ahead (PrimaryOffer.tsx); null elsewhere. */
+  readonly primaryOffer?: PrimaryOfferContext | null;
 }
 
 /**
@@ -261,6 +265,8 @@ export const FeedRowView = memo(function FeedRowView(props: {
       return <DayCaption text={row.text} />;
     case "first-run":
       return <FirstRunRow bubble={row.bubble} context={props.actions.firstRun ?? null} />;
+    case "offer":
+      return <PrimaryOfferRow context={props.actions.primaryOffer ?? null} environmentId={props.environmentId} proposals={props.actions.proposals ?? null} />;
     case "user":
       return (
         <UserMessage environmentId={props.environmentId} last={props.lastUser === true} onRetry={row.local === "failed" ? () => controller.retryLocal(row.messageId) : undefined} row={row} />
@@ -271,7 +277,15 @@ export const FeedRowView = memo(function FeedRowView(props: {
       return inBot(<WorkedToggle controls={`steps-${row.runId}`} expanded={row.expanded} failed={row.failed} label={row.label} onToggle={() => controller.toggleRun(row.runId)} summary={foldSummary(row.steps)} />);
     case "steps":
       // A run's whole step list under its "Worked for" line shows as it is: a second summary would repeat that line (QA v0.4 bug 8).
-      return inBot(<StepList id={row.runId ? `steps-${row.runId}` : undefined} steps={row.steps} summary={row.inFold ? null : stepSummary(row.steps)} />);
+      return inBot(
+        <StepList
+          id={row.runId ? `steps-${row.runId}` : undefined}
+          // A browser step's screenshot, from the Bot's computer (only a Bot's chat has one).
+          renderShot={props.actions.botSlug ? (shot) => <ComputerShot botSlug={props.actions.botSlug!} name={shot} /> : undefined}
+          steps={row.steps}
+          summary={row.inFold ? null : stepSummary(row.steps)}
+        />,
+      );
     case "plan":
       return inBot(<PlanCard row={row} />);
     case "chip":

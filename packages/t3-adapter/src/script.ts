@@ -43,7 +43,7 @@ import { toT3ProviderInstance, toT3RuntimeMode } from "./modes.ts";
 import { userMessagesIn } from "./olderMessages.ts";
 import { pendingApprovalTarget } from "./policy.ts";
 import { toProviderView } from "./providers.ts";
-import { toRoutineView, toUpsertInput } from "./routineMapping.ts";
+import { toRoutineView, toUpsertInput, withThread } from "./routineMapping.ts";
 import { toRoutineRuns } from "./routineRuns.ts";
 import { scheduledTaskIdOfMessageId } from "./scheduledRuns.ts";
 import { SESSION_RESTART_REASON, sessionRestartPlan } from "./sessionRestart.ts";
@@ -72,6 +72,7 @@ import { newId } from "./uuid.ts";
 
 export { TERMINAL_RUN_STATUSES } from "./threadView.ts";
 export { DraftTurnError, runDraftTurn, type DraftTurnIds, type DraftTurnInput, type DraftTurnOps, type DraftTurnResult } from "./draftTurn.ts";
+export { keepEverythingAnswers, RESUME_COMPACTION_ANSWERS } from "./resumeCompaction.ts";
 export type { ThreadItemView, ThreadView } from "./threadView.ts";
 /** @deprecated names kept for existing scripts: the same plain types as the live thread slice. */
 export type ScriptThreadView = ThreadView;
@@ -243,6 +244,48 @@ function makeClient(options: ScriptOptions) {
         }),
       /** Pins a thread (a Bot's home thread is its pinned thread). */
       pinThread: (threadId: string) => dispatch({ type: "thread.pin", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId) }),
+      /** Unpins one (Start fresh: the earlier home chat stays, unpinned). */
+      unpinThread: (threadId: string) => dispatch({ type: "thread.unpin", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId) }),
+      /** A home chat never settles away on its own (`thread.auto-settle.set`). */
+      setAutoSettle: (threadId: string, enabled: boolean) => dispatch({ type: "thread.auto-settle.set", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), enabled }),
+      /** Renames a thread (`thread.metadata.update`): Start fresh's "Before 21 Oct". */
+      renameThread: (threadId: string, title: string) => dispatch({ type: "thread.metadata.update", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), title }),
+      /**
+       * Creates an empty thread with this id (`thread.create`, no message, no title generation),
+       * Supervised, like bot-web's home chat (t3.bots.createWorkspace). Start fresh's new home.
+       */
+      createThread: (input: { readonly threadId: string; readonly projectId: string; readonly title: string; readonly model: ModelRef }) =>
+        Effect.gen(function* () {
+          const runtimeMode = yield* Effect.try({ try: () => toT3RuntimeMode(RUNTIME_MODES.supervised), catch: scriptError });
+          yield* dispatch({
+            type: "thread.create",
+            // The owner's tap, made by the launcher on its behalf (like a handoff's delivery).
+            createdBy: "user",
+            creationSource: "server",
+            commandId: CommandId.make(newId()),
+            threadId: ThreadId.make(input.threadId),
+            projectId: ProjectId.make(input.projectId),
+            title: input.title,
+            modelSelection: { instanceId: ProviderInstanceId.make(input.model.instanceId), model: input.model.model },
+            runtimeMode,
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+          });
+        }),
+      /** Moves one routine to another thread (routineMapping `withThread`: everything else as stored). */
+      setRoutineThread: (id: string, threadId: string) =>
+        rpc["scheduledTasks.list"]({}).pipe(
+          Effect.mapError(scriptError),
+          Effect.flatMap(({ tasks }) => {
+            const task = tasks.find((candidate) => candidate.id === id);
+            if (task === undefined) return Effect.fail(new T3ScriptError({ message: `no routine ${id}` }));
+            return rpc["scheduledTasks.upsert"](withThread(task, threadId)).pipe(
+              Effect.map((result) => toRoutineView(result.task)),
+              Effect.mapError(scriptError),
+            );
+          }),
+        ),
       /** Moves a thread to another model (QA: a chat's earlier turn on the fake agent, the next on a real one). */
       setThreadModel: (threadId: string, model: ModelRef) =>
         dispatch({ type: "thread.model-selection.set", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), modelSelection: { instanceId: ProviderInstanceId.make(model.instanceId), model: model.model } }),
@@ -619,6 +662,11 @@ export interface ShellLookups {
    */
   readonly respond: (threadId: string, requestId: string, decision: ApprovalDecision) => Promise<void>;
   /**
+   * Answers a question card (question id → option value). The launcher answers only T3's own resume
+   * question, Keep everything, on a routine's run (resumeCompaction.ts `keepEverythingAnswers`).
+   */
+  readonly answer: (threadId: string, requestId: string, answers: Readonly<Record<string, string | ReadonlyArray<string>>>) => Promise<void>;
+  /**
    * The launcher's handoff worker (docs/hld/handoffs-rooms.md "Phase 1 measurements"): a thread's
    * raw projection for delivery.ts, and the delivery's commands over the same session (reserve or
    * start a server-made message, release a reservation, cancel a queued run, interrupt a run, detach
@@ -657,6 +705,7 @@ export function watchShell(
         olderUserMessages: (threadId, messageIds) => run(client.olderUserMessages(threadId, messageIds)),
         routines: () => run(client.listScheduledTasks),
         respond: (threadId, requestId, decision) => run(client.respond(threadId, requestId, decision)).then(() => undefined),
+        answer: (threadId, requestId, answers) => run(client.answer(threadId, requestId, answers)).then(() => undefined),
         projection: (threadId) => run(client.projection(threadId)),
         deliver: (input) => run(client.deliver(input)).then(() => undefined),
         releasePreparedRun: (threadId, runId, commandId) => run(client.releasePreparedRun(threadId, runId, commandId)).then(() => undefined),
@@ -738,6 +787,18 @@ export interface RoutinesSession {
    * with a `DraftTurnError` (its `draft`: the ids, for the caller's transcript cleanup).
    */
   readonly draftTurn: (input: DraftTurnInput) => Promise<DraftTurnResult>;
+  /**
+   * Start fresh (the launcher's POST /v1/bots/:bot/fresh-start, control/freshStart.mjs): a thread's
+   * chat read model (is it busy), an empty thread with a chosen id, pin and unpin, auto-settle,
+   * a rename, and a routine moved to another thread.
+   */
+  readonly threadChat: (threadId: string) => Promise<ThreadChatView>;
+  readonly createThread: (input: { readonly threadId: string; readonly projectId: string; readonly title: string; readonly model: ModelRef }) => Promise<void>;
+  readonly pinThread: (threadId: string) => Promise<void>;
+  readonly unpinThread: (threadId: string) => Promise<void>;
+  readonly setAutoSettle: (threadId: string, enabled: boolean) => Promise<void>;
+  readonly renameThread: (threadId: string, title: string) => Promise<void>;
+  readonly setRoutineThread: (id: string, threadId: string) => Promise<RoutineView>;
 }
 
 /** What `chatRecord` reads. */
@@ -847,6 +908,13 @@ export function withRoutinesSession<A>(options: ScriptOptions, body: (session: R
               },
               input,
             ),
+          threadChat: (threadId) => Effect.runPromise(client.threadChat(threadId)),
+          createThread: (input) => Effect.runPromise(client.createThread(input)),
+          pinThread: (threadId) => Effect.runPromise(client.pinThread(threadId)),
+          unpinThread: (threadId) => Effect.runPromise(client.unpinThread(threadId)),
+          setAutoSettle: (threadId, enabled) => Effect.runPromise(client.setAutoSettle(threadId, enabled)),
+          renameThread: (threadId, title) => Effect.runPromise(client.renameThread(threadId, title)),
+          setRoutineThread: (id, threadId) => Effect.runPromise(client.setRoutineThread(id, threadId)),
         }),
       catch: scriptError,
     });

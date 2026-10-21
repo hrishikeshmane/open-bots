@@ -789,3 +789,67 @@ describe("avatars", () => {
     expect(Object.keys(BOT_AVATAR_SHAPES).toSorted()).toEqual([...AVATAR_SHAPES].toSorted());
   });
 });
+
+describe("the primary Bot's star (bots/primary.ts)", () => {
+  const stateOf = (slug: string, primary: boolean) => ({ ...(botStateJson(record().state!) as Record<string, unknown>), slug, workspaceRoot: `/r/${slug}`, primary });
+  /** The launcher's stored states, If-Match and all. */
+  function store(initial: Record<string, Record<string, unknown>>) {
+    const states = new Map<string, { value: Record<string, unknown>; revision: number }>(Object.entries(initial).map(([slug, value]) => [slug, { value, revision: 1 }]));
+    const log: Array<string> = [];
+    const control = {
+      listBots: async () => ok({ root: "/r", roots: ["/r"], taken: [...states.keys()], bots: [...states].map(([botId, entry]) => ({ botId, folder: true, state: entry.value, problem: null, revision: `r${entry.revision}` })) }),
+      botState: async (slug: string) => {
+        const entry = states.get(slug);
+        return entry ? { ok: true, value: entry.value, etag: `r${entry.revision}` } : no(404, "no state");
+      },
+      putBotState: async (slug: string, body: Record<string, unknown>, conditions: { ifMatch?: string | null; create?: boolean } = {}) => {
+        const entry = states.get(slug);
+        if (conditions.create ? entry !== undefined : entry === undefined || conditions.ifMatch !== `r${entry.revision}`) return no(412, "stale");
+        log.push(`put ${slug} primary=${String(body.primary)}${body.offers ? ` offers=${JSON.stringify(body.offers)}` : ""}`);
+        states.set(slug, { value: body, revision: (entry?.revision ?? 0) + 1 });
+        return ok({});
+      },
+      createBotFolder: async () => ok({ created: true, path: "/r/x" }),
+    } as unknown as ControlClient;
+    const primary = (slug: string) => states.get(slug)?.value.primary;
+    return { control, log, primary, states };
+  }
+
+  it("starring one takes the star off the other first; there is only ever one", async () => {
+    const { control, log, primary } = store({ ada: stateOf("ada", true), bea: stateOf("bea", false), cy: stateOf("cy", false) });
+    const result = await makeLifecycle(fakeDeps().deps).setPrimaryBySlug(control, "bea", true);
+    expect(result).toEqual({ ok: true, value: { unstarred: ["ada"] } });
+    expect(log).toEqual(["put ada primary=false", "put bea primary=true"]);
+    expect([primary("ada"), primary("bea"), primary("cy")]).toEqual([false, true, false]);
+    // Starring it again writes nothing.
+    expect(await makeLifecycle(fakeDeps().deps).setPrimaryBySlug(control, "bea", true)).toEqual({ ok: true, value: { unstarred: [] } });
+    expect(log).toHaveLength(2);
+  });
+
+  it("removing the star names the Bot whose Look ahead turns off", async () => {
+    const { control, log, primary } = store({ ada: stateOf("ada", true) });
+    expect(await makeLifecycle(fakeDeps().deps).setPrimaryBySlug(control, "ada", false)).toEqual({ ok: true, value: { unstarred: ["ada"] } });
+    expect(log).toEqual(["put ada primary=false"]);
+    expect(primary("ada")).toBe(false);
+  });
+
+  it("Not now and Dismiss go to the Bot's offer ledger, once", async () => {
+    const { control, log, states } = store({ ada: stateOf("ada", true) });
+    const lifecycle = makeLifecycle(fakeDeps().deps);
+    expect(await lifecycle.markOfferBySlug(control, "ada", "look-ahead", "not-now")).toEqual({ ok: true, value: undefined });
+    expect(await lifecycle.markOfferBySlug(control, "ada", "look-ahead", "not-now")).toEqual({ ok: true, value: undefined });
+    expect(log).toEqual([`put ada primary=true offers=[{"offer":"look-ahead","outcome":"not-now","at":"2026-10-14T09:00:00.000Z"}]`]);
+    // Starring it again (after a Remove primary) forgets the Not now.
+    await lifecycle.setPrimaryBySlug(control, "ada", false);
+    await lifecycle.setPrimaryBySlug(control, "ada", true);
+    expect(states.get("ada")?.value.offers).toEqual([]);
+    expect(await lifecycle.markOfferBySlug(control, "nobody", "look-ahead", "dismissed")).toMatchObject({ ok: false });
+  });
+
+  it("OpenBot is made starred, and no other Bot keeps a star beside it", async () => {
+    const { control, primary } = store({ ada: stateOf("ada", true) });
+    const result = await makeLifecycle(fakeDeps().deps).createBot({ environmentId: env, control, plan, firstRun: true });
+    expect(result).toEqual({ ok: true, value: { slug: "travel-planner" } });
+    expect([primary("travel-planner"), primary("ada")]).toEqual([true, false]);
+  });
+});

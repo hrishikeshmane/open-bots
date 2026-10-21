@@ -1,7 +1,9 @@
 /**
  * The computer's action log (mockup: "7:41 Opened portal.northwind.co"): what the Bot did in its
- * browser, from the thread's calls to T3's own preview tools (`preview_open`, `preview_click`, …).
- * Typed text is never repeated (it may be a password): "Typed into the email field". Pure.
+ * browser, from the thread's calls to the preview tools: OpenBots' own `computer` server
+ * (`mcp__computer__preview_click` on Claude, `computer.preview_click` on Codex; docs/hld/computer-use.md)
+ * and T3's (`preview_open`, …). Typed text is never repeated (it may be a password): "Typed into the
+ * email field". A confirm's token never shows; its summary does. Pure.
  */
 import type { ChatItem } from "@open-bots/t3-adapter/types";
 
@@ -39,9 +41,79 @@ function target(input: Readonly<Record<string, unknown>>): string | null {
   return null;
 }
 
-/** T3's preview tool → a sentence; null for status reads that change nothing. */
+/** OpenBots' own browser tools, as Claude (`mcp__computer__…`) and Codex (`computer.…`) name them. */
+export const COMPUTER_TOOL_NAME = /^(?:mcp__computer__|computer\.)(preview_[a-z_]+)$/;
+/** The owner's go-ahead for a gated act (CONTRACT M3), any spelling. */
+export const COMPUTER_CONFIRM_TOOL = /^(?:mcp__computer__|computer\.)preview_confirm$/;
+
+/** The bare tool (`preview_click`) of any spelling: T3's own (`preview_click`, `t3_preview_click`) or the `computer` server's; else null. */
+export function computerToolOf(tool: string | null | undefined): string | null {
+  if (typeof tool !== "string") return null;
+  const ours = COMPUTER_TOOL_NAME.exec(tool);
+  if (ours) return ours[1]!;
+  return /^(?:t3_)?preview_[a-z_]+$/.test(tool) ? tool.replace(/^t3_/, "") : null;
+}
+
+/** Whether a tool is a browser step: T3's preview tools or the `computer` server's. */
+export const isComputerTool = (tool: string | null | undefined): tool is string => computerToolOf(tool) !== null;
+
+/** A chat tool item's browser tool: T3's resolved id first, else its raw name; null for any other tool. */
+export function computerToolOfItem(item: { readonly t3Tool: string | null; readonly toolName: string | null }): string | null {
+  return computerToolOf(item.t3Tool) ?? computerToolOf(item.toolName);
+}
+
+/** A tool call that is the computer's confirm: the `computer` server's source, or its name. */
+export function isComputerConfirm(toolName: string | null | undefined, sourceKey: string | null | undefined): boolean {
+  if (typeof toolName === "string" && COMPUTER_CONFIRM_TOOL.test(toolName)) return true;
+  return sourceKey === "mcp:computer" && typeof toolName === "string" && /(?:^|[_.])preview_confirm$/.test(toolName);
+}
+
+/** The confirm's summary (the host's own sentence the Bot repeats), one line; never the token. */
+export function computerConfirmSummary(input: Readonly<Record<string, unknown>> | null | undefined): string | null {
+  const summary = input?.summary;
+  if (typeof summary !== "string") return null;
+  const line = summary.replace(/\s+/g, " ").trim();
+  return line === "" ? null : line.slice(0, 300);
+}
+
+/** A provider prompt that is a computer confirm's (Claude's carries its token; Codex's says "MCP"): never shown. */
+export function isComputerConfirmPrompt(prompt: string | null | undefined): boolean {
+  return typeof prompt === "string" && (/^\s*(?:mcp__computer__|computer\.)preview_confirm\b/.test(prompt) || /\bcomputer MCP server to run tool "preview_confirm"/.test(prompt) || /"token"\s*:\s*"cu_/.test(prompt));
+}
+
+/**
+ * Whether an approval asks the owner to let the Bot's browser go ahead (CONTRACT M3): its linked
+ * call is the `computer` server's confirm, Codex's elicitation is that server's, or the prompt is a
+ * confirm's.
+ */
+export function isComputerConfirmApproval(
+  approval: { readonly requestKind: string; readonly prompt: string | null; readonly appName?: string | null; readonly nativeId?: string | null },
+  tool: { readonly toolName: string | null; readonly sourceKey: string | null } | null,
+): boolean {
+  if (tool !== null && isComputerConfirm(tool.toolName, tool.sourceKey)) return true;
+  if (approval.requestKind === "mcp-elicitation" && (approval.nativeId === "mcp-elicitation:computer" || approval.appName === "computer")) return true;
+  return isComputerConfirmPrompt(approval.prompt);
+}
+
+/** The chat screenshot's file name for a tool item (CONTRACT M2: the call's native id, `.jpg`), or null. */
+export function computerShotName(nativeId: string | null | undefined): string | null {
+  return typeof nativeId === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(nativeId) ? `${nativeId}.jpg` : null;
+}
+
+/**
+ * A tool item's thumbnail (CONTRACT M2): only the `computer` server's `preview_snapshot` asked for
+ * an image, named by its native id; null otherwise.
+ */
+export function computerShotOf(item: { readonly toolName: string | null; readonly nativeId: string | null; readonly input: { readonly kind: string; readonly value?: unknown } }): string | null {
+  const match = typeof item.toolName === "string" ? COMPUTER_TOOL_NAME.exec(item.toolName) : null;
+  if (match?.[1] !== "preview_snapshot" || item.input.kind !== "object") return null;
+  const value = item.input.value as Readonly<Record<string, unknown>> | undefined;
+  return value?.includeImage === true ? computerShotName(item.nativeId) : null;
+}
+
+/** A preview tool → a sentence; null for status reads that change nothing. */
 export function computerStepText(tool: string, input: Readonly<Record<string, unknown>>): string | null {
-  const name = tool.replace(/^t3_/, "");
+  const name = computerToolOf(tool) ?? tool.replace(/^t3_/, "");
   const element = target(input);
   switch (name) {
     case "preview_open":
@@ -71,7 +143,11 @@ export function computerStepText(tool: string, input: Readonly<Record<string, un
     case "preview_wait_for":
       return "Waited for the page";
     case "preview_snapshot":
-      return "Looked at the page";
+      return input.includeImage === true ? "Took a screenshot" : "Looked at the page";
+    case "preview_confirm": {
+      const summary = computerConfirmSummary(input);
+      return summary ? `Asked you: ${summary}` : "Asked you before going ahead";
+    }
     case "preview_recording_start":
       return "Started recording";
     case "preview_recording_stop":
@@ -83,15 +159,14 @@ export function computerStepText(tool: string, input: Readonly<Record<string, un
   }
 }
 
-const isComputerTool = (tool: string | null): tool is string => tool !== null && /^(?:t3_)?preview_/.test(tool);
-
 /** The thread's browser steps, oldest first (at most `limit`, the latest). */
 export function computerSteps(items: ReadonlyArray<ChatItem>, options: { readonly locale?: string; readonly timeZone?: string; readonly limit?: number } = {}): ReadonlyArray<ComputerStep> {
   const steps: Array<ComputerStep> = [];
   for (const item of items) {
-    if (item.kind !== "tool" || !isComputerTool(item.t3Tool)) continue;
+    const tool = item.kind === "tool" ? computerToolOfItem(item) : null;
+    if (item.kind !== "tool" || tool === null) continue;
     const input = item.input.kind === "object" ? item.input.value : {};
-    const text = computerStepText(item.t3Tool, input);
+    const text = computerStepText(tool, input);
     if (text === null) continue;
     const at = item.startedAt ?? item.updatedAt;
     steps.push({
@@ -110,7 +185,7 @@ export function computerSteps(items: ReadonlyArray<ChatItem>, options: { readonl
 export function lastComputerActivity(items: ReadonlyArray<ChatItem>): string | null {
   for (let index = items.length - 1; index >= 0; index -= 1) {
     const item = items[index]!;
-    if (item.kind === "tool" && isComputerTool(item.t3Tool)) return item.completedAt ?? item.updatedAt ?? item.startedAt;
+    if (item.kind === "tool" && computerToolOfItem(item) !== null) return item.completedAt ?? item.updatedAt ?? item.startedAt;
   }
   return null;
 }

@@ -17,6 +17,8 @@ export const KIT_ENTRIES = Object.freeze({
   "bot-kit/routines/catchUp": "packages/bot-kit/src/routines/catchUp.ts",
   "bot-kit/routines/waits": "packages/bot-kit/src/routines/waits.ts",
   "bot-kit/bots/refresh": "packages/bot-kit/src/bots/refresh.ts",
+  // Start fresh's plan (control/freshStart.mjs).
+  "bot-kit/bots/freshStart": "packages/bot-kit/src/bots/freshStart.ts",
   "bot-kit/handoffs": "packages/bot-kit/src/handoffs/index.ts",
   "bot-kit/rooms": "packages/bot-kit/src/rooms/index.ts",
   "bot-kit/domain/room": "packages/bot-kit/src/domain/room.ts",

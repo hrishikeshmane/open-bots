@@ -9,6 +9,7 @@
 import type { EnvironmentId, ModelRef, ProjectId, RoutineInput, RoutineView, ThreadId } from "@open-bots/t3-adapter/types";
 
 import { T3_MIN_INTERVAL_MS } from "../domain/routines.ts";
+import { maintenancePromptProblem } from "../chat/maintenance.ts";
 import { onceEveryMs, onceInstant, type RoutineWhen } from "./clock.ts";
 import { cleanRoutineTitle } from "./titles.ts";
 
@@ -110,6 +111,8 @@ export function checkDraft(draft: RoutineDraft, options: { readonly keepEveryMs?
   else if (title.length > MAX_ROUTINE_TITLE) errors.title = `Keep the name under ${MAX_ROUTINE_TITLE} characters.`;
   if (draft.prompt.trim() === "") errors.prompt = "Say what it should do each time.";
   else if (draft.prompt.length > MAX_ROUTINE_PROMPT) errors.prompt = `Keep the prompt under ${MAX_ROUTINE_PROMPT.toLocaleString("en-US")} characters.`;
+  // `/compact` as a prompt would summarise the chat on a timer (chat/maintenance.ts).
+  else if (maintenancePromptProblem(draft.prompt) !== null) errors.prompt = maintenancePromptProblem(draft.prompt)!;
   let schedule: RoutineInput["schedule"] | null = null;
   let when: RoutineWhen | null = null;
   if (draft.cadence === "once") {

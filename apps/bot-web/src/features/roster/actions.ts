@@ -1,6 +1,6 @@
 /**
  * Roster actions (row menus, the phone sheet, the palette, shortcuts). Pin, hide and section go
- * through the Bot data seam's `updateBotState` (BotState); read state goes to T3 (`markVisited`,
+ * through the Bot data seam's `updateBotState` (BotState), the primary star through `setPrimary`; read state goes to T3 (`markVisited`,
  * `markUnread`); Stop is the chat's `interrupt` (holds the queue). Each reports through `notify`.
  */
 import { moveSection, normalizeSectionName, updatePinOrder, type RosterRow } from "@open-bots/bot-kit/roster";
@@ -11,7 +11,7 @@ import { runCommand } from "../../lib/commands";
 import { isPhoneCredential } from "../../connection/control";
 import { pauseHandoffs, saveHandoffSettings } from "../../lib/handoffs";
 import { readPrefs, writePrefs } from "../../lib/prefs";
-import { markBotRead, updateBotState, type ActionResult } from "./botData";
+import { markBotRead, setPrimary, updateBotState, type ActionResult } from "./botData";
 import { stopNotice, stoppableRows, unreadRows } from "./model";
 import { toast } from "~/lib/toast";
 import { currentRoster } from "./useRoster";
@@ -28,6 +28,11 @@ export async function setPinned(row: Pick<RosterRow, "slug" | "name">, pinned: b
   const result = await updateBotState(row.slug, { pinned });
   if (!result.ok) writePrefs({ roster: { pinOrder: before } });
   return failed(pinned ? `Couldn't pin ${row.name}` : `Couldn't unpin ${row.name}`, result);
+}
+
+/** Makes a Bot the primary one (the star; it moves from any other) or takes its star away. */
+export async function setPrimaryBot(row: Pick<RosterRow, "slug" | "name">, primary: boolean): Promise<ActionResult> {
+  return failed(primary ? `Couldn't make ${row.name} primary` : `Couldn't remove ${row.name}'s star`, await setPrimary(row.slug, primary));
 }
 
 /** Hides a Bot; the toast offers Undo (motion plan 008), which shows it again. */

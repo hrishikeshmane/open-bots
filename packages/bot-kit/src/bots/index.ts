@@ -6,6 +6,7 @@
  *   persona              renderPersonaFiles, renderMemoryFiles, renderBotFolder, OPEN_BOTS_RULES
  *   plan                 BotDraft, validateDraft, planNewBot, planDuplicate, planEdit, newBotState, withPlacement, withIntro
  *   firstRun             OpenBot's scripted first run: firstRunBubbles, answerOwnerName/answerBotName/skipFirstRun, withOwnerName
+ *   primary              the primary Bot (the roster's star): primaryBotSlug, withPrimary, the Look ahead offer and its ledger
  *   intro                the creation intro turn: introMessage, isIntroMessage/introBody (the chat's chip), introIds
  *   routines             planRoutines, toT3Schedule, exportRoutines, describeSchedule
  *   bundle               buildExport, parseImport, planImport, shareFileKind (.openbots.json; .openbot.json still imports)
@@ -14,6 +15,7 @@
  *   lint / hidden        lintSpec, revealSegments, revealText, mixedScriptWords
  *   sessions             SESSION_START_FILES, changedSessionFiles, loadsAtSessionStart, pending restarts (a persona or
  *                        memory edit restarts the Bot's session so the next turn reads it)
+ *   freshStart           planFreshStart, earlierHomeTitle (Start fresh: a new home chat, the old one kept as "Before 21 Oct")
  *   refresh              planAgentsRefresh (the launcher's ensure brings an untouched AGENTS.md up to date)
  *   directory            joinBotRecords (linear, cached), reuseRecords, toRosterEntry, homeThreadOf, specDrift, specGate (the one gate for a new bot.json baseline)
  */
@@ -25,12 +27,14 @@ export * from "./chats.ts";
 export * from "./describe.ts";
 export * from "./directory.ts";
 export * from "./firstRun.ts";
+export * from "./freshStart.ts";
 export * from "./hidden.ts";
 export * from "./intro.ts";
 export * from "./lint.ts";
 export * from "./mausbot.ts";
 export * from "./persona.ts";
 export * from "./plan.ts";
+export * from "./primary.ts";
 export * from "./punycode.ts";
 export * from "./refresh.ts";
 export * from "./routines.ts";

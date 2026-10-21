@@ -82,6 +82,9 @@ describe("templates", () => {
     const state = newBotState({ plan, environmentId: "env-1", projectId: "p-1", homeThreadId: "t-1", routineTasks: {}, now: "2026-10-20T08:00:00.000Z", firstRun: true });
     expect(state.firstRun).toEqual({ script: "openbot", step: "name" });
     expect(state.intro).toBeUndefined();
+    // OpenBot is the primary Bot from the start (the roster's star, bots/primary.ts), unless told otherwise.
+    expect(state.primary).toBe(true);
+    expect(newBotState({ plan, environmentId: "env-1", projectId: "p-1", homeThreadId: "t-1", routineTasks: {}, now: "2026-10-20T08:00:00.000Z", firstRun: true, primary: false }).primary).toBe(false);
   });
 
   it("start the create form with the template's persona and placement", () => {
@@ -154,6 +157,9 @@ describe("planNewBot", () => {
       grants: [],
       install: { source: { kind: "template", uri: "template:inbox-triage" }, specId: "inbox-triage", version: "1.0.0" },
     });
+    // Other Bots aren't starred when they're made.
+    expect(state.primary).toBe(false);
+    expect(state.offers).toBeUndefined();
     expect(botStateJson(state)).toEqual(JSON.parse(JSON.stringify(encodeBotState(state))));
     const hidden = withPlacement(state, { hidden: true }, "2026-10-15T00:00:00.000Z");
     expect(hidden.placement.hidden).toBe(true);

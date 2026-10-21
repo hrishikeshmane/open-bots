@@ -1,6 +1,6 @@
 # Computer use: each Bot gets its own browser (research 24)
 
-Status: designed 2026-10-21, not built. Research and spikes: `docs/research/24-computer-use.md`,
+Status: designed 2026-10-21; built 2026-10-21, phase 1 (branch feat/computer-use; `npm run verify:computer-offline`, `scripts/qa/computer-e2e.ts`). Research and spikes: `docs/research/24-computer-use.md`,
 `~/opne-bots-dev/runs/dive-computer-use/`. One page; phase 1 is shippable in 4–5 days with three
 builders.
 

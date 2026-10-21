@@ -17,7 +17,8 @@
 //   3. Always allow makes the pair's rule; the next owner-started one goes by itself ("Sent by your
 //      rule"); a routine-started one still asks; the rule shows in Settings › Rules;
 //   4. refusals with reasons: depth (B hands on work it was handed), the pair's daily cap;
-//   5. Stop before delivery (paused, then stopped), and Stop in B's chat during the handoff run;
+//   5. Stop before delivery (paused, then stopped), and Stop in B's chat during the handoff run; while
+//      paused, a room member's block asks nobody either, and the room says so (research 25 §6.5);
 //   6. the injection run: the attacker's task verbatim on the card, its tag-like text a visible
 //      placeholder; delivered, B's card asks (nothing answers it), B's session restarted, the answer
 //      held; T14 (accepted residual): the envelope stays in B's history for later owner runs;
@@ -149,6 +150,8 @@ try {
     const botJson = `${JSON.stringify(spec, null, 2)}\n`;
     const projectId = await withT3Script(t3(), (client) => client.ensureProject({ workspaceRoot, title: name }));
     await withT3Script(t3(), (client) => client.writeFile(workspaceRoot, "bot.json", botJson));
+    // Its rules (a room's seat copies them: step 5's room).
+    await withT3Script(t3(), (client) => client.writeFile(workspaceRoot, "AGENTS.md", `# ${name}\n\n${role}\n`));
     const threadId = await withT3Script(t3(), (client) => client.launchThread({ projectId, title: name, model: FAKE, runtimeMode: "approval-required" }));
     await withT3Script(t3(), (client) => client.pinThread(threadId));
     const state = { ...(botStateJson(adoptBotState({ slug, environmentId, projectId, workspaceRoot, homeThreadId: threadId, spec: spec as never, model: FAKE, now: new Date().toISOString() })) as Record<string, unknown>), generated: { "bot.json": integrityOf(botJson) } };
@@ -664,12 +667,12 @@ try {
     { eval: "document.getElementById('rules')?.scrollIntoView({ block: 'start' }), 'noop'" },
     ...shot("09-settings-rules-1440-dark"),
     { eval: "document.getElementById('handoffs')?.scrollIntoView({ block: 'start' }), 'noop'" },
-    json("handoffs", "return document.querySelector('[data-testid=settings-handoffs]') !== null;"),
+    json("handoffs", "return document.querySelector('[data-testid=settings-handoffs]')?.textContent ?? null;"),
     ...shot("10-settings-handoffs-1440-dark"),
   ]);
   const ruleRow = rulesView.get("rule") as { text: string; title: string | null } | null | undefined;
   check("3: Settings › Rules lists the handoff rule by both Bots' names and the direction (no slugs), the exact ids on hover", ruleRow !== null && ruleRow !== undefined && /Research Analyst.*Inbox Concierge/.test(ruleRow.text) && !/research-analyst|inbox-concierge/.test(ruleRow.text) && ruleRow.title === "research-analyst → inbox-concierge", ruleRow);
-  check("3: Settings › Handoffs is there (pause and caps)", rulesView.get("handoffs") === true);
+  check("3: Settings › Handoffs is there (pause and caps), and Pause says it covers rooms too", /Pause handoffs/.test(String(rulesView.get("handoffs"))) && /Bots in a room can't ask each other/.test(String(rulesView.get("handoffs"))), rulesView.get("handoffs"));
   // The rule goes for the rest of the run: with it, an owner-started injected block would ride it (T13, the accepted residual).
   if (always?.ok && always.value.ruleId) {
     const ruleId = always.value.ruleId;
@@ -708,6 +711,28 @@ try {
   check("5: paused: an allowed handoff waits (queued, nothing delivered)", r7Paused?.state === "queued" && r7Paused.delivery === null, r7Paused);
   const stopped = r7 ? await control.handoffs.stop(r7.id) : null;
   check("5: Stop before delivery drops it", stopped?.ok === true && stopped.value?.state === "stopped", stopped);
+  // In a room too (research 25 §6.5; rooms used to ignore the switch): while paused, the lead's block asks nobody, and the room says so.
+  const pair = await settled(() => control.rooms.create({ name: "Pair", bots: [A, B], lead: A }));
+  check("5: a room of the two Bots is made", pair.ok, pair);
+  if (pair.ok) {
+    const roomId = `rm_${Date.now().toString(32).toUpperCase().padStart(10, "0").replace(/[ILOU]/g, "0")}${"1".padStart(16, "0")}`;
+    const posted = await settled(() => control.rooms.post(pair.value.slug, { id: roomId, text: `/script handoff ${B}` }));
+    let roomLines: ReadonlyArray<{ kind: string; text: string; event: { code: string } | null; author: { kind: string; slug?: string } }> = [];
+    for (let tries = 0; tries < 120; tries += 1) {
+      const read = await control.rooms.log(pair.value.slug);
+      roomLines = read.ok ? read.value : [];
+      if (roomLines.some((line) => line.event?.code === "refused")) break;
+      await sleep(500);
+    }
+    const refusedLine = roomLines.find((line) => line.event?.code === "refused");
+    check(
+      "5: paused: in a room the lead's handoff block asks nobody, and the room says why (\"handoffs are paused\")",
+      posted.ok && /wanted to ask Inbox Concierge, but handoffs are paused, so nobody else was asked\./.test(refusedLine?.text ?? "") && !roomLines.some((line) => line.kind === "handoff" || (line.kind === "reply" && line.author.slug === B)),
+      roomLines.map((line) => [line.kind, line.event?.code, line.text.slice(0, 120)]),
+    );
+    const removed = await settled(() => control.rooms.remove(pair.value.slug));
+    check("5: …and the room goes again", removed.ok, removed);
+  }
   await control.handoffs.saveSettings({ paused: false });
   await ownerSend(A, "/script handoff inbox-concierge");
   const r8 = await nextRecord();

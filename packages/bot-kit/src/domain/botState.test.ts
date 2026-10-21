@@ -156,4 +156,12 @@ describe("BotState v1", () => {
     expect(() => decodeBotState({ ...authored, firstRun: { script: "openbot", step: "intro" } })).toThrow();
     expect(() => decodeBotState({ ...authored, firstRun: { script: "openbot", step: "name", ownerName: "A\nB" } })).toThrow();
   });
+
+  it("keeps the Computer switch through a round trip, and has none on older states (off)", () => {
+    expect(decodeBotState(authored).computer).toBeUndefined();
+    expect("computer" in encodeBotState(decodeBotState(authored))).toBe(false);
+    const on = decodeBotState({ ...authored, computer: { enabled: true } });
+    expect(decodeBotState(JSON.parse(JSON.stringify(encodeBotState(on)))).computer).toEqual({ enabled: true });
+    expect(() => decodeBotState({ ...authored, computer: { enabled: "yes" } })).toThrow();
+  });
 });

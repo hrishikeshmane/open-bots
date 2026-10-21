@@ -46,6 +46,7 @@ const STEP_KINDS = [
   "secret",
   "slow",
   "compact",
+  "usage",
   "fail",
   "end",
 ] as const;
@@ -71,6 +72,7 @@ const STEP_OPTIONS: Record<StepKind, ReadonlyArray<string>> = {
   secret: ["reason", "placeholder", "timeoutMs", "toolRow", "onSaved", "onDeclined", "onCancelled", "onUnavailable"],
   slow: ["ms", "as"],
   compact: ["ms"],
+  usage: [],
   fail: [],
   end: [],
 };
@@ -347,6 +349,14 @@ function parseStep(value: unknown, reader: Reader): Op {
         summary: r.nonEmpty(head),
         ms: optional(step, "ms", (v) => r.at("ms").ms(v)) ?? DEFAULT_TOOL_MS,
       };
+    case "usage": {
+      // {"usage": {"used": 150000, "size": 200000}}: ACP's usage_update (T3's context ring).
+      const usage = r.record(head);
+      const used = r.at("used").int(usage.used);
+      const size = r.at("size").int(usage.size ?? 0);
+      if (used < 0 || size < 0) r.fail("used and size can't be negative");
+      return { op: "usage", used, size };
+    }
     case "fail":
       return { op: "fail", message: r.nonEmpty(head) };
     case "end":

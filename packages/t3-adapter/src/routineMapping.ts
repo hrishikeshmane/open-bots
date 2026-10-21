@@ -94,3 +94,16 @@ export function withModel(task: ScheduledTask, model: { readonly instanceId: str
     interactionMode: task.interactionMode,
   };
 }
+
+/**
+ * A stored task re-saved on another thread: same id, trigger, prompt, model and pause state, still
+ * Supervised. Start fresh moves a Bot's home-bound routines to its new home chat (a paused one
+ * stays paused).
+ */
+export function withThread(task: ScheduledTask, threadId: string): ScheduledTaskUpsertInput {
+  return {
+    ...withModel(task, task.modelSelection),
+    threadId: threadId as ScheduledTaskUpsertInput["threadId"],
+    modelSelection: task.modelSelection,
+  };
+}

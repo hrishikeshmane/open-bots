@@ -5,6 +5,8 @@
 // shared :4773/:4779/:5174 and the user's 3773/3774 are never touched) with THIS checkout's fake
 // agent (no model call). In one paired session:
 //   0. the first visit lands in OpenBot's chat (an empty install; first-run UX): its scripted rows, no intro;
+//      OpenBot is the primary Bot from the start (the star by its name, BotState.primary), with no
+//      Look ahead offer while its first run asks;
 //   1. a blank Bot: the create form's "First chat" row (Skip intro off) → Create → its chat opens
 //      on the intro's reply: the intro message itself shows nothing (no chip, never the owner's
 //      bubble; simplify-v04 change 2), the role summary, a question card; BotState.intro is "sent";
@@ -136,6 +138,10 @@ steps.push(
   probe("z.landed", `new Promise((resolve) => { const t0 = Date.now(); const tick = () => (location.pathname.startsWith('/bots/') || Date.now() - t0 > 30000 ? resolve(location.pathname) : setTimeout(tick, 100)); tick(); })`),
   until("z.script", `!!${q("[data-testid=first-run][data-bubble=ask-name]")}`),
   probe("z.card", `!!${q("[data-testid=question-card]")} || !!${q("[data-testid=approval-card]")}`),
+  // OpenBot is the primary Bot from the start (bots/primary.ts): the star by its name, and no
+  // Look ahead offer while its first run still asks.
+  until("z.star", `!!${q("[data-testid=roster-row][data-slug=openbot] [data-testid=roster-primary-star]")}`),
+  probe("z.offer", `!!${q("[data-testid=primary-offer]")}`),
 );
 
 // 1–3. A blank Bot with the intro.
@@ -300,6 +306,8 @@ try {
 
   check("an empty install's first visit lands in OpenBot's chat", got("z.landed") === "/bots/openbot", got("z.landed"));
   check("…on its scripted first run, with no card", got("z.script") === true && got("z.card") === false, [got("z.script"), got("z.card")]);
+  check("OpenBot is starred at creation: the star by its name", got("z.star") === true, got("z.star"));
+  check("…and offers no Look ahead while its first run asks", got("z.offer") === false, got("z.offer"));
   check("create form: Skip intro is off by default", got("form.skipIntro") === "false", got("form.skipIntro"));
   check("create form: says what the intro does", String(got("form.note")).includes("asks you 2–3 questions"), got("form.note"));
   const a = String(got("a.slug") ?? "");
@@ -377,6 +385,7 @@ try {
   // OpenBot: no intro recorded, nothing sent (its first messages are OpenBots' own rows).
   const openBot = await control.botState("openbot");
   const openBotThread = openBot.ok ? ((openBot.value as { homeThreadId?: string }).homeThreadId ?? null) : null;
+  check("OpenBot: BotState.primary is set when it's made", openBot.ok && (openBot.value as { primary?: boolean }).primary === true, openBot.ok ? (openBot.value as { primary?: boolean }).primary : openBot.error);
   check("OpenBot: no intro in its state, a first run instead", openBot.ok && (openBot.value as { intro?: unknown }).intro === undefined && (openBot.value as { firstRun?: { step?: string } }).firstRun?.step === "name", openBot.ok ? openBot.value : openBot.error);
   const openBotView = openBotThread ? await withT3Script(t3(), (client) => client.thread(openBotThread)) : null;
   check("OpenBot: T3 has no message in its chat (zero model turns)", openBotView !== null && openBotView.messages.length === 0, openBotView?.messages.length);

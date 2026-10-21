@@ -7,7 +7,10 @@
 //   (c) the installed stdio `connectors` (its exact command line) connects, and Claude passes it
 //       CLAUDE_CONFIG_DIR (connectors-mcp serve refuses without the installed config dir);
 //   (d) a `connectors` with any other command line does not;
-//   (e) with every pin dropped (a tampered or paused Bot) no stdio server starts by name.
+//   (e) with every pin dropped (a tampered or paused Bot) no stdio server starts by name;
+//   (f) a Bot's `computer` (computer/enable.mjs: its exact `.mcp.json` command line, pinned) starts
+//       next to the pinned connectors, with its tools listed, while (g) one with another socket
+//       path does not.
 // Nothing leaves the host: a scratch HOME and CLAUDE_CONFIG_DIR, a local stub instead of the
 // Anthropic API (it answers 401; no model runs), stub MCP servers on loopback. Credentials are
 // never read. Exit: 0 pass, 1 a check failed, 2 no Claude binary.
@@ -19,6 +22,7 @@ import * as path from "node:path";
 import { parseArgs } from "node:util";
 
 import { buildBotsSettings, DEFAULT_OPTIONS, managedRules } from "../apps/openbots/src/control/botsSettings.mjs";
+import { claudeComputerRules, computerEntry } from "../apps/openbots/src/computer/enable.mjs";
 import { controlPaths } from "../apps/openbots/src/control/config.mjs";
 import { resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { fail, log } from "./lib/common.mjs";
@@ -102,8 +106,8 @@ const pinned = [process.execPath, stdioScript, "serve", "--bot", "qa-pins"];
 
 const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(root, "state") } });
 const paths = { ...controlPaths(layout, { home }), projectsDir: path.dirname(ws) };
-const settingsFor = (connectorRules) =>
-  buildBotsSettings(null, null, managedRules(paths, { options: { ...DEFAULT_OPTIONS, sandbox: "optional" }, connectorRules, t3Mcp: t3Url }));
+const settingsFor = (connectorRules, computerRules) =>
+  buildBotsSettings(null, null, managedRules(paths, { options: { ...DEFAULT_OPTIONS, sandbox: "optional" }, connectorRules, computerRules, t3Mcp: t3Url }));
 const mcpConfig = path.join(root, "t3-mcp.json");
 // How T3's claudeAgent passes its server (claudeMcpQueryOverrides): `t3-code`, type http, per session.
 fs.writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { "t3-code": { type: "http", url: t3Url } } }));
@@ -156,7 +160,7 @@ async function session(label, settings, folderServers) {
   child.kill("SIGKILL");
   const starts = fs.existsSync(stdioLog) ? fs.readFileSync(stdioLog, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];
   const status = Object.fromEntries((init?.mcp_servers ?? []).map((server) => [server.name, server.status]));
-  return { label, configDir, status, t3: events.includes("t3:initialize"), impostor: events.includes("impostor:initialize"), starts, apiCalls: events.filter((event) => event === "api").length };
+  return { label, configDir, status, tools: init?.tools ?? [], t3: events.includes("t3:initialize"), impostor: events.includes("impostor:initialize"), starts, apiCalls: events.filter((event) => event === "api").length };
 }
 
 const results = [];
@@ -186,6 +190,23 @@ try {
   results.push(dropped);
   check("(e) every pin dropped: no stdio server starts by name", dropped.starts.length === 0, JSON.stringify(dropped.status));
   check("(e) t3-code still connects", dropped.t3);
+
+  // The Bot's browser: the real server (no host socket here, so every tool would answer "off").
+  const computer = computerEntry(paths, "qa-pins");
+  const computerRules = claudeComputerRules(paths, { bots: [{ botId: "qa-pins", provider: "claude-bots", entry: computer, expected: computer }] });
+  const withComputer = await session("computer", settingsFor(installed, computerRules), {
+    connectors: { type: "stdio", command: pinned[0], args: pinned.slice(1) },
+    computer,
+  });
+  results.push(withComputer);
+  check("(f) the pinned computer server starts", withComputer.status.computer === "connected", JSON.stringify(withComputer.status));
+  check("(f) its tools are listed", withComputer.tools.includes("mcp__computer__preview_snapshot") && withComputer.tools.includes("mcp__computer__preview_confirm"), withComputer.tools.filter((tool) => tool.startsWith("mcp__computer")).join(","));
+  check("(f) the pinned connectors still start next to it", withComputer.status.connectors === "connected", JSON.stringify(withComputer.status));
+  const moved = await session("computer-other", settingsFor(installed, computerRules), {
+    computer: { ...computer, args: [computer.args[0], "--socket", path.join(root, "elsewhere", "host.sock")] },
+  });
+  results.push(moved);
+  check("(g) a computer with another socket path does not start", moved.status.computer !== "connected", JSON.stringify(moved.status));
 } finally {
   for (const server of [servers.t3, servers.impostor, stubApi]) server.close();
   fs.rmSync(root, { recursive: true, force: true });

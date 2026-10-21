@@ -164,6 +164,11 @@ export interface ProviderView {
   readonly models: ReadonlyArray<ProviderModelView>;
   /** Its turns take image attachments (known drivers only; see providers.ts). */
   readonly imageAttachments: boolean;
+  /**
+   * It can compact (providers.ts `supportsCompact`: it lists T3's `compact` command and isn't an
+   * ACP-registry agent): "Tidy up" sends `/compact` as a turn of its own. Claude and Codex can.
+   */
+  readonly supportsCompact?: boolean;
 }
 
 /** What bot-web shows about a connected server. */
@@ -516,6 +521,12 @@ export interface ChatQuestion {
   readonly allowCustomAnswer: boolean;
   readonly required: boolean;
   readonly initialAnswer: string | null;
+  /**
+   * A question T3 itself asks rather than the Bot: "resume-compaction" is Claude's "Compact it
+   * before continuing?" when an idle chat of 100k+ tokens resumes (ClaudeAdapterV2 onUserDialog),
+   * shown in OpenBots' words (resumeCompaction.ts); its option values stay T3's labels.
+   */
+  readonly kind?: "resume-compaction";
 }
 
 /** One answer per question id: a string, or several for multi-select. */
@@ -777,6 +788,28 @@ export interface UserMessageOrigin {
 }
 
 /** Everything the chat view needs for one thread, as plain data. */
+/**
+ * How full a chat's context is (contextWindow.ts, T3's snapshot math): what the provider last
+ * reported, and how often the chat was summarised. The ring in the composer reads it.
+ */
+export interface ContextWindowView {
+  readonly usedTokens: number;
+  /** The provider's window; null when it doesn't say (the ring shows tokens only, as T3). */
+  readonly maxTokens: number | null;
+  readonly usedPercentage: number | null;
+  readonly remainingTokens: number | null;
+  readonly totalProcessedTokens: number | null;
+  /** The provider summarises the chat by itself when it fills up. */
+  readonly compactsAutomatically: boolean;
+  readonly autoCompactThreshold: number | null;
+  readonly cost: { readonly amount: number; readonly currency: string } | null;
+  /** When the provider reported it (ISO). */
+  readonly updatedAt: string;
+  /** Completed summaries in the loaded window (the owner's Tidy up or the provider's own). */
+  readonly compactions: number;
+  readonly lastCompactedAt: string | null;
+}
+
 export interface ThreadChatView {
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
@@ -809,6 +842,8 @@ export interface ThreadChatView {
   };
   /** Visible items in timeline order. Unchanged items keep their identity between updates. */
   readonly items: ReadonlyArray<ChatItem>;
+  /** How full the context is (null until the provider reports it). Optional: fixtures predate it. */
+  readonly context?: ContextWindowView | null;
   readonly pending: {
     readonly approvals: ReadonlyArray<ChatPendingApproval>;
     readonly questions: ReadonlyArray<ChatPendingQuestion>;

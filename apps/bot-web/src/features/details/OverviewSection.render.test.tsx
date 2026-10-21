@@ -13,7 +13,7 @@ let push: Push = { status: "loading", value: null };
 const setBotPush = vi.fn(async () => ({ ok: true }));
 vi.mock("../../lib/push", () => ({ usePush: () => push, setBotPush }));
 vi.mock("../../connection/client", () => ({ t3: {} }));
-vi.mock("../connection/launcher", () => ({ useBotBrowser: () => ({ allowed: false, checking: false }) }));
+vi.mock("../../connection/launcherComputer", () => ({ useLauncherComputer: () => ({ status: "unavailable", refresh: () => {}, apply: () => {} }) }));
 vi.mock("./useBotUsage", () => ({ useBotUsage: () => null }));
 vi.mock("./useSelectedBot", () => ({ useSelectedBot: () => ({ status: "loading" }) }));
 vi.mock("@tanstack/react-router", () => ({

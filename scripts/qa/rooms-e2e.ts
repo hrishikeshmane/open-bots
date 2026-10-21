@@ -21,6 +21,12 @@
 //   9. isolation as generated: every seat's settings deny the projects dir, its siblings and other
 //      rooms in both layers; no .mcp.json; the room log is in the control dir;
 //  10. a room is one feed with no new chrome (no details toggle, one composer);
+//  11. a team of six (research 25 §6.5): New room takes 2 to 6 Bots; @everyone (Everyone first in the
+//      @ list) wakes all six, the lead last, its digest holding the other five; the footer shows the cost
+//      before the send ("Goes to all 6 · about 120k of 1M today"); six Bots and two handoffs fit one
+//      message; a member woken later reads what was said since its last turn (the fake agent's /since);
+//      Reply (the chat's toolbar on room rows) quotes a message and wakes only its Bot; Pause handoffs
+//      refuses a member's block in a room, saying so;
 // Screenshots at 1440x900 and 390x844 in dark and light, in --out.
 //
 //   node scripts/qa/rooms-e2e.ts [--t3-port 4987 --control-port 4988 --web-port 5387] [--out /tmp/v05-rooms-shots] [--keep]
@@ -117,13 +123,9 @@ try {
   const listing = await control.listBots();
   if (!listing.ok) throw new Error(`private control API: ${listing.error}`);
 
-  // ---- three Bots ---------------------------------------------------------------------------------
+  // ---- three Bots (four more for the team of six, step 11) --------------------------------------------
   const homes: Record<string, string> = {};
-  for (const [slug, name, color, shape, role] of [
-    ["chief", "Chief of Staff", "#7c6cf2", "squircle", "Plans the week and keeps the team moving."],
-    ["writer", "Writer", "#2f9e8f", "circle", "Writes short, clear posts."],
-    ["editor", "Editor", "#d9822b", "hexagon", "Tightens drafts and checks facts."],
-  ] as const) {
+  const makeBot = async (slug: string, name: string, color: string, shape: string, role: string) => {
     const workspaceRoot = path.join(listing.value.root, slug);
     await control.createBotFolder(slug);
     const spec = { specVersion: 1, id: slug, version: "1.0.0", name, description: role, avatar: { shape, color }, persona: { soul: "", rules: "Be brief." }, provenance: { createdWith: "open-bots qa rooms" } };
@@ -139,7 +141,12 @@ try {
     const saved = await control.putBotState(slug, state as never, { create: true });
     if (!saved.ok) throw new Error(`BotState ${slug}: ${saved.error}`);
     homes[slug] = threadId;
-  }
+  };
+  for (const [slug, name, color, shape, role] of [
+    ["chief", "Chief of Staff", "#7c6cf2", "squircle", "Plans the week and keeps the team moving."],
+    ["writer", "Writer", "#2f9e8f", "circle", "Writes short, clear posts."],
+    ["editor", "Editor", "#d9822b", "hexagon", "Tightens drafts and checks facts."],
+  ] as const) await makeBot(slug, name, color, shape, role);
   await control.ensureBotsProvider();
   const pushOn = await control.saveNotifications({ enabled: true, server: `http://127.0.0.1:${ntfyPort}`, allowPrivateNetwork: true, topic: "openbots-rooms-e2e", privacy: "summary", quietHours: { enabled: false } });
   if (!pushOn.ok) throw new Error(`push config: ${pushOn.error}`);
@@ -619,7 +626,7 @@ try {
     { waitFor: "[data-testid=room-row]" },
     sidebarJson("phone-home"),
     // The room's row lines up with the Bots' rows: face and name at the same x (QA v0.5: 8 px in).
-    json("phone-align", "const x = (selector) => document.querySelector(selector)?.getBoundingClientRect().left ?? null; return { roomRow: x('[data-testid=room-row]'), botRow: x('[data-testid=roster-list] > a'), roomName: x('[data-testid=room-row] > span:nth-child(2)'), botName: x('[data-testid=roster-list] > a > span:nth-child(2)') };"),
+    json("phone-align", "const x = (selector) => document.querySelector(selector)?.getBoundingClientRect().left ?? null; return { roomRow: x('[data-testid=room-row]'), botRow: x('[data-testid=roster-list] [data-testid=roster-row]'), roomName: x('[data-testid=room-row] > span:nth-child(2)'), botName: x('[data-testid=roster-list] [data-testid=roster-row] > span:nth-child(2)') };"),
     ...both("09d-home-with-room-390"),
     { viewport: [1440, 900] },
     { goto: `${web}/` },
@@ -632,10 +639,140 @@ try {
   const align = final.get("phone-align") as { roomRow: number | null; botRow: number | null; roomName: number | null; botName: number | null } | undefined;
   check("at 390 the room's row lines up with the Bots' rows (QA v0.5)", align?.roomRow != null && align.roomRow === align.botRow && align.roomName != null && Math.abs(align.roomName - (align.botName ?? -99)) <= 1, align);
   const phoneMentions = final.get("phone-mentions") as { choices: Array<{ text: string; height: number; faces: number }>; top: number | null; viewport: number } | undefined;
-  check("at 390 with the keyboard up the @ list opens in view: each member once with its face, 44 px rows (design review 10, nit)", (phoneMentions?.choices.length ?? 0) === 3 && phoneMentions!.choices.every((choice) => choice.height >= 44 && choice.faces >= 1) && (phoneMentions!.top ?? -1) >= 0, phoneMentions);
+  check("at 390 with the keyboard up the @ list opens in view: Everyone first, then each member once with its face, 44 px rows (design review 10, nit)", (phoneMentions?.choices.length ?? 0) === 4 && /Everyone/.test(phoneMentions!.choices[0]?.text ?? "") && phoneMentions!.choices.every((choice) => choice.height >= 44 && choice.faces >= 1) && (phoneMentions!.top ?? -1) >= 0, phoneMentions);
   check("the feed: a message from outside the room shows nothing in it (design review 7)", !(finalFeed?.events ?? []).some((event) => event.code === "outside"), finalFeed?.events);
   check("the feed: the owner's messages on the right, members' replies by author, the handoff line, and no chips for passes", (finalFeed?.owners.length ?? 0) >= 6 && (finalFeed?.replies ?? []).some((reply) => reply.author === "writer") && (finalFeed?.handoffs.length ?? 0) >= 1 && !(finalFeed?.events ?? []).some((event) => event.code === "passed"), finalFeed);
   check("the feed: no word of the user-facing room copy says thread or run", !/\bthreads?\b|\bruns?\b|\bT3\b/i.test(JSON.stringify({ events: finalFeed?.events, input: finalFeed?.input, footer: finalFeed?.footer })), finalFeed?.events);
+
+  // ---- 11. a team of six (research 25 §6.5) ------------------------------------------------------------
+  for (const [botSlug, name, color, shape, role] of [
+    ["researcher", "Researcher", "#3b82f6", "circle", "Finds sources and checks numbers."],
+    ["designer", "Designer", "#e0457b", "squircle", "Sketches the launch visuals."],
+    ["analyst", "Analyst", "#8b5cf6", "hexagon", "Reads the launch metrics."],
+    ["critic", "Critic", "#64748b", "circle", "Pokes holes in plans."],
+  ] as const) await makeBot(botSlug, name, color, shape, role);
+  await control.ensureBotsProvider();
+  await sleep(1500);
+  const SIX = ["chief", "writer", "editor", "researcher", "designer", "analyst"];
+  const teamView = browse("team", [
+    { goto: `${web}/rooms/new` },
+    { waitFor: "[data-testid=new-room-bot][data-slug=critic]" },
+    ...dark,
+    { type: ["[data-testid=new-room-name]", "Full team"] },
+    ...SIX.map((bot): Step => ({ click: `[data-testid=new-room-bot][data-slug=${bot}] [data-testid=new-room-pick]` })),
+    { sleep: 300 },
+    json("picker", "return { legend: document.querySelector('[data-testid=new-room-bots-legend]')?.textContent?.trim() ?? null, critic: document.querySelector('[data-testid=new-room-bot][data-slug=critic] [data-testid=new-room-pick]')?.disabled ?? null, picked: document.querySelectorAll('[data-testid=new-room-pick]:checked').length };"),
+    ...both("11-new-room-six-1440"),
+    { click: "[data-testid=new-room-create]" },
+    { waitFor: "[data-testid=room-view]" },
+    { sleep: 1500 },
+    { type: ["[data-testid=composer-input]", "@"] },
+    { waitFor: "[data-testid=mention-list]" },
+    json("team-mentions", "return [...document.querySelectorAll('[data-testid=mention-choice]')].map((node) => node.textContent);"),
+    ...shot("11a-mentions-everyone-1440-dark"),
+    { type: ["[data-testid=composer-input]", "everyone what's blocking launch?"] },
+    { sleep: 500 },
+    json("everyone-footer", "return document.querySelector('[data-testid=composer-footer]')?.textContent ?? null;"),
+    ...both("11b-everyone-footer-1440"),
+    { viewport: [390, 844] },
+    { sleep: 600 },
+    ...both("11b-everyone-footer-390"),
+    { viewport: [1440, 900] },
+    { press: "Enter" },
+    { sleep: 1500 },
+    json("everyone-sent", "return [...document.querySelectorAll('[data-testid=room-owner]')].length;"),
+  ]);
+  const picker = teamView.get("picker") as { legend: string | null; critic: boolean | null; picked: number } | undefined;
+  check("11: New room takes 2 to 6 Bots: six picked, a seventh can't be", picker?.legend === "Bots (2 to 6)" && picker.picked === 6 && picker.critic === true, picker);
+  const teamMentions = (teamView.get("team-mentions") as Array<string> | undefined) ?? [];
+  check("11: the @ list offers Everyone first, then the six members (none cut)", teamMentions.length === 7 && /Everyone/.test(teamMentions[0] ?? ""), teamMentions);
+  check("11: before the send the footer says who it goes to and the cost: \"Goes to all 6 · about 120k of 1M today\"", teamView.get("everyone-footer") === "Goes to all 6 · about 120k of 1M today", teamView.get("everyone-footer"));
+  const teamList = await settled(() => control.rooms.list());
+  const team = teamList.ok ? teamList.value.rooms.find((candidate) => candidate.name === "Full team") ?? null : null;
+  check("11: the room has six Bots, the lead the first picked", team !== null && team.members.length === 6 && team.members.find((member) => member.role === "lead")?.slug === "chief" && teamList.ok && teamList.value.maxBots === 6, team);
+  const teamSlug = team?.slug ?? "full-team";
+  const teamSeat = async (bot: string) => (await view(teamSlug)).members.find((member) => member.slug === bot)!.threadId!;
+  const everyoneRoot = (await lines(teamSlug)).find((line) => line.kind === "owner" && /^@everyone what's blocking launch\?$/.test(line.text));
+  const everyoneReplies = everyoneRoot ? await waitFor("six replies", async () => {
+    const replies = (await exchange(teamSlug, everyoneRoot.id)).filter((line) => line.kind === "reply");
+    return replies.length >= 6 ? replies : null;
+  }, 180_000) : null;
+  check("11: @everyone (sent from the composer) wakes all six, one at a time, the lead last", everyoneReplies?.map((line) => (line.author.kind === "bot" ? line.author.slug : "")).join(",") === "writer,editor,researcher,designer,analyst,chief", everyoneReplies?.map((line) => line.author));
+  const chiefEnvelope = (await projection(await teamSeat("chief"))).messages.filter((message) => message.role === "user").at(-1)?.text ?? "";
+  const chiefDigest = /<digest-[0-9a-f]{8}[^>]*>([\s\S]*?)<\/digest-/.exec(chiefEnvelope)?.[1] ?? "";
+  check("11: the lead's envelope holds the five replies before it, to sum up", (chiefDigest.match(/<from-[0-9a-f]{8} kind="bot"/g) ?? []).length === 5, chiefDigest.slice(0, 400));
+
+  // Six Bots plus two handoffs: 8 turns, inside the 12 a message holds.
+  await idleRoom(teamSlug, 120_000);
+  const handTo = (to: string, task: string) => JSON.stringify({ steps: [{ say: `Over to ${to}.\n\n\`\`\`openbots-handoff\n${JSON.stringify({ to, task })}\n\`\`\`` }] });
+  const m11 = await post(teamSlug, `@everyone one more round, please.\n[@Writer] /script ${handTo("Researcher", "Check the numbers.")}\n[@Editor] /script ${handTo("Analyst", "Chart it.")}`);
+  const eight = await waitFor("eight turns", async () => {
+    const replies = (await exchange(teamSlug, m11.id)).filter((line) => line.kind === "reply");
+    return replies.length >= 8 ? replies : null;
+  }, 240_000);
+  check("11: six Bots and two handoffs fit one message: all six in round 1 (the lead last), then the two handed to in round 2", eight?.map((line) => `${line.author.kind === "bot" ? line.author.slug : ""}:${line.round}`).join(",") === "writer:1,editor:1,researcher:1,designer:1,analyst:1,chief:1,researcher:2,analyst:2" && !(await exchange(teamSlug, m11.id)).some((line) => line.event?.code === "refused"), (await exchange(teamSlug, m11.id)).map((line) => [line.kind, line.author, line.round, line.event?.code]));
+
+  // Everyone has read the room: a member woken later sees what was said since its last turn.
+  await idleRoom(teamSlug, 120_000);
+  const m11b = await post(teamSlug, "@Writer launch moved to Friday.");
+  await waitFor("Writer's note", async () => (await exchange(teamSlug, m11b.id)).find((line) => line.kind === "reply"));
+  await idleRoom(teamSlug);
+  const m11c = await post(teamSlug, "@Designer what did you miss?\n[@Designer] /since");
+  const sinceReply = await waitFor("Designer's catch-up", async () => (await exchange(teamSlug, m11c.id)).find((line) => line.kind === "reply"));
+  check(
+    "11: a woken member reads what the room said since its last turn (<since>): the owner's note to Writer and Writer's answer, not what it was given before",
+    /^Since my last turn:/.test(sinceReply?.text ?? "") && (sinceReply?.text ?? "").includes("owner: @Writer launch moved to Friday.") && /@Writer: /.test(sinceReply?.text ?? "") && /@Analyst: /.test(sinceReply?.text ?? "") && !(sinceReply?.text ?? "").includes("what's blocking launch") && !(sinceReply?.text ?? "").includes("one more round"),
+    sinceReply?.text,
+  );
+
+  // Reply: quotes a member's message above the composer, and wakes only that Bot.
+  await idleRoom(teamSlug);
+  const replyView = browse("reply", [
+    ...openRoom(teamSlug, "[data-testid=room-reply]"),
+    // The toolbar shows on hover: kept shown for the shot.
+    { eval: "(() => { const bar = [...document.querySelectorAll('[data-testid=room-reply] [data-author=writer] [data-testid=message-toolbar]')].at(-1); if (bar) { bar.style.opacity = '1'; bar.style.pointerEvents = 'auto'; } return 'noop'; })()" },
+    json("toolbar", "const bar = [...document.querySelectorAll('[data-testid=room-reply] [data-author=writer] [data-testid=message-toolbar]')].at(-1); return bar ? [...bar.querySelectorAll('button')].map((button) => button.getAttribute('aria-label')) : null;"),
+    ...both("11c-reply-toolbar-1440"),
+    { eval: "(() => { [...document.querySelectorAll('[data-testid=room-reply] [data-author=writer] [data-testid=message-quote]')].at(-1)?.click(); return 'noop'; })()" },
+    { waitFor: "[data-testid=composer-quote]" },
+    { sleep: 300 },
+    json("reply-quote", "return { quote: document.querySelector('[data-testid=composer-quote]')?.textContent ?? null, footer: document.querySelector('[data-testid=composer-footer]')?.textContent ?? null };"),
+    { type: ["[data-testid=composer-input]", "Shorter, please."] },
+    { sleep: 400 },
+    json("reply-footer", "return document.querySelector('[data-testid=composer-footer]')?.textContent ?? null;"),
+    ...both("11d-reply-composer-1440"),
+    { press: "Enter" },
+    { sleep: 1500 },
+  ]);
+  check("11: room rows have the chat's toolbar: React, Reply, Copy", JSON.stringify(replyView.get("toolbar")) === JSON.stringify(["React", "Reply", "Copy"]), replyView.get("toolbar"));
+  const replyQuote = replyView.get("reply-quote") as { quote: string | null; footer: string | null } | undefined;
+  check("11: Reply quotes Writer's message above the composer, and the footer says it goes to Writer", /Quoting Writer/.test(replyQuote?.quote ?? "") && replyQuote?.footer === "Goes to Writer", replyQuote);
+  check("11: with text, the footer says the cost for Writer alone", /^Goes to Writer · about \S+ of 1M today$/.test(String(replyView.get("reply-footer"))), replyView.get("reply-footer"));
+  const replied = (await lines(teamSlug)).findLast((line) => line.kind === "owner");
+  const replyAnswers = replied ? await waitFor("the quoted Bot's answer", async () => (await exchange(teamSlug, replied.id)).find((line) => line.kind === "reply")) : null;
+  await idleRoom(teamSlug);
+  const replyExchange = replied ? await exchange(teamSlug, replied.id) : [];
+  check("11: the Reply (sent with no mention) wakes only the quoted Bot: Writer, not the lead", replied !== undefined && /^> /.test(replied.text) && /Shorter, please\.$/.test(replied.text) && replyAnswers?.author.kind === "bot" && replyAnswers.author.slug === "writer" && replyExchange.filter((line) => line.kind === "reply").length === 1, replyExchange.map((line) => [line.kind, line.author, line.text.slice(0, 80)]));
+  const quoteView = browse("reply-after", [
+    ...openRoom(teamSlug, "[data-testid=room-owner] [data-testid=bubble-quote]"),
+    json("bubble", "const bubbles = [...document.querySelectorAll('[data-testid=room-owner] [data-testid=bubble-quote]')]; return bubbles.length;"),
+    ...both("11e-reply-sent-1440"),
+    { viewport: [390, 844] },
+    ...openRoom(teamSlug, "[data-testid=room-owner] [data-testid=bubble-quote]"),
+    ...both("11e-reply-sent-390"),
+  ]);
+  check("11: your bubble shows what it replied to (the quote card)", (quoteView.get("bubble") as number | undefined) === 1, quoteView.get("bubble"));
+
+  // Pause handoffs covers rooms: a member's block asks nobody while it is on, and says so.
+  const pausedOn = await settled(() => control.handoffs.saveSettings({ paused: true }));
+  check("11: Settings' Pause handoffs is on", pausedOn.ok, pausedOn);
+  const m11d = await post(teamSlug, `Who should check the numbers?\n[@ChiefOfStaff] /script ${handTo("Researcher", "Check the numbers again.")}`);
+  const pausedRefusal = await waitFor("the paused refusal", async () => (await exchange(teamSlug, m11d.id)).find((line) => line.event?.code === "refused"), 60_000);
+  await idleRoom(teamSlug);
+  check("11: while handoffs are paused the lead's block asks nobody, and the room says so", /^Chief of Staff wanted to ask Researcher, but handoffs are paused, so nobody else was asked\.$/.test(pausedRefusal?.text ?? "") && !(await exchange(teamSlug, m11d.id)).some((line) => line.kind === "handoff" || (line.kind === "reply" && line.author.kind === "bot" && line.author.slug === "researcher")), await exchange(teamSlug, m11d.id));
+  browse("paused", [...openRoom(teamSlug, "[data-testid=room-event][data-code=refused]"), ...both("11f-handoffs-paused-1440"), { viewport: [390, 844] }, ...openRoom(teamSlug, "[data-testid=room-event][data-code=refused]"), ...both("11f-handoffs-paused-390")]);
+  await settled(() => control.handoffs.saveSettings({ paused: false }));
+
   say(`screenshots in ${out}`);
 } catch (error) {
   exitCode = 1;

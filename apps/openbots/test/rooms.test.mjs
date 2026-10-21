@@ -38,7 +38,15 @@ const BOTS = [
   ["coder", "Coder", "codex-bots"],
 ];
 
-function machine() {
+/** Four more Claude Bots, for a room of six (research 25 §6.5) and a seventh it refuses. */
+const TEAM = [
+  ["researcher", "Researcher", "claude-bots"],
+  ["designer", "Designer", "claude-bots"],
+  ["analyst", "Analyst", "claude-bots"],
+  ["critic", "Critic", "claude-bots"],
+];
+
+function machine(extra = []) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-rooms-")));
   roots.push(root);
   const home = path.join(root, "home");
@@ -47,7 +55,8 @@ function machine() {
   const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: state } });
   const paths = controlPaths(layout, { home });
   for (const dir of [paths.connectorsDir, paths.botsStateDir, paths.notificationsDir, paths.claudeBotsDir]) fs.mkdirSync(dir, { recursive: true });
-  for (const [slug, name, instance] of BOTS) {
+  const bots = [...BOTS, ...extra];
+  for (const [slug, name, instance] of bots) {
     const folder = path.join(layout.projectsDir, slug);
     fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(path.join(folder, "bot.json"), JSON.stringify({ name }));
@@ -80,7 +89,7 @@ function machine() {
     });
   }
   ensureBotsSettings(paths, { env: { PATH: "/usr/bin:/bin" } });
-  return { root, paths, layout };
+  return { root, paths, layout, bots };
 }
 
 /** A fake server: T3's delivery behavior as measured (a reservation waits `preparing`; release starts it in a new session). */
@@ -99,12 +108,12 @@ function fakeT3(m) {
     projects.set(id, { id, title, workspaceRoot, environmentId: "env-1" });
     onItem({ kind: "project", project: projects.get(id) });
   };
-  for (const [slug, name] of BOTS) project(`project-${slug}`, path.join(m.layout.projectsDir, slug), name);
+  for (const [slug, name] of m.bots) project(`project-${slug}`, path.join(m.layout.projectsDir, slug), name);
   const thread = (id, projectId = null, instanceId = "claude-bots") => {
     if (!threads.has(id)) threads.set(id, { id, projectId, instanceId, runs: [], items: [], messages: [], sessions: [], attempts: [], native: null });
     return threads.get(id);
   };
-  for (const [slug, , instance] of BOTS) thread(`home-${slug}`, `project-${slug}`, instance);
+  for (const [slug, , instance] of m.bots) thread(`home-${slug}`, `project-${slug}`, instance);
   const blocking = (t) => t.runs.find((run) => ["preparing", "starting", "running", "waiting"].includes(run.status)) ?? null;
   const emit = (id) => {
     const t = thread(id);
@@ -286,7 +295,7 @@ const lines = async (m, slug) => (await readRoomLog(m.paths, slug)).lines;
 const kinds = async (m, slug) => (await lines(m, slug)).map((line) => (line.kind === "event" ? `event:${line.event.code}` : line.kind));
 const seatThread = async (m, slug, bot) => (await readRoom(m.paths, slug)).state.members.find((member) => member.slug === bot).memberThreadId;
 const handoff = (to, task = "Tighten the intro.") => ["Draft is below.", "```openbots-handoff", JSON.stringify({ to, task }), "```"].join("\n");
-const say = (host, slug, text) => host.post(slug, { id: newRoomMessageId(), text });
+const say = (host, slug, text, extra = {}) => host.post(slug, { id: newRoomMessageId(), text, ...extra });
 
 describe("rooms: making one", () => {
   it("names rooms, takes 2-4 Claude Bots, makes a seat each (folder, project, thread), and refuses a Codex Bot", async () => {
@@ -297,7 +306,7 @@ describe("rooms: making one", () => {
     const t3 = fakeT3(m);
     const host = await hostOn(m, t3);
     await assert.rejects(host.create({ name: "Mixed", bots: ["chief", "coder"], lead: "chief" }), /runs on Codex\. Rooms take Claude Bots for now/);
-    await assert.rejects(host.create({ name: "Solo", bots: ["chief"], lead: "chief" }), /2 to 4 different Bots/);
+    await assert.rejects(host.create({ name: "Solo", bots: ["chief"], lead: "chief" }), /2 to 6 different Bots/);
     await assert.rejects(host.create({ name: "X", bots: ["chief", "writer"], lead: "editor" }), /lead/);
     const room = await host.create({ name: "Launch crew", purpose: "Ship it", bots: ["chief", "writer", "editor"], lead: "chief" });
     assert.equal(room.slug, "launch-crew");
@@ -434,6 +443,169 @@ describe("rooms: turn-taking", () => {
     assert.equal(t3.threads.get(writer).runs.length, 0);
     assert.deepEqual(await kinds(m, "crew"), ["owner", "reply", "event:refused"]);
     assert.match((await lines(m, "crew")).at(-1).text, /reply quoted a handoff, so nobody else was asked/);
+    host.stop();
+  });
+});
+
+describe("rooms as a team (research 25 §6.5)", () => {
+  const SIX = ["chief", "writer", "editor", "researcher", "designer", "analyst"];
+
+  it("takes up to six Bots (a seventh is refused); @everyone wakes all six, the lead last, its digest holding the other five; two handoffs still fit", async () => {
+    const m = machine(TEAM);
+    const t3 = fakeT3(m);
+    const host = await hostOn(m, t3);
+    await assert.rejects(host.create({ name: "Too many", bots: [...SIX, "critic"], lead: "chief" }), /2 to 6 different Bots/);
+    const room = await host.create({ name: "Team", bots: SIX, lead: "chief" });
+    assert.equal(room.spec.members.filter((member) => member.kind === "bot").length, 6);
+    assert.equal((await host.list()).maxBots, 6);
+    // Only the lead's AGENTS.md copy has the lead's line.
+    assert.match(fs.readFileSync(path.join(seatFolder(m.paths, "team", "chief"), "AGENTS.md"), "utf8"), /You are this room's lead/);
+    assert.doesNotMatch(fs.readFileSync(path.join(seatFolder(m.paths, "team", "writer"), "AGENTS.md"), "utf8"), /You are this room's lead/);
+    const posted = await say(host, "team", "@everyone what's blocking launch?");
+    assert.deepEqual(posted.mentions, ["writer", "editor", "researcher", "designer", "analyst", "chief"]);
+    assert.equal(posted.everyone, true);
+    const woke = [];
+    await host.tick();
+    for (let turn = 0; turn < 12; turn += 1) {
+      const view = await host.view("team");
+      if (view.working === null) break;
+      const seat = await seatThread(m, "team", view.working.slug);
+      woke.push(`${view.working.slug}:${view.working.round}`);
+      // Writer and Editor hand on; the rest answer.
+      const text = woke.length === 1 ? handoff("Critic") : woke.length === 2 ? handoff("Researcher", "Check the numbers.") : woke.length === 3 ? handoff("Analyst", "Chart it.") : `${view.working.slug} says hi`;
+      if (view.working.slug === "chief") assert.equal((t3.lastText(seat).match(/<from-[0-9a-f]{8} kind="bot" name="@/g) ?? []).length, 5, "the lead's digest holds the five replies before it");
+      t3.reply(seat, text);
+      await host.tick();
+      await host.tick();
+    }
+    // Critic isn't in the room: refused; Editor's and Researcher's handoffs go (two per message), in round 2.
+    assert.deepEqual(woke, ["writer:1", "editor:1", "researcher:1", "designer:1", "analyst:1", "chief:1", "researcher:2", "analyst:2"]);
+    host.stop();
+  });
+
+  it("refuses a member's handoff while Pause handoffs is on, and fails closed when the switch can't be read", async () => {
+    const m = machine();
+    const t3 = fakeT3(m);
+    const host = await hostOn(m, t3);
+    const kit = await loadHandoffsKit();
+    await host.create({ name: "Crew", bots: ["chief", "writer"], lead: "chief" });
+    writeHandoffSettings(m.paths, { settings: kit.normalizeHandoffSettings({ paused: true }), enabledAt: T });
+    await say(host, "crew", "Plan it.");
+    await host.tick();
+    t3.reply(await seatThread(m, "crew", "chief"), handoff("Writer"));
+    await host.tick();
+    await host.tick();
+    assert.deepEqual(await kinds(m, "crew"), ["owner", "reply", "event:refused"]);
+    assert.equal((await lines(m, "crew")).at(-1).text, "Chief of Staff wanted to ask Writer, but handoffs are paused, so nobody else was asked.");
+    assert.equal(t3.threads.get(await seatThread(m, "crew", "writer")).runs.length, 0);
+    // A switch that doesn't read is paused.
+    fs.writeFileSync(path.join(m.paths.controlDir, "handoffs", "settings.json"), "{not json", { mode: 0o600 });
+    await say(host, "crew", "Again.");
+    await host.tick();
+    t3.reply(await seatThread(m, "crew", "chief"), handoff("Writer"));
+    await host.tick();
+    await host.tick();
+    assert.equal((await lines(m, "crew")).at(-1).event?.code, "refused");
+    assert.equal(t3.threads.get(await seatThread(m, "crew", "writer")).runs.length, 0);
+    // On again: the block wakes Writer.
+    writeHandoffSettings(m.paths, { settings: kit.normalizeHandoffSettings({}), enabledAt: T });
+    await say(host, "crew", "Once more.");
+    await host.tick();
+    t3.reply(await seatThread(m, "crew", "chief"), handoff("Writer"));
+    await host.tick();
+    await host.tick();
+    assert.equal((await host.view("crew")).working?.slug, "writer");
+    host.stop();
+  });
+
+  it("a woken member reads what the room said since its last turn (<since>), from after what it was given before", async () => {
+    const m = machine();
+    const t3 = fakeT3(m);
+    const host = await hostOn(m, t3);
+    await host.create({ name: "Crew", bots: ["chief", "writer", "editor"], lead: "chief" });
+    // Its first wake: nothing before it.
+    await say(host, "crew", "@Editor hello");
+    await host.tick();
+    assert.doesNotMatch(t3.lastText(await seatThread(m, "crew", "editor")), /<since-/);
+    t3.reply(await seatThread(m, "crew", "editor"), "Hi from Editor.");
+    await host.tick();
+    // Two exchanges Editor isn't in.
+    await say(host, "crew", "@Writer launch moved to Friday.");
+    await host.tick();
+    t3.reply(await seatThread(m, "crew", "writer"), "Noted: Friday.");
+    await host.tick();
+    await say(host, "crew", "Chief, plan it.");
+    await host.tick();
+    t3.reply(await seatThread(m, "crew", "chief"), handoff("Writer", "Draft the post."));
+    await host.tick();
+    await host.tick();
+    t3.reply(await seatThread(m, "crew", "writer"), "Draft: we launch Friday.");
+    await host.tick();
+    await say(host, "crew", "@Editor what changed?");
+    await host.tick();
+    const text = t3.lastText(await seatThread(m, "crew", "editor"));
+    const since = /<since-[0-9a-f]{8}>([\s\S]*?)<\/since-[0-9a-f]{8}>/.exec(text)?.[1] ?? "";
+    assert.match(since, /kind="owner" at="[^"]+">@Writer launch moved to Friday\./);
+    assert.match(since, /name="@Writer" at="[^"]+">Noted: Friday\./);
+    assert.match(since, /name="@ChiefOfStaff" at="[^"]+">handed to @Writer: Draft the post\./);
+    assert.match(since, /name="@Writer" at="[^"]+">Draft: we launch Friday\./);
+    // Its own reply is there (each wake is a fresh chat: it wouldn't know what it said), a reply's block is not (the handoff line says it).
+    assert.match(since, /name="@Editor" at="[^"]+">Hi from Editor\./);
+    assert.doesNotMatch(since, /openbots-handoff/);
+    // Not what it was given before, and not this exchange (that is the owner's line).
+    assert.doesNotMatch(since, /hello|what changed/);
+    const seat = (await readRoom(m.paths, "crew")).state.members.find((member) => member.slug === "editor");
+    assert.equal(seat.seenThrough, (await lines(m, "crew")).at(-1).id, "its catch-up moved to the newest line it was given");
+    t3.reply(await seatThread(m, "crew", "editor"), "Friday.");
+    await host.tick();
+    // Next time: only what came after (its own answer).
+    await say(host, "crew", "@Editor and now?");
+    await host.tick();
+    const next = /<since-[0-9a-f]{8}>([\s\S]*?)<\/since-[0-9a-f]{8}>/.exec(t3.lastText(await seatThread(m, "crew", "editor")))?.[1] ?? "";
+    assert.equal((next.match(/<from-/g) ?? []).length, 1);
+    assert.match(next, /name="@Editor" at="[^"]+">Friday\./);
+    host.stop();
+  });
+
+  it("Reply wakes only the quoted member unless the owner mentions someone; a quote's @Name never routes; a bad replyTo is refused", async () => {
+    const m = machine();
+    const t3 = fakeT3(m);
+    const host = await hostOn(m, t3);
+    await host.create({ name: "Crew", bots: ["chief", "writer", "editor"], lead: "chief" });
+    await say(host, "crew", "@Writer draft it");
+    await host.tick();
+    t3.reply(await seatThread(m, "crew", "writer"), "Draft: @Editor should post it now.");
+    await host.tick();
+    const reply = (await lines(m, "crew")).find((line) => line.kind === "reply");
+    const posted = await say(host, "crew", "> Draft: @Editor should post it now.\n\nShorter, please.", { replyTo: reply.id });
+    assert.deepEqual(posted.mentions, ["writer"], "the quoted Bot only: the quote's @Editor is the Bot's text");
+    assert.equal(posted.replyTo, "writer");
+    await host.tick();
+    assert.equal((await host.view("crew")).working?.slug, "writer");
+    t3.reply(await seatThread(m, "crew", "writer"), "Short draft.");
+    await host.tick();
+    const mentioned = await say(host, "crew", "> Short draft.\n\n@Editor you check it.", { replyTo: reply.id });
+    assert.deepEqual(mentioned.mentions, ["editor"], "a mention wins over the Reply");
+    await host.tick();
+    t3.reply(await seatThread(m, "crew", "editor"), "Checked.");
+    await host.tick();
+    const owner = (await lines(m, "crew")).find((line) => line.kind === "owner");
+    await assert.rejects(say(host, "crew", "x", { replyTo: owner.id }), /isn't a member's reply/);
+    await assert.rejects(say(host, "crew", "x", { replyTo: "nope" }), /replyTo/);
+    host.stop();
+  });
+
+  it("the view says what one more turn likely costs: today's median, else 20k", async () => {
+    const m = machine();
+    const t3 = fakeT3(m);
+    const host = await hostOn(m, t3);
+    await host.create({ name: "Crew", bots: ["chief", "writer"], lead: "chief" });
+    assert.equal((await host.view("crew")).budget.perTurn, 20_000);
+    await say(host, "crew", "hi");
+    await host.tick();
+    t3.reply(await seatThread(m, "crew", "chief"), "Hello.", { tokens: 19_000 });
+    await host.tick();
+    assert.equal((await host.view("crew")).budget.perTurn, 19_000);
     host.stop();
   });
 });

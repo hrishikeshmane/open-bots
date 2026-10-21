@@ -32,7 +32,8 @@ export const MIN_ROOM_BUDGET = 10_000;
 export const MAX_ROOM_BUDGET = 10_000_000;
 /** "1M", "250k": a budget as the room menu and New room write it. */
 export const budgetLabel = (tokens: number): string => (tokens >= 1_000_000 && tokens % 1_000_000 === 0 ? `${tokens / 1_000_000}M` : `${Math.round(tokens / 1000).toLocaleString("en-US")}k`);
-export const MAX_ROOM_BOTS = 4;
+/** Six Bots: with the two handoffs a message may lead to, 8 turns, inside the 12 a chain holds (domain/room.ts). */
+export const MAX_ROOM_BOTS = 6;
 export const MIN_ROOM_BOTS = 2;
 export const MAX_ROOMS = 8;
 /** Turns in a row whose tokens couldn't be read before the room pauses (security review M3). */
@@ -52,6 +53,8 @@ export interface RouterContext {
   readonly maxHandoffs: number;
   /** Unreadable turns in a row before the room pauses (MAX_ESTIMATED_IN_ROW; the launcher's dev mode may raise it). */
   readonly maxEstimatedInRow?: number;
+  /** Settings' Pause handoffs (or a switch that can't be read: fail closed): no member's block asks another (research 25 §6.5). */
+  readonly handoffsPaused?: boolean;
 }
 
 export type LogAuthor = { readonly kind: "owner" } | { readonly kind: "bot"; readonly slug: string } | { readonly kind: "system" };
@@ -86,7 +89,18 @@ const maxTurns = (ctx: RouterContext): number => ctx.members.length + ctx.maxHan
 
 /** The budget on `today`: a new day starts at zero. */
 export function budgetToday(budget: RoomBudget | undefined, today: string): RoomBudget {
-  return budget !== undefined && budget.day === today ? budget : { day: today, spent: 0, largest: 0, estimated: 0, estimatedInRow: budget?.estimatedInRow ?? 0, runs: [] };
+  return budget !== undefined && budget.day === today ? budget : { day: today, spent: 0, largest: 0, estimated: 0, estimatedInRow: budget?.estimatedInRow ?? 0, runs: [], turns: [] };
+}
+
+/**
+ * What one more turn is likely to cost (the composer's "about 95k" before a send): the median of
+ * the turns read whole today, else MIN_TURN_ESTIMATE (a real one-line reply is about 19k).
+ */
+export function wakeEstimate(budget: RoomBudget | undefined): number {
+  const turns = [...(budget?.turns ?? [])].sort((a, b) => a - b);
+  if (turns.length === 0) return MIN_TURN_ESTIMATE;
+  const middle = Math.floor(turns.length / 2);
+  return Math.round(turns.length % 2 === 1 ? turns[middle]! : (turns[middle - 1]! + turns[middle]!) / 2);
 }
 
 /** What an unreadable turn counts as: the largest turn today, at least MIN_TURN_ESTIMATE. */
@@ -110,6 +124,7 @@ export function addTurn(budget: RoomBudget, runId: string | null | undefined, to
     estimated: budget.estimated + (readable && cost === read ? 0 : 1),
     estimatedInRow: readable ? 0 : (budget.estimatedInRow ?? 0) + 1,
     runs: typeof runId === "string" ? [...budget.runs, runId].slice(-200) : budget.runs,
+    turns: readable && !partial ? [...(budget.turns ?? []), read].slice(-200) : (budget.turns ?? []),
   };
 }
 
@@ -288,6 +303,7 @@ export function onTurnFinished(
         if (turn.round >= ROOM_ROUNDS) refuse(`${name} wanted to hand this on. Each message gets two rounds, so write again to keep going.`, "rounds");
         else if (!block.ok && block.code === "nested") refuse(`${name}'s reply quoted a handoff, so nobody else was asked.`);
         else if (!block.ok) refuse(`${name} wanted to hand this on, but ${block.code === "files" ? "files can't be handed over in a room yet" : block.code === "unknown-bot" ? "the Bot it named isn't in this room" : block.code === "self" ? "it named itself" : "OpenBots couldn't read who to ask"}, so nobody else was asked.`);
+        else if (ctx.handoffsPaused === true) refuse(`${name} wanted to ask ${toName}, but handoffs are paused, so nobody else was asked.`);
         else if (next.handoffs >= ctx.maxHandoffs) refuse(`${name} wanted to ask ${toName} too, but this message already asked ${ctx.maxHandoffs === 1 ? "one Bot" : `${ctx.maxHandoffs === 2 ? "two" : ctx.maxHandoffs} Bots`}.`);
         else if (next.handedTo.includes(block.to as RoomTurn["slug"])) refuse(`${toName} was already asked about this message.`);
         else if (next.turnsUsed + next.pending.length >= maxTurns(ctx)) refuse(`${name} wanted to ask ${toName}, but this message used all its turns.`);

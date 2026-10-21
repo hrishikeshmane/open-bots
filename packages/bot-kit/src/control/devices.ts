@@ -4,7 +4,7 @@
  * `admin` and `device:mint`; a route it may not use answers 403 `local_only` ("Change this on your
  * computer.").
  */
-export type ControlScope = "read" | "approve" | "state" | "memory" | "limits" | "push:self" | "presence" | "device:self" | "files" | "upload" | "admin" | "device:mint";
+export type ControlScope = "read" | "approve" | "state" | "memory" | "limits" | "push:self" | "presence" | "device:self" | "files" | "upload" | "computer" | "admin" | "device:mint";
 
 /** What the launcher says to a phone it may not let change something. */
 export const LOCAL_ONLY_MESSAGE = "Change this on your computer.";

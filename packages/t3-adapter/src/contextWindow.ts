@@ -1,0 +1,237 @@
+/**
+ * How full a chat's context is: a port of T3's `apps/web/src/lib/contextWindow.ts` (pin 88d104a3)
+ * and the pure formatters of `components/chat/ContextWindowMeter.logic.ts`, since apps/web can't be
+ * imported. The snapshot math is T3's, line for line: the provider's live turn report first, then
+ * the active provider thread's `contextUsage`, then the newest compaction's `afterTokenCount`.
+ *
+ * `contextWindowView` maps it to our plain `ContextWindowView` (types.ts), with how many times the
+ * chat was summarised (its completed compaction items) for the ring's popover. After a T3 bump,
+ * diff the upstream files and merge by hand (the tests are T3's own cases).
+ */
+import type {
+  OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderTurn,
+  OrchestrationV2ProviderTurnTokenUsage,
+  OrchestrationV2TurnItem,
+  ThreadTokenUsageSnapshot,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+
+import { isoOrNull } from "./time.ts";
+import type { ContextWindowView } from "./types.ts";
+
+function asFiniteNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+type NullableContextWindowUsage = {
+  readonly [Key in keyof ThreadTokenUsageSnapshot]: undefined extends ThreadTokenUsageSnapshot[Key]
+    ? Exclude<ThreadTokenUsageSnapshot[Key], undefined> | null
+    : ThreadTokenUsageSnapshot[Key];
+};
+
+export type ContextWindowSnapshot = NullableContextWindowUsage & {
+  readonly remainingTokens: number | null;
+  readonly usedPercentage: number | null;
+  readonly remainingPercentage: number | null;
+  readonly updatedAt: string;
+};
+
+/** Newest usage report across a thread's provider turns. Snapshots order turns
+    by provider thread, not time, so pick by timestamp. */
+export function latestProviderTurnTokenUsage(
+  turns: ReadonlyArray<Pick<OrchestrationV2ProviderTurn, "tokenUsage">>,
+): OrchestrationV2ProviderTurnTokenUsage | null {
+  let latest: OrchestrationV2ProviderTurnTokenUsage | null = null;
+  for (const { tokenUsage } of turns) {
+    if (tokenUsage === undefined) continue;
+    // Ties go to the later entry, since live upserts append.
+    if (latest === null || Date.parse(tokenUsage.updatedAt) >= Date.parse(latest.updatedAt)) {
+      latest = tokenUsage;
+    }
+  }
+  return latest;
+}
+
+export function deriveLatestContextWindowSnapshot(
+  entries: ReadonlyArray<{
+    readonly item: OrchestrationV2TurnItem;
+  }>,
+  liveUsage?: OrchestrationV2ProviderTurnTokenUsage | null,
+  providerThread?: Pick<OrchestrationV2ProviderThread, "contextUsage" | "updatedAt"> | null,
+): ContextWindowSnapshot | null {
+  if (liveUsage != null) {
+    const usedTokens = Math.max(0, liveUsage.usedTokens);
+    const maxTokens = liveUsage.maxTokens ?? null;
+    const usedPercentage = maxTokens !== null && maxTokens > 0 ? Math.min(100, (usedTokens / maxTokens) * 100) : null;
+    const remainingTokens = maxTokens !== null ? Math.max(0, Math.round(maxTokens - usedTokens)) : null;
+    const remainingPercentage = usedPercentage !== null ? Math.max(0, 100 - usedPercentage) : null;
+    return {
+      usedTokens,
+      totalProcessedTokens: null,
+      maxTokens,
+      remainingTokens,
+      usedPercentage,
+      remainingPercentage,
+      inputTokens: liveUsage.inputTokens ?? null,
+      cachedInputTokens: liveUsage.cachedInputTokens ?? null,
+      outputTokens: liveUsage.outputTokens ?? null,
+      reasoningOutputTokens: liveUsage.reasoningOutputTokens ?? null,
+      lastUsedTokens: null,
+      lastInputTokens: null,
+      lastCachedInputTokens: null,
+      lastOutputTokens: null,
+      lastReasoningOutputTokens: null,
+      toolUses: null,
+      durationMs: null,
+      compactsAutomatically: true,
+      autoCompactThreshold: null,
+      cost: null,
+      updatedAt: liveUsage.updatedAt,
+    };
+  }
+  const providerUsage = providerThread?.contextUsage;
+  const providerUsageUpdatedAt = providerThread?.updatedAt;
+  if (providerUsage !== null && providerUsage !== undefined && providerUsageUpdatedAt !== undefined) {
+    const maxTokens = asFiniteNumber(providerUsage.maxTokens);
+    const usedTokens = providerUsage.usedTokens;
+    const usedPercentage = maxTokens !== null && maxTokens > 0 ? Math.min(100, (usedTokens / maxTokens) * 100) : null;
+    return {
+      usedTokens,
+      totalProcessedTokens: asFiniteNumber(providerUsage.totalProcessedTokens),
+      maxTokens,
+      remainingTokens: maxTokens === null ? null : Math.max(0, Math.round(maxTokens - usedTokens)),
+      usedPercentage,
+      remainingPercentage: usedPercentage === null ? null : Math.max(0, 100 - usedPercentage),
+      inputTokens: asFiniteNumber(providerUsage.inputTokens),
+      cachedInputTokens: asFiniteNumber(providerUsage.cachedInputTokens),
+      outputTokens: asFiniteNumber(providerUsage.outputTokens),
+      reasoningOutputTokens: asFiniteNumber(providerUsage.reasoningOutputTokens),
+      lastUsedTokens: asFiniteNumber(providerUsage.lastUsedTokens),
+      lastInputTokens: asFiniteNumber(providerUsage.lastInputTokens),
+      lastCachedInputTokens: asFiniteNumber(providerUsage.lastCachedInputTokens),
+      lastOutputTokens: asFiniteNumber(providerUsage.lastOutputTokens),
+      lastReasoningOutputTokens: asFiniteNumber(providerUsage.lastReasoningOutputTokens),
+      toolUses: asFiniteNumber(providerUsage.toolUses),
+      durationMs: asFiniteNumber(providerUsage.durationMs),
+      compactsAutomatically: providerUsage.compactsAutomatically ?? null,
+      cost: providerUsage.cost ?? null,
+      autoCompactThreshold: providerUsage.autoCompactThreshold ?? null,
+      updatedAt: DateTime.formatIso(providerUsageUpdatedAt),
+    };
+  }
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index];
+    if (!entry || entry.item.type !== "compaction") {
+      continue;
+    }
+    const payload = entry.item;
+    const usedTokens = asFiniteNumber(payload.afterTokenCount);
+    if (usedTokens === null || usedTokens < 0) {
+      continue;
+    }
+    return {
+      usedTokens,
+      totalProcessedTokens: asFiniteNumber(payload.beforeTokenCount),
+      maxTokens: null,
+      remainingTokens: null,
+      usedPercentage: null,
+      remainingPercentage: null,
+      inputTokens: null,
+      cachedInputTokens: null,
+      outputTokens: null,
+      reasoningOutputTokens: null,
+      lastUsedTokens: null,
+      lastInputTokens: null,
+      lastCachedInputTokens: null,
+      lastOutputTokens: null,
+      lastReasoningOutputTokens: null,
+      toolUses: null,
+      durationMs: null,
+      compactsAutomatically: true,
+      autoCompactThreshold: null,
+      cost: null,
+      updatedAt: DateTime.formatIso(payload.startedAt ?? payload.updatedAt),
+    };
+  }
+
+  return null;
+}
+
+/** T3's `formatContextWindowTokens`: "1.5k", "124k", "1.1m". */
+export function formatContextWindowTokens(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) {
+    return "0";
+  }
+  if (value < 1_000) {
+    return `${Math.round(value)}`;
+  }
+  if (value < 10_000) {
+    return `${(value / 1_000).toFixed(1).replace(/\.0$/, "")}k`;
+  }
+  if (value < 999_500) {
+    return `${Math.round(value / 1_000)}k`;
+  }
+  return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}m`;
+}
+
+/** T3's meter's percentage: "4.5%", "62%"; null without one. */
+export function formatContextWindowPercentage(value: number | null): string | null {
+  if (value === null || !Number.isFinite(value)) {
+    return null;
+  }
+  if (value < 10) {
+    return `${value.toFixed(1).replace(/\.0$/, "")}%`;
+  }
+  return `${Math.round(value)}%`;
+}
+
+/** T3's `formatContextWindowCost`. */
+export function formatContextWindowCost(cost: { readonly amount: number; readonly currency: string }): string {
+  const fractionDigits = Math.abs(cost.amount) > 0 && Math.abs(cost.amount) < 0.01 ? 4 : 2;
+  return `${cost.currency} ${cost.amount.toFixed(fractionDigits)}`;
+}
+
+/** "62% · 124k/200k", or "124k" when the provider doesn't say how big the window is. */
+export function contextWindowLabel(view: Pick<ContextWindowView, "usedTokens" | "maxTokens" | "usedPercentage">): string {
+  const percentage = formatContextWindowPercentage(view.usedPercentage);
+  if (view.maxTokens !== null && percentage !== null) {
+    return `${percentage} · ${formatContextWindowTokens(view.usedTokens)}/${formatContextWindowTokens(view.maxTokens)}`;
+  }
+  return formatContextWindowTokens(view.usedTokens);
+}
+
+/**
+ * The chat view's `context`: T3's snapshot, plus how often the chat was summarised (completed
+ * compaction items, theirs or the owner's Tidy up) and when last. Null when the provider reported
+ * nothing yet (no ring, as in T3).
+ */
+export function contextWindowView(
+  entries: ReadonlyArray<{ readonly item: OrchestrationV2TurnItem }>,
+  liveUsage?: OrchestrationV2ProviderTurnTokenUsage | null,
+  providerThread?: Pick<OrchestrationV2ProviderThread, "contextUsage" | "updatedAt"> | null,
+): ContextWindowView | null {
+  const snapshot = deriveLatestContextWindowSnapshot(entries, liveUsage, providerThread);
+  if (snapshot === null) return null;
+  let compactions = 0;
+  let lastCompactedAt: string | null = null;
+  for (const { item } of entries) {
+    if (item.type !== "compaction" || item.status !== "completed") continue;
+    compactions += 1;
+    const at = isoOrNull(item.completedAt ?? item.updatedAt);
+    if (at !== null && (lastCompactedAt === null || at > lastCompactedAt)) lastCompactedAt = at;
+  }
+  return {
+    usedTokens: snapshot.usedTokens,
+    maxTokens: snapshot.maxTokens ?? null,
+    usedPercentage: snapshot.usedPercentage,
+    remainingTokens: snapshot.remainingTokens,
+    totalProcessedTokens: snapshot.totalProcessedTokens ?? null,
+    compactsAutomatically: snapshot.compactsAutomatically === true,
+    autoCompactThreshold: snapshot.autoCompactThreshold ?? null,
+    cost: snapshot.cost ?? null,
+    updatedAt: snapshot.updatedAt,
+    compactions,
+    lastCompactedAt,
+  };
+}

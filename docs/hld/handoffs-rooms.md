@@ -1618,3 +1618,32 @@ in one turn on its second run: the seat called Read on its Bot's MEMORY.md, refu
 card, and read its own NOTES.md); `npm run verify:handoff-real`; `node scripts/qa/rooms-e2e.ts` (43
 checks) and `node scripts/qa/handoffs-e2e.ts` (97 checks, the fake agent resuming), shots at 1440 and
 390, dark and light.
+
+## Rooms as a team (changelog wave 1, 2026-10-21, `feat/cw1-rooms-team`)
+
+Research 25 §6.5 and its arena verdict (M1 and M2, merged), as built. Codex members stay deferred.
+
+- **Six Bots.** `MAX_ROOM_BOTS` is 6 (bot-kit `rooms/router.ts`, `roomSeats.mjs`; `GET /v1/rooms`
+  says `maxBots`, New room reads it). Six members plus two handoffs are 8 turns, inside the 12 a
+  chain holds; 8 rooms of 6 seats are 48 seats, none of whose deny plans is cut (`roomSeats.test.mjs`).
+- **`@everyone` / `@all`** (reserved, so no Bot is called that) wakes every member in roster order,
+  the lead last to sum up (`scanMentions`). Only the lead's AGENTS.md copy has the lead's line (seat
+  files version 3).
+- **Who a message wakes** is one rule, bot-kit `roomWakes`, in the room host and the composer: the
+  owner's mentions outside a leading quote (a quoted Bot's `@Name` is the Bot's text, I11), else a
+  Reply's Bot (`replyTo`: a member's reply line in the log, its author the seat), else the lead.
+- **Pause handoffs covers rooms.** The router refuses a member's block while Settings' switch is on
+  ("<Bot> wanted to ask <Bot>, but handoffs are paused, so nobody else was asked."); the room host
+  reads the switch fail closed (unreadable = paused).
+- **Everyone has read the room.** Each wake's envelope has `<since-N>`: the owner's messages,
+  members' replies (their blocks left out) and handoff lines logged after the seat's `seenThrough`
+  (the newest line its last delivered envelope covered; set once a delivery starts), outside this
+  exchange; at most 2,000 characters a line and 8,000 in all, the oldest cut first, `shortened`
+  marked; it never cuts the exchange's 16k digest. Bot text goes through `peerText`; `since` is in
+  `ENVELOPE_TAGS`. A seat's own earlier replies are in it: every wake is a fresh chat.
+- **The cost before you send.** The composer's footer (`roomSendLine`): "Goes to all 5 · about 95k
+  of 1M today", today's spend plus one turn per Bot woken at `wakeEstimate` (the median of today's
+  turns read whole, `RoomBudget.turns`; else 20k); with nothing typed, who it goes to only.
+- **Reply.** Room rows carry the chat's toolbar (React, Reply, Copy) and its long-press sheet;
+  Reply quotes the line above the composer (QuoteCard) and posts `replyTo`; your bubble shows the
+  quote and jumps to it.

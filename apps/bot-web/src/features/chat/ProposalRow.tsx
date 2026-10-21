@@ -3,9 +3,11 @@
  * checked here, on the owner's clock (bot-kit `parseProposal`: a "once" time may have passed);
  * Create routine saves it through the dialog's own path (`~/lib/routineClock` saveRoutine), with
  * the card as its source, so each card creates one routine and then says so. A proposal that
- * alone runs more often than the Bot's cap on automatic work can't be created here.
+ * alone runs more often than the Bot's cap on automatic work can't be created here. An offer
+ * (PrimaryOffer.tsx) whose routine exists but is off turns that routine back on instead.
  */
 import { useAtomValue } from "@effect/atom-react";
+import { lookAheadCapBlock } from "@open-bots/bot-kit/bots";
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import {
   botRoutines,
@@ -26,6 +28,7 @@ import { useMemo, useState } from "react";
 import { useShell } from "../../app/shell/ShellContext";
 import { t3 } from "../../connection/client";
 import { useBotLimits } from "../../lib/limits";
+import { runCommand } from "../../lib/commands";
 import { browserTimeZone, clockReadiness, createFromCard, installZone, useRoutineClock } from "../../lib/routineClock";
 import { requestRoutineDialog } from "../details/intents";
 import { useIsPhoneCredential } from "../../connection/control";
@@ -55,7 +58,7 @@ function runsOf(routine: RoutineView, entry: RoutineClockEntry | null): number {
   return routine.schedule.type === "daily" ? 1 : 0;
 }
 
-function viewOf(title: string, prompt: string, when: RoutineWhen, zone: string, botName: string, cap: number, nowMs: number): RoutineProposalView {
+function viewOf(title: string, prompt: string, when: RoutineWhen, zone: string, botName: string, cap: number, nowMs: number, offer = false): RoutineProposalView {
   const text = whenText(when, zone, { viewerZone: browserTimeZone() });
   const format = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: zone });
   const perDay = runsPerDay(when);
@@ -65,13 +68,26 @@ function viewOf(title: string, prompt: string, when: RoutineWhen, zone: string, 
     when: text.sentence,
     zone: text.zone,
     nextRuns: when.kind === "once" ? [] : nextRuns(when, zone, nowMs).map((at) => format.format(at)),
-    perDay: `${when.kind === "once" ? "Runs once" : perDay === 1 ? "1 run a day" : `${perDay} runs a day`} · this Bot's cap is ${cap} a day`,
+    // An offer of OpenBots' own (the primary Bot's Look ahead) says it against the cap in one breath.
+    perDay: offer ? `${perDay === 1 ? "1 run a day" : `${perDay} runs a day`} of your ${cap}` : `${when.kind === "once" ? "Runs once" : perDay === 1 ? "1 run a day" : `${perDay} runs a day`} · this Bot's cap is ${cap} a day`,
     where: `In ${botName}'s chat, asking before it acts`,
     once: when.kind === "once",
   };
 }
 
-export function ProposalRow(props: { readonly row: Extract<BotFeedRow, { kind: "proposal" }>; readonly context: ProposalContext | null; readonly environmentId: EnvironmentId }) {
+/** An offer OpenBots makes with this card (features/chat/PrimaryOffer.tsx): its own source, and Not now. */
+export interface ProposalOffer {
+  /** The card's id with the launcher (`proposal:…`), instead of the reply item's. */
+  readonly source: string;
+  readonly onNotNow: () => void;
+}
+
+export function ProposalRow(props: {
+  readonly row: Pick<Extract<BotFeedRow, { kind: "proposal" }>, "itemId" | "index" | "json" | "refused">;
+  readonly context: ProposalContext | null;
+  readonly environmentId: EnvironmentId;
+  readonly offer?: ProposalOffer | undefined;
+}) {
   const { row, context } = props;
   const shell = useShell();
   const phone = useIsPhoneCredential();
@@ -84,7 +100,8 @@ export function ProposalRow(props: { readonly row: Extract<BotFeedRow, { kind: "
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [made, setMade] = useState<{ readonly id: string; readonly warning: string | null } | null>(null);
-  const source = `proposal:${row.itemId}:${row.index}`;
+  const offer = props.offer ?? null;
+  const source = offer?.source ?? `proposal:${row.itemId}:${row.index}`;
   // Parsed once per block and zone: "now" moves only for a once proposal's own check.
   const [nowMs] = useState(() => Date.now());
   const parsed = useMemo(() => parseProposal(row.json, { timeZone: zone, nowMs }), [row.json, zone, nowMs]);
@@ -108,11 +125,29 @@ export function ProposalRow(props: { readonly row: Extract<BotFeedRow, { kind: "
     [routines, context, createdId, info],
   );
 
+  // An offer whose routine exists but is off (the Bot starred again after a Remove primary): its
+  // Create turns that routine back on (no second task), never past the cap's pause.
+  const reviving = offer !== null && created !== null && !created.enabled && made === null;
+
   let view: RoutineProposalView | null = null;
   let state: RoutineProposalState;
-  if (created !== null) {
+  if (reviving && created !== null) {
     const when = entry?.when ?? (parsed.ok ? parsed.proposal.when : null);
-    view = when === null ? null : viewOf(created.title, created.prompt, when, entry?.timeZone ?? zone, context?.botName ?? "this Bot", cap, nowMs);
+    view = when === null ? null : viewOf(created.title, created.prompt, when, entry?.timeZone ?? zone, context?.botName ?? "this Bot", cap, nowMs, true);
+    const capBlock = limits.status === "ready" ? lookAheadCapBlock(limits.value.pause) : null;
+    if (phone) state = { kind: "blocked", reason: "Turn it on on your computer: a phone can't change routines." };
+    else if (context === null || context.target === null) state = { kind: "blocked", reason: "This Bot has no home chat or model yet, so it can't have routines." };
+    else if (context.modelProblem) state = { kind: "blocked", reason: context.modelProblem };
+    else if (limits.status !== "ready") state = { kind: "blocked", reason: "Reading this Bot's cap on automatic work…" };
+    else if (capBlock !== null) state = { kind: "blocked", reason: capBlock };
+    else if (busy) state = { kind: "creating" };
+    else {
+      const total = others + (when === null ? 1 : runsPerDay(when));
+      state = { kind: "ready", warning: total > cap ? `With its other routines that's ${total} runs a day: the cap pauses them at ${cap}.` : null };
+    }
+  } else if (created !== null) {
+    const when = entry?.when ?? (parsed.ok ? parsed.proposal.when : null);
+    view = when === null ? null : viewOf(created.title, created.prompt, when, entry?.timeZone ?? zone, context?.botName ?? "this Bot", cap, nowMs, offer !== null);
     state = { kind: "created", note: made?.warning ?? null };
   } else if (row.refused) {
     // A handoff's run (or one nobody can attribute) can't set up automatic work: nothing to create or edit.
@@ -121,7 +156,7 @@ export function ProposalRow(props: { readonly row: Extract<BotFeedRow, { kind: "
     state = { kind: "invalid", reason: parsed.reason };
   } else {
     const { proposal } = parsed;
-    view = viewOf(proposal.title, proposal.prompt, proposal.when, zone, context?.botName ?? "this Bot", cap, nowMs);
+    view = viewOf(proposal.title, proposal.prompt, proposal.when, zone, context?.botName ?? "this Bot", cap, nowMs, offer !== null);
     const perDay = runsPerDay(proposal.when);
     const notReady = clockReadiness(clock);
     if (phone) {
@@ -144,7 +179,18 @@ export function ProposalRow(props: { readonly row: Extract<BotFeedRow, { kind: "
     }
   }
 
+  const turnOn = async (id: string) => {
+    if (context?.target == null || context.modelProblem || busy || limits.status !== "ready" || lookAheadCapBlock(limits.value.pause) !== null) return;
+    setBusy(true);
+    setError(null);
+    const result = await runCommand(t3.routines.setEnabled, { environmentId: props.environmentId, id, enabled: true });
+    setBusy(false);
+    if (!result.ok) setError(result.error);
+    else setMade({ id, warning: null });
+  };
+
   const create = async () => {
+    if (reviving && createdId !== null) return turnOn(createdId);
     if (!parsed.ok || context?.target == null || context.modelProblem || busy) return;
     setBusy(true);
     setError(null);
@@ -179,6 +225,7 @@ export function ProposalRow(props: { readonly row: Extract<BotFeedRow, { kind: "
             }
           : undefined
       }
+      onNotNow={offer !== null && (created === null || reviving) ? offer.onNotNow : undefined}
       onOpen={createdId === null ? undefined : () => open(createdId)}
       state={state}
       view={view}

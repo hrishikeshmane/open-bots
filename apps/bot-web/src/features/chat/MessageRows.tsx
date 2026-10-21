@@ -36,7 +36,10 @@ export interface MessageActions {
   readonly phone: boolean;
   /** The chat can send now (Send again, Edit). */
   readonly canSend: boolean;
-  readonly onQuote: (quote: { readonly text: string; readonly author: string }) => void;
+  /** `rowKey`: the message quoted (a room's Reply wakes its Bot). */
+  readonly onQuote: (quote: { readonly text: string; readonly author: string; readonly rowKey?: string | undefined }) => void;
+  /** The quote action's words ("Quote in reply"; a room's "Reply"). */
+  readonly quoteLabel?: string | undefined;
   readonly onSendAgain: (text: string) => void;
   readonly onEdit: (message: { readonly text: string; readonly quote: string | null }) => void;
   /** Jumps to the message a quote came from: the newest before `fromRowKey` that holds it (false: not loaded). */
@@ -45,6 +48,9 @@ export interface MessageActions {
 
 const MessageActionsContext = createContext<MessageActions | null>(null);
 
+/** The actions of the chat (or room) around a message; null outside one. */
+export const useMessageActions = (): MessageActions | null => use(MessageActionsContext);
+
 /** The sheet's opener, and the message whose long press is lifted so its text can be selected. */
 interface SheetControls {
   readonly open: (target: SheetTarget) => void;
@@ -52,7 +58,7 @@ interface SheetControls {
 }
 const SheetContext = createContext<SheetControls | null>(null);
 
-interface SheetTarget {
+export interface SheetTarget {
   /** Its feed row (Select text lifts the long press there). */
   readonly rowKey: string;
   readonly author: string;
@@ -109,7 +115,7 @@ function selectRowText(rowKey: string): void {
 }
 
 /** The text selected inside a message's row, if any (a quote of part of a reply). */
-function selectionIn(rowKey: string): string | null {
+export function selectionIn(rowKey: string): string | null {
   const selection = typeof window === "undefined" ? null : window.getSelection();
   const element = document.querySelector(`[data-row-key="${CSS.escape(rowKey)}"]`);
   if (!selection || selection.isCollapsed || selection.rangeCount === 0 || element === null) return null;
@@ -147,7 +153,7 @@ export function MessageActionsProvider(props: { readonly value: MessageActions |
  * own context menu). While it is armed the text can't be selected there (`data-hold`, styles:
  * iOS would select it under the sheet); Select text lifts it for that message.
  */
-function useHold(rowKey: string, target: () => SheetTarget | null) {
+export function useHold(rowKey: string, target: () => SheetTarget | null) {
   const actions = use(MessageActionsContext);
   const sheet = use(SheetContext);
   const hold = useLongPress(
@@ -279,7 +285,7 @@ export function ReplyMessage(props: { readonly row: AssistantRow; readonly envir
 }
 
 /** Your reaction under a message: it pops in only when you just reacted, never on a reload or a scroll. */
-function YourReaction(props: { readonly reactionKey: string; readonly emoji: Reaction; readonly align: "start" | "end" }) {
+export function YourReaction(props: { readonly reactionKey: string; readonly emoji: Reaction; readonly align: "start" | "end" }) {
   const [pop] = useState(() => takeFreshReaction(props.reactionKey));
   return <ReactionPill align={props.align} animate={pop} emoji={props.emoji} onRemove={() => toggleMessageReaction(props.reactionKey, props.emoji)} />;
 }
@@ -335,8 +341,8 @@ function MessageSheet(props: { readonly actions: MessageActions; readonly target
                 <ReactionRow current={reaction} onPick={(emoji) => run(() => toggleMessageReaction(target.reactionKey, emoji as Reaction))} reactions={REACTIONS} size="lg" />
               </div>
               <div className="grid gap-0.5">
-                <SheetRow icon={<QuoteIcon />} onClick={() => run(() => props.actions.onQuote({ text: target.quoteText, author: target.author }))} testId="sheet-message-quote">
-                  Quote in reply
+                <SheetRow icon={<QuoteIcon />} onClick={() => run(() => props.actions.onQuote({ text: target.quoteText, author: target.author, rowKey: target.rowKey }))} testId="sheet-message-quote">
+                  {props.actions.quoteLabel ?? "Quote in reply"}
                 </SheetRow>
                 <SheetRow
                   icon={<CopyIcon />}

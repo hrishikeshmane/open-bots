@@ -6,6 +6,7 @@
  */
 import * as Schema from "effect/Schema";
 
+import { maintenancePromptProblem } from "../chat/maintenance.ts";
 import { Id, Line, NonBlankText } from "./primitives.ts";
 
 /** T3's own floor (`MIN_SCHEDULED_TASK_INTERVAL_MS`). Routines made locally in chat keep it. */
@@ -82,7 +83,8 @@ export const RoutineSpec = Schema.Struct({
   /** Stable template id; BotState.routines maps it to the T3 task. */
   id: Id,
   title: Line(120),
-  prompt: NonBlankText(8_000),
+  // Never one of T3's maintenance commands (a shared Bot's routine that tidies its chat on a timer).
+  prompt: NonBlankText(8_000).check(Schema.makeFilter((prompt) => maintenancePromptProblem(prompt) ?? undefined, { expected: "a prompt that isn't a chat command" })),
   schedule: RoutineSchedule,
   delivery: Schema.optional(RoutineDelivery),
   /** A run that answers exactly this token posts nothing. */

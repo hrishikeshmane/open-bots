@@ -13,12 +13,14 @@
 // phone's own subscription (notify/control.mjs `assertOwnSubscription`), and a renewal only when
 // it is due (server.mjs).
 import { CHAT_ROUTE_SCOPES } from "./chatsApi.mjs";
+import { COMPUTER_ROUTE_SCOPES } from "./computerApi.mjs";
 import { DRAFT_ROUTE_SCOPES } from "./draftsApi.mjs";
 import { FILE_ROUTE_SCOPES } from "./files.mjs";
+import { FRESH_START_ROUTE_SCOPES } from "./freshStart.mjs";
 import { HANDOFF_ROUTE_SCOPES } from "./handoffsApi.mjs";
 import { ROOM_ROUTE_SCOPES } from "./roomsApi.mjs";
 
-export const ALL_SCOPES = Object.freeze(["read", "approve", "state", "memory", "limits", "push:self", "presence", "device:self", "files", "upload", "admin", "device:mint"]);
+export const ALL_SCOPES = Object.freeze(["read", "approve", "state", "memory", "limits", "push:self", "presence", "device:self", "files", "upload", "computer", "admin", "device:mint"]);
 
 export const ROUTE_SCOPES = Object.freeze({
   // Files in and out of a Bot folder (files.mjs FILE_ROUTE_SCOPES): a phone reads what a Bot put in
@@ -28,8 +30,14 @@ export const ROUTE_SCOPES = Object.freeze({
   // Side chats (chatsApi.mjs CHAT_ROUTE_SCOPES): a phone starts, renames and archives one through
   // its own server session; deleting one, and listing a Bot's chats for its delete, stay on the computer.
   ...CHAT_ROUTE_SCOPES,
+  // Start fresh (freshStart.mjs): a phone may too; it moves the Bot's home chat and its routines
+  // there, and widens nothing (no grant, rule, push or person).
+  ...FRESH_START_ROUTE_SCOPES,
   // Rooms (roomsApi.mjs): a phone reads them, writes in them and stops them; making, changing and deleting stay on the computer.
   ...ROOM_ROUTE_SCOPES,
+  // A Bot's computer (computerApi.mjs): a phone watches it, takes over (to sign in, solve a check or
+  // pay) and signs it out of every site (`computer`); turning it on or off stays on the computer.
+  ...COMPUTER_ROUTE_SCOPES,
   // "Describe a Bot" (draftsApi.mjs): a model turn on the computer's server, so it stays on the computer.
   ...DRAFT_ROUTE_SCOPES,
   "GET /v1/health": "read",

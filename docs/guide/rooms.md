@@ -1,6 +1,6 @@
 # Rooms
 
-A room is one conversation with 2 to 4 of your Bots. Ask once, and the right Bots answer in turn.
+A room is one conversation with 2 to 6 of your Bots. Ask once, and the right Bots answer in turn.
 Each one still works in its own folder and asks before it acts.
 
 <p>
@@ -15,7 +15,7 @@ A room needs at least 2 Bots: **New room** shows on the New Bot page once you ha
 1. Open **New Bot** (the **+** at the top of the sidebar) and pick **New room**, below the
    templates. Or press Ctrl+K (⌘K on a Mac) and pick **New room…**.
 2. Give it a name and, if you like, what it's for.
-3. Pick 2 to 4 Bots, and mark one as the **Lead**.
+3. Pick 2 to 6 Bots, and mark one as the **Lead**.
 4. Set a daily budget, then make the room.
 
 Rooms take Claude Bots only for now. You make and delete rooms on your computer.
@@ -26,8 +26,10 @@ A room shows in the sidebar, under your Bots.
 - **A message that names nobody** goes to the lead.
 - **`@Name`** wakes that Bot. Name several and they answer one at a time, in that order.
   Each one sees the replies before it.
+- **`@everyone`** wakes every Bot in the room, the lead last.
+- **Reply** on a Bot's message wakes only that Bot.
 - The line under the composer says where your message goes ("Goes to Research Analyst and
-  Expense Manager"). A message sent while a Bot works waits its turn ("Goes after …").
+  Expense Manager") and about how much of today's budget it will use. A message sent while a Bot works waits its turn ("Goes after …").
 - A Bot with nothing new to add stays quiet.
 - A Bot can pass part of the task to another Bot in the room, without a tap. Each message gets
   two rounds. Then the room waits for you.

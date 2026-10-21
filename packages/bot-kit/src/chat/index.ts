@@ -21,6 +21,8 @@ export * from "./drafts.ts";
 export * from "./events.ts";
 export * from "./feed.ts";
 export * from "./format.ts";
+export * from "./maintenance.ts";
+export * from "./contextGauge.ts";
 export * from "./messageActions.ts";
 export * from "./waiting.ts";
 export * from "./providerErrors.ts";

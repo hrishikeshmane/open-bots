@@ -406,6 +406,7 @@ const STEP_ICONS: Readonly<Record<StepRow["icon"], LucideIcon>> = {
   edit: FilePenIcon,
   search: FileSearchIcon,
   web: GlobeIcon,
+  browser: GlobeIcon,
   read: FileTextIcon,
   tool: WrenchIcon,
   app: WrenchIcon,
@@ -422,7 +423,13 @@ const STEP_ICONS: Readonly<Record<StepRow["icon"], LucideIcon>> = {
  * Several consecutive steps sit behind T3's one summary line ("Read 3 files and ran 2 commands",
  * `summary`: the adapter's `summarizeWorkSteps`), as T3's work groups do.
  */
-export const StepList = memo(function StepList(props: { readonly steps: ReadonlyArray<StepRow>; readonly id?: string | undefined; readonly summary?: string | null | undefined }) {
+export const StepList = memo(function StepList(props: {
+  readonly steps: ReadonlyArray<StepRow>;
+  readonly id?: string | undefined;
+  readonly summary?: string | null | undefined;
+  /** A browser step's screenshot (`step.shot`), drawn under its line: the app fetches it (null: none). */
+  readonly renderShot?: ((shot: string) => ReactNode) | undefined;
+}) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const grouped = props.summary !== null && props.summary !== undefined && props.steps.length >= 2;
   const [groupOpen, setGroupOpen] = useState(false);
@@ -494,6 +501,7 @@ export const StepList = memo(function StepList(props: { readonly steps: Readonly
                 ) : null
               }
             >
+              {step.shot && props.renderShot ? <WorkLogDetails kind="media">{props.renderShot(step.shot)}</WorkLogDetails> : null}
               {expanded && hasDetail ? (
                 <WorkLogDetails>
                   {step.markdown ? (

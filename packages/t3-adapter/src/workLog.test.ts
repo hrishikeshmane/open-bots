@@ -15,6 +15,10 @@ describe("summarizeWorkSteps", () => {
     expect(summarizeWorkSteps([step("app", { app: { slug: "gmail", label: "Gmail" } }), step("app", { app: { slug: "gmail", label: "Gmail" } })]).summary).toBe("Used Gmail integration");
   });
 
+  it("counts the Bot's own browser steps as the browser, never a web search", () => {
+    expect(summarizeWorkSteps([step("browser", { label: "Went to news.test" }), step("browser", { label: "Took a screenshot" })]).summary).toBe("Used browser 2 times");
+  });
+
   it("reports a failed step", () => {
     expect(summarizeWorkSteps([step("command", { mono: "make" }), step("command", { mono: "make test", failed: true })]).hasFailure).toBe(true);
   });

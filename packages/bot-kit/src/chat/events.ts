@@ -211,9 +211,14 @@ const zoneOf = (routine: Created, live: string | null | undefined): string | nul
 
 const sameSource = (a: Created, b: Created) => a.createdBy === b.createdBy && (a.creationSource ?? "") === (b.creationSource ?? "");
 
-export function routineFeedEvents(routines: ReadonlyArray<Created>, threadId: string, locale?: string, zone?: string | null): ReadonlyArray<FeedEvent> {
+/**
+ * `since`: when the chat began (its thread's `createdAt`). A routine made before it (Start fresh
+ * moved it here from the earlier home chat) gets no "Created" chip: its chip is in that chat.
+ */
+export function routineFeedEvents(routines: ReadonlyArray<Created>, threadId: string, locale?: string, zone?: string | null, since?: string | null): ReadonlyArray<FeedEvent> {
+  const sinceMs = since ? epochOf(since) : null;
   const created = routines
-    .filter((routine) => routine.threadId === threadId && routine.createdBy !== "agent" && epochOf(routine.createdAt) !== null)
+    .filter((routine) => routine.threadId === threadId && routine.createdBy !== "agent" && epochOf(routine.createdAt) !== null && (sinceMs === null || epochOf(routine.createdAt)! >= sinceMs))
     .toSorted((a, b) => epochOf(a.createdAt)! - epochOf(b.createdAt)!);
   const batches: Array<Array<Created>> = [];
   for (const routine of created) {

@@ -70,6 +70,9 @@ const AUDIENCES = ["private", "owner-shared", "room", "public"];
 const INTRO_STATUSES = ["pending", "sent", "skipped"];
 /** botState.ts FIRST_RUN_STEPS: OpenBot's scripted first run. */
 const FIRST_RUN_STEPS = ["name", "bot-name", "done"];
+/** botState.ts OFFER_OUTCOMES and MAX_OFFER_MARKS: offers the owner turned down (bots/primary.ts). */
+const OFFER_OUTCOMES = ["not-now", "dismissed"];
+const MAX_OFFER_MARKS = 64;
 
 const TOP_LEVEL_KEYS = [
   "stateVersion",
@@ -95,6 +98,8 @@ const TOP_LEVEL_KEYS = [
   "knownDestinations",
   "intro",
   "firstRun",
+  "computer",
+  "offers",
   "createdAt",
   "updatedAt",
 ];
@@ -266,6 +271,18 @@ const grant = (value, where) => {
   )(value, where);
 };
 
+const offerMark = struct(
+  {
+    offer: (value, where) => {
+      pattern(SPEC_ID, 'a kebab-case id like "look-ahead"')(value, where);
+      string(48)(value, where);
+    },
+    outcome: oneOf(OFFER_OUTCOMES),
+    at: isoDateTime,
+  },
+  { strict: true },
+);
+
 const FIELDS = {
   stateVersion: (value, where) => {
     if (value !== 1) fail(where, "must be 1");
@@ -304,10 +321,21 @@ const FIELDS = {
     { script: oneOf(["openbot"]), step: oneOf(FIRST_RUN_STEPS), ownerName: string(80, { line: true }), botName: string(80, { line: true }), skipped: boolean, at: isoDateTime },
     { optional: ["ownerName", "botName", "skipped", "at"], strict: true },
   ),
+  /**
+   * The Bot's own browser (docs/hld/computer-use.md): on or off. Launcher-owned: only
+   * `PUT /v1/bots/:bot/computer` (computer/enable.mjs) changes it; a state PUT keeps what is stored.
+   * Absent on older states: off.
+   */
+  computer: struct({ enabled: boolean }, { strict: true }),
+  /** Offers the owner turned down (Not now, Dismiss), one mark per offer. */
+  offers: (value, where) => {
+    array(MAX_OFFER_MARKS, offerMark)(value, where);
+    if (new Set(value.map((mark) => mark.offer)).size !== value.length) fail(where, "must not repeat an offer");
+  },
   createdAt: isoDateTime,
   updatedAt: isoDateTime,
 };
-const OPTIONAL = ["previousThreadIds", "chatThreadIds", "routines", "grants", "generated", "memory", "rooms", "usage", "knownDestinations", "intro", "firstRun"];
+const OPTIONAL = ["previousThreadIds", "chatThreadIds", "routines", "grants", "generated", "memory", "rooms", "usage", "knownDestinations", "intro", "firstRun", "computer", "offers"];
 
 /**
  * Returns `value` unchanged when it has BotState's shape; otherwise throws GuardError(400,

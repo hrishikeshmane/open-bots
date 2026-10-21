@@ -23,13 +23,15 @@ import {
   PlusIcon,
   SquareIcon,
   SquarePenIcon,
+  StarIcon,
+  StarOffIcon,
   TagIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { SheetDone } from "../../app/shell/Toolbar";
 import { PHONE_INPUT, PHONE_TAP } from "../connection/ui";
-import { hideBot, markRead, markUnread, moveToSection, setPinned, stopBots } from "./actions";
+import { hideBot, markRead, markUnread, moveToSection, setPinned, setPrimaryBot, stopBots } from "./actions";
 import { botPath } from "./model";
 import { RosterAvatar } from "./parts";
 import { promptTag } from "./ui";
@@ -117,6 +119,11 @@ export function RowSheet(props: { readonly row: RosterRow | null; readonly secti
                     <SheetRow icon={row.pinned ? <PinOffIcon /> : <PinIcon />} onClick={() => run(() => setPinned(row, !row.pinned))} testId="sheet-action-pin">
                       {row.pinned ? "Unpin" : "Pin to the top"}
                     </SheetRow>
+                    {phone ? null : (
+                      <SheetRow icon={row.primary ? <StarOffIcon /> : <StarIcon />} onClick={() => run(() => setPrimaryBot(row, !row.primary))} testId="sheet-action-primary">
+                        {row.primary ? "Remove primary" : "Make primary"}
+                      </SheetRow>
+                    )}
                     {row.unread && row.status !== "needs-you" ? (
                       <SheetRow icon={<CircleIcon />} onClick={() => run(() => markRead(row))} testId="sheet-action-read">
                         Mark read

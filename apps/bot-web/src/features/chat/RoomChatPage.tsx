@@ -8,12 +8,11 @@
  * (its author is the seat the room host read); nothing is read from a message's text.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { chatSafetyLine, createBotFeedDeriver, replyBlocks } from "@open-bots/bot-kit/chat";
-import { budgetLabel, MAX_ROOM_BUDGET, MIN_ROOM_BUDGET, scanMentions } from "@open-bots/bot-kit/rooms";
+import { chatSafetyLine, createBotFeedDeriver, quotedMessageKey, replyBlocks, splitQuote } from "@open-bots/bot-kit/chat";
+import { budgetLabel, MAX_ROOM_BUDGET, MIN_ROOM_BUDGET } from "@open-bots/bot-kit/rooms";
 import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import { ChatCard, ChatCardBody, ChatCardFooter, ChatCardHeader } from "@open-bots/bot-ui/chat/ChatCard";
-import { BotRow, EventChip, UserBubble } from "@open-bots/bot-ui/chat/FeedRows";
-import { PeerMarkdown } from "@open-bots/bot-ui/markdown/PeerMarkdown";
+import { BotRow, EventChip } from "@open-bots/bot-ui/chat/FeedRows";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Input } from "@open-bots/bot-ui/components/input";
@@ -33,17 +32,19 @@ import { useIsPhoneCredential } from "../../connection/control";
 import { useActiveEnvironment } from "../../connection/hooks";
 import { useBotDirectory } from "../../lib/bots";
 import { runCommand } from "../../lib/commands";
-import { deleteRoom, postToRoom, resumeRoom, roomMessageId, setRoomBudget, shortTokens, stopRoom, useRoom, type RoomLine, type RoomMemberView, type RoomView } from "../../lib/rooms";
+import { scrollToMessage } from "../../lib/cards";
+import { deleteRoom, postToRoom, resumeRoom, roomMessageId, roomSendLine, setRoomBudget, shortTokens, stopRoom, useRoom, type RoomLine, type RoomMemberView, type RoomView } from "../../lib/rooms";
 import { PHONE_DIALOG, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
 import { Composer, type ComposerHandle } from "./Composer";
 import { ChatPillFrame } from "./ChatPill";
+import { MessageActionsProvider, type MessageActions } from "./MessageRows";
+import { RoomBotMessage, RoomOwnerMessage } from "./RoomMessages";
 import { SafetyLineControl } from "./SafetyLine";
 import { RoomDock, type RoomDecision, type SeatCardRow } from "./RoomDock";
 import { identityOf, type ChatIdentity } from "./useBot";
 
 /** A room's seats run supervised with no apps, so its line is "Asks first · No apps" (chatSafetyLine). */
 const ROOM_SAFETY = chatSafetyLine({ runtimeMode: "approval-required", bot: true, access: { state: "none", compact: "No apps", line: "No apps" } });
-const time = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 const FALLBACK: ChatIdentity = { name: "", shape: null, color: null, description: null };
 
 /** Each member's face and name: its Bot's bot.json (the directory), else the room's name for it. */
@@ -341,13 +342,12 @@ function RoomQueue(props: { readonly texts: ReadonlyArray<string>; readonly afte
   );
 }
 
-/** "Goes to Writer and Editor": who this message would wake (the lead when nobody is mentioned). */
-function wakesLine(room: RoomView, text: string, faces: ReadonlyMap<string, ChatIdentity>): string {
-  const scan = scanMentions(text, room.members.map((member) => ({ slug: member.slug, mentionName: member.mentionName })));
-  const slugs = scan.mentions.length > 0 ? scan.mentions : room.members.filter((member) => member.role === "lead").map((member) => member.slug);
-  const names = slugs.map((slug) => faces.get(slug)?.name || room.members.find((member) => member.slug === slug)?.name || slug);
-  const list = names.length <= 1 ? (names[0] ?? "the lead") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-  return `Goes to ${list}`;
+/** A Reply: what it quotes (above the composer), and the member's line it answers (null: your own). */
+interface RoomQuote {
+  readonly text: string;
+  readonly author: string;
+  readonly lineId: string;
+  readonly slug: string | null;
 }
 
 export function RoomChatPage() {
@@ -361,6 +361,9 @@ export function RoomChatPage() {
   const composer = useRef<ComposerHandle>(null);
   const feed = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState("");
+  const [quote, setQuote] = useState<RoomQuote | null>(null);
+  const quoteRef = useRef<RoomQuote | null>(null);
+  quoteRef.current = quote;
   const [budgetOpen, setBudgetOpen] = useState<null | "change" | "resume">(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   // The cards each member's seat waits on (the dock shows them; their "Working" row gives way to them).
@@ -402,7 +405,8 @@ export function RoomChatPage() {
   const onSend = useCallback(
     async (text: string) => {
       if (room === null) return false;
-      const result = await postToRoom(room.slug, roomMessageId(), text);
+      // A Reply to a member's message wakes only that Bot unless you mention others (the room host decides).
+      const result = await postToRoom(room.slug, roomMessageId(), text, quoteRef.current?.slug ? quoteRef.current.lineId : null);
       if (!result.ok) {
         toast({ type: "error", title: result.error });
         requestAnimationFrame(() => composer.current?.setText(text));
@@ -413,6 +417,37 @@ export function RoomChatPage() {
       return true;
     },
     [room],
+  );
+  // The chat's message actions (MessageRows): Reply instead of Quote; reactions kept under `room:<slug>`.
+  const linesRef = useRef(page.lines);
+  linesRef.current = page.lines;
+  const messageActions = useMemo<MessageActions | null>(
+    () =>
+      room === null || environmentId === null
+        ? null
+        : {
+            environmentId,
+            threadId: `room:${room.slug}`,
+            botName: room.name,
+            phone,
+            canSend: false,
+            quoteLabel: "Reply",
+            onQuote: (next) => {
+              const line = linesRef.current.find((candidate) => candidate.id === next.rowKey);
+              setQuote({ text: next.text, author: next.author, lineId: next.rowKey ?? "", slug: line?.kind === "reply" && line.author.kind === "bot" ? line.author.slug : null });
+              composer.current?.focus();
+            },
+            onSendAgain: () => undefined,
+            onEdit: () => undefined,
+            onOpenQuote: (text, fromRowKey) => {
+              const current = linesRef.current;
+              const at = current.findIndex((line) => line.id === fromRowKey);
+              const before = (at === -1 ? current : current.slice(0, at)).filter((line) => line.kind === "owner" || line.kind === "reply");
+              const key = quotedMessageKey(text, before.map((line) => ({ key: line.id, text: line.kind === "owner" ? splitQuote(line.text).text : replyBlocks(line.text, { streaming: false }).text })));
+              return key !== null && scrollToMessage(key);
+            },
+          },
+    [room?.slug, room?.name, environmentId, phone],
   );
   const onStop = useCallback(() => {
     if (room !== null) void stopRoom(room.slug).then((result) => (result.ok ? undefined : toast({ type: "error", title: result.error })));
@@ -451,16 +486,18 @@ export function RoomChatPage() {
           ? "Add a Bot to keep this room going"
           : null;
   const workingName = working ? faces.get(working.slug)?.name || working.slug : null;
+  const nameOf = (member: string) => faces.get(member)?.name || room.members.find((candidate) => candidate.slug === member)?.name || member;
   const needsYou = working !== null && (working.needsYou || (seatCards.get(working.slug) ?? []).length > 0);
-  // Where the message goes (design review 5, 9): after the member working, else to who it mentions or the lead; the cost while it runs.
-  const goes = working ? `Goes after ${workingName}` : wakesLine(room, draft.trim() ? draft : "", faces);
-  // The cost only while it runs (calm-ui §1.9): at rest the budget is the room menu's.
-  const footer = pauseCard !== null ? null : working ? `${goes} · ${shortTokens(room.budget.spent)} of ${shortTokens(room.budget.limit)} today` : goes;
+  // Where the message goes (design review 5, 9): after the member working, else to who it mentions,
+  // everyone, a Reply's Bot or the lead; with text, about what today comes to with it (research 25
+  // §6.5: the cost before you send). Nothing typed: who it goes to only (calm-ui §1.9).
+  const footer = pauseCard !== null ? null : working ? `Goes after ${workingName} · ${shortTokens(room.budget.spent)} of ${shortTokens(room.budget.limit)} today` : roomSendLine(room, draft, { replyTo: quote?.slug ?? null, nameOf });
   const owners = page.lines.filter((line) => line.kind === "owner").map((line) => line.text);
   const queuedTexts = page.lines.filter((line) => line.kind === "owner" && queuedIds.has(line.id)).map((line) => line.text);
   const queue = queuedTexts.length > 0 ? <RoomQueue after={workingName ?? "this one"} paused={lastBudget} texts={queuedTexts} /> : null;
 
   return (
+    <MessageActionsProvider value={messageActions}>
     <div className="relative flex min-h-0 flex-1 flex-col" data-room={room.slug} data-room-state={room.state} data-testid="room-view">
       {/* No title bar (calm-ui §1.9): the chat's pill, with the members' faces stacked, the room's
           name, its paused state when it is paused, and the room's menu (members, budget, Stop). */}
@@ -515,32 +552,13 @@ export function RoomChatPage() {
             </div>
           ) : null}
           {shown.map((line, index) => {
-            if (line.kind === "owner") {
-              return (
-                <div data-line={line.id} data-testid="room-owner" key={line.id}>
-                  <UserBubble text={line.text} />
-                </div>
-              );
-            }
+            if (line.kind === "owner") return <RoomOwnerMessage key={line.id} line={line} phone={phone} />;
             if (line.kind === "reply" && line.author.kind === "bot") {
               const face = faces.get(line.author.slug) ?? { ...FALLBACK, name: line.author.slug };
               const previous = shown[index - 1];
               const continued = previous?.kind === "reply" && previous.author.kind === "bot" && previous.author.slug === line.author.slug;
               // The reply without its card blocks (a handoff shows as its own line below).
-              const text = replyBlocks(line.text, { streaming: false }).text;
-              return (
-                <BotRow bot={face} header={continued ? null : { at: null }} key={line.id} testId="room-reply">
-                  {phone && !continued ? (
-                    <div className="mb-1 flex items-center gap-1.5 text-[13px] font-semibold text-strong">
-                      <BotAvatar color={face.color} shape={face.shape} size={18} />
-                      {face.name}
-                    </div>
-                  ) : null}
-                  <div data-author={line.author.slug} data-line={line.id} title={time(line.createdAt)}>
-                    <PeerMarkdown testId="room-reply-text" text={text} />
-                  </div>
-                </BotRow>
-              );
+              return <RoomBotMessage continued={continued} face={face} key={line.id} line={line} phone={phone} text={replyBlocks(line.text, { streaming: false }).text} />;
             }
             if (line.kind === "handoff" && line.handoff) {
               const from = faces.get(line.handoff.from)?.name || line.handoff.from;
@@ -594,15 +612,21 @@ export function RoomChatPage() {
                 </span>
               )
             }
-            mentions={room.members.map((member) => {
-              const face = faces.get(member.slug) ?? FALLBACK;
-              return { mention: member.mentionName, name: face.name || member.name, face: <BotAvatar color={face.color} shape={face.shape} size={20} /> };
-            })}
+            mentions={[
+              // Everyone first: every member, the lead last (bot-kit rooms scanMentions).
+              { mention: "everyone", name: "Everyone", face: <UsersIcon aria-hidden="true" className="size-5 text-muted-foreground" /> },
+              ...room.members.map((member) => {
+                const face = faces.get(member.slug) ?? FALLBACK;
+                return { mention: member.mentionName, name: face.name || member.name, face: <BotAvatar color={face.color} shape={face.shape} size={20} /> };
+              }),
+            ]}
             onSend={(text) => onSend(text)}
             onStop={onStop}
+            onQuoteRemove={() => setQuote(null)}
             onTextChange={setDraft}
             phone={phone}
             placeholder={`Message ${room.name}`}
+            quote={quote === null ? null : { text: quote.text, author: quote.author }}
             ref={composer}
             running={working !== null}
             runtimeLocked
@@ -614,5 +638,6 @@ export function RoomChatPage() {
       <BudgetDialog onOpenChange={(open) => setBudgetOpen(open ? (budgetOpen ?? "change") : null)} open={budgetOpen !== null} resume={budgetOpen === "resume"} room={room} />
       <DeleteDialog onOpenChange={setDeleteOpen} open={deleteOpen} room={room} />
     </div>
+    </MessageActionsProvider>
   );
 }

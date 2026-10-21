@@ -45,6 +45,7 @@ import { EDIT_GRANT_INSTANCE_ID } from "@open-bots/t3-adapter/editGrant";
 import { approvalActions, approvalKindLabel, approvalOutcomeLabel, approvalRequestView, webCallTitle, type ApprovalAction, type ApprovalRequestView } from "./approvals.ts";
 import { classifyConnectorTool, connectorActionLabel, connectorTool, isConnectorItem, type ConnectorApp, type ConnectorCatalog, type ConnectorClass } from "./connectors.ts";
 import { destinationShortLabel, safeText } from "./destination.ts";
+import { computerConfirmSummary, isComputerConfirmApproval } from "./computer.ts";
 import { CODEX_READ_ONLY_SHELL_NOTE, shellCommandWrites } from "./shellWrites.ts";
 import { displayRecipient, draftEditKey, draftEditKeyOfMessageId, draftNeedsFullInput, presentOutboundDraft, type OutboundDraft } from "./drafts.ts";
 import { baseName, dayCaption, dayKey, epochOf, formatClock, formatDuration } from "./format.ts";
@@ -53,6 +54,7 @@ import { failureReply, mayBecomeQuiet, planLimitLabel, planLimitReply, quietRepl
 import { ownerAttended, runOrigin, type RunOrigin } from "../handoffs/origin.ts";
 import type { DeliveredKind, HandoffRecord } from "../handoffs/record.ts";
 import { replyBlocks } from "./fenced.ts";
+import { isTidyUpMessage } from "./maintenance.ts";
 import { routineTitle } from "../routines/titles.ts";
 import { answerPreview } from "./questions.ts";
 import { describeSchedule, withScheduleZone } from "./schedule.ts";
@@ -82,6 +84,16 @@ export type BotFeedRow =
       readonly kind: "first-run";
       readonly key: string;
       readonly bubble: FirstRunBubble;
+    } & BotRowLayout)
+  | ({
+      /**
+       * An offer OpenBots makes in a Bot's home chat (bots/primary.ts: the primary Bot's Look ahead):
+       * its own words and an existing card, never a model turn. The deriver never makes one; the
+       * chat puts it after the thread's rows.
+       */
+      readonly kind: "offer";
+      readonly key: string;
+      readonly offer: "look-ahead";
     } & BotRowLayout)
   | {
       readonly kind: "user";
@@ -458,6 +470,11 @@ export interface FeedOptions {
    * by request id: null = it may be allowed, a string = why only Deny is offered. With the option
    * set, an approval that has no entry yet is shown Deny only ("checking"), never allowable early.
    */
+  /**
+   * The Bot's computer (docs/hld/computer-use.md): the host's newest pending ask's summary (`GET
+   * …/computer` `pending.at(-1).summary`), for a confirm card whose call carries none (Codex drops it).
+   */
+  readonly computerPendingSummary?: string | null;
   readonly approvalGate?: {
     readonly verdicts: ReadonlyMap<string, string | null>;
     /** Requests whose "Allow this session" the gate refuses (Allow once only). */
@@ -905,6 +922,37 @@ export function createBotFeedDeriver() {
       const gateRefusal = gate === null ? null : gate.verdicts.has(approval.requestId) ? (gate.verdicts.get(approval.requestId) ?? null) : CODEX_GATE_CHECKING;
       // codex-bots' shell is read-only (FI-11): a command that writes would fail; say so, block nothing.
       const readOnlyShell = gate !== null && !viaQuestion && approval.requestKind === "command" && shown?.isCommand === true && shellCommandWrites(shown.text) ? CODEX_READ_ONLY_SHELL_NOTE : null;
+      // The Bot's own browser asking to go ahead (CONTRACT M3): its summary, never the provider's
+      // prompt or the call's input (Claude's carries the token), on the card or in View full request.
+      if (!viaQuestion && isComputerConfirmApproval(approval, tool?.kind === "tool" ? { toolName, sourceKey } : null)) {
+        const summary = computerConfirmOfLink(link) ?? options.computerPendingSummary ?? null;
+        bot(approvalItem, runId, {
+          kind: "approval",
+          key: `request:${approval.requestId}`,
+          approval,
+          title: COMPUTER_CONFIRM_TITLE,
+          subtitle: "",
+          detail: summary ?? COMPUTER_CONFIRM_NO_SUMMARY,
+          detailIsCommand: false,
+          meta: null,
+          app: null,
+          toolName,
+          connector: false,
+          toolClass: null,
+          web: null,
+          actions: gateRefusal !== null
+            ? [{ decision: "decline", label: "Deny", tone: "secondary", warning: null } as const]
+            : approvalActions({ options: approval.options, sessionAllowed: false, editsForSession: false, requestKind: approval.requestKind }),
+          via: "approval",
+          answers: null,
+          note: gateRefusal ?? handoffNote,
+          request: { tool: "Computer", kind: approval.requestKind, prompt: null, inputLabel: summary === null ? null : "Asks", input: summary, inputTruncated: false },
+          toolItemId: tool?.id ?? null,
+          needsFullInput: false,
+          ended,
+        });
+        return;
+      }
       const appLabel = connector?.app.label ?? approval.appName;
       bot(approvalItem, runId, {
         kind: "approval",
@@ -1058,6 +1106,12 @@ export function createBotFeedDeriver() {
             item.creationSource !== "server" &&
             isIntroMessage(item.text)
           ) {
+            break;
+          }
+          // The owner's Tidy up (`/compact`, chat/maintenance.ts): a chip, never a "/compact" bubble.
+          // Another agent's or the server's stays a bubble with its attribution.
+          if (isTidyUpMessage(item.text, item.attachments.length) && item.createdBy !== "agent" && !item.senderThreadId && item.creationSource !== "server") {
+            center(item, { kind: "chip", key: `chip:${item.id}`, icon: "compaction", text: "You tidied up this chat", strong: null, detail: formatClock(item.startedAt ?? item.updatedAt, options.locale, options.timeZone), tone: "default", more: null, tag: "tidy-up" });
             break;
           }
           pre.push({
@@ -1287,7 +1341,7 @@ export function createBotFeedDeriver() {
               key: `outcome:${item.id}`,
               icon: allowed ? "allowed" : decision === "decline" ? "denied" : "ended",
               text: ruleText ?? (auto !== null ? "Allowed (this session)" : allowed ? (decision === "accept" ? (options.ruleSavedFrom?.has(item.requestId) === true ? "Always allowed" : "Allowed once") : "Allowed for the session") : decision === "decline" ? "Denied" : stopped ? "Stopped before you answered" : "Not answered"),
-              detail: byRule !== null ? (byRule.summary ?? approvalOutcomeDetail(connector, link, item.prompt)) : auto !== null ? editedDetail(auto, link) : approvalOutcomeDetail(connector, link, item.prompt),
+              detail: byRule !== null ? (byRule.summary ?? approvalOutcomeDetail(connector, link, item.prompt, item)) : auto !== null ? editedDetail(auto, link) : approvalOutcomeDetail(connector, link, item.prompt, item),
               app: connector?.app ?? null,
               // Stopped (or its run ended) before anyone answered: "Allow next time" can still save its rule.
               ...(!allowed && decision !== "decline" ? { closedRequestId: item.requestId } : {}),
@@ -1478,7 +1532,7 @@ export function createBotFeedDeriver() {
           });
           break;
         case "compaction":
-          // A step in the fold ("Compacted context"): a centered chip would split the turn.
+          // A step in the fold ("Tidied up"): a centered chip would split the turn.
           if (!isLiveItem(item)) pushStep(item);
           break;
         case "handoff":
@@ -1562,6 +1616,8 @@ export function createBotFeedDeriver() {
     for (const queued of chat.queue.messages) echoed.add(queued.messageId);
     for (const local of options.localMessages ?? []) {
       if (echoed.has(local.messageId)) continue;
+      // A Tidy up on its way: the run's own step says "Tidying up" (no "/compact" bubble).
+      if (isTidyUpMessage(local.text) && local.status === "sending") continue;
       pre.push({
         bot: false,
         runId: null,
@@ -1808,10 +1864,25 @@ export function foldsWithTurn(row: Pick<BotFeedRow, "kind"> & { readonly icon?: 
   return false;
 }
 
+/** The computer's confirm card (CONTRACT M3): the same words on Claude and Codex. */
+export const COMPUTER_CONFIRM_TITLE = "Allow this in the browser?";
+/** When neither the call nor the host says what it would do (never the provider's prompt). */
+export const COMPUTER_CONFIRM_NO_SUMMARY = "Your Bot wants to go ahead in its browser.";
+
+/** The confirm's summary from its linked call's input (`preview_confirm {token, summary}`), or null. */
+function computerConfirmOfLink(link: ApprovalToolLink | null): string | null {
+  const tool = link?.tool ?? null;
+  return tool?.kind === "tool" && tool.input.kind === "object" ? computerConfirmSummary(tool.input.value) : null;
+}
+
 /** What a resolved approval was about, for its outcome line: the app's action, "Run …", "Edit MEMORY.md". */
-function approvalOutcomeDetail(connector: ReturnType<typeof connectorTool>, link: ApprovalToolLink | null, prompt: string | null): string | null {
+function approvalOutcomeDetail(connector: ReturnType<typeof connectorTool>, link: ApprovalToolLink | null, prompt: string | null, approval?: { readonly requestKind: string; readonly appName: string | null; readonly nativeId: string | null }): string | null {
   if (connector) return capitalize(connectorActionLabel(connector, "present"));
   const tool = link?.tool ?? null;
+  // The computer's confirm: "Allowed once · Open shop.example?", never its prompt or token.
+  if (isComputerConfirmApproval({ requestKind: approval?.requestKind ?? "", prompt, appName: approval?.appName ?? null, nativeId: approval?.nativeId ?? null }, tool?.kind === "tool" ? { toolName: tool.toolName, sourceKey: tool.toolSource?.key ?? null } : null)) {
+    return computerConfirmOfLink(link);
+  }
   if (tool?.kind === "file_change") {
     const first = tool.paths[0] ?? tool.fileName;
     return `Edit ${baseName(first)}${tool.paths.length > 1 ? ` +${tool.paths.length - 1}` : ""}`;

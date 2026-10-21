@@ -29,7 +29,8 @@ export interface RoomView {
   readonly working: { readonly slug: string; readonly round: number; readonly since: string | null; readonly needsYou: boolean } | null;
   /** Members still to answer in this exchange, in order. */
   readonly pending: ReadonlyArray<string>;
-  readonly budget: { readonly day: string; readonly spent: number; readonly estimated: number; readonly limit: number };
+  /** `perTurn`: what one more turn likely costs (bot-kit rooms `wakeEstimate`: today's median, else 20k). */
+  readonly budget: { readonly day: string; readonly spent: number; readonly estimated: number; readonly limit: number; readonly perTurn: number };
   readonly updatedAt: string | null;
 }
 
@@ -93,7 +94,7 @@ export function normalizeRoomView(raw: unknown): RoomView | null {
     queued: (Array.isArray(router.queued) ? router.queued : []).filter((id): id is string => typeof id === "string"),
     working,
     pending: (Array.isArray(raw.pending) ? raw.pending : []).filter((slug): slug is string => typeof slug === "string"),
-    budget: { day: str(budget.day) ?? "", spent: num(budget.spent), estimated: num(budget.estimated), limit: num(budget.limit) },
+    budget: { day: str(budget.day) ?? "", spent: num(budget.spent), estimated: num(budget.estimated), limit: num(budget.limit), perTurn: num(budget.perTurn) > 0 ? num(budget.perTurn) : 20_000 },
     updatedAt: str(raw.updatedAt),
   };
 }

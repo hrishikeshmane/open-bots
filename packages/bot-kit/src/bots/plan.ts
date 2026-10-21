@@ -503,6 +503,8 @@ export function newBotState(input: {
   readonly intro?: boolean;
   /** OpenBot (templates OPENBOT_TEMPLATE): its scripted first run starts at the owner's name. */
   readonly firstRun?: boolean;
+  /** The roster's star (bots/primary.ts); absent: OpenBot is starred when it's made, other Bots aren't. */
+  readonly primary?: boolean;
 }): BotState {
   const { plan, now } = input;
   return decodeBotState({
@@ -514,7 +516,7 @@ export function newBotState(input: {
     homeThreadId: input.homeThreadId,
     previousThreadIds: [],
     placement: plan.placement,
-    primary: false,
+    primary: input.primary ?? input.firstRun === true,
     providerInstanceId: plan.model.instanceId,
     model: plan.model.model,
     install: {

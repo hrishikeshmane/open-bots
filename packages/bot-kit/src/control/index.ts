@@ -16,12 +16,28 @@ import type { FileArea, FileEntry } from "../files/index.ts";
 import { normalizeHandoffRecords, type HandoffRecord } from "../handoffs/record.ts";
 import { normalizeHandoffSettings, type HandoffSettings } from "../handoffs/policy.ts";
 import { normalizeRoomLines, normalizeRoomView, type RoomLine, type RoomView } from "./rooms.ts";
+import { frameFromHeaders, normalizeComputerInfo, type ComputerController, type ComputerFrame, type ComputerInfo } from "./computer.ts";
+import type { ComputerStreamInput } from "@open-bots/t3-adapter/types";
 
 export * from "./rooms.ts";
 
 import type { NotificationsInfo, NotificationsSaved, PushConfigInput, PushTestResult, WebPushSubscribeInput, WebPushSubscriptionView } from "../notify/config.ts";
 
 export type { NotificationsInfo, NotificationsSaved, PushConfigInput, PushTestResult, WebPushSubscribeInput, WebPushSubscriptionView } from "../notify/config.ts";
+
+/** What POST /v1/bots/:bot/fresh-start answers. */
+export interface FreshStartResult {
+  readonly homeThreadId: string;
+  readonly previousThreadId: string;
+  /** The old chat's new name ("Before 21 Oct"). */
+  readonly earlierTitle: string;
+  /** The routines now bound to the new home chat. */
+  readonly routinesMoved: ReadonlyArray<string>;
+  /** The stored state's revision after the write. */
+  readonly revision: string | null;
+  /** This request had gone through before (a retry). */
+  readonly alreadyDone: boolean;
+}
 
 /** `GET /v1/handoffs?bot=` (bot-kit handoffs): the ledger's records for one Bot, or with `?open=1` every Bot's open ones, the settings, the install's zone. */
 export interface HandoffList {
@@ -106,6 +122,8 @@ export interface BotsProviderInfo {
   readonly devWithClaude?: boolean | null;
   /** A dev launcher's QA instances whose cards get "Always allow" offers too (dock-e2e); empty otherwise. */
   readonly devRuleOfferInstances?: ReadonlyArray<string>;
+  /** A dev launcher's QA instances that get Tidy up too (fresh-start-e2e); empty otherwise. */
+  readonly devCompactInstances?: ReadonlyArray<string>;
   /** The Bots sign in through inherited Amazon Bedrock (`CLAUDE_CODE_USE_BEDROCK`); false or absent otherwise. */
   readonly bedrock?: boolean;
   /**
@@ -404,6 +422,7 @@ export function normalizeBotsProviderInfo(raw: unknown): BotsProviderInfo {
       .map((entry) => ({ name: text(entry.name), value: text(entry.value) })),
     devWithClaude: typeof info.devWithClaude === "boolean" ? info.devWithClaude : null,
     devRuleOfferInstances: (Array.isArray(info.devRuleOfferInstances) ? info.devRuleOfferInstances : []).filter((entry): entry is string => typeof entry === "string"),
+    devCompactInstances: (Array.isArray(info.devCompactInstances) ? info.devCompactInstances : []).filter((entry): entry is string => typeof entry === "string"),
     bedrock: info.bedrock === true,
     savedRules: {
       broken: records(record(info.savedRules).broken)
@@ -1104,6 +1123,48 @@ export function makeControlClient(options: ControlClientOptions) {
     return result.ok ? { ok: true, value: normalizeHandoffRecords([record(result.value).record])[0] ?? null } : result;
   }
 
+  async function failure(response: Response, method: string, path: string): Promise<Extract<ControlResult<never>, { ok: false }>> {
+    const type = response.headers.get("content-type") ?? "";
+    const body = type.includes("json") ? ((await response.json().catch(() => null)) as { error?: string; code?: string; reason?: string; detail?: unknown } | null) : null;
+    return {
+      ok: false,
+      status: response.status,
+      error: body?.error ?? `${method} ${path} failed (${response.status})`,
+      ...(typeof body?.code === "string" ? { code: body.code } : {}),
+      ...(typeof body?.reason === "string" ? { reason: body.reason } : {}),
+      ...(body?.detail !== null && typeof body?.detail === "object" && !Array.isArray(body.detail) ? { detail: body.detail as Record<string, unknown> } : {}),
+    };
+  }
+
+  /**
+   * `GET /v1/bots/:bot/computer/frame?after=N`: a long-poll (the launcher holds it up to 25 s) for a
+   * frame newer than `after`: the frame, or null when nothing newer came (204). `signal` drops it.
+   */
+  async function computerFrame(botId: string, after: number, init: { readonly signal?: AbortSignal } = {}): Promise<ControlResult<ComputerFrame | null>> {
+    const path = `/v1/bots/${segment(botId)}/computer/frame?after=${Math.max(-1, Math.trunc(after))}`;
+    let response: Response;
+    try {
+      response = await doFetch(`${base}${path}`, { method: "GET", headers: { authorization: `Bearer ${options.token}` }, ...(init.signal ? { signal: init.signal } : {}) });
+    } catch {
+      return { ok: false, status: 0, error: "Can't reach your computer right now: the OpenBots launcher didn't answer.", code: "unreachable" };
+    }
+    if (response.status === 204) return { ok: true, value: null };
+    if (!response.ok) return failure(response, "GET", path);
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await response.arrayBuffer());
+    } catch {
+      return { ok: false, status: 0, error: "Can't reach your computer right now: the OpenBots launcher didn't answer.", code: "unreachable" };
+    }
+    const frame = frameFromHeaders(response.headers, bytes);
+    return frame === null ? { ok: false, status: 502, error: "The launcher's frame didn't read." } : { ok: true, value: frame };
+  }
+
+  const computerInfo = async (pending: Promise<ControlResult<unknown>>): Promise<ControlResult<ComputerInfo>> => {
+    const result = await pending;
+    return result.ok ? { ok: true, value: normalizeComputerInfo(result.value) } : result;
+  };
+
   async function call<A>(
     method: string,
     path: string,
@@ -1132,17 +1193,7 @@ export function makeControlClient(options: ControlClientOptions) {
       return { ok: false, status: 0, error: "Can't reach your computer right now: the OpenBots launcher didn't answer.", code: "unreachable" };
     }
     const type = response.headers.get("content-type") ?? "";
-    if (!response.ok) {
-      const body = type.includes("json") ? ((await response.json().catch(() => null)) as { error?: string; code?: string; reason?: string; detail?: unknown } | null) : null;
-      return {
-        ok: false,
-        status: response.status,
-        error: body?.error ?? `${method} ${path} failed (${response.status})`,
-        ...(typeof body?.code === "string" ? { code: body.code } : {}),
-        ...(typeof body?.reason === "string" ? { reason: body.reason } : {}),
-        ...(body?.detail !== null && typeof body?.detail === "object" && !Array.isArray(body.detail) ? { detail: body.detail as Record<string, unknown> } : {}),
-      };
-    }
+    if (!response.ok) return failure(response, method, path);
     if (type.includes("json")) return { ok: true, value: (await response.json()) as A, etag: response.headers.get("etag") };
     return { ok: true, value: new Uint8Array(await response.arrayBuffer()) as A, mime: response.headers.get("x-openbots-mime") };
   }
@@ -1238,11 +1289,11 @@ export function makeControlClient(options: ControlClientOptions) {
     },
     /** Rooms (docs/hld/handoffs-rooms.md "Rooms phase 1 (v0.5)", R11). */
     rooms: {
-      list: async (): Promise<ControlResult<{ readonly rooms: ReadonlyArray<RoomView>; readonly max: number }>> => {
+      list: async (): Promise<ControlResult<{ readonly rooms: ReadonlyArray<RoomView>; readonly max: number; readonly maxBots: number }>> => {
         const result = await call<unknown>("GET", "/v1/rooms");
         if (!result.ok) return result;
         const value = record(result.value);
-        return { ok: true, value: { rooms: (Array.isArray(value.rooms) ? value.rooms : []).map(normalizeRoomView).filter((room): room is RoomView => room !== null), max: typeof value.max === "number" ? value.max : 8 } };
+        return { ok: true, value: { rooms: (Array.isArray(value.rooms) ? value.rooms : []).map(normalizeRoomView).filter((room): room is RoomView => room !== null), max: typeof value.max === "number" ? value.max : 8, maxBots: typeof value.maxBots === "number" ? value.maxBots : 6 } };
       },
       get: async (slug: string): Promise<ControlResult<RoomView>> => roomResult(await call<unknown>("GET", `/v1/rooms/${segment(slug)}`)),
       create: async (input: { readonly name: string; readonly purpose?: string; readonly bots: ReadonlyArray<string>; readonly lead: string; readonly budget?: number }): Promise<ControlResult<RoomView>> =>
@@ -1254,7 +1305,8 @@ export function makeControlClient(options: ControlClientOptions) {
         const result = await call<unknown>("GET", `/v1/rooms/${segment(slug)}/log${since === null ? "" : `?since=${encodeURIComponent(since)}`}`);
         return result.ok ? { ok: true, value: normalizeRoomLines(result.value) } : result;
       },
-      post: async (slug: string, message: { readonly id: string; readonly text: string }): Promise<ControlResult<{ readonly unknown: ReadonlyArray<{ readonly name: string; readonly reason: string }> }>> => {
+      /** `replyTo`: the member's reply this answers (Reply): with no mention, only its Bot wakes. */
+      post: async (slug: string, message: { readonly id: string; readonly text: string; readonly replyTo?: string | undefined }): Promise<ControlResult<{ readonly unknown: ReadonlyArray<{ readonly name: string; readonly reason: string }> }>> => {
         const result = await call<unknown>("POST", `/v1/rooms/${segment(slug)}/messages`, { json: message });
         if (!result.ok) return result;
         const value = record(result.value);
@@ -1485,6 +1537,15 @@ export function makeControlClient(options: ControlClientOptions) {
     deleteBotChat: (botId: string, threadId: string) =>
       call<{ readonly deleted: boolean; readonly transcripts: BotTranscriptsRemoval }>("DELETE", `/v1/bots/${segment(botId)}/chats/${segment(threadId)}`),
     /**
+     * Start fresh (bots/freshStart.ts): a new, empty home chat `newThreadId` (the caller picks it,
+     * so the same request again is the same result), the home chat the owner saw being
+     * `expectHome`. The launcher checks both chats are the Bot's, pins the new one, writes the
+     * state over its revision, moves the home-bound routines, then unpins the old chat and renames
+     * it "Before 21 Oct". 409 when the home changed meanwhile or the chat is busy.
+     */
+    freshStart: (botId: string, input: { readonly expectHome: string; readonly newThreadId: string }) =>
+      call<FreshStartResult>("POST", `/v1/bots/${segment(botId)}/fresh-start`, { json: { expectHome: input.expectHome, newThreadId: input.newThreadId } }),
+    /**
      * A memory file of the Bot's folder (`MEMORY.md`, `memory/…/<name>.md`), never through a
      * symlink: its contents and revision (404 when missing, 403 when a link is on the way).
      */
@@ -1549,6 +1610,20 @@ export function makeControlClient(options: ControlClientOptions) {
     removeUpload: (botId: string, name: string) => call<{ readonly removed: string }>("DELETE", `/v1/bots/${segment(botId)}/files/inbox/${segment(name)}`),
     /** Drops a deleted Bot's caps and counts (the delete flow), so a new Bot on its slug starts on the defaults. */
     removeBotLimits: (botId: string) => call<{ readonly removed: { readonly config: boolean; readonly ledger: boolean } }>("DELETE", `/v1/bots/${segment(botId)}/limits`),
+    /** A Bot's own browser (./computer.ts; docs/hld/computer-use.md). */
+    computer: {
+      /** GET: on or off, the site, who holds control, signed-in sites, pending asks, the last steps. 503: no computer in this launcher. */
+      status: (botId: string) => computerInfo(call<unknown>("GET", `/v1/bots/${segment(botId)}/computer`)),
+      /** PUT {enabled}: On/Off (the computer only: 403 `local_only` on a phone). */
+      setEnabled: (botId: string, enabled: boolean) => computerInfo(call<unknown>("PUT", `/v1/bots/${segment(botId)}/computer`, { json: { enabled } })),
+      frame: computerFrame,
+      /** POST input: Take over, Give back, and the owner's pointer, keys and text while holding control (409 otherwise). */
+      input: (botId: string, input: ComputerStreamInput) => call<{ readonly controller: ComputerController }>("POST", `/v1/bots/${segment(botId)}/computer/input`, { json: input }),
+      /** GET shots/:name: a chat screenshot's JPEG bytes (404: none). */
+      shot: (botId: string, name: string) => call<Uint8Array>("GET", `/v1/bots/${segment(botId)}/computer/shots/${segment(name)}`),
+      /** DELETE profile: Sign out of every site (the Bot's browser closes and forgets its cookies). */
+      signOut: (botId: string) => call<{ readonly signedIn: ReadonlyArray<string> }>("DELETE", `/v1/bots/${segment(botId)}/computer/profile`),
+    },
     /** Phones over remote access (./devices.ts; docs/hld/phone-loop.md §7.6). */
     devices: {
       /** This credential: its scopes, and its device when it is a phone's. */
@@ -1584,4 +1659,5 @@ export function uploadSegment(name: string): string {
 }
 
 export * from "./codexBots.ts";
+export * from "./computer.ts";
 export * from "./devices.ts";
