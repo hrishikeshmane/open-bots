@@ -45,6 +45,8 @@ const { values } = parseArgs({
     "t3-port": { type: "string", default: "4921" },
     "control-port": { type: "string", default: "4922" },
     out: { type: "string", default: "/tmp/v05-calendar-shots" },
+    // Where the cost shots go (c-routine-cost-*): wave 3's folder unless told.
+    shots: { type: "string", default: "/tmp/wave3-shots" },
     keep: { type: "boolean", default: false },
   },
 });
@@ -308,13 +310,13 @@ try {
   const costsRead = (label: string) =>
     json(label, `return { rows: [...document.querySelectorAll('[data-testid=routine-row]')].map((row) => ({ id: row.dataset.routineId, cost: row.querySelector('[data-testid=routine-cost]')?.textContent ?? null, title: row.getAttribute('title') })), week: document.querySelector('[data-testid=routines-week-total]')?.textContent ?? null };`);
   const weekCostRead = (label: string) =>
-    json(label, `return [...document.querySelectorAll('[data-testid=week-run][data-routine-id="${lunchId}"]')].map((el) => ({ cost: el.dataset.cost ?? null, title: el.title, inline: el.querySelector('[data-testid=week-run-cost]')?.textContent ?? null, shown: (() => { const span = el.querySelector('[data-testid=week-run-cost]'); return span !== null && span.offsetParent !== null; })() }));`);
+    json(label, `return [...document.querySelectorAll('[data-testid=week-run][data-routine-id="${lunchId}"]')].map((el) => ({ cost: el.dataset.cost ?? null, title: el.title, inline: el.querySelector('[data-testid=week-run-cost]')?.textContent ?? null, shown: (() => { const span = el.querySelector('[data-testid=week-run-cost]'); return span !== null && span.offsetParent !== null; })(), fits: (() => { const span = el.querySelector('[data-testid=week-run-cost]'); if (span === null || span.offsetParent === null) return null; const box = span.getBoundingClientRect(); const block = el.getBoundingClientRect(); return { whole: span.scrollWidth <= span.clientWidth + 1, inside: box.right <= block.right + 1 && box.right <= innerWidth, tooltip: span.title }; })() }));`);
   // The wave's shots: Details › Routines with the costs, both themes (scrolled to Lunch reminder's row).
-  fs.mkdirSync("/tmp/wave3-shots", { recursive: true });
+  fs.mkdirSync(values.shots!, { recursive: true });
   // Routines sit under the pane's "More" fold: open it first.
   const openMore = "document.querySelectorAll('[data-testid=details-more]:not([data-open]) [data-testid=details-more-toggle]').forEach((toggle) => toggle.click()); await new Promise((resolve) => setTimeout(resolve, 500));";
   const toLunch = { eval: `(async () => { ${openMore} document.querySelector('[data-testid=routine-row][data-routine-id="${lunchId}"]')?.scrollIntoView({ block: 'center' }); return 'noop'; })()` };
-  const costShots = (width: string) => [toLunch, ...theme(false), { sleep: 400 }, { screenshot: `/tmp/wave3-shots/c-routine-cost-${width}-light.png` }, ...theme(true), { sleep: 400 }, { screenshot: `/tmp/wave3-shots/c-routine-cost-${width}-dark.png` }];
+  const costShots = (width: string) => [toLunch, ...theme(false), { sleep: 400 }, { screenshot: path.join(values.shots!, `c-routine-cost-${width}-light.png`) }, ...theme(true), { sleep: 400 }, { screenshot: path.join(values.shots!, `c-routine-cost-${width}-dark.png`) }];
   const sampleDaily = ids.get("Standup notes")!;
   const sampleEvery = ids.get("Price watch")!;
   const tap = (id: string, label: string) => [
@@ -380,10 +382,10 @@ try {
     json("dialog-cost", "return document.querySelector('[data-testid=routine-dialog-cost]')?.textContent ?? null;"),
     ...theme(false),
     { sleep: 400 },
-    { screenshot: "/tmp/wave3-shots/c-routine-cost-calendar-1440-light.png" },
+    { screenshot: path.join(values.shots!, "c-routine-cost-calendar-1440-light.png") },
     ...theme(true),
     { sleep: 400 },
-    { screenshot: "/tmp/wave3-shots/c-routine-cost-calendar-1440-dark.png" },
+    { screenshot: path.join(values.shots!, "c-routine-cost-calendar-1440-dark.png") },
     { press: "Escape" },
     { sleep: 600 },
     { click: "[data-testid=routines-week-open]" },
@@ -424,10 +426,10 @@ try {
     { eval: `document.querySelector('[data-testid=week-run][data-routine-id="${lunchId}"]')?.scrollIntoView({ block: 'center' }), 'noop'` },
     ...theme(false),
     { sleep: 400 },
-    { screenshot: "/tmp/wave3-shots/c-routine-cost-calendar-390-light.png" },
+    { screenshot: path.join(values.shots!, "c-routine-cost-calendar-390-light.png") },
     ...theme(true),
     { sleep: 400 },
-    { screenshot: "/tmp/wave3-shots/c-routine-cost-calendar-390-dark.png" },
+    { screenshot: path.join(values.shots!, "c-routine-cost-calendar-390-dark.png") },
     { press: "Escape" },
     { sleep: 600 },
     // The budget line: a message from the Bot's chat carries it to the agent; the bubble shows the words only.
@@ -541,10 +543,12 @@ try {
     check(`${width}: Morning brief (caught up, no tokens reported) says so; a routine that never ran says nothing`, read?.rows.find((row) => row.id === briefId)?.cost === "Tokens not reported" && read.rows.find((row) => row.id === ids.get("Standup notes"))?.cost === null, read?.rows.filter((row) => row.id === briefId || row.id === ids.get("Standup notes")));
     check(`${width}: "This week" sums the last 7 days ("${weekText}")`, weekText !== null && read?.week !== null && read?.week !== undefined && weekTexts.has(read.week), { shown: read?.week, api: [...weekTexts] });
   }
-  const wideCost = (seen.get("week-cost-1440") as Array<{ cost: string | null; title: string; inline: string | null; shown: boolean }> | undefined) ?? [];
-  const phoneCost = (seen.get("week-cost-390") as Array<{ cost: string | null; title: string; inline: string | null; shown: boolean }> | undefined) ?? [];
+  const wideCost = (seen.get("week-cost-1440") as Array<{ cost: string | null; title: string; inline: string | null; shown: boolean; fits: { whole: boolean; inside: boolean; tooltip: string } | null }> | undefined) ?? [];
+  const phoneCost = (seen.get("week-cost-390") as Array<{ cost: string | null; title: string; inline: string | null; shown: boolean; fits: { whole: boolean; inside: boolean; tooltip: string } | null }> | undefined) ?? [];
   check("1440: Lunch reminder's calendar blocks carry its cost in their tooltip (not on the block)", wideCost.length > 0 && wideCost.every((block) => block.cost === costText && block.title.endsWith(` · ${costText}`) && !block.shown), wideCost);
-  check("390: the same blocks say it after the name (a phone has no hover)", phoneCost.length > 0 && phoneCost.every((block) => block.shown && block.inline === ` · ${costShort(lunchCost)}`), phoneCost);
+  check("390: the same blocks say it under the name (a phone has no hover)", phoneCost.length > 0 && phoneCost.every((block) => block.shown && block.inline === costShort(lunchCost)), phoneCost);
+  // Wave 4 C: the phone's cost line reads in full (wave 3 cut it, "avg 10…"), inside its block, with the words as a tooltip.
+  check("390: the cost line reads in full inside its block, the tooltip in words", phoneCost.length > 0 && phoneCost.every((block) => block.fits?.whole === true && block.fits.inside && block.fits.tooltip.includes("Last run: 12,400 weighted tokens.")), phoneCost.map((block) => block.fits));
   check("its dialog (from a block) says what its runs cost", seen.get("dialog-cost") === "Last run: 12,400 weighted tokens. 7-day average: 10,467 over 3 runs.", seen.get("dialog-cost"));
   const bubble = seen.get("budget-bubble") as { count: number; text: string | null; leaks: boolean } | undefined;
   check("the chat's bubble shows the owner's words only, no budget line anywhere in the bubbles", bubble?.count === 1 && (bubble.text ?? "").includes(BUDGET_ASK) && !bubble.leaks, bubble);

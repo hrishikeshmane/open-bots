@@ -19,6 +19,8 @@ export * from "./punycode.ts";
 export * from "./disclosure.ts";
 export * from "./dock.ts";
 export * from "./drafts.ts";
+export * from "./draftEdit.ts";
+export * from "./wordDiff.ts";
 export * from "./events.ts";
 export * from "./feed.ts";
 export * from "./format.ts";

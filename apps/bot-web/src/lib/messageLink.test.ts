@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { messageIdFromHash, messagePath, withoutMessageHash } from "./messageLink";
+import { isChatPath, messageIdFromHash, messagePath, withoutMessageHash } from "./messageLink";
 
 describe("messagePath", () => {
   it("links a home-chat message and a side-chat message", () => {
@@ -22,5 +22,20 @@ describe("withoutMessageHash", () => {
     expect(withoutMessageHash("#message=m-1&x=1")).toBe("#x=1");
     expect(withoutMessageHash("#other")).toBe("#other");
     expect(withoutMessageHash("")).toBe("");
+  });
+});
+
+describe("isChatPath", () => {
+  it("knows the home chat's address and a side chat's, in either spelling of its id", () => {
+    expect(isChatPath("/bots/inbox", { slug: "inbox", threadId: null })).toBe(true);
+    expect(isChatPath("/bots/inbox/", { slug: "inbox", threadId: null })).toBe(true);
+    expect(isChatPath("/bots/inbox/chats/t-9", { slug: "inbox", threadId: null })).toBe(false);
+    expect(isChatPath("/bots/inbox/chats/t-9", { slug: "inbox", threadId: "t-9" })).toBe(true);
+    expect(isChatPath("/bots/inbox/chats/~abc", { slug: "inbox", threadId: "thread:abc" })).toBe(true);
+    expect(isChatPath("/bots/inbox/chats/thread%3Aabc", { slug: "inbox", threadId: "thread:abc" })).toBe(true);
+    expect(isChatPath("/bots/inbox/chats/t-8", { slug: "inbox", threadId: "t-9" })).toBe(false);
+    expect(isChatPath("/bots/inbox", { slug: "inbox", threadId: "t-9" })).toBe(false);
+    expect(isChatPath("/bots/other", { slug: "inbox", threadId: null })).toBe(false);
+    expect(isChatPath("/bots/inbox/files", { slug: "inbox", threadId: null })).toBe(false);
   });
 });

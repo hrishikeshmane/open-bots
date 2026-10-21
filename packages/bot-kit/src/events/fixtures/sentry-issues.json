@@ -1,0 +1,24 @@
+{
+  "structuredContent": {
+    "issues": [
+      {
+        "id": "4501",
+        "shortId": "WEB-3F",
+        "title": "TypeError: Cannot read properties of undefined",
+        "culprit": "app/checkout.ts",
+        "permalink": "https://acme.sentry.io/issues/4501/",
+        "firstSeen": "2026-10-21T09:40:00Z",
+        "lastSeen": "2026-10-21T09:41:00Z",
+        "project": { "slug": "web", "name": "Web" }
+      },
+      {
+        "id": "4502",
+        "shortId": "API-1",
+        "title": "Timeout talking to the database",
+        "permalink": "https://acme.sentry.io/issues/4502/",
+        "firstSeen": "2026-10-21T09:42:00Z",
+        "project": { "slug": "api" }
+      }
+    ]
+  }
+}

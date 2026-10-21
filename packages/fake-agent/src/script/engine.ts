@@ -39,6 +39,11 @@ export interface ScriptHost<E> {
     tool: string,
     args: Readonly<Record<string, unknown>>,
   ) => Effect.Effect<T3ToolResult, E>;
+  /**
+   * A live MCP call (`mcp` steps with `"live": true`): the session folder's `.mcp.json` server
+   * (bot-mcp.ts in the agent). Absent: a live step fails with that reason.
+   */
+  readonly callMcp?: (server: string, tool: string, args: Readonly<Record<string, unknown>>) => Effect.Effect<T3ToolResult, E>;
   readonly sleep: (ms: number) => Effect.Effect<void, E>;
   /** True once T3 sent `session/cancel` for this prompt (Stop). */
   readonly isCancelled: () => boolean;
@@ -295,11 +300,20 @@ export function runScript<E>(ops: Ops, host: ScriptHost<E>, context: RunContext)
         yield* host.update({ sessionUpdate: "tool_call_update", toolCallId, status: "in_progress" });
         if (yield* wait(spec.ms)) return CANCELLED;
       }
+      // A live call: what the server answered is the output (Claude reports it the same way).
+      let status = spec.status;
+      let rawOutput = spec.rawOutput;
+      if (spec.live !== undefined) {
+        const answer = host.callMcp === undefined ? ({ ok: false, reason: "this host can't make live MCP calls" } as const) : yield* host.callMcp(spec.live.server, spec.live.tool, spec.live.arguments);
+        const isError = answer.ok && (answer.result as { isError?: unknown } | null)?.isError === true;
+        status = answer.ok && !isError ? "completed" : "failed";
+        rawOutput = answer.ok ? { result: answer.result } : { error: { message: answer.reason } };
+      }
       yield* host.update({
         sessionUpdate: "tool_call_update",
         toolCallId,
-        status: spec.status,
-        ...(spec.rawOutput === undefined ? {} : { rawOutput: spec.rawOutput as AcpSchema.ToolCallUpdate["rawInput"] }),
+        status,
+        ...(rawOutput === undefined ? {} : { rawOutput: rawOutput as AcpSchema.ToolCallUpdate["rawInput"] }),
         ...(spec.content === undefined ? {} : { content: spec.content as AcpSchema.ToolCallUpdate["content"] }),
       } as SessionUpdate);
       return accepted ? yield* branch(spec.onAccept) : null;

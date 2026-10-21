@@ -28,6 +28,9 @@
 //   S4 "Asks first" is in every chat's pill (the shield's name; in words whenever a rule acts);
 //   S5 a red sandbox never hides only in Advanced (Home's banner names it, outside Settings);
 //   S6 rule-driven actions and provenance never fold ("Sent by your rule", the peer label).
+//   10. (wave 4 C) a long routine's cost line fits a phone: in the Bot sheet's Routines row and the
+//      week calendar at 390 the cost reads inside its row (cut with a tooltip if it must), the page
+//      never scrolls sideways. It runs last, so the counts and checks above see no routine.
 // Element counts (each visible control once, plus text, icons and dots outside controls; message text
 // excluded) for Home, chats and the phone, at 1440 and 390. Shots at 1440 and 390, dark and light.
 //
@@ -48,6 +51,8 @@ import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/pla
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import type { HandoffRecord } from "../../packages/bot-kit/src/handoffs/record.ts";
+import { costLine } from "../../packages/bot-kit/src/limits/index.ts";
+import { serverScheduleFor } from "../../packages/bot-kit/src/routines/clock.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -328,6 +333,7 @@ try {
   if (!listing.ok) throw new Error(`private control API: ${listing.error}`);
 
   const homes: Record<string, string> = {};
+  const projects: Record<string, string> = {};
   for (const [slug, name, color, description] of [
     [CHIEF, "Chief of Staff", "#7c6cf2", "Keeps the week in order."],
     [INBOX, "Inbox Triage", "#0f9d8a", "Sorts mail so you don't have to."],
@@ -345,6 +351,7 @@ try {
     const saved = await control.putBotState(slug, state as never, { create: true });
     if (!saved.ok) throw new Error(`BotState ${slug}: ${saved.error}`);
     homes[slug] = threadId;
+    projects[slug] = projectId;
   }
   await control.ensureBotsProvider();
   const handoffSettings = path.join(scratch, "control", "handoffs", "settings.json");
@@ -1004,6 +1011,98 @@ try {
     sandboxRed ? safetySection?.safetyWarning?.check === "sandbox" : safetySection?.safetyWarning === null,
     safetySection?.safetyWarning,
   );
+
+  // ---- 10. a long routine's cost line on a phone (wave 4 C) ----------------------------------------
+  // Last, so nothing above sees the routine. Inbox Triage gets a daily routine with a long name, six
+  // hours out (it never runs here); its earlier runs go into the launcher's ledger with big token
+  // counts, as a real Claude Bot's would be kept (the fake agent reports none).
+  const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  // The browser runs above block this process for minutes (execFileSync), so the launcher may have
+  // closed the pooled connection meanwhile: a call that found no one answering is tried again.
+  const again = async <T extends { readonly ok: boolean; readonly code?: string }>(call: () => Promise<T>): Promise<T> => {
+    for (let tries = 0; ; tries += 1) {
+      const result = await call();
+      if (result.ok || result.code !== "unreachable" || tries >= 3) return result;
+      await sleep(1_000);
+    }
+  };
+  const zoneSet = await again(() => control.setRoutineZone(ZONE));
+  if (!zoneSet.ok) throw new Error(`routine clock: ${zoneSet.error}`);
+  const inboxProject = projects[INBOX]!;
+  const sixHours = new Intl.DateTimeFormat("en-GB", { timeZone: ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(Date.now() + 6 * 3_600_000);
+  const when = { kind: "daily" as const, time: sixHours, weekdays: null };
+  const schedule = serverScheduleFor(when, ZONE, zoneSet.value.serverTimeZone, Date.now())!;
+  const longTitle = "Weekly investor update digest for the leadership team";
+  const routine = await withT3Script(t3(), (client) => client.upsertRoutine({ title: longTitle, prompt: "/script {\"steps\":[{\"say\":\"NO_REPLY\"}]}", enabled: false, schedule, projectId: inboxProject as never, threadId: homes[INBOX] as never, model: FAKE }));
+  const clockRecord = await again(() => control.putRoutineClock(routine.id, { botId: INBOX, timeZone: ZONE, when, source: null, baseRunCount: 0, wrote: schedule.type === "daily" ? { timeOfDay: schedule.timeOfDay, weekdays: schedule.weekdays ?? null } : { everyMs: 0 }, catchUp: false }));
+  if (!clockRecord.ok) throw new Error(`routine clock: ${clockRecord.error}`);
+  await withT3Script(t3(), (client) => client.setScheduledTaskEnabled(routine.id, true));
+  const ledgerFile = path.join(scratch, "control", "limits", "ledger.json");
+  const seededAt = Math.floor(Date.now() / 1000) * 1000;
+  const seeds = [3, 2, 1].map((back) => {
+    const at = new Date(seededAt - back * 86_400_000).toISOString();
+    return { key: `${routine.id}:${Date.parse(at)}`, routineId: routine.id, runId: `seed-${back}`, at, trigger: "scheduled", weighted: 1_234_567 + back * 111_111, settled: true };
+  });
+  type Ledger = { bots: Record<string, { runs: Array<{ routineId: string; runId: string | null }> }> };
+  const readLedger = (): Ledger | null => (fs.existsSync(ledgerFile) ? (JSON.parse(fs.readFileSync(ledgerFile, "utf8")) as Ledger) : null);
+  for (let tries = 0; tries < 40 && readLedger()?.bots[INBOX] === undefined; tries += 1) await sleep(3_000);
+  let costRead = await again(() => control.botLimits(INBOX));
+  // The worker writes the ledger every look: seed again if a look in flight wrote over it, until one kept it.
+  for (let round = 0; round < 4; round += 1) {
+    const ledger = readLedger();
+    if (ledger?.bots[INBOX] === undefined) break;
+    ledger.bots[INBOX]!.runs = [...ledger.bots[INBOX]!.runs.filter((run) => run.routineId !== routine.id), ...seeds];
+    fs.writeFileSync(`${ledgerFile}.seed`, `${JSON.stringify(ledger)}\n`, { mode: 0o600 });
+    fs.renameSync(`${ledgerFile}.seed`, ledgerFile);
+    const until = Date.now() + 75_000;
+    while (Date.now() < until) {
+      await sleep(5_000);
+      costRead = await again(() => control.botLimits(INBOX));
+      if (!(readLedger()?.bots[INBOX]?.runs ?? []).some((run) => run.runId === "seed-1")) break;
+      if (costRead.ok && costRead.value.routineCosts?.[routine.id]?.last === 1_345_678) break;
+    }
+    if (costRead.ok && costRead.value.routineCosts?.[routine.id]?.last === 1_345_678) break;
+  }
+  const longCost = costLine(costRead.ok ? costRead.value.routineCosts?.[routine.id] : undefined);
+  check("10: the long routine has a cost line to show (its seeded runs in the ledger)", longCost !== null && longCost !== "Tokens not reported", longCost);
+  const fitRead = (label: string, selector: string, rowSelector: string) =>
+    json(
+      label,
+      `const spans = [...document.querySelectorAll(${JSON.stringify(selector)})].filter((span) => span.offsetParent !== null);
+       return {
+         count: spans.length,
+         text: spans.map((span) => span.textContent),
+         // Inside its row and the screen, never past them; cut only with a tooltip.
+         inside: spans.every((span) => { const box = span.getBoundingClientRect(); const row = span.closest(${JSON.stringify(rowSelector)}).getBoundingClientRect(); return box.right <= row.right + 1 && box.left >= row.left - 1 && box.right <= innerWidth + 1; }),
+         cutWithoutTooltip: spans.filter((span) => span.scrollWidth > span.clientWidth + 1 && !(span.title || span.closest('[title]')?.getAttribute('title'))).length,
+         tooltips: spans.map((span) => span.title),
+         scrollX: document.documentElement.scrollWidth > innerWidth + 1,
+       };`,
+    );
+  const openRoutines = { eval: "(async () => { document.querySelectorAll('[data-testid=details-more]:not([data-open]) [data-testid=details-more-toggle]').forEach((toggle) => toggle.click()); await new Promise((resolve) => setTimeout(resolve, 600)); document.querySelector('[data-testid=routine-row]')?.scrollIntoView({ block: 'center' }); return 'noop'; })()" };
+  const phoneCost = browse("phone-cost", [
+    { viewport: [390, 844] },
+    { goto: `${web}/bots/${INBOX}` },
+    ...settle("[data-testid=composer-input]", 1_200),
+    { click: "[data-testid=bot-pill]" },
+    { waitFor: "[data-testid=details-drawer]" },
+    { sleep: 900 },
+    openRoutines,
+    waitUntil("document.querySelector('[data-testid=routine-row] [data-testid=routine-cost]')", 30_000),
+    { sleep: 600 },
+    fitRead("routine-cost-390", "[data-testid=routine-cost]", "[data-testid=routine-row]"),
+    ...shots("19-routine-cost-390"),
+    { eval: "document.querySelector('[data-testid=routines-week-open]')?.click(), 'noop'" },
+    waitUntil("document.querySelector('[data-testid=routine-week] [data-testid=week-run-cost]')", 20_000),
+    { sleep: 800 },
+    fitRead("week-run-cost-390", "[data-testid=week-run-cost]", "[data-testid=week-run]"),
+    ...shots("20-routine-week-cost-390"),
+  ]);
+  type Fit = { count: number; text: Array<string>; inside: boolean; cutWithoutTooltip: number; tooltips: Array<string>; scrollX: boolean };
+  const rowFit = phoneCost.get("routine-cost-390") as Fit | undefined;
+  check("10: at 390 the Routines row's cost line sits inside its row, a tooltip says it in words, no sideways scroll", (rowFit?.count ?? 0) >= 1 && rowFit!.inside && rowFit!.cutWithoutTooltip === 0 && rowFit!.tooltips.every((tip) => tip.startsWith("Last run:")) && !rowFit!.scrollX, rowFit);
+  const weekFit = phoneCost.get("week-run-cost-390") as Fit | undefined;
+  check("10: at 390 the calendar's cost line sits inside its block, a tooltip says it in words, no sideways scroll", (weekFit?.count ?? 0) >= 1 && weekFit!.inside && weekFit!.cutWithoutTooltip === 0 && weekFit!.tooltips.every((tip) => tip.startsWith("Last run:")) && !weekFit!.scrollX, weekFit);
 
   // ---- counts, before and after -----------------------------------------------------------------
   const beforeFile = path.join(out, "counts-before.json");

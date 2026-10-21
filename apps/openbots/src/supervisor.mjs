@@ -18,6 +18,7 @@ import { cleanEnv } from "./env.mjs";
 import { createErrorBudget, ERROR_EXIT_CODE, ERROR_WINDOW_MS } from "./errorBudget.mjs";
 import { ROTATE_EVERY_MS, rotateLogs } from "./logRotate.mjs";
 import { createLimitsService, devCatchUpAfterMs } from "./limits/service.mjs";
+import { createEventsService, devEventsIntervalMs, EVENTS_INTERVAL_MS } from "./events/service.mjs";
 import { createSessionRestarter } from "./control/sessionRestarts.mjs";
 import { cachedSession, mintWithT3Cli, revokeWithT3Cli, t3Connector } from "./limits/t3.mjs";
 import { createNotifier } from "./notify/notifier.mjs";
@@ -53,6 +54,7 @@ let restarts = 0;
 let webServer = null;
 let controlServer = null;
 let limits = null;
+let events = null;
 let limitsSession = null;
 let sessionRestarter = null;
 let notifier = null;
@@ -139,6 +141,7 @@ function shutdown(signal, exitCode = 0) {
   webServer?.close();
   controlServer?.close();
   limits?.stop();
+  events?.stop();
   sessionRestarter?.close();
   // The worker's T3 session ends with the launcher.
   try {
@@ -256,6 +259,16 @@ if (config.control) {
     handoffRuns: async (bot) => [...(await handoffWorker.automaticRuns(bot.botId)), ...(await roomHost.automaticRuns(bot.botId))],
     catchUpAfterMs: devCatchUpAfterMs({ dev: config.control.paths.dev === true }),
   });
+  // Event triggers (events/service.mjs): polls connected apps with read tools, posts a match, signed, to the
+  // routine's own webhook on loopback (no ingress). Same guarded session; nothing is posted unless the guard passes.
+  events = createEventsService({
+    paths: config.control.paths,
+    connect: t3Connector({ url: config.t3Url, session: limitsSession }),
+    t3Url: config.t3Url,
+    guard: () => serverGuard.check().ok,
+    log: note,
+    intervalMs: devEventsIntervalMs({ dev: config.control.paths.dev === true }) ?? EVENTS_INTERVAL_MS,
+  });
   // Chats deleted on the server directly (a phone's session): what they left, swept hourly with the same session.
   chatSweeper = createChatSweeper({ paths: config.control.paths, connect: t3Connector({ url: config.t3Url, session: limitsSession }), log: note });
   // After an ensure rewrote a Bot's AGENTS.md: its quiet sessions restart, with the same session.
@@ -316,6 +329,7 @@ if (config.control) {
       ...config.control,
       computerHost,
       limits,
+      events,
       notifier,
       sessionRestarter,
       rulesAnswerer,
@@ -367,6 +381,12 @@ if (config.control) {
     note("limits worker started (automatic runs per Bot per day)");
   } catch (error) {
     note(`limits worker not started: ${error.message}`);
+  }
+  try {
+    events.start();
+    note(`events worker started (event routines, every ${Math.round(events.intervalMs / 1000)} s)`);
+  } catch (error) {
+    note(`events worker not started: ${error.message}`);
   }
   chatSweeper.start();
   note("chat sweep started (chats deleted on the server directly)");

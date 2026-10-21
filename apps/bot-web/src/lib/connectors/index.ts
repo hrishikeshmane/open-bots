@@ -29,6 +29,8 @@
  *   connectRemoteComputer(host)  "Use another computer" (user@host): coming soon
  *   addCatalogApp(entry)         add an app from Executor's catalog (useAvailableApps lists it)
  *   addCustomApp(name, url)      add a custom app from an MCP server URL
+ *   handOverDraftEdit(slug, edit) a card's text edited in place, handed to the launcher before its Allow
+ *   dropDraftEdit(slug, edit)     …and dropped again when that Allow failed
  *   Neither add grants anything: a Bot gets an app only from its Apps page or a chat's card.
  */
 import { connectorCatalogFromManifest, type ConnectorCatalog } from "@open-bots/bot-kit/chat";
@@ -371,6 +373,23 @@ export async function setUnsandboxedConnectors(on: boolean, confirm?: string): P
   const result = await control.setBotsProviderOptions(on ? { unsandboxedConnectors: true, confirm: confirm ?? "" } : { unsandboxedConnectors: false });
   await afterWrite();
   return result.ok ? { ok: true, value: null } : { ok: false, error: result.error, status: result.status, ...(result.code === undefined ? {} : { code: result.code }) };
+}
+
+/**
+ * A send's or a write's text edited in place (research 25 §5 row 7): handed to the launcher BEFORE
+ * the card's Allow, bound to the Bot, the tool and the call's original arguments. The Bot's
+ * connectors adapter sends the owner's text when exactly that call arrives, once.
+ */
+export async function handOverDraftEdit(slug: string, edit: { readonly tool: string; readonly input: Readonly<Record<string, unknown>>; readonly fields: Readonly<Record<string, string>> }): Promise<ActionResult<{ readonly expiresAt: string }>> {
+  const control = launcherControlClient();
+  if (control === null) return missing;
+  const result = await control.handOverDraftEdit(slug, edit);
+  return result.ok ? { ok: true, value: { expiresAt: result.value.expiresAt } } : { ok: false, error: result.error, status: result.status, ...(result.code === undefined ? {} : { code: result.code }) };
+}
+
+/** Drops a handed-over edit (its Allow failed): the next identical call goes as the Bot wrote it. */
+export async function dropDraftEdit(slug: string, edit: { readonly tool: string; readonly input: Readonly<Record<string, unknown>> }): Promise<void> {
+  await launcherControlClient()?.dropDraftEdit(slug, edit);
 }
 
 /** Revokes every app of a Bot (one click: new sessions get none; a running one is refused at once). */

@@ -61,6 +61,8 @@ apps/openbots/         the launcher (bin `openbots`): runs the pinned T3 server 
                        BotState, Bot folder deletion, Executor (executor.mjs) and per-Bot grants (grants.mjs)
   src/limits/          the cap on automatic work: its worker (service.mjs), routes (api.mjs), T3
                        session (t3.mjs), files (store.mjs); the math is bot-kit `limits`, loaded by kit.mjs
+  src/events/          event triggers (research 25 §5 #6): its worker polls connected GitHub/Linear/Sentry read-only and posts
+                       a match to the routine's own webhook task on loopback (service.mjs, store.mjs, reads.mjs, api.mjs)
   src/notify/          push notifications through ntfy and Web Push (FOUNDATION.md §13): the supervisor's
                        notifier, its worker (T3's shell through the adapter), the SSRF-guarded senders
                        (webpush.mjs: VAPID, RFC 8291), the browsers' subscriptions, the config
@@ -1336,6 +1338,30 @@ evidence: FOUNDATION.md §14.
   clock's). Test ids: `routine-cost` (a row's "12.4k tokens · avg 9.8k"), `routines-week-total`
   (`data-runs`, `data-tokens`), `week-run` `data-cost` (its tooltip; `week-run-cost` on a phone),
   `routine-dialog-cost`.
+- **Event triggers** (research 25 §5 #6; `apps/openbots/src/events/`, bot-kit `events`): a routine's trigger
+  "When something happens in…" GitHub (new issue / new PR / review requested on a repo, optional label), Linear
+  (assigned / changed in a team) or Sentry (new issue in a project), offered only for connected apps. Each trigger
+  is T3's own webhook scheduled task, unchanged: the worker (a lock, one per state; the launcher's own Executor key,
+  never the Bot's grant) polls every 2 minutes through `executorRequest`, every call checked by `assertReadCall`
+  (bot-kit `events/reads.ts`: listed read tools only; a write word, a catalog mutation or an approval answer is
+  refused before anything is sent), records a cursor on the first look (no backfill), dedupes by event id, matches
+  the owner's filter without a model, and only then POSTs the event signed (`x-openbots-signature: sha256=<hex>`)
+  to T3's `/api/hooks/<id>/<token>` on loopback after `serverGuard.check()`. So the event arrives in T3's
+  `<webhook-data-ID>` framing (untrusted), T3's rate limits and deliveries log apply, and the 48-run cap counts it
+  (trigger `webhook`). Nothing new listens. Secrets: `<state>/control/events/triggers.json` (0600; Bots are denied
+  `control/`). Routes `/v1/events/sources`, `/v1/bots/:bot/events[/:routine[/deliveries[/:delivery]]]`
+  (`EVENT_ROUTE_SCOPES`: making or removing a trigger is `admin`, reading `read`). bot-web: the routine dialog's
+  "When something happens" (`RoutineEventFields.tsx`), "Events received" (`EventsReceived.tsx`, T3's deliveries
+  dialog as an `adapted` bot-ui entry, every word passed in). A trigger goes with its routine (deleted, or back to
+  a time schedule); a deleted Bot's at the next look. The real Executor's GitHub/Linear/Sentry read tool names are
+  listed as likely spellings (unverified on a real account). QA: `node scripts/qa/routine-events-e2e.ts
+  [--t3-port 4601 --control-port 4611 --web-port 5001] [--shots DIR]` (private stack, fake Executor over HTTP with
+  GitHub connected, ~5 min, 28 checks; dev-only `OPEN_BOTS_DEV_EVENTS_INTERVAL_MS`, 2 s to 10 min; the fake
+  Executor's feed: `fake.appendEvent(app, record)` or `POST /fake-admin/events/<app>`). Test ids:
+  `routine-cadence-event`, `routine-event` (`data-app`), `routine-event-app`, `routine-event-repo`,
+  `routine-event-kind`, `routine-event-label`, `routine-event-team`, `routine-event-project`,
+  `routine-event-disconnected`, `routine-events-received`, `events-received`, `delivery-row` (`data-outcome`),
+  `delivery-detail`, `deliveries-none`; `routine-row` has `data-trigger`.
 - **QA**: `node scripts/qa/control-sidecar.mjs --port 4796 --web-port N --limits-worker
   --limits-only <botId> [--limits-interval 5000]` runs this checkout's worker for one Bot only (a
   lock keeps a second worker off a state); `node scripts/qa/honest-routines-e2e.ts [--t3-port 4911
@@ -1461,6 +1487,24 @@ evidence: FOUNDATION.md §14.
   `openbots setup` asks "Turn on connected apps?" (`--no-apps`). Test ids: `apps-setting-up` (`data-progress`),
   `apps-elsewhere` (`data-kind` host/install), `apps-retry`, `use-another-computer`, `remote-computer-dialog`,
   `remote-host`, `remote-host-error`, `remote-connect`, `remote-result`, `bot-apps-none`, `app-request-turn-on` (the card's Set up apps).
+- **Drafts edited in place** (research 25 §5 #7): T3's approval answer carries only a decision, so the owner's
+  text never rides it. bot-kit `draftEditable` decides what is editable (text fields only: subject, title, body,
+  text, message, content…; never a destination; not Gmail `raw`, base64 content, a truncated preview, or a draft
+  without a body; not Claude's built-in Write, which T3 can't change), bot-ui `DraftEditor.tsx` shows T3's textarea,
+  the word diff (`draft-diff`: `ins[data-diff=added]`, `del[data-diff=removed]`) and Reset. On Send/Allow once,
+  `useChat.respondEdited` first hands the edit to the launcher (`POST/DELETE /v1/connectors/:bot/edits`,
+  draftEdits.mjs, scope `approve`; stored in `<state>/connectors/<bot>/edits/`, Bots can neither read nor write it;
+  one-shot, 2 minutes), then answers Allow; a failed hand-off allows nothing. connectors-mcp `edits.ts`
+  (`FileEditStore`) takes the edit bound to (Bot, tool, hash of the ORIGINAL arguments), the gateway removes it,
+  substitutes only the text fields, calls Executor once, audits `editedFrom`, and tells the Bot in the tool result
+  what went. No edit: the original arguments. Always allow is off while an edit waits; destination review and View
+  full request still apply (to the edited request). "Ask for changes" (⋯) is the old decline-and-note. Kit entry
+  `connectors-mcp/edits`. Fake agent: an `mcp` step with `"live": true` calls the folder's `.mcp.json` server
+  once after Allow (`src/bot-mcp.ts`). QA: `node scripts/qa/edited-draft-e2e.ts [--t3-port 4621 --control-port
+  4631 --web-port 5021 --recorder-port 4681] [--shots DIR]` (22 checks, ~3 min: the fake app got the edited text
+  once). Test ids: `draft-edit`, `draft-editor`, `draft-edit-body`, `draft-edit-subject`, `draft-body`,
+  `draft-diff`, `draft-diff-subject`, `draft-edited`, `draft-reset`, `draft-ask-changes`; `data-edited` on the
+  card body and on Send/Allow.
 - **QA:** `node scripts/qa/connectors-e2e.ts [--t3-port 4981 --control-port 4982]` (a private throwaway
   stack, fake backend + mock API, 28 checks, cleans up);
   `node scripts/qa/connectors-editor-e2e.ts [--t3-port 4943 --control-port 4944 --web-port 5343]`
@@ -1544,6 +1588,14 @@ evidence: FOUNDATION.md §14.
   too; Deny never in "⋯"; Enter never Always allow; scoped Always-allow labels; "Asks first"; nothing
   folded or auto-dismissed), the composer usable while a card waits, and change 6's folds. Shots in
   `DIR/dock`, both themes; ~5 min.
+- **Files and the Library (wave 4)**: Open in chat finds the newest reply that linked a made file across the
+  Bot's home chat and its side chats (`features/files/useFileMessages`, bot-kit `newestFileMessages`, adapter
+  `t3.bots.threadReplies`: one read of a side chat's newest window, the 12 most recently active chats, cached until
+  that chat runs again; older pages are never read, so such a file shows no link, never a wrong one). The Bot
+  panel's Files use the same rows. A chat answers `#message=` only on its own address (`lib/messageLink`
+  `isChatPath`). Page search pills are `app/shell/SearchField` (44 px on phones). files-e2e checks a side chat's
+  link (lands ringed), the panel's links and the 44 px fields; quiet-e2e part 10 a long routine cost line at 390;
+  routine-calendar-e2e takes `--shots DIR`.
 - **Fresh start and the context ring (research 25 §6.2)**: `node scripts/qa/fresh-start-e2e.ts
   [--t3-port 4701 --control-port 4702 --web-port 5101] [--out DIR]` on a private stack (the fake
   agent's `usage` step reports 150k/200k): the ring and its popover, Tidy up's `/compact` (a chip,

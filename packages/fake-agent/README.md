@@ -70,7 +70,7 @@ exactly one *kind* key, plus options for that kind. Any step may carry a `"note"
 | `fetch: url` | `text` | `fetch` tool | `web_search` |
 | `tool: title` | `kind`, `input`, `output`, `content`, `locations`, `meta` | any ACP tool kind (default `other`) | `dynamic_tool` named `title` |
 | `together: [step…]` | two or more tool steps | each tool at once (parallel tool calls): every `ask` is pending together, each waits and branches on its own; the first branch that ends the turn ends it | the tools' items, their approval requests pending at once |
-| `mcp: tool` | `server` (default `connectors`), `arguments`, `output` or `error` | `other` tool, `rawInput {server, tool, arguments}`, `_meta.is_mcp_tool_call` | `dynamic_tool` `connectors.<tool>`, `input = arguments`, `toolSource mcp:connectors` |
+| `mcp: tool` | `server` (default `connectors`), `arguments`, `output` or `error`, `live` | `other` tool, `rawInput {server, tool, arguments}`, `_meta.is_mcp_tool_call` | `dynamic_tool` `connectors.<tool>`, `input = arguments`, `toolSource mcp:connectors` |
 | `question: message` | `options` (single field) or `fields: [{id, title, description, options, type: string/boolean, required}]`, `branch`, `on: {value: steps, "*": steps}`, `onDecline`, `onCancel` | `elicitation/create`, form mode | `user_input_request` |
 | `secret: label` | `reason` (required), `placeholder`, `timeoutMs`, `toolRow`, `onSaved`, `onDeclined`, `onCancelled`, `onUnavailable` | `tools/call request_secret` on T3's MCP endpoint, plus a `t3-code.request_secret` tool row | `secret_request` (and a `dynamic_tool`) |
 | `slow: label` | `ms` (default 10000), `as: think/tool/plan` | a visible reasoning line, a running tool or a running plan entry, then a cancellable wait | the pending-row label for Stop tests |
@@ -88,6 +88,13 @@ exactly one *kind* key, plus options for that kind. Any step may carry a `"note"
   - `options` only decides which of T3's decisions the agent can answer. `accept` picks `allow_once`, `acceptForSession` picks `allow_always`, and `decline` picks `reject_once`. If the chosen kind is missing, T3 answers `cancelled`. T3 never picks `reject_always`.
   - `leaveOpen: true` sends the request and carries on without waiting; the tool never runs and no branch applies. A turn that then ends leaves the request pending on a finished run, the shape T3's Claude adapter leaves after a Stop (a Stop here can't: T3 cancels an ACP agent's open requests itself).
 - `onAccept`, `onDecline`, `onCancel`. A decline marks the tool `failed` with `declinedOutput` (MCP default: "The user declined this tool call."). A cancel with no `onCancel` ends the turn `cancelled`. After a branch the script carries on with the next step. Put `{ "end": "end_turn" }` in a branch to stop there.
+
+**Live MCP calls** (`"live": true` on an `mcp` step, no `output` or `error`): once allowed, the
+agent does what Claude does with the session folder's `.mcp.json`: it starts that stdio server
+exactly as written (command, arguments, env, in the folder, `CLAUDE_CONFIG_DIR` = the folder of the
+entry's `CONNECTORS_CLAUDE_SETTINGS`), calls the tool once and reports the server's answer as the
+output (`failed` when it errors or nothing answers). QA uses it to reach the real connectors
+adapter and the fake Executor through a fake turn (`src/bot-mcp.ts`; scripts/qa/edited-draft-e2e.ts).
 
 **Variables.** `{{input}}`, `{{decision}}` (`accept`, `decline` or `cancel`), `{{answers.<field>}}` and `{{secret.status}}` (`saved`, `declined`, `cancelled`, `timed_out` or `unavailable`). They are filled in as each step runs. Any other `{{…}}`, a misspelling such as `{{answer.venue}}` or a field id no question defines, fails when the script loads and names the step. `/script` then replies with the error instead of running.
 

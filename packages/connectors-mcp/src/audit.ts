@@ -77,6 +77,11 @@ export interface AuditEntry {
   readonly appTool?: string;
   readonly class?: ToolClass;
   readonly inputHash: string;
+  /**
+   * The owner edited the call's text before it went (edits.ts): the hash of the Bot's ORIGINAL
+   * arguments; `inputHash` is then the hash of what was sent.
+   */
+  readonly editedFrom?: string;
   readonly decision: AuditDecision;
   readonly result: AuditResult;
   readonly mode: ConnectorMode;

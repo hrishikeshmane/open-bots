@@ -52,7 +52,7 @@ export function describeSchedule(schedule: unknown, locale?: string): string | n
     case "interval":
       return typeof record.everyMs === "number" && record.everyMs > 0 ? scheduleEvery(record.everyMs) : null;
     case "webhook":
-      return "When its webhook is called";
+      return "When something happens";
     case "once": {
       // A once routine on its own clock (routines/clock.ts): its wall time as written.
       const at = typeof record.at === "string" ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(record.at) : null;

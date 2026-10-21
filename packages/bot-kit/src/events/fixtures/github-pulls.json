@@ -1,0 +1,14 @@
+{
+  "status": 200,
+  "body": [
+    {
+      "number": 11,
+      "title": "Fix the crash",
+      "html_url": "https://github.com/octo/app/pull/11",
+      "user": { "login": "sam" },
+      "labels": [{ "name": "bug" }],
+      "base": { "repo": { "full_name": "octo/app" } },
+      "created_at": "2026-10-21T09:05:00Z"
+    }
+  ]
+}

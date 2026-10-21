@@ -2,10 +2,10 @@
  * Routines ↔ T3 scheduled tasks, as pure mappers (contracts types only), so Node scripts can use
  * them too (script.ts runs under type stripping and avoids client-runtime state modules).
  */
-import type { ScheduledTask, ScheduledTaskSchedule, ScheduledTaskUpsertInput } from "@t3tools/contracts";
+import type { ScheduledTask, ScheduledTaskSchedule, ScheduledTaskUpsertInput, ScheduledTaskWebhookDelivery, ScheduledTaskWebhookDeliverySummary } from "@t3tools/contracts";
 import { ProviderInstanceId, ScheduledTaskId } from "@t3tools/contracts";
 
-import type { RoutineInput, RoutineSchedule, RoutineView } from "./types.ts";
+import type { RoutineInput, RoutineSchedule, RoutineView, RoutineWebhookView, WebhookDeliverySummaryView, WebhookDeliveryView, WebhookRoutineInput } from "./types.ts";
 
 /** Bot routines always ask before acting (Supervised). */
 export const ROUTINE_RUNTIME_MODE = "approval-required" as const;
@@ -105,5 +105,59 @@ export function withThread(task: ScheduledTask, threadId: string): ScheduledTask
     ...withModel(task, task.modelSelection),
     threadId: threadId as ScheduledTaskUpsertInput["threadId"],
     modelSelection: task.modelSelection,
+  };
+}
+
+/** The header the launcher's event posts sign with (T3 checks it: HMAC-SHA256 of the body, hex, `sha256=`). */
+export const EVENT_SIGNATURE = Object.freeze({ encoding: "hex" as const, prefix: "sha256=" });
+
+/** A webhook routine's upsert payload (the launcher's event triggers): Supervised, signed requests only. */
+export function toWebhookUpsertInput(input: WebhookRoutineInput): ScheduledTaskUpsertInput {
+  return {
+    ...(input.id === undefined ? {} : { id: ScheduledTaskId.make(input.id), requireExisting: true }),
+    title: input.title,
+    prompt: input.prompt,
+    enabled: input.enabled,
+    schedule: {
+      type: "webhook",
+      signature: { header: input.signature.header, encoding: EVENT_SIGNATURE.encoding, prefix: EVENT_SIGNATURE.prefix, ...(input.signature.secret === undefined ? {} : { secret: input.signature.secret }) },
+      maxDeliveryAgeMinutes: null,
+    } as ScheduledTaskUpsertInput["schedule"],
+    projectId: input.projectId,
+    threadId: input.threadId,
+    workspaceStrategy: { type: "root" },
+    modelSelection: { instanceId: ProviderInstanceId.make(input.model.instanceId), model: input.model.model },
+    runtimeMode: ROUTINE_RUNTIME_MODE,
+    interactionMode: "default",
+  };
+}
+
+/** A task's webhook endpoint (null path: not a webhook routine). */
+export function toRoutineWebhook(task: ScheduledTask): RoutineWebhookView {
+  return { id: task.id, projectId: task.projectId, enabled: task.enabled, path: task.webhook?.path ?? null, hasSecret: task.webhook?.hasSecret === true };
+}
+
+export function toWebhookDeliverySummary(delivery: ScheduledTaskWebhookDeliverySummary): WebhookDeliverySummaryView {
+  return {
+    id: delivery.id,
+    receivedAt: delivery.receivedAt,
+    method: delivery.method,
+    contentType: delivery.contentType,
+    bodyBytes: delivery.bodyBytes,
+    outcome: delivery.outcome,
+    signatureVerified: delivery.signatureVerified,
+    missingFields: [...delivery.missingFields],
+    error: delivery.error,
+  };
+}
+
+export function toWebhookDelivery(delivery: ScheduledTaskWebhookDelivery): WebhookDeliveryView {
+  return {
+    ...toWebhookDeliverySummary(delivery),
+    query: delivery.query,
+    headers: { ...delivery.headers },
+    body: delivery.body,
+    bodyTruncated: delivery.bodyTruncated,
+    renderedPrompt: delivery.renderedPrompt,
   };
 }

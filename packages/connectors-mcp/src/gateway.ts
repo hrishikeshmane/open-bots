@@ -23,6 +23,7 @@ import { buildCatalog, pinSatisfied, type Catalog, type ExposedTool } from "./ca
 import { EMPTY_OVERRIDES, type Overrides } from "./classify.ts";
 import { canonicalJson, inputHash, type AuditDecision, type AuditEntry, type AuditResult, type AuditSink } from "./audit.ts";
 import { DEFAULT_PROPOSAL_TTL_MS, makeProposal, type Proposal, type ProposalSink } from "./proposals.ts";
+import { applyDraftEdit, editInputHash, ownerEditNote, type DraftEdit, type EditSource } from "./edits.ts";
 import { namingServer, qualifiedToolName, STATUS_TOOL } from "./naming.ts";
 import type { InstalledRules } from "./installed-rules.ts";
 import type { AppStatus, BotScope, ConnectorMode, JsonObject, JsonValue, Permission, ToolAnnotations, ToolClass } from "./types.ts";
@@ -48,6 +49,11 @@ export interface GatewayOptions {
   readonly scope: BotScope;
   readonly audit: AuditSink;
   readonly proposals?: ProposalSink;
+  /**
+   * Owner edits handed over before an Allow (edits.ts): an interactive, CLI-gated call whose exact
+   * arguments have one goes with the owner's text instead, once. Without it, no call is edited.
+   */
+  readonly edits?: EditSource;
   readonly overrides?: Overrides;
   readonly serverName?: string;
   readonly owner?: string;
@@ -296,7 +302,8 @@ export class ConnectorGateway {
   async callTool(name: string, rawArgs: unknown, signal?: AbortSignal): Promise<ToolResult> {
     const started = this.#now().getTime();
     const elapsed = () => Math.max(0, this.#now().getTime() - started);
-    const hash = this.#hash(rawArgs);
+    // `let`: an owner's edit (below) changes what is sent, and with it the hash every later line records.
+    let hash = this.#hash(rawArgs);
 
     if (name === STATUS_TOOL) {
       try {
@@ -346,12 +353,13 @@ export class ConnectorGateway {
     }
     const cls = tool.classification.class;
     if (rawArgs !== undefined && !isPlainObject(rawArgs)) return refuse("invalid_input", "Arguments must be a JSON object", cls);
-    const args: JsonObject = (rawArgs as JsonObject | undefined) ?? {};
+    let args: JsonObject = (rawArgs as JsonObject | undefined) ?? {};
+    const unwrap = (from: JsonObject): JsonObject | undefined => (tool.wrapped ? (from.input as JsonObject | undefined) : from);
     let input: JsonObject = args;
     if (tool.wrapped) {
-      const inner = args.input;
+      const inner = unwrap(args);
       if (inner === undefined) return refuse("invalid_input", "This tool takes its arguments under `input`", cls);
-      input = inner as JsonObject;
+      input = inner;
     }
     const mode = this.#o.scope.mode;
     const gate = this.#o.rulesGate.tools.get(tool.name);
@@ -413,6 +421,38 @@ export class ConnectorGateway {
       return { text: `${proposal.message}\n\n${JSON.stringify(proposal, null, 2)}`, structured: proposal as unknown as JsonObject, isError: false };
     }
 
+    // The owner's edit of exactly this call (edits.ts), taken once, before anything is written or
+    // sent: only the text fields change, and only for a call a person approved on a card.
+    let edit: DraftEdit | null = null;
+    let originalHash: string | undefined;
+    if (this.#o.edits !== undefined && gatedByCli) {
+      try {
+        edit = this.#o.edits.take(this.#o.scope.botId, tool.name, editInputHash(args), this.#now());
+      } catch (error) {
+        return refuse(
+          "edit_unavailable",
+          `The owner edited this before allowing it, but the edit could not be applied (${error instanceof Error ? error.message : String(error)}). Nothing was sent. Tell the user and ask them to try again.`,
+          cls,
+        );
+      }
+      if (edit !== null) {
+        let edited: JsonObject;
+        try {
+          edited = applyDraftEdit(args, edit.fields);
+        } catch (error) {
+          return refuse("edit_mismatch", `The owner's edit doesn't fit this call (${error instanceof Error ? error.message : String(error)}). Nothing was sent. Tell the user.`, cls);
+        }
+        const inner = unwrap(edited);
+        if (inner === undefined) return refuse("invalid_input", "This tool takes its arguments under `input`", cls);
+        originalHash = hash;
+        args = edited;
+        input = inner;
+        hash = this.#hash(edited);
+      }
+    }
+    const editedFields = edit?.fields;
+    const editAudit = originalHash === undefined ? {} : { editedFrom: originalHash };
+
     const decision: AuditDecision = cls === "read" ? "auto" : "approved";
     // An acting call is written down before it is sent: no intent line, no call.
     const callId = cls === "read" ? undefined : randomBytes(8).toString("hex");
@@ -424,6 +464,7 @@ export class ConnectorGateway {
         appTool: tool.appTool,
         class: cls,
         inputHash: hash,
+        ...editAudit,
         decision,
         result,
         backendApproval,
@@ -447,7 +488,8 @@ export class ConnectorGateway {
         outcome.toolError === true ? "tool_error" : "ok",
         backendApproval,
         {
-          text: this.#format(outcome.value),
+          // An edited call says so first: the Bot's later words then match what went.
+          text: `${editedFields === undefined ? "" : ownerEditNote(editedFields)}${this.#format(outcome.value)}`,
           ...(isPlainObject(outcome.value) ? { structured: outcome.value } : {}),
           isError: outcome.toolError === true,
         },
@@ -470,6 +512,7 @@ export class ConnectorGateway {
         appTool: tool.appTool,
         class: cls,
         inputHash: hash,
+        ...editAudit,
         decision,
         result: "pending",
         durationMs: 0,

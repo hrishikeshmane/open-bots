@@ -68,7 +68,7 @@ const STEP_OPTIONS: Record<StepKind, ReadonlyArray<string>> = {
   web: ["sources", ...TOOL_OPTIONS],
   fetch: ["text", ...TOOL_OPTIONS],
   tool: ["kind", "input", "output", "content", "locations", "meta", ...TOOL_OPTIONS],
-  mcp: ["server", "arguments", "output", "error", ...TOOL_OPTIONS],
+  mcp: ["server", "arguments", "output", "error", "live", ...TOOL_OPTIONS],
   together: [],
   question: ["id", "title", "description", "options", "fields", "branch", "on", "onDecline", "onCancel"],
   secret: ["reason", "placeholder", "timeoutMs", "toolRow", "onSaved", "onDeclined", "onCancelled", "onUnavailable"],
@@ -307,6 +307,8 @@ function parseStep(value: unknown, reader: Reader): Op {
       const server = optional(step, "server", (v) => r.at("server").nonEmpty(v)) ?? DEFAULT_MCP_SERVER;
       const args = optional(step, "arguments", (v) => r.at("arguments").record(v)) ?? {};
       const error = optional(step, "error", (v) => r.at("error").nonEmpty(v));
+      const live = optional(step, "live", (v) => r.at("live").boolean(v)) === true;
+      if (live && (step.output !== undefined || error !== undefined)) r.at("live").fail('a live call\'s output is the server\'s answer: no "output" or "error"');
       return toolOp(
         step,
         r,
@@ -317,6 +319,7 @@ function parseStep(value: unknown, reader: Reader): Op {
           meta: { is_mcp_tool_call: true },
           rawOutput: error === undefined ? mcpResult(step.output ?? { ok: true }) : { error: { message: error } },
           declinedOutput: { error: { message: "The user declined this tool call." } },
+          ...(live ? { live: { server, tool, arguments: args } } : {}),
         },
         error === undefined ? "completed" : "failed",
       );

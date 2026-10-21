@@ -194,7 +194,10 @@ export function ChatView(props: {
   const feedHandle = useRef<FeedHandle | null>(null);
   const find = useChatFind({ threadId, rows, history: chat?.history ?? null, feed: feedHandle });
   // A link to one message (`#message=<id>`, lib/messageLink): jump there, loading older pages if needed.
-  const messageLink = useMessageLink({ chat, rows, feed: feedHandle });
+  // Only on this chat's own address (a Bot panel link to a side chat must not be taken by the chat on screen).
+  const onSideChat = sideChat !== null;
+  const messageLinkOwn = useMemo(() => (props.isBot && slugOfBot !== null ? { slug: slugOfBot, threadId: onSideChat ? threadId : null } : null), [props.isBot, slugOfBot, onSideChat, threadId]);
+  const messageLink = useMessageLink({ chat, rows, feed: feedHandle, own: messageLinkOwn });
   const connection = useConnectionStatus();
   const info = useServerInfo(environmentId);
   const summary = useAtomValue(t3.thread.summaryAtom(environmentId, threadId));

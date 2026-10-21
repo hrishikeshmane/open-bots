@@ -47,6 +47,7 @@ import { classifyConnectorTool, connectorActionLabel, connectorTool, isConnector
 import { destinationShortLabel, safeText } from "./destination.ts";
 import { computerConfirmSummary, computerNavigateGates, isComputerConfirmApproval } from "./computer.ts";
 import { CODEX_READ_ONLY_SHELL_NOTE, shellCommandWrites } from "./shellWrites.ts";
+import { draftEditable, type DraftEditable } from "./draftEdit.ts";
 import { displayRecipient, draftEditKey, draftEditKeyOfMessageId, draftNeedsFullInput, presentOutboundDraft, type OutboundDraft } from "./drafts.ts";
 import { baseName, dayCaption, dayKey, epochOf, formatClock, formatDuration } from "./format.ts";
 import { relativeAt } from "../routines/markers.ts";
@@ -300,6 +301,8 @@ export type BotFeedRow =
       /** The linked tool item, for `thread.getItem` when its input is trimmed. */
       readonly toolItemId: string | null;
       readonly needsFullInput: boolean;
+      /** A connector write whose text the owner may edit in place before Allow (draftEdit.ts); null or absent otherwise. */
+      readonly editable?: DraftEditable | null;
     } & BotRowLayout)
   | ({
       readonly kind: "draft";
@@ -317,6 +320,8 @@ export type BotFeedRow =
        * card stays, read-only, with what it asked; null for a live or pending card.
        */
       readonly ended: string | null;
+      /** What the owner may edit in place before Send (draftEdit.ts); null or absent: the card as it is. */
+      readonly editable?: DraftEditable | null;
     } & BotRowLayout)
   | ({
       readonly kind: "outcome";
@@ -437,6 +442,11 @@ export interface FeedOptions {
    * message (`draftEditMessageId`) arrives and says so for every device.
    */
   readonly editedRequests?: ReadonlySet<string>;
+  /**
+   * Sends and writes the owner edited in place before Allow (request id -> the edited fields, as
+   * this browser handed them over): their line says so and shows the subject that went.
+   */
+  readonly ownerEdits?: ReadonlyMap<string, Readonly<Record<string, string>>>;
   /**
    * File-change cards this tab's edit grant answered by itself (request id -> files: the adapter's
    * `editGrants.autoAllowed`, RC3-08): their line reads "Allowed (this session) · Edited X".
@@ -908,6 +918,8 @@ export function createBotFeedDeriver() {
             toolName,
             needsFullInput: draftNeedsFullInput(tool.input),
             ended,
+            // A live card's text can be edited in place (never one that ended, or a handoff's: see below).
+            editable: ended === null ? draftEditable(connector, tool.input, { email: draft.kind === "email" }) : null,
           });
           return;
         }
@@ -1015,6 +1027,8 @@ export function createBotFeedDeriver() {
         toolItemId: tool?.id ?? null,
         needsFullInput: tool?.kind === "tool" && draftNeedsFullInput(tool.input),
         ended,
+        // An app write's text (a note, a page, a file's content) is edited in place like a draft's.
+        editable: !viaQuestion && ended === null && connector !== null && toolClass === "write" && tool?.kind === "tool" && gateRefusal === null ? draftEditable(connector, tool.input, { email: false }) : null,
       });
     };
 
@@ -1316,17 +1330,19 @@ export function createBotFeedDeriver() {
             const noun = draft.kind === "message" ? "post" : draft.kind === "email" ? "email" : "draft";
             // A send a saved destination rule allowed (the launcher answered it): says so.
             const sentByRule = accepted && options.ruleAllowed?.[item.requestId] !== undefined ? (options.ruleDenyLost?.has(item.requestId) === true ? " by rule, before your Deny" : " by rule") : "";
+            // Edited in place, then allowed: what went was the owner's text.
+            const ownEdit = accepted ? options.ownerEdits?.get(item.requestId) : undefined;
             bot(item, item.runId, {
               kind: "outcome",
               key: `outcome:${item.id}`,
               icon: accepted ? "sent" : ended ? "ended" : edited ? "edited" : "discarded",
               text: accepted
-                ? `${draft.kind === "message" ? "Posted" : "Sent"}${to ? ` to ${to}` : ""}${sentByRule}`
+                ? `${draft.kind === "message" ? "Posted" : "Sent"}${to ? ` to ${to}` : ""}${sentByRule}${ownEdit ? ", as you edited it" : ""}`
                 : ended
                     ? `${draft.kind === "message" ? "Post" : "Email"} not sent`
                     : `${edited ? "Asked for changes to" : "Discarded"} the ${noun}${to ? ` to ${to}` : ""}`,
               // A post says where it went; its text is already in the log (review round 1, item 10).
-              detail: draft.kind === "email" ? draft.subject : draft.kind === "message" ? null : draft.body ? clampWords(draft.body) : null,
+              detail: draft.kind === "email" ? (ownEdit?.subject ?? ownEdit?.title ?? draft.subject) : draft.kind === "message" ? null : ((body) => (body ? clampWords(body) : null))(editedBody(ownEdit) ?? draft.body),
               app: connector.app,
               ...(accepted && tool?.kind === "tool" ? { delivery: { requestId: item.requestId, succeeded: callSucceeded(tool) } } : {}),
               // Not sent, and nobody said no (a Stop, the run's end): "Allow next time" can still save its rule.
@@ -1911,6 +1927,13 @@ function editedDetail(files: ReadonlyArray<string>, link: ApprovalToolLink | nul
 }
 
 /** Whether a tool call went through: completed without a failed output (true), ended otherwise (false), or still runs (null). */
+/** The body an owner's edit sent (any edited field but a subject), or null. */
+function editedBody(edit: Readonly<Record<string, string>> | undefined): string | null {
+  if (edit === undefined) return null;
+  const key = Object.keys(edit).find((name) => name !== "subject" && name !== "title");
+  return key === undefined ? null : edit[key]!;
+}
+
 function callSucceeded(tool: Extract<ChatItem, { readonly kind: "tool" }>): boolean | null {
   if (tool.outputFailed || ["failed", "cancelled", "interrupted"].includes(tool.status)) return false;
   return tool.status === "completed" ? true : null;

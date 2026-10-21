@@ -6,6 +6,7 @@
  * the server's wall clock is the launcher's business; without one (an older launcher), times are
  * the server's as before, with the shift notice.
  */
+import { checkEventDraft, eventDraftFrom, type EventDraft, type EventTriggerView } from "@open-bots/bot-kit/events";
 import { costTitle, type RoutineCost } from "@open-bots/bot-kit/limits";
 import {
   checkDraft,
@@ -65,10 +66,13 @@ import { useServerInfo } from "../../connection/hooks";
 import { botModelProblem } from "../../lib/bots";
 import { runRoutineNowChecked } from "../../lib/codexBots";
 import { runCommand } from "../../lib/commands";
+import { removeEventTrigger, saveEventRoutine, useEventSources } from "../../lib/events";
 import { recordRoutineCreated } from "../../lib/routineLog";
 import { forgetRoutineClock, installZone, saveRoutine } from "../../lib/routineClock";
 import { useHostModels } from "../connection/launcher";
 import { PHONE_INPUT, PHONE_TAP } from "../connection/ui";
+import { EventsReceived } from "./EventsReceived";
+import { RoutineEventFields } from "./RoutineEventFields";
 import { modelLabel, type DetailsBot } from "./useDetailsBot";
 import { browserZone } from "./ui";
 
@@ -147,6 +151,8 @@ export function RoutineDialog(props: {
   readonly caughtUpAt?: string | null;
   /** What its runs cost (the Bot's limits `routineCosts`): the last settled run, the 7-day average. */
   readonly cost?: RoutineCost | null;
+  /** Its event trigger ("When something happens in…", the launcher's), when it runs on one. */
+  readonly eventTrigger?: EventTriggerView | null;
 }) {
   const { bot, routine } = props;
   const info = useServerInfo(bot.environmentId);
@@ -156,7 +162,14 @@ export function RoutineDialog(props: {
   const viewerZone = browserZone();
   const defaultZone = entry?.timeZone ?? props.prefill?.zone ?? installZone(clockInfo);
   const serverZone = clockInfo?.serverTimeZone ?? null;
+  // "When something happens in…": the connected GitHub, Linear and Sentry apps, and this routine's trigger.
+  const sources = useEventSources().sources;
+  const eventTrigger = routine !== null && routine.schedule.type === "webhook" ? (props.eventTrigger ?? null) : null;
   const initial = useMemo((): RoutineDraft | null => {
+    if (routine && routine.schedule.type === "webhook") {
+      // An event routine edits its owner's words (the launcher keeps the event's placeholder apart).
+      return eventTrigger === null ? null : { ...NEW_ROUTINE_DRAFT, title: routine.title, prompt: eventTrigger.prompt, enabled: routine.enabled, ...(routine.threadId === null ? { freshChat: true } : {}) };
+    }
     if (routine) {
       const base = { title: routine.title, prompt: routine.prompt, enabled: routine.enabled };
       // A routine without a thread runs in a fresh chat each time (docs/hld/side-chats.md).
@@ -173,7 +186,17 @@ export function RoutineDialog(props: {
     return { ...NEW_ROUTINE_DRAFT, at: nine === null ? "" : localAt(nine, defaultZone) };
     // nowMs: only a new draft's default once time reads it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routine, entry, serverZone, props.prefill, defaultZone]);
+  }, [routine, entry, serverZone, props.prefill, defaultZone, eventTrigger]);
+  const initialMode: "time" | "event" = eventTrigger !== null ? "event" : "time";
+  const [mode, setMode] = useState<"time" | "event">(initialMode);
+  const initialEvent = useMemo(() => eventDraftFrom(eventTrigger === null ? null : { filter: eventTrigger.filter, appId: eventTrigger.appId }, sources), [eventTrigger, sources]);
+  const [eventDraft, setEventDraft] = useState<EventDraft>(initialEvent);
+  const [received, setReceived] = useState(false);
+  // The apps can arrive after the dialog opened: a new trigger starts on the first one.
+  useEffect(() => {
+    const first = sources[0];
+    if (eventDraft.appId === "" && first !== undefined) setEventDraft((current) => ({ ...current, appId: first.appId, app: first.app }));
+  }, [sources, eventDraft.appId]);
   const [zoneText, setZoneText] = useState(defaultZone);
   const zoneValid = isTimeZone(zoneText);
   const routineZone = zoneValid ? zoneText : defaultZone;
@@ -196,6 +219,9 @@ export function RoutineDialog(props: {
   useEffect(() => {
     if (!props.open) return;
     setDraft(initial ?? NEW_ROUTINE_DRAFT);
+    setMode(initialMode);
+    setEventDraft(initialEvent);
+    setReceived(false);
     setCatchUp(savedCatchUp);
     setZoneText(defaultZone);
     setSubmitted(false);
@@ -206,9 +232,15 @@ export function RoutineDialog(props: {
 
   const keep = routine?.schedule.type === "interval" && entry?.when.kind !== "once" ? { keepEveryMs: routine.schedule.everyMs } : {};
   const check = checkDraft(draft, { ...keep, timeZone: routineZone, nowMs: props.nowMs });
-  const errors: Partial<Record<DraftField, string>> = submitted && !check.ok ? check.errors : {};
+  // An event routine checks its name and words only (its trigger is the fields below).
+  const basic = checkDraft({ ...draft, cadence: "daily", time: "09:00", weekdays: [] }, { timeZone: routineZone, nowMs: props.nowMs });
+  const basicErrors: Partial<Record<DraftField, string>> = basic.ok ? {} : { ...(basic.errors.title ? { title: basic.errors.title } : {}), ...(basic.errors.prompt ? { prompt: basic.errors.prompt } : {}) };
+  const errors: Partial<Record<DraftField, string>> = !submitted ? {} : mode === "event" ? basicErrors : !check.ok ? check.errors : {};
   const editable = routine === null || initial !== null;
-  const dirty = routine === null || (initial !== null && (!sameDraft(draft, initial) || (draft.cadence === "daily" && catchUp !== savedCatchUp)));
+  const eventDirty = mode !== initialMode || (mode === "event" && JSON.stringify(eventDraft) !== JSON.stringify(initialEvent));
+  const dirty = routine === null || (initial !== null && (!sameDraft(draft, initial) || eventDirty || (draft.cadence === "daily" && catchUp !== savedCatchUp)));
+  // The event option shows only with a GitHub, Linear or Sentry app connected (or for a routine already on one).
+  const eventsOffered = sources.length > 0 || eventTrigger !== null;
   const model = modelLabel(info, bot.model);
   const homeThreadId = bot.homeThread?.id ?? null;
   const target = homeThreadId && bot.model ? { environmentId: bot.environmentId, projectId: bot.projectId, homeThreadId, model: bot.model } : null;
@@ -224,7 +256,41 @@ export function RoutineDialog(props: {
     if (toSave !== draft && target !== null) toast({ type: "error", title: `Saved paused: ${target.model.model} isn't available on this computer. Switch ${bot.name}'s model, then resume it.` });
   };
 
+  /** A routine that ran on events and now runs on a time: its trigger goes. */
+  const dropTrigger = () => {
+    if (routine !== null && eventTrigger !== null) void removeEventTrigger(bot.slug, routine.id);
+  };
+
+  const saveEvent = async () => {
+    setSubmitted(true);
+    const eventCheck = checkEventDraft(eventDraft);
+    if (Object.keys(basicErrors).length > 0 || !eventCheck.ok || target === null || busy) return;
+    setBusy("save");
+    setError(null);
+    const saved = await saveEventRoutine(bot.slug, {
+      ...(routine ? { routineId: routine.id } : {}),
+      title: draft.title.trim(),
+      prompt: draft.prompt.trim(),
+      enabled: toSave.enabled,
+      freshChat: draft.freshChat === true,
+      model: { instanceId: target.model.instanceId, model: target.model.model },
+      appId: eventDraft.appId,
+      filter: eventCheck.filter,
+    });
+    setBusy(null);
+    if (!saved.ok) {
+      setError(saved.error);
+      return;
+    }
+    // It ran on a time before: its clock record goes (the launcher would re-time it otherwise).
+    if (routine !== null && entry !== null) void forgetRoutineClock(routine.id);
+    keptPaused();
+    props.onOpenChange(false);
+    props.onDone(`${routine ? "Saved" : "Created"} ${routineTitle(draft.title)}`);
+  };
+
   const save = async () => {
+    if (mode === "event") return saveEvent();
     setSubmitted(true);
     if (!check.ok || target === null || busy) return;
     if (clockInfo !== null) {
@@ -244,6 +310,7 @@ export function RoutineDialog(props: {
         return;
       }
       keptPaused();
+      dropTrigger();
       props.onOpenChange(false);
       props.onDone(`${routine ? "Saved" : "Created"} ${routineTitle(saved.value.title)}${saved.warning ? `. ${saved.warning}` : ""}`);
       return;
@@ -257,6 +324,7 @@ export function RoutineDialog(props: {
       return;
     }
     keptPaused();
+    dropTrigger();
     const done = routine ? `Saved ${routineTitle(result.value.title)}` : `Created ${routineTitle(result.value.title)}`;
     // The time was meant on your clock (assumed or matching): the saved run shows the server's.
     const mismatch = props.clock.basis === "server" ? null : clockMismatch(result.value, { timeZone: zone, nowMs: props.nowMs });
@@ -310,6 +378,7 @@ export function RoutineDialog(props: {
       return;
     }
     void forgetRoutineClock(routine.id);
+    dropTrigger();
     props.onOpenChange(false);
     props.onDone(`Deleted ${routineTitle(routine.title)}`);
   };
@@ -355,7 +424,7 @@ export function RoutineDialog(props: {
           <DialogPanel className="space-y-4">
             {!shift && routine && marker ? (
               <div className="grid gap-0.5 rounded-lg bg-control px-3 py-2 text-[12.5px] max-md:text-[13.5px]" data-testid="routine-status">
-                <span className="text-strong">{nextRunLine(routine, options)}</span>
+                <span className="text-strong">{eventTrigger !== null ? (routine.enabled ? eventTrigger.line : "Paused: it won't run on events") : nextRunLine(routine, options)}</span>
                 {nextRuns.length > 1 ? (
                   <span className="text-muted-foreground" data-runs={nextRuns.map((at) => new Date(at).toISOString()).join(" ")} data-testid="routine-next-runs">
                     Then {nextRuns
@@ -376,6 +445,11 @@ export function RoutineDialog(props: {
                   </span>
                 ) : null}
                 {routine.lastRunStatus === "failed" && routine.lastRunError ? <span className="text-error-foreground">{routine.lastRunError}</span> : null}
+                {eventTrigger !== null ? (
+                  <button className="justify-self-start text-muted-foreground underline decoration-border underline-offset-2 hover:text-foreground max-md:min-h-11" data-testid="routine-events-received" onClick={() => setReceived(true)} type="button">
+                    Events received
+                  </button>
+                ) : null}
                 {honest ? (
                   <span className={honest.tone === "fail" ? "text-error-foreground" : "text-warning-foreground"} data-marker={honest.kind} data-testid="routine-honest">
                     {honest.title}
@@ -442,9 +516,14 @@ export function RoutineDialog(props: {
                     data-testid="routine-cadence"
                     onValueChange={(value) => {
                       const next = value[0];
-                      if (next === "daily" || next === "interval" || next === "once") set({ cadence: next });
+                      if (next === "event") setMode("event");
+                      else if (next === "daily" || next === "interval" || next === "once") {
+                        setMode("time");
+                        set({ cadence: next });
+                      }
                     }}
-                    value={[draft.cadence]}
+                    className="flex-wrap"
+                    value={[mode === "event" ? "event" : draft.cadence]}
                   >
                     <Toggle className="max-md:h-10 max-md:px-4" value="daily">
                       At a time
@@ -457,8 +536,21 @@ export function RoutineDialog(props: {
                         Once
                       </Toggle>
                     ) : null}
+                    {eventsOffered ? (
+                      <Toggle className="max-md:h-10 max-md:px-4" data-testid="routine-cadence-event" value="event">
+                        When something happens
+                      </Toggle>
+                    ) : null}
                   </ToggleGroup>
-                  {draft.cadence === "daily" ? (
+                  {mode === "event" ? (
+                    <RoutineEventFields
+                      draft={eventDraft}
+                      missingApp={eventTrigger !== null && !sources.some((source) => source.appId === eventTrigger.appId) ? eventTrigger.appName : null}
+                      onChange={(patch) => setEventDraft((current) => ({ ...current, ...patch }))}
+                      sources={sources}
+                      submitted={submitted}
+                    />
+                  ) : draft.cadence === "daily" ? (
                     <>
                       <div className="flex flex-wrap items-center gap-2">
                         <Input
@@ -583,7 +675,7 @@ export function RoutineDialog(props: {
                     </>
                   )}
                 </div>
-                {clockInfo !== null && draft.cadence !== "interval" ? (
+                {clockInfo !== null && draft.cadence !== "interval" && mode !== "event" ? (
                   <Field
                     error={zoneValid ? undefined : "Use a time zone like Europe/Berlin."}
                     hint={routineZone === viewerZone ? "This browser's zone." : `Its times are ${routineZone} time; the server's clock is handled for you.`}
@@ -606,7 +698,7 @@ export function RoutineDialog(props: {
                     </datalist>
                   </Field>
                 ) : null}
-                {clockInfo !== null && draft.cadence === "daily" ? (
+                {clockInfo !== null && draft.cadence === "daily" && mode !== "event" ? (
                   <label className="flex items-center justify-between gap-3 max-md:min-h-11">
                     <span className="grid gap-0.5">
                       <span className="text-[13px] text-strong max-md:text-sm">Catch up on start</span>
@@ -637,7 +729,7 @@ export function RoutineDialog(props: {
                 ) : null}
               </>
             ) : (
-              <p className="text-[13px] text-muted-foreground">This routine runs on a trigger this version can't edit (a webhook). You can still run, pause or delete it here.</p>
+              <p className="text-[13px] text-muted-foreground">This routine runs when something outside OpenBots calls it. You can still run, pause or delete it here.</p>
             )}
             {target === null ? (
               <p className="text-xs text-warning-foreground" role="alert">
@@ -708,6 +800,7 @@ export function RoutineDialog(props: {
           </DialogFooter>
         </DialogPopup>
       </Dialog>
+      {received && routine !== null && eventTrigger !== null ? <EventsReceived onClose={() => setReceived(false)} routineId={routine.id} slug={bot.slug} title={routine.title} trigger={eventTrigger} /> : null}
       <AlertDialog onOpenChange={setConfirmDelete} open={confirmDelete}>
         <AlertDialogPopup data-testid="routine-delete-confirm">
           <AlertDialogHeader>

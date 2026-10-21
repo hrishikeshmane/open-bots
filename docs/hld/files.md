@@ -20,6 +20,17 @@ Status: built on `feat/files`, 2026-10-16. One page; the code says the rest.
 - **Files** (the page `/bots/:slug/files`, and a Files section in the details pane): inbox and
   out, newest first, with a preview: images, PDF, text, Markdown, CSV as a table. Everything else
   downloads.
+- **Open in chat** (wave 3 E, side chats since wave 4 C): a made file links to the NEWEST reply
+  that links it, in the home chat or any side chat of the Bot (the owner's, handoffs', routine
+  runs', earlier home chats, archived ones), on the Files page and in the Bot panel's Files section
+  alike (`useFileMessages`, bot-kit `newestFileMessages`: by the reply's time, a tie keeps the home
+  chat). It opens that chat at the reply, ringed (`#message=<id>`; a chat takes the hash only on its
+  own address, `isChatPath`, so a panel link from the home chat isn't taken by it). Cheap on
+  purpose: the home chat is its live outline; a side chat is one read of the server's bounded
+  newest window (`t3.bots.threadReplies`), the newest 12 that ran, one at a time, cached for the
+  page by the chat's run stamp, never while a reply streams. A file linked only from an older page,
+  or from a chat past the cap, shows no link (never a wrong one). Describe drafts never link: they
+  run in a throwaway project, not the Bot's.
 
 ## The launcher's routes (`apps/openbots/src/control/files.mjs`)
 | Route | Does | Phone scope (phase C) |

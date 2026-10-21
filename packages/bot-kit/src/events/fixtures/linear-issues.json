@@ -1,0 +1,8 @@
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "[{\"id\":\"9f1c2d3e-0000-4000-8000-000000000001\",\"identifier\":\"ENG-4\",\"title\":\"Sync drops events\",\"url\":\"https://linear.app/acme/issue/ENG-4\",\"createdAt\":\"2026-10-20T10:00:00.000Z\",\"updatedAt\":\"2026-10-21T09:30:00.000Z\",\"team\":{\"key\":\"ENG\",\"name\":\"Engineering\"},\"assignee\":{\"name\":\"Pat\",\"isMe\":true},\"labels\":{\"nodes\":[{\"name\":\"Bug\"}]},\"creator\":{\"name\":\"Sam\"}},{\"id\":\"9f1c2d3e-0000-4000-8000-000000000002\",\"identifier\":\"OPS-2\",\"title\":\"Rotate keys\",\"url\":\"https://linear.app/acme/issue/OPS-2\",\"updatedAt\":\"2026-10-21T09:31:00.000Z\",\"team\":{\"key\":\"OPS\",\"name\":\"Operations\"},\"assignee\":{\"name\":\"Lee\",\"isMe\":false}}]"
+    }
+  ]
+}

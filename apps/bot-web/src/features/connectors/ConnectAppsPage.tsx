@@ -28,16 +28,16 @@ import {
 import type { CatalogApp, ExecutorStatus } from "@open-bots/bot-kit/control";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@open-bots/bot-ui/components/input-group";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { Toggle, ToggleGroup } from "@open-bots/bot-ui/components/toggle-group";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { toast } from "~/lib/toast";
-import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, LinkIcon, PlusIcon, SearchIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, LinkIcon, PlusIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
+import { SearchField } from "../../app/shell/SearchField";
 import { useIsPhoneCredential } from "../../connection/control";
 import { removeApp, turnOnApps, useAppsLive, useConnectorsOverview, useExecutor } from "../../lib/connectors";
 import { AddFromUrlView } from "./AddFromUrl";
@@ -224,12 +224,7 @@ function Grid(props: { readonly status: ExecutorStatus; readonly cards: Readonly
       <HeldApps status={props.status} />
       {/* One search for every app; a pasted address becomes Add from a URL (T3's InputGroup, a pill). */}
       <div className="grid gap-2">
-        <InputGroup className="rounded-full">
-          <InputGroupAddon>
-            <SearchIcon aria-hidden="true" />
-          </InputGroupAddon>
-          <InputGroupInput aria-label="Search apps, or paste a URL" data-testid="apps-search" onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Search apps, or paste a URL" value={query} />
-        </InputGroup>
+        <SearchField clearOnEscape={false} label="Search apps, or paste a URL" onValueChange={setQuery} testId="apps-search" value={query} />
         <AppsSetupLine status={props.status} />
         {/* No diagnostics here (the keys file, the launcher's findings): Settings › Advanced › Apps has them. */}
         {stopped ? <AppsStopped status={props.status} /> : null}

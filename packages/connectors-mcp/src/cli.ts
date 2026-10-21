@@ -9,7 +9,7 @@
  */
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { ExecutorBackend, validateExecutorUrl } from "./backend/executor.ts";
@@ -17,6 +17,7 @@ import { FakeBackend, type FakeBackendOptions } from "./backend/fake.ts";
 import type { ConnectorBackend } from "./backend/backend.ts";
 import { FileAuditSink, hmacInputHash, MemoryAuditSink, readHmacKey } from "./audit.ts";
 import { FileProposalSink } from "./proposals.ts";
+import { EDITS_DIR, FileEditStore } from "./edits.ts";
 import { loadOverrides } from "./classify.ts";
 import { buildCatalog, grantableCatalog } from "./catalog.ts";
 import { ConnectorGateway } from "./gateway.ts";
@@ -90,6 +91,9 @@ const launchSpec = (config: ResolvedConfig, mode: ConnectorMode, snapshot: strin
   };
 };
 
+/** Owner edits handed over before an Allow (edits.ts): beside the audit file, never in the Bot folder. */
+const editsDir = (config: ResolvedConfig): string | undefined => (config.auditFile === undefined ? undefined : join(dirname(config.auditFile), EDITS_DIR));
+
 const rulesContext = (config: ResolvedConfig, snapshot: string): RulesContext => {
   // Every protected path in both forms: as typed and resolved through symlinks (/home -> /local/home).
   const optional = (...paths: (string | undefined)[]) =>
@@ -100,9 +104,10 @@ const rulesContext = (config: ResolvedConfig, snapshot: string): RulesContext =>
     allowlist: formatAllowlist(config.apps),
     withUnattended: config.withUnattended,
     launch: { interactive: launchSpec(config, "interactive", snapshot), unattended: launchSpec(config, "unattended", snapshot) },
-    protectRead: optional(config.executorKeyFile, config.executorDataDir, config.auditHmacKeyFile, config.proposalsFile, ...config.protectPaths),
+    protectRead: optional(config.executorKeyFile, config.executorDataDir, config.auditHmacKeyFile, config.proposalsFile, editsDir(config), ...config.protectPaths),
     protectWrite: optional(
       config.auditFile,
+      editsDir(config),
       config.proposalsFile,
       config.overridesFile,
       config.outDir,
@@ -224,6 +229,8 @@ const main = async (argv: readonly string[]): Promise<number> => {
     serverKey: server,
     ...(proposals === undefined ? {} : { proposals }),
     ...(hashInput === undefined ? {} : { hashInput }),
+    // Interactive only: an unattended call never had a card to edit.
+    ...(config.mode === "interactive" && editsDir(config) !== undefined ? { edits: new FileEditStore(editsDir(config) as string) } : {}),
     ...catalogOptions,
   });
   const mcp = new McpStdioServer({

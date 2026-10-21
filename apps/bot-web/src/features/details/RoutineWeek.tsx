@@ -6,7 +6,7 @@
  * A block's tooltip also says what the routine's runs cost (the last one, the 7-day average), so
  * the wide blocks stay one time and one name; a phone (no hover) says it after the name.
  */
-import { costLine, costShort, type RoutineCost } from "@open-bots/bot-kit/limits";
+import { costLine, costShort, costTitle, type RoutineCost } from "@open-bots/bot-kit/limits";
 import { routineWeek, type RoutineClockEntry } from "@open-bots/bot-kit/routines";
 import { Dialog, DialogDescription, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { cn } from "@open-bots/bot-ui/lib/utils";
@@ -94,11 +94,14 @@ export function RoutineWeek(props: {
                           type="button"
                         >
                           <span className="text-[11.5px] text-muted-foreground tabular-nums max-md:text-[13px]">{run.time}</span>
-                          <span className="truncate text-xs font-medium text-strong max-md:text-[14.5px]">
-                            {run.title}
-                            {/* A phone has no hover: the cost reads after the name there (the tooltip says it on a wide screen). */}
+                          <span className="grid min-w-0">
+                            <span className="truncate text-xs font-medium text-strong max-md:text-[14.5px]">{run.title}</span>
+                            {/* A phone has no hover: the cost reads under the name there, on a line of its own so the
+                                name never pushes it out (cut with a tooltip if it ever can't fit); the tooltip says it on a wide screen. */}
                             {costShort(props.costs?.[run.routineId]) === null ? null : (
-                              <span className="text-[13px] font-normal text-faint md:hidden" data-testid="week-run-cost">{` · ${costShort(props.costs?.[run.routineId])}`}</span>
+                              <span className="truncate text-[13px] font-normal text-faint md:hidden" data-testid="week-run-cost" title={costTitle(props.costs?.[run.routineId]) ?? undefined}>
+                                {costShort(props.costs?.[run.routineId])}
+                              </span>
                             )}
                           </span>
                         </button>

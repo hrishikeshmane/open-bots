@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { fileSearchText, filterFilesByName, groupFilesByDay, outFileMessages } from "./index.ts";
+import { fileSearchText, filterFilesByName, groupFilesByDay, newestFileMessages, outFileMessages } from "./index.ts";
 
 const file = (path: string, modifiedAt: string) => ({ path, name: path.split("/").at(-1)!, size: 1, mime: "text/plain", modifiedAt });
 
@@ -89,5 +89,62 @@ describe("outFileMessages", () => {
       { id: "r3", text: "[Real](out/real.md)" },
     ]);
     expect(Object.fromEntries(map)).toEqual({ "out/real.md": "r3" });
+  });
+});
+
+describe("newestFileMessages", () => {
+  const at = (minute: number) => `2026-10-21T10:${String(minute).padStart(2, "0")}:00.000Z`;
+
+  it("picks the newest reply that links a file across the home chat and side chats", () => {
+    const map = newestFileMessages([
+      { threadId: null, replies: [{ id: "h1", text: "[S](out/summary.md) and [C](out/chart.png)", at: at(1) }, { id: "h2", text: "[S](out/summary.md)", at: at(5) }] },
+      { threadId: "side-a", replies: [{ id: "a1", text: "[S](out/summary.md) and [B](out/brief.md)", at: at(9) }] },
+      { threadId: "side-b", replies: [{ id: "b1", text: "[C](out/chart.png)", at: at(3) }, { id: "b2", text: "[B](out/brief.md)", at: at(2) }] },
+    ]);
+    expect(Object.fromEntries(map)).toEqual({
+      "out/summary.md": { threadId: "side-a", messageId: "a1" },
+      "out/chart.png": { threadId: "side-b", messageId: "b1" },
+      // a1 (10:09) is newer than b2 (10:02), though b2 comes later in the list.
+      "out/brief.md": { threadId: "side-a", messageId: "a1" },
+    });
+  });
+
+  it("inside one chat the timeline decides, as outFileMessages", () => {
+    const map = newestFileMessages([{ threadId: "side", replies: [{ id: "r1", text: "[S](out/s.md)", at: at(9) }, { id: "r2", text: "[S](out/s.md)", at: at(1) }] }]);
+    expect(map.get("out/s.md")).toEqual({ threadId: "side", messageId: "r2" });
+  });
+
+  it("on the same time the home chat wins, then the chat listed first", () => {
+    const tie = newestFileMessages([
+      { threadId: "side-a", replies: [{ id: "a1", text: "[S](out/s.md) [T](out/t.md)", at: at(4) }] },
+      { threadId: null, replies: [{ id: "h1", text: "[S](out/s.md)", at: at(4) }] },
+      { threadId: "side-b", replies: [{ id: "b1", text: "[T](out/t.md)", at: at(4) }] },
+    ]);
+    expect(tie.get("out/s.md")).toEqual({ threadId: null, messageId: "h1" });
+    expect(tie.get("out/t.md")).toEqual({ threadId: "side-a", messageId: "a1" });
+  });
+
+  it("a reply with a readable time beats one without; two without keep the home chat", () => {
+    const map = newestFileMessages([
+      { threadId: null, replies: [{ id: "h1", text: "[S](out/s.md) [U](out/u.md)" }] },
+      { threadId: "side", replies: [{ id: "s1", text: "[S](out/s.md)", at: "not a time" }, { id: "s2", text: "[U](out/u.md)", at: at(0) }] },
+    ]);
+    expect(map.get("out/s.md")).toEqual({ threadId: null, messageId: "h1" });
+    expect(map.get("out/u.md")).toEqual({ threadId: "side", messageId: "s2" });
+  });
+
+  it("a gone message never links: the next newest that still links it does, or none", () => {
+    const before = [
+      { threadId: null, replies: [{ id: "h1", text: "[S](out/s.md)", at: at(1) }] },
+      { threadId: "side", replies: [{ id: "s1", text: "[S](out/s.md) [O](out/only-side.md)", at: at(8) }] },
+    ];
+    expect(newestFileMessages(before).get("out/s.md")).toEqual({ threadId: "side", messageId: "s1" });
+    // The side chat was deleted (or its reply is gone from the read): it isn't passed any more.
+    const after = newestFileMessages([before[0]!, { threadId: "side", replies: [] }]);
+    expect(after.get("out/s.md")).toEqual({ threadId: null, messageId: "h1" });
+    expect(after.has("out/only-side.md")).toBe(false);
+    // A reply still streaming isn't read.
+    expect(newestFileMessages([{ threadId: "side", replies: [{ id: "s9", text: "[S](out/s.md)", at: at(9), streaming: true }] }]).size).toBe(0);
+    expect(newestFileMessages([]).size).toBe(0);
   });
 });

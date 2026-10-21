@@ -225,6 +225,15 @@ export interface ThreadSummary extends AttentionInput {
   readonly autoSettleDisabledAt: string | null;
 }
 
+/** One reply of a chat as `t3.bots.threadReplies` reads it: the T3 message id, its text, its place and time (ISO or null). */
+export interface ChatReplyText {
+  readonly id: string;
+  readonly text: string;
+  readonly streaming: boolean;
+  readonly position: number;
+  readonly at: string | null;
+}
+
 /**
  * What `t3.bots.restartIdleSession` did to a thread's provider session: restarted it (the next
  * turn starts a new session, which reads the Bot folder's files again), found none live (the next
@@ -405,6 +414,54 @@ export interface RoutineView {
   readonly createdBy: string;
   /** "web" | "mobile" | "mcp" | "provider" | "server" today. */
   readonly creationSource: string;
+}
+
+/** A webhook routine's endpoint as T3 lists it (the path carries its URL token: launcher only). */
+export interface RoutineWebhookView {
+  readonly id: string;
+  readonly projectId: ProjectId;
+  readonly enabled: boolean;
+  /** `/api/hooks/<id>/<token>`, or null (not a webhook routine). */
+  readonly path: string | null;
+  readonly hasSecret: boolean;
+}
+
+/** One request a webhook routine received (T3's deliveries list). Outcome strings are T3's. */
+export interface WebhookDeliverySummaryView {
+  readonly id: string;
+  readonly receivedAt: string;
+  readonly method: string;
+  readonly contentType: string | null;
+  readonly bodyBytes: number;
+  readonly outcome: string;
+  readonly signatureVerified: boolean;
+  readonly missingFields: ReadonlyArray<string>;
+  readonly error: string | null;
+}
+
+/** One request with its headers (credentials redacted by T3), body and the prompt it rendered. */
+export interface WebhookDeliveryView extends WebhookDeliverySummaryView {
+  readonly query: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: string;
+  readonly bodyTruncated: boolean;
+  readonly renderedPrompt: string | null;
+}
+
+/**
+ * A routine that runs on each signed request to its webhook (the launcher's event triggers):
+ * Supervised, like every Bot routine. `secret` signs requests (HMAC-SHA256 over the body, hex,
+ * `sha256=` prefixed in `header`); omit it on an update to keep the stored one.
+ */
+export interface WebhookRoutineInput {
+  readonly id?: string;
+  readonly title: string;
+  readonly prompt: string;
+  readonly enabled: boolean;
+  readonly projectId: ProjectId;
+  readonly threadId: ThreadId | null;
+  readonly model: ModelRef;
+  readonly signature: { readonly header: string; readonly secret?: string };
 }
 
 export interface RoutinesState {

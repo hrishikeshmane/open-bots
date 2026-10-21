@@ -31,6 +31,7 @@ import * as Effect from "effect/Effect";
 
 import { instructionsReply, loadSessionInstructions } from "./instructions.ts";
 import { extractUserRequest } from "./scenarios.ts";
+import { callBotMcpTool } from "./bot-mcp.ts";
 import { runScript, type ScriptHost } from "./script/engine.ts";
 import { selectScript } from "./script/select.ts";
 import { SessionRegistry } from "./sessions.ts";
@@ -194,6 +195,7 @@ const program = Effect.gen(function* () {
         elicit: ({ message, requestedSchema }) =>
           agent.client.elicit({ sessionId, mode: "form", message, requestedSchema }),
         callT3Tool: (tool, args) => Effect.promise(() => callT3McpTool(tool, args)),
+        callMcp: (server, tool, args) => Effect.promise(() => callBotMcpTool(session.cwd, server, tool, args)),
         sleep: (ms) => Effect.sleep(`${ms} millis`),
         isCancelled: () => running.cancelled,
       };

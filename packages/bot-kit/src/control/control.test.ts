@@ -15,6 +15,25 @@ const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 describe("control client", () => {
+  it("event routines: typed routes with the routine id encoded", async () => {
+    const { calls, fetch } = fakeFetch(() => json(200, { deliveries: [] }));
+    const client = makeControlClient({ url: "http://127.0.0.1:4779", token: "tok", fetch });
+    await client.events.sources();
+    await client.events.list("scout");
+    await client.events.save("scout", { title: "T", prompt: "P", enabled: true, model: { instanceId: "fake", model: "default" }, appId: "app_1", filter: { app: "github", repo: "o/r", kind: "issue", label: null } });
+    await client.events.remove("scout", "scheduled-task:a1");
+    await client.events.deliveries("scout", "scheduled-task:a1");
+    await client.events.delivery("scout", "scheduled-task:a1", "d-1");
+    expect(calls.map((call) => `${call.init.method} ${call.url.replace("http://127.0.0.1:4779", "")}`)).toEqual([
+      "GET /v1/events/sources",
+      "GET /v1/bots/scout/events",
+      "PUT /v1/bots/scout/events",
+      "DELETE /v1/bots/scout/events/scheduled-task%3Aa1",
+      "GET /v1/bots/scout/events/scheduled-task%3Aa1/deliveries",
+      "GET /v1/bots/scout/events/scheduled-task%3Aa1/deliveries/d-1",
+    ]);
+  });
+
   it("sends the bearer token and JSON bodies", async () => {
     const { calls, fetch } = fakeFetch(() => json(200, { managedAskRules: ["mcp__connectors__*"] }));
     const client = makeControlClient({ url: "http://127.0.0.1:4779/", token: "tok", fetch });
@@ -32,6 +51,20 @@ describe("control client", () => {
     const result = await client.getBundleFile("chief", "a/../b");
     expect(calls[0]?.url).toBe("http://127.0.0.1:4779/v1/connectors/chief/bundle/a%2F..%2Fb");
     expect(result.ok && [...(result.value as Uint8Array)]).toEqual([1, 2, 3]);
+  });
+
+  it("hands a draft's edit to the launcher before its Allow, and drops it", async () => {
+    const { calls, fetch } = fakeFetch((_url, init) => json(200, init.method === "POST" ? { expiresAt: "2026-10-21T12:02:00.000Z", fields: ["body"] } : { deleted: true }));
+    const client = makeControlClient({ url: "http://127.0.0.1:4779", token: "tok", fetch });
+    const edit = { tool: "gmail_users_messages_send", input: { to: "a@example.com", body: "Hi" }, fields: { body: "Hello" } };
+    const handed = await client.handOverDraftEdit("chief", edit);
+    expect(handed.ok && handed.value.fields).toEqual(["body"]);
+    expect(calls[0]?.url).toBe("http://127.0.0.1:4779/v1/connectors/chief/edits");
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(calls[0]?.init.body).toBe(JSON.stringify(edit));
+    const dropped = await client.dropDraftEdit("chief", { tool: edit.tool, input: edit.input });
+    expect(dropped.ok && dropped.value.deleted).toBe(true);
+    expect(calls[1]?.init.method).toBe("DELETE");
   });
 
   it("uploads, lists, downloads and removes a Bot's files", async () => {

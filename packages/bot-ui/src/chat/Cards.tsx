@@ -50,6 +50,7 @@ import { BotMarkdown } from "../markdown/BotMarkdown";
 import { appIcon, AppChip } from "./AppTile";
 import { ChatCard, ChatCardBody, ChatCardButton, ChatCardFooter, ChatCardHeader, ChatCardMeta } from "./ChatCard";
 import { DraftDestinationPanel } from "./Destination";
+import { DiffText, DraftEditFields, EditedLine, editedInputText, useDraftEdit } from "./DraftEditor";
 
 /** A command the card runs; resolves to an error message, or null on success. */
 export type CardCommand<A extends unknown[] = []> = (...args: A) => Promise<string | null>;
@@ -102,14 +103,22 @@ type DraftRow = Extract<BotFeedRow, { kind: "draft" }>;
 
 /**
  * An outbound connector call as a draft (mockup "New email · Nothing sends until you approve").
- * Send = accept, Discard (⋯) = decline, Edit = reply in chat with changes. Where it goes sits
- * right under the header (DraftDestinationPanel): a risky destination needs a tap before Send
- * works, one the app doesn't show needs the full request opened first.
+ * Send = accept, Discard (⋯) = decline. Edit changes the text in place (DraftEditor; Send then
+ * hands the edit over first, `onSendEdited`), "Ask for changes" (⋯) replies in chat instead; a
+ * draft with no editable text keeps Edit = reply in chat. Where it goes sits right under the
+ * header (DraftDestinationPanel): a risky destination needs a tap before Send works, one the app
+ * doesn't show needs the full request opened first. An edit never changes where it goes.
  */
 export const DraftCard = memo(function DraftCard(props: {
   readonly row: DraftRow;
   readonly onRespond: CardCommand<[ApprovalDecision]>;
-  readonly onEdit?: (() => void) | undefined;
+  /** "Ask for changes": decline and say what to change in the composer (the card's Edit when its text can't be edited in place). */
+  readonly onAskChanges?: (() => void) | undefined;
+  /**
+   * Send with the owner's edit (only the fields that differ): hands it over, then accepts. Without
+   * it the text can't be edited in place.
+   */
+  readonly onSendEdited?: CardCommand<[Readonly<Record<string, string>>]> | undefined;
   /** True while the full tool input (over 16 KB) is being fetched. */
   readonly loadingFull?: boolean | undefined;
   /** The full input could not be fetched: offer Retry instead of a disabled Send. */
@@ -155,6 +164,14 @@ export const DraftCard = memo(function DraftCard(props: {
     setOpen(true);
     if (reviewKey !== null) setReviewedFor(reviewKey);
   };
+  // Edited in place: only on a live card the feed found text to edit in, with a way to hand it over.
+  const editable = props.onSendEdited && approval.live && !props.row.ended ? (props.row.editable ?? null) : null;
+  const edit = useDraftEdit(editable, memoryKey);
+  const changed = Object.keys(edit.changed).length > 0;
+  const subjectField = editable?.fields.find((field) => !field.multiline) ?? null;
+  const bodyField = editable?.fields.find((field) => field.multiline) ?? null;
+  const subjectEdited = subjectField !== null && edit.changed[subjectField.key] !== undefined;
+  const bodyEdited = bodyField !== null && edit.changed[bodyField.key] !== undefined;
   const blocked =
     where.needsReview && !reviewed
       ? where.status === "resolved"
@@ -175,33 +192,60 @@ export const DraftCard = memo(function DraftCard(props: {
         reviewed={reviewed}
         view={where}
       />
-      <ChatCardBody>
-        {draft.subject ? <ChatCardMeta>{draft.subject}</ChatCardMeta> : null}
-        {draft.body ? (
-          <p className="line-clamp-[8] whitespace-pre-line" dir="auto">
-            {draft.body}
-          </p>
-        ) : props.fullFailed ? (
-          <p className="text-muted-foreground" role="alert">
-            Couldn't load the full draft.{" "}
-            {props.onRetryFull ? (
-              <button className="font-medium text-foreground underline underline-offset-2 max-md:min-h-11" onClick={props.onRetryFull} type="button">
-                Retry
-              </button>
-            ) : null}
-          </p>
+      <ChatCardBody data-edited={changed || undefined}>
+        {editable !== null && edit.editing ? (
+          <>
+            <DraftEditFields disabled={disabled} editable={editable} state={edit} />
+            {changed ? <EditedLine botName={props.botName} disabled={disabled} onReset={edit.reset} /> : null}
+          </>
         ) : (
-          <p className="text-muted-foreground">{props.loadingFull ? "Loading the full draft…" : "The draft is too long to preview here."}</p>
+          <>
+            {subjectEdited ? (
+              <ChatCardMeta>
+                <DiffText after={edit.values[subjectField!.key]!} before={subjectField!.value} testId="draft-diff-subject" />
+              </ChatCardMeta>
+            ) : draft.subject ? (
+              <ChatCardMeta>{draft.subject}</ChatCardMeta>
+            ) : null}
+            {bodyEdited ? (
+              // A tap on the text opens it again.
+              <p className="cursor-text" data-testid="draft-diff" onClick={disabled ? undefined : () => edit.setEditing(true)}>
+                <DiffText after={edit.values[bodyField!.key]!} before={bodyField!.value} />
+              </p>
+            ) : draft.body ? (
+              <p
+                className={cn("line-clamp-[8] whitespace-pre-line", editable !== null && !disabled && "cursor-text")}
+                data-testid="draft-body"
+                dir="auto"
+                onClick={editable !== null && !disabled ? () => edit.setEditing(true) : undefined}
+              >
+                {draft.body}
+              </p>
+            ) : props.fullFailed ? (
+              <p className="text-muted-foreground" role="alert">
+                Couldn't load the full draft.{" "}
+                {props.onRetryFull ? (
+                  <button className="font-medium text-foreground underline underline-offset-2 max-md:min-h-11" onClick={props.onRetryFull} type="button">
+                    Retry
+                  </button>
+                ) : null}
+              </p>
+            ) : (
+              <p className="text-muted-foreground">{props.loadingFull ? "Loading the full draft…" : "The draft is too long to preview here."}</p>
+            )}
+            {changed ? <EditedLine botName={props.botName} disabled={disabled} onReset={edit.reset} /> : null}
+          </>
         )}
       </ChatCardBody>
       {open ? (
         <ChatCardBody className="grid gap-1" data-testid="draft-request" id={requestId}>
           <div className="text-[12px] text-muted-foreground">
-            {[request.tool, request.inputLabel].filter(Boolean).join(" · ")}
+            {[request.tool, request.inputLabel, changed ? "with your edit" : null].filter(Boolean).join(" · ")}
             {request.inputTruncated ? (props.fullFailed ? " (preview: couldn't load the rest)" : " (preview, loading the rest…)") : null}
           </div>
           {request.input !== null ? (
-            <pre className="max-h-72 overflow-auto rounded-lg bg-control px-2.5 py-2 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-all text-foreground">{request.input}</pre>
+            // Once edited: what will go, the Bot's arguments with your text in place.
+            <pre className="max-h-72 overflow-auto rounded-lg bg-control px-2.5 py-2 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-all text-foreground">{changed && editable !== null ? editedInputText(editable, edit.changed) : request.input}</pre>
           ) : (
             <p className="text-[12.5px] text-muted-foreground">The provider sent no arguments with this request.</p>
           )}
@@ -214,15 +258,20 @@ export const DraftCard = memo(function DraftCard(props: {
         <ChatCardButton
           className="min-w-0"
           data-testid="draft-send"
+          data-edited={changed || undefined}
           disabled={disabled || (props.row.needsFullInput && !draft.body) || blocked !== null}
-          onClick={() => void run("send", () => props.onRespond("accept"))}
+          onClick={() => void run("send", () => (changed && props.onSendEdited ? props.onSendEdited(edit.changed) : props.onRespond("accept")))}
           title={blocked ?? (where.status === "resolved" ? where.sendTitle : undefined)}
           tone="primary"
         >
           <span className="truncate">{busy === "send" ? `${where.sending}…` : where.sendLabel}</span>
         </ChatCardButton>
-        {props.onEdit ? (
-          <ChatCardButton data-testid="draft-edit" disabled={disabled} onClick={props.onEdit}>
+        {editable !== null ? (
+          <ChatCardButton aria-expanded={edit.editing} data-testid="draft-edit" disabled={disabled} onClick={() => edit.setEditing(!edit.editing)}>
+            {edit.editing ? "Done" : "Edit"}
+          </ChatCardButton>
+        ) : props.onAskChanges ? (
+          <ChatCardButton data-testid="draft-edit" disabled={disabled} onClick={props.onAskChanges}>
             Edit
           </ChatCardButton>
         ) : null}
@@ -238,9 +287,15 @@ export const DraftCard = memo(function DraftCard(props: {
             <MenuItem data-testid="draft-discard" onClick={() => void run("discard", () => props.onRespond("decline"))} variant="destructive">
               Discard {draft.kind === "email" ? "email" : draft.kind === "message" ? "post" : "draft"}
             </MenuItem>
-            {/* A permanent rule is a deliberate act: in "⋯", its exact scope in its label (simplify §6 row 4). */}
+            {/* Edited in place, the old Edit stays here: say what to change and let the Bot redo it. */}
+            {editable !== null && props.onAskChanges ? (
+              <MenuItem data-testid="draft-ask-changes" onClick={props.onAskChanges}>
+                Ask for changes
+              </MenuItem>
+            ) : null}
+            {/* A permanent rule is a deliberate act: in "⋯", its exact scope in its label (simplify §6 row 4). Not with an edit waiting: it would send the Bot's text. */}
             {props.alwaysAllow && !props.alwaysAllow.next ? (
-              <AlwaysAllowItem disabled={busy !== null || blocked !== null || !approval.live} offer={props.alwaysAllow} onSelect={() => void run("always", props.alwaysAllow!.onAlwaysAllow)} testId="draft-always-allow" />
+              <AlwaysAllowItem disabled={busy !== null || blocked !== null || !approval.live || changed} offer={props.alwaysAllow} onSelect={() => void run("always", props.alwaysAllow!.onAlwaysAllow)} testId="draft-always-allow" />
             ) : null}
           </MenuPopup>
         </Menu>

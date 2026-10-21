@@ -59,6 +59,7 @@ import { failure, newId, wrapCommand, type T3Command } from "./commands.ts";
 import { toT3ProviderInstance, toT3RuntimeMode } from "./modes.ts";
 import { createBotFlow, removeBotFlow, updateBotFlow, type BotFlowSteps } from "./botsFlow.ts";
 import { isSameCreatedThread, isThreadAlreadyExists } from "./threadCreate.ts";
+import { toThreadChatView } from "./chatView.ts";
 
 /**
  * createThread that a retry can repeat (threadCreate.ts): T3 refuses an existing thread id, and
@@ -80,7 +81,7 @@ import { isoOrNull } from "./time.ts";
 import { SESSION_RESTART_REASON, sessionRestartPlan } from "./sessionRestart.ts";
 import type { T3Runtime } from "./runtime.ts";
 import type { Servers } from "./servers.ts";
-import type { BotWorkspace, CommandResult, CreateBotWorkspaceInput, InstanceEnvironmentEntry, ModelRef, SessionRestartResult, ThreadSummary, UpdateBotInput } from "./types.ts";
+import type { BotWorkspace, ChatReplyText, CommandResult, CreateBotWorkspaceInput, InstanceEnvironmentEntry, ModelRef, SessionRestartResult, ThreadSummary, UpdateBotInput } from "./types.ts";
 
 export {
   BOT_RUNTIME_MODE,
@@ -342,6 +343,22 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
         }),
       ),
   });
+  /**
+   * A chat's replies, oldest first, from ONE read of the server's bounded newest window (the
+   * compatibility projection: about the same items a chat's first page holds), no subscription:
+   * the Library's "Open in chat" across side chats (docs/hld/files.md).
+   */
+  const threadReplies = createEnvironmentCommand(atomRuntime, {
+    label: "t3-adapter:bots:thread-replies",
+    execute: (input: { readonly threadId: string }) =>
+      request(ORCHESTRATION_V2_WS_METHODS.getThreadProjection, { threadId: ThreadId.make(input.threadId) }).pipe(
+        Effect.map((projection): ReadonlyArray<ChatReplyText> =>
+          toThreadChatView(projection)
+            .items.flatMap((item) => (item.kind === "assistant" ? [{ id: item.messageId as string, text: item.text, streaming: item.streaming, position: item.position, at: item.completedAt ?? item.updatedAt ?? item.startedAt }] : []))
+            .toSorted((a, b) => a.position - b.position),
+        ),
+      ),
+  });
   /** A project's archived threads (T3 lists them apart from the shell), for a model move that takes every chat along. */
   const archivedThreads = createEnvironmentCommand(atomRuntime, {
     label: "t3-adapter:bots:archived-threads",
@@ -588,6 +605,12 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
       threadRoutine,
       (input: { readonly environmentId: EnvironmentId; readonly threadId: string }) => ({ environmentId: input.environmentId, input: { threadId: input.threadId } }),
       (result) => result,
+    ),
+    /** A chat's replies (its newest window, one read), oldest first: id, text, streaming, position, time. */
+    threadReplies: wrapCommand(
+      threadReplies,
+      (input: { readonly environmentId: EnvironmentId; readonly threadId: string }) => ({ environmentId: input.environmentId, input: { threadId: input.threadId } }),
+      (result): ReadonlyArray<ChatReplyText> => result,
     ),
     /** The ids of a project's archived threads. */
     archivedThreadIds: wrapCommand(

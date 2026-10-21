@@ -12,6 +12,13 @@ describe("scheduled-task message ids", () => {
     expect(scheduledTriggerOfMessageId("scheduled-task-message:7c1e:1760432400000:manual")).toBe("manual");
     expect(scheduledTriggerOfMessageId("scheduled-task-message:task-2:webhook:delivery-9")).toBe("webhook");
     expect(firedAtOfMessageId("scheduled-task-message:task-2:webhook:delivery-9")).toBeNull();
+    // T3's real ids: task and delivery ids carry colons (`scheduled-task:<uuid>`, `delivery:<uuid>`, `delivery:relay:<id>`).
+    const real = "scheduled-task-message:scheduled-task:b3b467ab-d7c0-4adb-872d-1105fa35d96b:webhook:delivery:0e9a1c2d-0000-4000-8000-000000000001";
+    expect(scheduledTaskIdOfMessageId(real)).toBe("scheduled-task:b3b467ab-d7c0-4adb-872d-1105fa35d96b");
+    expect(scheduledTriggerOfMessageId(real)).toBe("webhook");
+    expect(firedAtOfMessageId(real)).toBeNull();
+    expect(scheduledTriggerOfMessageId("scheduled-task-message:scheduled-task:a1:webhook:delivery:relay:1760432400000:x")).toBe("webhook");
+    expect(scheduledTaskIdOfMessageId("scheduled-task-message:scheduled-task:a1:1760432400000:scheduled")).toBe("scheduled-task:a1");
     expect(scheduledTriggerOfMessageId("scheduled-task-message:task-3:1760432400000:retry")).toBeNull();
     expect(scheduledTriggerOfMessageId("m1")).toBeNull();
     expect(firedAtOfMessageId(null)).toBeNull();

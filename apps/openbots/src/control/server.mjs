@@ -47,6 +47,7 @@
 //   GET    /v1/connectors/:botId/audit?limit=N         the adapter's audit lines, newest first
 //   GET    /v1/connectors/:botId/allowlist|manifest    (PUT manifest / PUT bundle: 405, the launcher generates them)
 //   GET|DELETE /v1/connectors/:botId/bundle/:file      raw bytes
+//   POST|DELETE /v1/connectors/:botId/edits {tool,input,fields}  an owner's edit before its Allow (draftEdits.mjs)
 //   GET    /v1/bots                                    { root, taken, bots: [{ botId, folder, state, problem }] }
 //   GET|PUT|DELETE /v1/bots/:botId/state               BotState (<state>/bots-state/<botId>/state.json), ETag;
 //                                                      PUT honours If-Match / If-None-Match: *
@@ -145,6 +146,7 @@ import { roomsRoutes } from "./roomsApi.mjs";
 import { chatsRoutes } from "./chatsApi.mjs";
 import { computerRoutes } from "./computerApi.mjs";
 import { draftsRoutes } from "./draftsApi.mjs";
+import { draftEditRoutes } from "./draftEdits.mjs";
 import { freshStartRoutes } from "./freshStart.mjs";
 import { createLimitsService } from "../limits/service.mjs";
 import { MAX_NOTIFICATIONS_BODY, readNotificationsConfig } from "../notify/config.mjs";
@@ -156,6 +158,7 @@ import { isRemoteRequest, ownerRefusal, remoteAuthority } from "../remote/reques
 import { createDevices } from "./devices.mjs";
 import { ALL_SCOPES, LOCAL_ONLY_MESSAGE, routeKey, scopeOf } from "./scopes.mjs";
 import { assertDeviceStateChange } from "./stateScope.mjs";
+import { eventsRoutes } from "../events/api.mjs";
 
 export const CONTROL_API_VERSION = 1;
 const LOOPBACK_PEERS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -318,6 +321,8 @@ export async function startControlServer({
   /** How often codex-bots' config is ensured again while the launcher runs (0: never). */
   codexEnsureEveryMs = CODEX_ENSURE_EVERY_MS,
   limits = null,
+  /** The event triggers' worker (../events/service.mjs, the supervisor's); null: its routes answer 503. */
+  events = null,
   t3StartupMs = 120_000,
   /** Turn on apps (executorCli.mjs `turnOnExecutor`: set up and start Executor); tests pass a stand-in. */
   executorTurnOn = turnOnExecutor,
@@ -853,6 +858,10 @@ export async function startControlServer({
     ...computerRoutes({ host: computerHost ?? null, ensure: () => ensure(), paths, readJson, setEnabled: computerSetEnabled, signal: closing.signal, forgetSiteRules: (botId) => forgetBrowserSites(paths, botId) }),
     ...draftsRoutes({ paths, connect: t3Connect, readJson, schedule: (run, ms) => scheduleSweep(() => (closed ? undefined : run()), ms), log }),
     ...freshStartRoutes({ paths, connect: t3Connect, readJson, serverZone: (limits ?? { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }).timeZone, log: (message) => onError(new Error(message)) }),
+    // A draft's text edited in place, handed over before its Allow (draftEdits.mjs).
+    ...draftEditRoutes({ paths, readJson }),
+    // Event triggers (../events/api.mjs): routines that run when something happens in a connected app.
+    ...eventsRoutes({ service: events, readJson }),
     ...chatsRoutes({ paths, connect: t3Connect, inUse: handoffWorker === null ? null : (botId, threadId) => handoffWorker.chatInUse(botId, threadId), schedule: (run, ms) => scheduleSweep(() => (closed ? undefined : run()), ms), log: (message) => onError(new Error(message)) }),
     // Phones (devices.mjs; docs/hld/phone-loop.md §7.6 to §7.8). The claim itself (no bearer) is
     // answered before the bearer check, below.

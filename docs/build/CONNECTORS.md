@@ -223,6 +223,40 @@ There are two gates.
 
 The agent never sees approval request IDs, no tool resumes approvals, and the agent has no key or network path to Executor (§5).
 
+### Edited drafts (research 25 §5 row 7)
+
+The owner can change a send's or a write's text on its card before allowing it. T3 answers
+Claude's permission request with a decision only (its Claude adapter sends the tool's own input
+back as `updatedInput`), so the edit can't ride the Allow. It goes through this adapter instead,
+still ONE call:
+
+1. bot-web shows what may be edited (bot-kit `draftEditable`): the body, and an email's subject.
+   Never a destination. Not for a preview (the input was cut on the wire), a Gmail `raw` message
+   (its body is inside base64 MIME), base64 file content or a joined list: those cards stay as before.
+2. On Send or Allow once with an edit, bot-web first calls the launcher:
+   `POST /v1/connectors/:bot/edits {tool, input, fields}` (`approve` scope, control/draftEdits.mjs).
+   The launcher accepts only a write or outbound tool of the Bot's installed manifest. Each field
+   must be in `EDITABLE_FIELDS` and be a string in the Bot's own call. It writes one record,
+   `<state>/connectors/<bot>/edits/<sha256(bot, tool, inputHash)>.json` (0600, read- and
+   write-denied to Bots, expiring in 2 minutes). `inputHash` is the SHA-256 of the canonical JSON
+   of the ORIGINAL arguments. If this fails, nothing is allowed: the card shows a quiet error.
+   Then bot-web answers Allow. If the Allow fails, it deletes the record again (`DELETE …/edits`).
+3. The call arrives with the Bot's original arguments. For a CLI-gated interactive call, the
+   gateway looks for a record keyed by (this Bot, this tool, `editInputHash(args)`):
+   `<dir of the audit file>/edits/`, `FileEditStore`.
+   - Found: the record is removed first (one-shot), and only its text fields are substituted.
+   - Then the backend is called once with the edited arguments. Executor's own approval check
+     compares against what was sent, so it still holds.
+   - The intent and outcome lines carry `inputHash` (what went) and `editedFrom` (the Bot's original).
+   - The tool result starts with `ownerEditNote`: the owner edited it, and this is what was sent.
+     The Bot's next words then match.
+   - No record, or an expired one: the original arguments, as before.
+   - A record that can't be read, is for another call, or names a field that isn't editable
+     refuses the call (`edit_unavailable` / `edit_mismatch`). Nothing is sent.
+
+Claude's built-in Write card can't be edited this way. Nothing between T3's answer and the tool
+can substitute its input, and a PreToolUse hook runs before the card. It keeps its card as it is.
+
 ### Routines in v1, and the unattended entry (v1.1)
 
 **v1:** routines run in the Bot's home thread, using the interactive `connectors` entry under Supervised mode. The default bundle has no other entry.

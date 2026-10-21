@@ -486,6 +486,13 @@
       "mode": "adapted",
       "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
       "note": "formatContextWindowTokens merged into ContextWindowMeter.tsx (the snapshot math is the adapter's contextWindow.ts)"
+    },
+    {
+      "upstream": "components/settings/ScheduledTasksSettings.tsx",
+      "local": "src/components/WebhookDeliveriesDialog.tsx",
+      "mode": "adapted",
+      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "note": "WebhookDeliveriesDialog, DeliveryBlock, DELIVERY_OUTCOME_LABELS and deliveryOutcomeVariant only, markup and classes as upstream; the environment queries and every word are props (T3's words the defaults); the rest of the file (the task list and editor) not taken"
     }
   ]
 }

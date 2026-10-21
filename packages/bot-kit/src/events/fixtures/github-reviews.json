@@ -1,0 +1,17 @@
+{
+  "total_count": 1,
+  "incomplete_results": false,
+  "items": [
+    {
+      "number": 11,
+      "title": "Fix the crash",
+      "html_url": "https://github.com/octo/app/pull/11",
+      "repository_url": "https://api.github.com/repos/octo/app",
+      "user": { "login": "sam" },
+      "labels": [],
+      "pull_request": { "url": "https://api.github.com/repos/octo/app/pulls/11" },
+      "created_at": "2026-10-21T09:05:00Z",
+      "updated_at": "2026-10-21T09:20:00Z"
+    }
+  ]
+}

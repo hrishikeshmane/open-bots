@@ -16,7 +16,7 @@ import type { RoutineSchedule, RoutineView } from "@open-bots/t3-adapter/types";
 import { scheduleClock, scheduleDays, scheduleEvery } from "../chat/schedule.ts";
 
 export interface ScheduleText {
-  /** "Weekdays", "Fridays", "Every 2 hours", "On webhook". */
+  /** "Weekdays", "Fridays", "Every 2 hours", "When something happens". */
   readonly when: string;
   /** "7:30 AM" for fixed-time routines (the server's wall clock), else null. */
   readonly time: string | null;
@@ -39,7 +39,7 @@ export function scheduleText(schedule: RoutineSchedule, locale?: string): Schedu
       return { when, time: null, line: when, sentence: when };
     }
     case "webhook":
-      return { when: "On webhook", time: null, line: "On webhook", sentence: "When its webhook is called" };
+      return { when: "When something happens", time: null, line: "When something happens", sentence: "When something happens" };
     default:
       return { when: "Custom schedule", time: null, line: "Custom schedule", sentence: "A schedule this version can't show" };
   }

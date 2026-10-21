@@ -145,7 +145,7 @@ export function routineMarker(routine: Pick<RoutineView, "enabled" | "lastRunAt"
 /** "Next run Fri at 5:00 PM", or why there is none. */
 export function nextRunLine(routine: Pick<RoutineView, "enabled" | "nextRunAt" | "schedule">, options: Pick<MarkerOptions, "nowMs" | "timeZone" | "locale">): string {
   if (!routine.enabled) return "Paused: no next run";
-  if (routine.schedule.type === "webhook") return "Runs when its webhook is called";
+  if (routine.schedule.type === "webhook") return "Runs when something happens";
   if (!routine.nextRunAt) return "No next run scheduled";
   return `Next run ${relativeAt(routine.nextRunAt, options)}`;
 }

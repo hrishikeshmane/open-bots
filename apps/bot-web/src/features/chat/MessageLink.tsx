@@ -12,7 +12,7 @@ import { useRouterState } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { scrollToLinkedMessage } from "../../lib/cards";
-import { messageIdFromHash, withoutMessageHash } from "../../lib/messageLink";
+import { isChatPath, messageIdFromHash, withoutMessageHash } from "../../lib/messageLink";
 import type { FeedHandle } from "./Feed";
 
 export const MESSAGE_LINK_MISSING = "That message isn't in this chat any more.";
@@ -29,17 +29,22 @@ export function useMessageLink(input: {
   readonly chat: ThreadChatView | null;
   readonly rows: ReadonlyArray<LinkableRow>;
   readonly feed: RefObject<FeedHandle | null>;
+  /** This chat's address (lib/messageLink `isChatPath`): a hash on another address is another chat's. Null: any. */
+  readonly own?: { readonly slug: string; readonly threadId: string | null } | null;
 }): { readonly text: string; readonly dismiss: () => void } | null {
   const { chat, rows, feed } = input;
+  const ownSlug = input.own?.slug ?? null;
+  const ownThread = input.own?.threadId ?? null;
+  const ownHash = () => (ownSlug === null || isChatPath(window.location.pathname, { slug: ownSlug, threadId: ownThread }) ? messageIdFromHash(window.location.hash) : null);
   // The router's hash: a link opened in place (the Library, a pasted address) changes it too.
   const routerHash = useRouterState({ select: (state) => state.location.hash });
-  const [target, setTarget] = useState<string | null>(() => messageIdFromHash(window.location.hash));
+  const [target, setTarget] = useState<string | null>(ownHash);
   const [notice, setNotice] = useState<string | null>(null);
   const pages = useRef(0);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const read = () => {
-      const id = messageIdFromHash(window.location.hash);
+      const id = ownHash();
       if (id === null) return;
       pages.current = 0;
       setNotice(null);
@@ -54,7 +59,9 @@ export function useMessageLink(input: {
       window.removeEventListener("popstate", read);
       window.removeEventListener("openbots:navigated", read);
     };
-  }, [routerHash]);
+    // ownHash reads only the slug and thread.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routerHash, ownSlug, ownThread]);
   const live = chat !== null && chat.sync.status === "live";
   const hasMore = chat?.history.hasMore === true;
   const loading = chat?.history.loading === true;

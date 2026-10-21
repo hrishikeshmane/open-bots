@@ -122,6 +122,11 @@
   --destructive: var(--error);
   --destructive-foreground: var(--error-foreground);
   --success-foreground: #15803d;
+  /* T3's diff colours (apps/web index.css :root): an edited draft's added and removed words. */
+  --diff-addition: var(--success);
+  --diff-deletion: var(--destructive);
+  --diff-addition-foreground: #059669;
+  --diff-deletion-foreground: #dc2626;
   --warning-foreground: #b45309;
   --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
   --info: #3b82f6;
@@ -245,6 +250,8 @@
   --error-foreground: #f87171;
   --error-surface: color-mix(in srgb, var(--error) 16%, transparent);
   --success-foreground: #4ade80;
+  --diff-addition-foreground: #34d399;
+  --diff-deletion-foreground: #f87171;
   --warning-foreground: #fbbf24;
   --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
   --info-foreground: #60a5fa;
@@ -378,6 +385,10 @@
   --color-error-surface: var(--error-surface);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
+  --color-diff-addition: var(--diff-addition);
+  --color-diff-deletion: var(--diff-deletion);
+  --color-diff-addition-foreground: var(--diff-addition-foreground);
+  --color-diff-deletion-foreground: var(--diff-deletion-foreground);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
   --color-warning-surface: var(--warning-surface);

@@ -13,6 +13,21 @@ export { assignToolNames, baseToolName, snake, qualifiedToolName, STATUS_TOOL, D
 export { buildCatalog, grantableCatalog, type Catalog, type CatalogOptions, type ExposedTool, type FilteredTool, type GrantableApp, type GrantableCatalog } from "./catalog.ts";
 export { ConnectorGateway, type GatewayOptions, type RulesGate, type ToolDescriptor, type ToolResult } from "./gateway.ts";
 export { canonicalJson, inputHash, hmacInputHash, FileAuditSink, MemoryAuditSink, type AuditEntry, type AuditSink } from "./audit.ts";
+export {
+  applyDraftEdit,
+  EDIT_TTL_MS,
+  EDITABLE_FIELDS,
+  EDITS_DIR,
+  editFileName,
+  editInputHash,
+  editProblem,
+  FileEditStore,
+  makeDraftEdit,
+  ownerEditNote,
+  parseDraftEdit,
+  type DraftEdit,
+  type EditSource,
+} from "./edits.ts";
 export { FileProposalSink, MemoryProposalSink, makeProposal, type Proposal, type ProposalSink } from "./proposals.ts";
 export {
   BUNDLE_FILES,

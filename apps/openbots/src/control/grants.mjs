@@ -511,7 +511,7 @@ export function readAudit(paths, botId, { limit = 50 } = {}) {
   }
 }
 
-const AUDIT_FIELDS = ["ts", "bot", "mode", "phase", "callId", "client", "tool", "app", "appTool", "class", "inputHash", "decision", "result", "backendApproval", "errorCode", "durationMs"];
+const AUDIT_FIELDS = ["ts", "bot", "mode", "phase", "callId", "client", "tool", "app", "appTool", "class", "inputHash", "decision", "result", "backendApproval", "errorCode", "durationMs", "editedFrom"];
 const pickAudit = (entry) => Object.fromEntries(AUDIT_FIELDS.filter((key) => entry[key] !== undefined).map((key) => [key, entry[key]]));
 
 export { INSTALLED_FILE, TOOL_CLASSES };

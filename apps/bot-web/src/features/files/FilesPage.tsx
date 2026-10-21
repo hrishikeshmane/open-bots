@@ -7,13 +7,13 @@
  */
 import { filterFilesByName, groupFilesByDay, type FileEntry } from "@open-bots/bot-kit/files";
 import { Button } from "@open-bots/bot-ui/components/button";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@open-bots/bot-ui/components/input-group";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { Link, useParams } from "@tanstack/react-router";
-import { ChevronLeftIcon, RefreshCwIcon, SearchIcon } from "lucide-react";
+import { ChevronLeftIcon, RefreshCwIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
+import { SearchField } from "../../app/shell/SearchField";
 import { useShell } from "../../app/shell/ShellContext";
 import { useBotFiles, type FilesList } from "../../lib/files";
 import { useMinuteNow } from "../details/ui";
@@ -132,11 +132,12 @@ export function FilesPage() {
   // What you sent (inbox/) is the computer's to list and open (files.mjs FILE_ROUTE_SCOPES): a phone sees out/.
   const phone = useIsPhoneCredential();
   const inbox = useBotFiles(slug, "inbox", { enabled: bot !== null && !phone });
-  const messages = useFileMessages(bot);
   const [query, setQuery] = useState("");
   const searching = query.trim() !== "";
   const listed = (list: FilesList) => (list.status === "ready" ? list.files : []);
   const outFiles = listed(out.list);
+  // Side chats are read for links only once there is a made file to link.
+  const messages = useFileMessages(bot, { enabled: outFiles.length > 0 });
   const inboxFiles = phone ? [] : listed(inbox.list);
   // Quiet at rest: no search box until there is a file to search.
   const anyFiles = outFiles.length > 0 || inboxFiles.length > 0;
@@ -155,25 +156,8 @@ export function FilesPage() {
         {bot ? (
           <div className="grid gap-8" data-testid="files-page">
             {anyFiles || searching ? (
-              // Connect apps' search (T3's InputGroup, a pill), as New Bot's.
-              <InputGroup className="rounded-full">
-                <InputGroupAddon>
-                  <SearchIcon aria-hidden="true" />
-                </InputGroupAddon>
-                <InputGroupInput
-                  aria-label="Search files"
-                  data-testid="files-search"
-                  onChange={(event) => setQuery(event.currentTarget.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape" && query !== "") {
-                      event.preventDefault();
-                      setQuery("");
-                    }
-                  }}
-                  placeholder="Search files"
-                  value={query}
-                />
-              </InputGroup>
+              // Connect apps' search (T3's InputGroup, a pill), as New Bot's: the shared SearchField.
+              <SearchField label="Search files" onValueChange={setQuery} testId="files-search" value={query} />
             ) : null}
             {noMatch ? (
               <p className="rounded-lg border border-dashed border-border-soft px-3 py-4 text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="files-none">

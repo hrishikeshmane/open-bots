@@ -34,19 +34,21 @@ const when = (iso: string) => {
 const ICON_ACTION = "press grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground max-md:size-11 [&_svg]:size-3.5 max-md:[&_svg]:size-4";
 
 /** "Open in chat": the reply that made the file (`messagePath`), opened in this tab by the router. */
-function ChatLink(props: { readonly href: string; readonly messageId: string }) {
+function ChatLink(props: { readonly link: FileMessageLink; readonly onOpen?: () => void }) {
   const router = useRouter();
   return (
     <a
       aria-label="Open in chat"
       className={ICON_ACTION}
-      data-message-id={props.messageId}
+      data-message-id={props.link.messageId}
       data-testid="file-row-chat"
-      href={props.href}
+      data-thread-id={props.link.threadId ?? "home"}
+      href={props.link.href}
       onClick={(event) => {
         if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
-        router.history.push(props.href);
+        props.onOpen?.();
+        router.history.push(props.link.href);
       }}
       title="Open in chat"
     >
@@ -70,16 +72,17 @@ function IconAction(props: { readonly label: string; readonly onClick: () => voi
   );
 }
 
-/** The reply a file came from: its id (the chat view's assistant item id) and its link. */
+/** The reply a file came from: its id (the chat view's assistant item id), its chat (null: the home chat) and its link. */
 export interface FileMessageLink {
   readonly messageId: string;
+  readonly threadId: string | null;
   readonly href: string;
 }
 
 /** How a row says when: the time of day (under a day header) or the date and time. */
 export type FileRowTime = "clock" | "date";
 
-function FileRow(props: { readonly slug: string; readonly area: FileArea; readonly file: FileEntry; readonly removable: boolean; readonly time: FileRowTime; readonly message: FileMessageLink | null }) {
+function FileRow(props: { readonly slug: string; readonly area: FileArea; readonly file: FileEntry; readonly removable: boolean; readonly time: FileRowTime; readonly message: FileMessageLink | null; readonly onOpenChat?: () => void }) {
   const { file } = props;
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -127,7 +130,7 @@ function FileRow(props: { readonly slug: string; readonly area: FileArea; readon
           </>
         ) : (
           <>
-            {props.message ? <ChatLink href={props.message.href} messageId={props.message.messageId} /> : null}
+            {props.message ? <ChatLink link={props.message} {...(props.onOpenChat ? { onOpen: props.onOpenChat } : {})} /> : null}
             {canPreview ? (
               <IconAction label={`Preview ${file.name}`} onClick={() => previewBotFile(target)} testId="file-row-preview">
                 <EyeIcon />
@@ -158,12 +161,14 @@ export function FileRows(props: {
   readonly time?: FileRowTime;
   /** The reply each file came from, by path; a file without one shows no link. */
   readonly messages?: ReadonlyMap<string, FileMessageLink>;
+  /** Before "Open in chat" navigates (the Bot panel's sheet closes on a phone). */
+  readonly onOpenChat?: () => void;
 }) {
   const shown = props.limit === undefined ? props.files : props.files.slice(0, props.limit);
   return (
     <div aria-label={props.label} className="-mx-2 grid gap-0.5" data-area={props.area} data-testid="file-rows" role="list">
       {shown.map((file) => (
-        <FileRow area={props.area} file={file} key={file.path} message={props.messages?.get(file.path) ?? null} removable={props.area === "inbox"} slug={props.slug} time={props.time ?? "date"} />
+        <FileRow area={props.area} file={file} key={file.path} message={props.messages?.get(file.path) ?? null} removable={props.area === "inbox"} slug={props.slug} time={props.time ?? "date"} {...(props.onOpenChat ? { onOpenChat: props.onOpenChat } : {})} />
       ))}
     </div>
   );

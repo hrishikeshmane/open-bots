@@ -12,6 +12,7 @@ import { normalizeCodexApprovalCheck, normalizeCodexBotsInfo, type CodexApproval
 import type { DeviceClaim, DeviceCode, DeviceRevoked, DeviceSelf, DeviceView, RemoteStatus } from "./devices.ts";
 import type { BotLimitsPatch, BotLimitsResponse, LimitsOverview, LimitValues } from "../limits/index.ts";
 import type { RoutineClockEntry } from "../routines/clock.ts";
+import type { BotEvents, EventDelivery, EventDeliverySummary, EventRoutineInput, EventSources, SavedEventRoutine } from "../events/types.ts";
 import type { FileArea, FileEntry } from "../files/index.ts";
 import { normalizeHandoffRecords, type HandoffRecord } from "../handoffs/record.ts";
 import { normalizeHandoffSettings, type HandoffSettings } from "../handoffs/policy.ts";
@@ -842,6 +843,8 @@ export interface ConnectorAuditEntry {
   readonly appTool?: string;
   readonly class?: ToolClassName;
   readonly inputHash?: string;
+  /** The owner edited the call's text before it went: the hash of the Bot's original arguments (`inputHash` is what went). */
+  readonly editedFrom?: string;
   /** auto (read), approved (asked first), proposed, refused. */
   readonly decision: "auto" | "approved" | "proposed" | "refused";
   /** ok, tool_error, error, denied, proposal, refused; pending: an intent line with no outcome (it may have been sent). */
@@ -1414,6 +1417,16 @@ export function makeControlClient(options: ControlClientOptions) {
     /** Revokes every app of a Bot: its `.mcp.json` entry, rules bundle and connector state; the rules are recomputed. */
     removeConnectors: (botId: string) => call<RevokeResult>("DELETE", `/v1/connectors/${segment(botId)}`),
     /**
+     * A draft edited in place: hands the owner's text to the launcher BEFORE the card's Allow, bound
+     * to the Bot, the tool and the call's original arguments (one-shot, 2 minutes). The Bot's
+     * connectors adapter sends it when exactly that call arrives (connectors-mcp edits.ts).
+     */
+    handOverDraftEdit: (botId: string, edit: { readonly tool: string; readonly input: Readonly<Record<string, unknown>>; readonly fields: Readonly<Record<string, string>> }) =>
+      call<{ readonly expiresAt: string; readonly fields: ReadonlyArray<string> }>("POST", `/v1/connectors/${segment(botId)}/edits`, { json: edit }),
+    /** Drops a handed-over edit again (the Allow after it failed). */
+    dropDraftEdit: (botId: string, edit: { readonly tool: string; readonly input: Readonly<Record<string, unknown>> }) =>
+      call<{ readonly deleted: boolean }>("DELETE", `/v1/connectors/${segment(botId)}/edits`, { json: edit }),
+    /**
      * Applies a Bot's grant end to end (the launcher writes the allowlist, generates the rules
      * bundle, installs the `.mcp.json` entry and the managed rules). An empty `apps` revokes all.
      */
@@ -1652,6 +1665,19 @@ export function makeControlClient(options: ControlClientOptions) {
       code: (label?: string) => call<DeviceCode>("POST", "/v1/devices/codes", { json: label === undefined ? {} : { label } }),
       revoke: (id: string) => call<DeviceRevoked>("DELETE", `/v1/devices/${segment(id)}`),
       revokeAll: () => call<{ readonly revoked: ReadonlyArray<{ readonly id: string } & DeviceRevoked> }>("DELETE", "/v1/devices"),
+    },
+    /**
+     * Event routines ("When something happens in…" GitHub, Linear or Sentry; bot-kit `events`): the
+     * connected apps a trigger can watch, a Bot's triggers, save (create or change the routine and
+     * its trigger; 409 `not_connected`), remove a trigger, and what a routine received.
+     */
+    events: {
+      sources: () => call<EventSources>("GET", "/v1/events/sources"),
+      list: (botId: string) => call<BotEvents>("GET", `/v1/bots/${segment(botId)}/events`),
+      save: (botId: string, input: EventRoutineInput) => call<SavedEventRoutine>("PUT", `/v1/bots/${segment(botId)}/events`, { json: input }),
+      remove: (botId: string, routineId: string) => call<{ readonly removed: string }>("DELETE", `/v1/bots/${segment(botId)}/events/${segment(routineId)}`),
+      deliveries: (botId: string, routineId: string) => call<{ readonly deliveries: ReadonlyArray<EventDeliverySummary> }>("GET", `/v1/bots/${segment(botId)}/events/${segment(routineId)}/deliveries`),
+      delivery: (botId: string, routineId: string, deliveryId: string) => call<{ readonly delivery: EventDelivery }>("GET", `/v1/bots/${segment(botId)}/events/${segment(routineId)}/deliveries/${segment(deliveryId)}`),
     },
     /** Remote access (the computer only): status, a check now, off. It is turned on with `openbots url`. */
     remote: {

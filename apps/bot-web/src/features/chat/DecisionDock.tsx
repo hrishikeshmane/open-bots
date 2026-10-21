@@ -137,10 +137,10 @@ export function DecisionDock(props: {
     window.addEventListener(DOCK_FRONT_EVENT, onFront);
     return () => window.removeEventListener(DOCK_FRONT_EVENT, onFront);
   }, []);
-  const { respond, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow, fullFetch, ruleOffers } = controller;
+  const { respond, respondEdited, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow, fullFetch, ruleOffers } = controller;
   const handlers: RowController = useMemo(
-    () => ({ respond, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow }),
-    [respond, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow],
+    () => ({ respond, respondEdited, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow }),
+    [respond, respondEdited, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow],
   );
   // Several asks of one kind in a row are one batch card (research 25 §5 #8); a batch being answered
   // or answered stays as it was (`held`) until Done, its items out of the regrouping.

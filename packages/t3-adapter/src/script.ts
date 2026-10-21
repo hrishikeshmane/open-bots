@@ -43,7 +43,7 @@ import { toT3ProviderInstance, toT3RuntimeMode } from "./modes.ts";
 import { userMessagesIn } from "./olderMessages.ts";
 import { pendingApprovalTarget } from "./policy.ts";
 import { toProviderView } from "./providers.ts";
-import { toRoutineView, toUpsertInput, withThread } from "./routineMapping.ts";
+import { toRoutineView, toRoutineWebhook, toUpsertInput, toWebhookDelivery, toWebhookDeliverySummary, toWebhookUpsertInput, withThread } from "./routineMapping.ts";
 import { toRoutineRuns } from "./routineRuns.ts";
 import { scheduledTaskIdOfMessageId } from "./scheduledRuns.ts";
 import { SESSION_RESTART_REASON, sessionRestartPlan } from "./sessionRestart.ts";
@@ -59,6 +59,7 @@ import {
   type RoutineInput,
   type RoutineRunView,
   type RoutineView,
+  type RoutineWebhookView,
   type RuntimeModeName,
   type SessionRestartOutcome,
   type ShellItemView,
@@ -66,6 +67,9 @@ import {
   type ThreadPendingPreview,
   type ThreadSummary,
   type UserMessageOrigin,
+  type WebhookDeliverySummaryView,
+  type WebhookDeliveryView,
+  type WebhookRoutineInput,
 } from "./types.ts";
 import { reservedServerReason } from "./reservedHosts.ts";
 import { newId } from "./uuid.ts";
@@ -639,6 +643,29 @@ function makeClient(options: ScriptOptions) {
           Effect.map((result): RoutineView => toRoutineView(result.task)),
           Effect.mapError(scriptError),
         ),
+      /** Every routine's webhook endpoint (the launcher's event worker posts to it on loopback). */
+      listRoutineWebhooks: rpc["scheduledTasks.list"]({}).pipe(
+        Effect.map(({ tasks }): ReadonlyArray<RoutineWebhookView> => tasks.map(toRoutineWebhook)),
+        Effect.mapError(scriptError),
+      ),
+      /** Creates (no `id`) or updates a signed webhook routine (the launcher's event triggers). Needs `orchestration:operate`. */
+      upsertWebhookRoutine: (input: WebhookRoutineInput) =>
+        rpc["scheduledTasks.upsert"](toWebhookUpsertInput(input)).pipe(
+          Effect.map((result) => ({ routine: toRoutineView(result.task), webhook: toRoutineWebhook(result.task) })),
+          Effect.mapError(scriptError),
+        ),
+      /** A webhook routine's recent requests (T3's deliveries log). Needs `orchestration:operate`. */
+      webhookDeliveries: (id: string) =>
+        rpc["scheduledTasks.listWebhookDeliveries"]({ id: ScheduledTaskId.make(id) }).pipe(
+          Effect.map(({ deliveries }): ReadonlyArray<WebhookDeliverySummaryView> => deliveries.map(toWebhookDeliverySummary)),
+          Effect.mapError(scriptError),
+        ),
+      /** One request with what it carried and the prompt it made. Needs `orchestration:operate`. */
+      webhookDelivery: (id: string, deliveryId: string) =>
+        rpc["scheduledTasks.getWebhookDelivery"]({ id: ScheduledTaskId.make(id), deliveryId: deliveryId as never }).pipe(
+          Effect.map(({ delivery }): WebhookDeliveryView => toWebhookDelivery(delivery)),
+          Effect.mapError(scriptError),
+        ),
       /** Fires a routine now (T3 sends its prompt into its thread as a scheduled-task message). */
       runRoutineNow: (id: string) => rpc["scheduledTasks.runNow"]({ id: ScheduledTaskId.make(id) }).pipe(Effect.asVoid, Effect.mapError(scriptError)),
     };
@@ -799,6 +826,16 @@ export interface RoutinesSession {
   readonly setAutoSettle: (threadId: string, enabled: boolean) => Promise<void>;
   readonly renameThread: (threadId: string, title: string) => Promise<void>;
   readonly setRoutineThread: (id: string, threadId: string) => Promise<RoutineView>;
+  /**
+   * The launcher's event triggers (apps/openbots/src/events/): every routine's webhook endpoint,
+   * a signed webhook routine made or changed (Supervised), and a routine's received requests.
+   */
+  readonly listRoutineWebhooks: () => Promise<ReadonlyArray<RoutineWebhookView>>;
+  readonly upsertWebhookRoutine: (input: WebhookRoutineInput) => Promise<{ readonly routine: RoutineView; readonly webhook: RoutineWebhookView }>;
+  readonly webhookDeliveries: (id: string) => Promise<ReadonlyArray<WebhookDeliverySummaryView>>;
+  readonly webhookDelivery: (id: string, deliveryId: string) => Promise<WebhookDeliveryView>;
+  /** Deletes a routine (an event routine whose trigger couldn't be saved). */
+  readonly deleteRoutine: (id: string) => Promise<void>;
 }
 
 /** What `chatRecord` reads. */
@@ -915,6 +952,11 @@ export function withRoutinesSession<A>(options: ScriptOptions, body: (session: R
           setAutoSettle: (threadId, enabled) => Effect.runPromise(client.setAutoSettle(threadId, enabled)),
           renameThread: (threadId, title) => Effect.runPromise(client.renameThread(threadId, title)),
           setRoutineThread: (id, threadId) => Effect.runPromise(client.setRoutineThread(id, threadId)),
+          listRoutineWebhooks: () => Effect.runPromise(client.listRoutineWebhooks),
+          upsertWebhookRoutine: (input) => Effect.runPromise(client.upsertWebhookRoutine(input)),
+          webhookDeliveries: (id) => Effect.runPromise(client.webhookDeliveries(id)),
+          webhookDelivery: (id, deliveryId) => Effect.runPromise(client.webhookDelivery(id, deliveryId)),
+          deleteRoutine: (id) => Effect.runPromise(client.deleteScheduledTask(id)),
         }),
       catch: scriptError,
     });

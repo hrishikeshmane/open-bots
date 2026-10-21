@@ -142,7 +142,7 @@ function WaitingLine(props: { readonly createdAt: string | null | undefined; rea
   );
 }
 
-export type RowController = Pick<ChatController, "respond" | "answer" | "dismiss" | "answerSecret" | "toggleRun" | "retryLocal" | "discardLocal" | "retryFullInput" | "stop" | "alwaysAllow">;
+export type RowController = Pick<ChatController, "respond" | "respondEdited" | "answer" | "dismiss" | "answerSecret" | "toggleRun" | "retryLocal" | "discardLocal" | "retryFullInput" | "stop" | "alwaysAllow">;
 type FullFetch = ChatController["fullFetch"];
 export const NO_FETCH: FullFetch = new Map();
 
@@ -195,6 +195,18 @@ export async function respondToDraft(controller: Pick<RowController, "respond">,
   return failure;
 }
 
+/**
+ * Send on a draft whose text the owner edited in place: the edit is handed over, then the Allow
+ * (useChat `respondEdited`); a send's destination becomes known as for any Send.
+ */
+export async function sendEditedDraft(controller: Pick<RowController, "respondEdited">, drafts: DraftDestinationContext | null, row: DraftFeedRow, keys: ReadonlyArray<string>, fields: Readonly<Record<string, string>>): Promise<string | null> {
+  const editable = row.editable;
+  if (!editable) return "This draft can't be edited here.";
+  const failure = await controller.respondEdited(row.approval.requestId, { toolName: row.toolName, connector: true }, { tool: editable.tool, input: editable.input, fields });
+  if (failure === null) drafts?.onAccepted(row.approval.requestId, keys);
+  return failure;
+}
+
 /** What Deny or Allow once on an approval runs (its card, or a batch's row). */
 export function respondToApproval(controller: Pick<RowController, "respond" | "answer" | "stop">, row: Extract<BotFeedRow, { kind: "approval" }>, decision: ApprovalDecision): Promise<string | null> {
   if (row.via === "question" && row.answers) {
@@ -231,7 +243,9 @@ function DraftRow(props: {
       destination={destination}
       fullFailed={row.toolItemId !== null && props.fullFetch.get(row.toolItemId) === "failed"}
       loadingFull={row.needsFullInput && row.toolItemId !== null && props.fullFetch.get(row.toolItemId) === "loading"}
-      onEdit={() => props.actions.onEditDraft(row)}
+      onAskChanges={() => props.actions.onEditDraft(row)}
+      // Edited in place: only in a Bot's chat (the launcher keeps the edit for its connectors).
+      onSendEdited={row.editable && props.actions.botSlug ? (fields) => sendEditedDraft(controller, drafts, row, destination.keys, fields) : undefined}
       onRetryFull={row.toolItemId ? () => controller.retryFullInput(row.toolItemId!) : undefined}
       onRespond={(decision) => respondToDraft(controller, drafts, row, destination.keys, decision)}
       row={row}
@@ -364,6 +378,12 @@ export const FeedRowView = memo(function FeedRowView(props: {
             fullFailed={row.toolItemId !== null && fullFetch.get(row.toolItemId) === "failed"}
             loadingFull={row.needsFullInput && row.toolItemId !== null && fullFetch.get(row.toolItemId) === "loading"}
             onRespond={(decision) => respondToApproval(controller, row, decision)}
+            // An app write's text edited in place (a Bot's chat only): the edit goes first, then Allow once.
+            onAllowEdited={
+              row.editable && props.actions.botSlug
+                ? (fields) => controller.respondEdited(row.approval.requestId, { toolName: row.toolName, connector: row.connector }, { tool: row.editable!.tool, input: row.editable!.input, fields })
+                : undefined
+            }
             onRetryFull={row.toolItemId ? () => controller.retryFullInput(row.toolItemId!) : undefined}
             position={docked}
             row={shown}
@@ -498,10 +518,10 @@ export function Feed(props: {
       return true;
     });
   }, [sourceRows, apps]);
-  const { respond, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, sentAt, sentHere, fullFetch, retryFullInput, stop, alwaysAllow, ruleOffers } = controller;
+  const { respond, respondEdited, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, sentAt, sentHere, fullFetch, retryFullInput, stop, alwaysAllow, ruleOffers } = controller;
   const handlers = useMemo(
-    () => ({ respond, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow }),
-    [respond, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow],
+    () => ({ respond, respondEdited, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow }),
+    [respond, respondEdited, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow],
   );
   const approvalInputs = useMemo(() => [fullFetch, ruleOffers] as const, [fullFetch, ruleOffers]);
   // One element per row object (rowElements.ts): a streamed update makes only the changed row's.

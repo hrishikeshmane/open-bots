@@ -10,6 +10,7 @@ export type Recorded =
   | { readonly kind: "permission"; readonly request: PermissionRequest }
   | { readonly kind: "elicit"; readonly request: ElicitRequest }
   | { readonly kind: "t3"; readonly tool: string; readonly args: Readonly<Record<string, unknown>> }
+  | { readonly kind: "mcp"; readonly server: string; readonly tool: string; readonly args: Readonly<Record<string, unknown>> }
   | { readonly kind: "sleep"; readonly ms: number };
 
 export interface TestHostOptions {
@@ -17,6 +18,8 @@ export interface TestHostOptions {
   readonly permission?: ReadonlyArray<string>;
   readonly elicit?: ReadonlyArray<AcpSchema.CreateElicitationResponse>;
   readonly t3?: (tool: string, args: Readonly<Record<string, unknown>>) => T3ToolResult;
+  /** Live MCP calls' answers; without it the host has no `callMcp`. */
+  readonly mcp?: (server: string, tool: string, args: Readonly<Record<string, unknown>>) => T3ToolResult;
   /** Stop arrives once this many milliseconds have been slept. */
   readonly cancelAtMs?: number;
 }
@@ -47,6 +50,15 @@ export function testHost(options: TestHostOptions = {}) {
         recorded.push({ kind: "t3", tool, args });
         return options.t3?.(tool, args) ?? { ok: false, reason: "no bridge in tests" };
       }),
+    ...(options.mcp === undefined
+      ? {}
+      : {
+          callMcp: (server: string, tool: string, args: Readonly<Record<string, unknown>>) =>
+            Effect.sync(() => {
+              recorded.push({ kind: "mcp", server, tool, args });
+              return options.mcp!(server, tool, args);
+            }),
+        }),
     sleep: (ms) =>
       Effect.sync(() => {
         recorded.push({ kind: "sleep", ms });

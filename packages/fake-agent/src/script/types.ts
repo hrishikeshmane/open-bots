@@ -75,6 +75,11 @@ export interface ToolCall {
   readonly onDecline?: Ops;
   /** Runs when the request is cancelled (Stop). Without it the turn ends `cancelled`. */
   readonly onCancel?: Ops;
+  /**
+   * An `mcp` step with `"live": true`: once allowed, the call really goes to the session folder's
+   * `.mcp.json` server (bot-mcp.ts), and its answer is the tool's output.
+   */
+  readonly live?: { readonly server: string; readonly tool: string; readonly arguments: Readonly<Record<string, unknown>> };
 }
 
 export interface QuestionField {

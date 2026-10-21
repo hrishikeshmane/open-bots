@@ -55,6 +55,7 @@ import { observeRoutines, useRoutineLog } from "../../lib/routineLog";
 import { codexFolderProblem, codexSendRefusal } from "../../lib/codexBots";
 import { claimLeftOpen, leftOpenKey } from "./leftOpen";
 import { launcherClaims, useThreadRules } from "~/lib/savedRules";
+import { dropDraftEdit, handOverDraftEdit } from "~/lib/connectors";
 
 import { claimForUserEverywhere } from "./approvalClaims";
 import { useCodexApprovalGate } from "./useCodexApprovalGate";
@@ -84,6 +85,8 @@ interface FailedSend {
 }
 
 const newId = () => randomUUID();
+/** A card's quiet error when its edit could not be handed over: nothing was allowed. */
+export const EDIT_NOT_SENT = "Couldn't hand over your edit, so nothing was sent. Try again.";
 const NO_EVENTS: ReadonlyArray<FeedEvent> = [];
 const NO_LINKS: ReadonlyArray<ChatLink> = [];
 
@@ -177,6 +180,8 @@ export function useChat(
   // Drafts declined through Edit here, so the outcome says "Asked for changes" before the note's
   // own message (which says so on every device) arrives.
   const [editedRequests, setEditedRequests] = useState<ReadonlySet<string>>(() => new Set());
+  // Sends and writes this tab allowed with the owner's edit in place (request id -> what changed): their line says so.
+  const [ownerEdits, setOwnerEdits] = useState<ReadonlyMap<string, Readonly<Record<string, string>>>>(() => new Map());
   const fetching = useRef(new Set<string>());
 
   useEffect(() => {
@@ -233,6 +238,7 @@ export function useChat(
             events,
             connectorCatalog,
             editedRequests,
+            ownerEdits,
             runBlocker,
             botsInstanceId: chat.model.instanceId === CODEX_BOTS_INSTANCE_ID ? CODEX_BOTS_INSTANCE_ID : BOTS_PROVIDER_INSTANCE_ID,
             serverStartedAt,
@@ -248,7 +254,7 @@ export function useChat(
             signInTo,
             computerPendingSummary,
           }),
-    [computerPendingSummary, chat, deriver, disclosure.expandedRunIds, localMessages, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, runBlocker, serverStartedAt, approvalGate, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, signInTo],
+    [computerPendingSummary, chat, deriver, disclosure.expandedRunIds, localMessages, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, ownerEdits, runBlocker, serverStartedAt, approvalGate, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, signInTo],
   );
 
   // Drop optimistic rows the server echoed (or queued).
@@ -470,6 +476,28 @@ export function useChat(
   );
 
   /**
+   * Allow once (Send) with the owner's text edited in place: the edit goes to the launcher first,
+   * bound to this call's exact arguments, and only then the Allow; the Bot's connectors adapter
+   * sends the edited text through the same single call. A failed hand-off allows nothing (fail
+   * closed); a failed Allow drops the edit again.
+   */
+  const respondEdited = useCallback(
+    async (requestId: string, tool: { readonly toolName: string | null; readonly connector: boolean }, edit: { readonly tool: string; readonly input: Readonly<Record<string, unknown>>; readonly fields: Readonly<Record<string, string>> }): Promise<string | null> => {
+      if (botSlug === null) return EDIT_NOT_SENT;
+      const handed = await handOverDraftEdit(botSlug, edit);
+      if (!handed.ok) return EDIT_NOT_SENT;
+      const failure = await respond(requestId, "accept", tool);
+      if (failure !== null) {
+        void dropDraftEdit(botSlug, { tool: edit.tool, input: edit.input });
+        return failure;
+      }
+      setOwnerEdits((current) => new Map(current).set(requestId, edit.fields));
+      return null;
+    },
+    [botSlug, respond],
+  );
+
+  /**
    * "Edit" on a draft: decline it, then send the note (queued while the Bot is still replying, so
    * it finishes saying what happened first). The note's message id names the draft.
    */
@@ -623,6 +651,7 @@ export function useChat(
     discardLocal,
     stop,
     respond,
+    respondEdited,
     editDraft,
     answer,
     dismiss,

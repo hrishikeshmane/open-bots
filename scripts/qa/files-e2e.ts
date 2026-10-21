@@ -23,7 +23,13 @@
 //     "Open in chat" links each made file to the newest reply that links it, `/bots/<slug>#message=<id>`
 //     with the T3 message id of a real reply in the home chat (opened, that reply is `data-linked`),
 //     and a file no reply links has none;
-//     at 390 the link and rows are 44px. Shots: /tmp/wave3-shots/e-library-<1440|390>-<dark|light>.png.
+//     at 390 the link and rows are 44px, and the search field is at least 44px tall (New Bot's too: the
+//     same SearchField). Shots: /tmp/wave3-shots/e-library-<1440|390>-<dark|light>.png.
+//   - Side chats (wave 4 C): a side chat's reply makes a file and links the summary again; the Library
+//     then links both to that side chat (`/bots/<slug>/chats/<segment>#message=<id>`), the home
+//     chat's files keep theirs, and Open in chat lands on the side chat with that reply ringed; the
+//     Bot panel's Files section has the same links (1440: beside the chat; 390: the sheet closes
+//     first). Shots: /tmp/wave4-shots/c-library-side-chat-* and c-panel-files-* (1440/390, dark/light).
 // Screenshots at 1440x900 (dark and light) and 390x844 (dark; the mixed composer in both themes).
 //
 //   node scripts/qa/files-e2e.ts --web-port 5205 [--t3-port 4841 --control-port 4842] --out /tmp/files-shots
@@ -35,6 +41,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import * as zlib from "node:zlib";
 
+import { chatPathSegment } from "../../packages/bot-kit/src/bots/chats.ts";
 import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
@@ -736,6 +743,146 @@ try {
   const phoneLibrary = run4.seen.get("phone-library") as { chat: number; open: number; search: number; width: number } | undefined;
   check("phone: Open in chat and the rows are 44px targets, nothing wider than the screen", (phoneLibrary?.chat ?? 0) >= 44 && (phoneLibrary?.open ?? 0) >= 44 && (phoneLibrary?.width ?? 999) <= 390, phoneLibrary);
   check("phone: a tap on a row previews it", run4.seen.get("phone-preview") === "Brief v2", run4.seen.get("phone-preview"));
+  check("phone: the Library's search field is at least 44px tall", (phoneLibrary?.search ?? 0) >= 44, phoneLibrary?.search);
+
+  // Part 5: side chats (wave 4 C). A side chat of the Bot (a thread in its project, as New chat makes
+  // one) writes a report and links the summary again, after the home chat's replies.
+  const sideThread = await withT3Script(t3(), (client) => client.launchThread({ projectId, title: "Side work", model: FAKE, runtimeMode: "approval-required" }));
+  fs.writeFileSync(path.join(workspaceRoot, "out", "side-report.md"), "# Side report\n\nMade in a side chat.\n");
+  const sideReply = { steps: [{ say: "Made [the side report](out/side-report.md) and refreshed [the summary](out/q3-summary.md)." }] };
+  const sideText = `/script ${JSON.stringify(sideReply)}`;
+  await withT3Script(t3(), (client) => client.send(sideThread, sideText));
+  for (const started = Date.now(); ; ) {
+    const view = await withT3Script(t3(), (client) => client.thread(sideThread));
+    if (!view.running && view.messages.some((message) => message.role === "assistant" && message.text.includes("side report"))) break;
+    if (Date.now() - started > 120_000) throw new Error("the side chat's reply never came");
+    await sleep(400);
+  }
+  const sideChat = await withT3Script(t3(), (client) => client.threadChat(sideThread));
+  const sideReplyId = sideChat.items.flatMap((item) => (item.kind === "assistant" && item.text.includes("side report") ? [item.messageId] : [])).at(-1) ?? null;
+  const sidePath = `/bots/${slug}/chats/${chatPathSegment(sideThread)}`;
+  const sideHref = `${sidePath}#message=${encodeURIComponent(sideReplyId ?? "")}`;
+  const wave4 = "/tmp/wave4-shots";
+  fs.mkdirSync(wave4, { recursive: true });
+  const linkRead = (scope: string) =>
+    `return Object.fromEntries([...document.querySelectorAll('${scope} [data-testid=file-row]')].map((row) => { const link = row.querySelector('[data-testid=file-row-chat]'); return [row.getAttribute('data-path'), link ? { href: link.getAttribute('href'), id: link.getAttribute('data-message-id'), chat: link.getAttribute('data-thread-id') } : null]; }));`;
+  const landed = (label: string) => json(label, "const row = document.querySelector('[data-linked]'); return { path: location.pathname, hash: location.hash, linked: row?.getAttribute('data-message-id') ?? null, text: row?.textContent?.slice(0, 80) ?? null, sheet: !!document.querySelector('[data-testid=details-drawer]'), composer: !!document.querySelector('[data-testid=composer-input]') };");
+  const waitLanded = waitFor(`location.pathname === ${JSON.stringify(sidePath)} && !!document.querySelector('[data-linked]')`, 30_000);
+  const clickSide = (scope: string) => ({ eval: `[...document.querySelectorAll('${scope} [data-testid=file-row]')].find((row) => row.getAttribute('data-path') === 'out/side-report.md')?.querySelector('[data-testid=file-row-chat]')?.click(), 'noop'` });
+  const libraryReady = waitFor("document.querySelector('[data-testid=files-out] [data-testid=file-row][data-path=\"out/side-report.md\"] [data-testid=file-row-chat]')", 30_000);
+  const openMore = { eval: "document.querySelectorAll('[data-testid=details-more]:not([data-open]) [data-testid=details-more-toggle]').forEach((toggle) => toggle.click()), 'noop'" };
+  const panelReady = waitFor("document.querySelector('[data-testid=details-files] [data-testid=file-row][data-path=\"out/side-report.md\"] [data-testid=file-row-chat]')", 30_000);
+  const toFiles = { eval: "document.querySelector('[data-testid=details-files]')?.scrollIntoView({ block: 'center' }), 'noop'" };
+  const fifth: Array<Record<string, unknown>> = [
+    { goto: pairLink() },
+    { waitFor: "[data-testid=app-shell]" },
+    { sleep: 1_000 },
+    { viewport: [1440, 900] },
+    { goto: `${web}/bots/${slug}/files` },
+    libraryReady,
+    { sleep: 600 },
+    json("side-library", linkRead("[data-testid=files-out]")),
+  ];
+  // The Library's Open in chat onto the side chat, ringed: each width and theme (the ring stays until another link).
+  for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+    for (const dark of [true, false]) {
+      fifth.push({ viewport: [width, height] }, { goto: `${web}/bots/${slug}/files` }, ...theme(dark), libraryReady, { sleep: 500 }, clickSide("[data-testid=files-out]"), waitLanded, { sleep: 900 }, landed(`side-landed-${width}-${dark ? "dark" : "light"}`), { screenshot: path.join(wave4, `c-library-side-chat-${width}-${dark ? "dark" : "light"}.png`) });
+    }
+  }
+  // The Bot panel's Files section: the same links. 1440: the panel beside the home chat.
+  fifth.push(
+    { viewport: [1440, 900] },
+    { goto: `${web}/bots/${slug}` },
+    { waitFor: "[data-testid=composer-input]" },
+    { sleep: 800 },
+    { click: "[data-testid=chat-header] [data-testid=bot-pill]" },
+    { sleep: 600 },
+    openMore,
+    panelReady,
+    toFiles,
+    { sleep: 500 },
+    json("panel-1440", linkRead("[data-testid=details-files]")),
+    ...theme(true),
+    { sleep: 400 },
+    toFiles,
+    { sleep: 400 },
+    { screenshot: path.join(wave4, "c-panel-files-1440-dark.png") },
+    ...theme(false),
+    { sleep: 400 },
+    toFiles,
+    { sleep: 400 },
+    { screenshot: path.join(wave4, "c-panel-files-1440-light.png") },
+    clickSide("[data-testid=details-files]"),
+    waitLanded,
+    { sleep: 600 },
+    landed("panel-landed-1440"),
+    // 390: the Bot sheet; Open in chat closes it first.
+    { viewport: [390, 844] },
+    { goto: `${web}/bots/${slug}` },
+    { waitFor: "[data-testid=composer-input]" },
+    { sleep: 800 },
+    { click: "[data-testid=bot-pill]" },
+    { waitFor: "[data-testid=details-drawer]" },
+    { sleep: 800 },
+    openMore,
+    panelReady,
+    toFiles,
+    { sleep: 500 },
+    json("panel-390", `const sizes = [...document.querySelectorAll('[data-testid=details-files] [data-testid=file-row-chat]')].map((node) => Math.round(node.getBoundingClientRect().height)); return { links: (() => { ${linkRead("[data-testid=details-files]")} })(), min: Math.min(...sizes) };`),
+    ...theme(true),
+    { sleep: 400 },
+    toFiles,
+    { sleep: 400 },
+    { screenshot: path.join(wave4, "c-panel-files-390-dark.png") },
+    ...theme(false),
+    { sleep: 400 },
+    toFiles,
+    { sleep: 400 },
+    { screenshot: path.join(wave4, "c-panel-files-390-light.png") },
+    clickSide("[data-testid=details-files]"),
+    waitLanded,
+    waitFor("!document.querySelector('[data-testid=details-drawer]')", 5_000),
+    { sleep: 600 },
+    landed("panel-landed-390"),
+    // New Bot's search is the same field: 44px on a phone too.
+    { goto: `${web}/bots/new` },
+    { waitFor: "[data-testid=template-search]" },
+    { sleep: 600 },
+    json("new-bot-search-390", "const input = document.querySelector('[data-testid=template-search]'); const field = input?.closest('[data-slot=input-group]'); return { input: Math.round(input?.getBoundingClientRect().height ?? 0), field: Math.round(field?.getBoundingClientRect().height ?? 0), width: document.documentElement.scrollWidth };"),
+  );
+  const run5 = await run(fifth);
+  fs.writeFileSync(path.join(out, "seen-side-chats.json"), JSON.stringify(Object.fromEntries(run5.seen), null, 2));
+  check("the browser run (side chats) finished", !run5.parsed.error, run5.parsed.error);
+  check("no page errors (side chats)", (run5.parsed.pageErrors ?? []).length === 0, run5.parsed.pageErrors);
+  check("the side chat's reply is a real assistant message of that chat", sideReplyId !== null && sideReplyId !== secondReplyId, { sideReplyId });
+  type SideLinks = Record<string, { href: string; id: string; chat: string } | null>;
+  const sideLib = (run5.seen.get("side-library") ?? {}) as SideLinks;
+  check(
+    "the Library links a file made in a side chat to that chat's reply (/bots/<slug>/chats/<segment>#message=<id>)",
+    sideLib["out/side-report.md"]?.href === sideHref && sideLib["out/side-report.md"]?.chat === sideThread && sideLib["out/side-report.md"]?.id === sideReplyId,
+    { got: sideLib["out/side-report.md"], want: sideHref },
+  );
+  check("the newest reply wins across chats: the summary, linked again in the side chat, now opens there", sideLib["out/q3-summary.md"]?.chat === sideThread && sideLib["out/q3-summary.md"]?.id === sideReplyId, sideLib["out/q3-summary.md"]);
+  check(
+    "the home chat's files keep the home chat's replies",
+    sideLib["out/brief-v2.md"]?.chat === "home" && sideLib["out/brief-v2.md"]?.id === secondReplyId && sideLib["out/chart.png"]?.chat === "home" && sideLib["out/chart.png"]?.href === `/bots/${slug}#message=${encodeURIComponent(firstReplyId ?? "")}`,
+    { brief: sideLib["out/brief-v2.md"], chart: sideLib["out/chart.png"] },
+  );
+  check("still no dead links (the unlinked file)", sideLib["out/unlinked.txt"] === null, sideLib["out/unlinked.txt"]);
+  type Landed = { path: string; hash: string; linked: string | null; text: string | null; sheet: boolean; composer: boolean };
+  const landedOk = (entry: Landed | undefined) => entry?.path === sidePath && entry.linked === sideReplyId && entry.composer && entry.text?.includes("side report") === true && !entry.hash.includes("message=");
+  for (const label of ["side-landed-1440-dark", "side-landed-1440-light", "side-landed-390-dark", "side-landed-390-light"]) {
+    check(`Open in chat (${label.replace("side-landed-", "")}) lands on the side chat with that reply ringed (data-linked)`, landedOk(run5.seen.get(label) as Landed | undefined), run5.seen.get(label));
+  }
+  const panel1440 = (run5.seen.get("panel-1440") ?? {}) as SideLinks;
+  check("the Bot panel's Files section has the same links (the side chat's file, 1440)", panel1440["out/side-report.md"]?.href === sideHref && panel1440["out/side-report.md"]?.chat === sideThread, panel1440);
+  check("…and its Open in chat lands on the side chat, ringed (1440)", landedOk(run5.seen.get("panel-landed-1440") as Landed | undefined), run5.seen.get("panel-landed-1440"));
+  const panel390 = run5.seen.get("panel-390") as { links: SideLinks; min: number } | undefined;
+  check("phone: the sheet's Files links are the same, 44px targets", panel390?.links["out/side-report.md"]?.href === sideHref && (panel390?.min ?? 0) >= 44, panel390);
+  const landed390 = run5.seen.get("panel-landed-390") as Landed | undefined;
+  check("phone: Open in chat from the sheet closes it and lands on the side chat, ringed", landedOk(landed390) && landed390?.sheet === false, landed390);
+  const newBotSearch = run5.seen.get("new-bot-search-390") as { input: number; field: number; width: number } | undefined;
+  check("phone: New Bot's search field is at least 44px tall (the same SearchField)", (newBotSearch?.input ?? 0) >= 44 && (newBotSearch?.width ?? 999) <= 390, newBotSearch);
   say(`screenshots in ${out}; the Library's in ${shots}`);
 } catch (error) {
   exitCode = 1;

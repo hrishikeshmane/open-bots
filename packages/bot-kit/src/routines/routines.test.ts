@@ -68,7 +68,7 @@ describe("schedule in words", () => {
     expect(scheduleText({ type: "interval", everyMs: 7_200_000 }).line).toBe("Every 2 hours");
     expect(scheduleText({ type: "interval", everyMs: 90 * 60_000 }).line).toBe("Every 90 minutes");
     expect(scheduleText({ type: "interval", everyMs: 15 * 60_000 }).line).toBe("Every 15 minutes");
-    expect(scheduleText({ type: "webhook" }).line).toBe("On webhook");
+    expect(scheduleText({ type: "webhook" }).line).toBe("When something happens");
     expect(scheduleText({ type: "unknown", raw: "{}" }).line).toBe("Custom schedule");
   });
 });

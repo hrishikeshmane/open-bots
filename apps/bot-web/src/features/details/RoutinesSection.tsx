@@ -45,6 +45,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DetailsSectionProps } from "../../app/registry/types";
 import { useShell } from "../../app/shell/ShellContext";
 import { t3 } from "../../connection/client";
+import { useBotEvents } from "../../lib/events";
 import { refreshBotLimits, useBotLimits } from "../../lib/limits";
 import { installZone, useRoutineClock } from "../../lib/routineClock";
 import { clearRoutineIntent, scrollToRequest, useRoutineIntent } from "./intents";
@@ -112,6 +113,8 @@ function Routines(props: { readonly bot: DetailsBot }) {
   const titles = useMemo(() => new Map(routines.map((routine) => [routine.id, routineTitle(routine.title)])), [routines]);
   const digest = routineDigest(waits, titles, { nowMs, timeZone: zone });
   const limitsState = useBotLimits(bot.slug);
+  // Routines that run "When something happens in…" (the launcher's event triggers).
+  const eventTriggers = useBotEvents(bot.slug);
   // A run that settles may have moved today's count (and a re-pause the card): read it again now.
   const latestRunKey = chat?.runs.at(-1) ? `${chat.runs.at(-1)!.id}:${chat.runs.at(-1)!.status}` : null;
   useEffect(() => {
@@ -289,8 +292,9 @@ function Routines(props: { readonly bot: DetailsBot }) {
             const record = clockInfo?.routines[routine.id] ?? null;
             const when = record?.when ?? (clockInfo === null ? null : whenOfSchedule(routine.schedule, { serverZone: clockInfo.serverTimeZone, zone, nowMs }));
             const own = when === null ? null : whenText(when, record?.timeZone ?? zone, { viewerZone: zone, state: record?.state ?? null });
-            const line = own === null ? schedule.line : `${own.line}${own.zone ? ` (${own.zone})` : ""}`;
-            const sentence = own === null ? schedule.sentence : `${own.sentence}${own.zone ? ` (${own.zone})` : ""}`;
+            const trigger = routine.schedule.type === "webhook" ? (eventTriggers.get(routine.id) ?? null) : null;
+            const line = trigger !== null ? trigger.line : own === null ? schedule.line : `${own.line}${own.zone ? ` (${own.zone})` : ""}`;
+            const sentence = trigger !== null ? trigger.line : own === null ? schedule.sentence : `${own.sentence}${own.zone ? ` (${own.zone})` : ""}`;
             const zoneSuffix = own === null && routine.schedule.type === "daily" && clock.basis === "server" ? ` ${routineZoneLabel(routine, clock, { timeZone: zone })}` : "";
             // A fresh chat each time: its own icon, so the row's line keeps the time (the words fit on phones only).
             const ownChat = routine.threadId === null;
@@ -304,6 +308,7 @@ function Routines(props: { readonly bot: DetailsBot }) {
                 data-marker={marker.kind}
                 data-model-unavailable={modelMissing ? "" : undefined}
                 data-routine-id={routine.id}
+                data-trigger={trigger !== null ? trigger.filter.app : undefined}
                 data-testid="routine-row"
                 end={<Marker key={marker.kind} marker={marker} />}
                 heading={routineTitle(routine.title)}
@@ -327,7 +332,7 @@ function Routines(props: { readonly bot: DetailsBot }) {
                     ) : null}
                     {costText !== null ? (
                       // Its own quiet line: the pane is narrow, and the schedule line already fills it.
-                      <span className="block truncate text-faint" data-testid="routine-cost">
+                      <span className="block truncate text-faint" data-testid="routine-cost" title={costTitle(cost) ?? costText}>
                         {costText}
                       </span>
                     ) : null}
@@ -389,6 +394,7 @@ function Routines(props: { readonly bot: DetailsBot }) {
         markerOptions={editing ? markerOptions.get(editing.id) : undefined}
         caughtUpAt={editing ? (limits?.caughtUp?.[editing.id] ?? null) : null}
         cost={editing ? (limits?.routineCosts?.[editing.id] ?? null) : null}
+        eventTrigger={editing ? (eventTriggers.get(editing.id) ?? null) : null}
         open={open !== null && (open.routineId === "new" || editing !== null)}
         routine={editing}
         wait={editing ? waits.get(editing.id) : undefined}

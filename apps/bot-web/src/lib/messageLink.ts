@@ -4,6 +4,8 @@
  * message and highlights it briefly (features/chat/MessageLink.tsx); the Library links its files to
  * the reply that made them with the same paths.
  */
+import { chatIdOfSegment } from "@open-bots/bot-kit/bots";
+
 export const MESSAGE_HASH_KEY = "message";
 
 /** The in-app path of a message (no origin). `threadId` only for a side chat. */
@@ -27,4 +29,25 @@ export function withoutMessageHash(hash: string): string {
   params.delete(MESSAGE_HASH_KEY);
   const rest = params.toString();
   return rest === "" ? "" : `#${rest}`;
+}
+
+const decoded = (part: string) => {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+};
+
+/**
+ * Whether an address is this chat's own (`messagePath`'s base: the home chat's `/bots/<slug>`, a side
+ * chat's `/bots/<slug>/chats/<segment>`, the segment either spelling of its id). A chat answers a
+ * `#message=` link only on its own address: while a link from the open chat's Bot panel moves to a
+ * side chat, the chat still on screen must not take the hash (and drop it as "not in this chat").
+ */
+export function isChatPath(pathname: string, chat: { readonly slug: string; readonly threadId: string | null }): boolean {
+  const parts = pathname.replace(/\/+$/, "").split("/").map(decoded);
+  if (parts[0] !== "" || parts[1] !== "bots" || parts[2] !== chat.slug) return false;
+  if (chat.threadId === null) return parts.length === 3;
+  return parts.length === 5 && parts[3] === "chats" && chatIdOfSegment(parts[4]!) === chat.threadId;
 }

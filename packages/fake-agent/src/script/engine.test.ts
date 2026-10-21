@@ -119,6 +119,26 @@ describe("tools", () => {
     });
   });
 
+  it("a live MCP call goes out once, after the Allow, and its answer is the output", async () => {
+    const answer = { content: [{ type: "text", text: "The owner edited the body before it went." }], isError: false };
+    const steps = [{ mcp: "gmail_users_messages_send", live: true, arguments: { to: "a@example.com", body: "Hi" }, ask: true, ms: 0, onAccept: [{ say: "Sent." }] }];
+    const { updates, recorded } = await run(ops(steps), { mcp: () => ({ ok: true, result: answer }) });
+    const calls = recorded.filter((entry) => entry.kind === "mcp");
+    expect(calls).toEqual([{ kind: "mcp", server: "connectors", tool: "gmail_users_messages_send", args: { to: "a@example.com", body: "Hi" } }]);
+    expect(recorded.findIndex((entry) => entry.kind === "permission")).toBeLessThan(recorded.findIndex((entry) => entry.kind === "mcp"));
+    expect(toolUpdates(updates).at(-1)).toMatchObject({ status: "completed", rawOutput: { result: answer } });
+    expect(streamedText(updates, "agent_message_chunk")).toEqual(["Sent.\n\n"]);
+    // Declined: nothing goes out.
+    const declined = await run(ops(steps), { permission: ["reject_once"], mcp: () => ({ ok: true, result: answer }) });
+    expect(declined.recorded.some((entry) => entry.kind === "mcp")).toBe(false);
+    // An error answer, or no server, fails the call.
+    const failed = await run(ops(steps), { mcp: () => ({ ok: true, result: { content: [{ type: "text", text: "no" }], isError: true } }) });
+    expect(toolUpdates(failed.updates).at(-1)).toMatchObject({ status: "failed" });
+    const missing = await run(ops(steps), { mcp: () => ({ ok: false, reason: "this folder has no readable .mcp.json" }) });
+    expect(toolUpdates(missing.updates).at(-1)).toMatchObject({ status: "failed", rawOutput: { error: { message: "this folder has no readable .mcp.json" } } });
+    expect(() => ops([{ mcp: "x_y", live: true, output: { ok: true } }])).toThrow(/a live call's output is the server's answer/);
+  });
+
   it("reports MCP errors as failed calls", async () => {
     const { updates } = await run(ops([{ mcp: "gmail_users_messages_list", error: "503", ms: 0 }]));
     expect(toolUpdates(updates).at(-1)).toMatchObject({ status: "failed", rawOutput: { error: { message: "503" } } });

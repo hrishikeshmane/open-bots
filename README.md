@@ -13,7 +13,7 @@ OpenBots is a web app for one person. You make a few Bots and chat with them.
 Each Bot has its own job, memory and apps.
 They run on the `claude` and `codex` tools you already use, with your own plans.
 
-Status: 0.6.0-alpha.4, a private alpha. It installs on Linux x64 only.
+Status: 0.6.0-alpha.5, a private alpha. It installs on Linux x64 only.
 There's no Mac or Windows install yet: from a Mac, [connect](#use-it-from-your-mac) to a Linux machine.
 
 ## What it does
@@ -21,14 +21,16 @@ There's no Mac or Windows install yet: from a Mac, [connect](#use-it-from-your-m
 - Chat with Bots from your browser or phone.
 - **Copy link** on any message opens the chat right at it.
 - Every write, send or delete waits for your tap.
+- **Edit a draft in its card:** change the text of an email, a post or an app write before you allow it. Your changes are highlighted, Reset brings back the Bot's version, and the app gets exactly what you allowed.
 - **Batch approvals:** several writes or sends in a row come as one list. Allow all, Deny all, or untick the ones to skip.
 - **Voice:** Dictate into the draft, and Read aloud a reply in each Bot's own voice. Speech stays on your device unless you allow the cloud once.
 - Send a Bot files: up to 20 a message, images, PDFs, short videos and more.
-- Find what a Bot made on its Files page: by day, with a search, each file a tap away from the reply that made it.
+- Find what a Bot made on its Files page: by day, with a search, each file a tap away from the reply that made it, in any of the Bot's chats. The Bot panel's Files have the same links.
 - Bots keep memory in plain files you can edit.
 - **Fresh start:** a long chat can be tidied up, or started fresh. Memory and routines stay; the old chat is kept.
 - **Primary Bot:** star one Bot. It offers a weekday look-ahead routine, and stays quiet on quiet days.
 - Routines run jobs on a schedule, and catch up on a run they missed.
+- A routine can also run "When something happens in…" GitHub, Linear or Sentry (connected apps, checked every 2 minutes, nothing reachable from outside). Events received lists each one.
 - Each routine shows what its runs cost (the last one and a 7-day average), and a Bot knows today's budget, so it can tell you how much it has used.
 - Bots use your apps: about 1,800 of them, like Gmail, Notion or Linear. One tap connects one.
 - Bots hand tasks to each other, with your OK. [Rooms](docs/guide/rooms.md) put 2 to 6 Bots in one chat.

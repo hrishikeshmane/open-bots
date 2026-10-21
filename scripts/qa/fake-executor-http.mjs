@@ -85,6 +85,36 @@ const TOOLS = {
     { name: "users.messages.trash", description: "Move a message to the trash.", readOnly: false },
   ],
 };
+// Event triggers (wave 4 track A, apps/openbots/src/events/): GitHub, Linear and Sentry read tools that
+// answer from a feed the test appends to (`fake.appendEvent(app, record)`, or POST /fake-admin/events/<app>
+// with the key), plus one write tool each that the events worker must never call.
+TOOLS.github = [
+  { name: "issues.listForRepo", description: "List repository issues.", readOnly: true },
+  { name: "pulls.list", description: "List pull requests.", readOnly: true },
+  { name: "search.issuesAndPullRequests", description: "Search issues and pull requests.", readOnly: true },
+  { name: "issues.create", description: "Create an issue.", readOnly: false },
+];
+TOOLS.linear = [
+  { name: "list_issues", description: "List issues in a team.", readOnly: true },
+  { name: "save_issue", description: "Create or update an issue.", readOnly: false },
+];
+TOOLS.sentry = [
+  { name: "list_issues", description: "List a project's issues.", readOnly: true },
+  { name: "update_issue", description: "Resolve or assign an issue.", readOnly: false },
+];
+/** What a feed read answers: GitHub as its REST API (newest first), Linear as MCP text, Sentry as structured content. */
+function feedAnswer(slug, tool, feed) {
+  const records = [...(feed[slug] ?? [])].reverse();
+  if (slug === "github") {
+    if (tool === "pulls.list") return records.filter((record) => record.pull_request !== undefined);
+    if (tool === "search.issuesAndPullRequests") return { total_count: records.length, incomplete_results: false, items: records.filter((record) => record.pull_request !== undefined && record.review_requested === true) };
+    return records;
+  }
+  if (slug === "linear") return { content: [{ type: "text", text: JSON.stringify(records) }] };
+  return { structuredContent: { issues: records } };
+}
+const FEED_TOOLS = new Set(["issues.listForRepo", "pulls.list", "search.issuesAndPullRequests", "list_issues"]);
+
 const toolsFor = (slug) => TOOLS[slug] ?? [
   { name: "items.list", description: "List items.", readOnly: true },
   { name: "items.get", description: "Get one item.", readOnly: true },
@@ -127,7 +157,7 @@ function iconSvg(seed) {
 
 export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = [], entries = feedEntries(), preinstalled = [] } = {}) {
   if (typeof key !== "string" || key.length < 32) throw new Error("a fake Executor needs the launcher's key (32+ characters)");
-  const state = { apps: [], accounts: [], links: [], connections: new Map(), clients: [], signIns: new Map(), codes: new Map(), revision: 1, allowHttpOrigins: [...allowHttpOrigins] };
+  const state = { apps: [], accounts: [], links: [], connections: new Map(), clients: [], signIns: new Map(), codes: new Map(), revision: 1, allowHttpOrigins: [...allowHttpOrigins], feed: { github: [], linear: [], sentry: [] } };
   const seen = [];
   const live = new Set();
   let base = "";
@@ -248,6 +278,11 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
       const accounts = state.accounts.filter((account) => Object.values(linked).flat().includes(account.id));
       if (accounts.length > 0 && accounts.every((account) => account.signIn === "reconnect")) return fail(409, "OAuthReconnectRequired", "Sign in again.");
       return ok({ deployment: app.activeDeployment, accounts: { user: linked }, items: toolsFor(app.slug).map((tool) => ({ app: app.id, inputSchema: { type: "object" }, ...tool })), routers: [] });
+    }
+    if (method === "POST" && p === "/v1/tools/call") {
+      const app = appById(body?.app ?? "");
+      const slug = app?._entry ?? app?.slug;
+      if (app && ["github", "linear", "sentry"].includes(slug) && FEED_TOOLS.has(body?.tool)) return ok({ status: "completed", value: feedAnswer(slug, body.tool, state.feed) });
     }
     if (method === "POST" && p === "/v1/tools/call") return ok({ status: "completed", value: { ok: true, tool: body?.tool ?? null } });
     if (method === "POST" && p === "/v1/tools/resume") return ok({ status: "completed", value: { ok: true } });
@@ -378,6 +413,12 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
       const requirement = app ? Object.values(app.requirements.accounts).find((req) => req.provider === url.searchParams.get("provider")) : null;
       return ok(Object.entries(requirement?.definition.auth ?? {}).filter(([, method_]) => method_.type === "oauth2").map(([name, method_]) => ({ method: name, issuer: method_.discover })));
     }
+    // ---- QA: the event feed (append a record; it answers the app's read tools)
+    match = /^\/fake-admin\/events\/(github|linear|sentry)$/.exec(p);
+    if (match && method === "POST") {
+      state.feed[match[1]].push(body);
+      return ok({ appended: state.feed[match[1]].length });
+    }
     return fail(404, "NotFound", `no route ${method} ${p}`);
   }
 
@@ -464,6 +505,19 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
     seen,
     /** Executor learning a new http origin (an external Executor's owner editing its environment). */
     allowOrigin: (origin) => state.allowHttpOrigins.push(origin),
+    /** QA (event triggers): one record more in an app's feed (GitHub REST issue, Linear issue, Sentry issue). */
+    appendEvent: (app, record) => {
+      state.feed[app].push(record);
+    },
+    /** QA: a catalog app installed and signed in, as Connect would leave it (an account linked). */
+    connect: (entryId, label = `${entryId}@example.com`) => {
+      const entry = entries.find((candidate) => candidate.id === entryId);
+      const app = state.apps.find((candidate) => candidate._entry === entryId) ?? install(entryId, entry.name);
+      for (const requirement of Object.keys(app.requirements.accounts ?? {})) {
+        linkAccount({ target: { app: app.id, requirement }, state: null, account: null }, { label, method: "token", fields: null });
+      }
+      return publicApp(app);
+    },
     /** QA: an account signed out (Sign in again), or its service down. */
     setAccount: (id, patch) => {
       Object.assign(state.accounts.find((account) => account.id === id) ?? {}, patch);

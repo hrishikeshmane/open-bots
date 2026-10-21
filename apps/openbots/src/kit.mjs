@@ -33,6 +33,8 @@ export const KIT_ENTRIES = Object.freeze({
   "bot-kit/chat/drafts": "packages/bot-kit/src/chat/drafts.ts",
   "bot-kit/chat/destination": "packages/bot-kit/src/chat/destination.ts",
   "bot-kit/connectors/access": "packages/bot-kit/src/connectors/access.ts",
+  // Event triggers (events/): the read allowlist, the matchers, the cursor and the words.
+  "bot-kit/events": "packages/bot-kit/src/events/index.ts",
   "t3-adapter/script": "packages/t3-adapter/src/script.ts",
   "t3-adapter/policy": "packages/t3-adapter/src/policy.ts",
   "t3-adapter/delivery": "packages/t3-adapter/src/delivery.ts",
@@ -41,6 +43,8 @@ export const KIT_ENTRIES = Object.freeze({
   "t3-adapter/shared/qrCode": "packages/t3-adapter/src/shared/qrCode.ts",
   // Run as its own process (Executor's connectors adapter), never imported by the launcher.
   "connectors-mcp/cli": "packages/connectors-mcp/src/cli.ts",
+  // Drafts edited in place (control/draftEdits.mjs): the record, its key and the editable fields, as the adapter reads them.
+  "connectors-mcp/edits": "packages/connectors-mcp/src/edits.ts",
 });
 
 /** Data files the launcher reads from the same sources (copied as they are into dist/kit/<name>). */

@@ -15,10 +15,12 @@
 import { CHAT_ROUTE_SCOPES } from "./chatsApi.mjs";
 import { COMPUTER_ROUTE_SCOPES } from "./computerApi.mjs";
 import { DRAFT_ROUTE_SCOPES } from "./draftsApi.mjs";
+import { DRAFT_EDIT_ROUTE_SCOPES } from "./draftEdits.mjs";
 import { FILE_ROUTE_SCOPES } from "./files.mjs";
 import { FRESH_START_ROUTE_SCOPES } from "./freshStart.mjs";
 import { HANDOFF_ROUTE_SCOPES } from "./handoffsApi.mjs";
 import { ROOM_ROUTE_SCOPES } from "./roomsApi.mjs";
+import { EVENT_ROUTE_SCOPES } from "../events/api.mjs";
 
 export const ALL_SCOPES = Object.freeze(["read", "approve", "state", "memory", "limits", "push:self", "presence", "device:self", "files", "upload", "computer", "admin", "device:mint"]);
 
@@ -141,6 +143,11 @@ export const ROUTE_SCOPES = Object.freeze({
   // Handoffs (handoffsApi.mjs): a phone reads the ledger (peer bubbles and cards come only from it);
   // every tap, Always allow included, stays on the computer in phase 1.
   ...HANDOFF_ROUTE_SCOPES,
+  // A draft edited in place (draftEdits.mjs): handed over before its Allow, so a phone that may answer a card may edit it.
+  ...DRAFT_EDIT_ROUTE_SCOPES,
+  // Event triggers (../events/api.mjs): reading is `read`; making, changing or removing one binds
+  // automatic work to a Bot, which stays on the computer.
+  ...EVENT_ROUTE_SCOPES,
 });
 
 /** The table key of a route: `METHOD /v1/a/:b/*c`. */

@@ -78,3 +78,49 @@ export function outFileMessages(replies: Iterable<ReplyText>): ReadonlyMap<strin
   }
   return made;
 }
+
+/** A reply with its time (when it finished, else when it last changed), for comparing across chats. */
+export interface TimedReplyText extends ReplyText {
+  readonly at?: string | null;
+}
+
+/** One chat's replies, oldest first (`threadId` null: the home chat). */
+export interface ChatReplies {
+  readonly threadId: string | null;
+  readonly replies: ReadonlyArray<TimedReplyText>;
+}
+
+/** The reply a file came from: its chat (null: the home chat) and its message id. */
+export interface FileMessageRef {
+  readonly threadId: string | null;
+  readonly messageId: string;
+}
+
+/**
+ * Which reply made each `out/` file across a Bot's chats (the home chat and its side chats): path →
+ * the NEWEST reply that links it, by the reply's time. Inside one chat the timeline decides (a later
+ * reply wins, as `outFileMessages`). Across chats a reply with a readable time beats one without;
+ * on the same time the home chat wins, then the chat listed first (callers list side chats newest
+ * activity first). A chat or reply that isn't passed (deleted, gone from the read) never links: the
+ * file falls back to the next newest reply that still does, or has no link.
+ */
+export function newestFileMessages(chats: Iterable<ChatReplies>): ReadonlyMap<string, FileMessageRef> {
+  const best = new Map<string, { readonly ref: FileMessageRef; readonly epoch: number | null; readonly rank: number }>();
+  let order = 0;
+  for (const chat of chats) {
+    // The home chat ranks before every side chat on a tie, whatever its place in the list.
+    const rank = chat.threadId === null ? -1 : order++;
+    const times = new Map<string, number | null>();
+    for (const reply of chat.replies) times.set(reply.id, epochOf(reply.at));
+    for (const [path, messageId] of outFileMessages(chat.replies)) {
+      const epoch = times.get(messageId) ?? null;
+      const held = best.get(path);
+      const newer =
+        held === undefined ||
+        (epoch !== null && (held.epoch === null || epoch > held.epoch)) ||
+        (epoch === held.epoch && rank < held.rank);
+      if (newer) best.set(path, { ref: { threadId: chat.threadId, messageId }, epoch, rank });
+    }
+  }
+  return new Map([...best].map(([path, entry]) => [path, entry.ref]));
+}

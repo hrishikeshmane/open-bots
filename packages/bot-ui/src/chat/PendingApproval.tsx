@@ -4,7 +4,10 @@
  * (two visible buttons, the rest behind "⋯" with warnings), on our rows and labels: the plain verb
  * title and the exact target (bot-kit feed), Deny and Allow once visible and never in "⋯" (bot-kit
  * `splitApprovalActions`), "Always allow" in "⋯" with its scope in its own label (a browser site's
- * "Allow for this site" is a button of its own beside them), "View full request" one tap away. Props only; bot-web's DecisionDock renders it inside a ComposerBanner.
+ * "Allow for this site" is a button of its own beside them), "View full request" one tap away. An
+ * app write's text (a note, a page) can be edited in place first (DraftEditor; "Edit" beside View
+ * full request, never a third button): Allow once then hands the edit over before it allows.
+ * Props only; bot-web's DecisionDock renders it inside a ComposerBanner.
  */
 import { dockPositionLabel, FILE_CONTENT_NOTE, NO_COMMAND_DETAIL, NO_DETAIL, splitApprovalActions, type ApprovalAction } from "@open-bots/bot-kit/chat";
 import type { ApprovalDecision } from "@open-bots/t3-adapter/types";
@@ -18,6 +21,7 @@ import { AppChip, appIcon } from "./AppTile";
 import { AlwaysAllowItem, CardError, EndedLine, KIND_ICON, refuseEnter, useRunner, type AlwaysAllowOffer, type ApprovalRow, type CardCommand } from "./Cards";
 import { ChatCardButton } from "./ChatCard";
 import { ComposerBanner } from "./ComposerBanner";
+import { DiffText, DraftEditFields, EditedLine, editedInputText, useDraftEdit } from "./DraftEditor";
 
 const PHONE_QUERY = "(max-width: 767px)";
 const subscribePhone = (listener: () => void) => {
@@ -43,6 +47,8 @@ export const PendingApproval = memo(function PendingApproval(props: {
   readonly waiting?: ReactNode;
   /** The chat it is in (`<environment>|<thread>`), for what it remembers across remounts (DraftCard's `memoryScope`). */
   readonly memoryScope?: string | null | undefined;
+  /** Allow once with the owner's edit of an app write's text (only the fields that differ): hands it over, then allows. Without it nothing is editable. */
+  readonly onAllowEdited?: CardCommand<[Readonly<Record<string, string>>]> | undefined;
 }) {
   const { row } = props;
   const { request } = row;
@@ -54,6 +60,13 @@ export const PendingApproval = memo(function PendingApproval(props: {
   const disabled = busy !== null || !row.approval.live;
   // Nothing is allowed unseen: while the arguments are only a preview, only Deny works.
   const unseen = row.needsFullInput;
+  const editable = props.onAllowEdited && row.approval.live && !row.ended && !unseen ? (row.editable ?? null) : null;
+  const edit = useDraftEdit(editable, props.memoryScope ? `${props.memoryScope}|approval:${row.approval.requestId}` : null);
+  const changed = Object.keys(edit.changed).length > 0;
+  const textField = editable?.fields.find((field) => field.multiline) ?? null;
+  // Editing or edited, the text shows below at full width (the editor, or your words against the Bot's), not as the target.
+  const editShown = editable !== null && (edit.editing || changed);
+  const answer = (decision: ApprovalDecision) => (changed && decision === "accept" && props.onAllowEdited ? props.onAllowEdited(edit.changed) : props.onRespond(decision));
   const { visible, more } = splitApprovalActions(row.ended ? [] : row.actions);
   const offer = props.alwaysAllow && !props.alwaysAllow.next && !row.ended ? props.alwaysAllow : null;
   // "Allow for this site" is a button beside Allow once; any other rule is a "⋯" item.
@@ -116,7 +129,7 @@ export const PendingApproval = memo(function PendingApproval(props: {
               ) : null}
             </span>
             {row.meta ? <span className="text-[12.5px] text-muted-foreground">{row.meta}</span> : null}
-            {row.detail ? (
+            {row.detail && !editShown ? (
               // Phones: "⋯" sits beside the target's View full request line, not on a row of its own,
               // and over it only: the target keeps the card's full width (QA v0.6: a long command wrapped
               // at ~28 characters beside a column kept clear for it).
@@ -165,9 +178,10 @@ export const PendingApproval = memo(function PendingApproval(props: {
               // Phones: one button a row, the primary (Allow once, or Deny when the target is unknown) first (§7).
               className={cn(action.decision === primary && "max-md:order-first")}
               data-decision={action.decision}
+              data-edited={(changed && action.decision === "accept") || undefined}
               disabled={blocks(action)}
               key={action.decision}
-              onClick={() => void run(action.decision, () => props.onRespond(action.decision))}
+              onClick={() => void run(action.decision, () => answer(action.decision))}
               title={action.warning ?? undefined}
               // Deny is as easy as Allow: outlined, the same height and width, never in "⋯" (§6 row 2).
               tone={action.decision === primary ? "primary" : "secondary"}
@@ -195,6 +209,18 @@ export const PendingApproval = memo(function PendingApproval(props: {
         </ComposerBanner.Actions>
       </ComposerBanner.Row>
       <ComposerBanner.Body className="grid gap-1 pe-1 text-xs text-muted-foreground max-md:ps-1 max-md:text-[13px]">
+        {editShown && editable !== null && textField !== null ? (
+          <div className="grid gap-0.5 text-[13px] text-foreground max-md:text-[14px]" data-edited={changed || undefined}>
+            {edit.editing ? (
+              <DraftEditFields disabled={disabled} editable={editable} state={edit} />
+            ) : (
+              <p className="max-h-40 cursor-text overflow-auto" data-testid="draft-diff" onClick={disabled ? undefined : () => edit.setEditing(true)}>
+                <DiffText after={edit.values[textField.key]!} before={textField.value} />
+              </p>
+            )}
+            {changed ? <EditedLine disabled={disabled} onReset={edit.reset} /> : null}
+          </div>
+        ) : null}
         {/* "The server doesn't send the file's new content…" is under View full request (§1.7); any other note says why the card is as it is. */}
         {row.note && row.note !== FILE_CONTENT_NOTE ? <p data-testid="approval-note">{row.note}</p> : null}
         {sideButton?.button ? (
@@ -215,7 +241,7 @@ export const PendingApproval = memo(function PendingApproval(props: {
         ) : null}
         {row.ended ? <EndedLine detail="nothing was allowed or denied" text={row.ended} /> : null}
         <div className="flex flex-wrap items-center gap-x-3">
-          {phone && row.detail ? null : (
+          {phone && row.detail && !editShown ? null : (
             <button
               aria-controls={full ? requestId : undefined}
               aria-expanded={full}
@@ -227,8 +253,20 @@ export const PendingApproval = memo(function PendingApproval(props: {
               {full ? "Hide request" : "View full request"}
             </button>
           )}
+          {editable !== null ? (
+            <button
+              aria-expanded={edit.editing}
+              className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-40 max-md:min-h-11 max-md:text-[13px]"
+              data-testid="draft-edit"
+              disabled={disabled}
+              onClick={() => edit.setEditing(!edit.editing)}
+              type="button"
+            >
+              {edit.editing ? "Done editing" : "Edit"}
+            </button>
+          ) : null}
           {props.waiting}
-          {phone && options !== null && !row.detail ? <span className="ms-auto">{options}</span> : null}
+          {phone && options !== null && (!row.detail || editShown) ? <span className="ms-auto">{options}</span> : null}
         </div>
         {full ? (
           <ComposerBanner.Scroll>
@@ -256,10 +294,12 @@ export const PendingApproval = memo(function PendingApproval(props: {
                 <div className="grid gap-1">
                   <div className="text-[12px] text-muted-foreground">
                     {request.inputLabel}
+                    {changed ? " · with your edit" : null}
                     {request.inputTruncated ? (props.fullFailed ? " (preview: couldn't load the rest)" : props.loadingFull ? " (preview, loading the rest…)" : " (preview)") : null}
                   </div>
                   <pre className="rounded-lg bg-control px-2.5 py-2 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-all text-foreground" data-testid="approval-input">
-                    {request.input}
+                    {/* Once edited: what will go, the Bot's arguments with your text in place. */}
+                    {changed && editable !== null ? editedInputText(editable, edit.changed) : request.input}
                   </pre>
                 </div>
               ) : (

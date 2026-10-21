@@ -27,7 +27,6 @@ import {
   type BotTemplate,
 } from "@open-bots/bot-kit/bots";
 import { Button } from "@open-bots/bot-ui/components/button";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@open-bots/bot-ui/components/input-group";
 import { Toggle, ToggleGroup } from "@open-bots/bot-ui/components/toggle-group";
 import { SettingsSection } from "@open-bots/bot-ui/components/settingsLayout";
 import { WorkspacePageContainer } from "@open-bots/bot-ui/components/WorkspacePageContainer";
@@ -36,10 +35,11 @@ import { Switch } from "@open-bots/bot-ui/components/switch";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { MIN_ROOM_BOTS } from "@open-bots/bot-kit/rooms";
-import { ArrowLeftIcon, ChevronRightIcon, FileUpIcon, PlusIcon, SearchIcon, SparklesIcon, UsersIcon } from "lucide-react";
+import { ArrowLeftIcon, ChevronRightIcon, FileUpIcon, PlusIcon, SparklesIcon, UsersIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { PageHeader } from "../../app/shell/PageHeader";
+import { SearchField } from "../../app/shell/SearchField";
 import { CREATED_WITH } from "../../app/version";
 import { launcherControlClient } from "../../connection/control";
 import { usePrefs } from "../../lib/prefs";
@@ -119,25 +119,7 @@ function TemplateGallery() {
       <SettingsSection title="Start from a template" variant="plain">
         <div className="grid min-w-0 gap-3">
           {/* Connect apps' search (T3's InputGroup) and the routine dialog's chips (T3's ToggleGroup). */}
-          <InputGroup className="rounded-full">
-            <InputGroupAddon>
-              <SearchIcon aria-hidden="true" />
-            </InputGroupAddon>
-            <InputGroupInput
-              aria-label="Search templates"
-              data-testid="template-search"
-              onChange={(event) => setQuery(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape" && query !== "") {
-                  event.preventDefault();
-                  setQuery("");
-                }
-              }}
-              placeholder="Search templates"
-              ref={search}
-              value={query}
-            />
-          </InputGroup>
+          <SearchField label="Search templates" onValueChange={setQuery} ref={search} testId="template-search" value={query} />
           <ToggleGroup
             aria-label="Category"
             className="flex-wrap"
