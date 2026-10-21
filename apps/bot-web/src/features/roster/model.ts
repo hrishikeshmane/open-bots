@@ -1,4 +1,6 @@
 /** Pure glue between the Bot directory's records and bot-kit's roster (no client, no React). */
+import { firstRunLastLine } from "@open-bots/bot-kit/bots";
+import type { BotFirstRun } from "@open-bots/bot-kit/domain";
 import { HANDOFFS_PAUSED_FOR_ALL } from "@open-bots/bot-kit/handoffs";
 import type { RosterBotInput, RosterHandoffs, RosterRow, RosterStatus } from "@open-bots/bot-kit/roster";
 import type { ProjectSummary, ThreadPreview, ThreadSummary } from "@open-bots/t3-adapter";
@@ -11,6 +13,7 @@ export interface RosterRecord {
   readonly spec: { readonly name: string; readonly avatar: { readonly shape: string | null; readonly color: string | null; readonly glyph?: string | undefined } } | null;
   readonly state: {
     readonly placement: { readonly section: string | null; readonly pinned: boolean; readonly hidden: boolean; readonly label?: string | null | undefined };
+    readonly firstRun?: BotFirstRun | undefined;
   } | null;
 }
 
@@ -18,10 +21,12 @@ export interface RosterRecord {
  * A record as the roster's plain input. `preview` is its home thread's newest message from
  * `t3.thread.previewsAtom` (T3's shell carries none): undefined while unknown, null for none.
  * `handoffs`: its lines from the launcher's ledger (bot-kit handoffs `rosterHandoffs`), if any.
+ * A chat with no message but OpenBot's first run previews the script's last line (its feed rows are ours, not T3's).
  */
 export function toRosterInput(record: RosterRecord, preview?: ThreadPreview | null, handoffs: RosterHandoffs | null = null): RosterBotInput {
   const placement = record.state?.placement;
   const thread = record.homeThread;
+  const firstRunLine = preview === null ? firstRunLastLine(record.state?.firstRun) : null;
   return {
     slug: record.slug,
     name: record.spec?.name ?? record.slug,
@@ -33,7 +38,14 @@ export function toRosterInput(record: RosterRecord, preview?: ThreadPreview | nu
         ? null
         : {
             ...thread,
-            lastMessage: preview === undefined ? undefined : preview && { messageId: preview.messageId, role: preview.role, text: preview.text, fromUser: preview.fromUser },
+            lastMessage:
+              preview === undefined
+                ? undefined
+                : preview
+                  ? { messageId: preview.messageId, role: preview.role, text: preview.text, fromUser: preview.fromUser }
+                  : firstRunLine === null
+                    ? null
+                    : { role: "assistant", text: firstRunLine, fromUser: false },
             // What its pending request is about (bot-kit uses it only while the shell names that request).
             pendingDetail: preview?.pending ?? null,
           },

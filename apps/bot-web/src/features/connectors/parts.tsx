@@ -24,6 +24,15 @@ import { setUnsandboxedConnectors, type Loadable } from "../../lib/connectors";
 import { useAppIconSrc } from "../../lib/connectors/icons";
 
 /**
+ * An own icon's tile, by the variant it shows: a feed's dark icon is a light glyph drawn for a dark
+ * surface, so it gets T3's `bg-card` (dark in dark; a dark-only icon in light keeps a dark tile);
+ * a light or unthemed icon keeps white, so a dark glyph stays readable in dark too.
+ */
+export function ownIconTileClass(icon: AppIcon): string {
+  return icon.theme === "dark" ? "bg-card light:bg-neutral-900 dark:ring-1 dark:ring-border-soft" : "bg-white dark:ring-1 dark:ring-border-soft";
+}
+
+/**
  * The app's icon: its own (the catalog's, from our origin; an installed app's `data:` image) for
  * the theme, in a tile with a hairline ring in dark (apps-v2 §6), else bot-ui's brand tile from its slug.
  */
@@ -32,9 +41,9 @@ export function AppMark(props: { readonly slug: string; readonly size?: 14 | 16 
   const icon = iconFor(props.icons ?? [], resolved === "dark" ? "dark" : "light");
   const src = useAppIconSrc(icon?.url ?? null);
   const size = props.size ?? 20;
-  if (src !== null) {
+  if (src !== null && icon !== null) {
     return (
-      <span aria-hidden="true" className={cn("grid shrink-0 place-items-center overflow-hidden bg-white dark:ring-1 dark:ring-border-soft", props.className)} data-icon="own" style={{ width: size, height: size }}>
+      <span aria-hidden="true" className={cn("grid shrink-0 place-items-center overflow-hidden", ownIconTileClass(icon), props.className)} data-icon="own" data-icon-theme={icon.theme ?? "none"} style={{ width: size, height: size }}>
         <img alt="" className="size-[72%] object-contain" decoding="async" draggable={false} src={src} />
       </span>
     );

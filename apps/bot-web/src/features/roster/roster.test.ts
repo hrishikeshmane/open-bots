@@ -1,3 +1,6 @@
+import { FIRST_RUN_COPY, FIRST_RUN_START } from "@open-bots/bot-kit/bots";
+import { toRosterRow } from "@open-bots/bot-kit/roster";
+import type { ThreadSummary } from "@open-bots/t3-adapter";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Command } from "../../app/registry/types";
@@ -74,6 +77,32 @@ describe("roster records", () => {
       handoffs: null,
     });
     expect(toRosterInput({ slug: "x", project: null, homeThread: null, spec: null, state: null })).toMatchObject({ name: "x", avatar: null, placement: { section: null, pinned: false, hidden: false } });
+  });
+
+  it("previews OpenBot's first run as its last line, never \"No messages yet\" (its rows are ours, not T3's)", () => {
+    const homeThread = { id: "t1", updatedAt: "2026-10-21T00:00:00.000Z", status: "idle", hasPendingApprovals: false, hasPendingUserInput: false } as unknown as ThreadSummary;
+    const record = (firstRun: typeof FIRST_RUN_START | undefined) => ({
+      slug: "openbot",
+      project: null,
+      homeThread,
+      spec: null,
+      state: { placement: { section: null, pinned: false, hidden: false }, firstRun },
+    });
+    const line = (firstRun: typeof FIRST_RUN_START | undefined, preview: Parameters<typeof toRosterInput>[1]) => toRosterRow(toRosterInput(record(firstRun), preview)).statusLine;
+    expect(line(FIRST_RUN_START, null)).toBe(FIRST_RUN_COPY.askName);
+    // Past the owner's name the script shows through the apps row, which has no words: the line before it, truncated like any message.
+    for (const firstRun of [
+      { script: "openbot", step: "bot-name", ownerName: "Ada" },
+      { script: "openbot", step: "done", ownerName: "Ada", botName: "OpenBot", at: "2026-10-21T00:00:00.000Z" },
+    ] as const) {
+      const shown = line(firstRun, null);
+      expect(shown).toMatch(/…$/);
+      expect(FIRST_RUN_COPY.connect.startsWith(shown.slice(0, -1))).toBe(true);
+    }
+    // A real message is newer than the script; unknown stays blank; no first run is still empty.
+    expect(line(FIRST_RUN_START, { messageId: "m1", role: "assistant", text: "Hello there", fromUser: false } as never)).toBe("Hello there");
+    expect(line(FIRST_RUN_START, undefined)).toBe("");
+    expect(line(undefined, null)).toBe("No messages yet");
   });
 
   it("says a Stop paused handoffs for all Bots, with Turn back on on a computer and where to on a phone (QA v0.2)", () => {

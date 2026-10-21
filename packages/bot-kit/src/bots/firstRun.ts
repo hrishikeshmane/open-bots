@@ -90,6 +90,11 @@ export function firstRunBubbles(firstRun: BotFirstRun | undefined | null): Reado
   return bubbles;
 }
 
+/** The script's last line so far, for the roster row's preview (a chat whose only messages are the script's), or null with no first run. */
+export function firstRunLastLine(firstRun: BotFirstRun | undefined | null): string | null {
+  return firstRunBubbles(firstRun).findLast((bubble) => bubble.text !== "")?.text ?? null;
+}
+
 /** A name as either field saves it (one line, no invisible characters, at most 60), or null when there is none. */
 export function cleanFirstRunName(raw: string): string | null {
   const name = stripHiddenChars(raw)
