@@ -24,12 +24,12 @@
 //     with the T3 message id of a real reply in the home chat (opened, that reply is `data-linked`),
 //     and a file no reply links has none;
 //     at 390 the link and rows are 44px, and the search field is at least 44px tall (New Bot's too: the
-//     same SearchField). Shots: /tmp/wave3-shots/e-library-<1440|390>-<dark|light>.png.
+//     same SearchField). Shots: <out>/e-library-<1440|390>-<dark|light>.png.
 //   - Side chats (wave 4 C): a side chat's reply makes a file and links the summary again; the Library
 //     then links both to that side chat (`/bots/<slug>/chats/<segment>#message=<id>`), the home
 //     chat's files keep theirs, and Open in chat lands on the side chat with that reply ringed; the
 //     Bot panel's Files section has the same links (1440: beside the chat; 390: the sheet closes
-//     first). Shots: /tmp/wave4-shots/c-library-side-chat-* and c-panel-files-* (1440/390, dark/light).
+//     first). Shots: <out>/c-library-side-chat-* and c-panel-files-* (1440/390, dark/light).
 // Screenshots at 1440x900 (dark and light) and 390x844 (dark; the mixed composer in both themes).
 //
 //   node scripts/qa/files-e2e.ts --web-port 5205 [--t3-port 4841 --control-port 4842] --out /tmp/files-shots
@@ -646,9 +646,7 @@ try {
   const replyId = (needle: string) => chatView.items.flatMap((item) => (item.kind === "assistant" && item.text.includes(needle) ? [item.messageId] : [])).at(-1) ?? null;
   const firstReplyId = replyId("Here's what I made from your report");
   const secondReplyId = replyId("Updated [the summary]");
-  const shots = "/tmp/wave3-shots";
-  fs.mkdirSync(shots, { recursive: true });
-  const library = (width: number, dark: boolean) => path.join(shots, `e-library-${width}-${dark ? "dark" : "light"}.png`);
+  const library = (width: number, dark: boolean) => path.join(out, `e-library-${width}-${dark ? "dark" : "light"}.png`);
   const typeSearch = (text: string) => ({
     eval: `(() => { const input = document.querySelector('[data-testid=files-search]'); input.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ${JSON.stringify(text)}); input.dispatchEvent(new Event('input', { bubbles: true })); return 'noop'; })()`,
   });
@@ -762,8 +760,6 @@ try {
   const sideReplyId = sideChat.items.flatMap((item) => (item.kind === "assistant" && item.text.includes("side report") ? [item.messageId] : [])).at(-1) ?? null;
   const sidePath = `/bots/${slug}/chats/${chatPathSegment(sideThread)}`;
   const sideHref = `${sidePath}#message=${encodeURIComponent(sideReplyId ?? "")}`;
-  const wave4 = "/tmp/wave4-shots";
-  fs.mkdirSync(wave4, { recursive: true });
   const linkRead = (scope: string) =>
     `return Object.fromEntries([...document.querySelectorAll('${scope} [data-testid=file-row]')].map((row) => { const link = row.querySelector('[data-testid=file-row-chat]'); return [row.getAttribute('data-path'), link ? { href: link.getAttribute('href'), id: link.getAttribute('data-message-id'), chat: link.getAttribute('data-thread-id') } : null]; }));`;
   const landed = (label: string) => json(label, "const row = document.querySelector('[data-linked]'); return { path: location.pathname, hash: location.hash, linked: row?.getAttribute('data-message-id') ?? null, text: row?.textContent?.slice(0, 80) ?? null, sheet: !!document.querySelector('[data-testid=details-drawer]'), composer: !!document.querySelector('[data-testid=composer-input]') };");
@@ -786,7 +782,7 @@ try {
   // The Library's Open in chat onto the side chat, ringed: each width and theme (the ring stays until another link).
   for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     for (const dark of [true, false]) {
-      fifth.push({ viewport: [width, height] }, { goto: `${web}/bots/${slug}/files` }, ...theme(dark), libraryReady, { sleep: 500 }, clickSide("[data-testid=files-out]"), waitLanded, { sleep: 900 }, landed(`side-landed-${width}-${dark ? "dark" : "light"}`), { screenshot: path.join(wave4, `c-library-side-chat-${width}-${dark ? "dark" : "light"}.png`) });
+      fifth.push({ viewport: [width, height] }, { goto: `${web}/bots/${slug}/files` }, ...theme(dark), libraryReady, { sleep: 500 }, clickSide("[data-testid=files-out]"), waitLanded, { sleep: 900 }, landed(`side-landed-${width}-${dark ? "dark" : "light"}`), { screenshot: path.join(out, `c-library-side-chat-${width}-${dark ? "dark" : "light"}.png`) });
     }
   }
   // The Bot panel's Files section: the same links. 1440: the panel beside the home chat.
@@ -806,12 +802,12 @@ try {
     { sleep: 400 },
     toFiles,
     { sleep: 400 },
-    { screenshot: path.join(wave4, "c-panel-files-1440-dark.png") },
+    { screenshot: path.join(out, "c-panel-files-1440-dark.png") },
     ...theme(false),
     { sleep: 400 },
     toFiles,
     { sleep: 400 },
-    { screenshot: path.join(wave4, "c-panel-files-1440-light.png") },
+    { screenshot: path.join(out, "c-panel-files-1440-light.png") },
     clickSide("[data-testid=details-files]"),
     waitLanded,
     { sleep: 600 },
@@ -833,12 +829,12 @@ try {
     { sleep: 400 },
     toFiles,
     { sleep: 400 },
-    { screenshot: path.join(wave4, "c-panel-files-390-dark.png") },
+    { screenshot: path.join(out, "c-panel-files-390-dark.png") },
     ...theme(false),
     { sleep: 400 },
     toFiles,
     { sleep: 400 },
-    { screenshot: path.join(wave4, "c-panel-files-390-light.png") },
+    { screenshot: path.join(out, "c-panel-files-390-light.png") },
     clickSide("[data-testid=details-files]"),
     waitLanded,
     waitFor("!document.querySelector('[data-testid=details-drawer]')", 5_000),
@@ -883,7 +879,7 @@ try {
   check("phone: Open in chat from the sheet closes it and lands on the side chat, ringed", landedOk(landed390) && landed390?.sheet === false, landed390);
   const newBotSearch = run5.seen.get("new-bot-search-390") as { input: number; field: number; width: number } | undefined;
   check("phone: New Bot's search field is at least 44px tall (the same SearchField)", (newBotSearch?.input ?? 0) >= 44 && (newBotSearch?.width ?? 999) <= 390, newBotSearch);
-  say(`screenshots in ${out}; the Library's in ${shots}`);
+  say(`screenshots in ${out}`);
 } catch (error) {
   exitCode = 1;
   check("the run", false, String((error as Error)?.stack ?? error));

@@ -250,6 +250,10 @@ describe("the browser box", { skip, timeout: 60_000 }, () => {
       assert.equal(host.status("bot-1").url, "http://one.test/");
       const sent = await bot.call("preview_confirm", { token: send.result.needs_approval.token, summary: send.result.needs_approval.summary });
       assert.equal(sent.ok, true, JSON.stringify(sent));
+      // Under load the replayed navigation can land a moment after the confirm returns.
+      for (let i = 0; i < 100 && !host.status("bot-1").url?.startsWith("http://two.test"); i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
       assert.equal(host.status("bot-1").url, "http://two.test/post");
       assert.equal(host.gates.grantsOf("bot-1").some((grant) => grant.scope === "once"), false, "a once grant is spent by its replay");
 
