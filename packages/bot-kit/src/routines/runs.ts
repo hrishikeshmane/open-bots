@@ -88,8 +88,8 @@ export function routineWorkingRuns(chat: Pick<ThreadChatView, "runs" | "items"> 
 }
 
 /** One run's outcome in the window. */
-export function outcomeOfRun(run: Pick<ThreadChatView["runs"][number], "status">, reply: RunReply | undefined): RunOutcome {
-  return runOutcome({ status: run.status, finalReply: reply?.text ?? null, replyAt: reply?.at ?? null, error: reply?.error ?? null, failedSteps: reply?.failedSteps ?? 0 });
+export function outcomeOfRun(run: Pick<ThreadChatView["runs"][number], "status">, reply: RunReply | undefined, options: { readonly routine: boolean }): RunOutcome {
+  return runOutcome({ status: run.status, finalReply: reply?.text ?? null, replyAt: reply?.at ?? null, error: reply?.error ?? null, failedSteps: reply?.failedSteps ?? 0, routine: options.routine });
 }
 
 /**
@@ -114,7 +114,7 @@ export function routineRunOutcomes(chat: Pick<ThreadChatView, "runs" | "items"> 
   }
   for (const [routineId, run] of latest) {
     result.set(routineId, {
-      ...outcomeOfRun(run, replies.get(run.id)),
+      ...outcomeOfRun(run, replies.get(run.id), { routine: true }),
       routineId,
       runId: run.id,
       at: WORKING.has(run.status) ? (run.workStartedAt ?? run.startedAt ?? run.requestedAt) : (run.requestedAt ?? run.startedAt),

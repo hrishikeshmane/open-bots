@@ -45,6 +45,14 @@ describe("RoomRouter", () => {
     expect(step.router.chain).toBeNull();
   });
 
+  it("posts a reply that ends in NO_REPLY: only a bare token is a pass (review R1)", () => {
+    for (const text of ["I'll look into it.\n\nNO_REPLY", "You have 2 new emails from Alice.\n\nNO_REPLY"]) {
+      let step = onOwnerMessage(newRouter(ctx.today), { id: id(1), text: "x", mentions: [] }, ctx);
+      step = reply(step.router, text, 2);
+      expect(step.log[0], text).toMatchObject({ kind: "reply", text });
+    }
+  });
+
   it("a round-1 handoff wakes a member in round 2; round 2 can't hand off", () => {
     let step = onOwnerMessage(newRouter(ctx.today), { id: id(1), text: "x", mentions: [] }, ctx);
     step = reply(step.router, handoff("@Writer"), 2);

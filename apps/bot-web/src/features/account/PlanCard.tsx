@@ -1,11 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { USAGE_NOT_REPORTED } from "@open-bots/bot-kit/readiness";
-import { botsUsage } from "@open-bots/bot-kit/usage";
+import { botsUsage, instancePlanMeter } from "@open-bots/bot-kit/usage";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 import type { ReactNode } from "react";
 
 import { t3 } from "../../connection/client";
+import { useCodexBots } from "../../lib/codexBots";
 import { launcherInfo, useLauncher } from "../connection/launcher";
 import { formatPercent, formatReset, formatTokens, formatUsd, windowPeriod } from "./format";
 import { usePlan, useRecentUsage } from "./usePlan";
@@ -19,12 +20,31 @@ export function MiniMeter(props: { readonly percent: number; readonly className?
   );
 }
 
-/** The Bots' model usage over 7 days: T3's summary, only the buckets under the bots CLAUDE_CONFIG_DIR. */
-function RecentUsage(props: { readonly environmentId: EnvironmentId }) {
-  const usage = useRecentUsage(props.environmentId);
+/**
+ * The Bots' model usage over 7 days: T3's summary, only the buckets under the bots CLAUDE_CONFIG_DIR,
+ * or (`provider` codex) under codex-bots' CODEX_HOME, whose sessions T3's Codex reader scans too.
+ * Each provider's dirs come from the launcher first (its `configDir`, its codex-bots report's
+ * `codexHome`): T3 reports no `homePath` for codex-bots (review R2).
+ */
+function RecentUsage(props: { readonly environmentId: EnvironmentId; readonly provider: "claude" | "codex" }) {
+  return props.provider === "codex" ? <CodexRecentUsage environmentId={props.environmentId} /> : <ClaudeRecentUsage environmentId={props.environmentId} />;
+}
+
+function ClaudeRecentUsage(props: { readonly environmentId: EnvironmentId }) {
   const info = launcherInfo(useLauncher());
-  const bots = useAtomValue(t3.bots.providerStatusAtom(props.environmentId));
-  const dirs = [info?.configDir, bots.homePath];
+  const claude = useAtomValue(t3.bots.providerStatusAtom(props.environmentId));
+  return <RecentUsageLine dirs={[info?.configDir, claude.homePath]} environmentId={props.environmentId} />;
+}
+
+function CodexRecentUsage(props: { readonly environmentId: EnvironmentId }) {
+  const report = useCodexBots();
+  const codex = useAtomValue(t3.bots.codexProviderStatusAtom(props.environmentId));
+  return <RecentUsageLine dirs={[report.state === "ok" ? report.info.codexHome : null, codex.homePath]} environmentId={props.environmentId} />;
+}
+
+function RecentUsageLine(props: { readonly environmentId: EnvironmentId; readonly dirs: ReadonlyArray<string | null | undefined> }) {
+  const usage = useRecentUsage(props.environmentId);
+  const { dirs } = props;
   if (dirs.every((dir) => !dir)) return <span className="text-faint">Bots' usage needs the launcher token (it knows the bots config dir).</span>;
   if (usage.status === "loading") return <span className="text-faint">Reading the last 7 days…</span>;
   if (usage.status === "error" || usage.summary === null) return <span className="text-faint">Usage summary unavailable{usage.error ? `: ${usage.error}` : ""}</span>;
@@ -36,7 +56,8 @@ function RecentUsage(props: { readonly environmentId: EnvironmentId }) {
       data-bots-usage="some"
       title={`All Bots together (they share one config dir), from the server's transcript scan (${pricing.status} rates from ${pricing.source}). Your own sessions are not counted. API-equivalent cost, not what a plan bills.`}
     >
-      Bots, last 7 days: {formatTokens(share.tokens)} tokens · {share.sessions} {share.sessions === 1 ? "session" : "sessions"} · ≈{formatUsd(share.costUsd)} at API rates
+      Bots, last 7 days: {formatTokens(share.tokens)} tokens · {share.sessions} {share.sessions === 1 ? "session" : "sessions"}
+      {share.priced ? ` · ≈${formatUsd(share.costUsd)} at API rates` : ""}
       {usage.refreshing ? " · updating…" : ""}
     </span>
   );
@@ -52,8 +73,15 @@ export function PlanCard(props: {
   readonly breakdown?: ReactNode;
   readonly showRecent?: boolean | undefined;
   readonly className?: string | undefined;
+  /**
+   * Settings › Providers: one card per provider, its own instance's account only (no meter when T3
+   * reports none for it) and its own Bots' tokens (CP-08). Absent: the bots instance first, as before.
+   */
+  readonly provider?: { readonly id: "claude" | "codex"; readonly instanceId: string };
 }) {
-  const { meter } = usePlan(props.environmentId);
+  const plan = useAtomValue(t3.usage.planAtom(props.environmentId));
+  const fallbackMeter = usePlan(props.environmentId).meter;
+  const meter = props.provider ? instancePlanMeter(plan, props.provider.instanceId) : fallbackMeter;
   const now = Date.now();
   const window = meter?.window ?? null;
   return (
@@ -99,9 +127,26 @@ export function PlanCard(props: {
       )}
       {props.showRecent && props.environmentId !== null ? (
         <div className="border-t border-border-soft pt-2 text-[11.5px] text-muted-foreground max-md:text-[12.5px]" data-testid="plan-recent">
-          <RecentUsage environmentId={props.environmentId} />
+          <RecentUsage environmentId={props.environmentId} provider={props.provider?.id ?? "claude"} />
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Settings › Providers under a signed-in provider (review S1): its account's plan card when T3
+ * reports a meter for that instance, else one muted line with its Bots' tokens over 7 days. No
+ * card that only says there is nothing to show.
+ */
+export function ProviderUsage(props: { readonly environmentId: EnvironmentId; readonly provider: { readonly id: "claude" | "codex"; readonly instanceId: string } }) {
+  const plan = useAtomValue(t3.usage.planAtom(props.environmentId));
+  const meter = instancePlanMeter(plan, props.provider.instanceId);
+  if (meter?.window) return <PlanCard className="rounded-xl" environmentId={props.environmentId} provider={props.provider} showRecent />;
+  return (
+    // Under the row's name (ProviderRow: a size-5 icon, then gap-3).
+    <p className="ps-8 text-[12.5px] text-muted-foreground max-md:text-[13.5px]" data-testid={`provider-${props.provider.id}-usage`}>
+      <RecentUsage environmentId={props.environmentId} provider={props.provider.id} />
+    </p>
   );
 }

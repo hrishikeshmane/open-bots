@@ -13,6 +13,8 @@ import { createBotFolder, getBotState, MANAGED_MCP_KEYS, putBotState, readBotMcp
 import { ensureBotsSettings, managedRules, validateOptions, DEFAULT_OPTIONS } from "../src/control/botsSettings.mjs";
 import { ensureCodexBotsConfig, managedCodexConfig } from "../src/control/codexBotsConfig.mjs";
 import { controlPaths } from "../src/control/config.mjs";
+import { startControlServer } from "../src/control/server.mjs";
+import { ensureControlToken } from "../src/control/token.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { scratchDir } from "./scratch.mjs";
 
@@ -261,6 +263,32 @@ describe("codex-bots parity", () => {
 
     await setComputerEnabled({ paths: m.paths, botId: "codex-shop", enabled: false, ensure: codex });
     assert.doesNotMatch(toml(), /\[mcp_servers\.computer\]/);
+  });
+
+  it("the control API's switch writes config.toml too, then restarts the Bot's quiet sessions (CP-01)", async () => {
+    const m = fakeMachine();
+    addBot(m, "codex-shop", { providerInstanceId: "codex-bots", previousThreadIds: ["thread-0"] });
+    ensureCodexBotsConfig(m.paths, { env: ENV, trial: false });
+    const toml = () => fs.readFileSync(path.join(m.paths.codexBotsDir, "config.toml"), "utf8");
+    assert.doesNotMatch(toml(), /\[mcp_servers\.computer\]/);
+    const host = { ...fakeHost(), status: async () => ({ enabled: true }), steps: async () => [] };
+    const restarts = [];
+    const sessionRestarter = { request: async (bot) => (restarts.push({ bot, listened: host.calls.at(-1) }), { restarted: bot.threadIds, later: [] }) };
+    const token = ensureControlToken(m.paths.controlDir);
+    const server = await startControlServer({ port: 0, paths: m.paths, launcherVersion: "0.0.1", t3Version: "test", dev: true, ensureOnStart: false, codexEnsureEveryMs: 0, computerHost: host, sessionRestarter });
+    const put = (enabled) =>
+      fetch(`http://127.0.0.1:${server.address().port}/v1/bots/codex-shop/computer`, { method: "PUT", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ enabled }) });
+    try {
+      assert.equal((await put(true)).status, 200);
+      assert.match(toml(), /\[mcp_servers\.computer\]/, "a running codex-bots finds the server in config.toml");
+      assert.deepEqual(restarts, [{ bot: { projectId: "project-codex-shop", threadIds: ["thread-1", "thread-0"] }, listened: "listen codex-shop" }], "after the host listens");
+      assert.equal((await put(false)).status, 200);
+      assert.doesNotMatch(toml(), /\[mcp_servers\.computer\]/);
+      assert.equal(restarts.length, 2);
+      assert.equal(restarts[1].listened, "unlisten codex-shop");
+    } finally {
+      server.close();
+    }
   });
 
   it("the entry the settings pin is the one enable writes, on the host's own socket path", async () => {

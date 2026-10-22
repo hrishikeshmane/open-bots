@@ -448,3 +448,54 @@ describe("where T3's text generation runs (readiness)", () => {
     assert.equal(readT3Settings(fifo), null);
   });
 });
+
+describe("bot-web's Set up and a launcher start write the same instance (the pointer gap, review-codex-qa §2)", () => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pointers-"));
+  after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const home = path.join(scratch, "home");
+  const serverHome = path.join(scratch, "server-home");
+  fs.mkdirSync(path.join(home, ".aws"), { recursive: true });
+  fs.mkdirSync(path.join(home, ".tools"), { recursive: true });
+  fs.mkdirSync(serverHome, { recursive: true });
+  fs.writeFileSync(path.join(home, ".aws", "config"), "");
+  // The host's pointers and provider env, and what the extra environment may never set.
+  const env = { PATH: "/usr/bin:/bin", OPEN_BOTS_HOME_POINTERS: "TOOLS_HOME=.tools,LD_PRELOAD=.tools", OPEN_BOTS_PROVIDER_ENV: "WRAPPER_SKIP_SETUP=1,NODE_OPTIONS=--require=/x,HOME=/x" };
+  const own = [{ name: "MY_VAR", value: "x" }];
+
+  it("claude-bots: every providerEnvironment name and value, either way round", async () => {
+    const { botsProviderEnvironment } = await import("../src/control/sandbox.mjs");
+    const kit = await import("../../../packages/t3-adapter/src/botsInstance.ts");
+    const list = botsProviderEnvironment({ env, home, serverHome, botTmp: scratch });
+    const names = list.map((entry) => entry.name);
+    for (const name of ["PATH", "AWS_CONFIG_FILE", "TOOLS_HOME", "WRAPPER_SKIP_SETUP", "TMPDIR", "CLAUDE_CODE_TMPDIR"]) assert.ok(names.includes(name), name);
+    for (const name of ["LD_PRELOAD", "NODE_OPTIONS", "HOME"]) assert.ok(!names.includes(name), name);
+    const setUp = kit.botsProviderInstanceConfig("/s/claude-bots", kit.botsInstanceEnvironment(own, list));
+    assert.deepEqual(setUp.environment, [...own, ...list]);
+    // A launcher start leaves Set up's entry exactly as it is…
+    const restarted = launcherT3Settings({ providerInstances: { "claude-bots": setUp } }, { botsEnvironment: list, env }).providerInstances["claude-bots"];
+    assert.deepEqual(restarted.environment, setUp.environment);
+    // …and the adapter takes the launcher's entry as the managed one (no drift, no rewrite).
+    const stale = kit.botsProviderInstanceConfig("/s/claude-bots", [...own, { name: "PATH", value: "/old" }]);
+    const started = launcherT3Settings({ providerInstances: { "claude-bots": stale } }, { botsEnvironment: list, env }).providerInstances["claude-bots"];
+    assert.ok(kit.botsEnvironmentMatches(started.environment, list));
+    assert.ok(!kit.botsEnvironmentMatches(stale.environment, list));
+  });
+
+  it("codex-bots: every providerEnvironment name and value, either way round", async () => {
+    const { codexProviderEnvironment } = await import("../src/control/codexBotsConfig.mjs");
+    const kit = await import("../../../packages/t3-adapter/src/codexBots.ts");
+    const list = codexProviderEnvironment({ homes: [home], serverHome, codexTmpDir: scratch }, { env });
+    const names = list.map((entry) => entry.name);
+    for (const name of ["PATH", "AWS_CONFIG_FILE", "TOOLS_HOME", "WRAPPER_SKIP_SETUP", "TMPDIR"]) assert.ok(names.includes(name), name);
+    const setUp = kit.codexBotsProviderInstanceConfig("/s/codex-bots", kit.codexBotsInstanceEnvironment(own, list));
+    assert.deepEqual(setUp.environment, [...own, ...list]);
+    assert.equal(kit.codexBotsInstanceProblem(setUp, "/s/codex-bots", list), null);
+    const restarted = launcherT3Settings({ providerInstances: { "codex-bots": setUp } }, { codexEnvironment: list, env }).providerInstances["codex-bots"];
+    assert.deepEqual(restarted.environment, setUp.environment);
+    // Set up's entry before this fix (the fixed names only): drifted, so readiness says so and Set up repairs it.
+    const before = kit.codexBotsProviderInstanceConfig("/s/codex-bots", list.filter((entry) => kit.MANAGED_CODEX_ENVIRONMENT.includes(entry.name)));
+    assert.match(kit.codexBotsInstanceProblem(before, "/s/codex-bots", list) ?? "", /managed environment/);
+    const started = launcherT3Settings({ providerInstances: { "codex-bots": before } }, { codexEnvironment: list, env }).providerInstances["codex-bots"];
+    assert.equal(kit.codexBotsInstanceProblem(started, "/s/codex-bots", list), null);
+  });
+});

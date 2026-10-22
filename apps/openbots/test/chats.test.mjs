@@ -8,7 +8,7 @@ import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
 import { validateBotState } from "../src/control/botState.mjs";
-import { CHAT_ROUTE_SCOPES, chatsRoutes, chatThreadIdsChanged } from "../src/control/chatsApi.mjs";
+import { CHAT_ROUTE_SCOPES, chatsRoutes, chatThreadIdsChanged, repairClaudeSession } from "../src/control/chatsApi.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { ensureControlToken } from "../src/control/token.mjs";
@@ -376,5 +376,64 @@ describe("BotState chatThreadIds", () => {
     assert.equal(chatThreadIdsChanged(base, { ...base, chatThreadIds: [SIDE] }), true);
     assert.equal(chatThreadIdsChanged({ ...base, chatThreadIds: [SIDE] }, { ...base, chatThreadIds: [SIDE] }), false);
     assert.equal(CHAT_ROUTE_SCOPES["DELETE /v1/bots/:bot/chats/:thread"], "admin");
+  });
+});
+
+describe("repairClaudeSession (CP-05)", () => {
+  const LOST = "4860eed2-b49b-4fc3-bbb5-6f9e39c6bb44";
+  const KEPT = "5f75dddc-7faa-4110-9473-3da4558d788d";
+  const CODEX = "01a161b2-fe28-7aa0-8b45-559970232a1f";
+  function machine() {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-claude-session-")));
+    const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(root, "state") } });
+    const paths = controlPaths(layout, { home: root });
+    const folder = path.join(paths.projectsDir, "chief");
+    write(path.join(folder, "bot.json"), "{}");
+    write(path.join(paths.botsStateDir, "chief", "state.json"), `${JSON.stringify(stored(folder))}\n`);
+    return { root, paths, folder };
+  }
+  const session = (record, restarts) => async (run) => run({ chatRecord: async () => record, restartIdleSession: async (threadId) => (restarts.push(threadId), "restarted") });
+  const projectDir = (m) => path.join(m.paths.claudeBotsDir, "projects", claudeProjectKey(m.folder));
+
+  it("gives a quiet chat's claude-bots session with no transcript anywhere an empty one, then restarts the chat's session", async () => {
+    const m = machine();
+    try {
+      // KEPT has a transcript (in another project dir: T3 looks in every one); the Codex session is never Claude's.
+      write(path.join(m.paths.claudeBotsDir, "projects", "-elsewhere", `${KEPT}.jsonl`), transcript(m.folder));
+      const restarts = [];
+      const record = { threadId: HOME, projectId: PROJECT, workspaceRoot: m.folder, nativeIds: [LOST, KEPT, CODEX], deletedAt: null, busy: false, providerThreads: [{ instanceId: "claude-bots", nativeId: LOST }, { instanceId: "claude-bots", nativeId: KEPT }, { instanceId: "codex-bots", nativeId: CODEX }] };
+      const result = await repairClaudeSession({ paths: m.paths, connect: session(record, restarts), botId: "chief", threadId: HOME });
+      assert.deepEqual(result, { repaired: [LOST], restarted: "restarted" });
+      const made = path.join(projectDir(m), `${LOST}.jsonl`);
+      assert.equal(fs.readFileSync(made, "utf8"), "");
+      assert.equal(fs.statSync(made).mode & 0o777, 0o600);
+      assert.deepEqual(restarts, [HOME]);
+      assert.ok(!fs.existsSync(path.join(projectDir(m), `${CODEX}.jsonl`)), "never for another provider's session");
+      // Again: the empty transcript is there now, so nothing is written or restarted.
+      assert.deepEqual(await repairClaudeSession({ paths: m.paths, connect: session(record, restarts), botId: "chief", threadId: HOME }), { repaired: [], restarted: "none" });
+      assert.deepEqual(restarts, [HOME]);
+    } finally {
+      fs.rmSync(m.root, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves a busy chat alone (its session may be starting), and refuses another Bot's chat", async () => {
+    const m = machine();
+    try {
+      const restarts = [];
+      const busy = { threadId: SIDE, projectId: PROJECT, workspaceRoot: m.folder, nativeIds: [LOST], deletedAt: null, busy: true, providerThreads: [{ instanceId: "claude-bots", nativeId: LOST }] };
+      assert.deepEqual(await repairClaudeSession({ paths: m.paths, connect: session(busy, restarts), botId: "chief", threadId: SIDE }), { repaired: [], restarted: "none" });
+      assert.ok(!fs.existsSync(path.join(projectDir(m), `${LOST}.jsonl`)));
+      const foreign = { ...busy, busy: false, projectId: OTHER_PROJECT };
+      await assert.rejects(repairClaudeSession({ paths: m.paths, connect: session(foreign, restarts), botId: "chief", threadId: SIDE }), (error) => error.status === 409);
+      await assert.rejects(repairClaudeSession({ paths: m.paths, connect: null, botId: "chief", threadId: SIDE }), (error) => error.status === 503);
+      assert.deepEqual(restarts, []);
+    } finally {
+      fs.rmSync(m.root, { recursive: true, force: true });
+    }
+  });
+
+  it("is a phone's to call (state scope)", () => {
+    assert.equal(CHAT_ROUTE_SCOPES["POST /v1/bots/:bot/chats/:thread/claude-session"], "state");
   });
 });

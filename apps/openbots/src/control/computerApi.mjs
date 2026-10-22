@@ -199,13 +199,15 @@ function hostError(error) {
 }
 
 /**
- * The routes. `host`: the computer host or null (503); `ensure()`: the bots settings ensure;
+ * The routes. `host`: the computer host or null (503); `ensure()`: both providers' settings ensure
+ * (claude-bots' settings, codex-bots' config.toml); `restartSessions(botId)`: the Bot's quiet
+ * sessions restarted after a switch, so the next turn has the computer's tools (or none);
  * `setEnabled`: ../computer/enable.mjs `setComputerEnabled` (loaded on first use when not given);
  * `signal`: aborted when the API closes (open long-polls answer 204 at once); `forgetSiteRules(botId)`:
  * revokes the Bot's browser-site rules (audited) and answers how many (Sign out's "Also forget the
  * sites this Bot may use"; null: 503 when asked).
  */
-export function computerRoutes({ host, ensure, paths, readJson, setEnabled = null, signal = null, frameWaitMs = FRAME_WAIT_MS, forgetSiteRules = null }) {
+export function computerRoutes({ host, ensure, paths, readJson, setEnabled = null, signal = null, frameWaitMs = FRAME_WAIT_MS, forgetSiteRules = null, restartSessions = null }) {
   const needHost = () => {
     if (host === null || host === undefined) throw new GuardError(503, NO_HOST, "computer_off");
     return host;
@@ -274,6 +276,8 @@ export function computerRoutes({ host, ensure, paths, readJson, setEnabled = nul
       only(body, ["enabled"]);
       if (typeof body.enabled !== "boolean") throw bad("enabled: true or false");
       await call(() => enable({ paths, botId, enabled: body.enabled, host: h, ensure }));
+      // After the host listens: a session that starts now finds the Bot's socket.
+      restartSessions?.(botId);
       return view(botId);
     }],
     ["GET", ["v1", "bots", ":bot", "computer", "frame"], async (request, params) => {

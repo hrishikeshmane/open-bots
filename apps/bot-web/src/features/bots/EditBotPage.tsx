@@ -58,7 +58,7 @@ import { useShellState } from "../../connection/hooks";
 import { runCommand } from "../../lib/commands";
 import { VoiceRow } from "../voice/VoiceRow";
 import { BotForm, Field, FormSection } from "./BotForm";
-import { deleteKeptLines, deleteLeftoversNotice, transcriptsLine } from "./deleteCopy";
+import { deleteKeptLines, deleteLeftoversNotice, hasAppSettings, localStateLine, transcriptsLine } from "./deleteCopy";
 import {
   botProviderProblem,
   botsInstanceModel,
@@ -318,7 +318,7 @@ function EditForm(props: {
     if (moving || directory.environmentId === null || control === null) return;
     setMoving(true);
     setError(null);
-    const target = botsInstanceModel(info?.providers ?? []);
+    const target = botsInstanceModel(info?.providers ?? [], providers.proven);
     const result = await moveBotProvider({ environmentId: directory.environmentId, control, record, model: target });
     setMoving(false);
     if (result.ok) setDraft((current) => ({ ...current, model: target }));
@@ -626,6 +626,9 @@ function DeleteDialog(props: { readonly directory: BotDirectory; readonly record
   const transcripts = managed ? transcriptsLine(folder?.transcripts) : null;
   // Until the folder info answers, nothing is claimed either way about what stays.
   const onCodex = record.state?.providerInstanceId === CODEX_BOTS_INSTANCE_ID || record.homeThread?.providerInstanceId === CODEX_BOTS_INSTANCE_ID;
+  // A Bot moved here from Claude keeps its grants (`withModelState`) and the delete removes them:
+  // its connector settings go too (review R4).
+  const hadApps = hasAppSettings({ onCodex, grants: record.state?.grants.length ?? 0 });
   const kept = folder === null && managed ? [] : deleteKeptLines({ managed, transcripts: folder?.transcripts, codex: onCodex });
 
   return (
@@ -644,7 +647,7 @@ function DeleteDialog(props: { readonly directory: BotDirectory; readonly record
               <code className="font-mono text-[11.5px] break-all text-muted-foreground">{record.workspaceRoot}</code>
             </li>
             {transcripts ? <li data-testid="delete-transcripts">• {transcripts}</li> : null}
-            <li>• Its local state: placement, tag, connector settings</li>
+            <li>• {localStateLine({ apps: hadApps })}</li>
           </ul>
           {kept.length > 0 ? (
             <div className="grid gap-1 text-[12.5px] text-muted-foreground max-md:text-sm" data-testid="delete-kept">

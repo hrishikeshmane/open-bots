@@ -11,9 +11,11 @@ import { INTRO_TITLE, introAttemptOf, isIntroMessage } from "../bots/intro.ts";
 import { webCallLabel } from "../chat/approvals.ts";
 import { classifyConnectorTool, connectorTool } from "../chat/connectors.ts";
 import { isComputerConfirm } from "../chat/computer.ts";
+import { splitFileTrailers } from "../files/index.ts";
 import { explainRunFailure, type RunBlocker } from "../readiness/runFailure.ts";
 import { displayRecipient, presentOutboundDraft } from "../chat/drafts.ts";
 import { dayKey, epochOf } from "../chat/format.ts";
+import { replyBlocks } from "../chat/fenced.ts";
 import { withoutQuote } from "../chat/messageActions.ts";
 import { modelUnavailable, providerErrorReply, signedOutMessage } from "../chat/providerErrors.ts";
 import { planLimitLabel, replyMarker } from "../routines/outcome.ts";
@@ -193,6 +195,27 @@ export function summarizeMessage(markdown: string, max = 120): string {
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
 }
 
+/** What a card a Bot wrote as a fenced block says in one line, when its reply has no words of its own. */
+const CARD_PREVIEW: Readonly<Record<"handoff" | "app" | "proposal", string>> = { handoff: "Handed off a task", app: "Asked for an app", proposal: "Proposed a routine" };
+
+/**
+ * A message as the chat reads it, for a one-line preview (CP-09): a Bot's reply without its card
+ * blocks (handoffs, app requests, routine proposals: the feed's `replyBlocks`), its words if it has
+ * any, else what its first card is; your message without its `[file] inbox/…` lines, else the
+ * files' names, as the chat's file cards show them.
+ */
+function previewText(text: string, fromUser: boolean): string {
+  if (fromUser) {
+    const split = splitFileTrailers(text);
+    return split.text.trim() !== "" || split.files.length === 0 ? split.text : split.files.map((file) => file.name).join(", ");
+  }
+  const blocks = replyBlocks(text, { streaming: false });
+  const words = blocks.parts.flatMap((part) => (part.kind === "text" ? [part.text] : [])).join("\n\n");
+  if (words.trim() !== "") return words;
+  const card = blocks.parts.find((part) => part.kind !== "text");
+  return card === undefined ? text : CARD_PREVIEW[card.kind as keyof typeof CARD_PREVIEW];
+}
+
 /** The row's one-line status (mockup `.prev`): what needs you, what failed, else the latest message. */
 export function statusLine(
   thread: RosterThread | null,
@@ -225,7 +248,7 @@ export function statusLine(
   // While it works the line comes from the shell: a message fetched earlier would be stale.
   if (attention.state === "working" || attention.state === "thinking") return attention.label;
   const message = thread.lastMessage;
-  const text = message ? summarizeMessage(message.text) : "";
+  const text = message ? summarizeMessage(previewText(message.text, message.fromUser ?? message.role === "user")) : "";
   // Not known yet: an empty line beats a wrong "No messages yet".
   if (message === undefined) return "";
   if (message === null || text === "") return "No messages yet";
@@ -233,7 +256,7 @@ export function statusLine(
   // fixed ids (a restarted intro has its own): the owner typing the marker, or another agent's message, reads as it is.
   if (message.role === "user" && introAttemptOf(thread.id, message.messageId) !== null && isIntroMessage(message.text)) return INTRO_TITLE;
   // A quote-reply previews as what you wrote, not the quote above it.
-  if (message.fromUser ?? message.role === "user") return `You: ${summarizeMessage(withoutQuote(message.text))}`;
+  if (message.fromUser ?? message.role === "user") return `You: ${summarizeMessage(previewText(withoutQuote(message.text), true))}`;
   // The Bot's reply markers (routines/outcome): a limit notice is never the Bot's words, a quiet
   // reply reads as what it means, and a failure says so.
   const marker = replyMarker(message.text);

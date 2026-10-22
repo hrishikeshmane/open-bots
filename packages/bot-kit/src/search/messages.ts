@@ -158,7 +158,8 @@ const unhide = (text: string) => text.replace(/[\uE000-\uE07F]/g, (char) => Stri
  * the target alone holds `query` (so the match still shows); a link T3's "…" cut in half loses its
  * syntax too. Emphasis inside a word (`snake_case`, `__init__`, `2*3*4`) stays, a line's own
  * text stays (`>= 3`, `2024. Then`: only bullets, headings and "> " quotes go), and no HTML is
- * parsed. Only for display: finding the message uses T3's own snippet (`locateMatchRow`).
+ * parsed. An attached file's `[file] inbox/` marker goes (the name, kind and size stay). Only for
+ * display: finding the message uses T3's own snippet (`locateMatchRow`).
  */
 export function plainSnippet(text: string, query = ""): string {
   const needle = query.trim();
@@ -168,6 +169,9 @@ export function plainSnippet(text: string, query = ""): string {
   const stash = !/[\uE000-\uE07F]/.test(text);
   let out = stash ? text.replace(ESCAPED, (_, char: string) => hide(char)) : text;
   out = out
+    // An attached file's line (`[file] inbox/notes.txt · Text · 128 B`, bot-kit files) as the chat's
+    // file card reads: its name, kind and size (CP-09, shot 38). Before the links: no "[…]" left.
+    .replace(/(^|\s|…)\[file\] inbox\//g, "$1")
     // Code fences, then whole links and images: [text](url "title"), ![alt](<url>), [text][ref].
     .replace(/```[^\s`]*/g, " ")
     .replace(/!?\[([^[\]\n]*)\]\(\s*<?([^()\s<>]*)>?(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/g, (_, label: string, target: string) => link(label, target))

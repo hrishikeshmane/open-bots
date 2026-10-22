@@ -10,6 +10,7 @@
  * from the session's rollout (`POST /v1/codex-bots/approval-check`) and this gate refuses
  * everything but a sandboxed command or a file change that stays out of the persona.
  */
+import { launcherEnvironmentMatches, launcherEnvironmentRefusal, withLauncherEnvironment } from "./botsInstance.ts";
 import { RUNTIME_MODES, type ApprovalDecision, type InstanceEnvironmentEntry, type ProviderInstanceInput } from "./types.ts";
 
 /** The T3 provider instance Codex Bots run on. */
@@ -25,22 +26,19 @@ export const CODEX_BOTS_INSTANCE_ID = "codex-bots";
 export const CODEX_LAUNCH_ARGS = `--strict-config -c otel.log_user_prompt=false -c 'otel.exporter="none"' -c 'otel.metrics_exporter="none"' -c 'otel.trace_exporter="none"' -c 'approvals_reviewer="user"'`;
 
 /**
- * Environment names the launcher manages for codex-bots (control API `providerEnvironment`). The
- * host's own (`$OPEN_BOTS_HOME_POINTERS`, `$OPEN_BOTS_PROVIDER_ENV`) are written by the launcher
- * at its start and stay as the instance's here.
+ * Environment names the launcher always manages for codex-bots (control API `providerEnvironment`).
+ * Every other name in the launcher's list (the host's `$OPEN_BOTS_HOME_POINTERS` and
+ * `$OPEN_BOTS_PROVIDER_ENV`) is managed too while it is sent (botsInstance.ts
+ * managedEnvironmentNames), so Set up writes the instance a launcher start writes.
  */
 export const MANAGED_CODEX_ENVIRONMENT: ReadonlyArray<string> = ["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "TMPDIR"];
-const managedName = (name: string) => MANAGED_CODEX_ENVIRONMENT.includes(name);
 
 /** The instance's own environment entries without the managed names, then the launcher's. */
 export function codexBotsInstanceEnvironment(
   current: ReadonlyArray<InstanceEnvironmentEntry>,
   managed: ReadonlyArray<InstanceEnvironmentEntry>,
 ): ReadonlyArray<InstanceEnvironmentEntry> {
-  return [
-    ...current.filter((entry) => !managedName(entry.name)),
-    ...managed.filter((entry) => managedName(entry.name)).map((entry) => ({ name: entry.name, value: entry.value })),
-  ];
+  return withLauncherEnvironment(MANAGED_CODEX_ENVIRONMENT, current, managed);
 }
 
 /**
@@ -77,6 +75,8 @@ export function codexBotsInstanceProblem(
   managed: ReadonlyArray<InstanceEnvironmentEntry> = [],
   { enabled = true }: { readonly enabled?: boolean } = {},
 ): string | null {
+  const refused = launcherEnvironmentRefusal(managed);
+  if (refused !== null) return refused;
   if (instance === null || instance === undefined) return "not registered";
   if (instance.driver !== "codex") return `driver is ${String(instance.driver)}, not codex`;
   if (enabled && instance.enabled === false) return "disabled";
@@ -87,14 +87,7 @@ export function codexBotsInstanceProblem(
   if (typeof config.binaryPath === "string" && config.binaryPath.trim() !== "" && config.binaryPath !== "codex") return "it names its own codex binary";
   if (config.launchArgs !== CODEX_LAUNCH_ARGS) return "its launch args are not the managed ones";
   const entries = Array.isArray(instance.environment) ? (instance.environment as ReadonlyArray<{ readonly name: string; readonly value?: string }>) : [];
-  const key = (list: ReadonlyArray<{ readonly name: string; readonly value?: string }>) =>
-    JSON.stringify(
-      list
-        .filter((entry) => managedName(entry.name))
-        .map((entry) => [entry.name, entry.value ?? null])
-        .sort(),
-    );
-  if (key(entries) !== key(managed)) return "its managed environment (PATH, the home pointers, TMPDIR) is not the launcher's";
+  if (!launcherEnvironmentMatches(MANAGED_CODEX_ENVIRONMENT, entries, managed)) return "its managed environment (PATH, the home pointers, TMPDIR) is not the launcher's";
   return null;
 }
 

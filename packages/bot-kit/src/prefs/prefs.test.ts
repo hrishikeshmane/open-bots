@@ -9,6 +9,7 @@ import {
   makePrefsStore,
   haikuVersion,
   modelCostHints,
+  movedBotModel,
   modelsRanInChat,
   newestHaiku,
   parsePrefs,
@@ -400,5 +401,49 @@ describe("the recommended model for new Bots (QA-044)", () => {
     expect(switchTargetModel({ failed: "openai.gpt-6-luna", models: codexList, proven: new Set(), preferred: preferredClaude })?.slug).toBe("openai.gpt-5.6-luna");
     // No light tier listed: the first listed, as before.
     expect(switchTargetModel({ failed: "openai.gpt-6-sol", models: codexList.filter((model) => !/luna/.test(model.slug)), proven: null, preferred: [] })?.slug).toBe("openai.gpt-6.1-sol");
+  });
+});
+
+describe("a provider move (CP-04)", () => {
+  // As the QA host listed them (shots 06, 59, 63): Codex newest and priciest first; Claude with Opus as T3's default.
+  const codex = ["openai.gpt-6.1-sol", "openai.gpt-6-astra", "openai.gpt-6-sol", "openai.gpt-6-luna", "openai.gpt-5.6-sol", "openai.gpt-5.6-terra", "openai.gpt-5.6-luna", "openai.gpt-5.5"].map((slug, index) => ({ slug, name: slug, isDefault: index === 1 }));
+  const claude = [
+    { slug: "claude-opus-5-5", name: "Claude Opus 5.5", isDefault: true },
+    { slug: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", isDefault: false },
+    { slug: "claude-haiku-5-5", name: "Claude Haiku 5.5", isDefault: false },
+    { slug: "claude-haiku-4-5", name: "Claude Haiku 4.5", isDefault: false },
+  ];
+
+  it("lands on the lightest model of the target instance, never its default", () => {
+    expect(movedBotModel(codex)).toBe("openai.gpt-5.6-luna");
+    expect(movedBotModel(claude)).toBe("claude-haiku-5-5");
+  });
+
+  it("prefers a light model that ran here, then nano, then mini, then the default", () => {
+    expect(movedBotModel(codex, { proven: new Set(["openai.gpt-6-luna", "openai.gpt-6-sol"]) })).toBe("openai.gpt-6-luna");
+    expect(movedBotModel(claude, { proven: new Set(["claude-opus-5-5"]) })).toBe("claude-haiku-5-5");
+    const small = ["gpt-6-mini", "gpt-6-nano", "gpt-6"].map((slug) => ({ slug, name: slug }));
+    expect(movedBotModel(small)).toBe("gpt-6-nano");
+    expect(movedBotModel(small.filter((model) => model.slug !== "gpt-6-nano"))).toBe("gpt-6-mini");
+    expect(movedBotModel(codex.filter((model) => !/luna/.test(model.slug)))).toBe("openai.gpt-6-astra");
+    expect(movedBotModel([])).toBe("default");
+  });
+
+  it("keeps the Sonnet default for a new Bot only (QA-044)", () => {
+    expect(movedBotModel(claude, { creating: true })).toBe("claude-sonnet-5-5");
+    expect(movedBotModel(codex, { creating: true })).toBe("openai.gpt-5.6-luna");
+  });
+
+  it("gives Codex's tiers cost hints the way Claude's have them (CP-08)", () => {
+    expect(Object.fromEntries(modelCostHints(codex, { proven: new Set() }))).toEqual({
+      "openai.gpt-6.1-sol": "uses the most",
+      "openai.gpt-6-astra": "uses the most",
+      "openai.gpt-6-sol": "uses the most",
+      "openai.gpt-6-luna": "light",
+      "openai.gpt-5.6-sol": "uses the most",
+      "openai.gpt-5.6-terra": "balanced",
+      "openai.gpt-5.6-luna": "lightest",
+      "openai.gpt-5.5": null,
+    });
   });
 });

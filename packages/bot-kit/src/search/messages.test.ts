@@ -141,6 +141,17 @@ describe("a match's time", () => {
   });
 });
 
+describe("a snippet with an attached file (CP-09, shot 38)", () => {
+  it("reads as the chat's file card, never the [file] marker", () => {
+    const snippet = "…ines: what do the notes say, and what does the image show? [file] inbox/psd3-notes.txt · Text · 128 B";
+    expect(plainSnippet(snippet, "psd3")).toBe("…ines: what do the notes say, and what does the image show? psd3-notes.txt · Text · 128 B");
+    expect(highlightSegments(plainSnippet(snippet, "psd3"), "psd3").filter((part) => part.match).map((part) => part.text)).toEqual(["psd3"]);
+    expect(plainSnippet("[file] inbox/a.pdf · PDF · 2 KB [file] inbox/b.csv · CSV · 1 KB")).toBe("a.pdf · PDF · 2 KB b.csv · CSV · 1 KB");
+    // Only the marker as OpenBots writes it.
+    expect(plainSnippet("see [file](out/f.md) in inbox/")).toBe("see file in inbox/");
+  });
+});
+
 describe("a snippet as plain text (QA RQ-05)", () => {
   it("shows a link as its text, with the match still marked", () => {
     const snippet = "…The summary is in [Q3 summary](out/q3-summary.md).";

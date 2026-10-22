@@ -17,6 +17,8 @@
 //   POST   /v1/bots/edit-check {folder,files}         may a Claude session's edit grant allow this file edit: { allowed, reason, paths }
 //   GET|POST|DELETE /v1/bots/:bot/rules…, /v1/rules/claims   saved approval rules ("Always allow"): rulesApi.mjs
 //   GET|POST|PUT /v1/handoffs…                    handoffs between Bots (the ledger, the owner's taps, settings): handoffsApi.mjs
+//   POST   /v1/codex-bots/call-result {callId|callIds,folder}  what a Codex Bot's call(s) did, from the rollout: a patch's files,
+//                                                     a command's exit code and output's end (codexRollout.mjs codexCallResult)
 //   POST   /v1/codex-bots/approval-check {callId,kind,folder,prepare?} what a Codex approval would do: { verdict, reason, paths?, sessionAllowed }
 //                                                     (prepare: an accept; an allowed file change's missing folders are made, RC4-01)
 //   GET    /v1/executor                                Executor status (mode, reachable, key file, protection, sidecar, findings)
@@ -54,6 +56,8 @@
 //   GET|POST|DELETE /v1/bots/:botId/folder             folder info / create it exclusively / delete it
 //                                                      (bot.json or made here; no .git anywhere; no symlink)
 //   DELETE /v1/bots/:botId/chats/:threadId              delete a side chat and what it left outside the folder (chatsApi.mjs)
+//   POST   /v1/bots/:botId/chats/:threadId/claude-session  before a send to a Claude chat with a failed run: an empty transcript for a
+//                                                     native session T3 resumes but Claude never saved, so T3 starts a fresh one (chatsApi.mjs, CP-05)
 //   POST   /v1/drafts {text}                           "Describe a Bot": one model turn on the server's text generation
 //                                                     in a throwaway chat → { reply, model } (draftsApi.mjs)
 //   GET    /v1/bots/:botId/spec, GET /v1/bots/:botId/memory   bot.json and the memory files' list (a phone reads them here)
@@ -110,8 +114,9 @@ import * as path from "node:path";
 
 import { canonicalPath } from "../paths.mjs";
 import * as Bots from "./bots.mjs";
+import { storedThreadIds } from "./transcripts.mjs";
 import { codexBotsInfo, codexBotsVerify, ensureCodexBotsConfig, scanCodexFolders } from "./codexBotsConfig.mjs";
-import { codexApprovalCheck } from "./codexRollout.mjs";
+import { codexApprovalCheck, codexCallResult, codexCallResults } from "./codexRollout.mjs";
 import { editGrantCheck } from "./editGrant.mjs";
 
 /** codex-bots' config is ensured again this often while the launcher runs (new credentials get denied). */
@@ -487,6 +492,32 @@ export async function startControlServer({
     }
     return result;
   };
+  /**
+   * After a Bot's Computer is turned on or off: both providers follow, claude-bots' settings (the
+   * pins and rules) and codex-bots' config.toml (its `[mcp_servers.computer]`, one per instance;
+   * CP-01: it had stayed as the launcher's start left it).
+   */
+  const ensureComputer = async () => {
+    await ensure();
+    if (fs.existsSync(paths.codexBotsDir)) ensureCodexBotsConfig(paths, { trial: false });
+  };
+  /**
+   * Then the Bot's quiet sessions restart, so its next turn starts (or drops) the computer server:
+   * a running session keeps the MCP servers it started with (Claude's `.mcp.json`; Codex keeps one
+   * app-server per instance and a loaded thread keeps its set, while T3's restart path, unsubscribe
+   * then resume, reads config.toml again: verify:computer-offline h-late). Never fails the switch.
+   */
+  const restartComputerSessions = (botId) => {
+    if (sessionRestarter === null) return;
+    try {
+      const state = Bots.storedBotState(paths, botId);
+      if (state === null) return;
+      const projectId = typeof state.projectId === "string" ? state.projectId : null;
+      void sessionRestarter.request({ projectId, threadIds: storedThreadIds(state) }).catch(onError);
+    } catch (error) {
+      onError(error);
+    }
+  };
   // An existing bots dir gets this launcher's rules (e.g. the MCP allowlist) before any new
   // Bot session reads them, and its transcripts are audited; never fatal. The supervisor starts
   // T3 a moment before this API, so T3 does not answer yet (ECONNREFUSED): its address is judged
@@ -651,6 +682,15 @@ export async function startControlServer({
       // "Allow this session" on a command only while the installed Codex is the one the offline
       // suite last passed on (e2: its session cache keeps the escalation bit). Fable round 2, change 2.
       return { ...result, sessionAllowed: result.verdict === "sandboxed" ? codexBotsVerify(paths).state === "verified" : result.verdict === "allowed" };
+    }],
+    // What a Codex Bot's call did, for the chat's rows T3 leaves short (every file of a patch, a
+    // refused command's exit code): read from the rollout, bound to the asking folder.
+    ["POST", ["v1", "codex-bots", "call-result"], async (request) => {
+      const body = await readJson(request);
+      const botFolders = Bots.botFolderPaths(paths).map(canonicalPath);
+      // `callIds`: a batch on one scan budget (bot-web's); `callId`: one call.
+      if (Array.isArray(body?.callIds)) return codexCallResults(paths, { callIds: body.callIds, folder: body?.folder }, { botFolders });
+      return codexCallResult(paths, { callId: body?.callId, folder: body?.folder }, { botFolders });
     }],
     // Executor (executor.mjs): status, the grantable catalog, the connect flow, disconnect.
     // A dev launcher whose Turn on starts the fake Executor (QA) has no glibc to need.
@@ -855,7 +895,7 @@ export async function startControlServer({
     ...roomsRoutes({ host: roomHost, readJson }),
     // A Bot's computer (computerApi.mjs). Its frame long-poll ends when the client goes or this API closes.
     // Sign out's "Also forget the sites this Bot may use" (`?sites=forget`): every browser-site rule revoked, audited.
-    ...computerRoutes({ host: computerHost ?? null, ensure: () => ensure(), paths, readJson, setEnabled: computerSetEnabled, signal: closing.signal, forgetSiteRules: (botId) => forgetBrowserSites(paths, botId) }),
+    ...computerRoutes({ host: computerHost ?? null, ensure: ensureComputer, paths, readJson, setEnabled: computerSetEnabled, signal: closing.signal, forgetSiteRules: (botId) => forgetBrowserSites(paths, botId), restartSessions: restartComputerSessions }),
     ...draftsRoutes({ paths, connect: t3Connect, readJson, schedule: (run, ms) => scheduleSweep(() => (closed ? undefined : run()), ms), log }),
     ...freshStartRoutes({ paths, connect: t3Connect, readJson, serverZone: (limits ?? { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }).timeZone, log: (message) => onError(new Error(message)) }),
     // A draft's text edited in place, handed over before its Allow (draftEdits.mjs).

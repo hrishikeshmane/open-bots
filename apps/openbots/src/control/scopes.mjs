@@ -52,6 +52,7 @@ export const ROUTE_SCOPES = Object.freeze({
   "GET /v1/codex-bots/folder/:bot": "read",
   "POST /v1/bots/edit-check": "approve",
   "POST /v1/codex-bots/approval-check": "approve",
+  "POST /v1/codex-bots/call-result": "read",
   "GET /v1/executor": "admin",
   "GET /v1/executor/catalog": "admin",
   "POST /v1/executor/sign-in": "admin",

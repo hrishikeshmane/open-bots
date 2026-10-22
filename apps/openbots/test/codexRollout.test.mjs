@@ -8,6 +8,10 @@ import {
   classifyCommandCall,
   classifyFileChange,
   codexApprovalCheck,
+  codexCallResult,
+  codexCallResults,
+  commandResultOf,
+  MAX_CALL_RESULTS,
   findRolloutCall,
   patchTargets,
   preparePatchParents,
@@ -182,6 +186,80 @@ describe("codexApprovalCheck", () => {
     assert.equal(codexApprovalCheck(paths, { callId: "beta_p", kind: "file-change", folder: beta }, bots).verdict, "allowed");
     assert.match(codexApprovalCheck(paths, { callId: "alpha_cmd", kind: "command" }, bots).reason, /names no Bot folder/);
     assert.match(codexApprovalCheck(paths, { callId: "alpha_cmd", kind: "command", folder: s.root }, bots).reason, /not a Bot folder/);
+  });
+});
+
+describe("codexCallResult (CP-03, CP-06, RC3-03)", () => {
+  // Codex 0.163's own lines (verify:codex-bots-offline c3, the refused write).
+  const refused = "Chunk ID: 86f61d\nWall time: 0.0000 seconds\nProcess exited with code 1\nOriginal token count: 11\nOutput:\n/bin/bash: codex.txt: Read-only file system\n";
+  const shellOutput = (callId, text) => JSON.stringify({ type: "response_item", payload: { type: "function_call_output", call_id: callId, output: text } });
+
+  it("reads a command's exit code and output's end from the output Codex gave the model", () => {
+    assert.deepEqual(commandResultOf(refused), { exitCode: 1, output: "/bin/bash: codex.txt: Read-only file system" });
+    assert.deepEqual(commandResultOf("Exit code: 0\nWall time: 0.1 seconds\nOutput:\n"), { exitCode: 0, output: null });
+    assert.deepEqual(commandResultOf("no header at all"), { exitCode: null, output: null });
+    // Review R1: a command still running has no exit line; its own output saying "Exit code: 0" is not one.
+    const running = "Chunk ID: 1\nWall time: 1.0 seconds\nProcess running with session ID 7\nOriginal token count: 4\nOutput:\nExit code: 0\nProcess exited with code 0\n";
+    assert.deepEqual(commandResultOf(running), { exitCode: null, output: "Exit code: 0\nProcess exited with code 0" });
+    assert.equal(commandResultOf("Process exited with code 1\nOutput:\nExit code: 0\n").exitCode, 1, "the header's code, not the output's");
+    const long = commandResultOf(`Process exited with code 2\nOutput:\n${"a".repeat(5000)}END`);
+    assert.equal(long.exitCode, 2);
+    assert.ok(long.output.startsWith("…") && long.output.endsWith("END") && long.output.length === 2001);
+  });
+
+  it("answers a refused command's exit code, every file of a two-file patch, and nothing for another Bot's call", () => {
+    const s = scratch();
+    const beta = path.join(s.root, "projects", "beta");
+    fs.mkdirSync(beta, { recursive: true });
+    const twoFiles = "apply_patch <<'P'\n*** Begin Patch\n*** Update File: USER.md\n@@\n-a\n+b\n*** Update File: MEMORY.md\n@@\n-c\n+d\n*** End Patch\nP\n";
+    rollout(s.day, "a", [meta(s.bot), call("w1", "exec_command", { cmd: "echo codex >> codex.txt" }), shellOutput("w1", refused), call("p2", "exec_command", { cmd: twoFiles }), call("open", "exec_command", { cmd: "sleep 5" })]);
+    rollout(s.day, "b", [meta(beta), call("beta_cmd", "exec_command", { cmd: "ls" }), shellOutput("beta_cmd", refused)]);
+    const paths = { codexBotsDir: s.codexHome };
+    const bots = { botFolders: [s.bot, beta] };
+    assert.deepEqual(codexCallResult(paths, { callId: "w1", folder: s.bot }, bots), { found: true, kind: "command", exitCode: 1, output: "/bin/bash: codex.txt: Read-only file system" });
+    assert.deepEqual(codexCallResult(paths, { callId: "p2", folder: s.bot }, bots), { found: true, kind: "file-change", paths: [path.join(s.bot, "USER.md"), path.join(s.bot, "MEMORY.md")] });
+    assert.deepEqual(codexCallResult(paths, { callId: "open", folder: s.bot }, bots), { found: true, kind: "command", exitCode: null, output: null }, "no output yet");
+    assert.deepEqual(codexCallResult(paths, { callId: "beta_cmd", folder: s.bot }, bots), { found: false, reason: "the call comes from another session, not the asking Bot's" });
+    assert.equal(codexCallResult(paths, { callId: "nope", folder: s.bot }, bots).found, false);
+    assert.match(codexCallResult(paths, { callId: "w1", folder: s.root }, bots).reason, /not a Bot folder/);
+    assert.match(codexCallResult(paths, { callId: "w1" }, bots).reason, /names no Bot folder/);
+    assert.match(codexCallResult(paths, { callId: "bad id!", folder: s.bot }, bots).reason, /not a call id/);
+  });
+
+  it("a running command whose output prints \"Exit code: 0\" stays unknown through the lookup (review R1)", () => {
+    const s = scratch();
+    const running = "Chunk ID: 1\nWall time: 1.0 seconds\nProcess running with session ID 7\nOriginal token count: 4\nOutput:\nExit code: 0\n";
+    rollout(s.day, "r", [meta(s.bot), call("run1", "exec_command", { cmd: "printf 'Exit code: 0\\n'; sleep 60" }), shellOutput("run1", running)]);
+    assert.deepEqual(codexCallResult({ codexBotsDir: s.codexHome }, { callId: "run1", folder: s.bot }, { botFolders: [s.bot] }), { found: true, kind: "command", exitCode: null, output: "Exit code: 0" });
+  });
+
+  it("a batch shares one scan budget, at most MAX_CALL_RESULTS ids (review R2)", () => {
+    const s = scratch();
+    const filler = Array.from({ length: 400 }, (_, i) => output(`old_${i}`));
+    const patch = (id) => call(id, "exec_command", { cmd: `apply_patch <<'P'\n*** Begin Patch\n*** Add File: ${id}.md\n+x\n*** End Patch\nP\n` });
+    rollout(s.day, "b", [meta(s.bot), patch("p_a"), ...filler, patch("p_b")]);
+    const paths = { codexBotsDir: s.codexHome };
+    const bots = { botFolders: [s.bot] };
+    const all = codexCallResults(paths, { callIds: ["p_b", "p_a", "p_b"], folder: s.bot }, bots);
+    assert.deepEqual(Object.keys(all.results), ["p_b", "p_a"], "each id once");
+    assert.equal(all.results.p_a.found, true);
+    // A budget that covers the tail only: the first lookup spends it, the next finds nothing rather than scanning again.
+    const tight = { ...ROLLOUT_LIMITS, tailBytes: 256, maxScanBytes: 300 };
+    const shared = codexCallResults(paths, { callIds: ["p_b", "p_a"], folder: s.bot }, { ...bots, limits: tight });
+    assert.equal(shared.results.p_b.found, true);
+    assert.equal(shared.results.p_a.found, false);
+    assert.equal(codexCallResults(paths, { callIds: Array.from({ length: MAX_CALL_RESULTS + 1 }, (_, i) => `c${i}`), folder: s.bot }, bots).results.c0, undefined);
+  });
+
+  it("names a patch's files in the asking folder's spelling (a symlinked home: the chat shows them relative to it)", () => {
+    const s = scratch();
+    const link = path.join(s.root, "link-home");
+    fs.symlinkSync(s.root, link);
+    const typed = path.join(link, "projects", "alpha");
+    rollout(s.day, "t", [meta(typed), call("p_typed", "exec_command", { cmd: "apply_patch <<'P'\n*** Begin Patch\n*** Add File: notes/a.md\n+a\n*** Add File: b.md\n+b\n*** End Patch\nP\n" })]);
+    const paths = { codexBotsDir: s.codexHome };
+    assert.deepEqual(codexCallResult(paths, { callId: "p_typed", folder: typed }, { botFolders: [s.bot] }).paths, [path.join(typed, "notes", "a.md"), path.join(typed, "b.md")]);
+    assert.deepEqual(codexCallResult(paths, { callId: "p_typed", folder: s.bot }, { botFolders: [s.bot] }).paths, [path.join(s.bot, "notes", "a.md"), path.join(s.bot, "b.md")]);
   });
 });
 

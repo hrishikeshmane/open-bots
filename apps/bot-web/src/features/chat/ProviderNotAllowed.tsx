@@ -10,6 +10,7 @@ import { ShieldAlertIcon } from "lucide-react";
 import { useState } from "react";
 
 import { launcherControlClient } from "../../connection/control";
+import { useProvenModels } from "../account/usePlan";
 import { botsInstanceModel, moveBotProvider, useBotRecord } from "../../lib/bots";
 import { PHONE_TAP } from "../connection/ui";
 
@@ -20,6 +21,7 @@ export function ProviderNotAllowed(props: {
   readonly providers: ReadonlyArray<ProviderView>;
 }) {
   const { record } = useBotRecord(props.slug);
+  const proven = useProvenModels(props.environmentId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const current = props.providers.find((provider) => provider.instanceId === props.instanceId)?.displayName ?? props.instanceId;
@@ -31,7 +33,7 @@ export function ProviderNotAllowed(props: {
     }
     setBusy(true);
     setError(null);
-    const result = await moveBotProvider({ environmentId: props.environmentId, control, record, model: botsInstanceModel(props.providers) });
+    const result = await moveBotProvider({ environmentId: props.environmentId, control, record, model: botsInstanceModel(props.providers, proven) });
     setBusy(false);
     if (!result.ok) setError(result.error);
   };

@@ -9,7 +9,7 @@ import { modelUnavailableHere } from "@open-bots/bot-kit/prefs";
 import { BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, type EnvironmentId, type ModelRef } from "@open-bots/t3-adapter";
 import { useEffect, useSyncExternalStore } from "react";
 
-import { launcherControlClient } from "../connection/control";
+import { launcherControlClient, readLauncherControl } from "../connection/control";
 import { t3 } from "../connection/client";
 import { runCommand } from "./commands";
 
@@ -73,12 +73,13 @@ export type CodexActionResult = { readonly ok: true } | { readonly ok: false; re
  * Set up: the launcher creates CODEX_HOME and writes its config.toml (and tries the sandbox),
  * then T3 gets the hardened instance, then T3 probes its login. ~/.codex is never touched. A dev
  * launcher without `--with-codex` (`devWithCodex: false`) keeps real Codex off: the instance is
- * registered off and not probed.
+ * registered off and not probed. The launcher is `environmentId`'s own (as setUpBots), never the
+ * active one's: another install's values must not reach this T3.
  */
 export async function setUpCodexBots(environmentId: EnvironmentId): Promise<CodexActionResult> {
-  const control = launcherControlClient();
-  if (control === null) return { ok: false, error: "This browser has no launcher token. Pair with a link from the pair command." };
-  const ensured = await control.ensureCodexBots();
+  const client = launcherControlClient(readLauncherControl(environmentId));
+  if (client === null) return { ok: false, error: "This browser has no launcher token. Pair with a link from the pair command." };
+  const ensured = await client.ensureCodexBots();
   if (!ensured.ok) return { ok: false, error: ensured.error };
   publish({ state: "ok", info: ensured.value });
   if (!ensured.value.configPresent) return { ok: false, error: "The launcher did not write codex-bots' config.toml; not registering the instance." };

@@ -61,8 +61,16 @@ const hashes = new Map();
 export function binarySha256(identity) {
   const key = `${identity.path}\0${identity.ino}\0${identity.size}\0${identity.mtimeMs}`;
   if (hashes.has(key)) return hashes.get(key);
+  const value = fileSha256(identity.path);
+  if (hashes.size >= 8) hashes.clear();
+  hashes.set(key, value);
+  return value;
+}
+
+/** sha256 of a file, read now (no cache). */
+function fileSha256(file) {
   const hash = crypto.createHash("sha256");
-  const fd = fs.openSync(identity.path, "r");
+  const fd = fs.openSync(file, "r");
   try {
     const buffer = Buffer.allocUnsafe(4 * 1024 * 1024);
     for (;;) {
@@ -73,10 +81,7 @@ export function binarySha256(identity) {
   } finally {
     fs.closeSync(fd);
   }
-  const value = hash.digest("hex");
-  if (hashes.size >= 8) hashes.clear();
-  hashes.set(key, value);
-  return value;
+  return hash.digest("hex");
 }
 
 /** The stamp in a control dir, or null (missing, unreadable, or not ours). */
@@ -105,6 +110,39 @@ export function writeCodexVerifyStamp(controlDir, { binary, codexVersion, checks
   fs.chmodSync(temp, 0o600);
   fs.renameSync(temp, file);
   return stamp;
+}
+
+/**
+ * For a private QA stack (scripts/qa/*-real.ts, a scratch state of its own): copies the stamp in
+ * `fromControlDir` (the dev root's, where the offline suite writes it) into `toControlDir`, only
+ * while it names `binary` exactly: the same path (resolved), inode, size and bytes (sha256). The
+ * launcher never calls this, and the private stack's launcher still makes its own codexVerifyStatus
+ * comparison against the Codex it runs, so nothing about that check changes: a stamp is moved,
+ * never made. Returns `{ seeded, reason }` (`reason`: why not, else null).
+ */
+export function seedCodexVerifyStamp(fromControlDir, toControlDir, binary) {
+  const stamp = readCodexVerifyStamp(fromControlDir);
+  if (stamp === null) return { seeded: false, reason: `no stamp in ${fromControlDir} (npm run verify:codex-bots-offline)` };
+  let real;
+  try {
+    real = fs.realpathSync(binary);
+  } catch {
+    return { seeded: false, reason: `${binary} is not there` };
+  }
+  const identity = binaryIdentity(real);
+  if (identity === null) return { seeded: false, reason: `${real} is not a file` };
+  if (stamp.path !== identity.path || stamp.ino !== identity.ino || stamp.size !== identity.size) {
+    return { seeded: false, reason: `the stamp names ${stamp.path} (Codex ${stamp.codexVersion ?? "?"}), not ${real}` };
+  }
+  // Read now, not from binarySha256's cache: an in-place rewrite within one mtime tick keeps its key.
+  if (fileSha256(real) !== stamp.sha256) return { seeded: false, reason: `${real} changed since the stamp (other bytes)` };
+  fs.mkdirSync(toControlDir, { recursive: true, mode: 0o700 });
+  const file = path.join(toControlDir, CODEX_VERIFY_FILE);
+  const temp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temp, `${JSON.stringify(stamp, null, 2)}\n`, { mode: 0o600 });
+  fs.chmodSync(temp, 0o600);
+  fs.renameSync(temp, file);
+  return { seeded: true, reason: null };
 }
 
 /** The first version number in a `--version` line: "codex-cli 0.162.1" → "0.162.1", "0.162.1.656 (stable)" → "0.162.1.656". */

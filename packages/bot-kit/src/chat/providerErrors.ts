@@ -115,3 +115,14 @@ export function retryCanHelp(failure: { readonly failureClass: string; readonly 
   if (status !== null && status >= 400 && status < 500 && !RETRYABLE_CLIENT_ERRORS.has(status)) return false;
   return failure.code === null || !SAME_AGAIN.has(failure.code);
 }
+
+/**
+ * Whether a send to this chat should first ask the launcher to repair its Claude session (control
+ * `repairClaudeSession`, CP-05): the newest run on claude-bots failed, and nothing runs now. A run
+ * that failed before Claude saved its first prompt leaves T3 resuming a session Claude never made,
+ * a move to Codex and back included. Pure.
+ */
+export function claudeSessionMayBeStale(chat: { readonly runs: ReadonlyArray<{ readonly status: string; readonly instanceId?: string | null }>; readonly activity: { readonly working: boolean } }, claudeInstanceId: string): boolean {
+  if (chat.activity.working) return false;
+  return chat.runs.findLast((run) => run.instanceId === claudeInstanceId)?.status === "failed";
+}

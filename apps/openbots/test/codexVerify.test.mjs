@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { nativeBinaryProblem } from "../src/paths.mjs";
-import { codexNativeOverride, codexVerifyStatus, nativeCodexBinary, readCodexVerifyStamp, versionNumber, writeCodexVerifyStamp, wrapperRunsVersion } from "../src/control/codexVerify.mjs";
+import { codexNativeOverride, codexVerifyStatus, nativeCodexBinary, readCodexVerifyStamp, seedCodexVerifyStamp, versionNumber, writeCodexVerifyStamp, wrapperRunsVersion } from "../src/control/codexVerify.mjs";
 
 const roots = [];
 after(() => {
@@ -133,5 +133,47 @@ describe("codexVerifyStatus (Fable round 2, change 2)", () => {
     const front = path.join(root, "front-codex");
     fs.writeFileSync(front, "#!/bin/sh\necho 0.162.1\n", { mode: 0o755 });
     assert.equal(codexVerifyStatus(control, { path: front, realpath: front, wrapper: true }, { env: { OPEN_BOTS_CODEX_NATIVE: native } }).state, "unverified");
+  });
+});
+
+describe("seedCodexVerifyStamp (a private QA stack's state, from the dev root's stamp)", () => {
+  const stack = () => {
+    const dev = scratch();
+    const control = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-codex-seed-"))), "control");
+    roots.push(path.dirname(control));
+    return { ...dev, target: control, codex: { path: dev.bin, realpath: dev.bin, wrapper: false } };
+  };
+
+  it("copies a stamp that names the binary exactly (0600), and the private stack's own check then passes", () => {
+    const { control, bin, target, codex } = stack();
+    const stamp = writeCodexVerifyStamp(control, { binary: bin, codexVersion: "0.162.1", checks: 58 });
+    assert.equal(codexVerifyStatus(target, codex).state, "unverified");
+    assert.deepEqual(seedCodexVerifyStamp(control, target, bin), { seeded: true, reason: null });
+    assert.equal((fs.statSync(path.join(target, "codex-verified.json")).mode & 0o777).toString(8), "600");
+    assert.deepEqual(readCodexVerifyStamp(target), stamp);
+    assert.equal(codexVerifyStatus(target, codex).state, "verified");
+  });
+
+  it("copies nothing without a stamp, for another binary, or for the same file with other bytes", () => {
+    const { root, control, bin, target, codex } = stack();
+    assert.match(seedCodexVerifyStamp(control, target, bin).reason, /no stamp/);
+    writeCodexVerifyStamp(control, { binary: bin, codexVersion: "0.162.1", checks: 58 });
+    const other = path.join(root, "bin", "codex-other");
+    fs.copyFileSync(bin, other);
+    assert.match(seedCodexVerifyStamp(control, target, other).reason, /names .*codex \(Codex 0\.162\.1\), not .*codex-other/);
+    assert.match(seedCodexVerifyStamp(control, target, path.join(root, "missing")).reason, /not there/);
+    // An in-place rewrite of the same length: path, inode and size match, the bytes don't.
+    fs.writeFileSync(bin, fs.readFileSync(bin, "utf8").replace("0.162.1", "0.162.9"));
+    assert.match(seedCodexVerifyStamp(control, target, bin).reason, /other bytes/);
+    assert.equal(fs.existsSync(path.join(target, "codex-verified.json")), false);
+    assert.equal(codexVerifyStatus(target, codex).state, "unverified");
+  });
+
+  it("follows a link to the binary the stamp names", () => {
+    const { root, control, bin, target } = stack();
+    writeCodexVerifyStamp(control, { binary: bin, codexVersion: "0.162.1", checks: 58 });
+    const link = path.join(root, "codex-link");
+    fs.symlinkSync(bin, link);
+    assert.equal(seedCodexVerifyStamp(control, target, link).seeded, true);
   });
 });

@@ -6,6 +6,7 @@ import {
   botWeekUsage,
   dayInTimeZone,
   freshTokens,
+  instancePlanMeter,
   historyCovers,
   lastDaysRange,
   pathWithin,
@@ -71,6 +72,19 @@ describe("selectPlanMeter", () => {
     expect(failed?.note).toBe("Usage endpoint timed out.");
   });
 
+  it("per instance (Settings › Providers, CP-08): only that instance's own account, never another's windows", () => {
+    const bedrock = account({ instanceId: "claude-bots", displayName: "Bots (Claude)", plan: "Amazon Bedrock", authType: "bedrock", unavailable: { reason: "unsupported", message: null } });
+    const codexBots = account({ instanceId: "codex-bots", driver: "codex", displayName: "Bots (Codex)", plan: "ChatGPT Plus", windows: [window("primary", "weekly", 12)] });
+    const plan = { accounts: [bedrock, codexBots], sourceErrors: [] };
+    expect(instancePlanMeter(plan, "codex-bots")).toMatchObject({ label: "ChatGPT Plus", window: { usedPercent: 12 } });
+    expect(instancePlanMeter(plan, "claude-bots")).toMatchObject({ label: "Amazon Bedrock", window: null, note: "Usage isn't reported for this account." });
+    expect(instancePlanMeter({ accounts: [bedrock], sourceErrors: [] }, "codex-bots")).toBeNull();
+    expect(instancePlanMeter(null, "codex-bots")).toBeNull();
+    // Codex on Bedrock (review R3): T3 says `amazonBedrock`, and its probe fails with a JSON-RPC error.
+    const codexBedrock = account({ instanceId: "codex-bots", driver: "codex", displayName: "Bots (Codex)", plan: "Amazon Bedrock", authType: "amazonBedrock", unavailable: { reason: "probeFailed", message: "Codex could not read usage (JSON-RPC -32600)." } });
+    expect(instancePlanMeter({ accounts: [codexBedrock], sourceErrors: [] }, "codex-bots")).toMatchObject({ window: null, note: "Usage isn't reported for this account." });
+  });
+
   it("is null without any plan usage", () => {
     expect(selectPlanMeter(null)).toBeNull();
     expect(selectPlanMeter({ accounts: [], sourceErrors: [] })).toBeNull();
@@ -111,8 +125,11 @@ describe("Bots' usage", () => {
       pricing: { status: "fresh", source: "LiteLLM", fetchedAt: null },
       totals: { tokens: { ...tokens(0), total: 0 }, costUsd: 0, records: 0, sessions: 0 },
     };
-    expect(botsUsage(summary, ["/home/u/opne-bots-dev/claude-bots", null])).toEqual({ matched: true, tokens: 200, costUsd: 0.5, sessions: 3 });
-    expect(botsUsage(summary, [])).toEqual({ matched: false, tokens: 0, costUsd: 0, sessions: 0 });
+    expect(botsUsage(summary, ["/home/u/opne-bots-dev/claude-bots", null])).toEqual({ matched: true, tokens: 200, costUsd: 0.5, priced: true, sessions: 3 });
+    expect(botsUsage(summary, [])).toEqual({ matched: false, tokens: 0, costUsd: 0, priced: false, sessions: 0 });
+    // codex-bots (CP-08): its CODEX_HOME's sessions, which T3's Codex reader scans; an unpriced model has no cost.
+    const codex = { ...summary, buckets: [{ ...bucket("/local/home/u/opne-bots-dev/codex-bots/sessions", 50, 0), provider: "codex", model: "openai.gpt-5.6-luna", costSource: "unpriced" }], sources: [{ ...source("/local/home/u/opne-bots-dev/codex-bots/sessions", 2), provider: "codex" }] };
+    expect(botsUsage(codex, ["/home/u/opne-bots-dev/codex-bots"])).toEqual({ matched: true, tokens: 100, costUsd: 0, priced: false, sessions: 2 });
 
     // The models Bots completed a turn on (FI-02): output under the bots dir only; the user's own
     // sessions, a turn with no output and Claude's synthetic API-error messages prove nothing.

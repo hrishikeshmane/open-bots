@@ -15,6 +15,8 @@ import {
   planLimitLabel,
   planLimitReply,
   quietReply,
+  withoutClosingQuietStart,
+  withoutClosingToken,
   replyMarker,
   routineMarker,
   routineRunOutcomes,
@@ -61,8 +63,8 @@ const routine = (overrides: Partial<RoutineView> = {}): RoutineView => ({
 
 describe("quiet replies", () => {
   it("are exactly [SILENT] or NO_REPLY, or start with one", () => {
-    expect(quietReply("NO_REPLY")).toEqual({ kind: "quiet", token: "NO_REPLY", note: null });
-    expect(quietReply("  [SILENT]\n")).toEqual({ kind: "quiet", token: "[SILENT]", note: null });
+    expect(quietReply("NO_REPLY")).toEqual({ kind: "quiet", token: "NO_REPLY", note: null, preamble: null });
+    expect(quietReply("  [SILENT]\n")).toEqual({ kind: "quiet", token: "[SILENT]", note: null, preamble: null });
     expect(quietReply("NO_REPLY - nothing new in the inbox")?.note).toBe("nothing new in the inbox");
     expect(quietReply("[SILENT]: 3 newsletters archived.")?.note).toBe("3 newsletters archived.");
     expect(quietReply("[SILENT]\n\nInbox clear.")?.note).toBe("Inbox clear.");
@@ -81,6 +83,48 @@ describe("quiet replies", () => {
     expect(quietReply("I'd answer NO_REPLY if nothing was new.")).toBeNull();
     expect(quietReply("")).toBeNull();
     expect(quietReply(null)).toBeNull();
+  });
+
+  it("close a short lead-in on a line of their own, the way Codex writes them, in a routine's run only (CP-02)", () => {
+    const codex = "I'll check the saved owner context and current workspace status, then report only anything that needs your attention.\n\nNO_REPLY";
+    const closing = { closing: true } as const;
+    expect(quietReply(codex, closing)).toEqual({ kind: "quiet", token: "NO_REPLY", note: null, preamble: "I'll check the saved owner context and current workspace status, then report only anything that needs your attention." });
+    expect(quietReply("Let me scan the inbox.\n**[SILENT]**.", closing)?.token).toBe("[SILENT]");
+    expect(replyMarker(codex, closing)?.kind).toBe("quiet");
+    expect(runOutcome({ status: "completed", finalReply: codex, routine: true }).kind).toBe("quiet");
+    // Owner turns, handoff answers and room posts keep the strict form.
+    expect(quietReply(codex)).toBeNull();
+    expect(replyMarker(codex)).toBeNull();
+    expect(runOutcome({ status: "completed", finalReply: codex }).kind).toBe("ok");
+    // A report above the token is a reply; a token mid-line, or with a note after it at the end, is not a closing one.
+    expect(quietReply(`I'll sum up. ${"Three things changed in the vendor contract and one needs you today. ".repeat(5)}\n\nNO_REPLY`, closing)).toBeNull();
+    expect(quietReply("Here is what I found:\n- Ana wants the Q4 numbers\n- the offsite moved\n- the lease is due\n\nNO_REPLY", closing)).toBeNull();
+    expect(quietReply("All quiet, so NO_REPLY", closing)).toBeNull();
+    expect(quietReply("I'll check.\nNO_REPLY - inbox clear", closing)).toBeNull();
+    expect(quietReply("I'll check.\n[ROUTINE_FAILURE] Gmail is disconnected\nNO_REPLY", closing)).toBeNull();
+  });
+
+  it("never swallow a real reply that ends in the token (review R1)", () => {
+    const quoting = "When nothing's new I answer with just:\n\nNO_REPLY";
+    const report = "You have 2 new emails from Alice about the Q4 numbers.\n\nNO_REPLY";
+    const handoff = '```openbots-handoff\n{"to":"openbot","task":"Draft the welcome note."}\n```\n\nNO_REPLY';
+    const routine = "I'll set that up.\n```openbots-routine\n{\"title\":\"Digest\"}\n```\nNO_REPLY";
+    for (const text of [quoting, report, handoff, routine]) {
+      for (const closing of [false, true]) expect(quietReply(text, { closing }), `${text} closing=${closing}`).toBeNull();
+      expect(runOutcome({ status: "completed", finalReply: text, routine: true }).kind).toBe("ok");
+    }
+    // Shown in a routine's chat without the token; the reply itself stays.
+    expect(withoutClosingToken(report)).toBe("You have 2 new emails from Alice about the Q4 numbers.");
+    expect(withoutClosingToken("NO_REPLY")).toBe("NO_REPLY");
+    expect(withoutClosingToken("Plain reply")).toBe("Plain reply");
+  });
+
+  it("hold back a closing token's start while it streams", () => {
+    expect(withoutClosingQuietStart("I'll check the inbox.\n\nNO_RE")).toBe("I'll check the inbox.");
+    expect(withoutClosingQuietStart("I'll check the inbox.\n\n`[SIL")).toBe("I'll check the inbox.");
+    expect(withoutClosingQuietStart("I'll check the inbox.\n\nNothing")).toBe("I'll check the inbox.\n\nNothing");
+    expect(withoutClosingQuietStart("I'll check the inbox.\n")).toBe("I'll check the inbox.\n");
+    expect(withoutClosingQuietStart("NO_RE")).toBe("NO_RE");
   });
 
   it("are held back while they stream", () => {

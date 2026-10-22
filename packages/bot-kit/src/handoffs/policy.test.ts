@@ -150,6 +150,12 @@ describe("the target's run ends", () => {
     expect(finish({ status: "interrupted" })).toMatchObject({ state: "stopped" });
     expect(finish({}, { ...working, state: "queued" }).state).toBe("queued");
   });
+
+  it("sends back an answer that ends in NO_REPLY: only a bare token is nothing (review R1)", () => {
+    for (const text of ["I'll check the inbox.\n\nNO_REPLY", "You have 2 new emails from Alice.\n\nNO_REPLY", "When nothing's new I answer with just:\n\nNO_REPLY"]) {
+      expect(finish({ reply: { itemId: "r", text } }), text).toMatchObject({ state: "answer-awaiting-owner" });
+    }
+  });
 });
 
 describe("expiry", () => {

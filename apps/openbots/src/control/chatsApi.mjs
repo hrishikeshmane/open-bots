@@ -17,6 +17,18 @@
 //     in the Bot's own project dir, it goes too (transcripts.mjs `knownSessions`).
 //     → { deleted: true, transcripts: { sessions, removed, providerLogs, codexSessions, bytes, kept } }
 //
+//   POST /v1/bots/:bot/chats/:thread/claude-session   {}
+//     Before a send to a Claude Bot's chat that has a failed run (bot-web, CP-05): a run that failed
+//     before Claude saved its first prompt (no sandbox tools, the CLI stopping at start) leaves T3's
+//     provider thread on a native session with no transcript at all, and T3 resumes it on every
+//     later turn ("No conversation found with session ID …"), a move away and back included. T3
+//     already recovers from a transcript with no conversation in it (ClaudeAdapterV2
+//     `hasEmptyClaudeTranscript`: the resume fails, and it binds a fresh native session with a
+//     context handoff), but not from a missing one. So for each claude-bots session of a quiet chat
+//     that has no `<id>.jsonl` under any `<claude-bots>/projects/*/`, the launcher writes an empty one
+//     in the Bot folder's project dir and restarts the chat's quiet session: the next turn starts a
+//     fresh session the way T3 designed. → { repaired: [nativeId], restarted }
+//
 //   POST /v1/bots/:bot/chats/capture   {}
 //     Right before a Bot's delete (bot-web, ahead of removing its project): the launcher lists
 //     every thread of the stored state's project from T3 (active and archived: side chats and a
@@ -25,9 +37,12 @@
 //
 // 404: no such Bot, state or thread; 409: the home chat, or a thread of another project; 503: the
 // launcher isn't connected to the server (a sidecar, or T3 not up), or the server didn't answer.
+import * as fs from "node:fs";
+import * as path from "node:path";
+
 import * as Bots from "./bots.mjs";
 import { GuardError } from "./fsguard.mjs";
-import { removeChatTranscripts } from "./transcripts.mjs";
+import { claudeProjectKey, removeChatTranscripts } from "./transcripts.mjs";
 import { canonicalPath } from "../paths.mjs";
 
 const SAFE_ID = /^[A-Za-z0-9:_.%-]{1,1024}$/;
@@ -39,6 +54,8 @@ const SAFE_ID = /^[A-Za-z0-9:_.%-]{1,1024}$/;
  */
 export const CHAT_ROUTE_SCOPES = Object.freeze({
   "DELETE /v1/bots/:bot/chats/:thread": "admin",
+  // A phone sends to its Bots too, so it checks first (state: it writes an empty file, never a chat).
+  "POST /v1/bots/:bot/chats/:thread/claude-session": "state",
   "POST /v1/bots/:bot/chats/capture": "admin",
 });
 
@@ -102,6 +119,65 @@ export async function deleteBotChat({ paths, connect, botId, threadId, resweepMs
   return { deleted: true, transcripts };
 }
 
+/** The provider instance whose native sessions are Claude's transcripts under `<claude-bots>/projects/`. */
+const CLAUDE_BOTS = "claude-bots";
+/** Claude's session id (a UUID): the only names written. */
+const CLAUDE_SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Whether `<claude-bots>/projects/*\/<id>.jsonl` exists in any project dir (T3 looks in every one). */
+function hasClaudeTranscript(projectsDir, nativeId) {
+  let dirs;
+  try {
+    dirs = fs.readdirSync(projectsDir);
+  } catch (error) {
+    if (error?.code === "ENOENT") return false;
+    throw error;
+  }
+  return dirs.some((dir) => fs.existsSync(path.join(projectsDir, dir, `${nativeId}.jsonl`)));
+}
+
+/**
+ * The repair (the route above): Bot `botId`'s chat `threadId` (its project's, in its folder, the home
+ * chat too) gets an empty transcript for each claude-bots native session that has none, while no run
+ * of it is going (a session starting now writes its own), then its session restarts. `{ repaired, restarted }`
+ * (`restarted`: the restart's outcome, "none" when nothing was repaired). Throws a GuardError (404, 409, 503).
+ */
+export async function repairClaudeSession({ paths, connect, botId, threadId }) {
+  Bots.assertBotId(botId);
+  if (typeof threadId !== "string" || !SAFE_ID.test(threadId)) throw new GuardError(400, "not a chat id");
+  const state = Bots.storedBotState(paths, botId);
+  if (state === null) throw new GuardError(404, `no stored state for Bot "${botId}"`);
+  const { folder } = Bots.botFolder(paths, botId);
+  if (connect === null) throw new GuardError(503, "the launcher isn't connected to the server");
+  const record = await onServer(connect, (session) => session.chatRecord(threadId), "answer");
+  if (record === null) throw new GuardError(404, "no such chat");
+  if (record.projectId !== state.projectId || record.workspaceRoot === null || canonicalPath(record.workspaceRoot) !== canonicalPath(folder)) {
+    throw new GuardError(409, "not a chat of this Bot");
+  }
+  if (record.busy !== false) return { repaired: [], restarted: "none" };
+  const projectsDir = path.join(paths.claudeBotsDir, "projects");
+  const missing = (record.providerThreads ?? []).filter((thread) => thread.instanceId === CLAUDE_BOTS && CLAUDE_SESSION.test(thread.nativeId) && !hasClaudeTranscript(projectsDir, thread.nativeId));
+  if (missing.length === 0) return { repaired: [], restarted: "none" };
+  // Where Claude files this folder's sessions (T3 passes the workspace root as the session's cwd).
+  const projectDir = path.join(projectsDir, claudeProjectKey(record.workspaceRoot));
+  fs.mkdirSync(projectDir, { recursive: true, mode: 0o700 });
+  const repaired = [];
+  for (const thread of missing) {
+    try {
+      // `wx`: never over a transcript that appeared meanwhile.
+      fs.writeFileSync(path.join(projectDir, `${thread.nativeId}.jsonl`), "", { flag: "wx", mode: 0o600 });
+      repaired.push(thread.nativeId);
+    } catch (error) {
+      if (error?.code !== "EEXIST") throw error;
+    }
+  }
+  // T3 checks the transcript only when no query of the session names the id, and the failed one
+  // still does: the chat's quiet session restarts (provider-session.detach), so the next turn's
+  // resume is refused and a fresh session starts (measured: claude-stale-session-e2e).
+  const restarted = repaired.length === 0 ? "none" : await onServer(connect, (session) => session.restartIdleSession(threadId), "restart the chat's session");
+  return { repaired, restarted };
+}
+
 /**
  * `connect(body)`: the launcher's T3 session (limits/t3.mjs t3Connector), or null (no T3 here).
  * `inUse(botId, threadId)`: whether an open handoff record's delivery names the chat (the worker's).
@@ -126,6 +202,7 @@ export function chatsRoutes({ paths, connect = null, inUse = null, resweepMs = C
         return deleteBotChat({ paths, connect, botId: params.bot, threadId, resweepMs, schedule, log });
       },
     ],
+    ["POST", ["v1", "bots", ":bot", "chats", ":thread", "claude-session"], async (_request, params) => repairClaudeSession({ paths, connect, botId: params.bot, threadId: params.thread })],
     [
       "POST",
       ["v1", "bots", ":bot", "chats", "capture"],

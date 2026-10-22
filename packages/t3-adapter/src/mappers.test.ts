@@ -2,7 +2,7 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
 
-import { hasBotsProviderInstance } from "./bots.ts";
+import { botsInstanceUpsert, codexInstanceUpsert, hasBotsProviderInstance } from "./bots.ts";
 import { botsInstanceEnvironment, botsProviderInstanceConfig, botsProviderStatus, cheapestClaudeModel } from "./botsInstance.ts";
 import { toRoutineSchedule, toRoutineView, toUpsertInput } from "./routines.ts";
 import { toT3ProviderInstance, toT3RuntimeMode } from "./modes.ts";
@@ -301,13 +301,32 @@ describe("bots provider instance", () => {
       { name: "API_TOKEN", value: "", sensitive: true, valueRedacted: true },
       { name: "PATH", value: "/old/tools:/usr/bin" },
     ];
-    const merged = botsInstanceEnvironment(own, [...path, { name: "LD_PRELOAD", value: "/evil.so" }]);
+    const merged = botsInstanceEnvironment(own, path);
     expect(merged).toEqual([own[0], own[1], { name: "PATH", value: "/s/tools/bin:/usr/bin" }]);
     const current = { providerInstances: { "claude-bots": botsProviderInstanceConfig("/s/claude-bots", merged) } } as never;
     expect(hasBotsProviderInstance(current, "claude-bots", "/s/claude-bots", path)).toBe(true);
     // No tools any more: a managed PATH left on the instance is removed by the next upsert.
     expect(hasBotsProviderInstance(current, "claude-bots", "/s/claude-bots", [])).toBe(false);
     expect(botsInstanceEnvironment(merged, [])).toEqual([own[0], own[1]]);
+  });
+
+  it("registers the launcher's home pointers and provider env as claude-bots' managed environment (the pointer gap)", () => {
+    const launcher = [
+      { name: "PATH", value: "/s/tools/bin:/usr/bin" },
+      { name: "AWS_CONFIG_FILE", value: "/home/u/.aws/config" },
+      { name: "TOOLS_HOME", value: "/home/u/.tools" },
+      { name: "WRAPPER_SKIP_SETUP", value: "1" },
+      { name: "TMPDIR", value: "/s/bot-tmp" },
+      { name: "CLAUDE_CODE_TMPDIR", value: "/s/bot-tmp" },
+    ];
+    const own = [{ name: "AWS_PROFILE", value: "bots" }, { name: "TOOLS_HOME", value: "/stale" }];
+    const environment = botsInstanceEnvironment(own, launcher);
+    expect(environment).toEqual([own[0], ...launcher]);
+    const settings = { providerInstances: { "claude-bots": botsProviderInstanceConfig("/s/claude-bots", environment) } } as never;
+    expect(hasBotsProviderInstance(settings, "claude-bots", "/s/claude-bots", launcher)).toBe(true);
+    // Without the pointer (what Set up wrote before): not the managed instance, so Set up rewrites it.
+    const before = { providerInstances: { "claude-bots": botsProviderInstanceConfig("/s/claude-bots", environment.filter((entry) => entry.name !== "TOOLS_HOME")) } } as never;
+    expect(hasBotsProviderInstance(before, "claude-bots", "/s/claude-bots", launcher)).toBe(false);
   });
 
   it("reports status from the server's providers and picks a Haiku", () => {
@@ -334,5 +353,42 @@ describe("bots provider instance", () => {
     expect(botsProviderStatus(info)).toMatchObject({ configured: true, authenticated: true, homePath: "/s/claude-bots" });
     expect(cheapestClaudeModel([{ slug: "claude-opus-5-5" }, { slug: "claude-haiku-5-5" }])).toBe("claude-haiku-5-5");
     expect(cheapestClaudeModel([{ slug: "claude-opus-5-5" }])).toBeNull();
+  });
+});
+
+describe("Set up's ensure decisions (input → the registered instance)", () => {
+  const launcher = [
+    { name: "PATH", value: "/s/tools/bin:/usr/bin" },
+    { name: "AWS_CONFIG_FILE", value: "/home/u/.aws/config" },
+    { name: "TOOLS_HOME", value: "/home/u/.tools" },
+    { name: "TMPDIR", value: "/s/tmp" },
+  ];
+  it("claude-bots: registers every launcher name and value, then is a no-op", () => {
+    const first = botsInstanceUpsert(null, { instanceId: "claude-bots", configDir: "/s/claude-bots", environment: launcher });
+    expect(first).toEqual({ driver: "claudeAgent", displayName: "Bots (Claude)", enabled: true, environment: launcher, config: { homePath: "/s/claude-bots" } });
+    const settings = { providerInstances: { "claude-bots": first } } as never;
+    expect(botsInstanceUpsert(settings, { instanceId: "claude-bots", configDir: "/s/claude-bots", environment: launcher })).toBeNull();
+    // Off for a dev launcher without --with-claude: still the same environment.
+    expect(botsInstanceUpsert(null, { instanceId: "claude-bots", configDir: "/s/claude-bots", environment: launcher, enabled: false })).toMatchObject({ enabled: false, environment: launcher });
+  });
+  it("codex-bots: registers every launcher name and value, then is a no-op", () => {
+    const first = codexInstanceUpsert(null, { codexHome: "/s/codex-bots", environment: launcher });
+    expect(first?.problem).toMatch(/not registered/);
+    expect(first?.instance).toMatchObject({ driver: "codex", enabled: true, environment: launcher, config: { homePath: "/s/codex-bots" } });
+    const settings = { providerInstances: { "codex-bots": first?.instance } } as never;
+    expect(codexInstanceUpsert(settings, { codexHome: "/s/codex-bots", environment: launcher })).toBeNull();
+    // The entry Set up wrote before this fix (no TOOLS_HOME) is repaired, the user's own variable kept.
+    const old = { providerInstances: { "codex-bots": { ...first?.instance, environment: [{ name: "MY_VAR", value: "x" }, ...launcher.filter((entry) => entry.name !== "TOOLS_HOME")] } } } as never;
+    const repaired = codexInstanceUpsert(old, { codexHome: "/s/codex-bots", environment: launcher });
+    expect(repaired?.problem).toMatch(/managed environment/);
+    expect(repaired?.instance.environment).toEqual([{ name: "MY_VAR", value: "x" }, ...launcher]);
+  });
+  it("a list with a name our launcher never sends: no upsert for either instance, an error instead", () => {
+    const rogue = [...launcher, { name: "LD_PRELOAD", value: "/evil.so" }];
+    expect(() => botsInstanceUpsert(null, { instanceId: "claude-bots", configDir: "/s/claude-bots", environment: rogue })).toThrow(/"LD_PRELOAD".*never sends/);
+    expect(() => codexInstanceUpsert(null, { codexHome: "/s/codex-bots", environment: rogue })).toThrow(/never sends/);
+    // Even when T3 already holds a matching entry: the answer is refused, not compared.
+    const settings = { providerInstances: { "claude-bots": botsProviderInstanceConfig("/s/claude-bots", launcher) } } as never;
+    expect(hasBotsProviderInstance(settings, "claude-bots", "/s/claude-bots", rogue)).toBe(false);
   });
 });

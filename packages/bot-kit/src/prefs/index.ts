@@ -336,6 +336,7 @@ export function ranHere(proven: ReadonlySet<string>, slug: string): boolean {
 
 export function modelCostHints(models: ReadonlyArray<ModelEntry>, options: { readonly proven: ReadonlySet<string> | null }): ReadonlyMap<string, string | null> {
   const newest = newestHaiku(models);
+  const lightestCodex = lightestCodexModel(models);
   const hints = new Map<string, string | null>();
   for (const model of models) {
     const text = `${model.slug} ${model.name ?? ""}`;
@@ -344,21 +345,64 @@ export function modelCostHints(models: ReadonlyArray<ModelEntry>, options: { rea
     if (/haiku/i.test(text)) base = model.slug === newest ? (proven === true ? "lightest on your plan" : "lightest") : "light, older model";
     else if (/sonnet/i.test(text)) base = "balanced";
     else if (/opus|fable/i.test(text)) base = proven === true ? "uses the most of your plan" : "uses the most";
+    else {
+      // Codex's tiers (CP-08). T3's usage scan proves Claude models only, so no plan wording here.
+      const tier = codexTier(model);
+      hints.set(model.slug, tier === "light" ? (model.slug === lightestCodex ? "lightest" : "light") : tier === "medium" ? "balanced" : tier === "heavy" ? "uses the most" : null);
+      continue;
+    }
     hints.set(model.slug, base === null ? null : proven === false ? `${base} · not tried here yet` : base);
   }
   return hints;
 }
 
-/** Codex's light tiers by name (`openai.gpt-5.6-luna`, `gpt-5-mini`, `…-nano`). */
-const CODEX_LIGHT = /(?:^|[-_.\s])(?:luna|mini|nano)(?:$|[-_.\s])/i;
+/** Codex's tiers by name: light (`luna`, `nano`, `mini`), medium (`terra`), heavy (`sol`, `astra`). */
+const CODEX_TIERS: ReadonlyArray<readonly ["light" | "medium" | "heavy", RegExp]> = [
+  ["light", /(?:^|[-_.\s])(?:luna|mini|nano)(?:$|[-_.\s])/i],
+  ["medium", /(?:^|[-_.\s])terra(?:$|[-_.\s])/i],
+  ["heavy", /(?:^|[-_.\s])(?:sol|astra)(?:$|[-_.\s])/i],
+];
+function codexTier(model: ModelEntry): "light" | "medium" | "heavy" | null {
+  return CODEX_TIERS.find(([, pattern]) => pattern.test(model.slug) || pattern.test(model.name ?? ""))?.[0] ?? null;
+}
 
 /**
- * The lightest model in a list: the newest Haiku, else the first Codex light tier listed (newest
- * first, as Codex lists), else null. Codex lists its priciest first, so the first listed is no
- * fallback for cost (v0.6 V5: a refused gpt-6-luna's card offered GPT-6.1 Sol).
+ * Codex's lightest model: a `luna`, else a `nano`, else a `mini`; of several, the LAST listed.
+ * Codex lists newest (and priciest) first, and the newest light tier is not always served: on
+ * Bedrock gpt-6-luna was refused while gpt-5.6-luna, the design's model, ran (v0.6 V5, codex-bots.md Q8).
+ */
+function lightestCodexModel(models: ReadonlyArray<ModelEntry>): string | null {
+  for (const name of ["luna", "nano", "mini"]) {
+    const pattern = new RegExp(`(?:^|[-_.\\s])${name}(?:$|[-_.\\s])`, "i");
+    const hit = models.findLast((model) => pattern.test(model.slug) || pattern.test(model.name ?? ""));
+    if (hit) return hit.slug;
+  }
+  return null;
+}
+
+/**
+ * The lightest model in a list: the newest Haiku, else Codex's lightest tier (`lightestCodexModel`),
+ * else null. Codex lists its priciest first, so the first listed is no fallback for cost (v0.6 V5:
+ * a refused gpt-6-luna's card offered GPT-6.1 Sol).
  */
 export function lightestModel(models: ReadonlyArray<ModelEntry>): string | null {
-  return newestHaiku(models) ?? models.find((model) => CODEX_LIGHT.test(model.slug) || CODEX_LIGHT.test(model.name ?? ""))?.slug ?? null;
+  return newestHaiku(models) ?? lightestCodexModel(models);
+}
+
+/**
+ * The model a Bot runs on after it moves to another instance (Edit's provider select, the
+ * "provider isn't allowed" one-click move; CP-04): the lightest there, one that completed a turn
+ * here first (`proven`), else the instance's default, else the first listed. A move never lands on
+ * the priciest model by accident; the Sonnet default of QA-044 is for a new Bot only (`creating`:
+ * RECOMMENDED_BOT_MODEL when listed).
+ */
+export function movedBotModel(
+  models: ReadonlyArray<{ readonly slug: string; readonly name?: string; readonly isDefault?: boolean }>,
+  options: { readonly proven?: ReadonlySet<string> | null; readonly creating?: boolean } = {},
+): string {
+  if (options.creating && models.some((model) => model.slug === RECOMMENDED_BOT_MODEL)) return RECOMMENDED_BOT_MODEL;
+  const proven = options.proven ? models.filter((model) => ranHere(options.proven!, model.slug)) : [];
+  return lightestModel(proven) ?? lightestModel(models) ?? (models.find((model) => model.isDefault) ?? models[0])?.slug ?? "default";
 }
 
 /**

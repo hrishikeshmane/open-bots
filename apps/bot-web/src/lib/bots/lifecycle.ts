@@ -6,6 +6,7 @@
 import { placementIssue, type BotRecord } from "@open-bots/bot-kit/bots";
 import type { BotsModels } from "@open-bots/bot-kit/control";
 import type { RosterPlacement } from "@open-bots/bot-kit/domain";
+import { movedBotModel } from "@open-bots/bot-kit/prefs";
 import { visitWatermark } from "@open-bots/bot-kit/roster";
 
 import { botProviderRefusal, BOTS_PROVIDER_INSTANCE_ID, type ProviderView } from "@open-bots/t3-adapter";
@@ -58,10 +59,13 @@ export const botProviderProblem = (instanceId: string | null | undefined): strin
 export const botSendProblem = (record: BotRecord, models: BotsModels | null | undefined): string | null =>
   botProviderProblem(record.homeThread?.providerInstanceId ?? record.state?.providerInstanceId) ?? botModelProblem(record.homeThread?.model ?? modelOf(record), models);
 
-/** Where a Bot on a disallowed instance moves: the bots instance's default model. */
-export function botsInstanceModel(providers: ReadonlyArray<ProviderView>): { readonly instanceId: string; readonly model: string } {
+/**
+ * Where a Bot on a disallowed instance moves: the bots instance's lightest model (`movedBotModel`,
+ * CP-04), with `proven` (`useProvenModels`) as Edit's provider select passes it, so both pick alike.
+ */
+export function botsInstanceModel(providers: ReadonlyArray<ProviderView>, proven: ReadonlySet<string> | null): { readonly instanceId: string; readonly model: string } {
   const bots = providers.find((provider) => provider.instanceId === BOTS_PROVIDER_INSTANCE_ID);
-  const model = (bots?.models.find((entry) => entry.isDefault) ?? bots?.models[0])?.slug ?? "default";
+  const model = movedBotModel(bots?.models ?? [], { proven });
   return { instanceId: BOTS_PROVIDER_INSTANCE_ID, model };
 }
 

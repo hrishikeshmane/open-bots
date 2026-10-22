@@ -4,6 +4,7 @@
  */
 import { useAtomValue } from "@effect/atom-react";
 import {
+  claudeSessionMayBeStale,
   createBotFeedDeriver,
   draftEditMessageId,
   feedDisclosureReducer,
@@ -53,11 +54,13 @@ import { chipsOnOwnClock } from "../../lib/routineChips";
 import { browserTimeZone, useRoutineClock } from "../../lib/routineClock";
 import { observeRoutines, useRoutineLog } from "../../lib/routineLog";
 import { codexFolderProblem, codexSendRefusal } from "../../lib/codexBots";
+import { launcherControlClient } from "~/connection/control";
 import { claimLeftOpen, leftOpenKey } from "./leftOpen";
 import { launcherClaims, useThreadRules } from "~/lib/savedRules";
 import { dropDraftEdit, handOverDraftEdit } from "~/lib/connectors";
 
 import { claimForUserEverywhere } from "./approvalClaims";
+import { useCodexCalls } from "./useCodexCalls";
 import { useCodexApprovalGate } from "./useCodexApprovalGate";
 import { useEditGrant } from "./useEditGrant";
 import { handoffFeedOption } from "./handoffChat";
@@ -128,7 +131,10 @@ export function useChat(
   // At most one render per frame, and none for socket messages that change nothing we show.
   const chat = useFrameAtomValue(t3.thread.chatAtom(environmentId, threadId));
   // codex-bots: which pending approvals OpenBots allows (the escalation gate; null elsewhere).
-  const approvalGate = useCodexApprovalGate(chat, useAtomValue(t3.thread.folderAtom(environmentId, threadId)));
+  const threadFolder = useAtomValue(t3.thread.folderAtom(environmentId, threadId));
+  const approvalGate = useCodexApprovalGate(chat, threadFolder);
+  // codex-bots: what T3's items leave out (a patch's files, a refused command's exit code), from the rollout.
+  const codexCalls = useCodexCalls(chat, threadFolder);
   // A Claude Bot's "Allow edits this session" (RC3-08): the grant, its auto-answers and what they allowed.
   // Handoffs: the feed's ledger view, and who started each run. Never "the owner's" by default
   // (security r1 HIGH-1): a Bot's chat without its ledger (its Bot not known here) says unknown for
@@ -160,7 +166,10 @@ export function useChat(
   codexBlockerRef.current = codexBlocker;
   const routines = useAtomValue(t3.routines.listAtom(environmentId));
   // Who a sign-in error says to sign in to again: the thread's provider's login (Amazon Bedrock, Claude…).
-  const signInTo = signInName(useServerInfo(environmentId)?.providers.find((provider) => provider.instanceId === chat?.model.instanceId) ?? null);
+  const serverProviders = useServerInfo(environmentId)?.providers;
+  const signInTo = signInName(serverProviders?.find((provider) => provider.instanceId === chat?.model.instanceId) ?? null);
+  // The models' names, for "Switched to GPT-5.6 Luna" (never the slug, CP-08).
+  const modelNames = useMemo(() => new Map((serverProviders ?? []).flatMap((provider) => provider.models.map((model) => [model.slug, model.name] as const))), [serverProviders]);
   const deriver = useMemo(() => createBotFeedDeriver(), [threadId]);
   const [disclosure, dispatchDisclosure] = useReducer(feedDisclosureReducer, INITIAL_DISCLOSURE);
   const [localMessages, setLocalMessages] = useState<ReadonlyArray<LocalMessage>>([]);
@@ -243,6 +252,7 @@ export function useChat(
             botsInstanceId: chat.model.instanceId === CODEX_BOTS_INSTANCE_ID ? CODEX_BOTS_INSTANCE_ID : BOTS_PROVIDER_INSTANCE_ID,
             serverStartedAt,
             approvalGate,
+            codexCalls,
             autoAllowedEdits: editGrant.autoAllowed,
             ruleAllowed: threadRules.uses,
             ruleDenyLost: threadRules.denyLost,
@@ -253,8 +263,9 @@ export function useChat(
             handoffs,
             signInTo,
             computerPendingSummary,
+            modelNames,
           }),
-    [computerPendingSummary, chat, deriver, disclosure.expandedRunIds, localMessages, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, ownerEdits, runBlocker, serverStartedAt, approvalGate, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, signInTo],
+    [modelNames, computerPendingSummary, chat, deriver, disclosure.expandedRunIds, localMessages, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, ownerEdits, runBlocker, serverStartedAt, approvalGate, codexCalls, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, signInTo],
   );
 
   // Drop optimistic rows the server echoed (or queued).
@@ -337,6 +348,12 @@ export function useChat(
           toast({ type: "error", title: `This Bot can't run on Codex right now: ${planted}` });
           return false;
         }
+      }
+      // A Claude Bot's chat whose last Claude run failed (CP-05): one that failed before Claude saved
+      // its first prompt leaves T3 resuming a session Claude never made; the launcher makes T3 start
+      // a fresh one instead. Never blocks the send.
+      if (isBot && botSlug !== null && current?.model.instanceId === BOTS_PROVIDER_INSTANCE_ID && claudeSessionMayBeStale(current, BOTS_PROVIDER_INSTANCE_ID)) {
+        await launcherControlClient()?.repairClaudeSession(botSlug, threadId);
       }
       const dispatch =
         options.dispatch ?? resolveDispatch({ running: current?.activity.working === true, alternate: options.alternate === true, canSteer: current?.capabilities.steer === true });

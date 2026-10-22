@@ -14,10 +14,12 @@ import {
   AlertDialogTitle,
 } from "@open-bots/bot-ui/components/alert-dialog";
 import { Button } from "@open-bots/bot-ui/components/button";
+import { CODEX_BOTS_INSTANCE_ID } from "@open-bots/t3-adapter";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 
-import { startFresh } from "../../lib/bots";
+import { modelOf, startFresh, useBotRecord } from "../../lib/bots";
+import { freshStartCopy } from "./freshStartCopy";
 import { toast } from "~/lib/toast";
 
 /** The dialog for Bot `slug` and a way to open it. */
@@ -27,6 +29,8 @@ export function useFreshStart(bot: { readonly slug: string | null; readonly name
   const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
   const slug = bot.slug;
+  const { record } = useBotRecord(slug ?? "");
+  const onCodex = record !== null && (modelOf(record)?.instanceId === CODEX_BOTS_INSTANCE_ID || record.homeThread?.providerInstanceId === CODEX_BOTS_INSTANCE_ID);
   // The old chat's name, as the launcher will write it (the day, in this browser's zone).
   const earlier = useMemo(() => (shown ? earlierHomeTitle(Date.now(), Intl.DateTimeFormat().resolvedOptions().timeZone) : ""), [shown]);
   const open = useCallback(() => {
@@ -54,7 +58,7 @@ export function useFreshStart(bot: { readonly slug: string | null; readonly name
           <AlertDialogHeader>
             <AlertDialogTitle>Start fresh with {bot.name}?</AlertDialogTitle>
             <AlertDialogDescription data-testid="fresh-start-copy">
-              {bot.name} gets a new, empty chat. Who they are, their memory, routines and apps all stay. This chat moves to Chats as “{earlier}”. Nothing is deleted.
+              {freshStartCopy({ name: bot.name, earlier, apps: !onCodex })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {error ? (

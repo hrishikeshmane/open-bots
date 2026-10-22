@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { apiFailure, modelUnavailable, providerErrorReply, retryCanHelp, signInName, signInProblem } from "./providerErrors.ts";
+import { apiFailure, claudeSessionMayBeStale, modelUnavailable, providerErrorReply, retryCanHelp, signInName, signInProblem } from "./providerErrors.ts";
 
 describe("provider errors as text", () => {
   it("knows a model this account can't use, from each provider's wording", () => {
@@ -55,5 +55,17 @@ describe("the server's failure signal (QA-2 B4)", () => {
     expect(signInName({ authType: "max", driver: "claudeAgent" })).toBe("Claude");
     expect(signInName({ authType: null, driver: "codex" })).toBe("Codex");
     expect(signInName(null)).toBe("your provider");
+  });
+});
+
+describe("claudeSessionMayBeStale (CP-05)", () => {
+  const chat = (runs: ReadonlyArray<{ status: string; instanceId?: string | null }>, working = false) => ({ runs, activity: { working } });
+  it("asks for the repair when the newest Claude run failed and nothing runs, across a move to Codex and back", () => {
+    expect(claudeSessionMayBeStale(chat([{ status: "failed", instanceId: "claude-bots" }]), "claude-bots")).toBe(true);
+    expect(claudeSessionMayBeStale(chat([{ status: "failed", instanceId: "claude-bots" }, { status: "completed", instanceId: "codex-bots" }]), "claude-bots")).toBe(true);
+    expect(claudeSessionMayBeStale(chat([{ status: "failed", instanceId: "claude-bots" }, { status: "completed", instanceId: "claude-bots" }]), "claude-bots")).toBe(false);
+    expect(claudeSessionMayBeStale(chat([{ status: "failed", instanceId: "claude-bots" }], true), "claude-bots")).toBe(false);
+    expect(claudeSessionMayBeStale(chat([{ status: "failed", instanceId: "codex-bots" }]), "claude-bots")).toBe(false);
+    expect(claudeSessionMayBeStale(chat([]), "claude-bots")).toBe(false);
   });
 });

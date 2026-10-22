@@ -6,7 +6,7 @@ import type { ChatItem, ChatPendingApproval, ChatPendingQuestion, ThreadChatView
 import { describe, expect, it } from "vite-plus/test";
 
 import { INTRO_MARKER, introIds, introMessage } from "../bots/intro.ts";
-import { createBotFeedDeriver, NO_REPLY_TEXT, type BotFeedRow, type FeedOptions } from "./feed.ts";
+import { createBotFeedDeriver, NO_DETAIL, NO_REPLY_TEXT, type BotFeedRow, type FeedOptions } from "./feed.ts";
 import { CODEX_READ_ONLY_SHELL_NOTE } from "./shellWrites.ts";
 
 const T0 = "2026-10-14T10:00:00.000Z";
@@ -385,6 +385,39 @@ describe("real-provider shapes", () => {
     expect(noChip(waiting(view, {}))).toEqual([]);
     // A run with nothing but the user's message (no work): nothing to say about it either.
     expect(noChip(chat([user("hello")]))).toEqual([]);
+    position = counter;
+  });
+
+  it("codex-bots: the launcher's read of the rollout says how that command ended, like a failed Bash row (RC3-03)", () => {
+    const counter = position;
+    const write = item("command", { title: "zsh", command: "/bin/zsh -c 'echo codex >> codex.txt'", program: "zsh", exitCode: null, failed: false, outputOmitted: false, workspacePreparation: false, status: "unreported", nativeId: "c32" });
+    const asked = item("approval", { status: "completed", requestId: "req32", requestKind: "command", nativeId: "c32", prompt: "zsh", appName: null, options: null });
+    const view = chat([user("append codex"), write, asked, say("It did not work.")], { requests: [{ id: "req32", kind: "command", status: "resolved", decision: "accept" }] as never });
+    const codexCalls = new Map([["c32", { kind: "command" as const, exitCode: 1, output: "/bin/zsh: codex.txt: Read-only file system" }]]);
+    const row = steps(derive(view, { codexCalls, expandedRunIds: new Set(["r1"]) })).find((step) => step.itemId === write.id);
+    expect(row).toMatchObject({ label: "Ran", mono: "zsh", status: "fail" });
+    expect(row?.detail).toBe("/bin/zsh -c 'echo codex >> codex.txt'\n\nExit code 1\n/bin/zsh: codex.txt: Read-only file system");
+    // An exit 0 reads as done; no answer (or none yet) keeps "No result from".
+    expect(steps(derive(view, { codexCalls: new Map([["c32", { kind: "command" as const, exitCode: 0, output: null }]]), expandedRunIds: new Set(["r1"]) })).find((step) => step.itemId === write.id)).toMatchObject({ label: "Ran", status: "ok" });
+    expect(steps(derive(view, { codexCalls: new Map([["c32", { kind: "command" as const, exitCode: null, output: null }]]), expandedRunIds: new Set(["r1"]) })).find((step) => step.itemId === write.id)).toMatchObject({ label: "No result from", status: "neutral" });
+    position = counter;
+  });
+
+  it("codex-bots: a patch's card names its files from the rollout (T3 has no item while it asks, CP-03), and its step counts both (CP-06)", () => {
+    const counter = position;
+    const paths = ["/bots/scout/USER.md", "/bots/scout/MEMORY.md"];
+    const asking = waiting(chat([OWNER_MESSAGE]), { approvals: [approval({ requestId: "r41", requestKind: "file-change", nativeId: "p41", prompt: null })] });
+    const codexCalls = new Map([["p41", { kind: "file-change" as const, paths }], ["p42", { kind: "file-change" as const, paths }]]);
+    const card = only(derive(asking, { codexCalls }), "approval")[0]!;
+    expect(card).toMatchObject({ title: "Change files?", detail: paths.join("\n"), detailIsCommand: false });
+    expect(card.request).toMatchObject({ inputLabel: "Files", input: paths.join("\n") });
+    // Control: without the launcher's read the card has nothing to say.
+    expect(only(derive(asking), "approval")[0]!.detail).toBe(NO_DETAIL);
+    // The completed change: T3's item keeps only the first file; the step names and counts both.
+    const edited = item("file_change", { fileName: "/bots/scout/USER.md", paths: ["/bots/scout/USER.md"], additions: null, deletions: null, nativeId: "p42" });
+    const done = chat([OWNER_MESSAGE, edited]);
+    expect(steps(derive(done, { expandedRunIds: new Set(["r1"]) })).find((step) => step.itemId === edited.id)).toMatchObject({ mono: "USER.md", files: ["/bots/scout/USER.md"] });
+    expect(steps(derive(done, { codexCalls, expandedRunIds: new Set(["r1"]) })).find((step) => step.itemId === edited.id)).toMatchObject({ label: "Edited", mono: "USER.md +1", detail: paths.join("\n"), files: paths });
     position = counter;
   });
 

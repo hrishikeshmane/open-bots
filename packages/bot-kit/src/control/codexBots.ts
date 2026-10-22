@@ -166,3 +166,32 @@ export function normalizeCodexApprovalCheck(raw: unknown): CodexApprovalCheckRes
 export function codexBlockedFolders(info: Pick<CodexBotsInfo, "codexConfigInFolder">): ReadonlyArray<string> {
   return info.codexConfigInFolder.map((entry) => entry.folder);
 }
+
+/**
+ * What a Codex Bot's call did, read by the launcher from the rollout (`POST /v1/codex-bots/call-result`):
+ * every file of a patch (T3's item keeps only the first, CP-03/CP-06), or a command's exit code and
+ * the end of its output (null while unknown: Codex never closes an approved command its read-only
+ * sandbox refused, RC3-03). Null when the launcher found no such call of the asking Bot.
+ */
+export type CodexCallResult =
+  | { readonly kind: "file-change"; readonly paths: ReadonlyArray<string> }
+  | { readonly kind: "command"; readonly exitCode: number | null; readonly output: string | null };
+
+/** A launcher call-result answer read defensively: anything odd is null (the row stays as T3 has it). */
+export function normalizeCodexCallResult(raw: unknown): CodexCallResult | null {
+  const value = isRecord(raw) ? raw : {};
+  if (value.found !== true) return null;
+  if (value.kind === "file-change") return { kind: "file-change", paths: strs(value.paths) };
+  if (value.kind !== "command") return null;
+  return {
+    kind: "command",
+    exitCode: typeof value.exitCode === "number" && Number.isInteger(value.exitCode) ? value.exitCode : null,
+    output: typeof value.output === "string" && value.output !== "" ? value.output : null,
+  };
+}
+
+/** A batch answer (`{ results: { [callId]: … } }`) read defensively, each entry as `normalizeCodexCallResult`. */
+export function normalizeCodexCallResults(raw: unknown): Readonly<Record<string, CodexCallResult | null>> {
+  const results = isRecord(raw) && isRecord(raw.results) ? raw.results : {};
+  return Object.fromEntries(Object.entries(results).map(([id, value]) => [id, normalizeCodexCallResult(value)]));
+}

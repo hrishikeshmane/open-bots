@@ -10,6 +10,9 @@
 // mtime only (contents are never read: auth files live there), plus a 200 ms audit of every
 // process this run starts: HOME must be the dedicated one, CODEX_HOME / CLAUDE_CONFIG_DIR inside
 // the state dir, and no open file under those real paths. Tokens: from the sessions' rollouts.
+// The launcher runs with --with-codex (a dev launcher keeps codex-bots off without it) and the dev
+// root's host.env; the offline suite's Codex stamp is copied in when it names this host's Codex
+// (scripts/lib/privateStack.mjs).
 //
 //   node scripts/ws.mjs build @open-bots/bot-web                              # the production build (B1)
 //   OPEN_BOTS_WEB_PORT=5221 npm run preview:web &
@@ -28,6 +31,8 @@ import { checkCodexApproval } from "../../packages/t3-adapter/src/thread.ts";
 import type { ChatItem, ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 // @ts-ignore: plain JS helper
 import { reapProcessesUnder } from "../lib/codexOffline.mjs";
+// @ts-ignore: plain JS helper
+import { devRootHostEnv, seedScratchCodexStamp } from "../lib/privateStack.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -52,13 +57,14 @@ const scratchRoot = path.join(realHome, "opne-bots-dev", "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "codex-live-")));
 fs.chmodSync(scratch, 0o700);
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]!, OPEN_BOTS_WEB_PORT: values["web-port"]! };
+const env: Record<string, string | undefined> = { ...process.env, ...(devRootHostEnv() as Record<string, string>), OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]!, OPEN_BOTS_WEB_PORT: values["web-port"]! };
 delete (env as Record<string, string | undefined>).OPEN_BOTS_T3_HOME;
 delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_HOME;
 delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_PORT;
 delete (env as Record<string, string | undefined>).CODEX_HOME;
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
-const serverArgs = ["--no-web", "--port", values["t3-port"]!, "--control-port", values["control-port"]!];
+// codex-bots on: without the flag a dev launcher registers it off at every start. No Claude here.
+const serverArgs = ["--no-web", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--with-codex"];
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let failures = 0;
@@ -87,6 +93,16 @@ const realPrefixes = WATCHED.map((file) => (fs.existsSync(file) ? fs.realpathSyn
 const insideWatched = (target: string) => realPrefixes.some((prefix) => target === prefix || target.startsWith(`${prefix}/`)) || WATCHED.some((prefix) => target === prefix || target.startsWith(`${prefix}/`));
 
 // ---- process audit: every process of this run (its env names the state dir) -------------------
+/**
+ * What the launcher says every codex-bots session gets (control API `providerEnvironment`: the
+ * dedicated HOME's pointers, `$OPEN_BOTS_PROVIDER_ENV`, TMPDIR), name → value; PATH aside (T3 and
+ * Codex extend it). Null until the launcher answers. The launcher applies the host settings' own
+ * rules (reserved names, targets that exist), so this script never parses them itself.
+ */
+let expectedEnv: ReadonlyMap<string, string> | null = null;
+/** Codex processes seen with one of them missing or another value: it never reached the session as the launcher meant. */
+const pointerFindings = new Set<string>();
+let codexSamples = 0;
 const auditFindings = new Set<string>();
 let audited = 0;
 let dedicatedHome: string | null = null;
@@ -120,6 +136,12 @@ function audit(): void {
     if (/codex/.test(args)) {
       const codexHome = vars.get("CODEX_HOME");
       if (codexHome !== undefined && !codexHome.startsWith(`${scratch}/`)) auditFindings.add(`pid ${pid} CODEX_HOME=${codexHome}`);
+      if (expectedEnv !== null && /\/codex( |$)|codex app-server/.test(args)) {
+        codexSamples += 1;
+        for (const [name, value] of expectedEnv) {
+          if (vars.get(name) !== value) pointerFindings.add(`pid ${pid} ${name}=${vars.has(name) ? vars.get(name) : "(unset)"}, the launcher's ${value}: ${args.slice(0, 80)}`);
+        }
+      }
     }
     try {
       for (const fd of fs.readdirSync(`/proc/${pid}/fd`)) {
@@ -262,6 +284,8 @@ let turnsUsed = 0;
 try {
   if (values.shots) fs.mkdirSync(values.shots, { recursive: true });
   say(`private T3 on :${values["t3-port"]}, control API :${values["control-port"]} (state ${scratch})`);
+  const seeded = seedScratchCodexStamp(scratch, env) as { seeded: boolean; reason: string | null; binary: string | null };
+  info("setup: the offline suite's Codex stamp, from the dev root", seeded.seeded ? `copied (${seeded.binary})` : `not copied: ${seeded.reason}`);
   openbots("start", ...serverArgs);
   dedicatedHome = path.join(scratch, "home");
   const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim() });
@@ -277,8 +301,9 @@ try {
     "setup",
     [
       ...pairing(),
-      { goto: `${web}/welcome` },
-      { waitFor: "[data-testid=readiness]" },
+      // The provider checks are Settings › Providers (v0.4 M5 part B; #codex opens Codex's).
+      { goto: `${web}/settings#codex` },
+      { waitFor: "[data-testid=provider-codex-checks]" },
       { sleep: 2000 },
       probe("s.codexSetup", rowAction("codex-bots-instance", "readiness-setup-codex-bots")),
       until("s.codexInstance", `${rowStatus("codex-bots-instance")} === 'ok'`, 45_000),
@@ -289,18 +314,23 @@ try {
   );
   check("setup: codex-bots set up in bot-web and logged in under the dedicated HOME", setup.get("s.codexInstance") === true && setup.get("s.codexLogin") === true, setup.get("s.codexRows"));
   const settings = JSON.parse(fs.readFileSync(path.join(scratch, "t3home", "userdata", "settings.json"), "utf8")) as { providerInstances: Record<string, { environment?: Array<{ name: string; value: string }> }> };
-  const envNames = (settings.providerInstances["codex-bots"]?.environment ?? []).map((entry) => entry.name);
-  const pointers = (process.env.OPEN_BOTS_HOME_POINTERS ?? "").split(",").map((pair) => pair.split("=")[0]?.trim() ?? "").filter(Boolean);
-  check("setup: codex-bots carries the dedicated HOME's pointers ($OPEN_BOTS_HOME_POINTERS)", pointers.every((name) => envNames.includes(name)), envNames);
+  const instanceEnv = new Map((settings.providerInstances["codex-bots"]?.environment ?? []).map((entry) => [entry.name, entry.value] as const));
+  const launcherEnv = await control.codexBots();
+  if (!launcherEnv.ok) throw new Error(`codex-bots: ${launcherEnv.error}`);
+  expectedEnv = new Map(launcherEnv.value.providerEnvironment.filter((entry) => entry.name !== "PATH").map((entry) => [entry.name, entry.value] as const));
+  // The instance must carry the launcher's values; a name it lacks (bot-web's Set up registers the
+  // managed names only until fix/codex-env-pointers) reaches a session only through T3's own inherited
+  // environment, which the audit below checks value by value.
+  const wrong = [...expectedEnv].filter(([name, value]) => instanceEnv.has(name) && instanceEnv.get(name) !== value).map(([name]) => name);
+  const absent = [...expectedEnv.keys()].filter((name) => !instanceEnv.has(name));
+  check("setup: codex-bots' instance environment has the launcher's values for every name it carries", wrong.length === 0, { wrong, instance: [...instanceEnv.keys()] });
+  if (absent.length > 0) info("setup: names of the launcher's providerEnvironment the instance lacks (the Set up gap; the audit checks what sessions got)", absent);
   const infoNow = await control.codexBots();
   info("setup: codex-bots", infoNow.ok ? { codex: infoNow.value.codex, verified: infoNow.value.verified.state, sandbox: infoNow.value.sandbox, problems: infoNow.value.problems } : infoNow.error);
   const providers = await withT3Script(t3(), (client) => client.providers);
   const codexProvider = providers.find((provider) => provider.instanceId === CODEX_BOTS_INSTANCE_ID);
   const model = codexProvider?.models.find((candidate) => candidate.slug === "openai.gpt-5.6-luna") ?? null;
   if (model === null || setup.get("s.codexLogin") !== true) throw new Error(`not ready: model ${model?.slug ?? "none"}, login ${String(setup.get("s.codexLogin"))}. No model call made.`);
-  // The stamp: this suite passed on the installed binary (Allow this session would show; this run uses Allow once).
-  const stamp = path.join(realHome, "opne-bots-dev", "control", "codex-verified.json");
-  if (fs.existsSync(stamp)) fs.copyFileSync(stamp, path.join(scratch, "control", "codex-verified.json"));
 
   // A Bot on codex-bots, in bot-web, Skip intro (no model call).
   const made = await browse(
@@ -312,6 +342,8 @@ try {
       { sleep: 900 },
       { type: ["[data-testid=bot-name]", "Live QA"] },
       { type: ["[data-testid=bot-description]", "A short-spoken helper that keeps the owner's notes."] },
+      // The provider sits under More options (v0.4 M5 part B).
+      { eval: `(async () => { if (!document.querySelector("[data-testid=bot-provider]")) { document.querySelector("[data-testid=more-options-toggle]")?.click(); await new Promise((r) => setTimeout(r, 800)); } if (!document.querySelector("[data-testid=bot-provider]")) throw new Error("no provider select under More options"); return true; })()` },
       { eval: pointer(q("[data-testid=bot-provider]")) },
       { sleep: 500 },
       { eval: pointer(`[...document.querySelectorAll('[role=option]')].find((o) => o.textContent.startsWith('Bots (Codex)'))`) },
@@ -461,6 +493,8 @@ try {
   const reaped = reapProcessesUnder(scratch) as Array<number>;
   if (reaped.length > 0) info("stopped this run's leftover processes", reaped);
   check(`audit: every T3/codex/claude process of this run (${audited} samples) ran with the dedicated HOME and its own CODEX_HOME, and held nothing under ~/.codex, ~/.claude or ~/.mcp.json open`, auditFindings.size === 0 && audited > 0, [...auditFindings].slice(0, 10));
+  if (expectedEnv !== null && expectedEnv.size > 0 && codexSamples > 0) check(`audit: every codex process (${codexSamples} samples) had the launcher's value for ${[...expectedEnv.keys()].join(", ")}`, pointerFindings.size === 0, [...pointerFindings].slice(0, 10));
+  else info("audit: the launcher's providerEnvironment in codex processes", expectedEnv === null ? "not read (setup stopped first)" : expectedEnv.size === 0 ? "nothing but PATH" : "no codex process sampled");
   const canaryAfter = metadata();
   const changed = [...new Set([...canaryBefore.keys(), ...canaryAfter.keys()])].filter((key) => canaryBefore.get(key) !== canaryAfter.get(key));
   info("canary: entries of the real ~/.codex, ~/.claude, ~/.claude.json, ~/.mcp.json whose size or mtime changed (names only; this run's processes held none of them, above)", changed.length === 0 ? "none" : changed.slice(0, 40));

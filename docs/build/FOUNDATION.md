@@ -1441,8 +1441,12 @@ are disabled in dev (Codex would also run thread-title generation).
   `otel.log_user_prompt=false`, `otel.exporter`/`metrics_exporter`/`trace_exporter` `"none"`,
   `approvals_reviewer="user"`; T3 splits it like a shell, and a test checks T3's tokenizer gives
   the launcher's argv), and the managed env (`PATH` built like
-  claude-bots', plus `$OPEN_BOTS_PROVIDER_ENV`, §11l; the adapter compares only the fixed names,
-  the host's own are written by the launcher at its start and stay as the instance's). The adapter's
+  claude-bots', plus `$OPEN_BOTS_PROVIDER_ENV`, §11l, and with the dedicated `$HOME` the home
+  pointers: every name of the launcher's `providerEnvironment` is managed, by Set up (the adapter's
+  `managedEnvironmentNames`) as by a launcher start, so both write the same entry; a list with an
+  invalid, home or loader name is refused whole, since our launcher never sends one. An extra name
+  the operator later drops from `$OPEN_BOTS_PROVIDER_ENV`/`$OPEN_BOTS_HOME_POINTERS` stays on the
+  instance as the user's own and is never flagged; only the fixed names are always reconciled). The adapter's
   `ensureCodexProviderInstance` replaces any other entry whole (`codexBotsInstanceProblem`);
   readiness shows any drift as a Codex run blocker.
 - Order (Fable item 7): the launcher writes `config.toml` first (`POST /v1/codex-bots/ensure`), then

@@ -12,6 +12,8 @@ describe("summarizeWorkSteps", () => {
 
   it("counts changed files, and names a connector's app", () => {
     expect(summarizeWorkSteps([step("edit", { mono: "notes.md" }), step("edit", { mono: "notes.md" })]).summary).toBe("Changed 1 file");
+    // One patch of two files (its line shows "USER.md +1"): both count (CP-06).
+    expect(summarizeWorkSteps([step("command", { mono: "cat" }), step("edit", { mono: "USER.md +1", files: ["/b/USER.md", "/b/MEMORY.md"] })]).summary).toBe("Ran 1 command and changed 2 files");
     expect(summarizeWorkSteps([step("app", { app: { slug: "gmail", label: "Gmail" } }), step("app", { app: { slug: "gmail", label: "Gmail" } })]).summary).toBe("Used Gmail integration");
   });
 

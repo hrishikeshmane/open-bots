@@ -5,8 +5,8 @@
  * "You've hit your session limit · resets 4:10pm"; research 16f §2.4, OpenClaw PR #172065). So
  * the reply itself carries three markers (research 16e §4.3 S3, after Hermes's cron markers):
  *
- *   quiet    the reply is exactly `[SILENT]` or `NO_REPLY`, or starts with one: nothing worth the
- *            owner's attention. The chat folds the run into one quiet chip, nothing pushes, and
+ *   quiet    the reply is exactly `[SILENT]` or `NO_REPLY`, starts with one, or ends with one on a
+ *            line of its own after a short preamble: nothing worth the owner's attention. The chat folds the run into one quiet chip, nothing pushes, and
  *            the run counts as a success.
  *   failure  the first line is `[ROUTINE_FAILURE] <reason>`: the run failed, for that reason.
  *   limit    the whole reply is a provider's plan or usage-limit notice: it is never shown as the
@@ -31,6 +31,8 @@ export type ReplyMarker =
       readonly token: string;
       /** Text after the token ("[SILENT] 3 newsletters archived" → "3 newsletters archived"), else null. */
       readonly note: string | null;
+      /** A short lead-in before a token on the last line ("I'll check the inbox.\n\nNO_REPLY"), else null. */
+      readonly preamble: string | null;
     }
   | {
       readonly kind: "failure";
@@ -67,6 +69,9 @@ const LEAD = /^[\s.,:;!?—–-]+/;
 
 /** A quiet note longer than this is a report, not "nothing new". */
 export const MAX_QUIET_NOTE_CHARS = 160;
+/** A lead-in before a closing token longer than this (or of more lines) is a report, not "nothing new". */
+export const MAX_QUIET_PREAMBLE_CHARS = 300;
+const MAX_QUIET_PREAMBLE_LINES = 3;
 
 const linesOf = (text: string) => text.replace(/\r\n?/g, "\n").split("\n");
 
@@ -76,16 +81,60 @@ const linesOf = (text: string) => text.replace(/\r\n?/g, "\n").split("\n");
  * followed by at most ONE short line (≤ 160 characters, the note: "NO_REPLY - inbox clear"). A
  * token followed by a paragraph or more lines is a reply that says something; and a reply with any
  * line starting with `[ROUTINE_FAILURE]` is never quiet (failures always show).
+ *
+ * `closing` (routine runs only, CP-02 round 2): a bare token on the LAST line counts too when only
+ * a short lead-in announcing the work comes before it ("I'll check the inbox.\n\nNO_REPLY"):
+ * Codex models say what they are about to do in the same message. The lead-in is one to three
+ * lines, ≤ 300 characters, starts as an announcement ("I'll", "I will", "Let me", "I'm going to",
+ * "Checking"…), holds no fenced block and doesn't end in ":" (that quotes the token). Anything else
+ * above the token ("You have 2 new emails…") is a reply. Owner turns, handoff answers and room
+ * posts never take it: a reply there that ends in the token is still a reply.
  */
-export function quietReply(text: string | null | undefined): Extract<ReplyMarker, { kind: "quiet" }> | null {
+export function quietReply(text: string | null | undefined, options: { readonly closing?: boolean } = {}): Extract<ReplyMarker, { kind: "quiet" }> | null {
   const trimmed = (text ?? "").trim();
-  const match = QUIET.exec(trimmed);
-  if (!match) return null;
   if (linesOf(trimmed).some((line) => FAILURE.test(line.trim()))) return null;
+  const match = QUIET.exec(trimmed);
+  if (!match) return options.closing === true ? closingQuiet(trimmed) : null;
   const rest = trimmed.slice(match[0].length).replace(LEAD, "").trim();
   const restLines = rest === "" ? [] : linesOf(rest).map((line) => line.trim()).filter((line) => line !== "");
   if (restLines.length > 1 || (restLines[0]?.length ?? 0) > MAX_QUIET_NOTE_CHARS) return null;
-  return { kind: "quiet", token: match[1]!, note: restLines[0] ?? null };
+  return { kind: "quiet", token: match[1]!, note: restLines[0] ?? null, preamble: null };
+}
+
+/** How a lead-in announcing the work starts (Codex's commentary style). */
+const LEAD_IN = /^(?:(?:first|now|ok(?:ay)?)[,:]?\s+)?(?:i['’]ll|i\s+will|let\s+me|i['’]m\s+(?:going\s+to|checking|looking|reading|scanning|reviewing)|i\s+am\s+going\s+to|going\s+to|checking|looking|reading|scanning|reviewing)\b/i;
+/** A fence anywhere in the lead-in: a card block (handoff, routine, app) is never a lead-in. */
+const FENCE = /^\s*(?:`{3,}|~{3,})/m;
+
+/** The bare token alone on the last line (trailing punctuation allowed), and the text above it, or null. */
+function closingToken(trimmed: string): { readonly token: string; readonly before: string } | null {
+  const lines = linesOf(trimmed);
+  if (lines.length < 2) return null;
+  const last = lines[lines.length - 1]!.trim();
+  const match = QUIET.exec(last);
+  if (!match || last.slice(match[0].length).replace(LEAD, "") !== "") return null;
+  return { token: match[1]!, before: lines.slice(0, -1).join("\n").trim() };
+}
+
+/** A short lead-in announcing the work, then a bare closing token. */
+function closingQuiet(trimmed: string): Extract<ReplyMarker, { kind: "quiet" }> | null {
+  const closing = closingToken(trimmed);
+  if (closing === null) return null;
+  const preamble = closing.before;
+  const preambleLines = linesOf(preamble).filter((line) => line.trim() !== "");
+  if (preamble === "" || preamble.length > MAX_QUIET_PREAMBLE_CHARS || preambleLines.length > MAX_QUIET_PREAMBLE_LINES) return null;
+  if (FENCE.test(preamble) || /:\s*$/.test(preamble) || !LEAD_IN.test(preamble.replace(/^[*_`"“'‘\s]+/, ""))) return null;
+  return { kind: "quiet", token: closing.token, note: null, preamble };
+}
+
+/**
+ * A routine run's reply without a bare closing token on its last line, for showing it: the token is
+ * the persona's instruction, never the Bot's words (CP-02). Unchanged when there is none, or when the
+ * token is all it says. Only for routine runs: an owner turn that ends in it may be quoting it.
+ */
+export function withoutClosingToken(text: string): string {
+  const closing = closingToken(text.trim());
+  return closing === null || closing.before === "" ? text : closing.before;
 }
 
 /**
@@ -96,6 +145,17 @@ export function mayBecomeQuiet(text: string | null | undefined): boolean {
   const trimmed = (text ?? "").trim().replace(/^(?:\*\*|__|\*|_|`|"|“|')/, "");
   if (trimmed === "") return true;
   return QUIET_TOKENS.some((token) => token.startsWith(trimmed) || trimmed.startsWith(token));
+}
+
+/**
+ * A streaming reply without a last line that may be the start of a closing quiet token ("I'll
+ * check the inbox.\n\nNO_RE"): held back like a leading one, so it never flashes (CP-02).
+ */
+export function withoutClosingQuietStart(text: string): string {
+  const cut = text.replace(/\s+$/, "").lastIndexOf("\n");
+  if (cut === -1) return text;
+  const last = text.slice(cut + 1);
+  return last.trim() !== "" && mayBecomeQuiet(last) ? text.slice(0, cut).replace(/\s+$/, "") : text;
 }
 
 /**
@@ -250,8 +310,8 @@ export function planLimitReply(text: string | null | undefined, options: { reado
 }
 
 /** The reply's marker: a limit notice first (never the Bot's answer), then a failure, then quiet. */
-export function replyMarker(text: string | null | undefined, options: { readonly at?: string | null } = {}): ReplyMarker | null {
-  return planLimitReply(text, options) ?? failureReply(text) ?? quietReply(text);
+export function replyMarker(text: string | null | undefined, options: { readonly at?: string | null; readonly closing?: boolean } = {}): ReplyMarker | null {
+  return planLimitReply(text, options) ?? failureReply(text) ?? quietReply(text, { closing: options.closing === true });
 }
 
 /** "Hit plan limit · resets 4:10pm" (or "… · resets Fri 4:10 PM" when `formatReset` turns `resetAt` into words). */
@@ -303,9 +363,11 @@ export function runOutcome(input: {
   readonly error?: { readonly message: string; readonly failureClass: string; readonly resetAt: string | null } | null;
   /** Steps that failed in the run: a quiet reply then is not "nothing new". */
   readonly failedSteps?: number;
+  /** A routine started the run: its reply may close with the token after a lead-in (`quietReply` `closing`). */
+  readonly routine?: boolean;
 }): RunOutcome {
   if (ACTIVE_RUN.has(input.status)) return { kind: "active", reason: null, resets: null, resetAt: null, marker: null };
-  const marker = replyMarker(input.finalReply, { at: input.replyAt ?? null });
+  const marker = replyMarker(input.finalReply, { at: input.replyAt ?? null, closing: input.routine === true });
   if (marker?.kind === "limit") return { kind: "limit", reason: marker.notice, resets: marker.resets, resetAt: marker.resetAt, marker };
   if (input.error?.failureClass === "usage_limit") return { kind: "limit", reason: input.error.message, resets: null, resetAt: input.error.resetAt, marker };
   if (marker?.kind === "failure") return { kind: "failed", reason: marker.reason, resets: null, resetAt: null, marker };

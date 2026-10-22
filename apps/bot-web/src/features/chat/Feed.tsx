@@ -256,7 +256,7 @@ function DraftRow(props: {
 /** A step group's one summary line, T3's (`summarizeWorkSteps` through the adapter). */
 function stepSummary(steps: Extract<BotFeedRow, { kind: "steps" }>["steps"]): string | null {
   if (steps.length < 2) return null;
-  return summarizeWorkSteps(steps.map((step) => ({ id: step.key, kind: step.icon, label: step.label, mono: step.mono, failed: step.status === "fail", app: step.app ? { slug: step.app.slug, label: step.app.label } : null }))).summary;
+  return summarizeWorkSteps(steps.map((step) => ({ id: step.key, kind: step.icon, label: step.label, mono: step.mono, failed: step.status === "fail", app: step.app ? { slug: step.app.slug, label: step.app.label } : null, ...(step.files ? { files: step.files } : {}) }))).summary;
 }
 
 /**

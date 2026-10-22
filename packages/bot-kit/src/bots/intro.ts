@@ -142,7 +142,7 @@ export interface IntroInput {
   readonly spec: Pick<BotSpec, "requiredConnectors">;
   /** The template it was created from (`introTemplateOf`); undefined for a blank Bot. */
   readonly template?: BotTemplate | undefined;
-  /** The provider driver it runs on (claudeAgent asks through AskUserQuestion). */
+  /** The provider driver it runs on (claudeAgent asks through AskUserQuestion; codex has no apps). */
   readonly driver?: string | null;
   /** The apps the launcher granted it now, or null when that isn't known. */
   readonly granted: ReadonlyArray<IntroGrant> | null;
@@ -177,6 +177,7 @@ export function introMessage(input: IntroInput): string {
   const tool = introQuestionTool(input.driver);
   const topics = input.template?.introTopics ?? BLANK_INTRO_TOPICS;
   const origin = input.template ? `from the ${input.template.name} template` : "from scratch";
+  const apps = input.driver !== "codex";
   return [
     INTRO_MARKER,
     input.restart
@@ -186,8 +187,9 @@ export function introMessage(input: IntroInput): string {
     `Reply to your owner in one short message. Everything you write before your questions stays under ${INTRO_WORDS_BEFORE_QUESTIONS} words:`,
     "",
     "1. **Your role**, in 1–2 short sentences: what you'll do for them, and that you ask before anything that changes something or leaves this machine (sending, posting, editing, deleting).",
-    `2. **Your apps**: ${appsLine(input)}`,
-    `3. **2–3 short questions** whose answers would most improve your work, for example about ${topics.join("; ")}. Prefer ones that fill the blanks in USER.md.`,
+    // Codex Bots can't use apps yet (connectors CODEX_NO_APPS): no apps to list or suggest (CP-07).
+    ...(apps ? [`2. **Your apps**: ${appsLine(input)}`] : []),
+    `${apps ? 3 : 2}. **2–3 short questions** whose answers would most improve your work, for example about ${topics.join("; ")}. Prefer ones that fill the blanks in USER.md.`,
     tool
       ? `   Ask them with your ${tool} tool, in one call: a short header and 2–4 options each, so your owner can pick one or type their own answer. Don't also write them out in your reply.`
       : "   Ask them as a short numbered list at the end of your reply.",

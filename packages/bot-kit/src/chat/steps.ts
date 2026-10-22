@@ -46,6 +46,8 @@ export interface StepRow {
   readonly durationMs: number | null;
   /** A browser screenshot's file name (`GET …/computer/shots/<name>`), for the step's thumbnail; absent otherwise. */
   readonly shot?: string | null;
+  /** An edit's files (as the item names them), each counted in the work summary ("changed 2 files", CP-06); absent otherwise. */
+  readonly files?: ReadonlyArray<string>;
 }
 
 export interface StepOptions {
@@ -57,6 +59,8 @@ export interface StepOptions {
   readonly connectorCatalog?: ConnectorCatalog | null;
   /** A gated browser navigate's state (computer.ts computerNavigateGates): "Asked to open …" until allowed. */
   readonly navigateGate?: NavigateGate | null;
+  /** How a command ended when T3 never said ("Exit code 1" and its output's end, codexCalls.ts): under the command. */
+  readonly result?: string | null;
 }
 
 const LIVE_STATUSES: ReadonlySet<string> = new Set(["pending", "running", "waiting", "idle"]);
@@ -201,7 +205,7 @@ function stepBody(item: ChatItem, options: StepOptions): StepBody | null {
         // refused once its card resolves: show the command line itself (QA-007).
         mono: command === null ? null : declined ? firstLine(command, 80) : (item.program ?? firstLine(item.command, 60)),
         // Expands only when the line shows less than the whole command.
-        detail: declined && command !== null && firstLine(command, 80) === command ? null : command,
+        detail: options.result ? [command, options.result].filter(Boolean).join("\n\n") : declined && command !== null && firstLine(command, 80) === command ? null : command,
         markdown: false,
         status: declined ? "neutral" : stepStatus(item, item.failed),
         app: null,
@@ -222,7 +226,7 @@ function stepBody(item: ChatItem, options: StepOptions): StepBody | null {
             : item.status === "failed"
               ? "Couldn't edit"
               : "Stopped: edit to";
-      return { ...base, icon: "edit", label, mono: `${baseName(first)}${more}`, detail: item.paths.join("\n"), markdown: false, status: declined ? "neutral" : stepStatus(item), app: null };
+      return { ...base, icon: "edit", label, mono: `${baseName(first)}${more}`, detail: item.paths.join("\n"), markdown: false, status: declined ? "neutral" : stepStatus(item), app: null, files: item.paths.length > 0 ? item.paths : [first] };
     }
     case "file_search":
       return item.pattern

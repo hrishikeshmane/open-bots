@@ -47,11 +47,13 @@ import { classifyConnectorTool, connectorActionLabel, connectorTool, isConnector
 import { destinationShortLabel, safeText } from "./destination.ts";
 import { computerConfirmSummary, computerNavigateGates, isComputerConfirmApproval } from "./computer.ts";
 import { CODEX_READ_ONLY_SHELL_NOTE, shellCommandWrites } from "./shellWrites.ts";
+import { codexCommandResult, withCodexCall } from "./codexCalls.ts";
+import type { CodexCallResult } from "../control/codexBots.ts";
 import { draftEditable, type DraftEditable } from "./draftEdit.ts";
 import { displayRecipient, draftEditKey, draftEditKeyOfMessageId, draftNeedsFullInput, presentOutboundDraft, type OutboundDraft } from "./drafts.ts";
 import { baseName, dayCaption, dayKey, epochOf, formatClock, formatDuration } from "./format.ts";
 import { relativeAt } from "../routines/markers.ts";
-import { failureReply, mayBecomeQuiet, planLimitLabel, planLimitReply, quietReply } from "../routines/outcome.ts";
+import { failureReply, mayBecomeQuiet, planLimitLabel, planLimitReply, quietReply, withoutClosingQuietStart, withoutClosingToken } from "../routines/outcome.ts";
 import { ownerAttended, runOrigin, type RunOrigin } from "../handoffs/origin.ts";
 import type { DeliveredKind, HandoffRecord } from "../handoffs/record.ts";
 import { replyBlocks } from "./fenced.ts";
@@ -490,6 +492,14 @@ export interface FeedOptions {
    * …/computer` `pending.at(-1).summary`), for a confirm card whose call carries none (Codex drops it).
    */
   readonly computerPendingSummary?: string | null;
+  /**
+   * A Codex Bot's calls as the launcher read them from the rollout (`POST /v1/codex-bots/call-result`),
+   * by native call id: every file of a patch (cards and steps), how a command T3 never heard back
+   * about ended (codexCalls.ts).
+   */
+  readonly codexCalls?: ReadonlyMap<string, CodexCallResult> | null;
+  /** Model slug → its name as the server lists it ("openai.gpt-5.6-luna" → "GPT-5.6 Luna"), for the switch chip. */
+  readonly modelNames?: ReadonlyMap<string, string>;
   readonly approvalGate?: {
     readonly verdicts: ReadonlyMap<string, string | null>;
     /** Requests whose "Allow this session" the gate refuses (Allow once only). */
@@ -691,6 +701,7 @@ export function createBotFeedDeriver() {
   let previousByKey = new Map<string, BotFeedRow>();
   const stepCache = new WeakMap<ChatItem, { readonly outcome: string; readonly step: StepRow | null }>();
   const mergedCache = new WeakMap<ChatItem, { readonly input: ChatToolInput; readonly merged: ChatItem }>();
+  const codexCache = new WeakMap<ChatItem, { readonly call: CodexCallResult; readonly merged: ChatItem }>();
   // Permission forms shown without their remembering options (stable identity per request).
   const safeForms = new WeakMap<ChatPendingQuestion, ReturnType<typeof safePermissionForm>>();
   const safeRequests = new WeakMap<ChatPendingQuestion, ChatPendingQuestion>();
@@ -699,7 +710,7 @@ export function createBotFeedDeriver() {
     const isMemoryPath = options.isMemoryPath ?? defaultIsMemoryPath;
     const fullInputs = options.fullInputs;
     // A fetched full input replaces only `input`: status and output stay live (review round 1).
-    const items =
+    const fetched =
       fullInputs && fullInputs.size > 0
         ? chat.items.map((item) => {
             const input = item.kind === "tool" ? fullInputs.get(item.id) : undefined;
@@ -711,6 +722,19 @@ export function createBotFeedDeriver() {
             return merged;
           })
         : chat.items;
+    const codexCalls = options.codexCalls;
+    const items =
+      codexCalls && codexCalls.size > 0
+        ? fetched.map((item) => {
+            const call = item.nativeId === null ? undefined : codexCalls.get(item.nativeId);
+            if (call === undefined) return item;
+            const cached = codexCache.get(item);
+            if (cached && cached.call === call) return cached.merged;
+            const merged = withCodexCall(item, call);
+            codexCache.set(item, { call, merged });
+            return merged;
+          })
+        : fetched;
     const runsById = new Map(chat.runs.map((run) => [run.id, run]));
     const itemsByRun = new Map<string, Array<ChatItem>>();
     for (const item of items) {
@@ -782,10 +806,11 @@ export function createBotFeedDeriver() {
     const step = (item: ChatItem) => {
       if (foldedApprovals.has(item.id)) return null;
       const navigateGate = navigateGates.get(item.id) ?? null;
-      const outcome = item.kind === "approval" ? outcomeOf(item.requestId) : `${declined.get(item.id) ?? ""}${navigateGate === null ? "" : ` ${navigateGate}`}`;
+      const result = item.kind === "command" && item.nativeId !== null ? codexCommandResult(codexCalls?.get(item.nativeId)) : null;
+      const outcome = item.kind === "approval" ? outcomeOf(item.requestId) : `${declined.get(item.id) ?? ""}${navigateGate === null ? "" : ` ${navigateGate}`}${result === null ? "" : ` ${result}`}`;
       const cached = stepCache.get(item);
       if (cached && cached.outcome === outcome) return cached.step;
-      let value = stepFor(item, { requestOutcome: outcomeOf, declined: declined.get(item.id) ?? null, connectorCatalog: options.connectorCatalog ?? null, navigateGate });
+      let value = stepFor(item, { requestOutcome: outcomeOf, declined: declined.get(item.id) ?? null, connectorCatalog: options.connectorCatalog ?? null, navigateGate, result });
       const answered = answeredAt.get(item.id);
       const end = epochOf(item.completedAt);
       if (value !== null && value.durationMs !== null && answered !== undefined && end !== null) {
@@ -799,9 +824,15 @@ export function createBotFeedDeriver() {
     // Reply markers (routines/outcome.ts), for every run: a quiet final reply folds the run into
     // one chip (failures always show, so not in a failed run), a `[ROUTINE_FAILURE]` final reply is
     // a failure card, and a plan-limit notice is never the Bot's answer.
+    const routineOfRunId = new Map<string, string>();
+    for (const run of chat.runs) if (run.scheduledTaskId) routineOfRunId.set(run.id, run.scheduledTaskId);
+    for (const item of items) if (item.kind === "user" && item.scheduledTaskId && item.runId !== null) routineOfRunId.set(item.runId, item.scheduledTaskId);
     const finalReplies = new Map<string, Extract<ChatItem, { kind: "assistant" }>>();
     for (const item of items) if (item.kind === "assistant" && item.runId !== null && item.text.trim() !== "") finalReplies.set(item.runId, item);
-    const quietRuns = new Map<string, { readonly itemId: string; readonly note: string | null }>();
+    const quietRuns = new Map<string, { readonly itemId: string; readonly note: string | null; readonly preamble: string | null }>();
+    // Quiet replies in runs that can't fold (a failed step, a failed run): the run stays open, and
+    // the token reads as what it means, never as the Bot's words (CP-02).
+    const unfoldedQuiet = new Map<string, NonNullable<ReturnType<typeof quietReply>>>();
     const failedReplies = new Map<string, NonNullable<ReturnType<typeof failureReply>>>();
     for (const [runId, reply] of finalReplies) {
       const status = runsById.get(runId)?.status;
@@ -811,10 +842,13 @@ export function createBotFeedDeriver() {
         failedReplies.set(reply.id, failure);
         continue;
       }
-      const quiet = quietReply(reply.text);
+      // A lead-in then a closing token is quiet only in a routine's run (owner turns may quote it).
+      const quiet = quietReply(reply.text, { closing: routineOfRunId.has(runId) });
       // Never fold away a failure: not a failed run, and not one with a failed step inside.
       const failedStep = (itemsByRun.get(runId) ?? []).some((item) => step(item)?.status === "fail" || (item.kind === "error" && item.status === "failed"));
-      if (quiet && !failedStep && status !== "failed" && status !== "interrupted" && status !== "cancelled" && status !== "rolled_back") quietRuns.set(runId, { itemId: reply.id, note: quiet.note });
+      if (!quiet) continue;
+      if (!failedStep && status !== "failed" && status !== "interrupted" && status !== "cancelled" && status !== "rolled_back") quietRuns.set(runId, { itemId: reply.id, note: quiet.note, preamble: quiet.preamble });
+      else unfoldedQuiet.set(reply.id, quiet);
     }
     // A failed run's raw API error, which Claude records as the run's reply ("API Error (…): 400
     // The provided model identifier is invalid.", or its own sentence for a 404: "There's an issue
@@ -837,9 +871,6 @@ export function createBotFeedDeriver() {
       const title = (runId !== null ? options.runTitles?.[runId] : undefined) ?? (routineId !== null ? options.routineTitles?.get(routineId) : undefined);
       return title === undefined ? null : routineTitle(title);
     };
-    const routineOfRunId = new Map<string, string>();
-    for (const run of chat.runs) if (run.scheduledTaskId) routineOfRunId.set(run.id, run.scheduledTaskId);
-    for (const item of items) if (item.kind === "user" && item.scheduledTaskId && item.runId !== null) routineOfRunId.set(item.runId, item.scheduledTaskId);
     /** Runs folded into their quiet chip (not opened). */
     const foldedQuiet = new Set([...quietRuns.keys()].filter((runId) => !options.expandedRunIds.has(runId)));
     const quietChip = (runId: string, at: string | null, keyId: string, prompt: string | null) => {
@@ -926,7 +957,9 @@ export function createBotFeedDeriver() {
       }
       const input = tool?.kind === "tool" && tool.input.kind === "object" ? tool.input.value : null;
       // The shared policy says what is asked (never T3's "Ran command" placeholder) …
-      const shown = approvalDetail(approval, link);
+      // A Codex patch asks before T3 has its item (it makes one on item/completed): the files from the rollout.
+      const patchFiles = approval.requestKind === "file-change" && approval.nativeId !== null ? codexCalls?.get(approval.nativeId) : undefined;
+      const shown = approvalDetail(approval, link) ?? (patchFiles?.kind === "file-change" && patchFiles.paths.length > 0 ? { text: patchFiles.paths.join("\n"), isCommand: false } : null);
       // … and the card is never empty: a connector card names its action in the title.
       const detail = shown?.text ?? (tool?.kind === "command" ? NO_COMMAND_DETAIL : connector ? null : NO_DETAIL);
       // Fail closed (allowlist): "Allow this session" only for a native-linked, known non-connector
@@ -1023,7 +1056,7 @@ export function createBotFeedDeriver() {
         answers: viaQuestion ? { allow: viaQuestion.allow, deny: viaQuestion.deny } : null,
         // The gate's refusal (codex-bots) says why only Deny is offered; it wins over the other notes.
         note: viaQuestion && !viaQuestion.allow ? UNSAFE_FORM_NOTE : (gateRefusal ?? handoffNote ?? readOnlyShell ?? (approval.requestKind === "file-change" || tool?.kind === "file_change" ? FILE_CONTENT_NOTE : null)),
-        request: approvalRequestView(approval, link),
+        request: patchFiles?.kind === "file-change" && patchFiles.paths.length > 0 && link === null ? { ...approvalRequestView(approval, link), inputLabel: "Files", input: patchFiles.paths.join("\n") } : approvalRequestView(approval, link),
         toolItemId: tool?.id ?? null,
         needsFullInput: tool?.kind === "tool" && draftNeedsFullInput(tool.input),
         ended,
@@ -1195,13 +1228,22 @@ export function createBotFeedDeriver() {
             if (quiet.itemId === item.id) {
               // The quiet reply itself: a routine's chip already says it; an owner turn gets one here.
               if (!routineOfRunId.has(runId)) center(item, quietChip(runId, item.startedAt ?? item.updatedAt, item.id, null));
-              else if (!foldedQuiet.has(runId) && quiet.note) bot(item, runId, { kind: "assistant", key: `assistant:${item.id}`, itemId: item.id, messageId: item.messageId, runId, text: quiet.note, streaming: false, attachments: item.attachments, at: item.startedAt ?? item.updatedAt });
+              else if (!foldedQuiet.has(runId)) {
+                const words = [quiet.preamble, quiet.note].filter((part): part is string => part !== null).join("\n\n");
+                if (words !== "") bot(item, runId, { kind: "assistant", key: `assistant:${item.id}`, itemId: item.id, messageId: item.messageId, runId, text: words, streaming: false, attachments: item.attachments, at: item.startedAt ?? item.updatedAt });
+              }
               break;
             }
             if (foldedQuiet.has(runId)) break;
           }
           // While a reply streams, the start of a quiet token waits: the run may fold.
           if (streaming && mayBecomeQuiet(item.text)) break;
+          const openQuiet = unfoldedQuiet.get(item.id);
+          if (openQuiet) {
+            if (openQuiet.preamble) bot(item, runId, { kind: "assistant", key: `assistant:${item.id}`, itemId: item.id, messageId: item.messageId, runId, text: openQuiet.preamble, streaming: false, attachments: item.attachments, at: item.startedAt ?? item.updatedAt });
+            center(item, { kind: "chip", key: `chip:${item.id}`, icon: "quiet", text: "Nothing new", strong: null, detail: null, tone: "default", more: openQuiet.note, tag: "quiet-reply" });
+            break;
+          }
           const failure = failedReplies.get(item.id);
           if (failure) {
             if (failure.body) bot(item, runId, { kind: "assistant", key: `assistant:${item.id}`, itemId: item.id, messageId: item.messageId, runId, text: failure.body, streaming: false, attachments: item.attachments, at: item.startedAt ?? item.updatedAt });
@@ -1225,7 +1267,10 @@ export function createBotFeedDeriver() {
           // of the text where they were written (an unclosed one is hidden while it streams), read by
           // the one function the launcher's worker reads handoffs with (chat/fenced.ts `replyBlocks`).
           // The first text part keeps the reply's own key.
-          const split = replyBlocks(item.text, { streaming });
+          // A routine's reply never shows a closing token (nor its start while it streams).
+          const routineRun = runId !== null && routineOfRunId.has(runId);
+          const shown = !routineRun ? item.text : streaming ? withoutClosingQuietStart(item.text) : withoutClosingToken(item.text);
+          const split = replyBlocks(shown, { streaming });
           const parts = split.parts;
           const answered = options.handoffs?.answers.get(item.id) ?? null;
           if (!parts.some((part) => part.kind !== "text")) {
@@ -1563,7 +1608,7 @@ export function createBotFeedDeriver() {
           if (!isLiveItem(item)) pushStep(item);
           break;
         case "handoff":
-          center(item, { kind: "chip", key: `chip:${item.id}`, icon: "switch", text: "Switched to", strong: item.toModel ?? item.toProviderInstanceId, detail: null, tone: "default", more: null });
+          center(item, { kind: "chip", key: `chip:${item.id}`, icon: "switch", text: "Switched to", strong: (item.toModel ? (options.modelNames?.get(item.toModel) ?? item.toModel) : null) ?? item.toProviderInstanceId, detail: null, tone: "default", more: null });
           break;
         case "fork":
           center(item, { kind: "chip", key: `chip:${item.id}`, icon: "thread", text: "Forked into a new chat", strong: null, detail: null, tone: "default", more: null });

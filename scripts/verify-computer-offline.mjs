@@ -29,7 +29,10 @@
 //       the computer's own preview_* tools are not denied.
 //   (h) native Codex in a network namespace with only loopback, the generated config.toml: an
 //       enabled Bot sees the computer's tools and reaches the host, a disabled one gets "off",
-//       preview_confirm raises an approval (prompt) and preview_status does not.
+//       preview_confirm raises an approval (prompt) and preview_status does not. (h-late, CP-01)
+//       the Computer turned on while one app-server runs (T3 keeps one per instance): a loaded
+//       thread keeps its old MCP set (control), T3's session restart (thread/unsubscribe, then
+//       thread/resume) and a new thread get the computer's tools; off removes the table.
 //   (i) "Allow for this site": a browser-site rule saved by the real rules.mjs writer is consulted
 //       by the host (the supervisor's createSiteAllowed wiring), so opening that site needs no card;
 //       a cross-site form POST still asks though both sites are ruled. Controls: without the rule
@@ -993,6 +996,13 @@ async function offCheck() {
 // ------------------------------------------------------------------ (h) native Codex in a network namespace
 
 async function codexCheck() {
+  // CP-01: the config a running codex-bots had before the Computer was turned on (the route's own
+  // order: state, settings, config.toml), and the one after; the inner run swaps them mid-session.
+  await setComputerEnabled({ paths, botId: "cx-on", enabled: false, host, ensure });
+  const configOff = fs.readFileSync(path.join(paths.codexBotsDir, "config.toml"), "utf8");
+  await setComputerEnabled({ paths, botId: "cx-on", enabled: true, host, ensure });
+  const configOn = fs.readFileSync(path.join(paths.codexBotsDir, "config.toml"), "utf8");
+  check("h", "turning the last Codex Bot's Computer off removes [mcp_servers.computer] from config.toml, and on writes it back", !/\[mcp_servers\.computer\]/.test(configOff) && /\[mcp_servers\.computer\]/.test(configOn), configOff.split("\n").filter((line) => line.includes("computer")).join(" | ").slice(0, 300));
   const manifest = {
     bin: codex.bin,
     launchArgv: [...CODEX_LAUNCH_ARGV],
@@ -1004,6 +1014,8 @@ async function codexCheck() {
     off: botDir("cx-off"),
     port: CODEX_PORT,
     results: path.join(root, "codex-results.json"),
+    configOff,
+    configOn,
   };
   const file = path.join(root, "codex-manifest.json");
   fs.writeFileSync(file, JSON.stringify(manifest));
@@ -1026,6 +1038,13 @@ async function codexCheck() {
   check("h", "preview_confirm raises an approval first (prompt), then reaches the host, which refuses the made-up token", r.elicitations.some((text) => text.includes("preview_confirm")) && /isn't one this browser asked for/.test(r.outputs.h_confirm ?? ""), JSON.stringify({ out: r.outputs.h_confirm, elicitations: r.elicitations }));
   check("h", "the disabled Bot gets \"The computer is off for this Bot.\"", /The computer is off for this Bot\./.test(r.outputs.h_off ?? ""), JSON.stringify({ out: r.outputs.h_off ?? null, error: r.error ?? null, toolsByRequest: r.toolsByRequest, outputs: Object.keys(r.outputs) }));
   check("h", "only the loopback stub was asked (model requests, no model)", r.modelRequests > 0 && r.modelRequests <= 6, String(r.modelRequests));
+  // CP-01: the Computer turned on while codex-bots' app-server runs (T3 keeps one per instance).
+  const late = r.late ?? {};
+  const counts = late.toolsByRequest ?? [];
+  const detail = JSON.stringify(late).slice(0, 500);
+  check("h-late", "control: a thread started before the Computer was on has no computer tools, and its next turn on the loaded thread still has none (why the launcher restarts the Bot's quiet sessions)", counts.length >= 2 && counts[0] === 0 && counts[1] === 0, detail);
+  check("h-late", "T3's session restart (thread/unsubscribe, then thread/resume) gives the next turn the computer's tools, with no app-server restart", counts.length >= 3 && counts[2] === [...READ, ...ACT, ...CONFIRM].length, detail);
+  check("h-late", "a new chat (thread/start) on the same app-server gets the computer's tools", counts.length >= 4 && counts[3] === [...READ, ...ACT, ...CONFIRM].length, detail);
 }
 
 async function innerCodex(m) {
@@ -1076,5 +1095,39 @@ async function innerCodex(m) {
       if (out !== null) result.outputs[id] = out;
     }
   }
+  // CP-01: one app-server across the switch, as T3 runs codex-bots: a thread before it, a turn on
+  // the loaded thread after it, T3's restart path (provider-session.detach: thread/unsubscribe; the
+  // next turn: thread/resume), then a new thread.
+  result.late = await lateComputer(m, { AppServer, requestTools, startResponsesStub, T3_THREAD_CONFIG, done });
   fs.writeFileSync(m.results, JSON.stringify(result));
+}
+
+async function lateComputer(m, { AppServer, requestTools, startResponsesStub, T3_THREAD_CONFIG, done }) {
+  const configFile = path.join(m.codexHome, "config.toml");
+  const late = { steps: [] };
+  fs.writeFileSync(configFile, m.configOff, { mode: 0o600 });
+  const stub = await startResponsesStub({ port: m.port, turns: [done, done, done, done] });
+  const server = await AppServer.start({ bin: m.bin, args: m.launchArgv, env: { PATH: m.builtPath, HOME: m.linkHome, CODEX_HOME: m.codexHome, CODEX_INTERNAL_ORIGINATOR_OVERRIDE: "T3 Code", ...m.managedEnv }, answer: () => ({}) });
+  const step = (name, response) => late.steps.push(`${name}: ${response?.error ? response.error.message ?? "error" : response?.timeout ? "timeout" : "ok"}`);
+  try {
+    const first = await server.startThread({ cwd: m.on });
+    step("thread/start", first);
+    if (!first.error) {
+      step("turn 1", await server.runTurn({ threadId: first.threadId, cwd: m.on, text: "before" }));
+      fs.writeFileSync(configFile, m.configOn, { mode: 0o600 });
+      step("turn 2", await server.runTurn({ threadId: first.threadId, cwd: m.on, text: "loaded" }));
+      step("thread/unsubscribe", await server.request("thread/unsubscribe", { threadId: first.threadId }));
+      step("thread/resume", await server.request("thread/resume", { threadId: first.threadId, excludeTurns: true, cwd: m.on, config: { ...T3_THREAD_CONFIG } }));
+      step("turn 3", await server.runTurn({ threadId: first.threadId, cwd: m.on, text: "resumed" }));
+      const second = await server.startThread({ cwd: m.on });
+      step("thread/start (new chat)", second);
+      if (!second.error) step("turn 4", await server.runTurn({ threadId: second.threadId, cwd: m.on, text: "new chat" }));
+    }
+  } finally {
+    await server.close();
+    await stub.close();
+    fs.writeFileSync(configFile, m.configOn, { mode: 0o600 });
+  }
+  late.toolsByRequest = stub.modelRequests().map((_, index) => requestTools(stub, index).filter((name) => name.startsWith("mcp__computer/")).length);
+  return late;
 }

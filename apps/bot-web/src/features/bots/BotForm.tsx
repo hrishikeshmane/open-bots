@@ -5,7 +5,7 @@
  */
 import type { BotDraft, DraftIssues } from "@open-bots/bot-kit/bots";
 import { SECTION_MAX, TAG_MAX } from "@open-bots/bot-kit/domain";
-import { modelCostHints } from "@open-bots/bot-kit/prefs";
+import { modelCostHints, movedBotModel } from "@open-bots/bot-kit/prefs";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@open-bots/bot-ui/components/collapsible";
 import { Input } from "@open-bots/bot-ui/components/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@open-bots/bot-ui/components/select";
@@ -97,6 +97,8 @@ export function BotForm(props: {
   readonly sectionHint?: ReactNode;
   /** The models that completed a turn here (usage `provenModels`), or null while unknown: the hints' plan wording. */
   readonly provenModels?: ReadonlySet<string> | null;
+  /** A new Bot: a provider switch starts on the recommended model, an existing one moves to the lightest (`movedBotModel`). */
+  readonly creating?: boolean;
   /** Create: the short form, everything else under "More options" (simplify-v04 change 8). */
   readonly fold?: boolean;
   /** Extra blocks at the end of "More options" (the create page's First chat). */
@@ -172,7 +174,7 @@ export function BotForm(props: {
           onValueChange={(value: string | null) => {
             const next = props.providers.find((choice) => choice.instanceId === value);
             if (!next) return;
-            const model = (next.models.find((candidate) => candidate.isDefault) ?? next.models[0])?.slug ?? "default";
+            const model = movedBotModel(next.models, { proven: props.provenModels ?? null, creating: props.creating === true });
             onChange({ model: { instanceId: next.instanceId, model } });
           }}
           value={draft.model.instanceId || null}

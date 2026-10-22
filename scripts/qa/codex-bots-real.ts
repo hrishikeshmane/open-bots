@@ -2,7 +2,10 @@
 // Real Codex turns on the hardened codex-bots instance (docs/hld/codex-bots.md §9.2), on a PRIVATE
 // throwaway T3: this checkout's launcher, a scratch state dir under the dev root (Codex refuses
 // its helper aliases in a CODEX_HOME under /tmp), T3 on --t3-port and its control API on
-// --control-port. Never the shared :4773/:4779 or the user's 3773/3774.
+// --control-port. Never the shared :4773/:4779 or the user's 3773/3774. The launcher runs with
+// --with-claude --with-codex (a dev launcher keeps both Bots instances off without them) and the dev
+// root's host.env; the offline suite's Codex stamp is copied in when it names this host's Codex
+// (scripts/lib/privateStack.mjs), so the stack reads as this machine does.
 //
 //   node scripts/ws.mjs build @open-bots/bot-web                              # the production build (B1)
 //   OPEN_BOTS_WEB_PORT=5221 npm run preview:web &        # this checkout's bot-web
@@ -36,6 +39,8 @@ import { CODEX_BOTS_INSTANCE_ID, type CodexApprovalCheck } from "../../packages/
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 // @ts-ignore: plain JS helper
 import { reapProcessesUnder } from "../lib/codexOffline.mjs";
+// @ts-ignore: plain JS helper
+import { devRootHostEnv, seedScratchCodexStamp } from "../lib/privateStack.mjs";
 import { checkCodexApproval } from "../../packages/t3-adapter/src/thread.ts";
 import type { ChatItem, ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 
@@ -69,6 +74,7 @@ const scratch = resume ?? fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, 
 fs.chmodSync(scratch, 0o700);
 const env = {
   ...process.env,
+  ...(devRootHostEnv() as Record<string, string>),
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
   OPEN_BOTS_T3_PORT: values["t3-port"]!,
@@ -81,7 +87,8 @@ delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_PORT;
 delete (env as Record<string, string | undefined>).CODEX_HOME;
 const openbots = (...args: Array<string>) =>
   execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
-const serverArgs = ["--no-web", "--port", values["t3-port"]!, "--control-port", values["control-port"]!];
+// Both Bots instances on: without the flags a dev launcher registers them off at every start.
+const serverArgs = ["--no-web", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--with-claude", "--with-codex"];
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const settle = () => sleep(300);
@@ -216,6 +223,8 @@ const pairing = (): ReadonlyArray<Step> => {
 };
 /** Picks a provider (and, when given, a model) in BotForm's selects by the option's leading text. */
 const pickProvider = (label: string, model: string | null): ReadonlyArray<Step> => [
+  // The provider sits under More options (v0.4 M5 part B): open it when it's folded.
+  { eval: `(async () => { if (!document.querySelector("[data-testid=bot-provider]")) { document.querySelector("[data-testid=more-options-toggle]")?.click(); await new Promise((r) => setTimeout(r, 800)); } if (!document.querySelector("[data-testid=bot-provider]")) throw new Error("no provider select under More options"); return true; })()` },
   { eval: pointer(q("[data-testid=bot-provider]")) },
   { sleep: 500 },
   { eval: pointer(`[...document.querySelectorAll('[role=option]')].find((o) => o.textContent.startsWith(${JSON.stringify(label)}))`) },
@@ -324,6 +333,8 @@ try {
   say(`private T3 on :${values["t3-port"]}, control API :${values["control-port"]} (state ${scratch})`);
   // T3's built-in codex and claudeAgent are off in every OpenBots T3 (the launcher writes them
   // off before T3 starts, FOUNDATION §11g); the setup check below confirms it.
+  const seeded = seedScratchCodexStamp(scratch, env) as { seeded: boolean; reason: string | null; binary: string | null };
+  info("setup: the offline suite's Codex stamp, from the dev root", seeded.seeded ? `copied (${seeded.binary})` : `not copied: ${seeded.reason}`);
   openbots("start", ...serverArgs);
   const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim() });
   t3Token = (JSON.parse(openbots("token", "--json")) as { token: string }).token;
@@ -334,8 +345,7 @@ try {
   };
 
   // ---- setup in bot-web: both Bots instances (no model) ---------------------------------------
-  // Also on --resume: a dev launcher start switches a set-up claude-bots and codex-bots off
-  // (no --with-claude / --with-codex, which would also turn on T3's built-in claudeAgent); Set up turns them back on.
+  // Also on --resume: Set up is idempotent (the launcher's ensure, then T3's instance).
   const setup = await browseSettled(
     "setup",
     [
@@ -373,6 +383,9 @@ try {
     codexHome: codexInfo.value.codexHome,
     sandbox: codexInfo.value.sandbox,
   });
+  // Seeded or not, the private launcher's own comparison decides (codexVerify.mjs codexVerifyStatus).
+  if (seeded.seeded) check("setup: the stamp names the Codex this stack runs (no \"Allow once only\" warning)", codexInfo.value.verified.state === "verified", codexInfo.value.verified);
+  else info("setup: Codex approvals", codexInfo.value.verified);
   info("setup: codex-bots report", { codex: codexInfo.value.codex, kept: codexInfo.value.keptConfigKeys, dropped: codexInfo.value.droppedConfigKeys, problems: codexInfo.value.problems, changed: codexInfo.value.configChanged, auth: codexInfo.value.authFilePresent });
   const providers = await withT3Script(t3(), (client) => client.providers);
   const builtIns = providers.filter((provider) => (provider.instanceId === "codex" || provider.instanceId === "claudeAgent") && provider.enabled);

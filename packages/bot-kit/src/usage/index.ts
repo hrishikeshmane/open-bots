@@ -50,7 +50,8 @@ export function primaryWindow(windows: ReadonlyArray<PlanWindowView>): PlanWindo
 
 function unavailableNote(account: PlanAccountView): string | null {
   if (account.windows.length > 0) return null;
-  if (account.unavailable?.reason === "unsupported" || account.authType === "bedrock" || account.authType === "apiKey") {
+  // Bedrock bills by token, never a plan: "bedrock" for Claude, "amazonBedrock" for Codex (review R3).
+  if (account.unavailable?.reason === "unsupported" || account.authType === "bedrock" || account.authType === "amazonBedrock" || account.authType === "apiKey") {
     // T3's words: the provider row above already names the login.
     return "Usage isn't reported for this account.";
   }
@@ -85,6 +86,12 @@ export function selectPlanMeter(
   };
 }
 
+/** One instance's own meter (Settings › Providers, CP-08): its account, else null (T3 reports none for it). */
+export function instancePlanMeter(plan: PlanUsageView | null, instanceId: string): PlanMeter | null {
+  const own = plan?.accounts.filter((account) => account.instanceId === instanceId) ?? [];
+  return plan === null || own.length === 0 ? null : selectPlanMeter({ ...plan, accounts: own });
+}
+
 const segments = (path: string) => path.split("/").filter(Boolean);
 
 /**
@@ -109,6 +116,8 @@ export interface BotsUsage {
   readonly matched: boolean;
   readonly tokens: number;
   readonly costUsd: number;
+  /** Some matched bucket has a price (Codex models on Bedrock can have none: no cost to show then). */
+  readonly priced: boolean;
   readonly sessions: number;
 }
 
@@ -126,6 +135,7 @@ export function botsUsage(summary: UsageSummaryView, botsDirs: ReadonlyArray<str
     matched: buckets.length > 0 || sources.length > 0,
     tokens: buckets.reduce((total, bucket) => total + bucket.tokens.uncachedInput + bucket.tokens.cachedInput + bucket.tokens.cacheCreation + bucket.tokens.output, 0),
     costUsd: buckets.reduce((total, bucket) => total + bucket.costUsd, 0),
+    priced: buckets.some((bucket) => bucket.costSource !== "unpriced"),
     sessions: sources.reduce((total, source) => total + source.distinctSessions, 0),
   };
 }

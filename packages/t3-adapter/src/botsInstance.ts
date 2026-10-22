@@ -42,43 +42,97 @@ export function botProviderRefusal(instanceId: string, options: { readonly dev?:
 export const BOT_RUNTIME_MODE = RUNTIME_MODES.supervised;
 
 /**
- * Instance variables the launcher manages (control API `providerEnvironment`; the launcher's
+ * Instance variables the launcher always manages (control API `providerEnvironment`; the launcher's
  * sandbox.mjs MANAGED_BOTS_ENVIRONMENT lists the same): `PATH`, which it builds (its checked
  * bwrap/socat, root-owned system dirs, node's and claude's dirs; nothing else a Bot could plant a
  * program in; T3 SETS an instance variable, no `$PATH` expansion, so the launcher sends the whole
  * value); with the dedicated `$HOME` the pointers to the user's AWS profiles (`AWS_CONFIG_FILE`,
  * `AWS_SHARED_CREDENTIALS_FILE`); and `TMPDIR`/`CLAUDE_CODE_TMPDIR`, the Bots' temp root (never
- * the user's `/tmp/claude-<uid>`). A managed name the launcher stops sending is removed. Only
- * these names are taken from the launcher's list: the host's own (`$OPEN_BOTS_HOME_POINTERS`,
- * `$OPEN_BOTS_PROVIDER_ENV`) are written by the launcher at its start and stay as the instance's.
+ * the user's `/tmp/claude-<uid>`). One of these names the launcher stops sending is removed. Every
+ * other name in the launcher's list (the host's `$OPEN_BOTS_HOME_POINTERS` and
+ * `$OPEN_BOTS_PROVIDER_ENV`) is managed too while the launcher sends it (`managedEnvironmentNames`),
+ * as the launcher's own start-time write treats it (t3Settings.mjs withManagedEnvironment): Set up
+ * and a launcher start write the same instance. Such an extra name the operator later drops from
+ * those variables is NOT removed: it stays on the instance as the user's own and is never flagged
+ * (the launcher's start keeps it too). Only the fixed names above are always reconciled.
  */
 export const MANAGED_BOTS_ENVIRONMENT: ReadonlyArray<string> = ["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "TMPDIR", "CLAUDE_CODE_TMPDIR"];
-const managedName = (name: string) => MANAGED_BOTS_ENVIRONMENT.includes(name);
 
 /**
- * The bots instance environment: the instance's own entries (a user's variables, secrets kept
- * redacted) without the managed names, then the launcher's managed entries.
+ * Names no launcher list may set on a Bots instance, refused here again (sandbox.mjs
+ * RESERVED_ENV_NAMES and LOADER_ENV_NAME): the homes T3 sets per instance, and the names that
+ * change how a program loads or which startup file a shell runs.
  */
+const NEVER_MANAGED = new Set(["HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "ZDOTDIR"]);
+const LOADER_NAME = /^(LD_|DYLD_)|^(NODE_OPTIONS|BASH_ENV|ENV)$/;
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * Why the launcher's list `managed` can't be applied at all, or null. Our launcher never sends an
+ * invalid, home or loader name (sandbox.mjs extraEnvPairs drops them), so one proves the answer did
+ * not come from it (another install's, or anything else on a loopback port): fail closed, nothing
+ * of it (its PATH neither) reaches T3.
+ */
+export function launcherEnvironmentRefusal(managed: ReadonlyArray<InstanceEnvironmentEntry>): string | null {
+  const refused = [...new Set(managed.map((entry) => entry.name).filter((name) => !ENV_NAME.test(name) || NEVER_MANAGED.has(name) || LOADER_NAME.test(name)))];
+  if (refused.length === 0) return null;
+  return `The launcher's answer sets ${refused.map((name) => JSON.stringify(name)).join(", ")}, which OpenBots' launcher never sends, so the Bots instance was not changed. Pair again with a link from this computer's \`openbots pair\`.`;
+}
+
+/**
+ * The names an instance's managed environment covers: `fixed` (the instance's always-managed
+ * names) and every name of the launcher's list `managed` (checked by `launcherEnvironmentRefusal`
+ * first). Only the launcher's list adds names; never the browser's or the user's environment.
+ */
+export function managedEnvironmentNames(fixed: ReadonlyArray<string>, managed: ReadonlyArray<InstanceEnvironmentEntry>): ReadonlySet<string> {
+  return new Set([...fixed, ...managed.map((entry) => entry.name)]);
+}
+
+/**
+ * An instance environment with the launcher's: `current`'s own entries (a user's variables,
+ * secrets kept redacted) without the managed names, then the launcher's managed entries. Throws
+ * when the list is refused (`launcherEnvironmentRefusal`): no partial environment.
+ */
+export function withLauncherEnvironment(
+  fixed: ReadonlyArray<string>,
+  current: ReadonlyArray<InstanceEnvironmentEntry>,
+  managed: ReadonlyArray<InstanceEnvironmentEntry>,
+): ReadonlyArray<InstanceEnvironmentEntry> {
+  const refusal = launcherEnvironmentRefusal(managed);
+  if (refusal !== null) throw new Error(refusal);
+  const names = managedEnvironmentNames(fixed, managed);
+  return [...current.filter((entry) => !names.has(entry.name)), ...managed.filter((entry) => names.has(entry.name)).map((entry) => ({ name: entry.name, value: entry.value }))];
+}
+
+/** `current` carries exactly the launcher's managed entries (and no other fixed managed name); never for a refused list. */
+export function launcherEnvironmentMatches(
+  fixed: ReadonlyArray<string>,
+  current: ReadonlyArray<{ readonly name: string; readonly value?: string }>,
+  managed: ReadonlyArray<InstanceEnvironmentEntry>,
+): boolean {
+  if (launcherEnvironmentRefusal(managed) !== null) return false;
+  const names = managedEnvironmentNames(fixed, managed);
+  const key = (entries: ReadonlyArray<{ readonly name: string; readonly value?: string }>) =>
+    JSON.stringify(
+      entries
+        .filter((entry) => names.has(entry.name))
+        .map((entry) => [entry.name, entry.value ?? null])
+        .sort(),
+    );
+  return key(current) === key(managed);
+}
+
+/** The bots instance environment (`withLauncherEnvironment` with MANAGED_BOTS_ENVIRONMENT). */
 export function botsInstanceEnvironment(
   current: ReadonlyArray<InstanceEnvironmentEntry>,
   managed: ReadonlyArray<InstanceEnvironmentEntry>,
 ): ReadonlyArray<InstanceEnvironmentEntry> {
-  return [
-    ...current.filter((entry) => !managedName(entry.name)),
-    ...managed.filter((entry) => managedName(entry.name)).map((entry) => ({ name: entry.name, value: entry.value })),
-  ];
+  return withLauncherEnvironment(MANAGED_BOTS_ENVIRONMENT, current, managed);
 }
 
-/** The instance already carries exactly the launcher's managed entries (and no other managed name). */
+/** The bots instance already carries exactly the launcher's managed entries. */
 export function botsEnvironmentMatches(current: ReadonlyArray<InstanceEnvironmentEntry>, managed: ReadonlyArray<InstanceEnvironmentEntry>): boolean {
-  const key = (entries: ReadonlyArray<InstanceEnvironmentEntry>) =>
-    JSON.stringify(
-      entries
-        .filter((entry) => managedName(entry.name))
-        .map((entry) => [entry.name, entry.value])
-        .sort(),
-    );
-  return key(current) === key(managed);
+  return launcherEnvironmentMatches(MANAGED_BOTS_ENVIRONMENT, current, managed);
 }
 
 /**

@@ -42,8 +42,9 @@ function builtInInstanceEntry(instanceId, home) {
 /**
  * An instance `environment` (T3's `[{ name, value, sensitive? }]`) with the launcher's managed
  * entries in place of every managed name (sandbox.mjs MANAGED_BOTS_ENVIRONMENT, the adapter's
- * botsInstanceEnvironment) and every name of the host's `$OPEN_BOTS_HOME_POINTERS` and
- * `$OPEN_BOTS_PROVIDER_ENV` (`env`): the user's own variables and secrets stay as they are.
+ * botsInstanceEnvironment, which also takes every name the launcher's list sends) and every name
+ * of the host's `$OPEN_BOTS_HOME_POINTERS` and `$OPEN_BOTS_PROVIDER_ENV` (`env`): the user's own
+ * variables and secrets stay as they are.
  */
 export function withManagedEnvironment(current, managed, names = MANAGED_BOTS_ENVIRONMENT, env = process.env) {
   const all = new Set([...names, ...extraEnvironmentNames(env)]);
@@ -175,7 +176,9 @@ export function launcherT3Settings(settings, { dev = null, models = null, builtI
   for (const id of BUILT_IN_INSTANCES) instances[id] = builtInInstanceEntry(id, isRecord(builtInHomes) ? builtInHomes[id] : undefined);
   // The bots instance's managed environment as of this start (its PATH, and with the dedicated
   // $HOME the pointers to the user's AWS profiles and tools: sandbox.mjs botsProviderEnvironment),
-  // so it never runs a start behind what the launcher's T3 needs; bot-web's Set up writes the same.
+  // so it never runs a start behind what the launcher's T3 needs. bot-web's Set up writes the same
+  // names and values: the adapter registers every name of this list (botsInstance.ts
+  // managedEnvironmentNames), so a start leaves Set up's entry as it is (test/t3Settings.test.mjs).
   if (Array.isArray(botsEnvironment) && isRecord(instances["claude-bots"])) {
     instances["claude-bots"] = { ...instances["claude-bots"], environment: withManagedEnvironment(instances["claude-bots"].environment, botsEnvironment, MANAGED_BOTS_ENVIRONMENT, env) };
   }

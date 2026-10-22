@@ -1,5 +1,6 @@
-// After the launcher rewrote a Bot's AGENTS.md (personaRefresh.mjs): the Bot's threads restart
-// their provider sessions, so the next turn reads it. Claude and Codex load instruction files
+// After the launcher rewrote a Bot's AGENTS.md (personaRefresh.mjs), or turned its Computer on or
+// off (computerApi.mjs, CP-01): the Bot's threads restart their provider sessions, so the next turn
+// reads it. Claude and Codex load instruction files
 // when a session starts, and T3 keeps the session between turns (real-Claude QA RC-02).
 //
 // The same machinery bot-web uses after a save (lib/bots/sessions.tsx), from the launcher's side:
@@ -38,11 +39,11 @@ export function createSessionRestarter({ connect, schedule = defaultSchedule, re
         return { restarted: done, later: busy };
       }));
     } catch (error) {
-      log(`persona refresh: couldn't reach the server to restart sessions (${error?.message ?? error}); trying again later`);
+      log(`session restart: couldn't reach the server to restart sessions (${error?.message ?? error}); trying again later`);
     }
     if (later.length > 0) {
       const delay = retryMs[round];
-      if (delay === undefined) log(`persona refresh: ${later.length} chat(s) stayed busy; their sessions pick up the new AGENTS.md when the server ends them (30 idle minutes)`);
+      if (delay === undefined) log(`session restart: ${later.length} chat(s) stayed busy; their sessions pick up the change (a new AGENTS.md, the Computer) when the server ends them (30 idle minutes)`);
       else schedule(() => void attempt(later, round + 1), delay);
     }
     return { restarted, later };

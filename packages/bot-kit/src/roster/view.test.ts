@@ -534,3 +534,21 @@ describe("handoffs in the roster (QA v0.2 design note; Fable as-built r1)", () =
     expect(toRosterRow(bot("a", { handoffs: null })).handoffWaiting).toBe(false);
   });
 });
+
+describe("the row's preview reads as the chat does (CP-09)", () => {
+  const last = (role: "user" | "assistant", text: string) => statusLine(thread({ lastMessage: { role, text } }));
+  const block = '```openbots-handoff\n{"to":"openbot","task":"Draft a two-line welcome note for new analysts."}\n```';
+
+  it("drops a handoff block's JSON and shows the words around it (shot 47)", () => {
+    expect(last("assistant", `${block}\n\nCheers`)).toBe("Cheers");
+    expect(last("assistant", `I'll ask OpenBot.\n\n${block}`)).toBe("I'll ask OpenBot.");
+    expect(last("assistant", block)).toBe("Handed off a task");
+    expect(last("assistant", '```openbots-routine\n{"title":"Digest"}\n```')).toBe("Proposed a routine");
+    expect(last("assistant", "Plain reply")).toBe("Plain reply");
+  });
+
+  it("shows your attached files by name, never the [file] marker", () => {
+    expect(last("user", "What do the notes say?\n\n[file] inbox/psd3-notes.txt · Text · 128 B")).toBe("You: What do the notes say?");
+    expect(last("user", "[file] inbox/psd3-notes.txt · Text · 128 B\n[file] inbox/chart.png · PNG image · 2 KB")).toBe("You: psd3-notes.txt, chart.png");
+  });
+});

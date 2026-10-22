@@ -99,7 +99,9 @@ describe("quiet runs", () => {
   it("never hide a failed run, and wait while the token streams", () => {
     const failed = chat([routineMessage(), say("NO_REPLY")], { runs: [{ id: "r1", ordinal: 1, status: "failed", userMessageId: "m", requestedAt: T0, startedAt: T0, completedAt: at(60), workStartedAt: T0, queueHeld: false, scheduledTaskId: "task-1" }] });
     expect(chips(derive(failed))[0]).toMatchObject({ icon: "routine", strong: "Morning scan" });
-    expect(derive(failed).some((row) => row.kind === "assistant")).toBe(true);
+    // The run stays open, and the token reads as what it means, never as the Bot's words.
+    expect(chips(derive(failed)).find((row) => row.tag === "quiet-reply")).toMatchObject({ text: "Nothing new" });
+    expect(derive(failed).some((row) => row.kind === "assistant")).toBe(false);
     const streaming = chat([routineMessage(), say("NO_RE", { streaming: true })], {
       runs: [{ id: "r1", ordinal: 1, status: "running", userMessageId: "m", requestedAt: T0, startedAt: T0, completedAt: null, workStartedAt: T0, queueHeld: false, scheduledTaskId: "task-1" }],
       activity: { working: true, workStartedAt: T0, runStatus: "running", activeRunId: "r1", interruptibleRunId: "r1", lastError: null },
@@ -127,6 +129,79 @@ describe("quiet never hides a failure", () => {
     const rows = derive(chat([routineMessage(), say("[SILENT]\n\nTwo things changed:\n- Ana wants the Q4 numbers\n- the offsite moved")]));
     expect(rows.some((row) => row.kind === "chip" && row.tag === "quiet")).toBe(false);
     expect(rows.some((row) => row.kind === "assistant")).toBe(true);
+  });
+});
+
+describe("a Codex quiet run (CP-02, shot 62)", () => {
+  // The shape T3's Codex adapter writes: a commentary-phase preamble message, a `cat` command,
+  // then the final-answer message; Codex may also put the lead-in in the final message itself.
+  const preamble = "I'll check the saved owner context and current workspace status, then report only anything that needs your attention.";
+  const cat = (failed: boolean) => item("command", { title: "cat", command: "/bin/zsh -lc 'cat USER.md MEMORY.md'", program: "cat", exitCode: failed ? 1 : 0, failed, outputOmitted: false, workspacePreparation: false, status: failed ? "failed" : "completed" });
+  const codexChat = (items: ReadonlyArray<ChatItem>) => chat(items, { model: { instanceId: "codex-bots", model: "openai.gpt-5.6-luna" } as never });
+  const texts = (rows: ReadonlyArray<BotFeedRow>) => rows.flatMap((row) => (row.kind === "assistant" ? [row.text] : []));
+
+  it("folds a preamble, a command and a closing NO_REPLY into the quiet chip", () => {
+    for (const items of [
+      [routineMessage(), say(preamble), cat(false), say("NO_REPLY")],
+      [routineMessage(), cat(false), say(`${preamble}\n\nNO_REPLY`)],
+    ]) {
+      const rows = derive(codexChat(items));
+      expect(kinds(rows)).toEqual(["caption", "chip"]);
+      expect(chips(rows)[0]).toMatchObject({ tag: "quiet", strong: "Morning scan", after: ": nothing new" });
+      const open = derive(codexChat(items), { expandedRunIds: new Set(["r1"]) });
+      expect(texts(open)).toEqual([preamble]);
+    }
+  });
+
+  it("keeps a run with a failed command open, but never shows the token as the Bot's words", () => {
+    for (const items of [
+      [routineMessage(), say(preamble), cat(true), say("NO_REPLY")],
+      [routineMessage(), cat(true), say(`${preamble}\n\nNO_REPLY`)],
+    ]) {
+      const rows = derive(codexChat(items));
+      expect(rows.some((row) => row.kind === "chip" && row.tag === "quiet")).toBe(false);
+      expect(rows.find((row) => row.kind === "worked")).toMatchObject({ failed: true });
+      expect(texts(rows)).toEqual([preamble]);
+      expect(JSON.stringify(rows)).not.toContain("NO_REPLY");
+      expect(chips(rows).find((row) => row.tag === "quiet-reply")).toMatchObject({ icon: "quiet", text: "Nothing new" });
+    }
+  });
+});
+
+describe("a reply that ends in the token is still a reply (review R1)", () => {
+  const ownerRun = [{ id: "r1", ordinal: 1, status: "completed", userMessageId: "m", requestedAt: T0, startedAt: T0, completedAt: at(60), workStartedAt: T0, queueHeld: false }];
+  const handoffBlock = '```openbots-handoff\n{"to":"openbot","task":"Draft the welcome note."}\n```';
+  const texts = (rows: ReadonlyArray<BotFeedRow>) => rows.flatMap((row) => (row.kind === "assistant" ? [row.text] : []));
+
+  it("an owner turn shows the whole answer, token included, never only a chip", () => {
+    for (const text of ["When nothing's new I answer with just:\n\nNO_REPLY", "You have 2 new emails from Alice.\n\nNO_REPLY", "I'll check the inbox.\n\nNO_REPLY"]) {
+      const rows = derive(chat([ownerMessage("What do you answer?"), say(text)], { runs: ownerRun as never }));
+      expect(chips(rows).some((row) => row.tag === "quiet"), text).toBe(false);
+      expect(texts(rows)).toEqual([text]);
+    }
+    const rows = derive(chat([ownerMessage("Hand it over"), say(`${handoffBlock}\n\nNO_REPLY`)], { runs: ownerRun as never }));
+    expect(rows.some((row) => row.kind === "handoff")).toBe(true);
+  });
+
+  it("a routine's report or card never folds; the token line is dropped from it", () => {
+    const report = derive(chat([routineMessage(), say("You have 2 new emails from Alice.\n\nNO_REPLY")]));
+    expect(chips(report).some((row) => row.tag === "quiet")).toBe(false);
+    expect(texts(report)).toEqual(["You have 2 new emails from Alice."]);
+    const card = derive(chat([routineMessage(), say(`${handoffBlock}\n\nNO_REPLY`)]));
+    expect(chips(card).some((row) => row.tag === "quiet")).toBe(false);
+    expect(card.some((row) => row.kind === "handoff")).toBe(true);
+    expect(JSON.stringify(card)).not.toContain("NO_REPLY");
+  });
+});
+
+describe("a model switch (CP-08, shot 61)", () => {
+  it("names the model as the server lists it, never its slug", () => {
+    const switched = item("handoff", { toModel: "openai.gpt-5.6-luna", toProviderInstanceId: "codex-bots" });
+    const named = chips(derive(chat([switched]), { modelNames: new Map([["openai.gpt-5.6-luna", "GPT-5.6 Luna"]]) }));
+    expect(named[0]).toMatchObject({ icon: "switch", text: "Switched to", strong: "GPT-5.6 Luna" });
+    // Not listed (anymore): the slug, as before; no model at all: the instance.
+    expect(chips(derive(chat([switched])))[0]).toMatchObject({ strong: "openai.gpt-5.6-luna" });
+    expect(chips(derive(chat([item("handoff", { toModel: null, toProviderInstanceId: "codex-bots" })])))[0]).toMatchObject({ strong: "codex-bots" });
   });
 });
 

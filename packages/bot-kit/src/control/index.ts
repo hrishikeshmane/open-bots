@@ -8,7 +8,7 @@
  * `@open-bots/bot-kit/domain` (decodeBotState).
  */
 import { revealText } from "../bots/hidden.ts";
-import { normalizeCodexApprovalCheck, normalizeCodexBotsInfo, type CodexApprovalCheckResult, type CodexBotsInfo } from "./codexBots.ts";
+import { normalizeCodexApprovalCheck, normalizeCodexBotsInfo, normalizeCodexCallResult, normalizeCodexCallResults, type CodexApprovalCheckResult, type CodexBotsInfo, type CodexCallResult } from "./codexBots.ts";
 import type { DeviceClaim, DeviceCode, DeviceRevoked, DeviceSelf, DeviceView, RemoteStatus } from "./devices.ts";
 import type { BotLimitsPatch, BotLimitsResponse, LimitsOverview, LimitValues } from "../limits/index.ts";
 import type { RoutineClockEntry } from "../routines/clock.ts";
@@ -1232,6 +1232,16 @@ export function makeControlClient(options: ControlClientOptions) {
       const result = await call<unknown>("POST", "/v1/codex-bots/approval-check", { json: input });
       return result.ok ? { ok: true, value: normalizeCodexApprovalCheck(result.value) } : result;
     },
+    /** What a Codex Bot's call did (a patch's files, a command's exit code), from its rollout; null: no such call of this Bot. */
+    codexCallResult: async (input: { readonly callId: string; readonly folder: string }): Promise<ControlResult<CodexCallResult | null>> => {
+      const result = await call<unknown>("POST", "/v1/codex-bots/call-result", { json: input });
+      return result.ok ? { ok: true, value: normalizeCodexCallResult(result.value) } : result;
+    },
+    /** Several calls in one request on one scan budget (at most 20): null for an id the launcher found nothing for. */
+    codexCallResults: async (input: { readonly callIds: ReadonlyArray<string>; readonly folder: string }): Promise<ControlResult<Readonly<Record<string, CodexCallResult | null>>>> => {
+      const result = await call<unknown>("POST", "/v1/codex-bots/call-result", { json: input });
+      return result.ok ? { ok: true, value: normalizeCodexCallResults(result.value) } : result;
+    },
     /**
      * May a Claude session's edit grant allow this file edit (RC3-08)? The launcher resolves each
      * file (links followed) and allows it only inside `folder`, a known Bot folder, and never a
@@ -1547,6 +1557,11 @@ export function makeControlClient(options: ControlClientOptions) {
      * (side chats, routines' fresh-chat runs, archived ones) for the folder delete to sweep.
      */
     captureBotChats: (botId: string) => call<{ readonly threads: number }>("POST", `/v1/bots/${segment(botId)}/chats/capture`, { json: {} }),
+    /**
+     * Before a send to a Claude Bot's chat whose last Claude run failed (CP-05): an empty transcript
+     * for each native session T3 would resume that Claude never saved, so T3 starts a fresh one.
+     */
+    repairClaudeSession: (botId: string, threadId: string) => call<{ readonly repaired: ReadonlyArray<string>; readonly restarted: string }>("POST", `/v1/bots/${segment(botId)}/chats/${segment(threadId)}/claude-session`, { json: {} }),
     deleteBotChat: (botId: string, threadId: string) =>
       call<{ readonly deleted: boolean; readonly transcripts: BotTranscriptsRemoval }>("DELETE", `/v1/bots/${segment(botId)}/chats/${segment(threadId)}`),
     /**

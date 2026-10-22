@@ -9,7 +9,6 @@
  *   /bots/new/blank        the form, blank (power users go straight here)
  */
 import {
-  appName,
   botsNamed,
   catalogCategories,
   searchTemplates,
@@ -33,6 +32,7 @@ import { WorkspacePageContainer } from "@open-bots/bot-ui/components/WorkspacePa
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { Switch } from "@open-bots/bot-ui/components/switch";
 import { cn } from "@open-bots/bot-ui/lib/utils";
+import { CODEX_BOTS_INSTANCE_ID } from "@open-bots/t3-adapter";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { MIN_ROOM_BOTS } from "@open-bots/bot-kit/rooms";
 import { ArrowLeftIcon, ChevronRightIcon, FileUpIcon, PlusIcon, SparklesIcon, UsersIcon } from "lucide-react";
@@ -50,6 +50,7 @@ import { ActionBar, ChordHint, DirectoryGate, HiddenCharsAlert, isSubmitChord, s
 import { DescribeBot } from "./DescribeBot";
 import { TemplateTiles } from "./TemplateTiles";
 import { sameModel, useBotProviderChoices } from "./providers";
+import { templateStartsLine } from "./templateCopy";
 
 export function NewBotPage() {
   const { template: start } = useParams({ strict: false }) as { template?: string };
@@ -264,6 +265,7 @@ function NewBotForm(props: { readonly template: BotTemplate | undefined }) {
       <HiddenCharsAlert className="mb-6" fields={hiddenFields} onRemove={() => setDraft((current) => withoutHiddenChars(current))} />
       <BotForm
         autoFocusName
+        creating
         comingLater={providers.comingLater}
         draft={draft}
         fold
@@ -287,8 +289,7 @@ function NewBotForm(props: { readonly template: BotTemplate | undefined }) {
       />
       {props.template ? (
         <p className="mt-4 px-3 text-xs text-muted-foreground sm:px-4" data-testid="template-starts-with">
-          Starts with {props.template.starterRoutines.length} routine{props.template.starterRoutines.length === 1 ? "" : "s"}, paused
-          {props.template.requiredConnectors.length > 0 ? ` · works best with ${props.template.requiredConnectors.map((connector) => appName(connector.app)).join(", ")}; nothing is connected now` : ""}.
+          {templateStartsLine(props.template, { apps: draft.model.instanceId !== CODEX_BOTS_INSTANCE_ID })}
         </p>
       ) : null}
       {providers.choices.length === 0 ? (

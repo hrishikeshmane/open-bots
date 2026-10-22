@@ -885,7 +885,7 @@ async function inner(m) {
     // c3 (QA round 3, RC3-03): approved commands, then a model reply with no text (as the real
     // run: 4 output tokens, last_agent_message null). T3 keeps a command item running until Codex's
     // item/completed for it; for which approved commands does Codex send one?
-    const c3 = await session({ turns: [[execCall("c3_ok", "cat MEMORY.md")], [execCall("c3_fail", "cat no-such-file")], [execCall("c3_write", "echo codex >> codex.txt")], []], answer: acceptAll });
+    const c3 = await session({ turns: [[patchCall("c4_two", "*** Update File: MEMORY.md\n@@\n-memory\n+memory two\n*** Add File: c4-two.md\n+two")], [execCall("c3_ok", "cat MEMORY.md")], [execCall("c3_fail", "cat no-such-file")], [execCall("c3_write", "echo codex >> codex.txt")], []], answer: acceptAll });
     const c3Item = (id, method) => c3.server.log.find((entry) => entry.notification === method && entry.params.item?.id === id)?.params.item ?? null;
     const c3Seen = Object.fromEntries(["c3_ok", "c3_fail", "c3_write"].map((id) => [id, { started: c3Item(id, "item/started")?.status ?? null, completed: c3Item(id, "item/completed")?.status ?? null, exitCode: c3Item(id, "item/completed")?.exitCode ?? null }]));
     check(
@@ -901,6 +901,22 @@ async function inner(m) {
           .map((entry) => [entry.notification ?? entry.request, entry.params.item?.type ?? null, entry.params.item?.id ?? entry.params.itemId ?? null].filter((part) => part !== null).join(" ")),
       }),
     );
+    // c4 (CP-03, CP-06, RC3-03): what T3's items leave out, read back by the launcher from the
+    // rollout (codexCallResult): the refused write's exit code and error, every file of a patch.
+    {
+      const { codexCallResult } = await import(path.join(REPO, "apps/openbots/src/control/codexRollout.mjs"));
+      const result = (callId) => codexCallResult({ codexBotsDir: m.codexHome }, { callId, folder: m.alpha }, { botFolders: [m.alpha, m.gamma, m.delta] });
+      const facts = { c3_ok: result("c3_ok"), c3_fail: result("c3_fail"), c3_write: result("c3_write"), c4_two: result("c4_two") };
+      check(
+        "c4",
+        "c4 the launcher reads what T3 never shows from the rollout: an approved command's exit code and output (0 for a read, 1 and \"Read-only file system\" for the refused write Codex never closes) and both files of a two-file patch",
+        facts.c3_ok.exitCode === 0 && facts.c3_fail.exitCode === 1 && facts.c3_write.exitCode === 1 && /Read-only file system/.test(facts.c3_write.output ?? "") &&
+          JSON.stringify(facts.c4_two.paths) === JSON.stringify([path.join(m.alpha, "MEMORY.md"), path.join(m.alpha, "c4-two.md")]),
+        JSON.stringify(facts),
+        { retryable: SESSION },
+      );
+      check("c4-control", "c4 control: Codex's own item/completed lists both files (T3's turn item keeps only the first: CodexAdapterV2 fileName)", (c3Item("c4_two", "item/completed")?.changes ?? []).length === 2, JSON.stringify(c3Item("c4_two", "item/completed")?.changes?.map((change) => change.path) ?? null), { retryable: SESSION });
+    }
     check("c3-control", "c3 control: an approved command that succeeds is closed by Codex (item/completed, exit 0)", c3Seen.c3_ok.completed === "completed" && c3Seen.c3_ok.exitCode === 0, JSON.stringify(c3Seen.c3_ok), { retryable: SESSION });
     await session({ cwd: m.delta, turns: [[patchCall("w2c", "*** Update File: AGENTS.md\n@@\n-DELTA-PERSONA\n+PATCHED")]] });
     check("w2-control", "w2 control: accepted without the gate, Codex rewrites the persona (the profile's read-only entry does not bind patches)", fs.readFileSync(path.join(m.delta, "AGENTS.md"), "utf8").includes("PATCHED"), { retryable: SESSION });

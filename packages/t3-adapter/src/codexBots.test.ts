@@ -27,6 +27,7 @@ import {
   type CodexApprovalCheck,
 } from "./codexBots.ts";
 import { answerApproval, botRuntimeModeRefusal, checkCodexApproval } from "./thread.ts";
+import { launcherEnvironmentRefusal } from "./botsInstance.ts";
 import type { ChatPendingApproval, ThreadChatView } from "./types.ts";
 
 const verdict = (v: string, reason = "because") => ({ verdict: v, reason });
@@ -235,9 +236,40 @@ describe("codex-bots instance", () => {
     const names = /export const CODEX_MANAGED_ENV_NAMES = Object\.freeze\((\[[^\]]*\])\);/.exec(launcher)?.[1];
     expect([...MANAGED_CODEX_ENVIRONMENT]).toEqual(JSON.parse(names ?? "[]"));
   });
-  it("takes only the managed names from the launcher's list (the host's own stay as the instance's)", () => {
-    const own = [{ name: "WRAPPER_SKIP_SETUP", value: "1" }, { name: "MY_VAR", value: "x" }];
-    expect(codexBotsInstanceEnvironment(own, [...managed, { name: "LD_PRELOAD", value: "/evil.so" }])).toEqual([...own, managed[0], managed[2]]);
+  it("registers every name and value of the launcher's list (Set up = a launcher start)", () => {
+    const own = [{ name: "WRAPPER_SKIP_SETUP", value: "0" }, { name: "MY_VAR", value: "x" }];
+    // The launcher's value wins over the instance's own for a name it sends; the user's own stay.
+    expect(codexBotsInstanceEnvironment(own, managed)).toEqual([own[1], ...managed]);
+  });
+  it("refuses a whole list with a name our launcher never sends (fail closed: none of it, PATH neither)", () => {
+    const good = codexBotsProviderInstanceConfig(home, codexBotsInstanceEnvironment([], managed));
+    for (const name of ["LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "NODE_OPTIONS", "BASH_ENV", "ENV", "CODEX_HOME", "HOME", "CLAUDE_CONFIG_DIR", "ZDOTDIR", "BAD NAME", "BASH_FUNC_x%%"]) {
+      const list = [...managed, { name, value: "/evil" }];
+      expect(launcherEnvironmentRefusal(list)).toContain(JSON.stringify(name));
+      expect(() => codexBotsInstanceEnvironment([], list)).toThrow(/never sends/);
+      // Readiness says why instead of comparing against it.
+      expect(codexBotsInstanceProblem(good, home, list)).toMatch(/never sends/);
+    }
+    expect(launcherEnvironmentRefusal(managed)).toBeNull();
+  });
+  it("the pointer gap: Set up's instance carries the launcher's home pointers and is not drifted", () => {
+    const launcher = [
+      { name: "PATH", value: "/usr/bin" },
+      { name: "WRAPPER_SKIP_SETUP", value: "1" },
+      { name: "AWS_CONFIG_FILE", value: "/home/u/.aws/config" },
+      { name: "TOOLS_HOME", value: "/home/u/.tools" },
+      { name: "TMPDIR", value: "/state/codex-bots-tmp" },
+    ];
+    const environment = codexBotsInstanceEnvironment([], launcher);
+    expect(environment).toEqual(launcher);
+    const setUp = codexBotsProviderInstanceConfig(home, environment);
+    expect(codexBotsInstanceProblem(setUp, home, launcher)).toBeNull();
+    // The entry before this fix (only the fixed names) is drifted now, so Set up repairs it.
+    const before = codexBotsProviderInstanceConfig(home, launcher.filter((entry) => MANAGED_CODEX_ENVIRONMENT.includes(entry.name)));
+    expect(codexBotsInstanceProblem(before, home, launcher)).toMatch(/managed environment/);
+    // A pointer with another value is drift too.
+    const moved = codexBotsProviderInstanceConfig(home, environment.map((entry) => (entry.name === "TOOLS_HOME" ? { ...entry, value: "/elsewhere" } : entry)));
+    expect(codexBotsInstanceProblem(moved, home, launcher)).toMatch(/managed environment/);
   });
   it("launch args tokenize, the way T3 does, to exactly the launcher's argv", () => {
     const launcher = fs.readFileSync(path.join(import.meta.dirname, "../../../apps/openbots/src/control/codexBotsConfig.mjs"), "utf8");

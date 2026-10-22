@@ -160,11 +160,12 @@ export function findRolloutCall(codexHome, callId, options = {}) {
   if (typeof callId !== "string" || !CALL_ID.test(callId)) return null;
   const needle = `"call_id":"${callId}"`;
   const limits = options.limits ?? ROLLOUT_LIMITS;
-  let budget = limits.maxScanBytes;
+  // `options.budget` ({ left }): bytes shared with the caller's other lookups (call-result's batch).
+  const budget = options.budget ?? { left: limits.maxScanBytes };
   for (const { file } of recentRollouts(codexHome, options)) {
-    if (budget <= 0) break;
-    const found = findLineFromEnd(file, needle, isCall(callId), { limits, budget });
-    budget -= found.read;
+    if (budget.left <= 0) break;
+    const found = findLineFromEnd(file, needle, isCall(callId), { limits, budget: budget.left });
+    budget.left -= found.read;
     if (found.entry !== null) return { file, payload: found.entry.payload, cwd: rolloutCwd(file, options) };
   }
   return null;
@@ -387,3 +388,83 @@ export function codexApprovalCheck(paths, { callId, kind, folder, prepare = fals
   return classifyCommandCall(found);
 }
 
+
+/** The most of a command's output a call-result answer carries (its end: where an error is). */
+export const RESULT_OUTPUT_CHARS = 2000;
+
+const isOutput = (callId) => (entry) =>
+  entry?.type === "response_item" && ["function_call_output", "custom_tool_call_output"].includes(entry.payload?.type) && entry.payload?.call_id === callId;
+
+/** A call output's text: Codex records a string, or content parts with text. */
+function outputText(payload) {
+  const output = payload?.output;
+  if (typeof output === "string") return output;
+  if (Array.isArray(output)) return output.map((part) => (typeof part?.text === "string" ? part.text : "")).join("");
+  if (typeof output?.content === "string") return output.content;
+  return null;
+}
+
+/**
+ * How a shell call ended, from the output Codex returned to the model (0.163 unified exec:
+ * "Process exited with code N … Output:\n…"; older shells: "Exit code: N"): `{ exitCode, output }`,
+ * the output's last RESULT_OUTPUT_CHARS. Pure.
+ */
+export function commandResultOf(text) {
+  if (typeof text !== "string") return { exitCode: null, output: null };
+  const marker = /^Output:\n/m.exec(text);
+  // The exit line is Codex's header, before "Output:": never a line the command printed itself
+  // (one still running has no exit line, and may print "Exit code: 0"; review R1).
+  const header = marker === null ? text : text.slice(0, marker.index);
+  const code = /^(?:Process exited with code|Exit code:)\s*(-?\d+)\s*$/m.exec(header);
+  const body = marker === null ? null : text.slice(marker.index + marker[0].length).trimEnd();
+  return { exitCode: code === null ? null : Number(code[1]), output: body === null || body === "" ? null : body.length > RESULT_OUTPUT_CHARS ? `…${body.slice(-RESULT_OUTPUT_CHARS)}` : body };
+}
+
+/**
+ * The control API's `POST /v1/codex-bots/call-result { callId, folder }`: what a Bot's call did, read
+ * from its session's rollout, for the chat's rows where T3's item says too little. T3 keeps only a
+ * file change's first file (CodexAdapterV2 `fileName: firstChange.path`, CP-03/CP-06), and Codex
+ * sends no item/completed for an approved command its read-only sandbox refused, so T3 never learns
+ * its exit code (verify c3, RC3-03). Bound to the asking Bot folder like approval-check.
+ * `{ found: false, reason }`, `{ found: true, kind: "file-change", paths }` (canonical, every file the
+ * patch names) or `{ found: true, kind: "command", exitCode, output }` (null until the output exists).
+ */
+export function codexCallResult(paths, { callId, folder }, { botFolders = [], now, limits, budget = { left: (limits ?? ROLLOUT_LIMITS).maxScanBytes } } = {}) {
+  if (typeof callId !== "string" || !CALL_ID.test(callId)) return { found: false, reason: "not a call id OpenBots can look up" };
+  const asking = typeof folder === "string" && path.isAbsolute(folder) ? canonicalPath(folder) : null;
+  if (asking === null) return { found: false, reason: "the request names no Bot folder" };
+  if (!botFolders.map((dir) => canonicalPath(dir)).includes(asking)) return { found: false, reason: "the asking chat's folder is not a Bot folder" };
+  const found = findRolloutCall(paths.codexBotsDir, callId, { now, limits, budget });
+  if (found === null) return { found: false, reason: "no such call in the session's recent log" };
+  const cwd = typeof found.cwd === "string" && path.isAbsolute(found.cwd) ? canonicalPath(found.cwd) : null;
+  if (cwd !== asking) return { found: false, reason: "the call comes from another session, not the asking Bot's" };
+  if (patchTextOf(found.payload) !== null) {
+    // In the asking folder's spelling (the chat shows paths relative to it), the classifier's canonical one otherwise.
+    const files = classifyFileChange(found, { botFolders: [asking] }).paths.map((file) => (isInside(file, asking) ? path.join(folder, path.relative(asking, file)) : file));
+    return { found: true, kind: "file-change", paths: files };
+  }
+  // What is left of the lookup's budget, never a second one (review R2).
+  const output = budget.left > 0 ? findLineFromEnd(found.file, `"call_id":"${callId}"`, isOutput(callId), { limits: limits ?? ROLLOUT_LIMITS, budget: budget.left }) : { entry: null, read: 0 };
+  budget.left -= output.read;
+  return { found: true, kind: "command", ...commandResultOf(output.entry === null ? null : outputText(output.entry.payload)) };
+}
+
+/** The most call ids one call-result request may name. */
+export const MAX_CALL_RESULTS = 20;
+
+/**
+ * `POST /v1/codex-bots/call-result { callIds, folder }`: several calls in one request, sharing one
+ * scan budget (ROLLOUT_LIMITS.maxScanBytes for them all: the API is synchronous, so a chat's old
+ * patches must not hold it for one scan each; review R2). `{ results: { [callId]: codexCallResult } }`;
+ * at most MAX_CALL_RESULTS ids, each once.
+ */
+export function codexCallResults(paths, { callIds, folder }, { botFolders = [], now, limits } = {}) {
+  if (!Array.isArray(callIds) || callIds.length === 0 || callIds.length > MAX_CALL_RESULTS) return { results: {}, reason: `name 1 to ${MAX_CALL_RESULTS} call ids` };
+  const budget = { left: (limits ?? ROLLOUT_LIMITS).maxScanBytes };
+  const results = {};
+  for (const callId of new Set(callIds)) {
+    if (typeof callId !== "string") continue;
+    results[callId] = codexCallResult(paths, { callId, folder }, { botFolders, now, limits, budget });
+  }
+  return { results };
+}

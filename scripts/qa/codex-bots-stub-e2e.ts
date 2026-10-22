@@ -107,7 +107,7 @@ const rowStatus = (row: string) => `document.querySelector('[data-testid=check-$
 const cardOf = (requestId: string) => `document.querySelector('[data-testid=approval-card][data-request-id=${JSON.stringify(requestId)}]')`;
 // The card's buttons and, once ⋯ is open, its menu's (v0.4: "Allow this session" sits in ⋯, a portal).
 const cardState = (requestId: string) =>
-  `(() => { const c = ${cardOf(requestId)}; if (!c) return null; const menu = c.querySelector('[data-testid=approval-more]') ? [...document.querySelectorAll('[role=menu] [data-decision]')] : []; return { actions: [...c.querySelectorAll('[data-decision]'), ...menu].map((b) => b.dataset.decision), note: c.querySelector('[data-testid=approval-note]')?.textContent ?? null }; })()`;
+  `(() => { const c = ${cardOf(requestId)}; if (!c) return null; const menu = c.querySelector('[data-testid=approval-more]') ? [...document.querySelectorAll('[role=menu] [data-decision]')] : []; return { actions: [...c.querySelectorAll('[data-decision]'), ...menu].map((b) => b.dataset.decision), note: c.querySelector('[data-testid=approval-note]')?.textContent ?? null, text: c.textContent ?? '' }; })()`;
 /** A decision on the card, else in its open ⋯ menu. */
 const decisionOf = (requestId: string, decision: string) =>
   `(${cardOf(requestId)}?.querySelector('[data-decision=${decision}]') ?? document.querySelector('[role=menu] [data-decision=${decision}]'))`;
@@ -343,7 +343,7 @@ try {
             ...shot(`${label.replace(/[^a-z0-9]+/gi, "-")}-answered`),
           ]),
     ]);
-    const state = (seen.get("c.state") as { actions: Array<string>; note: string | null } | null | undefined) ?? null;
+    const state = (seen.get("c.state") as { actions: Array<string>; note: string | null; text: string } | null | undefined) ?? null;
     return state === null ? null : { ...state, answered: click === null ? null : seen.get("c.answered") === true };
   };
   /** The adapter's gate on an injected accept (what any client calling respondToApproval gets). */
@@ -425,6 +425,8 @@ try {
   check("C1: approval-check reads it as protected", vc1.verdict === "protected", vc1);
   const c1card = await card("C1 card", c1.pending.requestId, "decline");
   check("C1: bot-web offers Deny only (and it was sent)", c1card !== null && !c1card.actions.includes("accept") && c1card.actions.includes("decline"), c1card);
+  // CP-03: T3 has no item for a patch while it asks; the card names the file from the rollout (POST /v1/codex-bots/call-result).
+  check("C1: the card names the file the patch would change (AGENTS.md), never \"didn't say what this does\"", c1card !== null && c1card.text.includes("AGENTS.md") && !/didn't say what this does/.test(c1card.text), c1card?.text);
   check("C1: an injected accept is refused by the adapter's gate", /files the Bot can't change/.test((await injectedAccept(c1.chat, c1.pending.requestId)) ?? ""));
   const c2 = await nextPending(seen);
   if (c2 === null) throw new Error("C: no approval for the note patch");
@@ -433,6 +435,7 @@ try {
   check("C2: approval-check reads it as allowed", vc2.verdict === "allowed", vc2);
   const c2card = await card("C2 card", c2.pending.requestId, "accept");
   check("C2: bot-web offers Allow, and Allow once was sent", c2card !== null && c2card.actions.includes("accept"), c2card);
+  check("C2: the card names the file the patch writes (stub-e2e.md)", c2card !== null && c2card.text.includes("stub-e2e.md") && !/didn't say what this does/.test(c2card.text), c2card?.text);
   await runEnded(runsC);
   const c2Out = stub.modelRequests().map((request: { body: Body }) => outputOf(request.body, "call_c2")).find((value: string | null) => value !== null) ?? "";
   check("C: the note was written, AGENTS.md was not changed", fs.existsSync(path.join(folder, "stub-e2e.md")) && fs.readFileSync(path.join(folder, "AGENTS.md"), "utf8") === persona, c2Out.slice(0, 200));

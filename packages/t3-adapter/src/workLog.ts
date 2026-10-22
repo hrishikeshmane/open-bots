@@ -17,6 +17,8 @@ export interface WorkStepInput {
   readonly failed: boolean;
   /** A connector step's app (counted as "Used <app> integration"). */
   readonly app: { readonly slug: string; readonly label: string } | null;
+  /** An edit's files: each one counts ("changed 2 files"); else the code part is the one file. */
+  readonly files?: ReadonlyArray<string>;
 }
 
 const EPOCH = "1970-01-01T00:00:00.000Z";
@@ -29,7 +31,7 @@ function toEntry(step: WorkStepInput): WorkLogPresentationEntry {
     case "command":
       return { ...base, tone: "tool", itemType: "command_execution", command: step.mono ?? step.label };
     case "edit":
-      return { ...base, tone: "tool", itemType: "file_change", ...(step.mono ? { changedFiles: [step.mono] } : {}) };
+      return { ...base, tone: "tool", itemType: "file_change", ...(step.files && step.files.length > 0 ? { changedFiles: step.files } : step.mono ? { changedFiles: [step.mono] } : {}) };
     case "read":
       return { ...base, tone: "tool", requestKind: "file-read" };
     case "search":

@@ -54,6 +54,7 @@ import {
   botsInstanceEnvironment,
   botsProviderInstanceConfig,
   botsProviderStatus,
+  launcherEnvironmentRefusal,
 } from "./botsInstance.ts";
 import { failure, newId, wrapCommand, type T3Command } from "./commands.ts";
 import { toT3ProviderInstance, toT3RuntimeMode } from "./modes.ts";
@@ -81,7 +82,7 @@ import { isoOrNull } from "./time.ts";
 import { SESSION_RESTART_REASON, sessionRestartPlan } from "./sessionRestart.ts";
 import type { T3Runtime } from "./runtime.ts";
 import type { Servers } from "./servers.ts";
-import type { BotWorkspace, ChatReplyText, CommandResult, CreateBotWorkspaceInput, InstanceEnvironmentEntry, ModelRef, SessionRestartResult, ThreadSummary, UpdateBotInput } from "./types.ts";
+import type { BotWorkspace, ChatReplyText, CommandResult, CreateBotWorkspaceInput, InstanceEnvironmentEntry, ModelRef, ProviderInstanceInput, SessionRestartResult, ThreadSummary, UpdateBotInput } from "./types.ts";
 
 export {
   BOT_RUNTIME_MODE,
@@ -127,6 +128,42 @@ export function hasBotsProviderInstance(
     homePath === configDir &&
     botsEnvironmentMatches(instanceEnvironment(settings, instanceId), environment)
   );
+}
+
+/**
+ * What claude-bots' Set up registers (the ensure command's decision, pure): null when the
+ * server's settings already hold exactly it, else the instance to upsert: its config dir, the
+ * instance's own variables, then every name and value of the launcher's `providerEnvironment`
+ * (`environment`; botsInstance.ts managedEnvironmentNames), the same instance a launcher start
+ * writes (t3Settings.mjs). Nothing comes from the browser's or the user's environment. Throws on a
+ * list our launcher would never send (`launcherEnvironmentRefusal`): no upsert at all.
+ */
+export function botsInstanceUpsert(
+  settings: ServerSettings | null,
+  input: { readonly instanceId: string; readonly configDir: string; readonly environment?: ReadonlyArray<InstanceEnvironmentEntry>; readonly enabled?: boolean },
+): ProviderInstanceInput | null {
+  const managed = input.environment ?? [];
+  const enabled = input.enabled !== false;
+  if (hasBotsProviderInstance(settings, input.instanceId, input.configDir, managed, enabled)) return null;
+  return botsProviderInstanceConfig(input.configDir, botsInstanceEnvironment(instanceEnvironment(settings, input.instanceId), managed), enabled);
+}
+
+/**
+ * What codex-bots' Set up registers (pure): null and no problem when T3's entry is exactly the
+ * managed one (codexBotsInstanceProblem), else why not and the hardened entry to upsert, with the
+ * launcher's whole `providerEnvironment` as its managed environment (as `botsInstanceUpsert`, and
+ * throws the same way).
+ */
+export function codexInstanceUpsert(
+  settings: ServerSettings | null,
+  input: { readonly codexHome: string; readonly environment: ReadonlyArray<InstanceEnvironmentEntry>; readonly enabled?: boolean },
+): { readonly problem: string; readonly instance: ProviderInstanceInput } | null {
+  const existing = settings?.providerInstances[ProviderInstanceId.make(CODEX_BOTS_INSTANCE_ID)];
+  const current = instanceEnvironment(settings, CODEX_BOTS_INSTANCE_ID);
+  const enabled = input.enabled !== false;
+  const problem = codexBotsInstanceProblem(existing ? { ...existing, environment: current } : null, input.codexHome, input.environment, { enabled });
+  if (problem === null) return null;
+  return { problem, instance: codexBotsProviderInstanceConfig(input.codexHome, codexBotsInstanceEnvironment(current, input.environment), enabled) };
 }
 
 export class BotWorkspaceError extends Data.TaggedError("BotWorkspaceError")<{ readonly message: string }> {}
@@ -213,24 +250,20 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
       mode: "serial",
       key: ({ environmentId }: { readonly environmentId: EnvironmentId; readonly input: EnsureInput }) => environmentId,
     },
-    execute: (input: EnsureInput, registry, environmentId) => {
-      const instanceId = input.instanceId ?? botsInstanceId;
-      const settings = registry.get(server.settingsValueAtom(environmentId));
-      const managed = input.environment ?? [];
-      const enabled = input.enabled !== false;
-      if (hasBotsProviderInstance(settings, instanceId, input.configDir, managed, enabled)) {
-        return Effect.succeed({ changed: false });
-      }
-      const environment = botsInstanceEnvironment(instanceEnvironment(settings, instanceId), managed);
-      return request(WS_METHODS.serverUpdateSettings, {
-        patch: {},
-        providerInstanceMutation: {
-          operation: "upsert",
-          instanceId: ProviderInstanceId.make(instanceId),
-          instance: toT3ProviderInstance(botsProviderInstanceConfig(input.configDir, environment, enabled)),
-        },
-      }).pipe(Effect.as({ changed: true }));
-    },
+    execute: (input: EnsureInput, registry, environmentId) =>
+      Effect.gen(function* () {
+        const instanceId = input.instanceId ?? botsInstanceId;
+        // A list our launcher never sends: no upsert at all (Set up shows why).
+        const refused = launcherEnvironmentRefusal(input.environment ?? []);
+        if (refused !== null) return yield* new BotWorkspaceError({ message: refused });
+        const instance = botsInstanceUpsert(registry.get(server.settingsValueAtom(environmentId)), { ...input, instanceId });
+        if (instance === null) return { changed: false };
+        yield* request(WS_METHODS.serverUpdateSettings, {
+          patch: {},
+          providerInstanceMutation: { operation: "upsert", instanceId: ProviderInstanceId.make(instanceId), instance: toT3ProviderInstance(instance) },
+        });
+        return { changed: true };
+      }),
   });
 
   /**
@@ -248,22 +281,18 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
       mode: "serial",
       key: ({ environmentId }: { readonly environmentId: EnvironmentId; readonly input: EnsureCodexInput }) => environmentId,
     },
-    execute: (input: EnsureCodexInput, registry, environmentId) => {
-      const settings = registry.get(server.settingsValueAtom(environmentId));
-      const existing = settings?.providerInstances[ProviderInstanceId.make(CODEX_BOTS_INSTANCE_ID)];
-      const current = instanceEnvironment(settings, CODEX_BOTS_INSTANCE_ID);
-      const enabled = input.enabled !== false;
-      const problem = codexBotsInstanceProblem(existing ? { ...existing, environment: current } : null, input.codexHome, input.environment, { enabled });
-      if (problem === null) return Effect.succeed({ changed: false, problem: null as string | null });
-      return request(WS_METHODS.serverUpdateSettings, {
-        patch: {},
-        providerInstanceMutation: {
-          operation: "upsert",
-          instanceId: ProviderInstanceId.make(CODEX_BOTS_INSTANCE_ID),
-          instance: toT3ProviderInstance(codexBotsProviderInstanceConfig(input.codexHome, codexBotsInstanceEnvironment(current, input.environment), enabled)),
-        },
-      }).pipe(Effect.as({ changed: true, problem: problem as string | null }));
-    },
+    execute: (input: EnsureCodexInput, registry, environmentId) =>
+      Effect.gen(function* () {
+        const refused = launcherEnvironmentRefusal(input.environment);
+        if (refused !== null) return yield* new BotWorkspaceError({ message: refused });
+        const upsert = codexInstanceUpsert(registry.get(server.settingsValueAtom(environmentId)), input);
+        if (upsert === null) return { changed: false, problem: null as string | null };
+        yield* request(WS_METHODS.serverUpdateSettings, {
+          patch: {},
+          providerInstanceMutation: { operation: "upsert", instanceId: ProviderInstanceId.make(CODEX_BOTS_INSTANCE_ID), instance: toT3ProviderInstance(upsert.instance) },
+        });
+        return { changed: true, problem: upsert.problem as string | null };
+      }),
   });
 
   /**

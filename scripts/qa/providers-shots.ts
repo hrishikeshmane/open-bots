@@ -9,7 +9,11 @@
 // the fake agent and the fake Executor; never 3773/3774 or the shared 4773/4779/5174. No model call.
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
-//   node scripts/qa/providers-shots.ts --out DIR [--t3-port 4925 --control-port 4926 --web-port 5325] [--keep]
+//   node scripts/qa/providers-shots.ts --out DIR [--t3-port 4925 --control-port 4926 --web-port 5325] [--keep] [--providers]
+//
+// --providers: the stack starts with --with-claude --with-codex and Bots (Codex) is set up from its
+// row (scratch homes; T3 probes the logins, no model turn), so Providers shows each signed-in
+// provider's usage (review S1: a plan card only with a meter, else one muted line).
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -34,6 +38,7 @@ const { values } = parseArgs({
     "control-port": { type: "string", default: "4926" },
     "web-port": { type: "string", default: "5325" },
     keep: { type: "boolean", default: false },
+    providers: { type: "boolean", default: false },
   },
 });
 if (!values.out) throw new Error("--out <dir> is required");
@@ -97,7 +102,7 @@ const everywhere = (name: string, body: (width: number) => ReadonlyArray<Record<
 
 try {
   process.stdout.write(`private stack: server :${values["t3-port"]}, launcher API :${values["control-port"]}, web :${values["web-port"]} (state ${scratchState})\n`);
-  openbots("start", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!);
+  openbots("start", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!, ...(values.providers ? ["--with-claude", "--with-codex"] : []));
   const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(paths.controlDir, "token"), "utf8").trim() });
   const manage = { url: `http://127.0.0.1:${values["t3-port"]}`, token: (JSON.parse(openbots("token", "--json", "--scope", "providers:manage", "--scope", "orchestration:operate", "--scope", "orchestration:read")) as { token: string }).token };
   await withT3Script(manage, (client) =>
@@ -153,7 +158,26 @@ try {
     until("document.querySelector('[data-testid=sign-in-key] ol li')"),
     { eval: `JSON.stringify({ google: true, steps: document.querySelectorAll('[data-testid=sign-in-key] ol li').length, guide: [...document.querySelectorAll('[data-testid=sign-in-key] a')].filter((a) => /github\\.com|connectors\\.md/.test(a.getAttribute('href') ?? '')).length, lines: document.querySelectorAll('[data-testid=google-key-line]').length })` },
     { screenshot: path.join(values.out!, "connect-apps-google-key-1440-light.png") },
-    ...everywhere("settings-providers", () => [{ goto: `${web}/settings#providers` }, { waitFor: "[data-testid=provider-claude]" }]),
+    // Close the key dialog: a hash change keeps it open over every shot after it (review S3).
+    { press: "Escape" },
+    until("!document.querySelector('[data-testid=sign-in-key]')"),
+    ...(values.providers
+      ? [
+          { goto: `${web}/settings#providers` },
+          { waitFor: "[data-testid=provider-codex]" },
+          { sleep: 1500 },
+          ...["claude", "codex"].flatMap((id) => [
+            { eval: `(() => { const b = [...document.querySelectorAll('[data-testid=provider-${id}] button')].find((x) => x.innerText.trim() === 'Set up'); if (b) b.click(); return b ? 'clicked' : 'none'; })()` },
+            { sleep: 6000 },
+          ]),
+          until("/Signed in/.test(document.querySelector('[data-testid=provider-codex]')?.innerText ?? '')", 45_000),
+          { sleep: 4000 },
+        ]
+      : []),
+    ...everywhere("settings-providers", () => [{ goto: `${web}/settings#providers` }, { waitFor: "[data-testid=provider-claude]" }, { sleep: values.providers ? 3000 : 0 }]),
+    {
+      eval: `JSON.stringify({ shots: true, dialog: !!document.querySelector('[role=dialog], [role=alertdialog]'), cards: document.querySelectorAll('[data-testid=settings] [data-testid=plan-card]').length, lines: [...document.querySelectorAll('[data-testid^=provider-][data-testid$=-usage]')].map((e) => e.dataset.testid + ': ' + e.innerText), rows: [...document.querySelectorAll('[data-testid^=provider-][data-status]')].map((e) => e.dataset.testid + ': ' + (e.querySelector('[data-slot=provider-headline]')?.textContent ?? '')) })`,
+    },
     ...everywhere("settings-advanced", () => [{ goto: `${web}/settings#apps` }, { waitFor: "[data-testid=settings]" }]),
     ...everywhere("account-menu", accountMenu),
     ...everywhere("connect-apps", connectApps),
@@ -181,6 +205,15 @@ try {
   check("Connect apps: no T3, thread, seat or Executor in its words", !/\bT3\b|\bthread|\bseat|Executor/.test(String(dialog?.text ?? "")), dialog?.text);
   const google = find("google");
   check("the Google sign-in key card shows how in place (no link to a guide)", Number(google?.steps ?? 0) > 0 && google?.guide === 0 && google?.lines === 0, google);
+  const shots = find("shots");
+  check("no dialog over the Providers shots", shots?.dialog === false, shots);
+  if (values.providers) {
+    const lines = (shots?.lines as Array<string> | undefined) ?? [];
+    const rows = (shots?.rows as Array<string> | undefined) ?? [];
+    check("Codex is signed in after its Set up", rows.some((row) => /^provider-codex: Signed in/.test(row)), rows);
+    check("each signed-in provider without a meter has one muted usage line, no card", Number(shots?.cards ?? -1) === 0 && lines.some((line) => line.startsWith("provider-codex-usage: ")) && !lines.some((line) => /launcher token/.test(line)), shots);
+    check("an unsigned provider shows no usage", rows.filter((row) => !/: Signed in/.test(row)).every((row) => !lines.some((line) => line.startsWith(`${row.split(":")[0]}-usage`))), shots);
+  }
   check("no page errors", report.pageErrors.length === 0 && !report.error, report.error ?? report.pageErrors.slice(0, 3));
   process.stdout.write(`${report.screenshots.length} screenshots in ${values.out}\n`);
 } finally {

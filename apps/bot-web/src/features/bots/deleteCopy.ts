@@ -58,8 +58,25 @@ export function deleteKeptLines(input: { readonly managed: boolean; readonly tra
   // under the codex-bots home; it has no delete (only archive), and they are shared by every Codex Bot.
   if (codex) lines.push("Its chats' copy in Codex's own databases (chat list and history, in the codex-bots home): Codex can't erase a chat, and OpenBots doesn't edit them");
   // grants.mjs archives the connectors audit on revoke and never serves it to a new Bot on the slug.
+  // "if it had apps" holds for every Bot (a Codex one may have had them before a move: review R4).
   lines.push("The record of which app tools it used (names and times, no contents), if it had apps");
   return lines;
+}
+
+/**
+ * Whether the Bot has connector settings for the delete to remove: every Claude Bot, and a Codex
+ * Bot that still holds grants from before a move (`withModelState` keeps them; review R4).
+ */
+export function hasAppSettings(input: { readonly onCodex: boolean; readonly grants: number }): boolean {
+  return !input.onCodex || input.grants > 0;
+}
+
+/**
+ * The "goes" line for the launcher's state of the Bot. `apps` false: a Codex Bot with no grants
+ * has no connector settings to name (CP-07); one moved from Claude keeps its grants until the delete.
+ */
+export function localStateLine(input: { readonly apps: boolean }): string {
+  return input.apps ? "Its local state: placement, tag, connector settings" : "Its local state: placement and tag";
 }
 
 /** After the delete: a sentence for what the launcher reported it couldn't remove, or null. */

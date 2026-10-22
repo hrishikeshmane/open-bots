@@ -587,6 +587,12 @@ function makeClient(options: ScriptOptions) {
       ),
       refreshProvider: (instanceId: string) =>
         rpc["server.refreshProviders"]({ instanceId: ProviderInstanceId.make(instanceId) }).pipe(Effect.asVoid, Effect.mapError(scriptError)),
+      /** One provider instance as T3's settings hold it (null: none), e.g. its `environment`. */
+      providerInstanceSettings: (instanceId: string) =>
+        rpc["server.getSettings"]({}).pipe(
+          Effect.map((settings) => settings.providerInstances[ProviderInstanceId.make(instanceId)] ?? null),
+          Effect.mapError(scriptError),
+        ),
       /** Needs `providers:manage` (and `orchestration:operate`). */
       upsertProviderInstance: upsertInstance,
       /** An ACP agent run from a local command, e.g. the fake agent (`acpRegistry`, `source: "local"`). */
@@ -846,6 +852,22 @@ export interface ChatRecord {
   readonly nativeIds: ReadonlyArray<string>;
   /** When T3 deleted the thread (its record stays), or null. */
   readonly deletedAt: string | null;
+  /** Its provider threads' native sessions, by provider instance (the session a next turn resumes). */
+  readonly providerThreads?: ReadonlyArray<{ readonly instanceId: string | null; readonly nativeId: string }>;
+  /** A run of it is not over (preparing, queued, starting, running, waiting): its session may be starting now. */
+  readonly busy?: boolean;
+}
+
+/** Run statuses after which nothing more runs (T3's terminal ones). */
+const OVER_RUN = new Set(["completed", "interrupted", "failed", "cancelled", "rolled_back"]);
+
+/** A projection's provider threads with a native session, and whether a run is not over (ChatRecord). */
+export function providerThreadSessions(projection: unknown): Pick<ChatRecord, "providerThreads" | "busy"> {
+  const record = (projection ?? {}) as { providerThreads?: ReadonlyArray<{ providerInstanceId?: unknown; nativeThreadRef?: { nativeId?: unknown } | null }>; runs?: ReadonlyArray<{ status?: unknown }> };
+  const providerThreads = (record.providerThreads ?? []).flatMap((thread) =>
+    typeof thread?.nativeThreadRef?.nativeId === "string" ? [{ instanceId: typeof thread.providerInstanceId === "string" ? thread.providerInstanceId : null, nativeId: thread.nativeThreadRef.nativeId }] : [],
+  );
+  return { providerThreads, busy: (record.runs ?? []).some((run) => !OVER_RUN.has(String(run?.status))) };
 }
 
 /** T3's answer for a thread or projection it doesn't have (any other failure is not this). */
@@ -919,7 +941,7 @@ export function withRoutinesSession<A>(options: ScriptOptions, body: (session: R
             const projectId = projection.thread.projectId;
             const deletedAt = typeof projection.thread.deletedAt === "string" ? projection.thread.deletedAt : null;
             const projects = await projectsOnce();
-            return { threadId, projectId, workspaceRoot: projects.find((project) => project.id === projectId)?.workspaceRoot ?? null, nativeIds: nativeSessionIds(projection), deletedAt };
+            return { threadId, projectId, workspaceRoot: projects.find((project) => project.id === projectId)?.workspaceRoot ?? null, nativeIds: nativeSessionIds(projection), deletedAt, ...providerThreadSessions(projection) };
           },
           deleteThread: (threadId) => Effect.runPromise(client.deleteThread(threadId).pipe(Effect.asVoid, Effect.mapError(scriptError))),
           archiveThread: (threadId) => Effect.runPromise(client.archiveThread(threadId).pipe(Effect.asVoid, Effect.mapError(scriptError))),

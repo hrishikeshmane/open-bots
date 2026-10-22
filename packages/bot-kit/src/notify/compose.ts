@@ -187,8 +187,8 @@ export function classifyRun(
   const run = chat?.runs.find((candidate) => candidate.id === runId);
   if (!chat || !run) return { push: options.failedInT3 ? { kind: "failed", category: null } : null, routineId: null, outcome: null };
   const reply = runReplies(chat.items).get(runId);
-  const outcome = outcomeOfRun(run, reply);
   const routineId = routineOfRun(chat, runId);
+  const outcome = outcomeOfRun(run, reply, { routine: routineId !== null });
   switch (outcome.kind) {
     case "limit":
       return { push: { kind: "limit", resets: resetsText(outcome, options.timeZone) }, routineId, outcome: outcome.kind };
