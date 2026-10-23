@@ -8,7 +8,7 @@
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
-import { ArrowLeftIcon, BellIcon, BotIcon, InfoIcon, Settings2Icon, ShieldIcon, SmartphoneIcon, WrenchIcon, type LucideIcon } from "lucide-react";
+import { ArrowLeftIcon, BellIcon, BotIcon, InfoIcon, MessagesSquareIcon, Settings2Icon, ShieldIcon, SmartphoneIcon, WrenchIcon, type LucideIcon } from "lucide-react";
 
 import { SETTINGS_SECTIONS, settingsSectionOf, type SettingsSectionId } from "./sections";
 
@@ -16,6 +16,7 @@ const ICONS: Readonly<Record<SettingsSectionId, LucideIcon>> = {
   general: Settings2Icon,
   providers: BotIcon,
   notifications: BellIcon,
+  channels: MessagesSquareIcon,
   phone: SmartphoneIcon,
   safety: ShieldIcon,
   advanced: WrenchIcon,

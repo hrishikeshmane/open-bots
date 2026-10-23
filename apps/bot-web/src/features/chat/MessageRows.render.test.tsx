@@ -122,6 +122,30 @@ describe("message actions", () => {
     expect(calls.quote).toHaveBeenCalledWith({ text: "Answer one", author: "Chief of Staff" });
   });
 
+  it("a message written in Slack says so once, findable, with no Send again", async () => {
+    const slack = { ...user("5", "can you summarize yesterday's notes?"), attribution: "via Slack", channel: "slack" } as BotFeedRow;
+    await render([slack, user("6", "Typed here")]);
+    const row = within("user:5");
+    expect(row.querySelector("[data-testid=via-channel]")?.textContent).toBe("via Slack");
+    expect(row.textContent?.match(/via Slack/gu)).toHaveLength(1);
+    expect(row.querySelector("[data-testid=user-message]")?.textContent).toContain("can you summarize yesterday's notes?");
+    expect(row.querySelector("[data-testid=message-send-again]")).toBeNull();
+    expect(within("user:6").querySelector("[data-testid=via-channel]")).toBeNull();
+    // Laid out full width, as an owner's bubble (it squeezed to two words a line at 390).
+    expect(row.querySelector("[data-channel]")?.className).toContain("w-full");
+  });
+
+  it("a Slack message not read yet is a quiet placeholder: no via line, nothing to repeat", async () => {
+    const waiting = { ...user("7", "Message from Slack"), attribution: null, channel: "slack", placeholder: true } as BotFeedRow;
+    await render([waiting]);
+    const row = within("user:7");
+    expect(row.querySelector("[data-placeholder]")).not.toBeNull();
+    expect(row.querySelector("[data-testid=via-channel]")).toBeNull();
+    expect(row.querySelector("[data-testid=user-message]")?.textContent).toContain("Message from Slack");
+    expect(row.querySelector("[data-testid=message-send-again]")).toBeNull();
+    expect(row.querySelector("[data-testid=message-time]")).toBeNull();
+  });
+
   it("a failed send shows Retry and Delete; Delete discards it, and it has no toolbar", async () => {
     const discardLocal = vi.fn();
     const retryLocal = vi.fn();

@@ -116,6 +116,8 @@ export function useChat(
      * gets no "Allow this session" and no edit grant (fail closed while it can't be read).
      */
     readonly handoffs?: { readonly ledger: BotHandoffs; readonly nameOf: (botId: string) => string } | null;
+    /** A Bot's channel chat (features/channels `useChannelFeed`): the owner's words "via Slack". */
+    readonly channel?: FeedOptions["channel"];
   } = {},
 ) {
   const connectorCatalog = options.connectorCatalog ?? null;
@@ -128,6 +130,7 @@ export function useChat(
   const chatLinks = options.chatLinks ?? NO_LINKS;
   const handoffLedger = options.handoffs?.ledger ?? null;
   const handoffNameOf = options.handoffs?.nameOf ?? null;
+  const channel = options.channel ?? null;
   // At most one render per frame, and none for socket messages that change nothing we show.
   const chat = useFrameAtomValue(t3.thread.chatAtom(environmentId, threadId));
   // codex-bots: which pending approvals OpenBots allows (the escalation gate; null elsewhere).
@@ -261,11 +264,12 @@ export function useChat(
             webTools: threadRules.webTools,
             chatLinks,
             handoffs,
+            channel,
             signInTo,
             computerPendingSummary,
             modelNames,
           }),
-    [modelNames, computerPendingSummary, chat, deriver, disclosure.expandedRunIds, localMessages, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, ownerEdits, runBlocker, serverStartedAt, approvalGate, codexCalls, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, signInTo],
+    [modelNames, computerPendingSummary, chat, deriver, disclosure.expandedRunIds, localMessages, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, ownerEdits, runBlocker, serverStartedAt, approvalGate, codexCalls, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, channel, signInTo],
   );
 
   // Drop optimistic rows the server echoed (or queued).

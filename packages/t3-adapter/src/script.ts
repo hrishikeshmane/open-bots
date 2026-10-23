@@ -334,13 +334,16 @@ function makeClient(options: ScriptOptions) {
        * `senderThreadId`), always `start_immediately`, with the worker's fixed message and command
        * ids so a retry replays it. T3 still stores it as `createdBy: "user"` (ws.ts forces it) and
        * queues a start behind a run that intervened: `deliveryCheck` (delivery.ts) says which.
+       * Without `senderThreadId` it is no other chat's (the channels host: the owner's message from
+       * Slack, docs/hld/channels.md §3.5): still `creationSource: "server"`, so it is never read as
+       * the owner's own in-app message.
        */
       deliver: (input: {
         readonly threadId: string;
         readonly messageId: string;
         readonly commandId: string;
         readonly text: string;
-        readonly senderThreadId: string;
+        readonly senderThreadId?: string;
         /** `reserve`: T3's `defer_start` (the run waits, `preparing`, holding the thread, until `releasePreparedRun`). */
         readonly mode?: "start" | "reserve";
       }) =>
@@ -348,7 +351,7 @@ function makeClient(options: ScriptOptions) {
           type: "message.dispatch",
           createdBy: "user",
           creationSource: "server",
-          senderThreadId: ThreadId.make(input.senderThreadId),
+          ...(input.senderThreadId === undefined ? {} : { senderThreadId: ThreadId.make(input.senderThreadId) }),
           commandId: CommandId.make(input.commandId),
           threadId: ThreadId.make(input.threadId),
           messageId: MessageId.make(input.messageId),
@@ -707,7 +710,7 @@ export interface ShellLookups {
    * queue or run tool (T3_DENIED_TOOLS).
    */
   readonly projection: (threadId: string) => Promise<OrchestrationV2ThreadProjection>;
-  readonly deliver: (input: { readonly threadId: string; readonly messageId: string; readonly commandId: string; readonly text: string; readonly senderThreadId: string; readonly mode?: "start" | "reserve" }) => Promise<void>;
+  readonly deliver: (input: { readonly threadId: string; readonly messageId: string; readonly commandId: string; readonly text: string; readonly senderThreadId?: string; readonly mode?: "start" | "reserve" }) => Promise<void>;
   readonly releasePreparedRun: (threadId: string, runId: string, commandId?: string) => Promise<void>;
   readonly cancelQueuedRun: (threadId: string, runId: string) => Promise<void>;
   readonly interruptRun: (threadId: string, runId: string, reason?: string) => Promise<void>;

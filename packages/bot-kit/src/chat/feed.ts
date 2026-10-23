@@ -112,6 +112,16 @@ export type BotFeedRow =
       /** An optimistic row not yet echoed by the server. */
       readonly local: "sending" | "failed" | null;
       readonly error: string | null;
+      /**
+       * The owner wrote it in a channel (`FeedOptions.channel`): `text` is their own words from the
+       * launcher, not the delivered envelope, and `attribution` says "via Slack".
+       */
+      readonly channel?: ChannelSurfaceName;
+      /**
+       * A channel chat's delivered message whose words the launcher's map doesn't have (not read
+       * yet, or an old one): `text` is CHANNEL_PLACEHOLDER's quiet line, never the frame.
+       */
+      readonly placeholder?: true;
     }
   | ({
       readonly kind: "worked";
@@ -404,6 +414,26 @@ export const NO_REPLY_TEXT = "The turn ended without a reply";
 /** A codex-bots approval the gate has not answered yet (FeedOptions.approvalGate). */
 export const CODEX_GATE_CHECKING = "Checking that this runs in the Bot's sandbox…";
 
+/** A channel a Bot's chat can be the owner's DM of (docs/hld/channels.md). */
+export type ChannelSurfaceName = "slack";
+
+/** How a channel's messages are attributed in the chat ("via Slack"). */
+export const CHANNEL_ATTRIBUTION: Readonly<Record<ChannelSurfaceName, string>> = { slack: "via Slack" };
+
+/** A channel chat's delivered message before (or without) the owner's words from the launcher. */
+export const CHANNEL_PLACEHOLDER: Readonly<Record<ChannelSurfaceName, string>> = { slack: "Message from Slack" };
+
+/** Text that opens like a channel frame (bot-kit channels `channelFrame`): `<channel-<nonce> …>`. */
+const CHANNEL_FRAME_START = /^\s*<channel-[0-9a-f]{8}(?:\s[^<>]*)?>/u;
+
+/**
+ * Whether a message's text is shaped like a channel frame. Shape only: it decides nothing about
+ * who wrote it, only that the raw tags are never shown in a channel chat (FeedOptions.channel).
+ */
+export function looksLikeChannelFrame(text: string): boolean {
+  return CHANNEL_FRAME_START.test(text);
+}
+
 export interface FeedOptions {
   readonly expandedRunIds: ReadonlySet<string>;
   readonly localMessages?: ReadonlyArray<LocalMessage>;
@@ -530,6 +560,18 @@ export interface FeedOptions {
     /** A room seat's chat (rooms phase 1): the room's name, for its cards' "Asked in <room>". */
     readonly roomName?: string;
   } | null;
+  /**
+   * A Bot's channel chat (docs/hld/channels.md §5.2): the launcher's delivered message ids → the
+   * owner's own words (`GET /v1/channels/slack/messages`). A user item whose `messageId` is in
+   * `messages` is the owner's bubble with that text and "via Slack"; never from the item's text or
+   * fields. A server-made message shaped like a channel frame that the map doesn't name (not read
+   * yet, or an old one) shows CHANNEL_PLACEHOLDER's quiet line instead of the raw tags, with no
+   * "via Slack"; any other message not in the map stays as it is.
+   */
+  readonly channel?: {
+    readonly surface: ChannelSurfaceName;
+    readonly messages: ReadonlyMap<string, { readonly text: string; readonly at: string }>;
+  } | null;
 }
 
 /** The second sentence of a handoff or room card's note: a phone's room card leaves it out (its two buttons say it). */
@@ -538,8 +580,16 @@ export const ONCE_ONLY_NOTE = "Allow once or Deny: nothing here is kept for late
 /** A card note without ONCE_ONLY_NOTE ("Asked in Launch crew."): a room's card at 390, kept short. */
 export const withoutOnceOnly = (note: string | null): string | null => (note === null ? null : note.replace(` ${ONCE_ONLY_NOTE}`, "") || null);
 
-/** On a card asked during a handoff run: who handed it over (or that nobody can tell). */
-export function handoffCardNote(origin: RunOrigin, fromName: string | null): string | null {
+/** A channel's name in a sentence ("Asked from Slack."). */
+export const CHANNEL_NAMES: Readonly<Record<ChannelSurfaceName, string>> = { slack: "Slack" };
+
+/**
+ * On a card asked during a handoff run: who handed it over (or that nobody can tell). In a Bot's
+ * channel chat (`channel`: the launcher names it among the ledger's chats, so its runs are
+ * handoff-class) it says where the request came from instead.
+ */
+export function handoffCardNote(origin: RunOrigin, fromName: string | null, channel: ChannelSurfaceName | null = null): string | null {
+  if (channel !== null && origin === "handoff") return `Asked from ${CHANNEL_NAMES[channel]}. ${ONCE_ONLY_NOTE}`;
   // A room seat's card: `fromName` is the room's name.
   if (origin === "room") return `Asked in ${fromName ?? "a room"}. ${ONCE_ONLY_NOTE}`;
   if (origin === "handoff") return `Asked during a handoff${fromName ? ` from ${fromName}` : ""}. ${ONCE_ONLY_NOTE}`;
@@ -968,7 +1018,7 @@ export function createBotFeedDeriver() {
       const origin: RunOrigin = options.handoffs ? options.handoffs.origin(runId) : runOrigin(chat, runId, NO_LEDGER);
       const attended = ownerAttended(origin);
       const handoffFrom = origin === "handoff" && runId !== null ? (handoffSenderOf(runId) ?? null) : origin === "room" ? (options.handoffs?.roomName ?? null) : null;
-      const handoffNote = handoffCardNote(origin, handoffFrom);
+      const handoffNote = handoffCardNote(origin, handoffFrom, options.channel?.surface ?? null);
       const sessionAllowed = attended && !viaQuestion && !isConnector && sessionAllowRefusal({ requestKind: approval.requestKind, link, prompt: approval.prompt }) === null;
       // codex-bots: only what the gate cleared may be allowed; until it answers, Deny only.
       const gate = options.approvalGate ?? null;
@@ -1130,6 +1180,56 @@ export function createBotFeedDeriver() {
               break;
             }
             center(item, { kind: "peer", key: `peer:${item.id}`, messageId: item.messageId, role: delivered.kind, record, from, fromName, at: item.startedAt ?? item.updatedAt });
+            break;
+          }
+          // A message the launcher delivered from a channel: the owner's words as they wrote them
+          // there, on the owner's side, "via Slack". Only the launcher's map decides.
+          const fromChannel = options.channel?.messages.get(item.messageId);
+          if (fromChannel !== undefined && options.channel) {
+            const at = fromChannel.at || item.startedAt || item.updatedAt;
+            pre.push({
+              bot: false,
+              runId: item.runId,
+              at: item.startedAt ?? item.updatedAt,
+              row: {
+                kind: "user",
+                key: `user:${item.messageId}`,
+                messageId: item.messageId,
+                text: fromChannel.text,
+                attachments: item.attachments,
+                at,
+                steered: false,
+                attribution: CHANNEL_ATTRIBUTION[options.channel.surface],
+                local: null,
+                error: null,
+                channel: options.channel.surface,
+              },
+            });
+            break;
+          }
+          // A delivered message the map hasn't named (the first read is on its way, or the launcher
+          // no longer has it): a quiet placeholder, never the frame's tags. Not "via Slack": only the
+          // map says that. Shape alone, and only for the server's own messages in the channel chat.
+          if (options.channel && item.creationSource === "server" && item.createdBy !== "agent" && !item.senderThreadId && looksLikeChannelFrame(item.text)) {
+            pre.push({
+              bot: false,
+              runId: item.runId,
+              at: item.startedAt ?? item.updatedAt,
+              row: {
+                kind: "user",
+                key: `user:${item.messageId}`,
+                messageId: item.messageId,
+                text: CHANNEL_PLACEHOLDER[options.channel.surface],
+                attachments: item.attachments,
+                at: item.startedAt ?? item.updatedAt,
+                steered: false,
+                attribution: null,
+                local: null,
+                error: null,
+                channel: options.channel.surface,
+                placeholder: true,
+              },
+            });
             break;
           }
           // A routine run that found nothing: its chip says so and opens the run.

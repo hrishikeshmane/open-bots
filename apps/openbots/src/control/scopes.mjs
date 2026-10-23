@@ -21,6 +21,7 @@ import { FRESH_START_ROUTE_SCOPES } from "./freshStart.mjs";
 import { HANDOFF_ROUTE_SCOPES } from "./handoffsApi.mjs";
 import { ROOM_ROUTE_SCOPES } from "./roomsApi.mjs";
 import { EVENT_ROUTE_SCOPES } from "../events/api.mjs";
+import { CHANNEL_ROUTE_SCOPES } from "../channels/api.mjs";
 
 export const ALL_SCOPES = Object.freeze(["read", "approve", "state", "memory", "limits", "push:self", "presence", "device:self", "files", "upload", "computer", "admin", "device:mint"]);
 
@@ -149,6 +150,9 @@ export const ROUTE_SCOPES = Object.freeze({
   // Event triggers (../events/api.mjs): reading is `read`; making, changing or removing one binds
   // automatic work to a Bot, which stays on the computer.
   ...EVENT_ROUTE_SCOPES,
+  // Channels (../channels/api.mjs): a phone reads them and re-arms a channel's session with the
+  // link it posted; connecting, pairing, changing and disconnecting stay on the computer.
+  ...CHANNEL_ROUTE_SCOPES,
 });
 
 /** The table key of a route: `METHOD /v1/a/:b/*c`. */

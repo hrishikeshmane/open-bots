@@ -251,6 +251,11 @@ export function controlPaths(layout, { home = os.homedir(), env = process.env } 
     botsStateDir: path.join(layout.root, "bots-state"),
     /** Push notifications (ntfy): config.json, secrets/ntfy-token, the push log (read- and write-denied to Bots). */
     notificationsDir: path.join(layout.root, "notifications"),
+    /**
+     * Channels (Slack; docs/hld/channels.md §3.1): config, pairing, principals, the journal, the
+     * outbox and `secrets/` (the platform tokens, the continue links' key). Read- and write-denied to Bots.
+     */
+    channelsDir: path.join(layout.root, "channels"),
     projectsDir: layout.projectsDir,
     /** Room seats' folders (rooms phase 1, R2): every seat's own T3 project root. */
     roomsDir: layout.roomsDir ?? path.join(layout.root, "rooms"),
@@ -365,7 +370,7 @@ export function assertManagedRoots(paths, { homes, repoRoot = REPO_ROOT } = {}) 
   const root = canonicalPath(paths.root);
   const forbidden = [...liveInstallDirs(homes ? { homes } : {}), canonicalPath(repoRoot)];
   if (paths.projectsDir) forbidden.push(canonicalPath(paths.projectsDir));
-  for (const dir of [paths.controlDir, paths.roomsDir, paths.draftsDir, paths.claudeBotsDir, paths.codexBotsDir, paths.codexZdotdir, paths.botsZdotdir, paths.connectorsDir, paths.connectorsArchiveDir, paths.botsStateDir, paths.rulesDir, paths.executorDir, paths.notificationsDir].filter((dir) => dir !== undefined)) {
+  for (const dir of [paths.controlDir, paths.roomsDir, paths.draftsDir, paths.claudeBotsDir, paths.codexBotsDir, paths.codexZdotdir, paths.botsZdotdir, paths.connectorsDir, paths.connectorsArchiveDir, paths.botsStateDir, paths.rulesDir, paths.executorDir, paths.notificationsDir, paths.channelsDir].filter((dir) => dir !== undefined)) {
     const real = canonicalPath(dir);
     if (!isInside(real, root) || real === root) throw new Error(`control root ${dir} is not inside ${paths.root}`);
     for (const other of forbidden) {

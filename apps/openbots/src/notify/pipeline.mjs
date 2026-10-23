@@ -120,6 +120,9 @@ function transient(error) {
  * send(subscription, bytes, { ttl, urgency, tag }), gone(id), status(id, { ok, error }) }`
  * (worker.mjs wires webpush.mjs and subscriptions.mjs). `readInstallZone()` → the install's time
  * zone or null (the routine clock's). `now`, `setTimer`/`clearTimer` are injectable for tests.
+ * `channel` (optional, docs/hld/channels.md §3.5): the third sink, `send(message)` hands the batch,
+ * composed like ntfy's at the channel's own privacy, to the channels host; `setChannelSink({ on,
+ * privacy })` turns it on and off ("Also send my notifications here").
  */
 export function createPushPipeline({
   paths,
@@ -127,6 +130,7 @@ export function createPushPipeline({
   readToken,
   send,
   webPush = null,
+  channel = null,
   reminderDelaysMs = undefined,
   defaultClickOrigin = null,
   batchMs = 4000,
@@ -233,8 +237,11 @@ export function createPushPipeline({
     }
     return subscriptionCache.list;
   }
-  /** Push is on while ntfy is (enabled with a topic) or any browser is subscribed. */
-  const pushOn = () => config.enabled || subscriptions().length > 0;
+  /** The channels' sink ("Also send my notifications here"): on, and how much it may say. */
+  let channelSink = { on: false, privacy: "title-only" };
+  const channelOn = () => channel !== null && channelSink.on === true;
+  /** Push is on while ntfy is (enabled with a topic), any browser is subscribed, or a channel sink is on. */
+  const pushOn = () => config.enabled || subscriptions().length > 0 || channelOn();
 
   function loadLog() {
     try {
@@ -509,6 +516,17 @@ export function createPushPipeline({
         }
       }
     }
+    if (channelOn()) {
+      try {
+        // Its own privacy (title-only unless the owner chose more); the host posts it to the paired DM only.
+        // The cards it names, so the channels host posts each card once (it pings a channel run's cards itself).
+        const requestIds = batch.map((item) => item.event?.requestId).filter((id) => typeof id === "string");
+        await channel.send(composePush(batch, { privacy: channelSink.privacy === "full" ? "summary" : channelSink.privacy, clickOrigin: config.clickOrigin ?? defaultClickOrigin }), requestIds);
+        delivered = true;
+      } catch (error) {
+        failures.push(error);
+      }
+    }
     if (!delivered && failures.length === 0) return { delivered: false, error: new Error("no channel is on"), again: false };
     return { delivered, error: failures[0] ?? null, again: !delivered && failures.every(transient) };
   }
@@ -673,6 +691,10 @@ export function createPushPipeline({
       enqueue(candidate, event.botId, nameOf(event.botId), home && !home.home ? candidate.threadId : null);
     },
     /** The Bots a signed-in tab shows now (`[{ slug, until, attentionAt }]`, from the control API through the notifier). */
+    /** The channels' sink switched (the notifier, from channels/service.mjs `pushSink`). */
+    setChannelSink(next) {
+      channelSink = { on: next?.on === true, privacy: ["title-only", "summary", "full"].includes(next?.privacy) ? next.privacy : "title-only" };
+    },
     setPresence(list) {
       presence = (Array.isArray(list) ? list : [])
         .filter((entry) => typeof entry?.slug === "string" && Number.isFinite(entry?.until))

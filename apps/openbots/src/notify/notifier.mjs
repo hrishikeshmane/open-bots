@@ -54,8 +54,13 @@ export function t3Cli(t3, args, { timeoutMs = 60_000 } = {}) {
  * (`ruleEvents`, control/ruleEvents.mjs) go the same way as `{ type: "rule-event", event }`, and
  * the handoff worker's cards that wait for the owner (`handoffEvents`, control/handoffEvents.mjs)
  * as `{ type: "handoff-event", event }` (names and ids only: never a task or an answer).
+ * `channelSink` (channels/service.mjs, docs/hld/channels.md §3.5): the third sink, "Also send my
+ * notifications here": `state()` → `{ on, privacy }` (the worker gets it as `{ type: "channel-sink" }`
+ * and runs while it is on), `push(message, requestIds)` posts what the worker composed (`{ type: "channel-push" }`; the
+ * cards it names, so a card the channels host already pinged isn't posted twice).
+ * The worker never holds a platform token: the channels host posts.
  */
-export function createNotifier({ paths, t3, t3Url, defaultClickOrigin = null, logFile, runDir, note = () => {}, spawnWorker = defaultSpawn, cli = t3Cli, limitEvents = onLimitEvent, ruleEvents = onRuleEvent, handoffEvents = onHandoffEvent, guard = PASS_GUARD, guardRetryMs = 2_000, now = () => Date.now() }) {
+export function createNotifier({ paths, t3, t3Url, defaultClickOrigin = null, logFile, runDir, note = () => {}, spawnWorker = defaultSpawn, cli = t3Cli, limitEvents = onLimitEvent, ruleEvents = onRuleEvent, handoffEvents = onHandoffEvent, guard = PASS_GUARD, guardRetryMs = 2_000, now = () => Date.now(), channelSink = null }) {
   let child = null;
   const unsubscribe = limitEvents((event) => {
     if ((event?.type !== "paused" && event?.type !== "model-paused") || child === null) return;
@@ -101,6 +106,21 @@ export function createNotifier({ paths, t3, t3Url, defaultClickOrigin = null, lo
   let state = { state: "off", detail: null, since: new Date().toISOString() };
   /** The control API's latest presence (`[{ slug, until }]`), handed to the worker on each change and at its start. */
   let watching = [];
+  const sinkState = () => {
+    try {
+      return channelSink?.state() ?? { on: false, privacy: "title-only" };
+    } catch {
+      return { on: false, privacy: "title-only" };
+    }
+  };
+  const sendSink = (worker) => {
+    if (channelSink === null) return;
+    try {
+      worker?.send({ type: "channel-sink", ...sinkState() });
+    } catch (error) {
+      note(`could not hand the channel sink to the notifier worker: ${error.message}`);
+    }
+  };
   const sendPresence = (worker) => {
     try {
       worker?.send({ type: "presence", watching });
@@ -217,6 +237,10 @@ export function createNotifier({ paths, t3, t3Url, defaultClickOrigin = null, lo
       if (message?.type === "need-token") {
         void giveToken(worker, typeof message.reason === "string" ? message.reason : "start");
         sendPresence(worker);
+        sendSink(worker);
+      }
+      else if (message?.type === "channel-push" && channelSink !== null && message.message && typeof message.message === "object") {
+        Promise.resolve(channelSink.push({ title: typeof message.message.title === "string" ? message.message.title : null, message: String(message.message.message ?? ""), click: typeof message.message.click === "string" ? message.message.click : null }, Array.isArray(message.requestIds) ? message.requestIds.filter((id) => typeof id === "string").slice(0, 50) : [])).catch((error) => note(`could not post a notification to the channel: ${error?.message ?? error}`));
       }
       else if (message?.type === "status" && typeof message.state === "string") setState(message.state, typeof message.detail === "string" ? message.detail : null);
       // A push service dropped a subscription: with none left and ntfy off, the worker stops.
@@ -273,7 +297,7 @@ export function createNotifier({ paths, t3, t3Url, defaultClickOrigin = null, lo
     reload() {
       const { config } = readNotificationsConfig(paths);
       const was = wanted;
-      wanted = (config.enabled && config.topic !== "") || readSubscriptions(paths).length > 0;
+      wanted = (config.enabled && config.topic !== "") || readSubscriptions(paths).length > 0 || sinkState().on;
       if (wanted && !was) pushOnSince = reloaded ? Date.now() : null;
       reloaded = true;
       if (!wanted) {
@@ -284,6 +308,7 @@ export function createNotifier({ paths, t3, t3Url, defaultClickOrigin = null, lo
       quickExits = 0;
       backoff = MIN_BACKOFF_MS;
       if (child === null) return start();
+      sendSink(child);
       try {
         child.send({ type: "reload" });
       } catch (error) {

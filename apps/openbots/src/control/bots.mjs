@@ -742,6 +742,19 @@ export const MANAGED_MCP_KEYS = ["connectors", "connectors-unattended", "compute
 const MCP_KEY_GROUPS = { connectors: ["connectors", "connectors-unattended"], computer: ["computer"] };
 
 /** `<projects>/<botId>` when it is a Bot folder (plain directory, regular bot.json); throws otherwise. */
+/** A Bot's display name: its bot.json `name` (read through fsguard), else `fallback`, else the slug (handoffs, rooms, channels). */
+export function botDisplayName(paths, botId, fallback = null) {
+  try {
+    const { root } = botFolder(paths, botId);
+    const raw = readManaged(root, [botId, "bot.json"], { maxBytes: 1024 * 1024 });
+    const name = raw === null ? null : JSON.parse(raw.toString("utf8"))?.name;
+    if (typeof name === "string" && name.trim() !== "") return name.trim().slice(0, 80);
+  } catch {
+    // fall through
+  }
+  return fallback ?? botId;
+}
+
 export function botFolder(paths, botId) {
   assertBotId(botId);
   const root = projectsRoot(paths);

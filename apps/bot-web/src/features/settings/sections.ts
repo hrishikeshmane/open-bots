@@ -1,12 +1,14 @@
 /**
- * Settings' seven sections (simplify-v04 change 9; Providers after T3's, 2026-10-20): General ·
- * Providers · Notifications · Phone · Safety · Advanced · About. The URL's #hash picks one: a section's own id, or any anchor inside it (the
+ * Settings' eight sections (simplify-v04 change 9; Providers after T3's, 2026-10-20; Channels
+ * beside Notifications, docs/hld/channels.md §5.1): General · Providers · Notifications · Channels ·
+ * Phone · Safety · Advanced · About. The URL's #hash picks one: a section's own id, or any anchor inside it (the
  * links that predate the sections, #handoffs, #this-device, #devices…, still land).
  */
 export const SETTINGS_SECTIONS = [
   { id: "general", title: "General" },
   { id: "providers", title: "Providers" },
   { id: "notifications", title: "Notifications" },
+  { id: "channels", title: "Channels" },
   { id: "phone", title: "Phone" },
   { id: "safety", title: "Safety" },
   { id: "advanced", title: "Advanced" },
@@ -29,6 +31,7 @@ const ANCHORS: Readonly<Record<string, SettingsSectionId>> = {
   "push-bots": "notifications",
   "push-ntfy": "notifications",
   "push-limits": "notifications",
+  slack: "channels",
   devices: "phone",
   rules: "safety",
   handoffs: "safety",

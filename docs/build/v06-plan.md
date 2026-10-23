@@ -56,7 +56,7 @@ v0.5 items (I2 public link, I5 macOS) stay gated on D1 and D2 and move here unch
 
 ### V3 — Telegram bridge, smallest safe phase (gated on new D5)
 
-> **Dropped (owner, 2026-10-22):** D5 answered no. V3 is out of v0.6 and off the roadmap; kept below for the record.
+> **Dropped (owner, 2026-10-22 morning), then REVERSED the same evening:** Telegram returns as part of "Channels" (Slack first, then Telegram and WhatsApp; docs/hld/channels.md). This V3 sketch is superseded by that design.
 
 - **Why now.** The strategy names Telegram as the first non-web surface, and bot-kit was
   built surface-agnostic for exactly this. It also covers the network the public link can't:
@@ -156,7 +156,7 @@ no decision.
    while the repo is private; the posture page ("approval-first by default, sandboxed, no
    telemetry", dated) lands best with the publish. Precondition: the LICENSE holder and the
    OpenBots trademark check the owner deferred — do them in week 1, not at the tag.
-5. **D5 (new) — allow the Telegram bridge?** *Answered no (owner, 2026-10-22); V3 dropped.* *Recommend yes, with the stated limits.* It is
+5. **D5 (new) — allow the Telegram bridge?** *Answered no in the morning of 2026-10-22, then yes the same evening as part of Channels (Slack first).* *Recommend yes, with the stated limits.* It is
    the strategy's named next surface and the only path that works on networks where tunnels
    are blocked. It is also the first feature where chat content transits a third party, so:
    off by default, loud opt-in naming exactly that, per-Bot mute, title-only mode, and no

@@ -164,6 +164,7 @@ import { createDevices } from "./devices.mjs";
 import { ALL_SCOPES, LOCAL_ONLY_MESSAGE, routeKey, scopeOf } from "./scopes.mjs";
 import { assertDeviceStateChange } from "./stateScope.mjs";
 import { eventsRoutes } from "../events/api.mjs";
+import { channelsRoutes } from "../channels/api.mjs";
 
 export const CONTROL_API_VERSION = 1;
 const LOOPBACK_PEERS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -328,6 +329,8 @@ export async function startControlServer({
   limits = null,
   /** The event triggers' worker (../events/service.mjs, the supervisor's); null: its routes answer 503. */
   events = null,
+  /** Channels (../channels/service.mjs, the supervisor's: the gateway child and the host); null: the reads answer, the rest 503. */
+  channels = null,
   t3StartupMs = 120_000,
   /** Turn on apps (executorCli.mjs `turnOnExecutor`: set up and start Executor); tests pass a stand-in. */
   executorTurnOn = turnOnExecutor,
@@ -902,6 +905,7 @@ export async function startControlServer({
     ...draftEditRoutes({ paths, readJson }),
     // Event triggers (../events/api.mjs): routines that run when something happens in a connected app.
     ...eventsRoutes({ service: events, readJson }),
+    ...channelsRoutes({ paths, service: channels, readJson, log: (message) => onError(new Error(message)), onChange: () => notifier?.reload() }),
     ...chatsRoutes({ paths, connect: t3Connect, inUse: handoffWorker === null ? null : (botId, threadId) => handoffWorker.chatInUse(botId, threadId), schedule: (run, ms) => scheduleSweep(() => (closed ? undefined : run()), ms), log: (message) => onError(new Error(message)) }),
     // Phones (devices.mjs; docs/hld/phone-loop.md §7.6 to §7.8). The claim itself (no bearer) is
     // answered before the bearer check, below.

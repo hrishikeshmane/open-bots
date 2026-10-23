@@ -35,6 +35,8 @@ export const KIT_ENTRIES = Object.freeze({
   "bot-kit/connectors/access": "packages/bot-kit/src/connectors/access.ts",
   // Event triggers (events/): the read allowlist, the matchers, the cursor and the words.
   "bot-kit/events": "packages/bot-kit/src/events/index.ts",
+  // Channels (channels/): the envelope, the frame, the reply's render, pairing, the session clock, the manifests.
+  "bot-kit/channels": "packages/bot-kit/src/channels/index.ts",
   "t3-adapter/script": "packages/t3-adapter/src/script.ts",
   "t3-adapter/policy": "packages/t3-adapter/src/policy.ts",
   "t3-adapter/delivery": "packages/t3-adapter/src/delivery.ts",

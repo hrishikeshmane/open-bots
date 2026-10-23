@@ -41,6 +41,8 @@ import { DecisionDock } from "./DecisionDock";
 import { Feed, type DraftDestinationContext, type FeedActions, type FeedHandle } from "./Feed";
 import { handoffCardView, useHandoffBots, useHandoffContext } from "./handoffChat";
 import { useBotHandoffs } from "../../lib/handoffs";
+import { useChannelFeed } from "../channels/channelChat";
+import { channelChatNote } from "../channels/copy";
 import { useBotRules } from "../../lib/savedRules";
 import { renderedText, type MessageActions } from "./MessageRows";
 import { scrollToMessage } from "../../lib/cards";
@@ -185,7 +187,9 @@ export function ChatView(props: {
   const handoffNameOf = useCallback((botId: string) => handoffBots.identityOf(botId).name, [handoffBots]);
   const handoffOption = useMemo(() => (props.isBot && slugOfBot !== null ? { ledger: handoffLedger, nameOf: handoffNameOf } : null), [props.isBot, slugOfBot, handoffLedger, handoffNameOf]);
   const ruleOfferInstances = launcherInfo(useLauncher())?.devRuleOfferInstances;
-  const controller = useChat(environmentId, threadId, { connectorCatalog, ...(ruleOfferInstances ? { ruleOfferInstances } : {}), isBot: props.isBot, runBlocker, codexRunBlocker, botSlug: slugOfBot, serverStartedAt, extraEvents, ...(chatLinks ? { chatLinks } : {}), handoffs: handoffOption });
+  // A Bot's Slack chat (docs/hld/channels.md §5.2): the owner's own words, "via Slack", from the launcher.
+  const channel = useChannelFeed(props.isBot ? slugOfBot : null, threadId, handoffLedger.chats);
+  const controller = useChat(environmentId, threadId, { connectorCatalog, ...(ruleOfferInstances ? { ruleOfferInstances } : {}), isBot: props.isBot, runBlocker, codexRunBlocker, botSlug: slugOfBot, serverStartedAt, extraEvents, ...(chatLinks ? { chatLinks } : {}), handoffs: handoffOption, channel });
   const { chat, rows, running } = controller;
   useRememberDelivered(draftSlug, rows, acceptedDrafts);
   // A push that opened this chat at a card: jump to it, or say why it isn't open any more.
@@ -314,13 +318,16 @@ export function ChatView(props: {
   const sideRoutine = sideChat?.routine === true;
   const sideHandoff = sideChat?.handoff === true;
   // Whose words this handoff chat holds, from the ledger: "Research Analyst's request is in this chat…" (design r2).
+  const channelSurface = channel?.surface ?? null;
   const handoffNote = useMemo(() => {
+    // The Bot's Slack chat: the owner's own words, from their DM (not another Bot's).
+    if (channelSurface !== null) return channelChatNote(channelSurface);
     if (!sideHandoff || slugOfBot === null) return null;
     const handed = handoffLedger.records.find((record) => record.target.botId === slugOfBot && record.delivery?.threadId === threadId);
     const answered = handoffLedger.records.find((record) => record.source.botId === slugOfBot && record.answer?.delivery?.threadId === threadId);
     const words = handed ? `${handoffNameOf(handed.source.botId)}'s request is in this chat` : answered ? `${handoffNameOf(answered.target.botId)}'s answer is in this chat` : "Another Bot's words are in this chat";
     return `${words}, so ${bot.name} asks before each step.`;
-  }, [sideHandoff, slugOfBot, handoffLedger.records, threadId, handoffNameOf, bot.name]);
+  }, [channelSurface, sideHandoff, slugOfBot, handoffLedger.records, threadId, handoffNameOf, bot.name]);
   const hadMessages = chat === null || chat.history.hasMore || (summary?.latestUserMessageAt ?? null) !== null || chat.items.some((item) => item.kind === "user");
   useLayoutEffect(() => {
     firstTitle.current = sideTitle === null ? null : { title: sideTitle, routine: sideRoutine, handoff: sideHandoff, hadMessages };

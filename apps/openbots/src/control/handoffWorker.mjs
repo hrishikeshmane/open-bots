@@ -22,6 +22,7 @@
 // quota). Nothing here answers an approval card.
 import * as crypto from "node:crypto";
 
+import { channelChatEntries } from "../channels/config.mjs";
 import { importKit } from "../kit.mjs";
 import { loadScriptClient } from "../limits/kit.mjs";
 import { modelBlocked } from "../limits/models.mjs";
@@ -29,7 +30,6 @@ import { readBotsModels } from "./botsSettings.mjs";
 import * as Bots from "./bots.mjs";
 import { deleteBotChat } from "./chatsApi.mjs";
 import { readOutFile, uploadFile } from "./files.mjs";
-import { readManaged } from "./fsguard.mjs";
 import { deliverFresh } from "./freshDelivery.mjs";
 import { underRoomsRoot } from "./roomSeats.mjs";
 import { emitHandoffEvent } from "./handoffEvents.mjs";
@@ -58,18 +58,8 @@ const nowIso = (ms) => new Date(ms).toISOString();
 const newRecordId = () => `ho_${crypto.randomBytes(8).toString("hex")}`;
 const newNonce = () => crypto.randomBytes(4).toString("hex");
 
-/** A Bot's display name: its bot.json `name` (read through fsguard), else its project's title, else the slug. */
-export function botName(paths, botId, fallback = null) {
-  try {
-    const { root } = Bots.botFolder(paths, botId);
-    const raw = readManaged(root, [botId, "bot.json"], { maxBytes: 1024 * 1024 });
-    const name = raw === null ? null : JSON.parse(raw.toString("utf8"))?.name;
-    if (typeof name === "string" && name.trim() !== "") return name.trim().slice(0, 80);
-  } catch {
-    // fall through
-  }
-  return fallback ?? botId;
-}
+/** A Bot's display name: its bot.json `name`, else its project's title, else the slug (bots.mjs, shared with channels). */
+export const botName = (paths, botId, fallback = null) => Bots.botDisplayName(paths, botId, fallback);
 
 /** The Bots that may send or receive: a stored state with its project, home chat and identity. */
 export function handoffBots(paths, titles = new Map()) {
@@ -1209,6 +1199,8 @@ export function createHandoffWorker({
     const records = read.records.filter((record) => (botId === null || record.source.botId === botId || record.target.botId === botId) && (!open || kit.OPEN_HANDOFF_STATES.has(record.state)));
     // The chats the ledger names (undeleted), the Bot's or every one: every run in one is handoff-class (security review B1).
     const chats = (read.chats ?? []).filter((chat) => chat.deletedAt === null && (botId === null || chat.botId === botId)).map((chat) => ({ threadId: chat.threadId, botId: chat.botId, recordId: chat.recordId }));
+    // A channel's chat (the owner's messages from Slack, docs/hld/channels.md §3.5): channel-class, like a delivery's.
+    for (const entry of channelChatEntries(paths)) if (botId === null || entry.botId === botId) chats.push({ threadId: entry.threadId, botId: entry.botId, recordId: `channel:${entry.surface}` });
     return { status: read.status === "broken" ? "broken" : "ok", problem: read.status === "broken" ? read.reason : settings.problem, records, chats, settings: settings.settings, timeZone: await zoneNow() };
   }
 

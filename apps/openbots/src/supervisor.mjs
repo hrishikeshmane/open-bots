@@ -27,10 +27,13 @@ import * as Executor from "./control/executor.mjs";
 import { createRulesAnswerer, RULES_INSTANCE_ID } from "./control/rulesAnswerer.mjs";
 import { createSiteAllowed } from "./control/rules.mjs";
 import { createHandoffWorker } from "./control/handoffWorker.mjs";
+import { createChannelsService } from "./channels/service.mjs";
+import { uploadFile } from "./control/files.mjs";
+import { readBotsModels } from "./control/botsSettings.mjs";
 import { createRoomHost } from "./control/roomHost.mjs";
 import { readClock } from "./limits/clock.mjs";
 import { startStaticServer } from "./static.mjs";
-import { activeRemote } from "./remote/config.mjs";
+import { activeRemote, remoteUrls } from "./remote/config.mjs";
 import { createDeviceSessions } from "./remote/deviceSessions.mjs";
 import { createRemoteManager } from "./remote/manager.mjs";
 import { runTailscale } from "./remote/tailscale.mjs";
@@ -64,6 +67,7 @@ let roomHost = null;
 let chatSweeper = null;
 let remoteManager = null;
 let computerHost = null;
+let channels = null;
 /**
  * How binding the web app's and the launcher API's ports went: `{ web, control }`, each
  * `{ ok: true }` or `{ ok: false, code, message }` once tried. `openbots start` waits for both
@@ -152,6 +156,7 @@ function shutdown(signal, exitCode = 0) {
   notifier?.stop();
   rulesAnswerer?.stop();
   handoffWorker?.stop();
+  void channels?.stop();
   roomHost?.stop();
   chatSweeper?.stop();
   void remoteManager?.stop();
@@ -197,7 +202,7 @@ process.on("unhandledRejection", uncaught("unhandled rejection"));
 // manager's): rotated at 10 MB, two copies kept, at start and every hour (logRotate.mjs).
 const logDir = path.dirname(config.logFile);
 const rotate = () => {
-  const rotated = rotateLogs([path.join(logDir, "supervisor.log"), config.logFile, path.join(logDir, "service.log"), path.join(logDir, "notifier.log")]);
+  const rotated = rotateLogs([path.join(logDir, "supervisor.log"), config.logFile, path.join(logDir, "service.log"), path.join(logDir, "notifier.log"), path.join(logDir, "channels.log")]);
   if (rotated.length > 0) note(`rotated ${rotated.map((file) => path.basename(file)).join(", ")}`);
 };
 rotate();
@@ -256,7 +261,7 @@ if (config.control) {
     paths: config.control.paths,
     connect: t3Connector({ url: config.t3Url, session: limitsSession }),
     log: note,
-    handoffRuns: async (bot) => [...(await handoffWorker.automaticRuns(bot.botId)), ...(await roomHost.automaticRuns(bot.botId))],
+    handoffRuns: async (bot) => [...(await handoffWorker.automaticRuns(bot.botId)), ...(await roomHost.automaticRuns(bot.botId)), ...((await channels?.host.automaticRuns(bot.botId)) ?? [])],
     catchUpAfterMs: devCatchUpAfterMs({ dev: config.control.paths.dev === true }),
   });
   // Event triggers (events/service.mjs): polls connected apps with read tools, posts a match, signed, to the
@@ -281,8 +286,31 @@ if (config.control) {
   // "Allow for this site" reads what a computer confirm's token stands for from the browser host (made below; never spent).
   const computerTokenInfo = async (botId, token) => (await computerHost?.tokenInfo?.(botId, token)) ?? null;
   rulesAnswerer = createRulesAnswerer({ paths: rulesPaths, t3Url: config.t3Url, session: limitsSession, claims: ruleClaims, log: note, executorCatalog, computerTokenInfo });
-  // Push notifications: the notifier runs its worker only while the config says push is on.
   const webOrigin = `http://${config.webHost ?? "127.0.0.1"}:${config.webPort}`;
+  // Channels (channels/service.mjs; docs/hld/channels.md): the gateway child holds the Slack tokens and
+  // no server credential; the host delivers into each bound Bot's "Slack" chat with the same guarded
+  // session. Links open the remote web app when remote access is on, else this computer's.
+  const channelPaths = config.control.paths;
+  const remoteWeb = () => {
+    const { record } = remoteNow();
+    return record === null ? null : remoteUrls(record).web;
+  };
+  channels = createChannelsService({
+    paths: channelPaths,
+    runDir: config.runDir,
+    logFile: path.join(path.dirname(config.logFile), "channels.log"),
+    t3Url: config.t3Url,
+    session: limitsSession,
+    connect: t3Connector({ url: config.t3Url, session: limitsSession }),
+    limits: { botStatus: (botId) => limits.botStatus(botId) },
+    webOrigin: () => remoteWeb() ?? webOrigin,
+    remoteWeb,
+    timeZone: ownerZone,
+    saveToInbox: (botId, name, bytes) => uploadFile(channelPaths, botId, name, bytes),
+    readModels: () => readBotsModels(channelPaths),
+    log: note,
+  });
+  // Push notifications: the notifier runs its worker only while the config says push is on.
   try {
     notifier = createNotifier({
       paths: config.control.paths,
@@ -293,6 +321,8 @@ if (config.control) {
       runDir: config.runDir,
       guard: serverGuard,
       note,
+      // The third sink (docs/hld/channels.md §3.5): "Also send my notifications here".
+      channelSink: { state: () => channels.pushSink(), push: (message, requestIds) => channels.push(message, requestIds) },
     });
   } catch (error) {
     note(`push notifications unavailable: ${error.message}`);
@@ -330,6 +360,7 @@ if (config.control) {
       computerHost,
       limits,
       events,
+      channels,
       notifier,
       sessionRestarter,
       rulesAnswerer,
@@ -390,6 +421,12 @@ if (config.control) {
   }
   chatSweeper.start();
   note("chat sweep started (chats deleted on the server directly)");
+  try {
+    channels.start();
+    note("channels started (Slack: the gateway runs while it has tokens and is on)");
+  } catch (error) {
+    note(`channels not started: ${error.message}`);
+  }
   computerHost.start().then(
     () => note("computer host started (each Bot's own browser)"),
     (error) => note(`computer host not started: ${error?.message ?? error}`),

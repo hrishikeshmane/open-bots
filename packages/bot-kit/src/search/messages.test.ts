@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { MessageSearchMatch, ProjectId, ThreadId } from "@open-bots/t3-adapter/types";
 
+import { channelFrame } from "../channels/frame.ts";
 import { handoffEnvelope } from "../handoffs/index.ts";
 import { envelopeSnippet, findOccurrences, handoffBlockSnippet, highlightSegments, locateMatchRow, matchTime, messageResults, parsePaletteQuery, plainSnippet } from "./index.ts";
 
@@ -222,6 +223,28 @@ describe("a handed-over message's snippet (QA v0.4 bug 9)", () => {
     expect(envelopeSnippet(`…${flat.slice(at - 10, at + 50)}…`)).toEqual({ nonce: "c66e3214", text: "…he offsite Lisbon or Porto…" });
     const start = flat.indexOf("sk-c66e3214>");
     expect(envelopeSnippet(`…${flat.slice(start, start + 50)}…`)?.text).toBe("…Find venues for the offsite…");
+  });
+
+  it("shows a message from Slack as the owner's words, never the channel frame", () => {
+    const frame = channelFrame({
+      nonce: "a1b2c3d4",
+      surface: "Slack",
+      at: "2026-10-22T09:14:03-07:00",
+      messages: [
+        { text: "Book the Lisbon venue", quoted: [{ from: null, text: "Venue has 40 seats" }], files: [] },
+        { text: "and tell Ana", quoted: [], files: ["inbox/from-slack-1/plan.pdf"] },
+      ],
+    }).replace(/\s+/g, " ");
+    expect(envelopeSnippet(frame)).toEqual({ nonce: "a1b2c3d4", text: "Book the Lisbon venue Venue has 40 seats and tell Ana inbox/from-slack-1/plan.pdf" });
+    // T3's cuts: inside the owner's words, and across the frame's closing lines.
+    const at = frame.indexOf("Lisbon");
+    expect(envelopeSnippet(`…${frame.slice(at, frame.indexOf(" seats") + 6)}…`)).toEqual({ nonce: "a1b2c3d4", text: "…Lisbon venue Venue has 40 seats…" });
+    const end = frame.indexOf("and tell Ana");
+    const tail = envelopeSnippet(`…${frame.slice(end)}`);
+    expect(tail?.text).toBe("…and tell Ana inbox/from-slack-1/plan.pdf");
+    expect(tail?.text).not.toMatch(/Your owner wrote|Quoted text is from|channel-|owner-|quoted-|files-/);
+    const start = frame.indexOf("er-a1b2c3d4>");
+    expect(envelopeSnippet(`…${frame.slice(start, frame.indexOf(" venue") + 6)}…`)?.text).toBe("…Book the Lisbon venue…");
   });
 
   it("leaves every other snippet alone", () => {

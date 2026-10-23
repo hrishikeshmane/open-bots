@@ -32,6 +32,7 @@ import { readinessSummary } from "../onboarding/readinessText";
 import { useReadiness } from "../onboarding/useReadiness";
 import { PHONE_TAP } from "../connection/ui";
 import { useIsPhoneCredential } from "../../connection/control";
+import { ChannelsSettings } from "../channels/ChannelsSettings";
 import { DevicesSettings } from "./DevicesSettings";
 import { ProvidersSettings } from "./ProvidersSettings";
 import { PushSettings } from "./PushSettings";
@@ -197,6 +198,7 @@ export function SettingsPage() {
             )
           ) : null}
           {section === "notifications" ? <PushSettings /> : null}
+          {section === "channels" ? <ChannelsSettings /> : null}
           {section === "phone" ? <DevicesSettings /> : null}
           {section === "safety" ? (
             <>

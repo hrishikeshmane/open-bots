@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { chunkReply, extractUserRequest, latestUserMessage, parseScenario, replyFor } from "./scenarios.ts";
+import { channelOwnerText, chunkReply, extractUserRequest, latestUserMessage, parseScenario, replyFor } from "./scenarios.ts";
 
 /** What T3 sends a fresh ACP session (ProviderTurnStartService): history, then the latest message. */
 const handoff = (userText: string) =>
@@ -98,5 +98,15 @@ describe("extractUserRequest", () => {
 
   it("passes plain prompts through", () => {
     expect(extractUserRequest("  hi  ")).toBe("hi");
+  });
+});
+
+describe("channelOwnerText", () => {
+  it("drives the scenario from the owner's last words in a channel frame", () => {
+    const frame = '<channel-5b1e09aa surface="Slack" from="your owner" at="x">\n<owner-5b1e09aa>hi</owner-5b1e09aa>\n<owner-5b1e09aa>/approve send it</owner-5b1e09aa>\nYour owner wrote these in Slack.\n</channel-5b1e09aa>';
+    expect(channelOwnerText(frame)).toBe("/approve send it");
+    expect(parseScenario(extractUserRequest(frame))).toEqual({ kind: "approve", text: "send it" });
+    expect(channelOwnerText("plain text")).toBe("plain text");
+    expect(channelOwnerText('<channel-deadbeef surface="Slack">\n<owner-00000000>x</owner-00000000>')).toBe('<channel-deadbeef surface="Slack">\n<owner-00000000>x</owner-00000000>');
   });
 });

@@ -2251,6 +2251,74 @@ in §7.10, real-tailnet checklist §10.4. Everything still binds to 127.0.0.1; T
   bypasses through Serve, the owner check, pairing and using a phone at 390, revoke, Funnel drift;
   launcher tests `gate`, `remote`, `remoteManager`, `devices`.
 
+### 17. Channels: a Bot in a Slack DM, split on trust (Channels M1)
+
+Design: docs/hld/channels.md (decisions in PLAN "Channels design merged"); guides docs/guide/channels.md
+and docs/guide/channels-slack-locked-down.md. Code: `apps/openbots/src/channels/`, pure logic in
+bot-kit `channels` (through kit.mjs).
+
+**The trust split.** Two halves that meet only through files under `<state>/channels/` and IPC:
+
+- **The gateway** (`gateway.mjs`, a child of the supervisor, like the notifier's worker) holds the
+  Slack tokens and nothing else: it reads `secrets/slack.json` itself, opens Socket Mode, writes the
+  journal and posts what it is handed. Its config (`channels-gateway.json`, `GATEWAY_KEYS`) names only
+  paths and switches; it never gets a T3 bearer, the control token or a device token, and no IPC
+  message carries one (test/channels-routes.test.mjs layer 3). It classifies every DM before writing
+  it: the owner's (an exact match on `principals.json`), a pairing code (a salted hash compare, no
+  text kept), or dropped (strangers: counted, no text, never answered); every other event type is
+  acked and dropped (one handled type, `message.im`). **Journal before ack**: a line is fsync'ed
+  before Slack's envelope is acked, so a crash in between is a redelivery the 7-day dedup collapses
+  (`slack:<channel>:<ts>` first, the event id too). Locks: one gateway per state root
+  (`instance.lock`) and one per bot token on this computer (`$XDG_RUNTIME_DIR/openbots/channels/`);
+  a second one stands down. Two computers can't be locked: each post's `block_id` carries the
+  gateway's nonce, and the younger gateway that sees an older one's echo stands down.
+- **The host** (`host.mjs`, in the launcher) holds no platform token: it reads the journal, checks
+  the owner again, applies the channel session (idle and max limits; held messages get one signed
+  "Tap to continue" link that re-arms only through the route with the device's own bearer), the stale
+  gate, the daily cap (channel turns are automatic work: `automaticRuns`), and delivers with the
+  launcher's guarded T3 session: `deliver` into ONE "Slack" chat per Bot (never the home chat: its
+  session allows and edit grant must not carry over), only while it is quiet, as one turn per burst.
+  It is the outbox's writer; the gateway posts. Its only T3 commands are that `deliver` and the
+  chat's `launchThread` (an allowlist-of-one test against a stub). The chat is named among the
+  handoff ledger's chats (`ledgerAttribution`, `GET /v1/handoffs` `recordId: "channel:slack"`), so
+  every run in it is channel-class: no saved rule, no "Allow this session", no edit grant; its cards
+  are answered in the app only (route-completeness suite, four layers).
+
+**Where the split holds, and where it doesn't (security review 1, S4).** Both halves run as the
+owner's own uid, unsandboxed, like every launcher worker: the split is enforced in code, not by the
+OS. The gateway gets only `GATEWAY_ENV` (`PATH HOME LANG TZ SSL_CERT_FILE NODE_EXTRA_CA_CERTS`:
+none of the launcher's provider keys or proxy tokens, never `NODE_TLS_REJECT_UNAUTHORIZED` or
+`NODE_OPTIONS`; `test/channels-service.test.mjs` spawns a probe in its place), asks for certificate
+checks explicitly (`rejectUnauthorized: true`), and ignores proxy variables (`agent: false`: Slack is
+reached directly or not at all). New tokens pasted over saved ones stop the gateway, revoke the old
+bot token and start it again on the new pair. Only our own bot's posts in the owner's DM count as
+echoes for the two-computer detector, and a tag dated more than 5 minutes ahead is refused, so
+another app's message can't stand the gateway down.
+
+**What never reaches Slack (round 2).** A card's own words (a command line, a patch): pings say who
+needs you and, at most, what kind of thing (notify's `needsYouDetail`), whatever the privacy. In a
+reply: credential-shaped text and secret paths are masked, images become plain links, Bot-folder
+links become "there's a file for you in the app". Links to this computer's loopback web app are never
+posted (no remote access: Continue in Settings). Messages that waited while the session was off are
+listed on the continue page and run only if the owner presses Send (the workspace-approved profile
+discards them without a choice). Each message reaches the Bot capped at 8,000 characters, each turn
+at 24,000 (the rest goes next turn). A code pairs only from the workspace the tokens belong to.
+
+**Why our own Slack client, and no new dependency.** The Vercel Chat SDK would bring ~40k lines and
+19 packages absent from T3's lockfile for ~5% of it, with no owner check (research in
+`~/opne-bots-dev/runs/dive-channels/`). Node 24 has `fetch` and a WebSocket client, but that client
+can't pin DNS; so `wsClient.mjs` is a small RFC 6455 client over `https.request` with the address
+`notify/egress.mjs` `resolveServer` checked (the stub server reuses its frame codec), and
+`egress.mjs` allows only `slack.com`/`*.slack.com` over https/wss, redirects only within them. The
+dev launcher's `OPEN_BOTS_DEV_SLACK_TEST_SERVICE` (exactly `http://127.0.0.1:<port>`, never a launcher
+port) points it at the stub for QA; a prod launcher ignores it. A `Surface` seam (`telegram.mjs`)
+keeps M2 local.
+
+**Verified offline:** launcher tests `channels-transport`, `channels-gateway` (the real gateway
+against `scripts/qa/stubs/slack.mjs`), `channels-host`, `channels-routes`; bot-kit `channels`;
+`node scripts/qa/channels-e2e.ts` (a private stack, the stub, the fake agent: §7's list).
+`scripts/qa/channels-real.ts` is the sandbox-workspace run (needs real tokens; exit 2 without).
+
 ## Exact commands
 
 ```sh

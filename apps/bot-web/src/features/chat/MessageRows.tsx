@@ -198,7 +198,8 @@ export function UserMessage(props: { readonly row: UserRow; readonly environment
   const key = reactionKey(props.environmentId, actions?.threadId ?? "", row.key);
   const reaction = useReaction(key);
   const time = row.at ? messageTime(row.at) : null;
-  const settled = row.local === null;
+  // A channel message whose words aren't read yet: a quiet line with nothing to copy, quote or repeat.
+  const settled = row.local === null && row.placeholder !== true;
   // Only your own message, as typed: images wouldn't go again, and another sender's isn't yours to repeat.
   const repeatable = actions?.canSend === true && settled && row.attachments.length === 0 && row.attribution === null;
   const sendAgain = repeatable ? row.text : null;
@@ -210,7 +211,7 @@ export function UserMessage(props: { readonly row: UserRow; readonly environment
       : null;
   const hold = useHold(row.key, sheetTarget);
   const strip = row.attachments.length > 0 ? <AttachmentStrip attachments={row.attachments} environmentId={props.environmentId} /> : null;
-  return (
+  const bubble = (
     <UserBubble
       aside={
         actions && !actions.phone && settled ? (
@@ -236,7 +237,7 @@ export function UserMessage(props: { readonly row: UserRow; readonly environment
           </>
         ) : undefined
       }
-      attribution={row.attribution}
+      attribution={row.channel === undefined ? row.attribution : null}
       error={row.error}
       footer={reaction ? <YourReaction align="end" emoji={reaction} reactionKey={key} /> : undefined}
       holdProps={hold}
@@ -261,6 +262,20 @@ export function UserMessage(props: { readonly row: UserRow; readonly environment
       steered={row.steered}
       text={split.text}
     />
+  );
+  // Written in Slack (the launcher's map, never the text): the bubble's own attribution line, findable.
+  if (row.channel === undefined) return bubble;
+  // Full width, as an owner's bubble lays out (at 390 a shrink-wrapped column squeezed it to two words a line).
+  return (
+    <div className="flex w-full flex-col items-end gap-1" data-channel={row.channel} data-placeholder={row.placeholder ? "" : undefined}>
+      {row.attribution ? (
+        <span className="text-[11.5px] text-faint max-md:text-[12.5px]" data-testid="via-channel">
+          {row.attribution}
+        </span>
+      ) : null}
+      {/* The placeholder's words in the muted tone: a note, not something the owner wrote. */}
+      {row.placeholder ? <div className="w-full [&_[data-find-text]]:text-muted-foreground">{bubble}</div> : bubble}
+    </div>
   );
 }
 

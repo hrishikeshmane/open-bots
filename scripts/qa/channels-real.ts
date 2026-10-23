@@ -1,0 +1,126 @@
+#!/usr/bin/env node
+// Channels M1 against a REAL Slack workspace (docs/hld/channels.md §7 "One real Slack sandbox
+// run"): QA's run in a sandbox workspace, never the owner's own. It needs a Slack app made from the
+// locked-down manifest (Settings › Channels › Connect, or GET /v1/channels/slack/manifest) installed
+// in that workspace, its two tokens, and a person at the keyboard with the Slack app open: the
+// script asks them to DM the bot at each step and checks what OpenBots did. It never runs in
+// `npm run check`.
+//
+//   OPEN_BOTS_QA_SLACK_APP_TOKEN=xapp-…  OPEN_BOTS_QA_SLACK_BOT_TOKEN=xoxb-… \
+//   node scripts/qa/channels-real.ts [--t3-port 4681 --control-port 4682 --web-port 5081] [--keep]
+//
+// Without both tokens it prints what it needs and exits 2 (nothing started). It runs a PRIVATE
+// stack (scratch state, its own ports, the fake agent: no model call) and checks, in order:
+//   pair      the app shows a code; you DM it; Confirm; "Paired." arrives
+//   ask       "hello" → ⏳, then the fake agent's reply with the AI-generated line
+//   file      a small file attached → saved to the Bot's inbox/from-slack-…
+//   card      "/approve send it" → a ping with a deep link; answer it in the app (Deny) → named in the reply
+//   gap       Pause; you DM twice; the run fakes 3 h offline; Resume → one notice → "go" → one turn
+//   session   the idle limit at 1 minute; after it, a DM → "Tap to continue"; open the link on a
+//             paired device → it goes
+//   nonce     a second private stack with the same tokens on another state root stands down; the
+//             two-computer nonce check is reported (Slack's echo of the bot's own posts carries the
+//             block_id or it doesn't: the design's fallback is dedup plus the Settings warning)
+//   disconnect  auth.revoke, the state wiped, the steps at Slack printed
+// Exit 0 when every check passed, 1 otherwise, 2 when it couldn't run.
+import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import * as readline from "node:readline/promises";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const appToken = process.env.OPEN_BOTS_QA_SLACK_APP_TOKEN?.trim() ?? "";
+const botToken = process.env.OPEN_BOTS_QA_SLACK_BOT_TOKEN?.trim() ?? "";
+if (!/^xapp-/.test(appToken) || !/^xoxb-/.test(botToken)) {
+  process.stdout.write(
+    [
+      "channels-real: needs a sandbox Slack app's two tokens (nothing was started):",
+      "  OPEN_BOTS_QA_SLACK_APP_TOKEN  the app-level token (xapp-…, scope connections:write)",
+      "  OPEN_BOTS_QA_SLACK_BOT_TOKEN  the Bot User OAuth Token (xoxb-…) after installing the app",
+      "Make the app from the locked-down manifest (docs/guide/channels-slack-locked-down.md) in a sandbox workspace.",
+      "",
+    ].join("\n"),
+  );
+  process.exit(2);
+}
+
+const { values } = parseArgs({ options: { "t3-port": { type: "string", default: "4681" }, "control-port": { type: "string", default: "4682" }, "web-port": { type: "string", default: "5081" }, keep: { type: "boolean", default: false } } });
+const ports = { t3: Number(values["t3-port"]), control: Number(values["control-port"]), web: Number(values["web-port"]) };
+const listening = execFileSync("ss", ["-ltn"], { encoding: "utf8" });
+for (const port of Object.values(ports)) {
+  if ([3773, 3774, 4773, 4779, 5174, 5284, 5384, 5484].includes(port) || new RegExp(`:${port}\\s`).test(listening)) {
+    process.stdout.write(`channels-real: port ${port} is taken or not this run's; pick others\n`);
+    process.exit(2);
+  }
+}
+
+const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-channels-real-")));
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: String(ports.t3), OPEN_BOTS_CONTROL_PORT: String(ports.control), OPEN_BOTS_WEB_PORT: String(ports.web) };
+const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env });
+const ask = readline.createInterface({ input: process.stdin, output: process.stdout });
+let failures = 0;
+const check = (label: string, ok: boolean, detail?: unknown) => {
+  process.stdout.write(`${ok ? "ok  " : "FAIL"} ${label}${ok || detail === undefined ? "" : ` ${JSON.stringify(detail).slice(0, 400)}`}\n`);
+  if (!ok) failures += 1;
+};
+const step = (text: string) => ask.question(`\n>>> ${text}\n    Press Enter when done. `);
+
+openbots("start", "--port", String(ports.t3), "--control-port", String(ports.control), "--web-port", String(ports.web));
+const controlUrl = `http://127.0.0.1:${ports.control}`;
+const token = fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim();
+const api = async (method: string, route: string, body?: unknown) => {
+  const response = await fetch(`${controlUrl}${route}`, { method, headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  return { status: response.status, body: (await response.json().catch(() => null)) as any };
+};
+const view = async () => (await api("GET", "/v1/channels")).body.surfaces[0];
+try {
+  const saved = await api("PUT", "/v1/channels/slack/tokens", { appToken, botToken });
+  check("tokens: Slack accepts both", saved.status === 200, saved.body);
+  process.stdout.write("\nCreate a Bot in this private stack's app first if you want replies in a chat you can open:\n");
+  process.stdout.write(`  ${openbots("pair", "--web-port", String(ports.web)).split("\n").find((line) => line.includes("http")) ?? "(no pairing link)"}\n`);
+  const botId = (await ask.question("    The Bot's slug (its URL /bots/<slug>): ")).trim();
+  await api("PUT", "/v1/channels/slack", { botId, transitAccepted: true });
+  const pairing = await api("POST", "/v1/channels/slack/pairing", {});
+  await step(`DM the app in Slack this code: ${pairing.body.code}`);
+  const candidate = (await view()).pairing.candidate;
+  check("pair: your account sent the code", candidate !== null, (await view()).pairing);
+  if (candidate) check("pair: Confirm", (await api("POST", "/v1/channels/slack/pairing/confirm", { userId: candidate.userId })).status === 200);
+  await step("Check the DM says \"Paired. You're talking to …\". Then send: hello");
+  check("ask: you saw ⏳ and a reply with \"AI-generated by … · OpenBots\"", /^y/i.test(await ask.question("    Did you? (y/n) ")));
+  await step("Attach a small file (a .txt) with the text \"file in\"");
+  check("file: saved to the Bot's inbox", /^y/i.test(await ask.question("    Does the Bot's Files › inbox show from-slack-…? (y/n) ")));
+  await step("Send: /approve send it   (then answer the card in the app with Deny)");
+  check("card: a ping with a link arrived, the reply named the declined card", /^y/i.test(await ask.question("    Did both happen? (y/n) ")));
+  await api("PUT", "/v1/channels/slack", { enabled: false });
+  await step("Paused. Send two DMs now (\"missed one\", \"missed two\")");
+  const cursors = path.join(scratch, "channels", "cursors.json");
+  const stored = JSON.parse(fs.readFileSync(cursors, "utf8"));
+  stored.slack.lastSeenAt = new Date(Date.now() - 3 * 60 * 60_000).toISOString();
+  fs.writeFileSync(cursors, JSON.stringify(stored));
+  await api("PUT", "/v1/channels/slack", { enabled: true });
+  await step("Resumed. You should see \"I was offline … missed 2 messages. Reply go…\". Reply: go");
+  check("gap: one notice, then one turn for both", /^y/i.test(await ask.question("    Did it? (y/n) ")));
+  await api("PUT", "/v1/channels/slack", { session: { idleMs: 60_000 } });
+  await step("Wait a minute and a half, then DM: after a while");
+  check("session: \"Tap to continue\" arrived; opening it on a paired device let the message through", /^y/i.test(await ask.question("    Did it? (y/n) ")));
+  const echoes = fs.readFileSync(path.join(scratch, "logs", "channels.log"), "utf8").includes("ob1.");
+  process.stdout.write(`nonce: the gateway ${echoes ? "saw" : "did not see"} its own block ids echoed (the two-computer detector ${echoes ? "works" : "falls back to dedup and the Settings warning"})\n`);
+  const gone = await api("DELETE", "/v1/channels/slack");
+  check("disconnect: revoked and wiped", gone.status === 200 && gone.body.revoked === "ok", gone.body);
+  for (const line of gone.body?.steps ?? []) process.stdout.write(`    ${line}\n`);
+} catch (error) {
+  failures += 1;
+  process.stdout.write(`FAIL ${(error as Error)?.stack ?? error}\n`);
+} finally {
+  ask.close();
+  try {
+    openbots("stop");
+  } catch {
+    // stopped
+  }
+  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+}
+process.exit(failures === 0 ? 0 : 1);

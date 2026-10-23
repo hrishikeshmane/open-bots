@@ -87,7 +87,21 @@ export function extractUserRequest(prompt: string): string {
   const ends = ["</user_request>", "<runtime_info>", "<pull_request_linking>", "<t3_code_"]
     .map((marker) => body.indexOf(marker))
     .filter((index) => index !== -1);
-  return body.slice(0, ends.length > 0 ? Math.min(...ends) : body.length).trim();
+  return channelOwnerText(body.slice(0, ends.length > 0 ? Math.min(...ends) : body.length).trim());
+}
+
+/**
+ * A message from a channel (OpenBots' channels host, bot-kit channels `channelFrame`) is the
+ * owner's words inside `<owner-NONCE>` tags of a `<channel-NONCE>` frame: the scenario is picked
+ * from the last of them, so "/approve …" or "/slow …" sent from Slack drives the fake agent as it
+ * would typed in the app. Anything else is returned as it is.
+ */
+export function channelOwnerText(text: string): string {
+  const frame = /^<channel-([0-9a-f]{8})\b/u.exec(text.trimStart());
+  if (frame === null) return text;
+  const nonce = frame[1]!;
+  const owners = [...text.matchAll(new RegExp(`<owner-${nonce}>([\\s\\S]*?)</owner-${nonce}>`, "gu"))].map((match) => match[1]!.trim());
+  return owners.at(-1) ?? text;
 }
 
 export function replyFor(text: string): string {

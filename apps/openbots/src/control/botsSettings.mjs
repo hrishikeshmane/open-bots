@@ -690,6 +690,8 @@ export function managedRules(
       projectsTempDir(paths),
       // Push notifications: a Bot that could edit the config would choose where pushes go.
       paths.notificationsDir,
+      // Channels: a Bot that could write here would pair itself, post as the owner or read the tokens.
+      paths.channelsDir,
       // The empty ZDOTDIR every Bot shell gets: a file planted there would run in every zsh.
       paths.botsZdotdir,
       paths.t3Home,
@@ -711,7 +713,7 @@ export function managedRules(
   );
   const hostSecretDirs = (paths.hostSecretDirs ?? []).filter(Boolean).flatMap(homeSpellings);
   const readDenied = unique([
-    ...[computerDir, paths.connectorsDir, paths.connectorsArchiveDir, paths.botsStateDir, paths.rulesDir, paths.handoffsDir, paths.controlDir, projectsTempDir(paths), paths.notificationsDir, paths.codexTmpDir, paths.appDir, ...executorDirs, ...paths.secretDirs].filter(Boolean).flatMap(spellings),
+    ...[computerDir, paths.connectorsDir, paths.connectorsArchiveDir, paths.botsStateDir, paths.rulesDir, paths.handoffsDir, paths.controlDir, projectsTempDir(paths), paths.notificationsDir, paths.channelsDir, paths.codexTmpDir, paths.appDir, ...executorDirs, ...paths.secretDirs].filter(Boolean).flatMap(spellings),
     ...hostSecretDirs,
   ]);
   const executorFiles = unique((executorPaths.files ?? []).filter(Boolean).flatMap(spellings));
@@ -720,8 +722,10 @@ export function managedRules(
   const notificationFiles = paths.notificationsDir
     ? [path.join(paths.notificationsDir, "config.json"), ...["ntfy-token", "vapid.json", "webpush.json"].map((name) => path.join(paths.notificationsDir, "secrets", name))]
     : [];
+  // The channels' tokens and the continue links' key by name too.
+  const channelFiles = paths.channelsDir ? ["slack.json", "telegram.json", "link-key"].map((name) => path.join(paths.channelsDir, "secrets", name)) : [];
   const readDeniedFiles = unique([
-    ...[...paths.credentialFiles, ...(paths.t3StateFiles ?? []), ...executorFiles, ...notificationFiles].flatMap(spellings),
+    ...[...paths.credentialFiles, ...(paths.t3StateFiles ?? []), ...executorFiles, ...notificationFiles, ...channelFiles].flatMap(spellings),
     ...(paths.hostSecretFiles ?? []).filter(Boolean).flatMap(homeSpellings),
   ]);
 

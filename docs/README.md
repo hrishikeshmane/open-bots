@@ -12,6 +12,7 @@ Start with the [README](../README.md); these go deeper. Their screenshots come f
 - [guide/connectors.md](guide/connectors.md) — connected apps through Executor, grants, connecting from the chat
 - [guide/routines.md](guide/routines.md) — routines, routine cards, markers and the cap on automatic work
 - [guide/handoffs.md](guide/handoffs.md) — handoffs between Bots
+- [guide/channels-slack-locked-down.md](guide/channels-slack-locked-down.md) — your Bot in a Slack DM, in a workspace where admins approve apps (DM only, Socket Mode)
 - [guide/codex-bots.md](guide/codex-bots.md) — Codex Bots: setup, limits, the offline checks
 - [guide/safety.md](guide/safety.md) — the safety model in full, where your data lives, what leaves your computer
 
@@ -29,8 +30,9 @@ Start with the [README](../README.md); these go deeper. Their screenshots come f
 - [hld/mockup.html](hld/mockup.html) — interactive, responsive web app mockup (desktop 3-pane, tablet 2-pane + drawer, phone stacked screens; light/dark). Renders: desktop [light](hld/mockup-light.png) / [dark](hld/mockup-dark.png), tablet [light](hld/mockup-tablet-light.png) / [dark](hld/mockup-tablet-dark.png), phone [light](hld/mockup-phone-light.png) / [dark](hld/mockup-phone-dark.png)
 - [hld/design-review/](hld/design-review/) — Fable design critiques (rounds 1–2 desktop, round 3 mobile)
 - [hld/architecture.png](hld/architecture.png) — render of the architecture diagram
+- [hld/channels.md](hld/channels.md) — Channels: Bots in Slack and Telegram (design; WhatsApp assessed)
 
-## Research (2026-10-14)
+## Research (2026-10-14 … 2026-10-22)
 
 | File | Topic |
 | --- | --- |
@@ -51,5 +53,15 @@ Start with the [README](../README.md); these go deeper. Their screenshots come f
 | [research/15-bot-sharing-and-rooms.md](research/15-bot-sharing-and-rooms.md) | Bot sharing (the share file) and rooms |
 | [research/16-oss-alternatives-and-rakazo.md](research/16-oss-alternatives-and-rakazo.md) | Open-source alternatives and rakazo; positioning (deep dives 16a–16f) |
 | [research/17-naming.md](research/17-naming.md) | The name search (the user chose OpenBots; see PLAN) |
+| [research/18-grok-bot-changelog-gap.md](research/18-grok-bot-changelog-gap.md) | Grok Bot changelog vs OpenBots, item by item (2026-10-16) |
+| [research/19-mausbot.md](research/19-mausbot.md) | MausBot deep dive |
+| [research/20-anywhere-url.md](research/20-anywhere-url.md) | Reach-from-anywhere options (led to Tailscale Serve) |
+| [research/21-streaming.md](research/21-streaming.md) | Streaming readiness and T3 #17270 |
+| [research/22-executor-api.md](research/22-executor-api.md) | The Executor local API end to end (apps v2) |
+| [research/23-grok-marketplace.md](research/23-grok-marketplace.md) | Grok Bot marketplace; led to the catalog + Describe a Bot |
+| [research/24-computer-use.md](research/24-computer-use.md) | Computer use approaches; led to docs/hld/computer-use.md |
+| [research/25-grok-changelog-2.md](research/25-grok-changelog-2.md) | Grok changelog part 2; the re-scored gap and top-5 arena (2026-10-21) |
+| [research/26-landscape-2.md](research/26-landscape-2.md) | **Landscape round 2 (2026-10-22):** 14 product dossiers in [research/26-landscape-2/](research/26-landscape-2/), the comparison matrix, the ranked top-12 features with build sketches, threats and policy |
+| [research/27-differentiator.md](research/27-differentiator.md) | **The differentiator (2026-10-22):** "Wide read, narrow write — on your machine"; arena + adversarial interrogation, 90-day plan, stop-doing list |
 
 Read-only source clones and reference screenshots (not committed): `~/.t3/scratch/opne-bots-src/{t3code,executor,openclaw,appstore,appstore-t3,mobbin}`.

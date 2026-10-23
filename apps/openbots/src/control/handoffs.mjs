@@ -16,6 +16,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { channelChatEntries } from "../channels/config.mjs";
 import { importKit } from "../kit.mjs";
 import { ensureRoot, writeManaged } from "./fsguard.mjs";
 
@@ -339,7 +340,9 @@ export function ledgerAttribution(paths) {
     const kit = await loadHandoffsKit();
     const read = readLedger(paths, { problemOf: kit.handoffRecordProblem });
     // A run in a chat a delivery went into is handoff-class, whoever typed it (security review M1).
-    const origin = kit.runOrigin(chat === null ? null : { ...chat, threadId }, runId, kit.ledgerAttributionOf(read.records, read.status !== "broken", namedChatIds(read)));
+    // So is a run in a channel's chat (channels/: the owner's message from Slack, docs/hld/channels.md §3.5).
+    const named = [...namedChatIds(read), ...channelChatEntries(paths).map((entry) => entry.threadId)];
+    const origin = kit.runOrigin(chat === null ? null : { ...chat, threadId }, runId, kit.ledgerAttributionOf(read.records, read.status !== "broken", named));
     return { origin, attended: kit.ownerAttended(origin) };
   };
 }

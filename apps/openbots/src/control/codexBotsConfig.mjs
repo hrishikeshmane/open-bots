@@ -246,6 +246,7 @@ export function codexReadDenies(paths, { executorPaths = { dirs: [], files: [] }
     ...(paths.hostClaudeTemps?.dirs ?? []),
     paths.botTmpDir,
     paths.notificationsDir,
+    paths.channelsDir,
     ...(paths.executorDirs ?? []),
     ...(executorPaths.dirs ?? []),
     ...(executorPaths.files ?? []),

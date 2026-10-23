@@ -7,9 +7,11 @@
 //                     { type: "limit-event", event }   (a limits pause: botId, key, at, metric, count)
 //                     { type: "rule-event", event }    (a saved rule's send or fetch in a routine: botId, requestId, at, detail)
 //                     { type: "presence", watching }   (the Bots a signed-in tab shows: [{ slug, until }])
+//                     { type: "channel-sink", on, privacy }   ("Also send my notifications here", channels/)
 //   worker → parent   { type: "need-token", reason }        { type: "status", state, detail }
 //                     (reason: start, reconnect after every lost connection, expiring, rejected by the server)
 //                     { type: "webpush-changed" }      (a push service said a subscription is gone; removed)
+//                     { type: "channel-push", message, requestIds }   (a batch for the channels' sink: { title, message, click }, the cards it names)
 //
 // worker.json: { paths (controlPaths), t3Url, defaultClickOrigin, batchMs? }. It talks to T3 only
 // through the adapter's script client (`watchShell`), the one place that knows T3's RPC.
@@ -88,6 +90,8 @@ const pipeline = createPushPipeline({
   readToken: () => readNotificationsToken(paths).token,
   send: (pushConfig, accessToken, message) => publishNtfy(pushConfig, accessToken, message, { loopbackPorts: launcherLoopbackPorts(paths) }),
   webPush,
+  // The channels' sink: the batch goes to the parent, whose channels host posts it (this worker holds no platform token).
+  channel: { send: (message, requestIds = []) => process.send?.({ type: "channel-push", message: { title: message.title ?? null, message: message.message, click: message.click ?? null }, requestIds }) },
   ...(Array.isArray(paths.devReminderDelaysMs) ? { reminderDelaysMs: paths.devReminderDelaysMs } : {}),
   defaultClickOrigin: config.defaultClickOrigin ?? null,
   ...(Number.isInteger(config.batchMs) ? { batchMs: config.batchMs } : {}),
@@ -125,6 +129,8 @@ process.on("message", (message) => {
   } else if (message?.type === "handoff-event") {
     // A handoff (or its answer) waits for the owner (forwarded by the supervisor's notifier).
     pipeline.handleHandoffEvent(message.event);
+  } else if (message?.type === "channel-sink") {
+    pipeline.setChannelSink({ on: message.on, privacy: message.privacy });
   } else if (message?.type === "presence" && Array.isArray(message.watching)) {
     pipeline.setPresence(message.watching);
   } else if (message?.type === "stop") {

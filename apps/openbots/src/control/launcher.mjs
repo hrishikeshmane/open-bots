@@ -10,6 +10,7 @@ import { devPresenceIdle } from "../notify/presence.mjs";
 import { devCompactInstances } from "./freshStart.mjs";
 import { devRuleOfferInstances } from "./rulesAnswerer.mjs";
 import { devReminderDelays, webPushTestService } from "../notify/webpush.mjs";
+import { devChannelFaults, devChannelLoopbackLinks, devChannelSessionMinMs, slackTestService } from "../channels/devHooks.mjs";
 import { addAllowedOrigins, ensureControlToken, readControlToken, readOriginEntries, removeAllowedOrigins } from "./token.mjs";
 
 const launcherVersion = () => JSON.parse(fs.readFileSync(path.join(APP_DIR, "package.json"), "utf8")).version;
@@ -37,6 +38,13 @@ export function prepareControl(layout, { port, webPort, t3Version, t3Url, withCl
     devRuleOfferInstances: devRuleOfferInstances({ dev: layout.dev === true }),
     // QA's Tidy up on the fake agent (dev launchers only; OPEN_BOTS_DEV_FAKE_COMPACT): [] in prod.
     devCompactInstances: devCompactInstances({ dev: layout.dev === true }),
+    // QA's stub Slack (dev launchers only; OPEN_BOTS_DEV_SLACK_TEST_SERVICE): null in prod.
+    slackTestService: slackTestService({ dev: layout.dev === true }),
+    // QA's gateway faults (dev launchers only; OPEN_BOTS_DEV_CHANNEL_FAULTS=crash-before-ack): [] in prod.
+    devChannelFaults: devChannelFaults({ dev: layout.dev === true }),
+    // QA's session clock and loopback links (dev launchers only; OPEN_BOTS_DEV_CHANNEL_SESSION_MIN_MS, …_LOOPBACK_LINKS): null / false in prod.
+    devChannelSessionMinMs: devChannelSessionMinMs({ dev: layout.dev === true }),
+    devChannelLoopbackLinks: devChannelLoopbackLinks({ dev: layout.dev === true }),
   };
   ensureControlToken(paths.controlDir);
   addAllowedOrigins(paths.controlDir, webOrigins(webPort));
