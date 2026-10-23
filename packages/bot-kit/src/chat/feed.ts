@@ -415,13 +415,13 @@ export const NO_REPLY_TEXT = "The turn ended without a reply";
 export const CODEX_GATE_CHECKING = "Checking that this runs in the Bot's sandbox…";
 
 /** A channel a Bot's chat can be the owner's DM of (docs/hld/channels.md). */
-export type ChannelSurfaceName = "slack";
+export type ChannelSurfaceName = "slack" | "telegram";
 
-/** How a channel's messages are attributed in the chat ("via Slack"). */
-export const CHANNEL_ATTRIBUTION: Readonly<Record<ChannelSurfaceName, string>> = { slack: "via Slack" };
+/** How a channel's messages are attributed in the chat ("via Slack", "via Telegram"). */
+export const CHANNEL_ATTRIBUTION: Readonly<Record<ChannelSurfaceName, string>> = { slack: "via Slack", telegram: "via Telegram" };
 
 /** A channel chat's delivered message before (or without) the owner's words from the launcher. */
-export const CHANNEL_PLACEHOLDER: Readonly<Record<ChannelSurfaceName, string>> = { slack: "Message from Slack" };
+export const CHANNEL_PLACEHOLDER: Readonly<Record<ChannelSurfaceName, string>> = { slack: "Message from Slack", telegram: "Message from Telegram" };
 
 /** Text that opens like a channel frame (bot-kit channels `channelFrame`): `<channel-<nonce> …>`. */
 const CHANNEL_FRAME_START = /^\s*<channel-[0-9a-f]{8}(?:\s[^<>]*)?>/u;
@@ -562,8 +562,8 @@ export interface FeedOptions {
   } | null;
   /**
    * A Bot's channel chat (docs/hld/channels.md §5.2): the launcher's delivered message ids → the
-   * owner's own words (`GET /v1/channels/slack/messages`). A user item whose `messageId` is in
-   * `messages` is the owner's bubble with that text and "via Slack"; never from the item's text or
+   * owner's own words (`GET /v1/channels/<surface>/messages`). A user item whose `messageId` is in
+   * `messages` is the owner's bubble with that text and "via Slack" (or "via Telegram"); never from the item's text or
    * fields. A server-made message shaped like a channel frame that the map doesn't name (not read
    * yet, or an old one) shows CHANNEL_PLACEHOLDER's quiet line instead of the raw tags, with no
    * "via Slack"; any other message not in the map stays as it is.
@@ -571,6 +571,13 @@ export interface FeedOptions {
   readonly channel?: {
     readonly surface: ChannelSurfaceName;
     readonly messages: ReadonlyMap<string, { readonly text: string; readonly at: string }>;
+    /**
+     * The words aren't known yet (whether this is a channel chat, or its first read, is on its
+     * way): a frame-shaped server message renders nothing until then (no frame, no placeholder flash).
+     */
+    readonly pending?: boolean;
+    /** Not known yet whether this chat is a channel's at all (`pending` too): nothing is attributed or noted as the channel's. */
+    readonly unconfirmed?: boolean;
   } | null;
 }
 
@@ -581,7 +588,7 @@ export const ONCE_ONLY_NOTE = "Allow once or Deny: nothing here is kept for late
 export const withoutOnceOnly = (note: string | null): string | null => (note === null ? null : note.replace(` ${ONCE_ONLY_NOTE}`, "") || null);
 
 /** A channel's name in a sentence ("Asked from Slack."). */
-export const CHANNEL_NAMES: Readonly<Record<ChannelSurfaceName, string>> = { slack: "Slack" };
+export const CHANNEL_NAMES: Readonly<Record<ChannelSurfaceName, string>> = { slack: "Slack", telegram: "Telegram" };
 
 /**
  * On a card asked during a handoff run: who handed it over (or that nobody can tell). In a Bot's
@@ -1018,7 +1025,7 @@ export function createBotFeedDeriver() {
       const origin: RunOrigin = options.handoffs ? options.handoffs.origin(runId) : runOrigin(chat, runId, NO_LEDGER);
       const attended = ownerAttended(origin);
       const handoffFrom = origin === "handoff" && runId !== null ? (handoffSenderOf(runId) ?? null) : origin === "room" ? (options.handoffs?.roomName ?? null) : null;
-      const handoffNote = handoffCardNote(origin, handoffFrom, options.channel?.surface ?? null);
+      const handoffNote = handoffCardNote(origin, handoffFrom, options.channel && options.channel.unconfirmed !== true ? options.channel.surface : null);
       const sessionAllowed = attended && !viaQuestion && !isConnector && sessionAllowRefusal({ requestKind: approval.requestKind, link, prompt: approval.prompt }) === null;
       // codex-bots: only what the gate cleared may be allowed; until it answers, Deny only.
       const gate = options.approvalGate ?? null;
@@ -1211,6 +1218,7 @@ export function createBotFeedDeriver() {
           // no longer has it): a quiet placeholder, never the frame's tags. Not "via Slack": only the
           // map says that. Shape alone, and only for the server's own messages in the channel chat.
           if (options.channel && item.creationSource === "server" && item.createdBy !== "agent" && !item.senderThreadId && looksLikeChannelFrame(item.text)) {
+            if (options.channel.pending === true) break;
             pre.push({
               bot: false,
               runId: item.runId,

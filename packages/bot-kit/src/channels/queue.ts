@@ -49,16 +49,24 @@ export const CHANNEL_LINES = Object.freeze({
   stillWorking: "Still working on it.",
   expired: "I couldn't get to these in time; send again.",
   // The daily limit on automatic work is one cap for everything (routines, handoffs, Slack): three ways to meet it.
-  capBySlack: (bot: string) => `${bot} has hit today's limit on automatic work, which messages from Slack count against. Raise it in the app, or this waits until tomorrow.`,
-  capByOther: (bot: string) => `${bot}'s routines and handoffs used up today's limit on automatic work. Messages from Slack wait until you raise it in the app.`,
-  paused: (bot: string) => `${bot}'s automatic work is paused for today. Messages from Slack wait until you resume it in the app.`,
+  capBySlack: (bot: string, surface = "Slack") => `${bot} has hit today's limit on automatic work, which messages from ${surface} count against. Raise it in the app, or this waits until tomorrow.`,
+  capByOther: (bot: string, surface = "Slack") => `${bot}'s routines and handoffs used up today's limit on automatic work. Messages from ${surface} wait until you raise it in the app.`,
+  paused: (bot: string, surface = "Slack") => `${bot}'s automatic work is paused for today. Messages from ${surface} wait until you resume it in the app.`,
   noModel: (bot: string) => `${bot}'s model isn't available on this computer, so nothing was sent. Change it in the app.`,
   waitingInApp: (bot: string) => `${bot} is waiting for you in the app: answer it in the app.`,
+  /** A message (not an answer) while a card waits: it goes once the card is answered. */
+  waitingAck: (bot: string) => `Waiting for you in the app: ${bot} asked you something there. This message goes to it once you answer.`,
+  botGone: "The Bot this DM talked to is gone; pick another in the app.",
+  noBot: "No Bot is chosen for this DM; pick one in the app.",
   needsYou: (bot: string) => `${bot} needs you. Open the app to answer.`,
   accessChange: "Change this in the app.",
   failed: "I couldn't finish that. Open the app to see what happened.",
   test: "Test message from OpenBots: this DM is connected.",
+  testTelegram: "Test message from OpenBots: this chat is connected.",
   paired: (bot: string) => `Paired. You're talking to ${bot}.`,
+  // A file that didn't come in: said once, by name (never dropped without a word; review M2).
+  fileTooLarge: (name: string, surface: string, limitMb: number) => `${name} is over ${surface}'s ${limitMb} MB limit${surface === "Telegram" ? " for bots" : ""}, so your Bot didn't get it.`,
+  fileFailed: (name: string) => `${name} couldn't be downloaded, so your Bot didn't get it. Try sending it again.`,
 });
 
 /**
@@ -77,3 +85,10 @@ export function looksLikeCardAnswer(text: string, requestIds: ReadonlyArray<stri
   if (requestIds.some((id) => id !== "" && trimmed.includes(id.toLowerCase()))) return true;
   return /^(y|yes|yep|ok|okay|sure|approve[d]?|allow(ed)?( once)?|accept|deny|no|nope|decline|reject|go ahead|do it)[.!]*$/u.test(trimmed);
 }
+
+/** The mark on every line OpenBots posts itself (a Bot's reply wearing it is quoted by renderReply, so it can't pass as ours). */
+export const OWN_MARK = "OpenBots:";
+/** A line OpenBots posts, marked: "**OpenBots:** Now talking to Ben." */
+export const markLine = (text: string): string => `**${OWN_MARK}** ${text}`;
+/** A line of a Bot's reply that starts like OpenBots' mark (any emphasis, a quote's ">", spaces): it gets quoted. */
+export const OWN_MARK_LINE = /^(?=[ \t>*_~`]*OpenBots\s*:)/gimu;

@@ -60,6 +60,8 @@ export interface BotChat {
   readonly routineId: string | null;
   /** The handoff record a delivery into this chat belongs to (the ledger's, never a title), else null. */
   readonly handoffId: string | null;
+  /** A channel's chat (the ledger's `channel:<surface>` record: the Bot's "Slack" chat), else null. Never a handoff's. */
+  readonly channel?: "slack" | null;
   /** When something last happened there (ISO), for the order and the list's time. */
   readonly activityAt: string;
   readonly thread: ThreadSummary;
@@ -75,16 +77,19 @@ const routineByTitle = (thread: ThreadSummary, routines: ReadonlyArray<ChatRouti
 
 function chatOf(thread: ThreadSummary, home: boolean, archived: boolean, routines: ReadonlyArray<ChatRoutine>, made: ReadonlySet<string>, runRoutines: ReadonlyMap<string, string | null>, handoffs: ReadonlyMap<string, string>): BotChat {
   // A chat the ledger names as a handoff's (or an answer's): never the owner's, never a routine's.
-  const handoffId = home ? null : (handoffs.get(thread.id) ?? null);
+  // A channel's chat is in the ledger too (`channel:slack`, channel-class), but it is the owner's own conversation.
+  const recorded = home ? null : (handoffs.get(thread.id) ?? null);
+  const channel = recorded !== null && recorded.startsWith("channel:") ? ("slack" as const) : null;
+  const handoffId = channel === null ? recorded : null;
   // Which routine started it: its first run's message says (`runRoutines`, read from the server);
   // until that is read, T3's naming of a fresh-chat run's thread after its routine (ScheduledTaskService:
   // threadLaunch with the task's title) and its time. A chat the owner made (BotState
   // `chatThreadIds`) is never one, whatever its name.
   const known = runRoutines.get(thread.id);
-  const routineId = home || made.has(thread.id) || handoffId !== null ? null : known !== undefined ? known : (routineByTitle(thread, routines)?.id ?? null);
+  const routineId = home || made.has(thread.id) || handoffId !== null || channel !== null ? null : known !== undefined ? known : (routineByTitle(thread, routines)?.id ?? null);
   // A thread's title is any text the server took: drawn without hidden characters, on one line.
   const title = stripHiddenChars(thread.title).replace(/\s+/g, " ").trim() || "Untitled chat";
-  return { threadId: thread.id, title, home, archived, routineId, handoffId, activityAt: activityOf(thread), thread };
+  return { threadId: thread.id, title, home, archived, routineId, handoffId, ...(channel !== null ? { channel } : {}), activityAt: activityOf(thread), thread };
 }
 
 /** `chatOf`, marking an earlier home chat (it ran no routine of its own: never a run's chat). */

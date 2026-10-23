@@ -6,8 +6,9 @@
 // the app token), `ok: false` → SlackError(code = Slack's error), HTTP 429 → SlackError
 // `ratelimited` with `retryAfterMs` from Retry-After (waited out and retried only where the caller
 // asks: history and reactions; a post reports it, the host's outbox retries). `auth.test`,
-// `chat.postMessage`, `reactions.add/remove`, `conversations.history`, `auth.revoke` and a file
-// download (`url_private_download`, Bearer bot token, capped).
+// `chat.postMessage`, `reactions.add/remove`, `conversations.history`, `auth.revoke`, `users.info`
+// (only on an org-wide install: a code sender's organization) and a file download
+// (`url_private_download`, Bearer bot token, capped).
 //
 // Socket Mode (`SocketModeClient`): `apps.connections.open` → the wss URL (checked like every
 // other) → wait for `hello`; each `events_api` / `interactive` / `slash_commands` envelope goes to
@@ -125,6 +126,8 @@ export function createSlackWeb({ botToken, appToken = null, testOrigin = null, l
     reactionsRemove: ({ channel, name, timestamp }) => call("reactions.remove", { channel, name, timestamp }, { retries429: 1, maxWaitMs: 5000 }),
     history: ({ channel, oldest, limit = 200, cursor }) => call("conversations.history", { channel, oldest, limit, cursor, inclusive: false }, { retries429: 2 }),
     revoke: () => call("auth.revoke"),
+    /** A user's record (the gateway reads only `enterprise_user.enterprise_id`, on an org-wide install). */
+    usersInfo: ({ user }) => call("users.info", { user }),
     /**
      * A file Slack hosts (`url_private_download`), with the bot token, at most `maxBytes`:
      * a Buffer. EgressError too_large past the cap; SlackError on a refusal.
@@ -372,8 +375,8 @@ const tokenError = (code, message) => Object.assign(new Error(message), { code }
 /**
  * Checks a pasted token pair (control API, PUT tokens): `auth.test` with the bot token, then
  * `apps.connections.open` with the app token (a ticket, never connected). `slackApi`: the dev
- * test origin string (null in the product). Resolves `{ ok, teamId, teamName, botUserId, botId,
- * appId }`; throws an Error with `code` bad_app_token | bad_bot_token | network.
+ * test origin string (null in the product). Resolves `{ ok, teamId, teamName, enterpriseId, enterpriseInstall,
+ * botUserId, botId, appId }`; throws an Error with `code` bad_app_token | bad_bot_token | network.
  */
 export async function validateSlackTokens({ appToken, botToken }, { slackApi = null, lookup } = {}) {
   if (typeof appToken !== "string" || !APP_TOKEN.test(appToken.trim())) throw tokenError("bad_app_token", "The app-level token starts with xapp-.");
@@ -404,5 +407,8 @@ export async function validateSlackTokens({ appToken, botToken }, { slackApi = n
   }
   const appId = typeof auth.app_id === "string" ? auth.app_id : linkAppId;
   if (linkAppId && typeof auth.app_id === "string" && linkAppId !== auth.app_id) throw tokenError("bad_app_token", "The two tokens belong to different Slack apps.");
-  return { ok: true, teamId: auth.team_id, teamName: typeof auth.team === "string" ? auth.team : null, botUserId: auth.user_id, botId: typeof auth.bot_id === "string" ? auth.bot_id : null, appId: appId ?? null };
+  // A Grid workspace names its organization; only an org-wide install (`is_enterprise_install`) lets
+  // that organization's other workspaces in (a workspace install on Grid is that workspace alone).
+  const enterpriseId = typeof auth.enterprise_id === "string" && auth.enterprise_id !== "" ? auth.enterprise_id : null;
+  return { ok: true, teamId: auth.team_id, teamName: typeof auth.team === "string" ? auth.team : null, enterpriseId, enterpriseInstall: enterpriseId !== null && auth.is_enterprise_install === true, botUserId: auth.user_id, botId: typeof auth.bot_id === "string" ? auth.bot_id : null, appId: appId ?? null };
 }

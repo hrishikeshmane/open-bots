@@ -263,7 +263,7 @@ export function UserMessage(props: { readonly row: UserRow; readonly environment
       text={split.text}
     />
   );
-  // Written in Slack (the launcher's map, never the text): the bubble's own attribution line, findable.
+  // Written in Slack or Telegram (the launcher's map, never the text): the bubble's own attribution line, findable.
   if (row.channel === undefined) return bubble;
   // Full width, as an owner's bubble lays out (at 390 a shrink-wrapped column squeezed it to two words a line).
   return (

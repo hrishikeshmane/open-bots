@@ -1,10 +1,11 @@
 // Who a channel answers (docs/hld/channels.md §3.4): one owner principal per surface,
-// `{ surface, kind: "owner", teamId, userId, convId, pairedAt }`, set only by the app's Confirm
+// `{ surface, kind: "owner", teamId, userId, convId, pairedAt }` (Telegram: teamId is the bot's id,
+// userId the owner's numeric id, convId their private chat with the bot), set only by the app's Confirm
 // (pairing.mjs) and removed only by Disconnect. Pair again replaces it atomically and tombstones
 // the old identity for 24 h (its messages already in the journal are dropped, never delivered).
 // Launcher state only (<state>/channels/principals.json), out of every Bot's reach. The gateway
 // reads this file to label a message `owner`; the host checks it again before delivering.
-import { readChannelsJson, writeChannelsJson } from "./config.mjs";
+import { readChannelsJson, SURFACES, writeChannelsJson } from "./config.mjs";
 
 export const PRINCIPALS_FILE = "principals.json";
 export const TOMBSTONE_MS = 24 * 60 * 60_000;
@@ -13,7 +14,7 @@ export const principalKeyOf = (principal) => (principal === null || principal ==
 
 export function readPrincipals(paths) {
   const stored = readChannelsJson(paths, [PRINCIPALS_FILE]);
-  return { version: 1, slack: stored?.slack ?? null, tombstones: Array.isArray(stored?.tombstones) ? stored.tombstones : [] };
+  return { version: 1, ...Object.fromEntries(SURFACES.map((surface) => [surface, stored?.[surface] ?? null])), tombstones: Array.isArray(stored?.tombstones) ? stored.tombstones : [] };
 }
 
 /** The surface's owner, or null. */

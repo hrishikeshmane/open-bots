@@ -5,12 +5,13 @@
 //   node gateway.mjs <gateway.json>            with an IPC channel
 //   node gateway.mjs --revoke <gateway.json>   auth.revoke (best effort), prints { ok } JSON, exits
 //
-// gateway.json (0600, the service's run dir): { channelsDir, surface: "slack", runtimeLockDir,
-// nonce, takeover, slackApi (null, or the dev test origin http://127.0.0.1:<port>), gapFillAfterMs,
-// postFloorMs, dev, faults }. It refuses to run if any value looks like a token or a bearer. It
+// gateway.json (0600, the service's run dir): { channelsDir, surface: "slack" | "telegram",
+// runtimeLockDir, nonce, takeover, slackApi / telegramApi (null, or the dev test origin
+// http://127.0.0.1:<port>), gapFillAfterMs, postFloorMs, dev, faults }. A Telegram config runs
+// telegramGateway.mjs instead (the same contract, its own surface's files). It refuses to run if any value looks like a token or a bearer. It
 // reads secrets/slack.json, principals.json, pairing.json and config.json itself (read-only).
 //
-//   parent → gateway  { type: "reload" }  { type: "send", item }  { type: "stop" }
+//   parent → gateway  { type: "reload" }  { type: "send", item }  { type: "stop" }  { type: "redact" } (redact.json)
 //                     item = { id, op: "post" | "react" | "unreact", channel, text?, blocks?, name?, ts? }
 //   gateway → parent  { type: "status", state, detail }   (starting | connecting | running |
 //                     reconnecting | stood-down | error; status.json has more)
@@ -51,24 +52,24 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readManaged, resolveManaged, writeManaged } from "../control/fsguard.mjs";
-import { parseTestOrigin } from "./egress.mjs";
+import { MAX_FILE_BYTES, parseTestOrigin } from "./egress.mjs";
 import { LockHeldError, takeInstanceLock, takeTokenLock } from "./gatewayLock.mjs";
 import { compareTs, openJournal } from "./journal.mjs";
 import { loadChannelsKit } from "./kit.mjs";
 import { createSlackWeb, redactTokens, SlackError, SocketModeClient } from "./slack.mjs";
 
-export const GATEWAY_KEYS = Object.freeze(["channelsDir", "surface", "runtimeLockDir", "nonce", "takeover", "slackApi", "gapFillAfterMs", "postFloorMs", "dev", "faults"]);
+export const GATEWAY_KEYS = Object.freeze(["channelsDir", "surface", "runtimeLockDir", "nonce", "takeover", "slackApi", "telegramApi", "gapFillAfterMs", "postFloorMs", "dev", "faults"]);
 export const STATUS_FILE = "status.json";
 export const SENT_FILE = "sent.json";
 export const INCOMING_DIR = "incoming";
-export const MAX_FILE_BYTES = 25 * 1024 * 1024;
+export { MAX_FILE_BYTES };
 export const EXIT_FAULT = 70;
 const SENT_TTL_MS = 24 * 60 * 60_000;
 /** A block_id tag whose startedAt or takeoverAt is later than now + this is refused (a forged "I win forever"). */
 export const MAX_TAG_SKEW_MS = 5 * 60_000;
 const FAULT_MARKER = "fault-crash-before-ack.done";
-/** What a token or a bearer looks like: a gateway.json holding one is refused. */
-const SECRET_SHAPE = /\b(?:xox[a-z]|xapp)-|\bBearer\s|^[A-Za-z0-9_-]{40,}$/;
+/** What a token or a bearer looks like (Slack's, Telegram's `<id>:<secret>`): a gateway.json holding one is refused. */
+const SECRET_SHAPE = /\b(?:xox[a-z]|xapp)-|\bBearer\s|^[A-Za-z0-9_-]{40,}$|\d{5,15}:[A-Za-z0-9_-]{30,}/;
 
 const note = (message) => process.stdout.write(`[${new Date().toISOString()}] channels gateway: ${redactTokens(message)}\n`);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -116,14 +117,14 @@ export function readGatewayConfig(file) {
     }
   }
   if (typeof config.channelsDir !== "string" || !path.isAbsolute(config.channelsDir)) throw new Error("gateway.json channelsDir must be an absolute path");
-  if (config.surface !== "slack") throw new Error("gateway.json surface must be slack");
+  if (config.surface !== "slack" && config.surface !== "telegram") throw new Error("gateway.json surface must be slack or telegram");
   if (typeof config.runtimeLockDir !== "string" || !path.isAbsolute(config.runtimeLockDir)) throw new Error("gateway.json runtimeLockDir must be an absolute path");
   if (typeof config.nonce !== "string" || !/^[A-Za-z0-9]{8,32}$/.test(config.nonce)) throw new Error("gateway.json nonce must be 8–32 letters and digits");
-  const testOrigin = parseTestOrigin(config.slackApi ?? null);
+  const testOrigin = parseTestOrigin((config.surface === "telegram" ? config.telegramApi : config.slackApi) ?? null);
   const dev = config.dev === true;
   return {
     channelsDir: config.channelsDir,
-    surface: "slack",
+    surface: config.surface,
     runtimeLockDir: config.runtimeLockDir,
     nonce: config.nonce,
     takeover: config.takeover === true,
@@ -179,6 +180,7 @@ async function gatewayMain(file) {
     process.send?.({ type: "status", state: "error", detail: "bad_config" });
     process.exit(2);
   }
+  if (config.surface === "telegram") return (await import("./telegramGateway.mjs")).telegramGatewayMain(config);
   const { channelsDir, nonce, testOrigin, gapFillAfterMs, postFloorMs } = config;
   const kit = await loadChannelsKit();
   const startedMs = Date.now();
@@ -246,6 +248,7 @@ async function gatewayMain(file) {
   process.on("message", (message) => {
     if (message?.type === "stop") shutdown("stop message");
     else if (message?.type === "reload") reload();
+    else if (message?.type === "redact") redactJournal();
     else if (message?.type === "send") enqueueSend(message.item);
   });
   process.on("SIGTERM", () => shutdown("SIGTERM"));
@@ -281,6 +284,8 @@ async function gatewayMain(file) {
   let botUserId = typeof secrets.botUserId === "string" ? secrets.botUserId : null;
   let botId = typeof secrets.botId === "string" ? secrets.botId : null;
   let teamId = typeof secrets.teamId === "string" ? secrets.teamId : null;
+  let enterpriseId = null;
+  let enterpriseInstall = false;
   // Our bot id (what tells our own posts from another app's) isn't saved with the tokens: auth.test.
   if (botUserId === null || teamId === null || botId === null) {
     try {
@@ -288,6 +293,8 @@ async function gatewayMain(file) {
       botUserId = typeof auth.user_id === "string" ? auth.user_id : botUserId;
       botId = typeof auth.bot_id === "string" ? auth.bot_id : botId;
       teamId = typeof auth.team_id === "string" ? auth.team_id : teamId;
+      enterpriseId = typeof auth.enterprise_id === "string" && auth.enterprise_id !== "" ? auth.enterprise_id : null;
+      enterpriseInstall = enterpriseId !== null && auth.is_enterprise_install === true;
     } catch (error) {
       note(`auth.test failed: ${error.message}`);
     }
@@ -297,18 +304,30 @@ async function gatewayMain(file) {
   let pairing = null;
   // The workspace a pairing code must come from: config.json's team (written with the tokens), else the token's own.
   let workspaceId = null;
+  let workspaceEnterprise = null;
   function reload() {
     const principals = readJson(channelsDir, ["principals.json"]);
     const candidate = principals?.slack ?? null;
     principal = candidate && typeof candidate.teamId === "string" && typeof candidate.userId === "string" && typeof candidate.convId === "string" ? candidate : null;
     pairing = readJson(channelsDir, ["pairing.json"])?.slack ?? null;
     // config.json is otherwise the service's to act on (enabled, profile).
-    const configured = readJson(channelsDir, ["config.json"])?.surfaces?.slack?.team?.id;
-    workspaceId = typeof configured === "string" && configured !== "" ? configured : teamId;
+    const team = readJson(channelsDir, ["config.json"])?.surfaces?.slack?.team;
+    workspaceId = typeof team?.id === "string" && team.id !== "" ? team.id : teamId;
+    // Only an org-wide (Enterprise Grid) install lets the organization's other workspaces in (a member's
+    // DM names their home workspace); a workspace install on Grid is that workspace alone.
+    workspaceEnterprise = team?.id ? (team.enterpriseInstall === true && typeof team.enterpriseId === "string" && team.enterpriseId !== "" ? team.enterpriseId : null) : enterpriseInstall ? enterpriseId : null;
   }
   reload();
 
   journal = openJournal(channelsDir, "slack");
+  /** The host's redact.json (a deleted Bot's messages), applied by this process: the journal's one writer. */
+  function redactJournal() {
+    try {
+      journal?.redactPending();
+    } catch (error) {
+      note(`couldn't redact the journal: ${error.message}`);
+    }
+  }
 
   // sent.json: item ids posted in the last day → { at, ts }.
   const sent = new Map(Object.entries(readJson(channelsDir, [SENT_FILE])?.entries ?? {}));
@@ -319,16 +338,43 @@ async function gatewayMain(file) {
     writeManaged(channelsDir, [SENT_FILE], `${JSON.stringify({ version: 1, entries: Object.fromEntries(sent) })}\n`, { mode: 0o600 });
   }
 
-  function pairingAttempt(envelope) {
-    // A code from another workspace (a shared channel, Slack Connect) is never a pairing attempt.
-    if (workspaceId === null || envelope.teamId !== workspaceId) return null;
+  /**
+   * The sender's own organization (users.info `enterprise_user.enterprise_id`, cached an hour), asked
+   * only on an org-wide install for a sender from another team; null when Slack won't say (no scope,
+   * an error): that sender then counts as another workspace. Never the payload's `enterprise_id`: that
+   * one is the installation's, so a Slack Connect DM from outside carries ours.
+   */
+  const senderOrgs = new Map();
+  async function senderOrg(userId) {
+    const known = senderOrgs.get(userId);
+    if (known && Date.now() - known.at < 60 * 60_000) return known.enterpriseId;
+    let enterpriseIdOf = null;
+    try {
+      const answer = await web.usersInfo({ user: userId });
+      const value = answer?.user?.enterprise_user?.enterprise_id;
+      enterpriseIdOf = typeof value === "string" && value !== "" ? value : null;
+    } catch (error) {
+      note(`users.info failed (${error.code ?? error.message}); the sender counts as another workspace`);
+    }
+    if (senderOrgs.size > 500) senderOrgs.clear();
+    senderOrgs.set(userId, { enterpriseId: enterpriseIdOf, at: Date.now() });
+    return enterpriseIdOf;
+  }
+
+  async function pairingAttempt(envelope) {
     const digits = kit.codeDigits(envelope.text);
-    if (digits === null || pairing === null || pairing.state !== "open") return null;
+    // Also while a candidate waits: a right code from another account then contests it (security review M2, R1).
+    if (digits === null || pairing === null || (pairing.state !== "open" && pairing.state !== "candidate")) return null;
     if (!(Date.now() < Date.parse(pairing.expiresAt ?? ""))) return null;
+    // A code from another workspace (a shared channel, Slack Connect) is never a pairing attempt: the
+    // app hears that one came (never who, never the code), so a pairing that never matches isn't silent.
+    const sender = { teamId: envelope.teamId, enterpriseId: null };
+    if (workspaceId !== null && envelope.teamId !== workspaceId && workspaceEnterprise !== null) sender.enterpriseId = await senderOrg(envelope.userId);
+    if (workspaceId === null || !kit.sameWorkspace(sender, { teamId: workspaceId, enterpriseId: workspaceEnterprise })) return { foreign: true };
     const expected = typeof pairing.codeHash === "string" ? pairing.codeHash : "";
     const actual = crypto.createHash("sha256").update(`${pairing.salt ?? ""}${digits}`).digest("hex");
     const codeOk = typeof pairing.salt === "string" && expected.length === actual.length && crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(actual));
-    return { codeOk };
+    return { codeOk, enterpriseId: sender.enterpriseId };
   }
 
   async function downloadFiles(envelope) {
@@ -375,16 +421,18 @@ async function gatewayMain(file) {
     }
     if (inflight.has(key)) return inflight.get(key).then(() => false);
     const work = (async () => {
-      const attempt = pairingAttempt(envelope);
+      const attempt = await pairingAttempt(envelope);
       let line;
-      if (attempt !== null) {
-        line = { kind: "pairing", pairing: { codeOk: attempt.codeOk, teamId: envelope.teamId, userId: envelope.userId, convId: envelope.channel } };
+      if (attempt?.foreign) {
+        line = { kind: "foreign-code" };
+      } else if (attempt !== null) {
+        line = { kind: "pairing", pairing: { codeOk: attempt.codeOk, teamId: envelope.teamId, ...(attempt.enterpriseId ? { enterpriseId: attempt.enterpriseId } : {}), userId: envelope.userId, convId: envelope.channel } };
       } else if (kit.isOwner(envelope, principal)) {
         line = { kind: "owner", envelope: { ...envelope, files: await downloadFiles(envelope) } };
       } else {
         line = { kind: "dropped", eventType: "message.im" };
       }
-      const lineKey = line.kind === "dropped" ? hiddenKey : key;
+      const lineKey = line.kind === "dropped" || line.kind === "foreign-code" ? hiddenKey : key;
       append({ key: lineKey, eventId: envelope.eventId, kind: line.kind, source, ...line });
       journal.markSeen(lineKey, envelope.eventId);
       if (principal !== null && envelope.channel === principal.convId) journal.setCursors({ lastTs: envelope.ts, lastSeenAt: new Date().toISOString() });

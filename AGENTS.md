@@ -63,12 +63,15 @@ apps/openbots/         the launcher (bin `openbots`): runs the pinned T3 server 
                        session (t3.mjs), files (store.mjs); the math is bot-kit `limits`, loaded by kit.mjs
   src/events/          event triggers (research 25 §5 #6): its worker polls connected GitHub/Linear/Sentry read-only and posts
                        a match to the routine's own webhook task on loopback (service.mjs, store.mjs, reads.mjs, api.mjs)
-  src/channels/        a Bot in a Slack DM (docs/hld/channels.md, FOUNDATION.md §17), split on trust: the gateway child
-                       (gateway.mjs: Socket Mode over our own DNS-pinned wsClient.mjs, slack.mjs, egress.mjs, journal.mjs
-                       journal-before-ack and dedup, gatewayLock.mjs) holds only the Slack tokens; the host (host.mjs, in
-                       the launcher, its guarded T3 session) reads the journal and delivers into each Bot's one "Slack"
-                       chat; service.mjs runs the gateway; api.mjs the routes; pairing/principals/session/config the state
-                       under <state>/channels/ (Bot-denied); pure halves in bot-kit `channels`; telegram.mjs is M2's seam
+  src/channels/        a Bot in a Slack DM or a Telegram chat (docs/hld/channels.md, FOUNDATION.md §17), split on trust: a
+                       gateway child per surface (gateway.mjs: Socket Mode over our own DNS-pinned wsClient.mjs, slack.mjs;
+                       for Telegram telegramGateway.mjs on telegram.mjs's Bot API long poll; egress.mjs, journal.mjs
+                       journal-before-ack/offset and dedup, gatewayLock.mjs) holds only its platform's tokens; a host per
+                       surface (host.mjs, in the launcher, its guarded T3 session) reads the journal, routes (`switch to`
+                       among the app's `reachable` Bots) and delivers into each Bot's "Slack"/"Telegram" chat; service.mjs
+                       runs them (`createChannelsHub`: one service per surface); api.mjs the routes; pairing/principals/
+                       session/config the state under <state>/channels/ (Bot-denied; every surface but Slack has its own
+                       files, journal.mjs `surfaceFile`); pure halves in bot-kit `channels` (telegram.ts, router.ts)
   src/notify/          push notifications through ntfy and Web Push (FOUNDATION.md §13): the supervisor's
                        notifier, its worker (T3's shell through the adapter), the SSRF-guarded senders
                        (webpush.mjs: VAPID, RFC 8291), the browsers' subscriptions, the config
@@ -221,8 +224,10 @@ run `npm run overlay` (or `npm run setup`) so it gets mounted. New dependencies:
   T3 can't compact on an ACP agent, so that turn fails in the server, only the send is tested),
   `OPEN_BOTS_DEV_SLACK_TEST_SERVICE` (a DEV launcher only: the stub Slack's origin, exactly
   `http://127.0.0.1:<port>`, scripts/qa/stubs/slack.mjs; the channels gateway's only non-Slack host),
-  `OPEN_BOTS_DEV_CHANNEL_FAULTS=crash-before-ack` (a DEV launcher only: the gateway exits once after a
-  journal write and before its ack, channels-e2e's crash check),
+  `OPEN_BOTS_DEV_TELEGRAM_TEST_SERVICE` (the same for the stub Telegram Bot API, scripts/qa/stubs/telegram.mjs;
+  the Telegram gateway's only host but `api.telegram.org`),
+  `OPEN_BOTS_DEV_CHANNEL_FAULTS=crash-before-ack` (a DEV launcher only: a gateway exits once after a
+  journal write and before its ack (Telegram: before the offset moves), the e2es' crash checks),
   `OPEN_BOTS_DEV_CHANNEL_SESSION_MIN_MS` (a DEV launcher only: the channel session's shortest limit,
   1000-60000 ms instead of a minute, channels-e2e's session clock), `OPEN_BOTS_DEV_CHANNEL_LOOPBACK_LINKS=1`
   (a DEV launcher only: continue and card links to this computer's loopback web app; a prod launcher
@@ -442,7 +447,7 @@ project roots. Code: `apps/openbots/src/control/`; typed client: `@open-bots/bot
 | `GET /v1/remote`, `POST /v1/remote/check`, `POST /v1/remote/off` | `admin`: `{ state, host, ports, owner, urls, verifiedAt, off, problem, devices, gate, router, layout }`; a check now (the supervisor's re-verification); off (never on: `openbots url` / `remote enable` only) |
 | `GET`/`PUT /v1/bots/:bot/computer`, `GET …/computer/frame?after=N`, `POST …/computer/input`, `GET …/computer/shots/:name`, `DELETE …/computer/profile` | a Bot's own browser (docs/hld/computer-use.md, `computerApi.mjs` on the supervisor's host; 503 without one): status `{ enabled, running, url, site, title, controller, signedIn, pending (never a token), steps (last 50) }` / On-Off `{ enabled }` through `computer/enable.mjs` (`admin`) / a ≤25 s frame long-poll: 200 `image/jpeg` with `x-frame-seq`, `-width`, `-height`, `x-controller`, 204 nothing newer, 409 off or not open; it ends when the client goes or the API closes / a strict `ComputerStreamInput` (Take over, Give back, pointer, keys, text: `computer` scope; 409 `not_in_control`) / a chat screenshot `<id>.jpg` (`image/jpeg`, nosniff, CSP sandbox) / Sign out of every site (`computer`) |
 | `GET /v1/bots/:botId/spec`, `GET /v1/bots/:botId/memory` | `read`: bot.json `{ contents }` and the memory files `{ files: [{ path, size }] }` of a Bot folder, regular files only, never through a link (a phone's server session can't read files) |
-| `GET /v1/channels`, `GET /v1/channels/:surface/manifest?profile=&name=`, `PUT …/:surface/tokens` `{ appToken, botToken }`, `PUT /v1/channels/:surface` `{ enabled?, botId?, profile?, notify?, session?, disclaimer?, transitAccepted? }`, `POST`/`GET`/`DELETE …/pairing`, `POST …/pairing/confirm` `{ userId }`, `GET …/held?link=`, `POST …/session` `{ link?, held? }`, `POST …/test`, `POST …/takeover`, `DELETE /v1/channels/:surface`, `GET …/messages?bot=` | Channels (docs/hld/channels.md, `channels/api.mjs`; surface `slack` only in M1, `telegram` 404 "coming next"): the Slack view (`SlackView`: fingerprints `xoxb-…3f9a`, never a token; the bound Bot, the principal, pairing, session, gateway state, counts), the two manifests (`createUrl` = Slack's one-click link), tokens checked with Slack (`auth.test`, `apps.connections.open`) then saved to `channels/secrets/slack.json` (0600; 422 `bad_app_token`/`bad_bot_token`, 502 `network`), settings (409 `no_tokens`/`transit_required`/`no_bot`/`not_paired` to turn on; 400 `never_locked_down`), a 6-digit pairing code (10 min, one use, 5 wrong burn it, only from the tokens' own workspace; the code is in the POST's answer alone: only its salted hash is stored), Confirm (the candidate becomes the owner, the session arms, Slack turns on when the Bot and the box are set), re-arm (a signed one-use 10-min link from the DM with the caller's own bearer, or without one from this computer only: 403 `link_required`, 400 `bad_link`; re-arming voids every unused link; what waited is listed first by `GET …/held` (`{ messages, defaultChoice }`, the link not spent) and runs only with `held: "send"`; `discard` drops it, no choice discards on the workspace-approved profile and is 409 `held_choice_required` on the full one), a test line, "Use this computer" (a stood-down gateway takes over), Disconnect (`auth.revoke` through the gateway, the surface's state wiped, `steps` at Slack; `audit.jsonl` stays), and the channel chat's delivered message ids with the owner's words (bot-web's "via Slack"). Scopes: reads `read`, the re-arm and the held list `approve`, the rest `admin`; every route is in the §4.1 route-completeness table (`test/channels-routes.test.mjs` fails on an unclassified one) |
+| `GET /v1/channels`, `GET /v1/channels/:surface/manifest?profile=&name=`, `PUT …/:surface/tokens` `{ appToken, botToken }`, `PUT /v1/channels/:surface` `{ enabled?, botId?, profile?, notify?, session?, disclaimer?, transitAccepted? }`, `POST`/`GET`/`DELETE …/pairing`, `POST …/pairing/confirm` `{ userId }`, `GET …/held?link=`, `POST …/session` `{ link?, held?, keys? }`, `POST …/test`, `POST …/takeover`, `DELETE /v1/channels/:surface`, `GET …/messages?bot=` | Channels (docs/hld/channels.md, `channels/api.mjs`; surfaces `slack` and `telegram` (M2: `PUT …/telegram/tokens` `{ botToken }` checked with `getMe`, saved to `secrets/telegram.json`, fingerprint `<bot id>:…3f9a`; no manifest (404); the view adds `files`, `startLink` (`https://t.me/<bot>`) and the principal's `userName`; `POST …/pairing` adds `startLink` with the code; Disconnect is `revoked: "skipped"` with BotFather's /revoke step; `profile` is Slack's only (400 `one_profile`), `files` Telegram's only); both views add `reachable` (the router's list: `PUT … { reachable: [botId…] }`, ≤ 20 saved Bots, 404 `no_bot`; set here only, a message can switch among it, never add), `active` (who the router points at, when not the bound Bot) and `chats` (one per Bot))): the Slack view (`SlackView`: fingerprints `xoxb-…3f9a`, never a token; the bound Bot (`gone` once it was deleted: what the DM sends is then held for the next Bot, one line says so, and deleting a Bot removes its `chats.json` binding and `words.json` words), the principal, pairing, `workspaceMismatch`, session, gateway state, counts), the two manifests (`createUrl` = Slack's one-click link), tokens checked with Slack (`auth.test`, `apps.connections.open`) then saved to `channels/secrets/slack.json` (0600; 422 `bad_app_token`/`bad_bot_token`, 502 `network`), settings (409 `no_tokens`/`transit_required`/`no_bot`/`not_paired` to turn on; 400 `never_locked_down`), a 6-digit pairing code (10 min, one use, 5 wrong burn it, only from the tokens' own workspace (or its Enterprise Grid organization; a code from another one is a `foreign-code` journal line the pairing step names as `pairing.foreignAt`, never counted); the code is in the POST's answer alone: only its salted hash is stored), Confirm (the candidate becomes the owner, the session arms, Slack turns on when the Bot and the box are set), re-arm (a signed one-use 10-min link from the DM with the caller's own bearer, or without one from this computer only: 403 `link_required`, 400 `bad_link`; re-arming voids every unused link; what waited is listed first by `GET …/held` (`{ messages, defaultChoice }`, the link not spent) and runs only with `held: "send"` (with `keys`, the ones the owner was shown: only those move, `remaining` the rest); `discard` drops it, no choice discards on the workspace-approved profile and is 409 `held_choice_required` on the full one), a test line, "Use this computer" (a stood-down gateway takes over), Disconnect (`auth.revoke` through the gateway, the surface's state wiped, `steps` at Slack; `audit.jsonl` stays), and the channel chat's delivered message ids with the owner's words (bot-web's "via Slack"). Scopes: reads `read`, the re-arm and the held list `approve`, the rest `admin`; every route is in the §4.1 route-completeness table (`test/channels-routes.test.mjs` fails on an unclassified one) |
 
 **Remote requests and scopes:** a request is remote when its Host is the remote launcher name or it
 carries a Tailscale or X-Forwarded header; it needs remote access on, the owner's
@@ -1567,11 +1572,23 @@ evidence: FOUNDATION.md §14.
   egress allowlist), `channels-gateway` (the real gateway.mjs against `scripts/qa/stubs/slack.mjs`:
   journal before ack, dedup, overlap reconnect, gap-fill, 429s, locks, the nonce stand-down),
   `channels-host` (intake, the session, the stale gate, bursts, busy, the cap, cards, the
-  allowlist of one) and `channels-routes` (the §4.1 route-completeness suite and the routes);
+  allowlist of one, a deleted Bot, the held keys), `channels-routes` (the §4.1 route-completeness suite and the routes)
+  and `channels-statusline` (`openbots status`'s Channels line);
   bot-kit `channels`. `node scripts/qa/channels-e2e.ts [--t3-port 4671 --control-port 4672 --web-port
   5071] [--keep]` runs §7's list on a private stack with the stub Slack and the fake agent (about 4
   min; a per-run lock dir and the dev session clock, no long waits). `scripts/qa/channels-real.ts` is the sandbox
   workspace run (`OPEN_BOTS_QA_SLACK_APP_TOKEN`/`_BOT_TOKEN`; exit 2 without them; a person in Slack).
+- **Channels (Telegram + the router, M2)**: launcher tests `channels-telegram` (the Telegram egress
+  allowlist, the Bot API client, the real gateway with `surface: "telegram"` against
+  `scripts/qa/stubs/telegram.mjs`: deleteWebhook, journal before offset, the offset across a restart
+  and a crash, stranger silence, `/start` + code, files, the gap line, 409 stand-down and takeover,
+  retry_after, HTML with its plain fallback, typing, documents, no token anywhere), `channels-router`
+  (Telegram's host and the router on both surfaces, files out, the allowlist for a switched Bot) and
+  `channels-telegram-routes`; bot-kit `channels/telegram.test.ts` (Telegram's closed list, the safe
+  HTML, the router's parsing). `node scripts/qa/channels-telegram-e2e.ts [--t3-port 4741 --control-port
+  4742 --web-port 5141] [--keep]` runs M2's list on a private stack with the stub Telegram and the fake
+  agent (no bot-web bundle: `--no-web`). `node scripts/qa/channels-real.ts --surface telegram` is the
+  real run (`OPEN_BOTS_QA_TELEGRAM_BOT_TOKEN`, a throwaway @BotFather bot; exit 2 without it).
 - **Unit tests**: Vitest via T3's toolchain (`vp test`), files `src/**/*.test.ts(x)` next to the
   code, `import { describe, expect, it } from "vite-plus/test"`. Test logic, not markup.
   `npm test` (all) or `node scripts/ws.mjs test @open-bots/bot-web`.

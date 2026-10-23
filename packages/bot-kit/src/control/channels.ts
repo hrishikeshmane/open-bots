@@ -1,15 +1,17 @@
 /**
  * Channels (docs/hld/channels.md §5.1): the launcher API's `/v1/channels` routes as the control
- * client returns them. Slack is the one surface of phase 1 (owner DM, Socket Mode); WhatsApp is an
- * honest "not available". Tokens never come back: only their fingerprints (`xapp-…3f9a`). GET is
- * `read`, the session re-arm `approve`, every other route `admin` (a phone may only read and
- * continue a session).
+ * client returns them. Slack (owner DM, Socket Mode, M1) and Telegram (the owner's private chat
+ * with their bot, M2); WhatsApp is an honest "not available". Tokens never come back: only their
+ * fingerprints (`xapp-…3f9a`). GET is `read`, the session re-arm `approve`, every other route
+ * `admin` (a phone may only read and continue a session).
  */
 
-export type ChannelSurface = "slack";
+export type ChannelSurface = "slack" | "telegram";
+export const CHANNEL_SURFACES: ReadonlyArray<ChannelSurface> = ["slack", "telegram"];
 export type SlackProfile = "locked-down" | "full";
 export type ChannelPrivacy = "title-only" | "summary" | "full";
-export type ChannelPairingState = "none" | "open" | "candidate" | "burned" | "expired";
+/** `contested`: a right code came from a second account while a candidate waited (Confirm is refused: 409 `pairing_contested`); start over. */
+export type ChannelPairingState = "none" | "open" | "candidate" | "burned" | "expired" | "contested";
 export type ChannelGatewayState = "off" | "starting" | "connecting" | "running" | "reconnecting" | "stood-down" | "error" | "unavailable";
 
 export interface ChannelSessionLimits {
@@ -19,24 +21,38 @@ export interface ChannelSessionLimits {
   readonly never: boolean;
 }
 
-export interface SlackView {
+/** A Bot as a channel names it. */
+export interface ChannelBotRef {
+  readonly botId: string;
+  readonly name: string;
+}
+
+/** What every surface's view has (Slack's shape since M1; M2 adds the router's `reachable`/`active` and `chats`). */
+export interface ChannelViewBase {
   readonly surface: ChannelSurface;
-  /** Tokens are saved (validated with Slack). */
+  /** Tokens are saved (validated with the platform). */
   readonly connected: boolean;
-  /** On (the gateway runs) or paused (tokens kept, socket closed). */
+  /** On (the gateway runs) or paused (tokens kept, connection closed). */
   readonly enabled: boolean;
-  readonly profile: SlackProfile;
-  /** Fingerprints only ("xapp-…3f9a"), never the tokens. */
-  readonly tokens: { readonly app: string; readonly bot: string; readonly teamId: string; readonly teamName: string; readonly botUserId: string; readonly appId: string } | null;
-  readonly bot: { readonly botId: string; readonly name: string } | null;
-  readonly principal: { readonly userId: string; readonly teamId: string; readonly teamName: string; readonly convId: string; readonly pairedAt: string } | null;
+  /** The bound Bot: the one the chat talks to by default; `gone`: it was deleted (or another took its slug): `name` is the one it had. */
+  readonly bot: (ChannelBotRef & { readonly gone: boolean }) | null;
+  /** The OTHER Bots the owner made reachable here (`switch to <name>`); set in the app only. */
+  readonly reachable: ReadonlyArray<ChannelBotRef>;
+  /** The Bot the router points at now, when it isn't the bound one. */
+  readonly active: ChannelBotRef | null;
+  /** `userName`: Telegram's "@username", when the account has one. */
+  readonly principal: { readonly userId: string; readonly teamId: string; readonly teamName: string; readonly convId: string; readonly pairedAt: string; readonly userName?: string } | null;
   readonly pairing: {
     readonly state: ChannelPairingState;
     readonly expiresAt: string | null;
     readonly attemptsLeft: number | null;
-    /** Who DM'd the right code. `teamName` only when it is the configured workspace's (null: OpenBots doesn't know it). */
-    readonly candidate: { readonly userId: string; readonly teamId: string; readonly teamName: string | null } | null;
+    /** Who sent the right code. `teamName` only when it is the configured workspace's (null: OpenBots doesn't know it); `userName` Telegram's "@username". */
+    readonly candidate: { readonly userId: string; readonly teamId: string; readonly teamName: string | null; readonly userName?: string } | null;
+    /** A right-shaped code came from another workspace while this one was open (ISO), else null: never counted. */
+    readonly foreignAt: string | null;
   };
+  /** The tokens are another workspace's than the one the owner paired in (names, else ids): re-pair. */
+  readonly workspaceMismatch: { readonly pairedIn: string; readonly tokensFor: string } | null;
   readonly session: {
     readonly armed: boolean;
     readonly reason: null | "idle" | "max" | "new";
@@ -52,15 +68,38 @@ export interface SlackView {
   readonly disclaimer: boolean;
   readonly transitAccepted: boolean;
   readonly gateway: { readonly state: ChannelGatewayState; readonly detail: string | null; readonly since: string | null; readonly other: string | null };
-  /** The Bot's "Slack" chat, once it has one. */
+  /** The bound Bot's channel chat, once it has one. */
   readonly chat: { readonly botId: string; readonly threadId: string } | null;
+  /** One channel chat per Bot on this surface (the bound one and every Bot switched to). */
+  readonly chats: ReadonlyArray<{ readonly botId: string; readonly threadId: string }>;
   readonly counts: { readonly dropped: number; readonly delivered: number; readonly repliedToday: number };
   readonly problems: ReadonlyArray<string>;
 }
 
+export interface SlackView extends ChannelViewBase {
+  readonly surface: "slack";
+  readonly profile: SlackProfile;
+  /** Fingerprints only ("xapp-…3f9a"), never the tokens. */
+  readonly tokens: { readonly app: string; readonly bot: string; readonly teamId: string; readonly teamName: string; readonly botUserId: string; readonly appId: string } | null;
+}
+
+export interface TelegramView extends ChannelViewBase {
+  readonly surface: "telegram";
+  /** Telegram has one profile. */
+  readonly profile: "full";
+  /** The bot token's fingerprint ("7000000001:…abcd"), the bot's id, "@username" and display name. */
+  readonly tokens: { readonly bot: string; readonly botId: string; readonly username: string; readonly botName: string } | null;
+  /** Send files the Bot makes (in out/, for that message) to the chat; off by default. */
+  readonly files: boolean;
+  /** "https://t.me/<bot>", once the token is saved. */
+  readonly startLink: string | null;
+}
+
+export type ChannelView = SlackView | TelegramView;
+
 /** `GET /v1/channels`. */
 export interface ChannelsList {
-  readonly surfaces: ReadonlyArray<SlackView>;
+  readonly surfaces: ReadonlyArray<ChannelView>;
   readonly whatsapp: { readonly available: false; readonly reason: string };
 }
 
@@ -76,7 +115,12 @@ export interface SlackManifest {
 export interface ChannelPatch {
   readonly enabled?: boolean;
   readonly botId?: string | null;
+  /** Slack only (Telegram has one profile). */
   readonly profile?: SlackProfile;
+  /** The other Bots reachable from this surface (saved Bots, at most 20). */
+  readonly reachable?: ReadonlyArray<string>;
+  /** Telegram only: send files the Bot makes. */
+  readonly files?: boolean;
   readonly notify?: Partial<{ readonly all: boolean; readonly privacy: ChannelPrivacy }>;
   readonly session?: Partial<ChannelSessionLimits>;
   readonly disclaimer?: boolean;
@@ -87,10 +131,18 @@ export interface ChannelPatch {
 export interface ChannelPairingCode {
   readonly code: string;
   readonly expiresAt: string;
+  /** Telegram: `https://t.me/<bot>?start=<code>` (one tap sends "/start <code>"). */
+  readonly startLink?: string | null;
 }
 
+/** `PUT /v1/channels/:surface/tokens`: Slack's two tokens, Telegram's one. */
+export type ChannelTokens<S extends ChannelSurface = ChannelSurface> = S extends "telegram" ? { readonly botToken: string } : { readonly appToken: string; readonly botToken: string };
+
+/** The view a surface's writes answer with. */
+export type ChannelViewOf<S extends ChannelSurface> = S extends "telegram" ? TelegramView : SlackView;
+
 /** `GET /v1/channels/:surface/pairing`: the pairing (a newer launcher never sends the code back: `code` is then null). */
-export type ChannelPairing = SlackView["pairing"] & { readonly code: string | null };
+export type ChannelPairing = ChannelViewBase["pairing"] & { readonly code: string | null };
 
 /** What Continue does with the messages that arrived while the session was off. */
 export type ChannelHeldChoice = "send" | "discard";
@@ -101,7 +153,9 @@ export type ChannelHeldChoice = "send" | "discard";
  * a choice: the locked-down profile discards, the full profile asks (409 `held_choice_required`).
  */
 export interface ChannelHeld {
-  readonly messages: ReadonlyArray<{ readonly key: string; readonly text: string; readonly at: string }>;
+  /** `waitingFor`: "bot" when they wait because the bound Bot is gone, else the session. */
+  /** `files`: what came with it, each with the type its bytes are (sniffed by the launcher, never Slack's claim; null: unknown). */
+  readonly messages: ReadonlyArray<{ readonly key: string; readonly text: string; readonly at: string; readonly waitingFor: "session" | "bot"; readonly files: ReadonlyArray<{ readonly name: string; readonly type: string | null }> }>;
   readonly defaultChoice: "discard" | "ask";
 }
 
@@ -110,6 +164,8 @@ export interface ChannelSessionResult {
   readonly armed: boolean;
   readonly released: number;
   readonly discarded: number;
+  /** Still held after this: ones that came in after the list was read (shown next). */
+  readonly remaining: number;
 }
 
 /** `DELETE /v1/channels/:surface`: what was revoked and wiped here, and the steps left at the platform. */
@@ -130,48 +186,60 @@ const str = (value: unknown): string | null => (typeof value === "string" ? valu
 const num = (value: unknown, fallback = 0): number => (typeof value === "number" && Number.isFinite(value) ? value : fallback);
 const oneOf = <T extends string>(value: unknown, allowed: ReadonlyArray<T>, fallback: T): T => (allowed.includes(value as T) ? (value as T) : fallback);
 
-const PAIRING_STATES: ReadonlyArray<ChannelPairingState> = ["none", "open", "candidate", "burned", "expired"];
+const PAIRING_STATES: ReadonlyArray<ChannelPairingState> = ["none", "open", "candidate", "burned", "expired", "contested"];
 const GATEWAY_STATES: ReadonlyArray<ChannelGatewayState> = ["off", "starting", "connecting", "running", "reconnecting", "stood-down", "error", "unavailable"];
 const PRIVACY: ReadonlyArray<ChannelPrivacy> = ["title-only", "summary", "full"];
 
-function pairingOf(raw: unknown): SlackView["pairing"] {
+const userNameOf = (value: unknown): { readonly userName?: string } => (typeof value === "string" && value !== "" ? { userName: value } : {});
+
+function pairingOf(raw: unknown): ChannelViewBase["pairing"] {
   const pairing = obj(raw);
   const candidate = obj(pairing.candidate);
   return {
     state: oneOf(pairing.state, PAIRING_STATES, "none"),
     expiresAt: str(pairing.expiresAt),
     attemptsLeft: typeof pairing.attemptsLeft === "number" ? pairing.attemptsLeft : null,
-    candidate: typeof candidate.userId === "string" ? { userId: candidate.userId, teamId: str(candidate.teamId) ?? "", teamName: str(candidate.teamName) } : null,
+    candidate: typeof candidate.userId === "string" ? { userId: candidate.userId, teamId: str(candidate.teamId) ?? "", teamName: str(candidate.teamName), ...userNameOf(candidate.userName) } : null,
+    foreignAt: str(pairing.foreignAt),
   };
 }
 
-/** One surface as the launcher sent it, with every field present (an older or partial answer reads as off). */
-export function normalizeSlackView(raw: unknown): SlackView {
+const botRef = (raw: unknown): ChannelBotRef | null => {
+  const bot = obj(raw);
+  return typeof bot.botId === "string" ? { botId: bot.botId, name: str(bot.name) ?? bot.botId } : null;
+};
+
+const chatRef = (raw: unknown): { readonly botId: string; readonly threadId: string } | null => {
+  const chat = obj(raw);
+  return typeof chat.botId === "string" && typeof chat.threadId === "string" ? { botId: chat.botId, threadId: chat.threadId } : null;
+};
+
+/** The fields every surface shares, read defensively (an older or partial answer reads as off). */
+function baseOf(raw: unknown): Omit<ChannelViewBase, "surface"> {
   const view = obj(raw);
-  const tokens = obj(view.tokens);
-  const bot = obj(view.bot);
   const principal = obj(view.principal);
   const session = obj(view.session);
   const limits = obj(session.limits);
   const notify = obj(view.notify);
   const gateway = obj(view.gateway);
-  const chat = obj(view.chat);
   const counts = obj(view.counts);
+  const chat = chatRef(view.chat);
+  const chats = Array.isArray(view.chats) ? view.chats.flatMap((entry) => chatRef(entry) ?? []) : [];
   return {
-    surface: "slack",
     connected: view.connected === true,
     enabled: view.enabled === true,
-    profile: oneOf(view.profile, ["locked-down", "full"] as const, "locked-down"),
-    tokens:
-      typeof tokens.app === "string" && typeof tokens.bot === "string"
-        ? { app: tokens.app, bot: tokens.bot, teamId: str(tokens.teamId) ?? "", teamName: str(tokens.teamName) ?? "", botUserId: str(tokens.botUserId) ?? "", appId: str(tokens.appId) ?? "" }
-        : null,
-    bot: typeof bot.botId === "string" ? { botId: bot.botId, name: str(bot.name) ?? bot.botId } : null,
+    bot: (() => {
+      const bound = botRef(view.bot);
+      return bound === null ? null : { ...bound, gone: obj(view.bot).gone === true };
+    })(),
+    reachable: Array.isArray(view.reachable) ? view.reachable.flatMap((entry) => botRef(entry) ?? []) : [],
+    active: botRef(view.active),
     principal:
       typeof principal.userId === "string"
-        ? { userId: principal.userId, teamId: str(principal.teamId) ?? "", teamName: str(principal.teamName) ?? "", convId: str(principal.convId) ?? "", pairedAt: str(principal.pairedAt) ?? "" }
+        ? { userId: principal.userId, teamId: str(principal.teamId) ?? "", teamName: str(principal.teamName) ?? "", convId: str(principal.convId) ?? "", pairedAt: str(principal.pairedAt) ?? "", ...userNameOf(principal.userName) }
         : null,
     pairing: pairingOf(view.pairing),
+    workspaceMismatch: typeof obj(view.workspaceMismatch).pairedIn === "string" ? { pairedIn: str(obj(view.workspaceMismatch).pairedIn) ?? "", tokensFor: str(obj(view.workspaceMismatch).tokensFor) ?? "" } : null,
     session: {
       armed: session.armed === true,
       reason: session.reason === "idle" || session.reason === "max" || session.reason === "new" ? session.reason : null,
@@ -185,17 +253,73 @@ export function normalizeSlackView(raw: unknown): SlackView {
     disclaimer: view.disclaimer !== false,
     transitAccepted: view.transitAccepted === true,
     gateway: { state: oneOf(gateway.state, GATEWAY_STATES, "off"), detail: str(gateway.detail), since: str(gateway.since), other: str(gateway.other) },
-    chat: typeof chat.botId === "string" && typeof chat.threadId === "string" ? { botId: chat.botId, threadId: chat.threadId } : null,
+    chat,
+    // An older launcher sends only `chat`: it is the one chat.
+    chats: chats.length > 0 ? chats : chat === null ? [] : [chat],
     counts: { dropped: num(counts.dropped), delivered: num(counts.delivered), repliedToday: num(counts.repliedToday) },
     problems: Array.isArray(view.problems) ? view.problems.filter((problem): problem is string => typeof problem === "string") : [],
   };
 }
 
+/** Slack's view as the launcher sent it, with every field present (an older or partial answer reads as off). */
+export function normalizeSlackView(raw: unknown): SlackView {
+  const view = obj(raw);
+  const tokens = obj(view.tokens);
+  return {
+    surface: "slack",
+    ...baseOf(raw),
+    profile: oneOf(view.profile, ["locked-down", "full"] as const, "locked-down"),
+    tokens:
+      typeof tokens.app === "string" && typeof tokens.bot === "string"
+        ? { app: tokens.app, bot: tokens.bot, teamId: str(tokens.teamId) ?? "", teamName: str(tokens.teamName) ?? "", botUserId: str(tokens.botUserId) ?? "", appId: str(tokens.appId) ?? "" }
+        : null,
+  };
+}
+
+/** Telegram's view, the same way. Only an https://t.me/ link is kept as `startLink`. */
+export function normalizeTelegramView(raw: unknown): TelegramView {
+  const view = obj(raw);
+  const tokens = obj(view.tokens);
+  const startLink = str(view.startLink);
+  return {
+    surface: "telegram",
+    ...baseOf(raw),
+    profile: "full",
+    tokens:
+      typeof tokens.bot === "string"
+        ? { bot: tokens.bot, botId: str(tokens.botId) ?? "", username: str(tokens.username) ?? "", botName: str(tokens.botName) ?? "" }
+        : null,
+    files: view.files === true,
+    startLink: startLink !== null && startLink.startsWith("https://t.me/") ? startLink : null,
+  };
+}
+
+/** A surface's view by the surface asked about (a write answers with that surface's view). */
+export function normalizeChannelView<S extends ChannelSurface>(surface: S, raw: unknown): ChannelViewOf<S> {
+  return (surface === "telegram" ? normalizeTelegramView(raw) : normalizeSlackView(raw)) as ChannelViewOf<S>;
+}
+
+/** Narrows a list's surface. */
+export function isSurfaceView<S extends ChannelSurface>(view: ChannelView, surface: S): view is ChannelViewOf<S> {
+  return view.surface === surface;
+}
+
+/** `POST …/pairing`: the code, and Telegram's one-tap link (https://t.me/ only). */
+export function normalizeChannelPairingCode(raw: unknown): ChannelPairingCode {
+  const value = obj(raw);
+  const startLink = str(value.startLink);
+  return { code: str(value.code) ?? "", expiresAt: str(value.expiresAt) ?? "", ...(startLink !== null && startLink.startsWith("https://t.me/") ? { startLink } : {}) };
+}
+
 export function normalizeChannelsList(raw: unknown): ChannelsList {
   const list = obj(raw);
   const whatsapp = obj(list.whatsapp);
+  const surfaces = Array.isArray(list.surfaces) ? list.surfaces : [];
   return {
-    surfaces: Array.isArray(list.surfaces) ? list.surfaces.filter((surface) => obj(surface).surface === "slack").map(normalizeSlackView) : [],
+    surfaces: surfaces.flatMap((surface): ReadonlyArray<ChannelView> => {
+      const name = obj(surface).surface;
+      return name === "slack" ? [normalizeSlackView(surface)] : name === "telegram" ? [normalizeTelegramView(surface)] : [];
+    }),
     whatsapp: { available: false, reason: str(whatsapp.reason) ?? "WhatsApp doesn't allow personal AI assistants." },
   };
 }
@@ -222,7 +346,9 @@ export function normalizeChannelHeld(raw: unknown): ChannelHeld {
   return {
     messages: messages.flatMap((entry, index) => {
       const message = obj(entry);
-      return typeof message.text === "string" ? [{ key: str(message.key) ?? String(index), text: message.text, at: str(message.at) ?? "" }] : [];
+      // An older launcher sends the file names alone.
+      const files = (Array.isArray(message.files) ? message.files : []).flatMap((file) => (typeof file === "string" ? [{ name: file, type: null }] : typeof obj(file).name === "string" ? [{ name: String(obj(file).name), type: str(obj(file).type) }] : []));
+      return typeof message.text === "string" ? [{ key: str(message.key) ?? String(index), text: message.text, at: str(message.at) ?? "", waitingFor: message.waitingFor === "bot" ? ("bot" as const) : ("session" as const), files }] : [];
     }),
     defaultChoice: value.defaultChoice === "discard" ? "discard" : "ask",
   };
@@ -230,5 +356,5 @@ export function normalizeChannelHeld(raw: unknown): ChannelHeld {
 
 export function normalizeChannelSessionResult(raw: unknown): ChannelSessionResult {
   const value = obj(raw);
-  return { armed: value.armed === true, released: num(value.released), discarded: num(value.discarded) };
+  return { armed: value.armed === true, released: num(value.released), discarded: num(value.discarded), remaining: num(value.remaining) };
 }

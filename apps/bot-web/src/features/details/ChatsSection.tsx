@@ -28,7 +28,7 @@ import { toast } from "~/lib/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftRightIcon, ChevronRightIcon, HistoryIcon, HouseIcon, MessageCircleIcon, Minimize2Icon, MoreHorizontalIcon, PencilIcon, PlusIcon, Repeat2Icon, RotateCcwIcon, Trash2Icon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftRightIcon, ChevronRightIcon, HistoryIcon, HouseIcon, MessageCircleIcon, Minimize2Icon, MoreHorizontalIcon, PencilIcon, PlusIcon, Repeat2Icon, RotateCcwIcon, SlackIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
@@ -66,6 +66,8 @@ function whenText(iso: string, nowMs: number): string {
 const subtitleOf = (chat: BotChat, nowMs: number) => {
   const when = whenText(chat.activityAt, nowMs);
   if (chat.routineId !== null) return when ? `Routine run · ${when}` : "Routine run";
+  // The Bot's Slack chat: the owner's own DM, never a handoff (QA P3-3).
+  if ((chat.channel ?? null) !== null) return when ? `Slack · ${when}` : "Slack";
   if (chat.handoffId !== null) return when ? `Handoff · ${when}` : "Handoff";
   return when;
 };
@@ -87,7 +89,8 @@ const groupLine = (group: Pick<RoutineChatGroup, "latest" | "runs">, nowMs: numb
 
 export interface RowActions {
   readonly onRename: (chat: BotChat, title: string) => Promise<string | null>;
-  readonly onArchive: (chat: BotChat, archived: boolean) => Promise<string | null>;
+  /** `slack`: the Slack chat's Start fresh (archived; the next message from Slack opens a new one). */
+  readonly onArchive: (chat: BotChat, archived: boolean, options?: { readonly slack?: boolean }) => Promise<string | null>;
   /** null on a phone: deleting a chat is the computer's. */
   readonly onDelete: ((chat: BotChat) => void) | null;
 }
@@ -144,7 +147,8 @@ export function ChatRow(props: {
     if (actions === null || draft.trim() === chat.title) return setRenaming(false);
     if ((await act(() => actions.onRename(chat, draft))) === null) setRenaming(false);
   };
-  const icon = props.icon ?? (chat.home ? <HouseIcon /> : chat.earlier ? <HistoryIcon /> : chat.routineId !== null ? <Repeat2Icon /> : <MessageCircleIcon />);
+  const icon = props.icon ?? (chat.home ? <HouseIcon /> : chat.earlier ? <HistoryIcon /> : (chat.channel ?? null) !== null ? <SlackIcon /> : chat.routineId !== null ? <Repeat2Icon /> : <MessageCircleIcon />);
+  const slackChat = (chat.channel ?? null) !== null && !chat.archived;
   const heading = props.heading ?? <span className={cn(chat.archived && "text-muted-foreground")}>{chat.title}</span>;
   return (
     <div data-archived={chat.archived || undefined} data-home={chat.home || undefined} data-testid={props.testId ?? "chat-row"} data-thread={chat.threadId} role="listitem">
@@ -229,9 +233,16 @@ export function ChatRow(props: {
                       <PencilIcon /> Rename
                     </MenuItem>
                   )}
-                  <MenuItem data-testid={chat.archived ? "chat-unarchive" : "chat-archive"} onClick={() => void act(() => actions.onArchive(chat, !chat.archived))}>
-                    {chat.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />} {chat.archived ? "Unarchive" : "Archive"}
-                  </MenuItem>
+                  {/* The Slack chat's Start fresh: it is archived, and the next message from Slack opens a new Slack chat (the host makes one). */}
+                  {slackChat ? (
+                    <MenuItem data-testid="chat-start-fresh-slack" onClick={() => void act(() => actions.onArchive(chat, true, { slack: true }))}>
+                      <RotateCcwIcon /> Start fresh
+                    </MenuItem>
+                  ) : (
+                    <MenuItem data-testid={chat.archived ? "chat-unarchive" : "chat-archive"} onClick={() => void act(() => actions.onArchive(chat, !chat.archived))}>
+                      {chat.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />} {chat.archived ? "Unarchive" : "Archive"}
+                    </MenuItem>
+                  )}
                   {/* An earlier home chat goes with the Bot, never alone (the launcher refuses it too). */}
                   {chat.earlier ? null : <MenuSeparator />}
                   {chat.earlier ? null : actions.onDelete === null ? (
@@ -440,10 +451,11 @@ export function ChatsSection(props: DetailsSectionProps) {
       const done = await renameBotChat(slug, chat.threadId, title);
       return done.ok ? null : done.error;
     },
-    onArchive: async (chat, archived) => {
+    onArchive: async (chat, archived, options) => {
       const done = await archiveBotChat(slug, chat.threadId, archived);
       if (!done.ok) return done.error;
-      if (archived) toast({ title: `${chat.title} is archived.`, actionProps: { children: "Undo", onClick: () => void archiveBotChat(slug, chat.threadId, false) } });
+      if (archived && options?.slack) toast({ title: "Starting fresh in Slack", description: "This chat is archived. Your next message from Slack starts a new one.", actionProps: { children: "Undo", onClick: () => void archiveBotChat(slug, chat.threadId, false) } });
+      else if (archived) toast({ title: `${chat.title} is archived.`, actionProps: { children: "Undo", onClick: () => void archiveBotChat(slug, chat.threadId, false) } });
       return null;
     },
     onDelete: phoneCredential ? null : (chat) => setConfirm(chat),

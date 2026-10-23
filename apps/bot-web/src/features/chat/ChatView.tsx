@@ -318,7 +318,7 @@ export function ChatView(props: {
   const sideRoutine = sideChat?.routine === true;
   const sideHandoff = sideChat?.handoff === true;
   // Whose words this handoff chat holds, from the ledger: "Research Analyst's request is in this chat…" (design r2).
-  const channelSurface = channel?.surface ?? null;
+  const channelSurface = channel && channel.unconfirmed !== true ? channel.surface : null;
   const handoffNote = useMemo(() => {
     // The Bot's Slack chat: the owner's own words, from their DM (not another Bot's).
     if (channelSurface !== null) return channelChatNote(channelSurface);

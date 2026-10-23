@@ -58,7 +58,8 @@ import { useShellState } from "../../connection/hooks";
 import { runCommand } from "../../lib/commands";
 import { VoiceRow } from "../voice/VoiceRow";
 import { BotForm, Field, FormSection } from "./BotForm";
-import { deleteKeptLines, deleteLeftoversNotice, hasAppSettings, localStateLine, transcriptsLine } from "./deleteCopy";
+import { deleteKeptLines, deleteLeftoversNotice, hasAppSettings, localStateLine, channelDeleteLines, transcriptsLine } from "./deleteCopy";
+import { useChannels } from "../channels/store";
 import {
   botProviderProblem,
   botsInstanceModel,
@@ -629,7 +630,10 @@ function DeleteDialog(props: { readonly directory: BotDirectory; readonly record
   // A Bot moved here from Claude keeps its grants (`withModelState`) and the delete removes them:
   // its connector settings go too (review R4).
   const hadApps = hasAppSettings({ onCodex, grants: record.state?.grants.length ?? 0 });
-  const kept = folder === null && managed ? [] : deleteKeptLines({ managed, transcripts: folder?.transcripts, codex: onCodex });
+  // Its Slack and Telegram links, named (the launcher removes the bindings and the words with it).
+  const channelList = useChannels(props.open ? 30_000 : null).list;
+  const channelLines = (channelList?.surfaces ?? []).map((view) => channelDeleteLines(view.surface, { bound: view.bot?.botId === record.slug && view.bot.gone !== true, hasChat: view.chat?.botId === record.slug || view.chats.some((chat) => chat.botId === record.slug) }));
+  const kept = [...(folder === null && managed ? [] : deleteKeptLines({ managed, transcripts: folder?.transcripts, codex: onCodex })), ...channelLines.flatMap((lines) => (lines.kept ? [lines.kept] : []))];
 
   return (
     <Dialog onOpenChange={props.onOpenChange} open={props.open}>
@@ -647,6 +651,7 @@ function DeleteDialog(props: { readonly directory: BotDirectory; readonly record
               <code className="font-mono text-[11.5px] break-all text-muted-foreground">{record.workspaceRoot}</code>
             </li>
             {transcripts ? <li data-testid="delete-transcripts">• {transcripts}</li> : null}
+            {channelLines.map((lines, index) => (lines.goes ? <li data-testid={`delete-${channelList?.surfaces[index]?.surface ?? "slack"}`} key={lines.goes}>• {lines.goes}</li> : null))}
             <li>• {localStateLine({ apps: hadApps })}</li>
           </ul>
           {kept.length > 0 ? (

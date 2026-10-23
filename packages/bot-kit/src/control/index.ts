@@ -17,7 +17,7 @@ import type { FileArea, FileEntry } from "../files/index.ts";
 import { normalizeHandoffRecords, type HandoffRecord } from "../handoffs/record.ts";
 import { normalizeHandoffSettings, type HandoffSettings } from "../handoffs/policy.ts";
 import { normalizeRoomLines, normalizeRoomView, type RoomLine, type RoomView } from "./rooms.ts";
-import { normalizeChannelHeld, normalizeChannelMessages, normalizeChannelPairing, normalizeChannelSessionResult, normalizeChannelsList, normalizeSlackView, type ChannelDisconnected, type ChannelHeldChoice, type ChannelPairingCode, type ChannelPatch, type ChannelSurface, type SlackManifest, type SlackProfile } from "./channels.ts";
+import { normalizeChannelHeld, normalizeChannelMessages, normalizeChannelPairing, normalizeChannelPairingCode, normalizeChannelSessionResult, normalizeChannelsList, normalizeChannelView, type ChannelDisconnected, type ChannelHeldChoice, type ChannelPatch, type ChannelSurface, type ChannelTokens, type SlackManifest, type SlackProfile } from "./channels.ts";
 import { frameFromHeaders, normalizeComputerInfo, type ComputerController, type ComputerFrame, type ComputerInfo, type ComputerOwnerInput } from "./computer.ts";
 import type { ComputerStreamInput } from "@open-bots/t3-adapter/types";
 
@@ -1701,26 +1701,28 @@ export function makeControlClient(options: ControlClientOptions) {
       delivery: (botId: string, routineId: string, deliveryId: string) => call<{ readonly delivery: EventDelivery }>("GET", `/v1/bots/${segment(botId)}/events/${segment(routineId)}/deliveries/${segment(deliveryId)}`),
     },
     /**
-     * Channels (./channels.ts; docs/hld/channels.md §5.1): the owner's DM with a Bot in Slack. GET
+     * Channels (./channels.ts; docs/hld/channels.md §5.1): the owner's DM with a Bot in Slack, or
+     * their private chat with it in Telegram. Writes answer with that surface's view. GET
      * reads; `arm` (Continue) needs `approve`; the rest are the computer's (`admin`). Errors keep the
      * launcher's `code` (`bad_app_token`, `bad_bot_token`, `network`, `transit_required`, `no_bot`,
      * `not_paired`, `never_locked_down`, `link_required`, `bad_link`, `held_choice_required`).
+     * Telegram: one `botToken` (checked with getMe), no manifest, and the pairing's `startLink`.
      */
     channels: {
       list: () => mapped(call<unknown>("GET", "/v1/channels"), normalizeChannelsList),
       /** The app manifest for a profile, named after the Bot (`name`), with Slack's create link. */
       manifest: (profile: SlackProfile, name?: string | null) =>
         call<SlackManifest>("GET", `/v1/channels/slack/manifest?${new URLSearchParams({ profile, ...(name ? { name } : {}) }).toString()}`),
-      /** Checked with Slack before they are kept (422 `bad_app_token` / `bad_bot_token`, 502 `network`). */
-      saveTokens: (surface: ChannelSurface, tokens: { readonly appToken: string; readonly botToken: string }) =>
-        mapped(call<unknown>("PUT", `/v1/channels/${segment(surface)}/tokens`, { json: tokens }), normalizeSlackView),
-      update: (surface: ChannelSurface, patch: ChannelPatch) => mapped(call<unknown>("PUT", `/v1/channels/${segment(surface)}`, { json: patch }), normalizeSlackView),
+      /** Checked with the platform before they are kept (422 `bad_app_token` / `bad_bot_token`, 502 `network`). */
+      saveTokens: <S extends ChannelSurface>(surface: S, tokens: ChannelTokens<S>) =>
+        mapped(call<unknown>("PUT", `/v1/channels/${segment(surface)}/tokens`, { json: tokens }), (raw) => normalizeChannelView(surface, raw)),
+      update: <S extends ChannelSurface>(surface: S, patch: ChannelPatch) => mapped(call<unknown>("PUT", `/v1/channels/${segment(surface)}`, { json: patch }), (raw) => normalizeChannelView(surface, raw)),
       /** A fresh 6-digit code (10 minutes, one use) for the owner to DM to the app. */
-      startPairing: (surface: ChannelSurface) => call<ChannelPairingCode>("POST", `/v1/channels/${segment(surface)}/pairing`, { json: {} }),
+      startPairing: (surface: ChannelSurface) => mapped(call<unknown>("POST", `/v1/channels/${segment(surface)}/pairing`, { json: {} }), normalizeChannelPairingCode),
       pairing: (surface: ChannelSurface) => mapped(call<unknown>("GET", `/v1/channels/${segment(surface)}/pairing`), normalizeChannelPairing),
-      /** Binds the candidate that DM'd the code (its Slack member id, as the card showed it). */
-      confirmPairing: (surface: ChannelSurface, userId: string) => mapped(call<unknown>("POST", `/v1/channels/${segment(surface)}/pairing/confirm`, { json: { userId } }), normalizeSlackView),
-      cancelPairing: (surface: ChannelSurface) => mapped(call<unknown>("DELETE", `/v1/channels/${segment(surface)}/pairing`), normalizeSlackView),
+      /** Binds the candidate that sent the code (its Slack member id or Telegram user id, as the card showed it). */
+      confirmPairing: <S extends ChannelSurface>(surface: S, userId: string) => mapped(call<unknown>("POST", `/v1/channels/${segment(surface)}/pairing/confirm`, { json: { userId } }), (raw) => normalizeChannelView(surface, raw)),
+      cancelPairing: <S extends ChannelSurface>(surface: S) => mapped(call<unknown>("DELETE", `/v1/channels/${segment(surface)}/pairing`), (raw) => normalizeChannelView(surface, raw)),
       /** The messages waiting for Continue (read before arming). Without `link` only on the computer (403 `link_required`); 400 `bad_link`. */
       held: (surface: ChannelSurface, link?: string) =>
         mapped(call<unknown>("GET", `/v1/channels/${segment(surface)}/held${link === undefined ? "" : `?${new URLSearchParams({ link }).toString()}`}`), normalizeChannelHeld),
@@ -1728,18 +1730,19 @@ export function makeControlClient(options: ControlClientOptions) {
        * Continue: re-arms the session, and sends or discards what waited (`held`; 409
        * `held_choice_required` on the full profile when some wait and no choice was given). Without
        * `link` only on the computer (403 `link_required`); a used or expired link: 400 `bad_link`.
+       * `keys`: the held messages the owner was shown; only those move (`remaining`: the ones since).
        */
-      arm: (surface: ChannelSurface, link?: string, held?: ChannelHeldChoice) =>
+      arm: (surface: ChannelSurface, link?: string, held?: ChannelHeldChoice, keys?: ReadonlyArray<string>) =>
         mapped(
-          call<unknown>("POST", `/v1/channels/${segment(surface)}/session`, { json: { ...(link === undefined ? {} : { link }), ...(held === undefined ? {} : { held }) } }),
+          call<unknown>("POST", `/v1/channels/${segment(surface)}/session`, { json: { ...(link === undefined ? {} : { link }), ...(held === undefined ? {} : { held }), ...(keys === undefined ? {} : { keys }) } }),
           normalizeChannelSessionResult,
         ),
       test: (surface: ChannelSurface) => call<{ readonly queued: boolean }>("POST", `/v1/channels/${segment(surface)}/test`, { json: {} }),
       /** "Use this computer": this OpenBots connects and the other one steps aside. */
-      takeover: (surface: ChannelSurface) => mapped(call<unknown>("POST", `/v1/channels/${segment(surface)}/takeover`, { json: {} }), normalizeSlackView),
+      takeover: <S extends ChannelSurface>(surface: S) => mapped(call<unknown>("POST", `/v1/channels/${segment(surface)}/takeover`, { json: {} }), (raw) => normalizeChannelView(surface, raw)),
       /** Revokes and wipes here; `steps` are what is left to do at the platform. */
       disconnect: (surface: ChannelSurface) => call<ChannelDisconnected>("DELETE", `/v1/channels/${segment(surface)}`),
-      /** The Bot's channel chat: its delivered message ids and the owner's own words ("via Slack"). */
+      /** The Bot's channel chat: its delivered message ids and the owner's own words ("via Slack", "via Telegram"). */
       messages: (surface: ChannelSurface, bot: string) => mapped(call<unknown>("GET", `/v1/channels/${segment(surface)}/messages?bot=${segment(bot)}`), normalizeChannelMessages),
     },
     /** Remote access (the computer only): status, a check now, off. It is turned on with `openbots url`. */

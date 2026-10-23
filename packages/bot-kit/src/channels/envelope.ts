@@ -22,7 +22,7 @@
  */
 import { isoOf } from "./time.ts";
 
-export type ChannelSurface = "slack";
+export type ChannelSurface = "slack" | "telegram";
 
 export interface InboundFile {
   readonly id: string;
@@ -45,11 +45,16 @@ export interface QuotedText {
 
 export interface InboundEnvelope {
   readonly surface: ChannelSurface;
-  /** `slack:<channel>:<ts>`: the dedup key and the base of the host's message ids. */
+  /** `slack:<channel>:<ts>` (Telegram: `telegram:<chat>:<message_id>`): the dedup key and the base of the host's message ids. */
   readonly eventKey: string;
   readonly eventId: string | null;
   /** `slack:<teamId>:<userId>` */
   readonly principalKey: string;
+  /**
+   * The sender's workspace. There is deliberately no organization here: a payload's `enterprise_id`
+   * is the INSTALLATION's (a Slack Connect DM from another workspace carries ours), so the gateway
+   * asks Slack for the sender's own, and only on an org-wide install (gateway.mjs `senderOrg`).
+   */
   readonly teamId: string;
   readonly userId: string;
   /** `slack:<channel>` */
@@ -262,6 +267,7 @@ export function dedupKey(at: { readonly channel: string; readonly ts: string }):
  */
 export function isOwner(envelope: InboundEnvelope, principal: ChannelPrincipal | null | undefined): boolean {
   if (principal === null || principal === undefined) return false;
-  return principal.surface === "slack" && principal.kind === "owner" && envelope.surface === "slack" && envelope.teamId === principal.teamId && envelope.userId === principal.userId && envelope.channel === principal.convId;
+  // Telegram's teamId is the bot's own id (the pairing is bound to it), its convId the private chat's.
+  return principal.kind === "owner" && principal.surface === envelope.surface && envelope.teamId === principal.teamId && envelope.userId === principal.userId && envelope.channel === principal.convId;
 }
 

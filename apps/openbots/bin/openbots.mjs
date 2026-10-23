@@ -20,6 +20,7 @@ import { botsModelsInfo } from "../src/control/botsSettings.mjs";
 import { codexProviderEnvironment } from "../src/control/codexBotsConfig.mjs";
 import { challengeControl } from "../src/control/challenge.mjs";
 import { controlPaths, controlUrl, credentialHint, credentialLookingDirs } from "../src/control/config.mjs";
+import { channelsStatusText, channelsSummaries } from "../src/channels/statusLine.mjs";
 import { forgetPairingOrigins, launcherWebPort, pairingControlParams, prepareControl } from "../src/control/launcher.mjs";
 import { readControlToken } from "../src/control/token.mjs";
 import { botsProviderEnvironment, findOnPath, sandboxToolsBin } from "../src/control/sandbox.mjs";
@@ -1145,13 +1146,14 @@ async function status() {
   // What keeps Bots from working comes first (QA v0.4): the sandbox, the sign-in, a managed
   // Executor this computer can't run or that keeps crashing (statusBlockers.mjs).
   const blockers = statusBlockers(layout);
+  const channels = await channelsSummaries(controlPaths(layout));
   if (!values.json && blockers.length > 0) {
     say("needs you:");
     for (const blocker of blockers) say(`  ! ${blocker.id}: ${blocker.text}`);
   }
   if (values.json) {
     process.stdout.write(
-      `${JSON.stringify({ running, supervisorPid: alive ? pid : null, root: layout.root, version: VERSION, installed: install?.version ?? null, ports: { t3: t3Port, web: webPort, control: ctlPort, recorded: recordedPorts }, service, hostSettings, serverHome: { path: layout.serverHome, dedicated: layout.dedicatedHome }, credentialDirs, blockers, state, environment: foreign ? null : env }, null, 2)}\n`,
+      `${JSON.stringify({ running, supervisorPid: alive ? pid : null, root: layout.root, version: VERSION, installed: install?.version ?? null, ports: { t3: t3Port, web: webPort, control: ctlPort, recorded: recordedPorts }, service, hostSettings, serverHome: { path: layout.serverHome, dedicated: layout.dedicatedHome }, credentialDirs, blockers, channels, state, environment: foreign ? null : env }, null, 2)}\n`,
     );
   } else if (running) {
     say(`running: server ${env.serverVersion} at ${t3Url}, environment ${env.environmentId}`);
@@ -1170,6 +1172,7 @@ async function status() {
     say(`not running (${portsLine}; state ${layout.root})`);
   }
   if (!values.json) {
+    say(channelsStatusText(channels));
     say(`host settings: ${hostSettings.length}${hostSettings.length > 0 ? ` (${hostSettings.join(", ")})` : ""}`);
     const home = os.homedir();
     const short = (p) => (p === home || p.startsWith(`${home}${path.sep}`) ? `~${p.slice(home.length)}` : p);

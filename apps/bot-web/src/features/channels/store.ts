@@ -5,7 +5,7 @@
  * polls at the shortest, re-reads on focus, and stops when nobody reads. A launcher older than
  * channels (404) is asked again only every 5 minutes.
  */
-import type { ChannelsList, ControlClient, SlackView } from "@open-bots/bot-kit/control";
+import { isSurfaceView, type ChannelsList, type ChannelSurface, type ChannelView, type ChannelViewOf, type ControlClient, type SlackView, type TelegramView } from "@open-bots/bot-kit/control";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { launcherControlClient, useLauncherControl, type LauncherControl } from "../../connection/control";
@@ -66,12 +66,16 @@ export function refreshChannels(): Promise<void> {
   return inFlight;
 }
 
-/** A write answered with the surface's new view: show it at once (the next read confirms it). */
-export function setSlackView(view: SlackView): void {
+/** A write answered with the surface's new view: show it at once, in its place (the next read confirms it). */
+export function setChannelView(view: ChannelView): void {
   if (state.list === null) return;
-  const others = state.list.surfaces.filter((surface) => surface.surface !== view.surface);
-  emit({ ...state, status: "ready", list: { ...state.list, surfaces: [view, ...others] } });
+  const known = state.list.surfaces.some((surface) => surface.surface === view.surface);
+  const surfaces = known ? state.list.surfaces.map((surface) => (surface.surface === view.surface ? view : surface)) : [...state.list.surfaces, view];
+  emit({ ...state, status: "ready", list: { ...state.list, surfaces } });
 }
+
+/** Slack's (M1 callers). */
+export const setSlackView: (view: SlackView) => void = setChannelView;
 
 function schedule(): void {
   if (timer !== null) clearTimeout(timer);
@@ -117,7 +121,26 @@ export function useChannels(everyMs: number | null = 15_000): ChannelsState {
   return useSyncExternalStore(subscribe, () => (control === null ? NO_CONTROL : stateKey === keyOf(control) ? state : LOADING), () => NO_CONTROL);
 }
 
+/** One surface's view, or null (not known yet, an older launcher without it, or no launcher). */
+export function surfaceOf<S extends ChannelSurface>(channels: ChannelsState, surface: S): ChannelViewOf<S> | null {
+  return channels.list?.surfaces.find((view): view is ChannelViewOf<S> => isSurfaceView(view, surface)) ?? null;
+}
+
 /** The Slack surface, or null (not known yet, or no launcher). */
 export function slackOf(channels: ChannelsState): SlackView | null {
-  return channels.list?.surfaces.find((surface) => surface.surface === "slack") ?? null;
+  return surfaceOf(channels, "slack");
+}
+
+/** The Telegram surface, or null (not known yet, a launcher before M2, or no launcher). */
+export function telegramOf(channels: ChannelsState): TelegramView | null {
+  return surfaceOf(channels, "telegram");
+}
+
+/**
+ * The channel a Bot's DM is bound to, for the roster's surface marker (docs/hld/channels.md §5.2):
+ * "slack" when Slack is connected, on and talking to this Bot; else null. Never from a chat's text.
+ */
+export function boundSurfaceOf(channels: ChannelsState, slug: string): "slack" | null {
+  const slack = slackOf(channels);
+  return slack !== null && slack.connected && slack.enabled && slack.bot !== null && !slack.bot.gone && slack.bot.botId === slug ? "slack" : null;
 }

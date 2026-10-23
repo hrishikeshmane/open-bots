@@ -365,7 +365,7 @@ describe("Slack's Web API client", () => {
     const botToken = "xoxb-1-2-validbotsecret";
     const slack = await startSlackStub({ teamId: "T0ACME", teamName: "Acme", botUserId: "U0BOT", botId: "B0BOT", appId: "A0STUB", appToken, botToken });
     try {
-      assert.deepEqual(await validateSlackTokens({ appToken, botToken }, { slackApi: slack.url }), { ok: true, teamId: "T0ACME", teamName: "Acme", botUserId: "U0BOT", botId: "B0BOT", appId: "A0STUB" });
+      assert.deepEqual(await validateSlackTokens({ appToken, botToken }, { slackApi: slack.url }), { ok: true, teamId: "T0ACME", teamName: "Acme", enterpriseId: null, enterpriseInstall: false, botUserId: "U0BOT", botId: "B0BOT", appId: "A0STUB" });
       assert.equal(slack.connections, 0);
       const code = async (tokens) => {
         try {

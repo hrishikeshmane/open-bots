@@ -23,18 +23,29 @@
 //             the ⏳ reaction removed.
 //   outbox    every post persisted first (outbox.json), handed to the gateway, retried on
 //             Retry-After, dropped after an hour.
+//   router    (M2) `switch to <name>` / `/bot <name>` moves this surface's pointer among the Bots
+//             the owner made reachable in the app (config `reachable`, plus the bound Bot); `/bot`
+//             alone lists them; one line confirms. Each message is delivered to the Bot that was
+//             current when it arrived, each Bot in its own channel chat; replies carry the Bot's
+//             name while more than one is reachable. With nothing reachable but the bound Bot (and
+//             no switch ever sent) it is M1's one-bound-Bot path, unchanged.
+// One host per surface (service.mjs): Slack's files keep M1's names, another surface's are its own
+// (`host-telegram.json`, `outbox-telegram.json`: journal.mjs `surfaceFile`); chats.json and
+// words.json are shared, each entry naming its surface.
 // The ONLY T3 commands this file makes are `deliver` into the binding's chat and `launchThread`
 // of that chat in the bound Bot's project (test/channels-routes.test.mjs proves it against a stub).
 // It never answers a card, makes a rule or grant, touches a routine or a handoff.
 import * as crypto from "node:crypto";
 
 import * as Bots from "../control/bots.mjs";
-import { readManaged } from "../control/fsguard.mjs";
+import { readManaged, writeManaged } from "../control/fsguard.mjs";
+import { sniffMime } from "../control/sniff.mjs";
 import { loadScriptClient } from "../limits/kit.mjs";
 import { modelBlocked } from "../limits/models.mjs";
 import { isUnauthorized, watchFailureMatters } from "../serverGuard.mjs";
-import { channelsDirOf, readChannelsConfig, readChannelsJson, removeChannelsEntry, writeChannelsJson } from "./config.mjs";
-import { readJournal } from "./journal.mjs";
+import { channelsDirOf, orgWideEnterprise, readChannelsConfig, readChannelsJson, removeChannelsEntry, removeSurfaceEntry, SURFACE_NAMES, writeChannelsJson } from "./config.mjs";
+import { MAX_FILE_BYTES } from "./egress.mjs";
+import { applyRedaction, readJournal, requestRedaction, surfaceFile } from "./journal.mjs";
 import { loadChannelsKit, loadDeliveryKit, loadNotifyKit } from "./kit.mjs";
 import { applyPairingLine } from "./pairing.mjs";
 import { isOwnerEnvelope, ownerOf, principalKeyOf } from "./principals.mjs";
@@ -52,6 +63,8 @@ export const CHATS_FILE = "chats.json";
 export const WORDS_FILE = "words.json";
 const MAX_WORDS = 20_000;
 export const CHANNEL_CHAT_TITLE = "Slack";
+/** The chats.json key of a Bot's chat on a surface: M1's `<surface>` for the first, `<surface>:<botId>` for the router's others. */
+export const chatKeyOf = (surface, botId) => `${surface}:${botId}`;
 const HOURGLASS = "hourglass_flowing_sand";
 /** Records and deliveries kept this long after they finish. */
 const KEEP_MS = 7 * 24 * 60 * 60_000;
@@ -66,7 +79,11 @@ const CAPPED_RECHECK_MS = 30_000;
 export const DELIVERING_DEADLINE_MS = 2 * 60_000;
 /** A run that never ends is given up after this, so one stuck run can't hold every later message. */
 export const RUN_DEADLINE_MS = 3 * 60 * 60_000;
+/** Files out: at most this many documents with one reply. */
+export const MAX_DOCUMENTS = 3;
 /** A file the gateway downloaded: exactly `incoming/<dir>/<name>`, plain segments (never another file of channels/). */
+/** What a held file's type is read from (sniff.mjs looks at no more). */
+const SNIFF_HEAD = 64 * 1024;
 const INCOMING_PATH = /^incoming\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 /** Card pings already posted (by the host or the notifier's sink), kept this long. */
 const PINGED_KEEP_MS = 3 * 24 * 60 * 60_000;
@@ -87,9 +104,6 @@ const nowIso = (ms) => new Date(ms).toISOString();
 const sha = (text) => crypto.createHash("sha256").update(text).digest("hex");
 const ENDED = new Set(["completed", "failed", "cancelled", "interrupted", "rolled_back"]);
 
-/** "run a command" from notify's needs-you words ("Wants to run a command"), for a reply's card line. */
-const cardTitle = (detail) => detail.replace(/^Wants to /u, "").replace(/^\w/u, (first) => first.toLowerCase());
-
 /** The Bots a channel may be bound to: a stored state with its project, home chat and identity. */
 export function channelBots(paths) {
   return Bots.listBots(paths)
@@ -98,8 +112,32 @@ export function channelBots(paths) {
     .filter((bot) => bot.identity !== null);
 }
 
-/** The empty host state. */
-const EMPTY_HOST = () => ({ version: 1, cursors: { slack: 0 }, records: [], deliveries: [], counts: { dropped: 0, ignored: 0, delivered: 0 }, notices: {}, lastGap: null });
+/** Whether a reachable entry still names the Bot the owner added (its identity then; an entry saved without one holds no Bot). */
+export const reachableHolds = (config, bot) => typeof config.reachableIdentity?.[bot.botId] === "string" && config.reachableIdentity[bot.botId] === bot.identity;
+
+/** Removes a deleted Bot's channel chat binding and the owner's words in its chats; what went: `{ chats, messages }`. */
+export function forgetChannelBot(paths, botId) {
+  const removed = { chats: 0, messages: 0 };
+  const chats = readChannelsJson(paths, [CHATS_FILE]);
+  if (chats !== null && typeof chats === "object") {
+    const kept = Object.fromEntries(Object.entries(chats).filter(([, chat]) => chat?.botId !== botId));
+    removed.chats = Object.keys(chats).length - Object.keys(kept).length;
+    if (removed.chats > 0) writeChannelsJson(paths, [CHATS_FILE], kept);
+  }
+  const words = readChannelsJson(paths, [WORDS_FILE]);
+  if (words !== null && typeof words === "object") {
+    const gone = new Set(Object.entries(words.chats ?? {}).filter(([, chat]) => chat?.botId === botId).map(([threadId]) => threadId));
+    if (gone.size > 0) {
+      const messages = Object.fromEntries(Object.entries(words.messages ?? {}).filter(([, entry]) => !gone.has(entry?.threadId)));
+      removed.messages = Object.keys(words.messages ?? {}).length - Object.keys(messages).length;
+      writeChannelsJson(paths, [WORDS_FILE], { version: 1, chats: Object.fromEntries(Object.entries(words.chats).filter(([threadId]) => !gone.has(threadId))), messages });
+    }
+  }
+  return removed;
+}
+
+/** The empty host state (`active`: the router's pointer, null = the bound Bot). */
+const EMPTY_HOST = (surface = "slack") => ({ version: 1, cursors: { [surface]: 0 }, records: [], deliveries: [], counts: { dropped: 0, ignored: 0, delivered: 0 }, notices: {}, lastGap: null, active: null });
 
 /**
  * The host. `session`: the launcher's cached T3 session (watchShell's bearer); `connect`: its
@@ -128,20 +166,32 @@ export function createChannelsHost({
   saveToInbox = () => {
     throw new Error("no inbox here");
   },
+  /** `(botId, segments)` → `{ bytes, name }` of a file in the Bot's out/ (control/files.mjs `readOutFile`, from the supervisor). */
+  readOut = () => {
+    throw new Error("no out/ here");
+  },
   surface = "slack",
   burstMs = null,
   /** A dev launcher's QA only (OPEN_BOTS_DEV_CHANNEL_LOOPBACK_LINKS): links to this computer's loopback web app. */
   allowLoopbackLinks = false,
   deliveringDeadlineMs = DELIVERING_DEADLINE_MS,
   runDeadlineMs = RUN_DEADLINE_MS,
+  /** Applies redact.json: the gateway when one runs (the journal's writer; service.mjs), else here. */
+  redactJournal = () => applyRedaction(channelsDirOf(paths), surface),
+  /** Every surface's channel turns for a Bot (the hub's `automaticRuns`): the cap line counts them all. */
+  allChannelRuns = null,
 }) {
   let stopping = false;
   let controller = null;
   let lookups = null;
   let timer = null;
   let ticking = null;
-  let cappedUntil = 0;
+  /** botId → when its cap is read again. */
+  const cappedUntil = new Map();
   let queue = Promise.resolve();
+  const surfaceName = SURFACE_NAMES[surface] ?? surface;
+  const hostFile = surfaceFile(HOST_FILE, surface);
+  const outboxFile = surfaceFile(OUTBOX_FILE, surface);
   /** One step at a time: the host is its files' only writer. */
   const enqueue = (task) => {
     const result = queue.then(task, task);
@@ -150,12 +200,12 @@ export function createChannelsHost({
   };
 
   const readHost = () => {
-    const stored = readChannelsJson(paths, [HOST_FILE]);
-    return stored === null ? EMPTY_HOST() : { ...EMPTY_HOST(), ...stored, counts: { ...EMPTY_HOST().counts, ...(stored.counts ?? {}) } };
+    const stored = readChannelsJson(paths, [hostFile]);
+    return stored === null ? EMPTY_HOST(surface) : { ...EMPTY_HOST(surface), ...stored, counts: { ...EMPTY_HOST(surface).counts, ...(stored.counts ?? {}) } };
   };
-  const writeHost = (state) => writeChannelsJson(paths, [HOST_FILE], state);
-  const readOutbox = () => readChannelsJson(paths, [OUTBOX_FILE])?.items ?? [];
-  const writeOutbox = (items) => writeChannelsJson(paths, [OUTBOX_FILE], { version: 1, items });
+  const writeHost = (state) => writeChannelsJson(paths, [hostFile], state);
+  const readOutbox = () => readChannelsJson(paths, [outboxFile])?.items ?? [];
+  const writeOutbox = (items) => writeChannelsJson(paths, [outboxFile], { version: 1, items });
   const readChats = () => readChannelsJson(paths, [CHATS_FILE]) ?? {};
   const readWords = () => {
     const stored = readChannelsJson(paths, [WORDS_FILE]);
@@ -176,12 +226,20 @@ export function createChannelsHost({
 
   // ---- the outbox ----------------------------------------------------------------------------
 
-  /** Persists an item, then hands it to the gateway. Only ever to the owner's conversation. */
-  function post(item) {
+  /**
+   * Persists an item, then hands it to the gateway. Only ever to the owner's conversation. `key`: what
+   * this post is for a delivery (`<delivery id>:reply`, `:ping:<card>`…): its id derives from it, so a
+   * crash between the post and the host's record of it posts it once (the outbox has it, and the
+   * gateway's sent.json posts an id once); without one (a one-off line) the id is random.
+   */
+  function post(item, key = null) {
     const owner = ownerOf(paths, surface);
     if (owner === null || item.channel !== owner.convId) return null;
-    const entry = { id: `ob_${crypto.randomBytes(8).toString("hex")}`, state: "pending", createdAt: nowIso(now()), nextAt: 0, attempts: 0, error: null, ...item };
-    writeOutbox([...readOutbox().filter((old) => old.state === "pending" || now() - Date.parse(old.createdAt) < KEEP_MS), entry]);
+    const id = key === null ? `ob_${crypto.randomBytes(8).toString("hex")}` : `ob_${sha(`${surface}\n${key}`).slice(0, 16)}`;
+    const items = readOutbox();
+    if (key !== null && items.some((old) => old.id === id)) return id;
+    const entry = { id, state: "pending", createdAt: nowIso(now()), nextAt: 0, attempts: 0, error: null, ...item };
+    writeOutbox([...items.filter((old) => old.state === "pending" || now() - Date.parse(old.createdAt) < KEEP_MS), entry]);
     handOut(entry);
     return entry.id;
   }
@@ -195,9 +253,13 @@ export function createChannelsHost({
     }
   }
 
-  const line = async (owner, text) => {
+  /** A line OpenBots posts, as this surface's gateway sends it: Slack blocks, or Telegram's safe HTML. */
+  const lineBody = (kit, text) => (surface === "telegram" ? { text: kit.plainFallback(text), ...kit.telegramLine(text) } : { text: kit.plainFallback(text), blocks: kit.slackLineBlocks(text, "ob") });
+  const line = async (owner, text, key = null) => {
     const kit = await loadChannelsKit();
-    return post({ op: "post", channel: owner.convId, text: kit.plainFallback(text), blocks: kit.slackLineBlocks(text, "ob") });
+    // Marked as OpenBots' own (a Bot's reply can't wear the mark: renderReply quotes it), and Telegram's is a chat, not a DM.
+    const words = kit.markLine(surface === "telegram" ? text.replace(/\bDM\b/gu, "chat") : text);
+    return post({ op: "post", channel: owner.convId, ...lineBody(kit, words) }, key);
   };
 
   /** The gateway's answer for an item: sent, retried later, or dropped. */
@@ -208,10 +270,23 @@ export function createChannelsHost({
       if (index === -1) return;
       const item = items[index];
       if (message.ok) items[index] = { ...item, state: "sent", sentTs: message.ts ?? null, error: null };
-      else if (message.permanent || now() - Date.parse(item.createdAt) > OUTBOX_DROP_MS) items[index] = { ...item, state: "dropped", error: String(message.error ?? "not posted") };
+      else if (message.permanent || now() - Date.parse(item.createdAt) > OUTBOX_DROP_MS) {
+        items[index] = { ...item, state: "dropped", error: String(message.error ?? "not posted") };
+        unstage(item);
+      }
       else items[index] = { ...item, attempts: item.attempts + 1, nextAt: now() + Math.max(1_000, Number(message.retryAfterMs) || 5_000), error: String(message.error ?? "") };
       writeOutbox(items);
     });
+  }
+
+  /** A dropped document's staged copy goes (files out: nothing waits in outgoing/ for a send that won't come). */
+  function unstage(item) {
+    if (item.op !== "document" || typeof item.path !== "string" || !/^outgoing\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}\//.test(item.path)) return;
+    try {
+      removeChannelsEntry(paths, item.path.split("/").slice(0, 2), { recursive: true });
+    } catch {
+      // gone already
+    }
   }
 
   /** The gateway (re)started: everything still pending goes again (its sent.json posts each once). */
@@ -228,6 +303,7 @@ export function createChannelsHost({
       if (item.state !== "pending") continue;
       if (now() - Date.parse(item.createdAt) > OUTBOX_DROP_MS) {
         items[index] = { ...item, state: "dropped", error: item.error ?? "not posted within an hour" };
+        unstage(item);
         changed = true;
       } else if (item.nextAt > 0 && item.nextAt <= now()) {
         items[index] = { ...item, nextAt: 0 };
@@ -240,22 +316,41 @@ export function createChannelsHost({
 
   // ---- the binding and its chat ----------------------------------------------------------------
 
-  /** The bound Bot (its stored state, name, identity), or null with why. */
-  async function binding() {
+  /**
+   * The binding: `bot` the Bot this surface talks to now (the router's pointer, else the bound
+   * Bot), `bound` the bound one, `reachable` the bound one and the others the owner made reachable
+   * in the app (saved Bots only); or `bot: null` with why.
+   */
+  async function binding(state = null) {
     const config = (await readChannelsConfig(paths)).surfaces[surface];
-    if (!config.enabled || config.botId === null) return { bot: null, config, problem: config.enabled ? "no Bot is chosen" : null };
-    const bot = channelBots(paths).find((candidate) => candidate.botId === config.botId) ?? null;
-    if (bot === null) return { bot: null, config, problem: "the Bot this DM talks to is gone" };
-    if (config.botIdentity !== null && bot.identity !== config.botIdentity) return { bot: null, config, problem: "the Bot this DM talked to was deleted (a new one has its name)" };
-    return { bot, config, problem: null };
+    if (!config.enabled || config.botId === null) return { bot: null, bound: null, reachable: [], config, problem: config.enabled ? "no Bot is chosen" : null, gone: false };
+    const bots = channelBots(paths);
+    const bound = bots.find((candidate) => candidate.botId === config.botId) ?? null;
+    if (bound === null) return { bot: null, bound: null, reachable: [], config, problem: "the Bot this DM talks to is gone", gone: true };
+    if (config.botIdentity !== null && bound.identity !== config.botIdentity) return { bot: null, bound: null, reachable: [], config, problem: "the Bot this DM talked to was deleted (a new one has its name)", gone: true };
+    const reachable = [bound, ...(config.reachable ?? []).filter((botId) => botId !== bound.botId).flatMap((botId) => bots.filter((candidate) => candidate.botId === botId && reachableHolds(config, candidate)))];
+    const pointer = (state ?? readHost()).active ?? null;
+    // A pointer holds only for the binding it was made in: a rebind in the app, or the Bot taken off
+    // the reachable list (or deleted), sends the surface back to the bound Bot (tickOnce clears it).
+    const pointed = pointer === null || pointer.bound !== bound.botId ? null : (reachable.find((candidate) => candidate.botId === pointer.botId && candidate.identity === pointer.identity) ?? null);
+    return { bot: pointed ?? bound, bound, reachable, config, problem: null, gone: false, stalePointer: pointer !== null && pointed === null };
   }
 
-  /** The binding's chat id, made (in the Bot's project, on its home chat's model) when there is none or it's gone. */
-  async function ensureChat(bot) {
+  /** This surface's chat for a Bot in chats.json: `[key, entry]` (M1's `<surface>` key, or `<surface>:<botId>`), or null. */
+  function chatEntryOf(chats, botId) {
+    const own = chats[chatKeyOf(surface, botId)];
+    if (own && own.botId === botId) return [chatKeyOf(surface, botId), own];
+    const first = chats[surface];
+    return first && first.botId === botId ? [surface, first] : null;
+  }
+
+  /** A Bot's chat id on this surface, made (in the Bot's project, on its home chat's model) when there is none or it's gone. `reachable`: the binding's Bots (whose chats stay theirs). */
+  async function ensureChat(bot, reachable = []) {
     const chats = readChats();
-    const known = chats[surface];
+    const found = chatEntryOf(chats, bot.botId);
+    const known = found?.[1];
     const gone = shellThreads !== null && known && !shellThreads.has(known.threadId);
-    if (gone) log(`channels: ${bot.botId}'s ${CHANNEL_CHAT_TITLE} chat was archived or deleted; making a new one`);
+    if (gone) log(`channels: ${bot.botId}'s ${surfaceName} chat was archived or deleted; making a new one`);
     if (!gone && known && known.botId === bot.botId && known.identity === bot.identity && typeof known.threadId === "string") {
       try {
         await lookups.projection(known.threadId);
@@ -267,9 +362,12 @@ export function createChannelsHost({
     const home = await lookups.threadChat(bot.homeThreadId);
     const model = home?.model ?? null;
     if (model === null || typeof model.instanceId !== "string") throw new Error(`no model for ${bot.botId}'s chat`);
-    const threadId = await connect((t3) => t3.launchThread({ projectId: bot.projectId, title: CHANNEL_CHAT_TITLE, model: { instanceId: model.instanceId, model: model.model } }));
-    writeChannelsJson(paths, [CHATS_FILE], { ...chats, [surface]: { botId: bot.botId, identity: bot.identity, threadId, projectId: bot.projectId, createdAt: nowIso(now()) } });
-    log(`channels: made ${bot.botId}'s ${CHANNEL_CHAT_TITLE} chat (${threadId})`);
+    const threadId = await connect((t3) => t3.launchThread({ projectId: bot.projectId, title: surfaceName, model: { instanceId: model.instanceId, model: model.model } }));
+    // M1's key while it is this Bot's or free (a rebind replaces it); a router's other Bot gets its own.
+    const first = readChats()[surface];
+    const key = found?.[0] ?? (!first || first.botId === bot.botId || !reachable.some((other) => other.botId === first.botId) ? surface : chatKeyOf(surface, bot.botId));
+    writeChannelsJson(paths, [CHATS_FILE], { ...readChats(), [key]: { surface, botId: bot.botId, identity: bot.identity, threadId, projectId: bot.projectId, createdAt: nowIso(now()) } });
+    log(`channels: made ${bot.botId}'s ${surfaceName} chat (${threadId})`);
     return threadId;
   }
 
@@ -280,14 +378,17 @@ export function createChannelsHost({
     if (lines.length === 0) return false;
     const limits = config.session;
     let openCard = null;
+    // The Bot a message is for: the one current when it arrived (a switch later in the same batch moves it for what follows).
+    let current;
+    const currentBot = async () => (current ??= (await binding(state)).bot?.botId ?? null);
     for (const entry of lines) {
       state.cursors[surface] = entry.seq;
       if (entry.kind === "dropped") state.counts.dropped += 1;
       else if (entry.kind === "ignored") state.counts.ignored += 1;
       else if (entry.kind === "gap") state.lastGap = entry.gap ? { ...entry.gap, seq: entry.seq } : null;
-      else if (entry.kind === "pairing") {
-        const phase = await applyPairingLine(paths, surface, entry, { teamId: config.team?.id ?? null, teamName: config.team?.name ?? null, nowMs: now() });
-        log(`channels: a pairing code arrived (${phase})`);
+      else if (entry.kind === "pairing" || entry.kind === "foreign-code") {
+        const phase = await applyPairingLine(paths, surface, entry, { teamId: config.team?.id ?? null, teamName: config.team?.name ?? null, enterpriseId: orgWideEnterprise(config.team), nowMs: now() });
+        log(entry.kind === "foreign-code" ? "channels: a pairing code came from another workspace (not counted)" : `channels: a pairing code arrived (${phase})`);
       } else if (entry.kind === "owner") {
         if (state.records.some((record) => record.key === entry.key)) continue;
         const envelope = entry.envelope;
@@ -298,23 +399,45 @@ export function createChannelsHost({
         }
         const seenMs = Date.parse(entry.receivedAt) || now();
         const atMs = Date.parse(envelope.at) || seenMs;
-        const record = { key: entry.key, seq: entry.seq, source: entry.source ?? "socket", ts: envelope.ts, channel: envelope.channel, text: String(envelope.text ?? ""), quoted: envelope.quoted ?? [], files: envelope.files ?? [], at: nowIso(atMs), seenAt: nowIso(seenMs), state: "queued", deliveryId: null };
+        const record = { key: entry.key, seq: entry.seq, source: entry.source ?? "socket", ts: envelope.ts, channel: envelope.channel, text: String(envelope.text ?? ""), quoted: envelope.quoted ?? [], files: envelope.files ?? [], at: nowIso(atMs), seenAt: nowIso(seenMs), state: "queued", deliveryId: null, botId: await currentBot() };
         const sessionNow = await sessionFor(paths, surface, owner, limits, now());
+        const command = record.files.length === 0 ? await routerCommandOf(state, kit, record.text, record.quoted) : null;
         if (!sessionNow.armed) record.state = "held";
         else if (kit.isStale(atMs, seenMs)) record.state = "stale";
         else if (kit.isGo(record.text) && state.records.some((other) => other.state === "stale")) {
           record.state = "consumed";
-          for (const other of state.records) if (other.state === "stale") other.state = "queued";
+          await replay(state, kit, owner, state.records.filter((other) => other.state === "stale"));
+          current = undefined;
           touchSession(paths, surface, now());
+        } else if (command !== null) {
+          // The router (and Telegram's /start once paired): OpenBots' own answer, never the Bot's turn.
+          record.state = "consumed";
+          touchSession(paths, surface, now());
+          await route(state, kit, owner, command);
+          current = undefined;
         } else if (kit.asksForAccessChange(record.text)) {
           record.state = "consumed";
           await line(owner, kit.CHANNEL_LINES.accessChange);
         } else {
           openCard ??= await openCardIn(state);
+          const heldBefore = state.records.find((other) => other.state === "held") ?? null;
           if (openCard !== null && kit.looksLikeCardAnswer(record.text, openCard.requestIds)) {
             record.state = "consumed";
             await line(owner, kit.CHANNEL_LINES.waitingInApp(openCard.botName));
-          } else touchSession(paths, surface, now());
+          } else if (heldBefore !== null) {
+            // Older messages still wait for the owner's Review (another Bot picked, or one left after a
+            // Continue): this one waits behind them, so they go first and in order.
+            record.state = "held";
+            if (heldBefore.heldFor === "bot") record.heldFor = "bot";
+          } else {
+            touchSession(paths, surface, now());
+            // A message while a card waits goes after it's answered: one line says so, once per card.
+            const cards = openCard?.requestIds.toSorted().join(",") ?? null;
+            if (cards !== null && state.notices.ackedCards !== cards) {
+              state.notices.ackedCards = cards;
+              await line(owner, kit.CHANNEL_LINES.waitingAck(openCard.botName));
+            }
+          }
         }
         state.records.push(record);
       }
@@ -322,11 +445,67 @@ export function createChannelsHost({
     return true;
   }
 
-  /** The binding's chat when a card waits in it: `{ requestIds, botName }`, else null. */
-  async function openCardIn() {
+  /**
+   * Whether a message is the router's: `/bot` (alone or with a name), Telegram's `/start` once
+   * paired, or `switch to <name>` naming one of the owner's Bots (reachable or not). A plain
+   * `switch to <anything else>` is an ordinary message for the Bot (M1 delivered it).
+   */
+  async function routerCommandOf(state, kit, text, quoted) {
+    const command = kit.routerCommand(text) ?? (surface === "telegram" && quoted.length === 0 && kit.startCommand(text) !== null ? { kind: "list" } : null);
+    if (command === null || command.kind === "list" || command.slash) return command;
+    return kit.matchReachableBots(command.name, channelBots(paths)).length === 0 ? null : command;
+  }
+
+  /**
+   * `switch to <name>` / `/bot <name>` / `/bot`: the pointer moves among the reachable Bots only
+   * (the bound one and those the owner added in the app), one line says so. Never an access change.
+   */
+  async function route(state, kit, owner, command) {
+    const bound = await binding(state);
+    if (bound.bot === null) return line(owner, bound.gone ? kit.CHANNEL_LINES.botGone : kit.ROUTER_LINES.none);
+    const others = bound.reachable.filter((bot) => bot.botId !== bound.bot.botId).map((bot) => bot.name);
+    if (command.kind === "list") return line(owner, others.length === 0 ? kit.ROUTER_LINES.only(bound.bot.name) : kit.ROUTER_LINES.list(bound.bot.name, others));
+    // Two reachable Bots with that name: neither, and the slugs that tell them apart (security review M2).
+    const matches = kit.matchReachableBots(command.name, bound.reachable);
+    if (matches.length > 1) return line(owner, kit.ROUTER_LINES.ambiguous(command.name, matches.map((bot) => bot.botId)));
+    const target = matches[0] ?? null;
+    if (target === null) return line(owner, bound.reachable.length > 1 ? kit.ROUTER_LINES.unknown(command.name, bound.reachable.map((bot) => bot.name)) : kit.ROUTER_LINES.only(bound.bot.name));
+    if (target.botId === bound.bot.botId) return line(owner, kit.ROUTER_LINES.already(target.name));
+    state.active = target.botId === bound.bound.botId ? null : { botId: target.botId, identity: target.identity, name: target.name, bound: bound.bound.botId, at: nowIso(now()) };
+    log(`channels: ${surface} switched to ${target.botId}`);
+    // A run still going for the Bot left behind: the next messages wait for it (no steer); say so.
+    const running = state.deliveries.find((entry) => (entry.state === "delivering" || entry.state === "started") && entry.botId !== target.botId);
+    const runningFor = running ? (bound.reachable.find((bot) => bot.botId === running.botId)?.name ?? null) : null;
+    return line(owner, runningFor ? kit.ROUTER_LINES.switchedAfter(target.name, runningFor) : kit.ROUTER_LINES.switched(target.name));
+  }
+
+  /**
+   * Messages that waited (held while the session was off, or stale until "go") now go, in order:
+   * a router command among them switches then (and is OpenBots' answer, not a turn), and each other
+   * message goes to the Bot current at its place in the line.
+   */
+  async function replay(state, kit, owner, records) {
+    // A message keeps the Bot it was sent to, unless a switch replayed before it in this line moved it
+    // (a live switch made since doesn't: "go" never moves stale messages; security review M2).
+    let switched = false;
+    for (const record of records) {
+      const command = record.files.length === 0 ? await routerCommandOf(state, kit, record.text, record.quoted) : null;
+      if (command !== null) {
+        record.state = "consumed";
+        await route(state, kit, owner, command);
+        switched = true;
+      } else {
+        if (switched || record.botId === null || record.botId === undefined) record.botId = (await binding(state)).bot?.botId ?? record.botId ?? null;
+        record.state = "queued";
+      }
+    }
+  }
+
+  /** The current Bot's chat when a card waits in it: `{ requestIds, botName }`, else null. */
+  async function openCardIn(state) {
     if (lookups === null) return null;
-    const { bot } = await binding();
-    const threadId = readChats()[surface]?.threadId;
+    const { bot } = await binding(state);
+    const threadId = bot === null ? undefined : chatEntryOf(readChats(), bot.botId)?.[1]?.threadId;
     if (bot === null || typeof threadId !== "string") return null;
     try {
       const chat = await lookups.threadChat(threadId);
@@ -338,9 +517,34 @@ export function createChannelsHost({
   }
 
   /** The once-only lines for held and stale records. */
-  async function notices(state, kit, owner) {
-    const held = state.records.filter((record) => record.state === "held");
-    if (held.length > 0) {
+  async function notices(state, kit, owner, bound) {
+    // No Bot to talk to (deleted, or none chosen): what came in waits for one, and Slack hears that once.
+    if (bound.bot === null && bound.problem !== null) {
+      // A delivery into the deleted Bot's chat never finishes: it fails, and its messages wait with the rest.
+      for (const entry of state.deliveries) {
+        if (entry.state !== "delivering" && entry.state !== "started") continue;
+        entry.state = "failed";
+        entry.endedAt = nowIso(now());
+        post({ op: "unreact", channel: owner.convId, ts: entry.reactTs, name: HOURGLASS }, `${entry.id}:unreact`);
+        for (const record of state.records) if (record.deliveryId === entry.id) record.state = "queued";
+      }
+      const waiting = state.records.filter((record) => record.state === "queued" || (record.state === "held" && record.heldFor !== "bot"));
+      for (const record of waiting) {
+        record.state = "held";
+        record.heldFor = "bot";
+      }
+      const notice = `${bound.config.botId ?? ""}:${bound.config.botIdentity ?? ""}`;
+      if (state.records.some((record) => record.state === "held") && state.notices.botGone !== notice) {
+        state.notices.botGone = notice;
+        await line(owner, bound.gone ? kit.CHANNEL_LINES.botGone : kit.CHANNEL_LINES.noBot);
+      }
+      return;
+    }
+    if (bound.bot !== null) delete state.notices.botGone;
+    const held = state.records.filter((record) => record.state === "held" && record.heldFor !== "bot");
+    // While the session is armed (a Continue left one held: it came in after the list was read) no
+    // link: the app lists it for Review.
+    if (held.length > 0 && !(await sessionFor(paths, surface, owner, bound.config.session, now())).armed) {
       const session = readSession(paths, surface);
       const posted = Date.parse(session.linkPostedAt ?? "");
       if (!Number.isFinite(posted) || now() - posted > kit.LINK_TTL_MS) {
@@ -387,10 +591,14 @@ export function createChannelsHost({
       }
       const segments = file.path.split("/");
       try {
-        const bytes = readManaged(channelsDirOf(paths), segments, { maxBytes: 25 * 1024 * 1024 });
-        if (bytes !== null) saved.push(saveToInbox(bot.botId, `from-slack-${day}-${file.name ?? "file"}`, bytes).path);
+        const bytes = readManaged(channelsDirOf(paths), segments, { maxBytes: MAX_FILE_BYTES });
+        if (bytes !== null) {
+          // What the bytes are, never the platform's claim (security review 1, S2).
+          file.mime = sniffMime(bytes, file.name ?? "");
+          saved.push(saveToInbox(bot.botId, `from-${surface}-${day}-${file.name ?? "file"}`, bytes).path);
+        }
       } catch (error) {
-        log(`channels: a file from Slack couldn't be saved to ${bot.botId}'s inbox: ${error?.message ?? error}`);
+        log(`channels: a file from ${surfaceName} couldn't be saved to ${bot.botId}'s inbox: ${error?.message ?? error}`);
       }
       try {
         removeChannelsEntry(paths, segments.slice(0, 2), { recursive: true });
@@ -401,48 +609,81 @@ export function createChannelsHost({
     return saved;
   }
 
-  async function deliverQueued(state, kit, owner, bound) {
-    const delivery = await loadDeliveryKit();
-    const inflight = state.deliveries.find((candidate) => candidate.state === "delivering" || candidate.state === "started");
-    if (inflight) return track(state, kit, owner, bound, inflight, delivery);
-    const queued = state.records.filter((record) => record.state === "queued");
-    if (queued.length === 0) return;
-    const settle = burstMs ?? kit.BURST_SETTLE_MS;
-    if (now() - Math.max(...queued.map((record) => Date.parse(record.seenAt))) < settle) return;
-    const { bot } = bound;
-    if (now() < cappedUntil) return;
+  /**
+   * Whether `bot` can take a turn now: its chat's id, or null (capped or paused today, its model not on
+   * this computer, its chat busy). A cap or pause is noticed once per Bot and day, and read again only
+   * every CAPPED_RECHECK_MS per Bot; the line names who used the cap up, counting every surface's turns.
+   */
+  async function readyFor(state, kit, owner, bot, bound, delivery) {
+    if (now() < (cappedUntil.get(bot.botId) ?? 0)) return null;
     if (limits !== null) {
       try {
         const status = await limits.botStatus(bot.botId);
         const over = status.today.automaticRuns >= status.limits.runsPerDay;
         if (over || status.pause !== null) {
-          cappedUntil = now() + CAPPED_RECHECK_MS;
+          cappedUntil.set(bot.botId, now() + CAPPED_RECHECK_MS);
           const day = nowIso(now()).slice(0, 10);
-          // One cap for all automatic work: say which way it was met (Slack's turns, the Bot's other work, a pause).
-          const mine = state.deliveries.filter((entry) => entry.botId === bot.botId && (entry.startedAt ?? "").startsWith(day)).length;
+          // One cap for all automatic work: say which way it was met (channel turns on any surface, the Bot's other work, a pause).
+          const runs = allChannelRuns ? await allChannelRuns(bot.botId) : await automaticRuns(bot.botId);
+          const mine = runs.filter((run) => String(run.at ?? "").startsWith(day)).length;
           const why = !over ? "paused" : mine * 2 >= status.today.automaticRuns ? "slack" : "other";
-          if (state.notices.capDay !== `${day}:${why}`) {
-            state.notices.capDay = `${day}:${why}`;
-            await line(owner, why === "paused" ? kit.CHANNEL_LINES.paused(bot.name) : why === "slack" ? kit.CHANNEL_LINES.capBySlack(bot.name) : kit.CHANNEL_LINES.capByOther(bot.name));
+          state.notices.capDays ??= {};
+          if (state.notices.capDays[bot.botId] !== `${day}:${why}`) {
+            state.notices.capDays[bot.botId] = `${day}:${why}`;
+            await line(owner, why === "paused" ? kit.CHANNEL_LINES.paused(bot.name, surfaceName) : why === "slack" ? kit.CHANNEL_LINES.capBySlack(bot.name, surfaceName) : kit.CHANNEL_LINES.capByOther(bot.name, surfaceName));
           }
-          return;
+          return null;
         }
       } catch (error) {
         log(`channels: couldn't read ${bot.botId}'s cap (${error?.message ?? error}); waiting`);
-        return;
+        return null;
       }
     }
-    const threadId = await ensureChat(bot);
+    const threadId = await ensureChat(bot, bound.reachable);
     const chat = await lookups.threadChat(threadId);
     if (modelBlocked(chat?.model ?? null, readModels())) {
-      if (state.notices.noModel !== chat?.model?.model) {
-        state.notices.noModel = chat?.model?.model ?? "?";
+      state.notices.noModels ??= {};
+      if (state.notices.noModels[bot.botId] !== (chat?.model?.model ?? "?")) {
+        state.notices.noModels[bot.botId] = chat?.model?.model ?? "?";
         await line(owner, kit.CHANNEL_LINES.noModel(bot.name));
       }
-      return;
+      return null;
     }
     // Busy (a run, a queued run, background work): no steer, no interrupt; at idle as one delivery.
-    if (delivery.deliveryReadiness(await lookups.projection(threadId)).kind !== "ready") return;
+    if (delivery.deliveryReadiness(await lookups.projection(threadId)).kind !== "ready") return null;
+    return threadId;
+  }
+
+  async function deliverQueued(state, kit, owner, bound) {
+    const delivery = await loadDeliveryKit();
+    const inflight = state.deliveries.find((candidate) => candidate.state === "delivering" || candidate.state === "started");
+    if (inflight) return track(state, kit, owner, bound, inflight, delivery);
+    const waiting = state.records.filter((record) => record.state === "queued");
+    if (waiting.length === 0) return;
+    const settle = burstMs ?? kit.BURST_SETTLE_MS;
+    if (now() - Math.max(...waiting.map((record) => Date.parse(record.seenAt))) < settle) return;
+    // Each message goes to the Bot that was current when it arrived (one no longer reachable: the current one).
+    // The Bots in the order their first message waits; a Bot that can't take a turn now (capped, paused,
+    // its model not on this computer, its chat busy) is skipped, so the Bot switched to still answers
+    // (review M2, R1). The leading run of the first Bot that can go is this turn.
+    const botOf = (record) => bound.reachable.find((candidate) => candidate.botId === record.botId) ?? bound.bot;
+    const order = [];
+    for (const record of waiting) if (!order.some((bot) => bot.botId === botOf(record).botId)) order.push(botOf(record));
+    let bot = null;
+    let threadId = null;
+    for (const candidate of order) {
+      const ready = await readyFor(state, kit, owner, candidate, bound, delivery);
+      if (ready !== null) {
+        bot = candidate;
+        threadId = ready;
+        break;
+      }
+    }
+    if (bot === null) return;
+    const mine = waiting.filter((record) => botOf(record).botId === bot.botId);
+    const cut = waiting.findIndex((record) => botOf(record).botId === bot.botId);
+    const after = waiting.slice(cut).findIndex((record) => botOf(record).botId !== bot.botId);
+    const queued = after === -1 ? mine : waiting.slice(cut, cut + after);
     // At most MAX_TURN_CHARS in one turn (each message capped at MAX_MESSAGE_CHARS in the frame): the rest goes next turn.
     let budget = kit.MAX_TURN_CHARS;
     const turn = [];
@@ -455,12 +696,24 @@ export function createChannelsHost({
     queued.length = 0;
     queued.push(...turn);
     const keys = queued.map((record) => record.key);
-    const id = `chd_${sha(keys.join("\n")).slice(0, 20)}`;
+    // The chat and the attempt are in the id (so in the commandId and the outbox keys): T3 refuses one
+    // commandId on a second chat, and a run the Bot's delete cut off goes again into the next Bot's.
+    // One delivery keeps its id, so a crash's resend still upserts.
+    const attempt = state.deliveries.filter((other) => other.keys.some((key) => keys.includes(key))).length;
+    const id = `chd_${sha([threadId, String(attempt), ...keys].join("\n")).slice(0, 20)}`;
     const files = new Map(queued.map((record) => [record.key, copyFiles(bot, record)]));
+    // A file that didn't come in is named, once (Telegram's bot downloads stop at 20 MB).
+    for (const record of queued) {
+      for (const [index, file] of record.files.entries()) {
+        if (!file.error || file.error === "unavailable") continue;
+        const name = String(file.name ?? "A file").slice(0, 120);
+        await line(owner, file.error === "too_large" ? kit.CHANNEL_LINES.fileTooLarge(name, surfaceName, surface === "telegram" ? 20 : 25) : kit.CHANNEL_LINES.fileFailed(name), `${record.key}:file:${index}:error`);
+      }
+    }
     const zone = await timeZone();
     const text = kit.channelFrame({
       nonce: crypto.randomBytes(4).toString("hex"),
-      surface: "Slack",
+      surface: surfaceName,
       at: kit.zonedIso(Date.parse(queued[0].at), zone),
       messages: queued.map((record) => ({ text: record.text, quoted: record.quoted, files: files.get(record.key) ?? [] })),
     });
@@ -473,14 +726,14 @@ export function createChannelsHost({
     rememberWords(entry, queued.map((record) => record.text).filter((text) => text.trim() !== "").join("\n\n"));
     // Persisted before the effect: a crash from here on re-delivers the same message id (T3 upserts it).
     writeHost(state);
-    post({ op: "react", channel: owner.convId, ts: entry.reactTs, name: HOURGLASS });
+    post({ op: "react", channel: owner.convId, ts: entry.reactTs, name: HOURGLASS }, `${entry.id}:react`);
     await sendDelivery(entry);
   }
 
   async function sendDelivery(entry) {
     try {
       await lookups.deliver({ threadId: entry.threadId, messageId: entry.messageId, commandId: `${entry.messageId}:start`, text: entry.text, mode: "start" });
-      log(`channels: delivered ${entry.keys.length} message(s) into ${entry.botId}'s ${CHANNEL_CHAT_TITLE} chat`);
+      log(`channels: delivered ${entry.keys.length} message(s) into ${entry.botId}'s ${surfaceName} chat`);
     } catch (error) {
       log(`channels: the server refused a delivery into ${entry.threadId} (${error?.message ?? error}); trying again`);
     }
@@ -492,8 +745,8 @@ export function createChannelsHost({
     entry.state = "failed";
     entry.endedAt = nowIso(now());
     for (const record of state.records) if (record.deliveryId === entry.id) record.state = "failed";
-    await line(owner, kit.CHANNEL_LINES.failed);
-    post({ op: "unreact", channel: owner.convId, ts: entry.reactTs, name: HOURGLASS });
+    await line(owner, kit.CHANNEL_LINES.failed, `${entry.id}:failed`);
+    post({ op: "unreact", channel: owner.convId, ts: entry.reactTs, name: HOURGLASS }, `${entry.id}:unreact`);
   }
 
   const notFound = (error) => /not found|no such|unknown thread|does not exist|no orchestration projection/i.test(String(error?.message ?? error));
@@ -528,6 +781,8 @@ export function createChannelsHost({
     const chat = await lookups.threadChat(entry.threadId);
     const current = chat.runs.find((candidate) => candidate.id === entry.runId) ?? null;
     const origin = linkOrigin();
+    // The Bot this delivery went to (the router may have moved on since).
+    const bot = bound.reachable.find((candidate) => candidate.botId === entry.botId) ?? channelBots(paths).find((candidate) => candidate.botId === entry.botId) ?? bound.bot;
     const notify = await loadNotifyKit();
     // A card this run raised: the channel hears at once, always (the owner asked from here), once per card
     // whoever pings first (this host or the notifier's sink): never what it says, only what kind of thing.
@@ -535,39 +790,105 @@ export function createChannelsHost({
       if (request.runId !== entry.runId || entry.pinged.includes(request.requestId)) continue;
       entry.pinged.push(request.requestId);
       if (claimPings(state, [request.requestId]).length === 0) continue;
-      const link = origin ? `${origin}/bots/${encodeURIComponent(bound.bot.botId)}/chats/${encodeURIComponent(entry.threadId)}?card=${encodeURIComponent(request.requestId)}` : null;
+      const link = origin ? `${origin}/bots/${encodeURIComponent(bot.botId)}/chats/${encodeURIComponent(entry.threadId)}?card=${encodeURIComponent(request.requestId)}` : null;
       const kind = "requestKind" in request ? request.requestKind : "user-input";
       const privacy = bound.config.notify.privacy;
       // Title-only never reads the card at all (as the notifier does).
       const preview = privacy === "title-only" ? null : await lookups.pendingPreview(entry.threadId, request.requestId).catch(() => null);
-      await line(owner, kit.cardPing({ botName: bound.bot.name, privacy, summary: notify.needsYouDetail(kind, preview), link }));
+      // What it would have done, kept for the reply's "I didn't …" line (the card is closed by then).
+      entry.actions = { ...(entry.actions ?? {}), [request.requestId]: kit.cardAction(kind, preview) };
+      await line(owner, kit.cardPing({ botName: bot.name, privacy, summary: notify.needsYouDetail(kind, preview), link }), `${entry.id}:ping:${request.requestId}`);
+      working(owner, entry);
     }
     if (current === null || !ENDED.has(current.status)) {
       if (entry.startedAt && now() - Date.parse(entry.startedAt) > runDeadlineMs) return giveUp(state, kit, owner, entry, "its run never ended");
       if (!entry.stillWorking && entry.startedAt && now() - Date.parse(entry.startedAt) > kit.STILL_WORKING_MS) {
         entry.stillWorking = true;
-        await line(owner, kit.CHANNEL_LINES.stillWorking);
+        await line(owner, kit.CHANNEL_LINES.stillWorking, `${entry.id}:still`);
+        working(owner, entry);
       }
       return;
     }
     // The run ended: the final reply only. A card is "declined" by its decision, never by how it closed.
     const reply = chat.items.findLast((item) => item.kind === "assistant" && item.runId === entry.runId && !item.streaming) ?? null;
     const declined = chat.requests.filter((request) => entry.pinged.includes(request.id) && /^(decline|deny)/i.test(String(request.decision ?? "")));
-    const cards = declined.map((request) => ({ title: cardTitle(notify.needsYouDetail(request.kind, null)), state: "declined" }));
+    const cards = declined.map((request) => ({ action: entry.actions?.[request.id] ?? kit.cardAction(request.kind, null), state: "declined" }));
     const remote = phoneOrigin(remoteWeb());
-    const link = remote ? `${remote}/bots/${encodeURIComponent(bound.bot.botId)}/chats/${encodeURIComponent(entry.threadId)}` : null;
+    const link = remote ? `${remote}/bots/${encodeURIComponent(bot.botId)}/chats/${encodeURIComponent(entry.threadId)}` : null;
     const completed = current.status === "completed";
     if (completed || (reply !== null && reply.text.trim() !== "")) {
-      const rendered = kit.renderReply(reply?.text ?? "NO_REPLY", { botName: bound.bot.name, disclaimer: bound.config.disclaimer || bound.config.profile === "locked-down", cards, link, failed: !completed });
-      if (!rendered.skip) post({ op: "post", channel: owner.convId, text: kit.plainFallback(rendered.text), blocks: kit.slackReplyBlocks(rendered, "ob") });
+      // Files out (Telegram, when the owner turned it on): what the reply links to in out/ that this run wrote.
+      // Never while the session is off (it expired mid-run): the reply names them as in the app (security review M2).
+      const armed = (await sessionFor(paths, surface, owner, bound.config.session, now())).armed;
+      const documents = surface === "telegram" && bound.config.files === true && reply !== null && armed ? stageDocuments(kit, bot, entry, chat, reply.text) : [];
+      const rendered = kit.renderReply(reply?.text ?? "NO_REPLY", { botName: bot.name, disclaimer: bound.config.disclaimer || bound.config.profile === "locked-down", cards, link, failed: !completed, attached: documents.map((document) => document.target) });
+      // While more than one Bot is reachable here, a reply says whose it is.
+      // (Then the AI-generated line needn't name it again.)
+      const named = bound.reachable.length > 1 && !rendered.skip ? { ...rendered, text: `**${bot.name}**\n\n${rendered.text}`, disclaimer: rendered.disclaimer === null ? null : "AI-generated · OpenBots" } : rendered;
+      if (!rendered.skip) post({ op: "post", channel: owner.convId, ...replyBody(kit, named) }, `${entry.id}:reply`);
+      for (const document of documents) post({ op: "document", channel: owner.convId, path: document.path, name: document.name }, `${entry.id}:doc:${document.path}`);
     } else {
-      await line(owner, kit.CHANNEL_LINES.failed);
+      await line(owner, kit.CHANNEL_LINES.failed, `${entry.id}:failed`);
     }
-    post({ op: "unreact", channel: owner.convId, ts: entry.reactTs, name: HOURGLASS });
+    post({ op: "unreact", channel: owner.convId, ts: entry.reactTs, name: HOURGLASS }, `${entry.id}:unreact`);
+    // The Bot answering counts as the conversation being active, as the owner's message does (UX review);
+    // a session that ended meanwhile stays ended (only a continue link re-arms it).
+    if ((await sessionFor(paths, surface, owner, bound.config.session, now())).armed) touchSession(paths, surface, now());
     entry.state = completed ? "replied" : "failed";
     entry.endedAt = nowIso(now());
     for (const record of state.records) if (record.deliveryId === entry.id) record.state = entry.state;
   }
+
+  /** Telegram's "typing…" ends with any post: a line in the middle of a run starts it again (Slack's ⏳ stays by itself). */
+  function working(owner, entry) {
+    if (surface === "telegram") post({ op: "react", channel: owner.convId, ts: entry.reactTs, name: HOURGLASS });
+  }
+
+  /** A reply as this surface's gateway sends it. */
+  function replyBody(kit, rendered) {
+    return surface === "telegram" ? { text: kit.plainFallback(rendered.text), ...kit.telegramReply(rendered) } : { text: kit.plainFallback(rendered.text), blocks: kit.slackReplyBlocks(rendered, "ob") };
+  }
+
+  /**
+   * Files out (Telegram only, the owner's "Send files here" on): of the links in the reply, those
+   * to a file in the Bot's out/ folder that THIS run wrote (a file change of the run names it): at
+   * most MAX_DOCUMENTS, each at most 25 MB, read with the files route's guards (`readOut`: a
+   * regular file with one link, no link on the way), copied to outgoing/<id>/ for the gateway.
+   * Nothing else of the Bot folder ever leaves: not a file the reply doesn't link, not one an
+   * earlier run (or anyone else) wrote, not a persona file or anything outside out/.
+   */
+  function stageDocuments(kit, bot, entry, chat, text) {
+    let folder;
+    try {
+      folder = Bots.botFolder(paths, bot.botId).folder;
+    } catch {
+      return [];
+    }
+    const relative = (value) => {
+      const raw = String(value ?? "").replace(/^\.\//, "");
+      if (raw.startsWith(`${folder}/`)) return raw.slice(folder.length + 1);
+      return raw.startsWith("/") ? null : raw;
+    };
+    const written = new Set(chat.items.filter((item) => item.kind === "file_change" && item.runId === entry.runId).flatMap((item) => item.paths.map(relative)).filter((value) => typeof value === "string"));
+    const out = [];
+    for (const target of kit.replyFileLinks(text)) {
+      if (out.length >= MAX_DOCUMENTS) break;
+      const rel = relative(target);
+      if (rel === null || !rel.startsWith("out/") || !written.has(rel) || out.some((document) => document.target === target)) continue;
+      try {
+        const { bytes, name } = readOut(bot.botId, rel.split("/").slice(1));
+        const id = `doc_${sha(`${entry.id}\n${rel}`).slice(0, 16)}`;
+        // Staged under a plain name (the gateway takes only outgoing/<id>/<plain>); Telegram shows the real one.
+        const staged = name.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^[^A-Za-z0-9]+/, "").slice(0, 120) || "file";
+        stageBytes(["outgoing", id, staged], bytes);
+        out.push({ target, path: `outgoing/${id}/${staged}`, name });
+      } catch (error) {
+        log(`channels: ${bot.botId}'s ${rel} wasn't sent (${error?.message ?? error})`);
+      }
+    }
+    return out;
+  }
+  const stageBytes = (segments, bytes) => writeManaged(channelsDirOf(paths), segments, bytes, { mode: 0o600 });
 
   /** Of `ids`, those no ping has named yet (now claimed): one ping per card, the host's or the notifier's. */
   function claimPings(state, ids) {
@@ -589,8 +910,18 @@ export function createChannelsHost({
     await intake(state, kit, owner, config);
     resendDue();
     if (owner !== null && config.enabled) {
-      const bound = await binding();
-      await notices(state, kit, owner);
+      const bound = await binding(state);
+      if (bound.stalePointer) {
+        // The Bot switched to was deleted, taken off the list, or the surface rebound: say so, and hold
+        // what was sent to it (listed in the app: Review sends it on) rather than hand it to another Bot (review M2, R2).
+        const left = state.active;
+        log(`channels: ${surface}'s switch to ${left?.botId} no longer holds (deleted, not reachable now, or rebound); back to the bound Bot`);
+        state.active = null;
+        const waitingFor = state.records.filter((record) => record.state === "queued" && record.botId === left?.botId);
+        for (const record of waitingFor) record.state = "held";
+        if (bound.bot !== null) await line(owner, kit.ROUTER_LINES.back(left?.name ?? left?.botId ?? "That Bot", bound.bot.name, waitingFor.length));
+      }
+      await notices(state, kit, owner, bound);
       if (bound.bot !== null && lookups !== null) {
         try {
           await deliverQueued(state, kit, owner, bound);
@@ -675,24 +1006,26 @@ export function createChannelsHost({
     return readHost().deliveries.filter((entry) => entry.botId === botId && entry.runId && entry.startedAt).map((entry) => ({ key: `channel:${entry.id}`, runId: entry.runId, at: entry.startedAt }));
   }
 
-  /** The channel chats (every run in one is channel-class: no saved rule, no session allow, no edit grant). */
+  /** This surface's channel chats, one per Bot (every run in one is channel-class: no saved rule, no session allow, no edit grant). */
   function channelChats() {
     const chats = readChats();
-    return Object.entries(chats).filter(([, chat]) => typeof chat?.threadId === "string").map(([name, chat]) => ({ surface: name, botId: chat.botId, threadId: chat.threadId }));
+    return Object.entries(chats)
+      .filter(([key, chat]) => typeof chat?.threadId === "string" && (key === surface || key.startsWith(`${surface}:`)))
+      .map(([, chat]) => ({ surface, botId: chat.botId, threadId: chat.threadId }));
   }
 
   /** Every chat that ever held a delivery (the current one first): bot-web's "via Slack" knows them all. */
   function allChannelChats() {
     const out = channelChats();
-    for (const [threadId, chat] of Object.entries(readWords().chats)) if (!out.some((entry) => entry.threadId === threadId)) out.push({ surface: chat.surface ?? surface, botId: chat.botId, threadId });
+    for (const [threadId, chat] of Object.entries(readWords().chats)) if ((chat.surface ?? "slack") === surface && !out.some((entry) => entry.threadId === threadId)) out.push({ surface, botId: chat.botId, threadId });
     return out;
   }
 
   /** A Bot's channel chats' delivered message ids → the owner's own words (the "via Slack" bubbles; words.json, durable). */
   function messages(botId) {
-    const chat = readChats()[surface];
+    const chat = chatEntryOf(readChats(), botId)?.[1];
     const words = readWords();
-    const chats = new Set(Object.entries(words.chats).filter(([, entry]) => entry.botId === botId).map(([threadId]) => threadId));
+    const chats = new Set(Object.entries(words.chats).filter(([, entry]) => entry.botId === botId && (entry.surface ?? "slack") === surface).map(([threadId]) => threadId));
     if (chat && chat.botId === botId) chats.add(chat.threadId);
     const out = Object.entries(words.messages).filter(([, entry]) => chats.has(entry.threadId)).map(([messageId, entry]) => ({ messageId, threadId: entry.threadId, text: entry.text, at: entry.at }));
     return { threadId: chat && chat.botId === botId ? chat.threadId : null, threadIds: [...chats], messages: out };
@@ -700,32 +1033,88 @@ export function createChannelsHost({
 
   /** The held messages, oldest first (the continue page lists them before Send or Discard). */
   function held() {
-    return readHost().records.filter((record) => record.state === "held").map((record) => ({ key: record.key, text: record.text, at: record.at, files: record.files.filter((file) => !file.error).map((file) => file.name ?? "file") }));
+    return readHost().records.filter((record) => record.state === "held").map((record) => ({ key: record.key, text: record.text, at: record.at, files: record.files.filter((file) => !file.error).map((file) => ({ name: file.name ?? "file", type: fileType(file) })), waitingFor: record.heldFor === "bot" ? "bot" : "session" }));
+  }
+
+  /** A downloaded file's type from its first bytes (security review 1, S2: never Slack's `mimetype`), or null. */
+  function fileType(file) {
+    if (typeof file.path !== "string" || !INCOMING_PATH.test(file.path)) return null;
+    try {
+      // The head is enough to sniff (sniff.mjs reads 64 KB): never the whole file on every list.
+      const bytes = readManaged(channelsDirOf(paths), file.path.split("/"), { maxBytes: MAX_FILE_BYTES, head: SNIFF_HEAD + 1 });
+      return bytes === null ? null : sniffMime(bytes.subarray(0, SNIFF_HEAD), file.name ?? "", { complete: bytes.length <= SNIFF_HEAD });
+    } catch {
+      return null;
+    }
   }
 
   /**
    * Re-arming, with the owner's choice for what waited (they saw the list): `send` releases it
-   * (subject to the stale gate), `discard` drops it. Nothing held ever runs unseen. `{ released, discarded }`.
+   * (subject to the stale gate), `discard` drops it. Nothing held ever runs unseen: with `keys` (the
+   * ones the owner was shown) only those move, and one held since stays listed. `{ released, discarded, remaining }`.
    */
-  function release(choice) {
+  function release(choice, keys = null) {
     return enqueue(async () => {
       const kit = await loadChannelsKit();
       const state = readHost();
+      const shown = Array.isArray(keys) ? new Set(keys) : null;
       let released = 0;
       let discarded = 0;
+      const going = [];
       for (const record of state.records) {
         if (record.state !== "held") continue;
+        if (shown !== null && !shown.has(record.key)) continue;
+        delete record.heldFor;
         if (choice !== "send") {
           record.state = "discarded";
           discarded += 1;
         } else if (kit.isStale(Date.parse(record.at), now())) record.state = "stale";
         else {
-          record.state = "queued";
+          going.push(record);
           released += 1;
         }
       }
+      // In order, a router command among them switching as it goes (replay).
+      const owner = ownerOf(paths, surface);
+      if (going.length > 0 && owner !== null) await replay(state, kit, owner, going);
+      else for (const record of going) record.state = "queued";
       writeHost(state);
-      return { released, discarded };
+      return { released, discarded, remaining: state.records.filter((record) => record.state === "held").length };
+    });
+  }
+
+  /**
+   * A Bot was deleted (the folder route): its Slack chat's binding (chats.json), the owner's words in
+   * its chats (words.json), and this computer's other copies of what was sent it go with it, as the
+   * delete dialog says: the text of its records and deliveries' frames in host.json, and their journal
+   * lines (cut to their keys). What waited in the DM, and a run the delete cut off, stays for the next
+   * Bot (the config still names the deleted one, so Settings says it is gone).
+   */
+  function botDeleted(botId) {
+    return enqueue(() => {
+      const removed = forgetChannelBot(paths, botId);
+      const state = readHost();
+      const theirs = new Set(state.deliveries.filter((entry) => entry.botId === botId).map((entry) => entry.id));
+      if (theirs.size === 0) return removed;
+      const waiting = new Set(["held", "queued", "stale", "delivering", "started"]);
+      for (const entry of state.deliveries) if (theirs.has(entry.id)) entry.text = "";
+      const keys = [];
+      for (const record of state.records) {
+        if (!theirs.has(record.deliveryId)) continue;
+        keys.push(record.key);
+        if (waiting.has(record.state)) continue;
+        Object.assign(record, { text: "", quoted: [], files: [], redacted: true });
+      }
+      writeHost(state);
+      if (keys.length > 0) {
+        try {
+          requestRedaction(channelsDirOf(paths), surface, keys);
+          redactJournal();
+        } catch (error) {
+          log(`channels: couldn't redact the journal for ${botId}: ${error?.message ?? error}`);
+        }
+      }
+      return removed;
     });
   }
 
@@ -749,6 +1138,8 @@ export function createChannelsHost({
       queued: state.records.filter((record) => record.state === "queued").length,
       counts: { dropped: state.counts.dropped, delivered: state.counts.delivered, queued: state.records.filter((record) => record.state === "queued").length, consumed: state.records.filter((record) => record.state === "consumed").length, repliedToday: state.deliveries.filter((entry) => entry.state === "replied" && (entry.endedAt ?? "").startsWith(day)).length },
       dropped: readOutbox().filter((item) => item.state === "dropped").length,
+      // The router's pointer (null: the bound Bot).
+      activeBotId: state.active?.botId ?? null,
     };
   }
 
@@ -756,7 +1147,14 @@ export function createChannelsHost({
   function wipe() {
     return enqueue(() => {
       const wiped = [];
-      for (const file of [HOST_FILE, OUTBOX_FILE, "session.json"]) if (removeChannelsEntry(paths, [file])) wiped.push(file);
+      for (const file of [hostFile, outboxFile]) if (removeChannelsEntry(paths, [file])) wiped.push(file);
+      // session.json is every surface's: only this one's goes.
+      if (removeSurfaceEntry(paths, "session.json", surface)) wiped.push(`session.json ${surface}`);
+      try {
+        if (surface === "telegram" && removeChannelsEntry(paths, ["outgoing"], { recursive: true })) wiped.push("outgoing/");
+      } catch {
+        // nothing staged
+      }
       return wiped;
     });
   }
@@ -782,6 +1180,7 @@ export function createChannelsHost({
     messages,
     held,
     release,
+    botDeleted,
     /** The notifier's sink: of these card ids, those no ping named yet (claimed now). */
     claimPings: (ids) =>
       enqueue(() => {

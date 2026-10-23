@@ -1,9 +1,10 @@
-# Channels: talk to a Bot from Slack
+# Channels: talk to a Bot from Slack or Telegram
 
-DM one of your Bots in Slack from your phone and it answers there. When it needs you (a
-command, a send, a file change) Slack gets a short note and you answer in the OpenBots app:
-**nothing is ever approved from Slack.** Telegram is next; WhatsApp isn't possible (below).
-Design: [docs/hld/channels.md](../hld/channels.md).
+DM one of your Bots in Slack or Telegram from your phone and it answers there. When it needs you
+(a command, a send, a file change) the chat gets a short note and you answer in the OpenBots app:
+**nothing is ever approved from Slack or Telegram.** WhatsApp isn't possible (below). Slack is
+described first; [Telegram](#telegram) has its own section, and [switching Bots](#talk-to-more-than-one-bot)
+works the same on both. Design: [docs/hld/channels.md](../hld/channels.md).
 
 **Before you start.** Messages you send and your Bot's replies pass through Slack's servers.
 That's the first OpenBots feature where a third party sees your words, so it is off until you
@@ -98,8 +99,75 @@ Both limits are yours to change in the Slack row.
 - Run it from one computer. If another OpenBots connects with the same tokens, the newer one steps
   aside and Settings says "Another OpenBots is connected"; **Use this computer** moves it here.
 
+## Talk to more than one Bot
+
+One Slack DM or Telegram chat talks to one Bot: the one you chose when you connected. To reach
+others from the same chat, add them under **Bots you can switch to** in that channel's row. Then:
+
+- send **switch to Ben** (in Telegram also **/bot Ben**): one line, "Now talking to Ben.", and
+  your next messages go to Ben;
+- **/bot** on its own (Telegram) lists who you can switch to;
+- each Bot answers in its own chat in the app ("Telegram" or "Slack" in that Bot's chats), and
+  while more than one Bot is reachable, every reply starts with the Bot's name.
+
+Only the Bots you added in the app can be switched to; a message can't add one. With none added
+nothing changes: the chat is the one Bot you chose. Two Bots with the same name? The switch asks
+you to use their short names instead ("switch to ben-2"). If the Bot you switched to is deleted or
+taken off the list, the chat says so, goes back to the Bot you chose, and what you had sent the
+other one waits in the app. A capped Bot's messages wait; the Bot you switch to still answers.
+Lines from OpenBots itself (not from a Bot) start with **OpenBots:**.
+
+## Telegram
+
+Telegram works like Slack, in a private chat between you and a bot you make. No public web
+address is needed: OpenBots asks Telegram for new messages (one request every 30 seconds while
+nothing happens).
+
+**Connect.** Settings › Channels › Telegram › Connect.
+
+1. **Make the bot.** In Telegram open **@BotFather**, send **/newbot**, give it a name (what you
+   see in the chat) and a username ending in "bot". BotFather answers with a token like
+   `123456789:AA…`. Paste it into the sheet: OpenBots checks it with Telegram and keeps it on this
+   computer like Slack's tokens (Settings shows the bot's id and the last four characters).
+   Choose the Bot this chat talks to and tick the box about Telegram's servers.
+2. **Pair.** Tap **Open in Telegram** on the phone that has your Telegram (it opens the bot with
+   the code ready; press **Start**), or open the bot yourself, send **/start**, then the 6-digit
+   code (on a computer the sheet also shows a QR code to scan with your phone). OpenBots asks
+   "Pair with @you (Telegram user 123456789)?": confirm. Anyone else who finds the bot gets no
+   reply at all. The pairing is bound to this bot: a code sent to any other bot means nothing. If
+   a second account sends the right code, the sheet says "Someone else sent this code; start over"
+   and nothing can be confirmed until you start over with a new code; a stranger's wrong guesses
+   never use up yours.
+
+**Good to know.**
+
+- BotFather's **privacy mode** doesn't matter here: it is about groups, and OpenBots only reads
+  your private chat with the bot. **Groups and channels aren't supported**: add the bot to one and
+  it stays silent there.
+- While the Bot works the chat shows "typing…"; after two minutes without a reply you get one
+  "Still working on it."
+- Files you send (up to 20 MB, Telegram's own limit for bots) go to the Bot's `inbox/` as
+  `from-telegram-<date>-<name>`; a bigger one, or one that fails to download, gets one line naming
+  it. **Photos arrive compressed**: send one as a file to keep the original. Files the Bot makes
+  stay in the app ("there's a file for you in the app") unless you turn on **Send files <Bot>
+  makes**: then a file the Bot saves (in its `out/` folder) for that reply and links to (up to 25
+  MB, three per reply) comes as a document in the chat. They're sent as they are: unlike the
+  reply's text, nothing in them is hidden. None is sent once the session has ended. Nothing else
+  from the Bot's folder is ever sent.
+- Telegram has one profile: the session asks again after 12 hours idle and every 7 days (shorter
+  if you set it; Never expire is a choice). Messages that waited show in the continue page with
+  **Send them** or **Discard**.
+- Telegram keeps undelivered messages for 24 hours, so nothing is lost while your computer
+  sleeps; older than 30 minutes they wait for your **go**, as on Slack. After a week with nothing
+  sent, Telegram numbers new messages afresh; OpenBots notices and keeps listening.
+- Run it from one computer. Telegram allows one reader per bot: if another OpenBots (or another
+  program) reads the same bot, this one steps aside and Settings says so; **Use this computer**
+  moves it back here.
+- **Disconnect** deletes the token, the pairing and the queue on this computer. Telegram has no
+  way to cancel a token from OpenBots: finish at **@BotFather › /revoke** (choose the bot), or
+  **/deletebot** if you're done with it.
+
 ## Not available
 
-- **Telegram** comes next.
 - **WhatsApp** isn't possible today: WhatsApp's business terms don't allow general-purpose AI
   assistants, it needs a public web address and a dedicated, verified phone number.

@@ -14,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { writeManaged } from "../src/control/fsguard.mjs";
 import { blockIdTag, droppedKey, GATEWAY_KEYS, losesTo, MAX_TAG_SKEW_MS, parseBlockIdTag, plausibleTag } from "../src/channels/gateway.mjs";
 import { tokenLockName } from "../src/channels/gatewayLock.mjs";
-import { readJournal } from "../src/channels/journal.mjs";
+import { readJournal, requestRedaction } from "../src/channels/journal.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const GATEWAY = path.resolve(HERE, "..", "src", "channels", "gateway.mjs");
@@ -68,7 +68,7 @@ function stateRoot(slack, { principal = true, pairing = null, lockDir = null, ..
   if (!lockDir) cleanups.push(() => fs.rmSync(locks, { recursive: true, force: true }));
   const runDir = path.join(root, "run");
   fs.mkdirSync(runDir, { mode: 0o700 });
-  const config = { channelsDir, surface: "slack", runtimeLockDir: path.join(locks, "channels"), nonce: crypto.randomBytes(8).toString("hex"), takeover: false, slackApi: slack.url, gapFillAfterMs: 60_000, postFloorMs: 50, dev: true, faults: [], ...gateway };
+  const config = { channelsDir, surface: "slack", runtimeLockDir: path.join(locks, "channels"), nonce: crypto.randomBytes(8).toString("hex"), takeover: false, slackApi: slack.url, telegramApi: null, gapFillAfterMs: 60_000, postFloorMs: 50, dev: true, faults: [], ...gateway };
   const configFile = path.join(runDir, "gateway.json");
   fs.writeFileSync(configFile, JSON.stringify(config), { mode: 0o600 });
   lockDirs.set(root, locks);
@@ -221,7 +221,7 @@ describe("channels gateway: inbound", () => {
     await gateway.stop();
   });
 
-  it("counts a code as pairing only from the configured workspace: the right code from another one is dropped", async () => {
+  it("counts a code as pairing only from the configured workspace (or its Grid organization); another workspace's is a foreign-code line, never counted", async () => {
     const slack = await stub();
     const salt = crypto.randomBytes(16).toString("hex");
     const codeHash = crypto.createHash("sha256").update(`${salt}482913`).digest("hex");
@@ -230,19 +230,70 @@ describe("channels gateway: inbound", () => {
     await gateway.running();
     slack.dm({ user: "U0EVIL", team: "T0OTHER", text: "482913" });
     slack.dm({ user: OWNER, team: "T0OTHER", text: "482913" });
-    await waitFor(() => state.journal().length === 2, "two lines");
-    assert.deepEqual(state.journal().map((line) => line.kind), ["dropped", "dropped"]);
+    slack.dm({ user: "U0EVIL", team: "T0OTHER", text: "not a code" });
+    await waitFor(() => state.journal().length === 3, "three lines");
+    // The app hears a code came from another workspace (so a pairing that never matches isn't silent); who and what never.
+    assert.deepEqual(state.journal().map((line) => line.kind), ["foreign-code", "foreign-code", "dropped"]);
     assert.ok(!JSON.stringify(state.journal()).includes("U0EVIL"));
+    assert.ok(!JSON.stringify(state.journal()).includes("482913"));
     // The workspace is config.json's (re-read on reload): with T0OTHER configured, T0OTHER's code counts.
     writeManaged(state.channelsDir, ["config.json"], `${JSON.stringify({ version: 1, surfaces: { slack: { enabled: true, profile: "locked-down", team: { id: "T0OTHER", name: "Other" } } } })}\n`, { mode: 0o600 });
     gateway.child.send({ type: "reload" });
     await sleep(100);
     slack.dm({ user: "U0EVIL", team: "T0OTHER", text: "482913" });
     slack.dm({ user: OWNER, text: "482913" });
-    await waitFor(() => state.journal().length === 4, "four lines");
-    const [, , other, ours] = state.journal();
+    await waitFor(() => state.journal().length === 5, "five lines");
+    const [, , , other, ours] = state.journal();
     assert.deepEqual([other.kind, other.pairing], ["pairing", { codeOk: true, teamId: "T0OTHER", userId: "U0EVIL", convId: dmChannelOf("U0EVIL") }]);
-    assert.equal(ours.kind, "dropped");
+    assert.equal(ours.kind, "foreign-code");
+    // A WORKSPACE install on a Grid workspace: every payload's outer enterprise_id is our organization (the
+    // installation's, whoever sent it), so a Slack Connect DM from another workspace carries it too. Team only.
+    slack.grid({ enterpriseId: "E0ORG", install: false, users: { [OWNER]: "E0ORG" } });
+    writeManaged(state.channelsDir, ["config.json"], `${JSON.stringify({ version: 1, surfaces: { slack: { enabled: true, profile: "locked-down", team: { id: "T0ACME", name: "Acme", enterpriseId: "E0ORG", enterpriseInstall: false } } } })}\n`, { mode: 0o600 });
+    gateway.child.send({ type: "reload" });
+    await sleep(100);
+    slack.dm({ user: "U0EVIL", team: "T0THEIRS", text: "482913" });
+    slack.dm({ user: OWNER, team: "T0HOME", text: "482913" });
+    await waitFor(() => state.journal().length === 7, "seven lines");
+    assert.deepEqual(state.journal().slice(5).map((line) => line.kind), ["foreign-code", "foreign-code"]);
+    assert.ok(!slack.calls.some((entry) => entry.method === "users.info"), "a workspace install never asks who a sender is");
+    // An org-wide install: the organization counts, but the SENDER's (users.info), never the payload's.
+    slack.grid({ enterpriseId: "E0ORG", install: true, users: { [OWNER]: "E0ORG", U0EVIL: "E0ELSE" } });
+    writeManaged(state.channelsDir, ["config.json"], `${JSON.stringify({ version: 1, surfaces: { slack: { enabled: true, profile: "locked-down", team: { id: "T0ACME", name: "Acme", enterpriseId: "E0ORG", enterpriseInstall: true } } } })}\n`, { mode: 0o600 });
+    gateway.child.send({ type: "reload" });
+    await sleep(100);
+    slack.dm({ user: OWNER, team: "T0HOME", text: "482913" });
+    slack.dm({ user: "U0EVIL", team: "T0THEIRS", text: "482913" });
+    slack.dm({ user: "U0NOBODY", team: "T0THEIRS", text: "482913" });
+    await waitFor(() => state.journal().length === 10, "ten lines");
+    const [grid, connect, unknown] = state.journal().slice(7);
+    assert.deepEqual([grid.kind, grid.pairing], ["pairing", { codeOk: true, teamId: "T0HOME", enterpriseId: "E0ORG", userId: OWNER, convId: dmChannelOf(OWNER) }]);
+    assert.equal(connect.kind, "foreign-code", "a Slack Connect sender from another organization");
+    assert.equal(unknown.kind, "foreign-code", "Slack names no organization for the sender");
+    await gateway.stop();
+  });
+
+  it("redacts the lines the host names (a deleted Bot's) as the journal's one writer: keys kept, words gone, appends go on", async () => {
+    const slack = await stub();
+    const state = stateRoot(slack);
+    const gateway = startGateway(state);
+    await gateway.running();
+    const first = slack.dm({ user: OWNER, text: "for the deleted bot" });
+    slack.dm({ user: OWNER, text: "kept" });
+    await waitFor(() => ownerLines(state).length === 2, "two owner lines");
+    requestRedaction(state.channelsDir, "slack", [ownerLines(state)[0].key]);
+    gateway.child.send({ type: "redact" });
+    await waitFor(() => state.journal().some((line) => line.kind === "redacted"), "the redaction");
+    const raw = fs.readFileSync(path.join(state.channelsDir, "journal", "slack.jsonl"), "utf8");
+    assert.doesNotMatch(raw, /for the deleted bot/);
+    assert.match(raw, /kept/);
+    slack.dm({ user: OWNER, text: "after" });
+    await waitFor(() => ownerLines(state).length === 2 && state.journal().length === 3, "the next line, appended to the rewritten file");
+    assert.deepEqual(state.journal().map((line) => line.seq), [1, 2, 3]);
+    // Slack's redelivery of the redacted one is still a duplicate.
+    slack.retry(first.envelopeId);
+    await sleep(300);
+    assert.equal(state.journal().length, 3);
     await gateway.stop();
   });
 

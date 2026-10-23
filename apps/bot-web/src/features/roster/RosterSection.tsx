@@ -29,7 +29,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@open-bots/bot-ui/compon
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@open-bots/bot-ui/components/button";
-import { ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, EllipsisIcon, PinIcon, PinOffIcon, PlusIcon, StarIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, EllipsisIcon, PinIcon, PinOffIcon, PlusIcon, SlackIcon, StarIcon } from "lucide-react";
 import { createSidebarListMotion } from "@open-bots/bot-ui/lib/Sidebar.motion";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
@@ -51,6 +51,7 @@ import { TemplateTiles } from "../bots/TemplateTiles";
 import { RowSheet } from "./RowSheet";
 import { usePreviewRequest, usePreviewScope } from "./previews";
 import { useRoster, type Roster } from "./useRoster";
+import { boundSurfaceOf, useChannels } from "../channels/store";
 
 export function RosterSection() {
   const { mode } = useShell();
@@ -287,6 +288,7 @@ function DesktopRow(props: {
             <span className={cn("flex min-w-0 items-center gap-1 text-[14px] leading-normal text-strong", row.unread ? "font-semibold" : "font-medium")} dir="auto">
               <span className="min-w-0 truncate">{row.name}</span>
               <PrimaryStar primary={row.primary} />
+              <SurfaceMark slug={row.slug} />
             </span>
             {/* min-h: a line still loading keeps the row's height. Unread reads in the full colour. */}
             <span
@@ -341,6 +343,13 @@ function DesktopRow(props: {
       <RowMenuPopup context finalFocus={linkRef} row={row} sections={props.sections} />
     </ContextMenu>
   );
+}
+
+/** The channel this Bot's DM talks through (§5.2: "the roster row shows the bound surface"): a quiet mark by its name. */
+function SurfaceMark(props: { readonly slug: string }) {
+  // Read only: Settings and the chats keep the list fresh; the roster never polls for it.
+  const surface = boundSurfaceOf(useChannels(null), props.slug);
+  return surface === "slack" ? <SlackIcon aria-label="Talks in Slack" className="size-3 shrink-0 text-faint" data-surface="slack" data-testid="roster-surface" role="img" /> : null;
 }
 
 /** The primary Bot's star by its name: T3's favourite star (ModelListRow.tsx), filled. */
@@ -551,6 +560,7 @@ export function PhoneRow(props: { readonly row: RosterRow; readonly now: number;
         <span className={cn("flex min-w-0 items-center gap-1 text-[16px] leading-normal text-strong", row.unread ? "font-semibold" : "font-medium")} dir="auto">
           <span className="min-w-0 truncate">{row.name}</span>
           <PrimaryStar primary={row.primary} />
+          <SurfaceMark slug={row.slug} />
         </span>
         <span
           className={cn(

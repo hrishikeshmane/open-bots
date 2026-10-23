@@ -112,7 +112,7 @@ const paths = controlPaths(layout, { env });
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const channelsDir = path.join(scratch, "channels");
 const dist = path.join(repo, "apps/bot-web/dist");
-const webArgs = fs.existsSync(path.join(dist, "index.html")) ? ["--web-root", dist] : [];
+const webArgs = fs.existsSync(path.join(dist, "index.html")) ? ["--web-root", dist] : ["--no-web"];
 process.stdout.write(`private stack: server :${ports.t3}, launcher API :${ports.control}, web :${ports.web}; stub Slack ${slack.url} (state ${scratch})\n`);
 openbots("start", "--port", String(ports.t3), "--control-port", String(ports.control), "--web-port", String(ports.web), ...webArgs);
 const t3Url = `http://127.0.0.1:${ports.t3}`;
@@ -161,7 +161,8 @@ async function makeBot(slug: string, name: string) {
 
 const ownerDm = slack.dmChannelOf(OWNER);
 /** The stub's posts to the owner's DM, as text (blocks' markdown first). */
-const posts = () => slack.posts.filter((post: any) => post.channel === ownerDm).map((post: any) => String((post.blocks ?? []).find((block: any) => block.type === "markdown")?.text ?? post.text ?? ""));
+// OpenBots' own lines wear its mark ("**OpenBots:** …"; a Bot's reply never does): read without it.
+const posts = () => slack.posts.filter((post: any) => post.channel === ownerDm).map((post: any) => String((post.blocks ?? []).find((block: any) => block.type === "markdown")?.text ?? post.text ?? "").replace(/^\*\*OpenBots:\*\* /u, ""));
 const postsSince = (mark: number) => posts().slice(mark);
 const waitPost = async (mark: number, test: (text: string) => boolean, timeoutMs = 30_000) => (await until(() => postsSince(mark), (list) => list.some(test), timeoutMs)).find(test) ?? null;
 const chatOf = async (threadId: string) => withT3Script(t3(), (client) => client.threadChat(threadId));
@@ -334,7 +335,8 @@ try {
   const deliveredBefore = (await deliveries(chatId)).length;
   await withT3Script(t3(), (client) => client.respond(chatId, requestId, "decline"));
   const named = await waitPost(mark, (text) => /it was declined/.test(text), 45_000);
-  check("cards: the reply names the card the owner declined in the app", named !== null, postsSince(mark).slice(-3));
+  // The whole line, worded from the card's kind (QA P2-1: never "I didn't waiting for your approval").
+  check("cards: the reply names the card the owner declined in the app, as a whole sentence", named !== null && /^I didn't run the command: it was declined\.$/m.test(named), postsSince(mark).slice(-3));
   await until(() => deliveries(chatId), (list) => list.length > deliveredBefore, 45_000);
   const fuzzTurn = (await deliveries(chatId)).at(-1);
   const blocks = String(fuzzTurn?.text ?? "").match(/<owner-[0-9a-f]{8}>/g)?.length ?? 0;
@@ -403,7 +405,9 @@ try {
   check("session: the link without a paired bearer re-arms nothing", noBearer.status === 401 && (await view()).session.armed === false, noBearer);
   const heldList = await api("GET", `/v1/channels/slack/held?link=${link}`);
   check("session: the continue page lists what waited (the link not spent), discard by default in this profile", heldList.status === 200 && heldList.body.messages.map((entry: any) => entry.text).join() === "after a while" && heldList.body.defaultChoice === "discard", heldList.body);
-  const rearmed = await api("POST", "/v1/channels/slack/session", { link, held: "send" });
+  const bare = await api("POST", "/v1/channels/slack/session", { link, held: "send" });
+  check("session: Send without the shown keys is refused (it would release one never shown), the link not spent", bare.status === 400 && bare.body.code === "keys_required" && (await view()).session.armed === false, bare.body);
+  const rearmed = await api("POST", "/v1/channels/slack/session", { link, held: "send", keys: heldList.body.messages.map((entry: any) => entry.key) });
   check("session: with the app's bearer the link re-arms and sends what the owner chose to send", rearmed.status === 200 && rearmed.body.armed === true && rearmed.body.released === 1, rearmed.body);
   const reused = await api("POST", "/v1/channels/slack/session", { link });
   check("session: the link works once", reused.status === 400 && reused.body.code === "bad_link", reused.body);

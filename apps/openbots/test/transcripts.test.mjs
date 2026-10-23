@@ -644,7 +644,15 @@ describe("the Bot folder routes", () => {
     const deleted = await call("DELETE", "/v1/bots/chief/folder");
     assert.deepEqual({ ...deleted.json, transcripts: { ...deleted.json.transcripts, bytes: undefined } }, { deleted: false, transcripts: { sessions: 2, removed: 8, providerLogs: 3, codexSessions: 0, bytes: undefined, kept: [] } });
     for (const [name, file] of Object.entries(files)) assert.equal(fs.existsSync(file), false, name);
+    // Its Slack chat's binding and the owner's words in it go with the Bot (QA P3-4); another Bot's stay.
+    const channels = machine.paths.channelsDir;
+    write(path.join(channels, "chats.json"), JSON.stringify({ slack: { botId: "chief", identity: "x", threadId: "slack-chief" } }));
+    write(path.join(channels, "words.json"), JSON.stringify({ version: 1, chats: { "slack-chief": { botId: "chief", surface: "slack" }, "slack-ana": { botId: "ana", surface: "slack" } }, messages: { m1: { threadId: "slack-chief", text: "my secret plan", at: "x" }, m2: { threadId: "slack-ana", text: "ana's", at: "x" } } }));
     assert.equal((await call("DELETE", "/v1/bots/chief/state")).status, 200);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(channels, "chats.json"), "utf8")), {});
+    const words = JSON.parse(fs.readFileSync(path.join(channels, "words.json"), "utf8"));
+    assert.deepEqual(Object.keys(words.messages), ["m2"]);
+    assert.deepEqual(Object.keys(words.chats), ["slack-ana"]);
   });
 
   it("deletes the Bot's own temp dir and its shell's env file with the folder (RC2-06); a link planted at the name goes, never followed", async () => {

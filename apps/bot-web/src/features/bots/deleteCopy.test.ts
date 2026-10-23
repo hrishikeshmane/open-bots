@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { deleteKeptLines, deleteLeftoversNotice, formatBytes, transcriptsLine } from "./deleteCopy";
+import { channelDeleteLines, deleteKeptLines, deleteLeftoversNotice, formatBytes, slackDeleteLines, transcriptsLine } from "./deleteCopy";
 
 const info = (overrides = {}) => ({ sessions: 2, files: 6, providerLogs: 3, bytes: 872_000, kept: [] as ReadonlyArray<string>, ...overrides });
 
@@ -41,6 +41,21 @@ describe("the delete dialog's account of the conversation (RC-09)", () => {
     expect(deleteLeftoversNotice(null)).toBeNull();
     expect(deleteLeftoversNotice({ sessions: 1, removed: 3, providerLogs: 1, bytes: 10, kept: [] })).toBeNull();
     expect(deleteLeftoversNotice({ sessions: 1, removed: 3, providerLogs: 1, bytes: 10, kept: ["x is a symlink", "y: EACCES"] })).toBe("Deleted, but 2 parts of its transcripts stayed: x is a symlink …");
+  });
+
+  it("names the Slack chat that goes and what stays in Slack (QA design note, P3-4)", () => {
+    expect(slackDeleteLines({ bound: false, hasChat: false })).toEqual({ goes: null, kept: null });
+    expect(slackDeleteLines({ bound: true, hasChat: true })).toEqual({
+      goes: "Its Slack chat, and this computer's copy of what you sent it from Slack",
+      kept: "Your DM in Slack (Slack keeps its copy) and the Slack connection: it waits until you pick another Bot in Settings › Channels",
+    });
+    expect(slackDeleteLines({ bound: false, hasChat: true }).kept).toBe("Your DM in Slack: Slack keeps its copy");
+    // Telegram's the same way (M2).
+    expect(channelDeleteLines("telegram", { bound: true, hasChat: true })).toEqual({
+      goes: "Its Telegram chat, and this computer's copy of what you sent it from Telegram",
+      kept: "Your chat in Telegram (Telegram keeps its copy) and the Telegram connection: it waits until you pick another Bot in Settings › Channels",
+    });
+    expect(channelDeleteLines("telegram", { bound: false, hasChat: false })).toEqual({ goes: null, kept: null });
   });
 
   it("formats sizes like a file manager", () => {

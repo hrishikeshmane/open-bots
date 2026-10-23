@@ -25,6 +25,7 @@ import { usePrefs } from "../../lib/prefs";
 import { useCodexRunBlocker, useRunBlocker } from "../onboarding/useReadiness";
 import { primarySlugOf, useBotDirectory, type BotDirectory } from "./botData";
 import { toRosterInput } from "./model";
+import { useChannelPreviews, withChannelPreview } from "./channelPreviews";
 import { cachedPreview, usePreviewVersion } from "./previews";
 
 export interface Roster {
@@ -40,6 +41,8 @@ export function useRoster(options: { readonly previews?: boolean } = {}): Roster
   // Always subscribed (hooks run unconditionally); without previews the value is unused.
   const previewVersion = usePreviewVersion();
   const withPreviews = options.previews === true;
+  // A Bot talked to only in Slack or Telegram: its channel chats' newest words (never "No messages yet").
+  const channelPreviews = useChannelPreviews(withPreviews);
   const { status, error, environmentId } = directory;
   // A failed Bot's line names what stops sessions now (the sandbox missing…), QA-045.
   const runBlocker = useRunBlocker();
@@ -61,7 +64,7 @@ export function useRoster(options: { readonly previews?: boolean } = {}): Roster
     const inputs = directory.records.map((record) =>
       toRosterInput(
         record,
-        withPreviews && environmentId !== null && record.homeThread ? cachedPreview(environmentId, record.homeThread.id) : undefined,
+        withPreviews && environmentId !== null && record.homeThread ? withChannelPreview(cachedPreview(environmentId, record.homeThread.id), channelPreviews.get(record.slug)) : undefined,
         open.status === "ready" ? rosterHandoffs(open.records, record.slug, nameOf, (threadId) => cardChats.has(threadId)) : null,
         record.slug === primary,
       ),
@@ -76,7 +79,7 @@ export function useRoster(options: { readonly previews?: boolean } = {}): Roster
     });
     // previewVersion: a preview arrived.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [directory.records, open, cardChats, environmentId, roster.sectionOrder, roster.pinOrder, withPreviews, withPreviews ? previewVersion : 0, runBlocker, codexRunBlocker, signInNames]);
+  }, [directory.records, open, cardChats, environmentId, roster.sectionOrder, roster.pinOrder, withPreviews, withPreviews ? previewVersion : 0, channelPreviews, runBlocker, codexRunBlocker, signInNames]);
   return useMemo(() => ({ status, error, environmentId, view }), [status, error, environmentId, view]);
 }
 

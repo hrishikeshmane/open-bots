@@ -143,7 +143,7 @@ export function BotSideChatPage() {
         environmentId={resolution.bot.environmentId}
         isBot
         key={chat.threadId}
-        sideChat={{ title: chat.title, archived: chat.archived, routine: chat.routineId !== null, handoff: chat.handoffId !== null }}
+        sideChat={{ title: chat.title, archived: chat.archived, routine: chat.routineId !== null, handoff: chat.handoffId !== null || (chat.channel ?? null) !== null }}
         threadId={chat.threadId as ThreadId}
       />
     );

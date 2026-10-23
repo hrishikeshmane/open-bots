@@ -23,6 +23,8 @@ export interface FramedMessage {
 const NONCE = /^[0-9a-f]{8}$/u;
 /** One message reaches the Bot with at most this many characters (the rest is cut, and the frame says so). */
 export const MAX_MESSAGE_CHARS = 8_000;
+/** A message's quotes together (forwards, shares) at most this many: the first message always goes, so this bounds it. */
+export const MAX_QUOTES_CHARS = 8_000;
 /** One delivery (a burst as one turn) at most this many: the host leaves the rest for the next turn. */
 export const MAX_TURN_CHARS = 24_000;
 
@@ -32,8 +34,26 @@ export function capMessage(text: string): { readonly text: string; readonly cut:
   return chars.length <= MAX_MESSAGE_CHARS ? { text, cut: 0 } : { text: chars.slice(0, MAX_MESSAGE_CHARS).join(""), cut: chars.length - MAX_MESSAGE_CHARS };
 }
 
-/** What a message costs a delivery (its capped words, quotes included). */
-export const messageCost = (message: FramedMessage): number => Math.min(Array.from(message.text).length, MAX_MESSAGE_CHARS) + message.quoted.reduce((sum, quote) => sum + Math.min(Array.from(quote.text).length, MAX_MESSAGE_CHARS), 0);
+/** A message's quotes as the Bot gets them: at most MAX_QUOTES_CHARS together, in order, and how many characters were cut. */
+export function capQuotes(quoted: FramedMessage["quoted"]): { readonly quoted: FramedMessage["quoted"]; readonly cut: number } {
+  let room = MAX_QUOTES_CHARS;
+  let cut = 0;
+  const kept: Array<FramedMessage["quoted"][number]> = [];
+  for (const quote of quoted) {
+    const chars = Array.from(quote.text);
+    if (room <= 0) {
+      cut += chars.length;
+      continue;
+    }
+    kept.push(chars.length <= room ? quote : { ...quote, text: chars.slice(0, room).join("") });
+    cut += Math.max(0, chars.length - room);
+    room -= Math.min(room, chars.length);
+  }
+  return { quoted: kept, cut };
+}
+
+/** What a message costs a delivery (its capped words, its quotes capped together). */
+export const messageCost = (message: FramedMessage): number => Math.min(Array.from(message.text).length, MAX_MESSAGE_CHARS) + Math.min(message.quoted.reduce((sum, quote) => sum + Array.from(quote.text).length, 0), MAX_QUOTES_CHARS);
 
 /**
  * The frame for one delivery. `surface`: the platform's name as the owner says it ("Slack");
@@ -49,12 +69,12 @@ export function channelFrame(input: { readonly nonce: string; readonly surface: 
     const own = capMessage(message.text);
     if (own.text.trim() !== "") lines.push(`<${tag("owner")}>${peerText(own.text).text}</${tag("owner")}>`);
     if (own.cut > 0) lines.push(`(OpenBots cut this message: ${own.cut} more characters didn't fit. Say so if you need the rest.)`);
-    for (const quote of message.quoted) {
+    const quotes = capQuotes(message.quoted);
+    for (const quote of quotes.quoted) {
       const from = quote.from === null ? `someone else in ${surface}` : envelopeAttribute(quote.from);
-      const quoted = capMessage(quote.text);
-      lines.push(`<${tag("quoted")} from="${from}">${peerText(quoted.text).text}</${tag("quoted")}>`);
-      if (quoted.cut > 0) lines.push(`(OpenBots cut this quote: ${quoted.cut} more characters didn't fit.)`);
+      lines.push(`<${tag("quoted")} from="${from}">${peerText(quote.text).text}</${tag("quoted")}>`);
     }
+    if (quotes.cut > 0) lines.push(`(OpenBots cut this message's quotes: ${quotes.cut} more characters didn't fit.)`);
     if (message.files.length > 0) lines.push(`<${tag("files")}>${message.files.map((file) => peerText(file).text).join("\n")}</${tag("files")}>`);
   }
   lines.push(

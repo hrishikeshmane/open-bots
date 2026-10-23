@@ -8,8 +8,13 @@
 // session; the two meet only through the journal files and these messages.
 //
 // Disconnect (§3.7): the gateway stops, `gateway.mjs --revoke` calls `auth.revoke` with the bot
-// token (best effort), and the surface's state goes: secrets, principal, pairing, session, cursors,
-// journal, outbox, the host's records, downloaded files (audit.jsonl stays: names and times only).
+// token (best effort; Telegram has no revoke call: BotFather's /revoke is the step named), and the
+// surface's state goes: secrets, principal, pairing, session, cursors, journal, outbox, the host's
+// records, downloaded files (audit.jsonl stays: names and times only). Only that surface's: the
+// other's entries in the shared files stay.
+//
+// One service per surface (M2: Slack and Telegram), each with its own gateway child and host;
+// `createChannelsHub` holds both for the supervisor, the routes and the notifier's sink.
 import { spawn } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -17,10 +22,13 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { appendManagedLine } from "./audit.mjs";
-import { channelsDirOf, defaultSurfaceConfig, hasTokens, readChannelsConfig, readChannelsJson, removeChannelsEntry, writeChannelsConfig } from "./config.mjs";
-import { runtimeLockDir } from "./gatewayLock.mjs";
-export { devChannelFaults, slackTestService } from "./devHooks.mjs";
+import { channelsDirOf, defaultSurfaceConfig, hasTokens, readChannelsConfig, readChannelsJson, removeChannelsEntry, removeSurfaceEntry, SURFACE_NAMES, SURFACES, writeChannelsConfig } from "./config.mjs";
+import { INSTANCE_LOCK, runtimeLockDir } from "./gatewayLock.mjs";
+import { REDACT_FILE, surfaceFile } from "./journal.mjs";
+import { TELEGRAM_LOCK } from "./telegramGateway.mjs";
+export { devChannelFaults, slackTestService, telegramTestService } from "./devHooks.mjs";
 import { createChannelsHost, phoneOrigin } from "./host.mjs";
+import { applyRedaction } from "./journal.mjs";
 import { loadChannelsKit } from "./kit.mjs";
 import { readPairing } from "./pairing.mjs";
 import { ownerOf } from "./principals.mjs";
@@ -37,7 +45,7 @@ const MIN_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 5 * 60_000;
 const MAX_QUICK_EXITS = 5;
 /** The gateway config's keys, all of them (test/channels-routes.test.mjs: no credential among them). */
-export const GATEWAY_CONFIG_KEYS = Object.freeze(["channelsDir", "surface", "runtimeLockDir", "nonce", "takeover", "slackApi", "gapFillAfterMs", "postFloorMs", "dev", "faults"]);
+export const GATEWAY_CONFIG_KEYS = Object.freeze(["channelsDir", "surface", "runtimeLockDir", "nonce", "takeover", "slackApi", "telegramApi", "gapFillAfterMs", "postFloorMs", "dev", "faults"]);
 
 /**
  * `{ start, stop, reload, send, takeover, disconnect, push, pushOn, view, host }`. `spawnGateway`
@@ -55,12 +63,14 @@ export function createChannelsService({
   remoteWeb = () => null,
   timeZone,
   saveToInbox,
+  readOut,
   readModels,
   log = () => {},
   spawnGateway = defaultSpawn,
   hostOptions = {},
+  surface = "slack",
 }) {
-  const surface = "slack";
+  const surfaceName = SURFACE_NAMES[surface] ?? surface;
   let child = null;
   let wanted = false;
   let takeover = false;
@@ -83,9 +93,20 @@ export function createChannelsService({
     remoteWeb,
     log,
     saveToInbox,
+    ...(readOut ? { readOut } : {}),
     readModels,
+    surface,
     allowLoopbackLinks: paths.devChannelLoopbackLinks === true,
     ...(timeZone ? { timeZone } : {}),
+    // The journal's one writer applies a redaction: the gateway when it runs, else this process.
+    redactJournal: () => {
+      if (child === null) return applyRedaction(channelsDirOf(paths), surface);
+      try {
+        child.send({ type: "redact" });
+      } catch {
+        // gone: the next gateway applies redact.json when it opens the journal
+      }
+    },
     send: (item) => {
       if (child === null) return false;
       try {
@@ -104,7 +125,8 @@ export function createChannelsService({
     runtimeLockDir: runtimeLockDir(process.env),
     nonce: crypto.randomBytes(8).toString("hex"),
     takeover,
-    slackApi: paths.slackTestService ?? null,
+    slackApi: surface === "slack" ? (paths.slackTestService ?? null) : null,
+    telegramApi: surface === "telegram" ? (paths.telegramTestService ?? null) : null,
     gapFillAfterMs: 60_000,
     postFloorMs: 1_000,
     dev: paths.dev === true,
@@ -112,10 +134,51 @@ export function createChannelsService({
   });
 
   function writeGatewayConfig() {
-    const file = path.join(runDir, "channels-gateway.json");
+    const file = path.join(runDir, surface === "slack" ? "channels-gateway.json" : `channels-gateway-${surface}.json`);
     fs.writeFileSync(file, `${JSON.stringify(gatewayConfig(), null, 2)}\n`, { mode: 0o600 });
     fs.chmodSync(file, 0o600);
     return file;
+  }
+
+  /**
+   * This surface's state, gone (Disconnect; `secrets: false` for a token for another bot, which
+   * starts the surface over: its offset, dedup, journal, records and owner were the old bot's).
+   * Only this surface's: the other's entries in the shared files stay. Returns what went.
+   */
+  async function wipeState({ secrets }) {
+    const wiped = [...(await host.wipe())];
+    const own = [...(secrets ? [["secrets", `${surface}.json`]] : []), [surfaceFile("cursors.json", surface)], [surfaceFile("seen.json", surface)], [surfaceFile("sent.json", surface)], [surfaceFile("status.json", surface)], [surface === "slack" ? INSTANCE_LOCK : TELEGRAM_LOCK], [surfaceFile(REDACT_FILE, surface)], ["journal", `${surface}.jsonl`]];
+    for (const segments of own) {
+      try {
+        if (removeChannelsEntry(paths, segments)) wiped.push(segments.join("/"));
+      } catch (error) {
+        log(`channels: couldn't remove ${segments.join("/")}: ${error?.message ?? error}`);
+      }
+    }
+    // The files every surface shares: only this surface's entry.
+    for (const file of ["principals.json", "pairing.json"]) {
+      try {
+        if (removeSurfaceEntry(paths, file, surface)) wiped.push(`${file} ${surface}`);
+      } catch (error) {
+        log(`channels: couldn't clear ${file}: ${error?.message ?? error}`);
+      }
+    }
+    // Downloads not yet in a Bot's inbox: Telegram's are incoming/telegram-…, Slack's the rest.
+    const channelsDir = channelsDirOf(paths);
+    try {
+      const incoming = path.join(channelsDir, "incoming");
+      for (const name of fs.existsSync(incoming) ? fs.readdirSync(incoming) : []) if (name.startsWith("telegram-") === (surface === "telegram") && removeChannelsEntry(paths, ["incoming", name], { recursive: true })) wiped.push(`incoming/${name}`);
+    } catch (error) {
+      log(`channels: couldn't clear incoming/: ${error?.message ?? error}`);
+    }
+    for (const dir of ["journal", "incoming"]) {
+      try {
+        if (fs.existsSync(path.join(channelsDir, dir)) && fs.readdirSync(path.join(channelsDir, dir)).length === 0 && removeChannelsEntry(paths, [dir], { recursive: true })) wiped.push(`${dir}/`);
+      } catch {
+        // still in use by the other surface
+      }
+    }
+    return wiped;
   }
 
   function start() {
@@ -137,7 +200,7 @@ export function createChannelsService({
       else if (message?.type === "stand-down") {
         stoodDown = { reason: String(message.reason ?? ""), other: String(message.other ?? "other-host") };
         setState("stood-down", stoodDown.reason, stoodDown.other);
-        void appendManagedLine(paths, { at: new Date().toISOString(), event: "stand-down", other: stoodDown.other });
+        void appendManagedLine(paths, { at: new Date().toISOString(), event: "stand-down", surface, other: stoodDown.other });
         log(`channels: the gateway stood down (${stoodDown.other}): ${stoodDown.reason}`);
       }
     });
@@ -147,9 +210,9 @@ export function createChannelsService({
       if (stoodDown !== null) return setState("stood-down", stoodDown.reason, stoodDown.other);
       quickExits = Date.now() - startedAt < 60_000 ? quickExits + 1 : 0;
       if (quickExits >= MAX_QUICK_EXITS) {
-        setState("unavailable", `the Slack connection keeps stopping (code ${code}, signal ${signal}); see ${logFile}`);
+        setState("unavailable", `the ${surfaceName} connection keeps stopping (code ${code}, signal ${signal}); see ${logFile}`);
         backoff = MAX_BACKOFF_MS;
-      } else setState("reconnecting", `the Slack connection stopped (code ${code}, signal ${signal}); restarting`);
+      } else setState("reconnecting", `the ${surfaceName} connection stopped (code ${code}, signal ${signal}); restarting`);
       log(`channels: the gateway exited (code ${code}, signal ${signal}); restarting in ${backoff} ms`);
       restartTimer = setTimeout(() => {
         restartTimer = null;
@@ -208,6 +271,7 @@ export function createChannelsService({
   }
 
   return {
+    surface,
     host,
     start() {
       host.start();
@@ -225,18 +289,22 @@ export function createChannelsService({
     /**
      * New tokens pasted over saved ones (security review 1, R3): the gateway on the old pair stops,
      * the old bot token is revoked at Slack (`revokeOld`, best effort), `save()` writes the new
-     * pair, and `reload()` (the route's) starts the gateway on it.
+     * pair, and `reload()` (the route's) starts the gateway on it. `fresh` (a Telegram token for
+     * another bot): the surface's state is wiped first, so nothing of the old bot's is kept.
      */
-    async rotateTokens(save, { revokeOld = true } = {}) {
+    async rotateTokens(save, { revokeOld = true, fresh = false } = {}) {
       const was = wanted;
       wanted = false;
       await stopGateway();
       let revoked = "skipped";
-      if (revokeOld && hasTokens(paths, surface)) revoked = await revokeAtSlack();
+      if (surface === "slack" && revokeOld && hasTokens(paths, surface)) revoked = await revokeAtSlack();
+      // A token for another Telegram bot: its update ids and message ids start over, and the owner
+      // was paired with the old bot, so the surface starts over too (the chats and their words stay).
+      if (fresh) await wipeState({ secrets: false });
       await save();
       stoodDown = null;
       wanted = was;
-      void appendManagedLine(paths, { at: new Date().toISOString(), event: "tokens-rotated", revoked });
+      void appendManagedLine(paths, { at: new Date().toISOString(), event: "tokens-rotated", surface, revoked });
       return revoked;
     },
     async takeover() {
@@ -246,33 +314,25 @@ export function createChannelsService({
       quickExits = 0;
       backoff = MIN_BACKOFF_MS;
       await reload();
-      void appendManagedLine(paths, { at: new Date().toISOString(), event: "takeover" });
+      void appendManagedLine(paths, { at: new Date().toISOString(), event: "takeover", surface });
     },
-    /** Disconnect: stop, revoke the bot token at Slack (best effort), wipe this surface's state. */
+    /** Disconnect: stop, revoke the bot token at Slack (best effort; Telegram can't), wipe this surface's state. */
     async disconnect() {
       wanted = false;
       await stopGateway();
       let revoked = "skipped";
-      if (hasTokens(paths, surface)) revoked = await revokeAtSlack();
-      const wiped = [...(await host.wipe())];
-      for (const segments of [["secrets", `${surface}.json`], ["principals.json"], ["pairing.json"], ["cursors.json"], ["seen.json"], ["sent.json"], ["status.json"], ["instance.lock"]]) {
-        try {
-          if (removeChannelsEntry(paths, segments)) wiped.push(segments.join("/"));
-        } catch (error) {
-          log(`channels: couldn't remove ${segments.join("/")}: ${error?.message ?? error}`);
-        }
-      }
-      for (const dir of ["journal", "incoming"]) if (removeChannelsEntry(paths, [dir], { recursive: true })) wiped.push(`${dir}/`);
+      if (surface === "slack" && hasTokens(paths, surface)) revoked = await revokeAtSlack();
+      const wiped = await wipeState({ secrets: true });
       // chats.json and words.json stay: the Slack chat outlives the connection (its "via Slack" words,
       // channel-class for good), and a reconnect with the same Bot keeps talking in it.
       const config = await readChannelsConfig(paths);
-      config.surfaces[surface] = await defaultSurfaceConfig(config.surfaces[surface].profile);
+      config.surfaces[surface] = await defaultSurfaceConfig(config.surfaces[surface].profile, surface);
       writeChannelsConfig(paths, config);
       stoodDown = null;
       setState("off");
-      void appendManagedLine(paths, { at: new Date().toISOString(), event: "disconnect", revoked });
+      void appendManagedLine(paths, { at: new Date().toISOString(), event: "disconnect", surface, revoked });
       const kit = await loadChannelsKit();
-      return { revoked, wiped, steps: [...kit.SLACK_REVOKE_STEPS] };
+      return { revoked, wiped, steps: [...(surface === "telegram" ? kit.TELEGRAM_REVOKE_STEPS : kit.SLACK_REVOKE_STEPS)] };
     },
     /**
      * A notification the notifier composed: posted only with "Also send my notifications here". A
@@ -320,6 +380,62 @@ export function createChannelsService({
       worker.on("error", () => resolve("failed"));
     });
   }
+}
+
+const PRIVACY_ORDER = ["title-only", "summary", "full"];
+
+/**
+ * Every surface's service (M2: Slack and Telegram), for the supervisor: `{ surfaces, host, start,
+ * stop, reload, push, pushSink }`. `host.automaticRuns(botId)` is every surface's channel turns
+ * (the 48/day); `push` posts a notification to each surface that has "Also send my notifications
+ * here" on; `pushSink` is on while any is, at the most private of their privacy settings (the
+ * notifier composes once). `options` as createChannelsService's; `makeService` for tests.
+ */
+export function createChannelsHub(options, { makeService = createChannelsService } = {}) {
+  // Each host's cap line counts every surface's channel turns (the hub's, made below).
+  let hub = null;
+  const allChannelRuns = (botId) => hub.host.automaticRuns(botId);
+  const surfaces = Object.fromEntries(SURFACES.map((surface) => [surface, makeService({ ...options, surface, hostOptions: { allChannelRuns, ...(options.hostOptions ?? {}) } })]));
+  const all = () => Object.values(surfaces);
+  hub = {
+    surfaces,
+    host: {
+      automaticRuns: async (botId) => (await Promise.all(all().map((service) => service.host.automaticRuns(botId)))).flat(),
+      // A deleted Bot: its channel chats and words go (shared files: each host clears what names it).
+      botDeleted: async (botId) => {
+        // Off every surface's router list too: a new Bot that takes the slug is reachable only once added (review M2, R2).
+        try {
+          const config = await readChannelsConfig(options.paths);
+          let changed = false;
+          for (const surface of SURFACES) {
+            const own = config.surfaces[surface];
+            if (!(own.reachable ?? []).includes(botId)) continue;
+            const { [botId]: _gone, ...identities } = own.reachableIdentity ?? {};
+            config.surfaces[surface] = { ...own, reachable: own.reachable.filter((id) => id !== botId), reachableIdentity: identities };
+            changed = true;
+          }
+          if (changed) writeChannelsConfig(options.paths, config);
+        } catch (error) {
+          options.log?.(`channels: couldn't take ${botId} off the reachable lists: ${error?.message ?? error}`);
+        }
+        const removed = await Promise.all(all().map((service) => service.host.botDeleted(botId)));
+        return { chats: removed.reduce((sum, entry) => sum + entry.chats, 0), messages: removed.reduce((sum, entry) => sum + entry.messages, 0) };
+      },
+    },
+    start: () => all().forEach((service) => service.start()),
+    stop: () => Promise.all(all().map((service) => service.stop())),
+    reload: () => Promise.all(all().map((service) => service.reload())),
+    async push(message, requestIds = []) {
+      const posted = await Promise.all(all().map((service) => service.push(message, requestIds).catch(() => false)));
+      return posted.some(Boolean);
+    },
+    pushSink() {
+      const on = all().map((service) => service.pushSink()).filter((sink) => sink.on);
+      if (on.length === 0) return { on: false, privacy: "title-only" };
+      return { on: true, privacy: PRIVACY_ORDER[Math.min(...on.map((sink) => Math.max(0, PRIVACY_ORDER.indexOf(sink.privacy))))] };
+    },
+  };
+  return hub;
 }
 
 /** Spawns the gateway (`entry`: tests run a probe in its place) with GATEWAY_ENV only. */

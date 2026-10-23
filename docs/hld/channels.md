@@ -56,7 +56,13 @@ workspaces — and `users:read` is in common adapters' default manifests, so we 
 purpose; the design never resolves a display name: the owner is the only sender, the confirm
 card shows the user id and the workspace name from `auth.test`, the ack is a reaction), `chat:write.customize` (tier
 unverified; the Bot's name prefixes the text instead), Slack's AI-assistant APIs, admin/search
-scopes. `token_rotation_enabled: false` (rotation is manual revoke-and-reinstall). The
+scopes. `token_rotation_enabled: false` (rotation is manual revoke-and-reinstall).
+Enterprise Grid: a pairing code counts from the tokens' own team only; another team of the same
+organization counts only on an org-wide install (`auth.test` `is_enterprise_install`; our
+manifests set `org_deploy_enabled: false`), and then by the SENDER's organization from
+`users.info`, never the payload's `enterprise_id` (that is the installation's: a Slack Connect DM
+from outside carries ours). Without `users:read` that lookup fails and the sender counts as
+another workspace (fail closed). The
 locked-down install guide is `docs/guide/channels-slack-locked-down.md`; a gated workspace runs
 its approval flow over exactly that manifest.
 

@@ -1,5 +1,5 @@
 /**
- * @open-bots/bot-kit/channels: a Bot in Slack (M1: the owner's DM; docs/hld/channels.md). Pure:
+ * @open-bots/bot-kit/channels: a Bot in Slack and Telegram (the owner's DM; docs/hld/channels.md). Pure:
  * the launcher's gateway and host (apps/openbots/src/channels/, through kit.mjs) and bot-web share it.
  *
  *   envelope  a platform event → InboundEnvelope; the closed list of handled event types; isOwner
@@ -10,6 +10,8 @@
  *   queue     the stale gate, bursts, expiry, and every line OpenBots posts itself
  *   ping      needs-you pings and their privacy
  *   manifest  the two Slack app manifests
+ *   telegram  Bot API updates → InboundEnvelope (its closed list), /start codes, Markdown → Telegram HTML
+ *   router    `switch to <name>` / `/bot`: which reachable Bot a surface talks to
  */
 export * from "./envelope.ts";
 export * from "./frame.ts";
@@ -19,3 +21,5 @@ export * from "./session.ts";
 export * from "./queue.ts";
 export * from "./ping.ts";
 export * from "./manifest.ts";
+export * from "./telegram.ts";
+export * from "./router.ts";

@@ -129,6 +129,16 @@ describe("botChats (docs/hld/side-chats.md)", () => {
     expect(firstMessageTitle({ title: "New chat", home: false, routine: false, handoff: true, renamed: false, hadMessages: false, text: "Plan the trip" })).toBeNull();
   });
 
+  it("lists the Slack chat as a channel's, the owner's own, never a handoff (QA P3-3)", () => {
+    const slack = thread("t-slack", { title: "Slack", latestRunStartedAt: "2026-10-05T10:00:01.000Z" });
+    const listed = botChats({ projectId: "p-bot", homeThreadId: "t-home", threads: [home, slack], handoffThreads: new Map([["t-slack", "channel:slack"]]) });
+    const chat = listed.chats.find((entry) => entry.threadId === "t-slack");
+    expect(chat).toMatchObject({ channel: "slack", handoffId: null, routineId: null });
+    const grouped = groupChats(listed.chats);
+    expect(grouped.handoffs).toBeNull();
+    expect(grouped.own.map((entry) => entry.threadId)).toEqual(["t-slack"]);
+  });
+
   it("a handoff's chip waits for you while its answer (or a card there) waits for the owner, not \"running\" (design r2)", () => {
     const side = thread("t-side", { title: "Handoff from Writer", latestRunStartedAt: "2026-10-05T10:00:01.000Z", status: "running", activityRunStatus: "running" });
     const listed = botChats({ projectId: "p-bot", homeThreadId: "t-home", threads: [home, side], handoffThreads: new Map([["t-side", "ho_1"]]) });

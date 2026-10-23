@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { makeControlClient, normalizeChannelHeld, normalizeChannelsList, normalizeChannelSessionResult, normalizeSlackView } from "./index.ts";
+import { makeControlClient, normalizeChannelHeld, normalizeChannelPairingCode, normalizeChannelsList, normalizeChannelSessionResult, normalizeChannelView, normalizeSlackView, normalizeTelegramView } from "./index.ts";
 
 function fakeFetch(respond: (url: string, init: RequestInit) => Response) {
   const calls: Array<{ url: string; init: RequestInit }> = [];
@@ -34,6 +34,24 @@ const VIEW = {
   problems: [],
 };
 
+const TELEGRAM = {
+  ...VIEW,
+  surface: "telegram",
+  profile: "full",
+  tokens: { bot: "7000000001:…abcd", botId: "7000000001", username: "@ana_helper_bot", botName: "Ana" },
+  bot: { botId: "ana", name: "Ana" },
+  reachable: [{ botId: "scout", name: "Scout" }],
+  active: { botId: "scout", name: "Scout" },
+  principal: { userId: "424242", teamId: "7000000001", teamName: null, convId: "424242", pairedAt: "2026-10-22T09:00:00.000Z", userName: "@the_owner" },
+  chat: { botId: "ana", threadId: "thread-tg-ana" },
+  chats: [
+    { botId: "ana", threadId: "thread-tg-ana" },
+    { botId: "scout", threadId: "thread-tg-scout" },
+  ],
+  files: false,
+  startLink: "https://t.me/ana_helper_bot",
+};
+
 describe("control client: channels", () => {
   it("calls every channels route with its method, path and body", async () => {
     const { calls, fetch } = fakeFetch((url, init) => {
@@ -50,7 +68,7 @@ describe("control client: channels", () => {
     });
     const client = makeControlClient({ url: BASE, token: "tok", fetch });
     const list = await client.channels.list();
-    expect(list.ok && list.value.surfaces[0]?.bot?.name).toBe("Research Analyst");
+    expect(list.ok && list.value.surfaces[0]?.bot).toEqual({ botId: "research-analyst", name: "Research Analyst", gone: false });
     await client.channels.manifest("full", "Research Analyst");
     await client.channels.manifest("locked-down");
     await client.channels.saveTokens("slack", { appToken: "xapp-1", botToken: "xoxb-1" });
@@ -65,10 +83,10 @@ describe("control client: channels", () => {
     expect(armed.ok && armed.value.released).toBe(2);
     await client.channels.arm("slack", "s.abc");
     const held = await client.channels.held("slack");
-    expect(held.ok && held.value).toEqual({ messages: [{ key: "h1", text: "summarize my inbox", at: "2026-10-22T09:02:00.000Z" }], defaultChoice: "discard" });
+    expect(held.ok && held.value).toEqual({ messages: [{ key: "h1", text: "summarize my inbox", at: "2026-10-22T09:02:00.000Z", waitingFor: "session", files: [] }], defaultChoice: "discard" });
     await client.channels.held("slack", "s.a+b/c");
     await client.channels.arm("slack", "s.abc", "send");
-    await client.channels.arm("slack", undefined, "discard");
+    await client.channels.arm("slack", undefined, "discard", ["h1"]);
     await client.channels.test("slack");
     await client.channels.takeover("slack");
     const gone = await client.channels.disconnect("slack");
@@ -106,7 +124,8 @@ describe("control client: channels", () => {
     expect(body(10)).toBe(JSON.stringify({ link: "s.abc" }));
     // The held choice rides with Continue, with or without a link.
     expect(body(13)).toBe(JSON.stringify({ link: "s.abc", held: "send" }));
-    expect(body(14)).toBe(JSON.stringify({ held: "discard" }));
+    // Only the keys the owner was shown move (sec2: a message held since stays listed).
+    expect(body(14)).toBe(JSON.stringify({ held: "discard", keys: ["h1"] }));
     expect((calls[0]?.init.headers as Record<string, string>).authorization).toBe("Bearer tok");
   });
 
@@ -123,19 +142,74 @@ describe("control client: channels", () => {
     const view = normalizeSlackView({ surface: "slack" });
     expect(view).toMatchObject({ connected: false, enabled: false, profile: "locked-down", tokens: null, bot: null, principal: null, chat: null, problems: [] });
     expect(view.pairing.state).toBe("none");
+    expect(normalizeSlackView({ ...VIEW, bot: { botId: "bo", name: "Bo", gone: true } }).bot).toEqual({ botId: "bo", name: "Bo", gone: true });
     expect(view.session.limits).toEqual({ idleMs: 900_000, maxMs: 7_200_000, never: false });
     expect(view.notify.privacy).toBe("title-only");
     expect(normalizeSlackView({ ...VIEW, session: { ...VIEW.session, reason: "bogus" }, gateway: { state: "weird" } })).toMatchObject({ session: { reason: null }, gateway: { state: "off" } });
     // A candidate from a workspace OpenBots doesn't know comes without a name.
     expect(normalizeSlackView({ ...VIEW, pairing: { state: "candidate", candidate: { userId: "U9", teamId: "T9" } } }).pairing.candidate).toEqual({ userId: "U9", teamId: "T9", teamName: null });
-    const list = normalizeChannelsList({ surfaces: [VIEW, { surface: "telegram" }, null] });
-    expect(list.surfaces).toHaveLength(1);
+    const list = normalizeChannelsList({ surfaces: [VIEW, { surface: "telegram" }, { surface: "discord" }, null] });
+    expect(list.surfaces.map((surface) => surface.surface)).toEqual(["slack", "telegram"]);
+    // An M1 launcher sends no router fields and only `chat`: no other Bots, and that one chat.
+    expect(normalizeSlackView(VIEW)).toMatchObject({ reachable: [], active: null, chats: [{ botId: "research-analyst", threadId: "thread-slack" }] });
     expect(list.whatsapp.available).toBe(false);
   });
 
   it("reads the held messages and Continue's answer defensively", () => {
     expect(normalizeChannelHeld({})).toEqual({ messages: [], defaultChoice: "ask" });
-    expect(normalizeChannelHeld({ messages: [{ text: "hi" }, { key: 3 }, null], defaultChoice: "discard" })).toEqual({ messages: [{ key: "0", text: "hi", at: "" }], defaultChoice: "discard" });
-    expect(normalizeChannelSessionResult({ armed: true, released: 1 })).toEqual({ armed: true, released: 1, discarded: 0 });
+    expect(normalizeChannelHeld({ messages: [{ text: "hi" }, { key: 3 }, null], defaultChoice: "discard" })).toEqual({ messages: [{ key: "0", text: "hi", at: "", waitingFor: "session", files: [] }], defaultChoice: "discard" });
+    expect(normalizeChannelHeld({ messages: [{ text: "x", files: ["a.pdf", { name: "b.png", type: "image/png" }, { nope: 1 }] }] }).messages[0]?.files).toEqual([{ name: "a.pdf", type: null }, { name: "b.png", type: "image/png" }]);
+    expect(normalizeChannelHeld({ messages: [{ key: "k", text: "hi", waitingFor: "bot" }] }).messages[0]?.waitingFor).toBe("bot");
+    expect(normalizeChannelSessionResult({ armed: true, released: 1 })).toEqual({ armed: true, released: 1, discarded: 0, remaining: 0 });
+  });
+
+  it("reads Telegram's view: one profile, its token's fingerprint, files, the start link, the router", () => {
+    const view = normalizeTelegramView(TELEGRAM);
+    expect(view).toMatchObject({
+      surface: "telegram",
+      profile: "full",
+      tokens: { bot: "7000000001:…abcd", botId: "7000000001", username: "@ana_helper_bot", botName: "Ana" },
+      files: false,
+      startLink: "https://t.me/ana_helper_bot",
+      reachable: [{ botId: "scout", name: "Scout" }],
+      active: { botId: "scout", name: "Scout" },
+      principal: { userId: "424242", userName: "@the_owner" },
+      chats: [
+        { botId: "ana", threadId: "thread-tg-ana" },
+        { botId: "scout", threadId: "thread-tg-scout" },
+      ],
+    });
+    expect(normalizeTelegramView({ ...TELEGRAM, files: true }).files).toBe(true);
+    // Only a t.me link is a start link.
+    expect(normalizeTelegramView({ ...TELEGRAM, startLink: "https://evil.example/ana" }).startLink).toBeNull();
+    expect(normalizeTelegramView({ surface: "telegram" })).toMatchObject({ connected: false, tokens: null, files: false, startLink: null, reachable: [], active: null, chats: [] });
+    expect(normalizeTelegramView({ ...TELEGRAM, pairing: { state: "candidate", candidate: { userId: "424242", teamId: "7000000001", userName: "@the_owner" } } }).pairing.candidate).toEqual({ userId: "424242", teamId: "7000000001", teamName: null, userName: "@the_owner" });
+    expect(normalizeChannelView("telegram", TELEGRAM).surface).toBe("telegram");
+    expect(normalizeChannelView("slack", VIEW).surface).toBe("slack");
+    expect(normalizeChannelPairingCode({ code: "482913", expiresAt: "x", startLink: "https://t.me/ana_helper_bot?start=482913" })).toEqual({ code: "482913", expiresAt: "x", startLink: "https://t.me/ana_helper_bot?start=482913" });
+    expect(normalizeChannelPairingCode({ code: "482913", expiresAt: "x", startLink: "tg://nope" })).toEqual({ code: "482913", expiresAt: "x" });
+  });
+
+  it("calls Telegram's routes: one token, reachable, files, the pairing link", async () => {
+    const { calls, fetch } = fakeFetch((url, init) => {
+      if (url.endsWith("/pairing") && init.method === "POST") return json(200, { code: "482913", expiresAt: "2026-10-22T09:10:00.000Z", startLink: "https://t.me/ana_helper_bot?start=482913" });
+      if (url.endsWith("/v1/channels/telegram") && init.method === "DELETE") return json(200, { revoked: "skipped", wiped: ["token"], steps: ["Open @BotFather", "Send /revoke"] });
+      return json(200, TELEGRAM);
+    });
+    const client = makeControlClient({ url: BASE, token: "tok", fetch });
+    const saved = await client.channels.saveTokens("telegram", { botToken: "7000000001:AAAA" });
+    expect(saved.ok && saved.value.surface).toBe("telegram");
+    expect(saved.ok && saved.value.tokens?.username).toBe("@ana_helper_bot");
+    const updated = await client.channels.update("telegram", { reachable: ["scout"], files: true });
+    expect(updated.ok && updated.value.startLink).toBe("https://t.me/ana_helper_bot");
+    const code = await client.channels.startPairing("telegram");
+    expect(code.ok && code.value.startLink).toBe("https://t.me/ana_helper_bot?start=482913");
+    const confirmed = await client.channels.confirmPairing("telegram", "424242");
+    expect(confirmed.ok && confirmed.value.surface).toBe("telegram");
+    const gone = await client.channels.disconnect("telegram");
+    expect(gone.ok && gone.value).toMatchObject({ revoked: "skipped", steps: ["Open @BotFather", "Send /revoke"] });
+    expect(calls.map(route)).toEqual(["PUT /v1/channels/telegram/tokens", "PUT /v1/channels/telegram", "POST /v1/channels/telegram/pairing", "POST /v1/channels/telegram/pairing/confirm", "DELETE /v1/channels/telegram"]);
+    expect(calls[0]?.init.body).toBe(JSON.stringify({ botToken: "7000000001:AAAA" }));
+    expect(calls[1]?.init.body).toBe(JSON.stringify({ reachable: ["scout"], files: true }));
   });
 });

@@ -195,9 +195,10 @@ function assertFdIs(fd, root, segments, rootReal, { strictFolders = false } = {}
 /**
  * Reads a regular file (never through a symlink, on the way or at the name), up to `maxBytes`.
  * Null when missing. `singleLink`: refuse a file with more than one hard link (409): its other
- * name may be outside the root, so its contents are not the folder's to give out.
+ * name may be outside the root, so its contents are not the folder's to give out. `head`: read at
+ * most this many bytes from the start (a sniff), still refusing a file over `maxBytes`.
  */
-export function readManaged(root, segments, { maxBytes, allowDot = false, singleLink = false, strictFolders = false }) {
+export function readManaged(root, segments, { maxBytes, head = null, allowDot = false, singleLink = false, strictFolders = false }) {
   const target = resolveManaged(root, segments, { allowDot });
   if (!target.exists) return null;
   const rootReal = fs.realpathSync(root);
@@ -217,10 +218,11 @@ export function readManaged(root, segments, { maxBytes, allowDot = false, single
     if (!stat.isFile()) throw new GuardError(409, "not a regular file");
     if (singleLink && stat.nlink > 1) throw new GuardError(409, "the file has other hard links; refusing");
     if (stat.size > maxBytes) throw new GuardError(413, "file too large");
-    const buffer = Buffer.alloc(stat.size);
+    const size = Number.isInteger(head) && head >= 0 ? Math.min(stat.size, head) : stat.size;
+    const buffer = Buffer.alloc(size);
     let offset = 0;
-    while (offset < stat.size) {
-      const read = fs.readSync(fd, buffer, offset, stat.size - offset, offset);
+    while (offset < size) {
+      const read = fs.readSync(fd, buffer, offset, size - offset, offset);
       if (read === 0) break;
       offset += read;
     }

@@ -2251,7 +2251,7 @@ in §7.10, real-tailnet checklist §10.4. Everything still binds to 127.0.0.1; T
   bypasses through Serve, the owner check, pairing and using a phone at 390, revoke, Funnel drift;
   launcher tests `gate`, `remote`, `remoteManager`, `devices`.
 
-### 17. Channels: a Bot in a Slack DM, split on trust (Channels M1)
+### 17. Channels: a Bot in a Slack DM or a Telegram chat, split on trust (Channels M1, M2)
 
 Design: docs/hld/channels.md (decisions in PLAN "Channels design merged"); guides docs/guide/channels.md
 and docs/guide/channels-slack-locked-down.md. Code: `apps/openbots/src/channels/`, pure logic in
@@ -2314,10 +2314,35 @@ dev launcher's `OPEN_BOTS_DEV_SLACK_TEST_SERVICE` (exactly `http://127.0.0.1:<po
 port) points it at the stub for QA; a prod launcher ignores it. A `Surface` seam (`telegram.mjs`)
 keeps M2 local.
 
+**Telegram and the router (M2).** One service per surface (`createChannelsHub`): Telegram's
+gateway is the same child contract (`gateway.mjs` runs `telegramGateway.mjs` for `surface:
+"telegram"`; `telegram.mjs` the Bot API), holding only `secrets/telegram.json`. Long poll, no public
+URL: `deleteWebhook` at start, `getUpdates` timeout 30 from the persisted offset, and **journal before
+offset** (Telegram's equivalent of the ack: the offset moves past an update only after its line is
+fsync'ed; a crash in between is a redelivery `update_id` dedup drops). Its egress is exactly
+`api.telegram.org`, https on 443, through the same pinned sender, no redirects. Telegram never echoes a
+bot's own posts, but it refuses a second poller with 409: three in a row and the gateway stands down
+(`takeover` rides out 409s for 2 minutes so the other side stands down instead). Pairing is `/start`
+plus the code (the sheet's `t.me/<bot>?start=<code>` sends both) and is bound to the token's bot id:
+Telegram's principal is `{ teamId: <bot id>, userId, convId: <private chat> }`, so `isOwner` is the same
+exact match. Each surface writes its own files (`surfaceFile`: `seen-telegram.json`,
+`cursors-telegram.json`, `host-telegram.json`, `instance-telegram.lock`, …; shared files are per-surface
+keyed and Disconnect removes only its own key), so two gateways never write one file. The router lives
+in the shared host: `switch to <name>` / `/bot <name>` moves a surface's pointer (host state `active`)
+among the bound Bot and the `reachable` list the app sets (never a message); each message goes to the Bot
+current when it arrived, each Bot in its own channel chat (chats.json `<surface>` or `<surface>:<botId>`,
+all channel-class), and replies carry the Bot's name while more than one is reachable; with nothing
+reachable it is M1's path. Files out (Telegram, off by default): only files in the Bot's `out/` that the
+run's own file changes name AND the reply links, read with the files route's guards (`readOutFile`: one
+link, no symlink, 25 MB), staged under `channels/outgoing/` for `sendDocument`.
+
 **Verified offline:** launcher tests `channels-transport`, `channels-gateway` (the real gateway
-against `scripts/qa/stubs/slack.mjs`), `channels-host`, `channels-routes`; bot-kit `channels`;
-`node scripts/qa/channels-e2e.ts` (a private stack, the stub, the fake agent: §7's list).
-`scripts/qa/channels-real.ts` is the sandbox-workspace run (needs real tokens; exit 2 without).
+against `scripts/qa/stubs/slack.mjs`), `channels-host`, `channels-routes`, and for M2
+`channels-telegram` (the real gateway against `scripts/qa/stubs/telegram.mjs`), `channels-router`,
+`channels-telegram-routes`; bot-kit `channels` (Telegram's closed list in `telegram.test.ts`);
+`node scripts/qa/channels-e2e.ts` and `node scripts/qa/channels-telegram-e2e.ts` (a private stack, the
+stub, the fake agent: §7's lists). `scripts/qa/channels-real.ts [--surface telegram]` is the real run
+(needs real tokens; exit 2 without).
 
 ## Exact commands
 

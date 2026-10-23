@@ -7,6 +7,11 @@
 //   slack.url                         http://127.0.0.1:<port>   (gateway.json slackApi)
 //   slack.dm({ user, text, ts?, files?, team?, channel?, to? })   an events_api envelope (ts: now);
 //                                     kept in `history`; `to: "all"` sends a copy on every link
+//   slack.grid({ enterpriseId, install?, users? })   an Enterprise Grid workspace: every payload's
+//                                     outer `enterprise_id` is the INSTALLATION's organization (as
+//                                     Slack's is, whoever sent it); `install` is auth.test's
+//                                     is_enterprise_install; `users`: user id → their own organization
+//                                     (users.info `enterprise_user`); null turns Grid off
 //   slack.event(payload, { type? })   a raw envelope (events_api, interactive, slash_commands)
 //   slack.retry(envelopeId)           Slack's redelivery of an envelope (retry_attempt + 1)
 //   slack.botMessage({ channel, blocks, text? })   a post by "another gateway" with the same bot,
@@ -91,6 +96,8 @@ export async function startSlackStub({ port = 0, teamId = "T0STUB", teamName = "
   let origin = null;
   let roundRobin = 0;
   let downUntil = 0;
+  /** Enterprise Grid (`grid()`): `{ enterpriseId, install, users }` or null. */
+  let grid = null;
 
   const remember = (channel, message) => {
     const list = history.get(channel) ?? [];
@@ -116,7 +123,7 @@ export async function startSlackStub({ port = 0, teamId = "T0STUB", teamName = "
       accepts_response_payload: false,
       retry_attempt: 0,
       retry_reason: "",
-      payload: { token: "verification-unused", team_id: team, api_app_id: appId, event, type: "event_callback", event_id: eventId, event_time: Math.floor(Date.now() / 1000), authorizations: [{ team_id: teamId, user_id: botUserId, is_bot: true }] },
+      payload: { token: "verification-unused", team_id: team, ...(grid ? { enterprise_id: grid.enterpriseId } : {}), api_app_id: appId, event, type: "event_callback", event_id: eventId, event_time: Math.floor(Date.now() / 1000), authorizations: [{ team_id: teamId, user_id: botUserId, is_bot: true }] },
     };
   }
 
@@ -135,7 +142,12 @@ export async function startSlackStub({ port = 0, teamId = "T0STUB", teamName = "
     if (token !== botToken) return { ok: false, error: "invalid_auth" };
     switch (method) {
       case "auth.test":
-        return { ok: true, url: `https://stub.slack.com/`, team: teamName, user: "openbots", team_id: teamId, user_id: botUserId, bot_id: botId, is_enterprise_install: false };
+        return { ok: true, url: `https://stub.slack.com/`, team: teamName, user: "openbots", team_id: teamId, user_id: botUserId, bot_id: botId, ...(grid ? { enterprise_id: grid.enterpriseId } : {}), is_enterprise_install: grid?.install === true };
+      case "users.info": {
+        const org = grid?.users?.[params.user];
+        if (typeof params.user !== "string") return { ok: false, error: "user_not_found" };
+        return { ok: true, user: { id: params.user, ...(org ? { enterprise_user: { id: params.user, enterprise_id: org } } : {}) } };
+      }
       case "auth.revoke":
         revoked.push(Date.now());
         return { ok: true, revoked: true };
@@ -249,6 +261,9 @@ export async function startSlackStub({ port = 0, teamId = "T0STUB", teamName = "
       return opens;
     },
     dmChannelOf,
+    grid(value) {
+      grid = value === null ? null : { enterpriseId: value.enterpriseId, install: value.install === true, users: { ...(value.users ?? {}) } };
+    },
     /** A DM from `user` (an events_api envelope). Returns `{ envelopeId, eventId, ts, channel, delivered }`. */
     dm({ user, text = "", ts = nowTs(), files: attached, team = teamId, channel = dmChannelOf(user), to = "one", extra = {} }) {
       const event = { type: "message", channel, user, text, ts, team, channel_type: "im", event_ts: ts, ...(attached ? { files: attached, subtype: "file_share" } : {}), ...extra };

@@ -9,6 +9,8 @@
 // of that chat.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
+import fsDefault from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
@@ -71,6 +73,8 @@ function fakeT3() {
   };
   thread("home-ana");
   let serial = 0;
+  // T3 refuses a commandId it has seen on another thread (Orchestrator's CommandIdConflict).
+  const commandThreads = new Map();
   const target = {
     projection: async (id) => {
       if (!threads.has(id)) throw new Error(`no orchestration projection exists for thread ${id}`);
@@ -84,6 +88,8 @@ function fakeT3() {
     },
     pendingPreview: async () => null,
     deliver: async (input) => {
+      if (commandThreads.has(input.commandId) && commandThreads.get(input.commandId) !== input.threadId) throw new Error(`CommandIdConflict: ${input.commandId} was used on another thread`);
+      commandThreads.set(input.commandId, input.threadId);
       const t = thread(input.threadId);
       if (t.runs.some((run) => ["preparing", "starting", "running", "waiting"].includes(run.status))) throw new Error("busy: the host must not deliver into a working chat");
       if (t.messages.some((message) => message.messageId === input.messageId)) return; // T3 upserts by message id
@@ -106,8 +112,9 @@ function fakeT3() {
     body({
       launchThread: async (input) => {
         calls.push(["launchThread", input]);
-        thread("chat-slack").model = input.model;
-        return "chat-slack";
+        const id = input.projectId === "project-ana" ? "chat-slack" : `chat-slack-${input.projectId}`;
+        thread(id).model = input.model;
+        return id;
       },
     });
   const finish = (id, text, status = "completed") => {
@@ -198,7 +205,8 @@ async function setup({ armed = true, enabled = true, profile = "locked-down", bo
   // The watch's onOpen runs on the next tick.
   await new Promise((resolve) => setTimeout(resolve, 20));
   const j = journal(m.paths);
-  const posts = () => sent.filter((item) => item.op === "post").map((item) => item.text);
+  // OpenBots' own lines wear its mark ("OpenBots: …", review M2); a Bot's reply never does.
+  const posts = () => sent.filter((item) => item.op === "post").map((item) => item.text.replace(/^OpenBots: /u, ""));
   const drive = async (times = 3) => {
     for (let index = 0; index < times; index += 1) await host.tick();
   };
@@ -252,7 +260,7 @@ describe("channels host: the session", () => {
     assert.equal(links.length, 1, "one link, however many messages wait");
     assert.equal(s.host.status().held, 2);
     armSession(s.paths, "slack", OWNER);
-    assert.deepEqual(await s.host.release("send"), { released: 2, discarded: 0 });
+    assert.deepEqual(await s.host.release("send"), { released: 2, discarded: 0, remaining: 0 });
     await s.drive();
     const delivered = s.t3.calls.filter(([name]) => name === "deliver");
     assert.equal(delivered.length, 1, "the held messages go as one delivery");
@@ -521,8 +529,30 @@ describe("channels host: round 2 (reviews)", () => {
     s.t3.finish("chat-slack", "Done.");
     await s.drive();
     const reply = s.sent.find((item) => item.op === "post" && /^Done/.test(item.text));
-    assert.match(reply.blocks[0].text, /I didn't edit files: it was declined\./);
-    assert.doesNotMatch(reply.blocks[0].text, /run a command/);
+    assert.ok(reply.blocks[0].text.split("\n\n").includes("I didn't change the file: it was declined."), reply.blocks[0].text);
+    assert.doesNotMatch(reply.blocks[0].text, /run the command/);
+    s.host.stop();
+  });
+
+  it("words a declined card from its kind as a whole sentence (QA P2-1: never \"I didn't waiting for your approval\")", async () => {
+    const s = await setup();
+    s.j.owner("/approve send it");
+    await s.drive();
+    const chat = s.t3.thread("chat-slack");
+    const run = chat.runs.at(-1);
+    chat.approvals.push({ requestId: "req-c", requestKind: "command", createdAt: new Date().toISOString(), prompt: null, runId: run.id, live: true });
+    chat.questions.push({ requestId: "req-q", createdAt: new Date().toISOString(), runId: run.id, questions: [] });
+    await s.drive();
+    chat.approvals.length = 0;
+    chat.questions.length = 0;
+    chat.requests.push({ id: "req-c", kind: "command", status: "resolved", decision: "decline" }, { id: "req-q", kind: "user_input", status: "resolved", decision: "decline" });
+    s.t3.finish("chat-slack", "Okay.");
+    await s.drive();
+    const reply = s.sent.find((item) => item.op === "post" && /^Okay/.test(item.text));
+    const lines = reply.blocks[0].text.split("\n\n");
+    assert.ok(lines.includes("I didn't run the command: it was declined."), reply.blocks[0].text);
+    assert.ok(lines.includes("I didn't answer without you: it was declined."), reply.blocks[0].text);
+    assert.doesNotMatch(reply.blocks[0].text, /didn't (waiting|has|wants)/);
     s.host.stop();
   });
 
@@ -650,7 +680,7 @@ describe("channels host: round 2 (reviews)", () => {
     await s.drive();
     assert.deepEqual(s.host.held().map((entry) => entry.text), ["summarize my inbox"]);
     armSession(s.paths, "slack", OWNER);
-    assert.deepEqual(await s.host.release("discard"), { released: 0, discarded: 1 });
+    assert.deepEqual(await s.host.release("discard"), { released: 0, discarded: 1, remaining: 0 });
     await s.drive();
     assert.equal(s.t3.calls.filter(([name]) => name === "deliver").length, 0);
     s.host.stop();
@@ -668,6 +698,285 @@ describe("channels host: round 2 (reviews)", () => {
     const words = s.host.messages("ana");
     assert.equal(words.messages.length, 1);
     assert.equal(words.messages[0].text, "remember me");
+    s.host.stop();
+  });
+});
+
+describe("channels host: polish (QA P2-2, P3-4, sec2 remaining, design notes)", () => {
+  it("holds what comes in once the bound Bot is deleted: one honest line, no silence, nothing expires; Send/Discard once a Bot is picked", async () => {
+    const s = await setup();
+    Bots.removeBotState(s.paths, "ana");
+    s.j.owner("are you there?");
+    s.j.owner("hello?");
+    await s.drive();
+    assert.equal(s.t3.calls.filter(([name]) => name === "deliver").length, 0);
+    assert.deepEqual(s.posts(), ["The Bot this DM talked to is gone; pick another in the app."], "one line, however many wait");
+    assert.deepEqual(s.host.held().map((entry) => [entry.text, entry.waitingFor]), [["are you there?", "bot"], ["hello?", "bot"]]);
+    // Six hours later they still wait (held, not queued: no expiry line).
+    s.clock.offset = 7 * 60 * 60_000;
+    armSession(s.paths, "slack", OWNER, Date.now() + s.clock.offset);
+    s.j.owner("still?");
+    await s.drive();
+    assert.equal(s.host.held().length, 3);
+    assert.ok(!s.posts().some((text) => /in time/.test(text)), "no expiry");
+    assert.equal(s.posts().filter((text) => /is gone/.test(text)).length, 1);
+    // The owner sees the list, then picks (back on the real clock: 7-hour-old messages would go through the stale gate): only the shown keys move.
+    s.clock.offset = 0;
+    const shown = s.host.held().slice(0, 2).map((entry) => entry.key);
+    assert.deepEqual(await s.host.release("send", shown), { released: 2, discarded: 0, remaining: 1 });
+    assert.deepEqual(s.host.held().map((entry) => entry.text), ["still?"]);
+    s.host.stop();
+  });
+
+  it("removes a deleted Bot's Slack binding and the owner's words with it", async () => {
+    const s = await setup();
+    s.j.owner("remember me");
+    await s.drive();
+    s.t3.finish("chat-slack", "Okay.");
+    await s.drive();
+    assert.equal(s.host.messages("ana").messages.length, 1);
+    assert.equal(s.host.channelChats().length, 1);
+    assert.deepEqual(await s.host.botDeleted("ana"), { chats: 1, messages: 1 });
+    assert.deepEqual(s.host.messages("ana"), { threadId: null, threadIds: [], messages: [] });
+    assert.equal(s.host.channelChats().length, 0);
+    assert.doesNotMatch(fs.readFileSync(path.join(s.paths.channelsDir, "words.json"), "utf8"), /remember me/);
+    assert.deepEqual(await s.host.botDeleted("someone-else"), { chats: 0, messages: 0 });
+    s.host.stop();
+  });
+
+  it("acknowledges a message that arrives while a card waits, once per card", async () => {
+    const s = await setup();
+    s.j.owner("/approve send it");
+    await s.drive();
+    const t = s.t3.thread("chat-slack");
+    t.runs.at(-1).status = "waiting";
+    t.approvals.push({ requestId: "req-7", requestKind: "command", createdAt: new Date().toISOString(), prompt: null, runId: t.runs.at(-1).id, live: true });
+    await s.drive();
+    s.j.owner("also, the other thing");
+    s.j.owner("and one more");
+    await s.drive();
+    assert.deepEqual(s.posts().filter((text) => text.startsWith("Waiting for you in the app")), ["Waiting for you in the app: Ana asked you something there. This message goes to it once you answer."]);
+    s.host.stop();
+  });
+
+  it("notes a code from another workspace for the app, never as a wrong code", async () => {
+    const s = await setup();
+    await startPairing(s.paths, "slack");
+    const journalFile = path.join(s.paths.channelsDir, "journal", "slack.jsonl");
+    fs.appendFileSync(journalFile, `${JSON.stringify({ v: 1, seq: 1, receivedAt: new Date().toISOString(), key: "slack:dropped:x:1", kind: "foreign-code" })}\n`);
+    await s.drive();
+    const pairing = readPairing(s.paths, "slack");
+    assert.equal(pairing.attempts, 0);
+    assert.equal(typeof pairing.foreignAt, "string");
+    assert.equal(s.host.status().counts.dropped, 0);
+    s.host.stop();
+  });
+
+  it("touches the idle clock on the Bot's reply too, never re-arming a session that ended", async () => {
+    const s = await setup();
+    s.j.owner("hello");
+    await s.drive();
+    const before = readSession(s.paths, "slack").lastActiveAt;
+    s.clock.offset = 60_000;
+    s.t3.finish("chat-slack", "Hi.");
+    await s.drive();
+    assert.ok(Date.parse(readSession(s.paths, "slack").lastActiveAt) >= Date.parse(before) + 59_000, "the reply moved it");
+    // Ended meanwhile (idle past its limit): the reply doesn't bring it back.
+    s.j.owner("again");
+    await s.drive();
+    const ended = readSession(s.paths, "slack").lastActiveAt;
+    s.clock.offset = 60_000 + 60 * 60_000;
+    s.t3.finish("chat-slack", "Later.");
+    await s.drive();
+    assert.equal(readSession(s.paths, "slack").lastActiveAt, ended);
+    s.host.stop();
+  });
+
+  it("derives a delivery's post ids from it: the same reply after a crash is one outbox item", async () => {
+    const s = await setup();
+    s.j.owner("hello");
+    await s.drive();
+    const hostFile = path.join(s.paths.channelsDir, "host.json");
+    const saved = fs.readFileSync(hostFile, "utf8");
+    s.t3.finish("chat-slack", "Hi there.");
+    await s.drive();
+    const replies = () => JSON.parse(fs.readFileSync(path.join(s.paths.channelsDir, "outbox.json"), "utf8")).items.filter((item) => /Hi there/.test(item.text ?? ""));
+    assert.equal(replies().length, 1);
+    // A crash before the host recorded the reply: host.json is from before it; the next tick posts it again.
+    fs.writeFileSync(hostFile, saved);
+    await s.drive();
+    assert.equal(replies().length, 1, "one item, one id: the gateway's sent.json posts it once");
+    assert.equal(new Set(s.sent.filter((item) => /Hi there/.test(item.text ?? "")).map((item) => item.id)).size, 1);
+    s.host.stop();
+  });
+
+  it("names a held file by what its bytes are, never Slack's claimed type (security review 1, S2)", async () => {
+    const s = await setup({ armed: false });
+    const dir = path.join(s.paths.channelsDir, "incoming", "D1-1");
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(dir, "1-report.pdf"), "<html><script>x</script>", { mode: 0o600 });
+    s.j.owner("see this", { files: [{ id: "F1", name: "report.pdf", size: 24, mime: "application/pdf", path: "incoming/D1-1/1-report.pdf" }] });
+    await s.drive();
+    assert.deepEqual(s.host.held()[0].files, [{ name: "report.pdf", type: "text/plain" }]);
+    s.host.stop();
+  });
+});
+
+/** A second Bot, Bea, in its own project (what the owner picks after Ana is deleted). */
+function addBea(s) {
+  const folder = path.join(s.layout.projectsDir, "bea");
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, "bot.json"), JSON.stringify({ name: "Bea" }));
+  const ana = Bots.storedBotState(s.paths, "ana") ?? null;
+  Bots.putBotState(s.paths, "bea", { ...(ana ?? {}), slug: "bea", projectId: "project-bea", workspaceRoot: folder, homeThreadId: "home-bea", placement: { section: null, pinned: true, hidden: false, label: "Bea" }, install: { source: { kind: "authored" }, specId: "bea", version: "1.0.0", installedAt: "2026-10-02T00:00:00.000Z", baseFiles: {} }, createdAt: "2026-10-02T00:00:00.000Z", updatedAt: "2026-10-02T00:00:00.000Z" });
+  s.t3.thread("home-bea");
+  return Bots.botIdentity(s.paths, "bea");
+}
+
+async function pick(s, botId, identity) {
+  const config = await readChannelsConfig(s.paths);
+  config.surfaces.slack = { ...config.surfaces.slack, botId, botIdentity: identity };
+  writeChannelsConfig(s.paths, config);
+}
+
+describe("channels host: fix forward (post-merge review of the polish)", () => {
+  it("P1: a run the Bot's delete cut off reaches the next Bot after Review → Send (a fresh delivery id per chat: no CommandIdConflict)", async () => {
+    const s = await setup();
+    const beaIdentity = addBea(s);
+    s.j.owner("hello");
+    await s.drive();
+    assert.equal(s.t3.calls.filter(([name]) => name === "deliver").length, 1);
+    // Ana is deleted mid-run: the delivery fails, its message waits for the next Bot.
+    s.t3.threads.delete("chat-slack");
+    Bots.removeBotState(s.paths, "ana");
+    await s.host.botDeleted("ana");
+    await s.drive();
+    assert.deepEqual(s.host.held().map((entry) => [entry.text, entry.waitingFor]), [["hello", "bot"]]);
+    // Bea is picked; Review → Send with the shown keys.
+    await pick(s, "bea", beaIdentity);
+    assert.deepEqual(await s.host.release("send", s.host.held().map((entry) => entry.key)), { released: 1, discarded: 0, remaining: 0 });
+    await s.drive();
+    const delivers = s.t3.calls.filter(([name]) => name === "deliver").map(([, input]) => input);
+    const last = delivers.at(-1);
+    assert.equal(last.threadId, "chat-slack-project-bea");
+    assert.notEqual(last.commandId, delivers[0].commandId, "a new chat, a new command id");
+    assert.equal(s.t3.thread("chat-slack-project-bea").runs.length, 1, "T3 took it: the run started");
+    s.t3.finish("chat-slack-project-bea", "Hi, Bea here.");
+    await s.drive();
+    assert.ok(s.posts().some((text) => /Bea here/.test(text)), "the reply arrives");
+    assert.ok(!s.posts().some((text) => /couldn't finish/i.test(text)));
+    // The ⏳ goes on again for the new delivery (its own outbox keys), and comes off.
+    const reacts = s.sent.filter((item) => item.op === "react");
+    assert.equal(new Set(reacts.map((item) => item.id)).size, 2);
+    assert.equal(new Set(s.sent.filter((item) => item.op === "unreact").map((item) => item.id)).size, 2);
+    s.host.stop();
+  });
+
+  it("P2: a deleted Bot leaves none of the owner's words in host.json or the journal (what waits for the next Bot stays)", async () => {
+    const s = await setup();
+    s.j.owner("my secret plans");
+    await s.drive();
+    s.t3.finish("chat-slack", "Noted.");
+    await s.drive();
+    s.j.owner("cut off mid-run");
+    await s.drive();
+    const hostFile = path.join(s.paths.channelsDir, "host.json");
+    const journalFile = path.join(s.paths.channelsDir, "journal", "slack.jsonl");
+    assert.match(fs.readFileSync(hostFile, "utf8"), /my secret plans/);
+    assert.match(fs.readFileSync(journalFile, "utf8"), /my secret plans/);
+    Bots.removeBotState(s.paths, "ana");
+    await s.host.botDeleted("ana");
+    await s.drive();
+    const hostText = fs.readFileSync(hostFile, "utf8");
+    const journalText = fs.readFileSync(journalFile, "utf8");
+    assert.doesNotMatch(hostText, /my secret plans/, "the record's text and the delivery's frame");
+    assert.doesNotMatch(journalText, /my secret plans|cut off mid-run/);
+    // The journal keeps its keys (dedup still collapses Slack's redelivery), never the words.
+    assert.equal(journalText.trim().split("\n").filter((raw) => JSON.parse(raw).kind === "redacted").length, 2);
+    // The run the delete cut off is the owner's to Review for the next Bot: its text stays until then.
+    assert.deepEqual(s.host.held().map((entry) => entry.text), ["cut off mid-run"]);
+    assert.doesNotMatch(hostText.replace(/cut off mid-run/g, ""), /"text":"[^"]/, "no other owner text, no frame");
+    s.host.stop();
+  });
+
+  it("P3: posts no new continue link while the session is armed (a Continue left one held)", async () => {
+    const s = await setup({ armed: false });
+    s.j.owner("first");
+    await s.drive();
+    const links = () => s.posts().filter((text) => /channels\/continue/.test(text)).length;
+    assert.equal(links(), 1);
+    // The owner reads the list (just "first"); "second" comes in before they press Send.
+    const shown = s.host.held().map((entry) => entry.key);
+    s.j.owner("second");
+    await s.drive();
+    armSession(s.paths, "slack", OWNER);
+    assert.deepEqual(await s.host.release("send", shown), { released: 1, discarded: 0, remaining: 1 });
+    await s.drive();
+    assert.equal(links(), 1, "armed: the app lists the one left for Review");
+    s.host.stop();
+  });
+
+  it("P3: a new DM waits behind older held messages once another Bot is picked; Send runs them in order", async () => {
+    const s = await setup();
+    const beaIdentity = addBea(s);
+    Bots.removeBotState(s.paths, "ana");
+    s.j.owner("one");
+    s.j.owner("two");
+    await s.drive();
+    await pick(s, "bea", beaIdentity);
+    s.j.owner("three");
+    await s.drive();
+    assert.equal(s.t3.calls.filter(([name]) => name === "deliver").length, 0, "three never jumps the queue");
+    assert.deepEqual(s.host.held().map((entry) => [entry.text, entry.waitingFor]), [["one", "bot"], ["two", "bot"], ["three", "bot"]]);
+    await s.host.release("send", s.host.held().map((entry) => entry.key));
+    await s.drive();
+    const [deliver] = s.t3.calls.filter(([name]) => name === "deliver").map(([, input]) => input);
+    assert.ok(deliver.text.indexOf("one") < deliver.text.indexOf("two") && deliver.text.indexOf("two") < deliver.text.indexOf("three"), "one turn, oldest first");
+    s.host.stop();
+  });
+
+  it("P3: lists a held file's type from its head (64 KB), never reading the whole file", async () => {
+    const s = await setup({ armed: false });
+    const dir = path.join(s.paths.channelsDir, "incoming", "D1-2");
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const big = Buffer.alloc(5 * 1024 * 1024, 0x61);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(big);
+    fs.writeFileSync(path.join(dir, "1-a.png"), big, { mode: 0o600 });
+    s.j.owner("pics", { files: [{ id: "F1", name: "a.png", size: big.length, mime: "image/png", path: "incoming/D1-2/1-a.png" }, { id: "F2", name: "a.png", size: big.length, mime: "image/png", path: "incoming/D1-2/1-a.png" }] });
+    await s.drive();
+    const realRead = fsDefault.readSync;
+    let read = 0;
+    fsDefault.readSync = (fd, buffer, ...rest) => {
+      const n = realRead(fd, buffer, ...rest);
+      read += n;
+      return n;
+    };
+    syncBuiltinESMExports();
+    try {
+      assert.deepEqual(s.host.held()[0].files, [{ name: "a.png", type: "image/png" }, { name: "a.png", type: "image/png" }]);
+    } finally {
+      fsDefault.readSync = realRead;
+      syncBuiltinESMExports();
+    }
+    assert.ok(read <= 2 * (64 * 1024 + 1) + 64 * 1024, `read ${read} bytes for two 5 MB files`);
+    s.host.stop();
+  });
+
+  it("P1: pairs across an organization only on an org-wide install (a workspace install on Grid is its team alone)", async () => {
+    const s = await setup();
+    const config = await readChannelsConfig(s.paths);
+    config.surfaces.slack = { ...config.surfaces.slack, team: { id: "T1", name: "Acme", enterpriseId: "E1", enterpriseInstall: false } };
+    writeChannelsConfig(s.paths, config);
+    await startPairing(s.paths, "slack");
+    s.j.pairing(true, { teamId: "T_HOME", enterpriseId: "E1", userId: "U7", convId: "D7" });
+    s.j.pairing(false, { teamId: "T_HOME", enterpriseId: "E1", userId: "U7", convId: "D7" });
+    await s.drive(1);
+    assert.deepEqual([readPairing(s.paths).state, readPairing(s.paths).attempts], ["open", 0], "another team's codes neither pair nor burn");
+    config.surfaces.slack.team.enterpriseInstall = true;
+    writeChannelsConfig(s.paths, config);
+    s.j.pairing(true, { teamId: "T_HOME", enterpriseId: "E1", userId: "U7", convId: "D7" });
+    await s.drive(1);
+    assert.equal(readPairing(s.paths).state, "candidate");
     s.host.stop();
   });
 });

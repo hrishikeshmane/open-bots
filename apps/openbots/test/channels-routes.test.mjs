@@ -151,9 +151,9 @@ describe("route completeness, layer 3: the gateway holds no server credential", 
 
   it("the service's gateway config and its IPC carry no bearer, whatever is configured", async () => {
     const text = fs.readFileSync(path.join(CHANNELS, "service.mjs"), "utf8");
-    // What the service sends the gateway: reload, send (an outbox item), stop. Nothing else.
+    // What the service sends the gateway: reload, send (an outbox item), stop, redact (no payload: redact.json). Nothing else.
     const sent = [...text.matchAll(/send\(\{\s*type:\s*"([a-z-]+)"/g)].map((match) => match[1]);
-    assert.deepEqual([...new Set(sent)].sort(), ["reload", "send", "stop"]);
+    assert.deepEqual([...new Set(sent)].sort(), ["redact", "reload", "send", "stop"]);
     assert.doesNotMatch(text, /session\.token\(\)|controlToken|readControlToken/);
   });
 });
@@ -205,7 +205,7 @@ describe("channel routes", () => {
     const service = {
       reload: async () => reloads.push(Date.now()),
       status: () => ({ state: "off", detail: null, since: null, other: null }),
-      host: { status: () => ({ held: heldNow.length, counts: { dropped: 0, delivered: 0, repliedToday: 0 } }), channelChats: () => [], postLine: async (text) => posted.push(text), held: () => heldNow, release: async (choice) => { const n = heldNow.length; heldNow.length = 0; released.push(choice); return choice === "send" ? { released: n, discarded: 0 } : { released: 0, discarded: n }; }, nudge: () => {}, messages: () => ({ threadId: null, messages: [] }) },
+      host: { status: () => ({ held: heldNow.length, counts: { dropped: 0, delivered: 0, repliedToday: 0 } }), channelChats: () => [], postLine: async (text) => posted.push(text), held: () => heldNow, release: async (choice, keys = null) => { const moving = heldNow.filter((entry) => keys === null || keys.includes(entry.key)); const kept = heldNow.filter((entry) => !moving.includes(entry)); heldNow.length = 0; heldNow.push(...kept); released.push(keys === null ? choice : [choice, keys]); const n = moving.length; return choice === "send" ? { released: n, discarded: 0, remaining: kept.length } : { released: 0, discarded: n, remaining: kept.length }; }, nudge: () => {}, messages: () => ({ threadId: null, messages: [] }) },
       takeover: async () => {},
       disconnect: async () => ({ revoked: "ok", wiped: [], steps: [] }),
     };
@@ -368,9 +368,49 @@ describe("channel routes", () => {
     await s.send("PUT", "/v1/channels/slack", { profile: "full" });
     s.heldNow.push({ key: "k2", text: "and this", at: new Date().toISOString(), files: [] });
     assert.equal((await s.send("POST", "/v1/channels/slack/session", {}, { remote: false, device: null })).body.code, "held_choice_required");
-    const sent = await s.send("POST", "/v1/channels/slack/session", { held: "send" }, { remote: false, device: null });
+    const sent = await s.send("POST", "/v1/channels/slack/session", { held: "send", keys: ["k2"] }, { remote: false, device: null });
     assert.equal(sent.body.released, 1);
     assert.equal((await s.send("POST", "/v1/channels/slack/session", { held: "maybe" })).status, 400);
+  });
+
+  it("moves only the held messages the owner was shown (sec2: one held since stays listed)", async () => {
+    const s = await setup();
+    writeOwner(s.paths, "slack", { surface: "slack", kind: "owner", teamId: "T1", userId: "U1", convId: "D1", pairedAt: new Date().toISOString() });
+    await s.send("PUT", "/v1/channels/slack", { profile: "full" });
+    s.heldNow.push({ key: "k1", text: "shown", at: new Date().toISOString(), files: [] }, { key: "k2", text: "came in since", at: new Date().toISOString(), files: [] });
+    const armed = await s.send("POST", "/v1/channels/slack/session", { held: "send", keys: ["k1"] });
+    assert.deepEqual(armed.body, { armed: true, released: 1, discarded: 0, remaining: 1 });
+    assert.deepEqual(s.released, [["send", ["k1"]]]);
+    assert.deepEqual(s.heldNow.map((entry) => entry.key), ["k2"]);
+    assert.equal((await s.send("POST", "/v1/channels/slack/session", { held: "send", keys: "k1" })).status, 400);
+    assert.equal((await s.send("POST", "/v1/channels/slack/session", { held: "send", keys: [1] })).status, 400);
+    // Send without the shown keys would release everything held, one never shown too: refused, nothing moves.
+    const bare = await s.send("POST", "/v1/channels/slack/session", { held: "send" });
+    assert.deepEqual([bare.status, bare.body.code], [400, "keys_required"]);
+    assert.deepEqual(s.heldNow.map((entry) => entry.key), ["k2"]);
+    assert.equal(s.released.length, 1);
+  });
+
+  it("says the bound Bot is gone, by the name it had, and won't turn on for it (QA P2-2)", async () => {
+    const s = await setup();
+    await s.send("PUT", "/v1/channels/slack/tokens", { appToken: APP, botToken: BOT });
+    const stored = await readChannelsConfig(s.paths);
+    stored.surfaces.slack = { ...stored.surfaces.slack, botId: "bo", botIdentity: "id-bo", botName: "Bo", transitAccepted: true };
+    fs.writeFileSync(path.join(s.paths.channelsDir, "config.json"), JSON.stringify({ version: 1, surfaces: stored.surfaces }));
+    writeOwner(s.paths, "slack", { surface: "slack", kind: "owner", teamId: "T1", userId: "U1", convId: "D1", pairedAt: new Date().toISOString() });
+    const view = (await s.send("GET", "/v1/channels")).body.surfaces[0];
+    assert.deepEqual(view.bot, { botId: "bo", name: "Bo", gone: true });
+    assert.ok(!view.problems.some((problem) => /gone/.test(problem)), "said on the row, not in a line under Tokens");
+    assert.equal((await s.send("PUT", "/v1/channels/slack", { enabled: true })).body.code, "no_bot");
+  });
+
+  it("names a workspace mismatch: paired in one, tokens for another (security review 1, residual)", async () => {
+    const s = await setup();
+    await s.send("PUT", "/v1/channels/slack/tokens", { appToken: APP, botToken: BOT });
+    writeOwner(s.paths, "slack", { surface: "slack", kind: "owner", teamId: "T_OLD", teamName: "Globex", userId: "U1", convId: "D1", pairedAt: new Date().toISOString() });
+    assert.deepEqual((await s.send("GET", "/v1/channels")).body.surfaces[0].workspaceMismatch, { pairedIn: "Globex", tokensFor: "Acme" });
+    writeOwner(s.paths, "slack", { surface: "slack", kind: "owner", teamId: "T1", userId: "U1", convId: "D1", pairedAt: new Date().toISOString() });
+    assert.equal((await s.send("GET", "/v1/channels")).body.surfaces[0].workspaceMismatch, null);
   });
 
   it("voids every unused link when the session is re-armed", async () => {

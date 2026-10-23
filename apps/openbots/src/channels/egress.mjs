@@ -1,6 +1,7 @@
-// Outbound HTTP for the Slack gateway (docs/hld/channels.md §3.1), the channels' only door out.
+// Outbound HTTP for the channel gateways (docs/hld/channels.md §3.1), the channels' only door out.
 // It wraps notify/egress.mjs (`resolveServer`'s address checks and DNS pinning) with a host
-// allowlist, so a token-bearing request can only ever reach Slack:
+// allowlist per surface, so a token-bearing request can only ever reach its platform (Telegram:
+// exactly `api.telegram.org`, https on 443, through the same pinned sender: `telegramRequest`):
 //
 //   - hosts `slack.com` and `*.slack.com` only (`files.slack.com` and the Socket Mode
 //     `wss-*.slack.com` included; `slack.com.evil.com` is not), https/wss on 443 only, no
@@ -25,6 +26,8 @@ export { EgressError };
 
 /** Ports the dev test origin may never be: the user's T3 (3773/3774), the launcher's own, the dev stack's. */
 const REFUSED_TEST_PORTS = new Set([3773, 3774, 4773, 4779, 5174, 5284, 5384, 5484, ...LAUNCHER_DEFAULT_PORTS]);
+/** The channels' file cap, in and out, on every surface (Telegram's bot downloads stop at 20 MB before it). */
+export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 /** A JSON answer from the Web API is small; the gateway's history page is the biggest. */
 export const MAX_JSON_BYTES = 2 * 1024 * 1024;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
@@ -155,7 +158,7 @@ function once(target, { method, path, headers, body, timeoutMs, maxBytes, sink }
       request.destroy();
       finish(reject, new EgressError(`no answer within ${Math.round(timeoutMs / 1000)} s`, "timeout"));
     }, Math.max(1, timeoutMs));
-    request.on("error", (error) => finish(reject, error instanceof EgressError ? error : new EgressError(`could not reach Slack (${error?.code ?? error?.message ?? "error"})`, "network")));
+    request.on("error", (error) => finish(reject, error instanceof EgressError ? error : new EgressError(`could not reach ${target.host} (${error?.code ?? error?.message ?? "error"})`, "network")));
     request.end(payload);
   });
 }
@@ -192,4 +195,43 @@ export async function slackRequest(value, { method = "GET", headers = {}, body, 
     }
     checked = next;
   }
+}
+
+// ---- Telegram (M2): exactly api.telegram.org --------------------------------------------------
+
+export const TELEGRAM_HOST = "api.telegram.org";
+
+/**
+ * A URL the Telegram gateway may request: `{ url, kind: "telegram" | "test", host, port, path }`.
+ * Exactly `https://api.telegram.org` (no other name, no subdomain, port 443, no userinfo), or the
+ * dev test origin. Throws EgressError: bad_url, not_telegram, https_required.
+ */
+export function checkTelegramUrl(value, { testOrigin = null } = {}) {
+  let url;
+  try {
+    url = value instanceof URL ? value : new URL(String(value));
+  } catch {
+    throw new EgressError("not a URL", "bad_url", "not_url");
+  }
+  if (url.username || url.password) throw new EgressError("no credentials in a Telegram URL", "bad_url", "credentials");
+  const path = `${url.pathname || "/"}${url.search}`;
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  if (testOrigin !== null && url.protocol === "http:" && host === "127.0.0.1" && Number(url.port) === testOrigin.port) return { url, kind: "test", host, port: testOrigin.port, path };
+  if (host.toLowerCase() !== TELEGRAM_HOST) throw new EgressError(`${host || "that URL"} isn't Telegram; the gateway talks only to ${TELEGRAM_HOST}`, "not_telegram", "host");
+  if (url.protocol !== "https:") throw new EgressError("Telegram is reached over https only", "https_required", "scheme");
+  if (url.port !== "" && url.port !== "443") throw new EgressError("Telegram is reached on port 443 only", "not_telegram", "port");
+  return { url, kind: "telegram", host: TELEGRAM_HOST, port: 443, path };
+}
+
+/**
+ * One request to Telegram (or the test origin), through the same pinned sender as Slack's: `{
+ * status, headers, body, bytes, url }`. Redirects are refused outright (the Bot API never sends
+ * one; a file download is a plain GET). `sink`: stream the body, still capped by `maxBytes`.
+ */
+export async function telegramRequest(value, { method = "GET", headers = {}, body, testOrigin = null, lookup, timeoutMs = 15_000, maxBytes = MAX_JSON_BYTES, sink } = {}) {
+  const checked = checkTelegramUrl(value, { testOrigin });
+  const target = checked.kind === "test" ? await resolveSlackTarget(checked) : await resolveServer({ url: new URL(`https://${checked.host}`), host: checked.host, port: 443, path: "" }, { allowPrivate: false, ...(lookup ? { lookup } : {}) });
+  const result = await once(target, { method, path: checked.path, headers, body, timeoutMs, maxBytes, sink });
+  if (result.redirect) throw new EgressError("Telegram sent a redirect; refused", "redirect_refused", "host");
+  return { ...result, url: checked.url.href };
 }

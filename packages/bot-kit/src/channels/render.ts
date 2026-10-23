@@ -14,7 +14,12 @@
  * fallback; every block's id carries the gateway's nonce (`blockIdPrefix`), the two-gateway
  * detector's tag. Pure.
  */
+import type { ThreadPendingPreview } from "@open-bots/t3-adapter/types";
+
+import { classifyConnectorTool, connectorTool } from "../chat/connectors.ts";
+import { isComputerConfirm } from "../chat/computer.ts";
 import { replyBlocks } from "../chat/fenced.ts";
+import { OWN_MARK_LINE } from "./queue.ts";
 
 export const REPLY_CAP = 3500;
 /** Slack's own limit on a `markdown` block's text. */
@@ -23,9 +28,65 @@ export const READ_THE_REST = "Read the rest in the app";
 
 /** A card of the run, as the reply names it. */
 export interface CardNote {
-  /** What it asked, in a few words ("run a command", "send an email"). */
-  readonly title: string;
+  /** What the Bot would have done, as a verb phrase after "I didn't" (`cardAction`: "run the command"). */
+  readonly action: string;
   readonly state: "waiting" | "declined";
+}
+
+/**
+ * What a card would have done, as a verb phrase that reads after "I didn't …" ("run the command",
+ * "change the file", "send it"). From the card's kind (T3's request kind, either spelling) and, when
+ * the card was read, the tool's name and source in `preview` (never its input: "send it", not to
+ * whom). Built for the sentence, never derived from notify's title.
+ */
+export function cardAction(kind: string | null | undefined, preview?: ThreadPendingPreview | null): string {
+  const web = preview?.web ?? null;
+  if (web === "fetch") return "fetch the page";
+  if (web === "search") return "search the web";
+  if (web === "web") return "use the web";
+  const tool = preview?.tool ?? null;
+  if (tool?.kind === "tool") {
+    const source = tool.toolSource?.key ?? null;
+    if (isComputerConfirm(tool.toolName, source)) return "use the browser";
+    const connector = connectorTool(tool.toolName, source);
+    if (connector !== null) {
+      switch (classifyConnectorTool(connector)) {
+        case "outbound":
+          return "send it";
+        case "destructive":
+          return "delete it";
+        case "read":
+          return "read from the app";
+        default:
+          return "use the app";
+      }
+    }
+    return "use the tool";
+  }
+  if (tool?.kind === "command") return "run the command";
+  if (tool?.kind === "file_change") return "change the file";
+  if (preview?.requestKind === "mcp-elicitation") return preview.appName === "computer" ? "use the browser" : "use the app";
+  switch (kind) {
+    case "command":
+      return "run the command";
+    case "file-change":
+    case "file_change":
+      return "change the file";
+    case "file-read":
+    case "file_read":
+      return "read the file";
+    case "mcp-elicitation":
+      return "use the app";
+    case "dynamic_tool_call":
+      return "use the tool";
+    case "user_input":
+    case "user-input":
+      return "answer without you";
+    case "auth_refresh":
+      return "sign in again";
+    default:
+      return "go ahead";
+  }
 }
 
 export interface RenderedReply {
@@ -63,6 +124,9 @@ const SECRET_PATTERNS: ReadonlyArray<readonly [pattern: RegExp, label: string]> 
   [/\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{20,}/gu, "a GitHub token"],
   [/\b[Bb]earer\s+[A-Za-z0-9._~+/=-]{16,}/gu, "a bearer token"],
   [/(?:~|\/(?:home|Users|root)\/[^\s/]+)\/(?:\.ssh|\.aws|\.gnupg|\.config\/gh|\.netrc|\.git-credentials|\.claude\/\.credentials\.json|\.docker\/config\.json|\.kube\/config)[^\s)\]]*/gu, "a secret file's path"],
+  // OpenBots' own state (prod ~/.openbots, dev ~/opne-bots-dev): tokens, keys, sessions, the server's
+  // home. Not projects/ or rooms/ (Bot folders, whose files a reply may name on purpose).
+  [/(?:~|(?:\/local)?\/(?:home|Users)\/[^\s/]+|\/root)\/(?:\.openbots|opne-bots-dev)\/(?:channels|control|notifications|executor|bots-state|secrets|run|logs|home|t3|t3home|runtime|tools|compat|bot-tmp|codex-bots-tmp)(?:\/[^\s)\]]*)?/gu, "an OpenBots state path"],
 ];
 
 export function maskSecrets(text: string): { readonly text: string; readonly masked: number } {
@@ -83,10 +147,22 @@ export function maskSecrets(text: string): { readonly text: string; readonly mas
  * file in the Bot's folder, `out/report.pdf`) becomes "there's a file for you in the app" (it
  * would be a broken relative link in Slack).
  */
-export function channelLinks(text: string): string {
+export function channelLinks(text: string, attached: ReadonlyArray<string> = []): string {
+  // A file sent with the reply (Telegram's files out: `attached`, the link targets) says so instead.
+  const where = (url: string) => (attached.includes(url) ? "(sent below)" : "(there's a file for you in the app)");
   return text
-    .replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/gu, (_all, alt: string, url: string) => (/^https?:\/\//iu.test(url) ? `[${alt.trim() || "image"}](${url})` : "(there's a file for you in the app)"))
-    .replace(/(?<!!)\[([^\]]+)\]\(([^)\s]+)[^)]*\)/gu, (all, label: string, url: string) => (/^(https?:|mailto:)/iu.test(url) ? all : `${label} (there's a file for you in the app)`));
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/gu, (_all, alt: string, url: string) => (/^https?:\/\//iu.test(url) ? `[${alt.trim() || "image"}](${url})` : where(url)))
+    .replace(/(?<!!)\[([^\]]+)\]\(([^)\s]+)[^)]*\)/gu, (all, label: string, url: string) => (/^(https?:|mailto:)/iu.test(url) ? all : `${label} ${where(url)}`));
+}
+
+/** The link targets in a reply that aren't web or mail links (files in the Bot's folder: `out/report.pdf`), in order, each once. */
+export function replyFileLinks(text: string): ReadonlyArray<string> {
+  const out: Array<string> = [];
+  for (const match of text.matchAll(/!?\[[^\]]*\]\(([^)\s]+)[^)]*\)/gu)) {
+    const url = match[1]!;
+    if (!/^[a-z][a-z0-9+.-]*:/iu.test(url) && !out.includes(url)) out.push(url);
+  }
+  return out;
 }
 
 /** `text` cut to `cap` characters at a paragraph boundary (else a line, else a word), and whether it was. */
@@ -110,6 +186,8 @@ export function renderReply(
     readonly cap?: number;
     /** The run ended without finishing (failed, stopped): what it wrote so far is posted with a note. */
     readonly failed?: boolean;
+    /** Link targets of files sent with the reply (Telegram's files out): named "sent below". */
+    readonly attached?: ReadonlyArray<string>;
   },
 ): RenderedReply {
   const blocks = replyBlocks(reply, { streaming: false });
@@ -120,8 +198,10 @@ export function renderReply(
   }
   let text = parts.join("\n\n").replace(/\n{3,}/gu, "\n\n").trim();
   if (text === "NO_REPLY") text = "";
-  text = channelLinks(maskSecrets(text).text);
-  const notes = (options.cards ?? []).map((card) => (card.state === "declined" ? `I didn't ${card.title}: it was declined.` : `I'm waiting for you to answer in the app: ${card.title}.`));
+  text = channelLinks(maskSecrets(text).text, options.attached ?? []);
+  // A reply that writes OpenBots' mark ("OpenBots: Now talking to Ana.") is quoted: only OpenBots' own lines wear it.
+  text = text.replace(OWN_MARK_LINE, "> ");
+  const notes = (options.cards ?? []).map((card) => (card.state === "declined" ? `I didn't ${card.action}: it was declined.` : "I'm waiting for you to answer a card in the app."));
   if (options.failed) notes.push(text === "" ? "I couldn't finish that. Open the app to see what happened." : "I didn't finish: that's as far as I got. Open the app to see what happened.");
   const body = [text, ...notes].filter((line) => line !== "").join("\n\n");
   const disclaimer = options.disclaimer ? `AI-generated by ${options.botName} · OpenBots` : null;

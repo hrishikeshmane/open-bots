@@ -106,9 +106,9 @@ function takeLock(file, body, classify) {
   throw new Error(`could not take ${file}`);
 }
 
-/** The per-state-root lock (`instance.lock` in the channels dir). Returns `release()`. */
-export function takeInstanceLock(channelsDir, { nonce, startedAt, root = channelsDir }) {
-  const { path: file } = resolveManaged(channelsDir, [INSTANCE_LOCK], { create: true });
+/** The per-state-root lock (`instance.lock` in the channels dir; another surface's gateway: `instance-<surface>.lock`). Returns `release()`. */
+export function takeInstanceLock(channelsDir, { nonce, startedAt, root = channelsDir, name = INSTANCE_LOCK }) {
+  const { path: file } = resolveManaged(channelsDir, [name], { create: true });
   return takeLock(file, { pid: process.pid, startedAt, root, nonce }, () => "same-root");
 }
 

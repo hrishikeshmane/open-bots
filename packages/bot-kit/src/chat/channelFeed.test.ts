@@ -43,8 +43,8 @@ function chat(items: ReadonlyArray<ChatItem>): ThreadChatView {
 const ENVELOPE = '<channel-5b1e09aa surface="Slack" from="your owner" at="2026-10-22T09:14:03-07:00">\n<owner-5b1e09aa>can you summarize yesterday\'s notes?</owner-5b1e09aa>\nYour owner wrote this in Slack.\n</channel-5b1e09aa>';
 const derive = (view: ThreadChatView, overrides: Partial<FeedOptions> = {}) => createBotFeedDeriver()(view, { expandedRunIds: new Set(), now: Date.parse(T0), locale: "en-US", timeZone: "UTC", ...overrides });
 const users = (rows: ReadonlyArray<BotFeedRow>) => rows.filter((row): row is Extract<BotFeedRow, { kind: "user" }> => row.kind === "user");
-const option = (entries: ReadonlyArray<readonly [string, string]>): NonNullable<FeedOptions["channel"]> => ({
-  surface: "slack",
+const option = (entries: ReadonlyArray<readonly [string, string]>, surface: NonNullable<FeedOptions["channel"]>["surface"] = "slack"): NonNullable<FeedOptions["channel"]> => ({
+  surface,
   messages: new Map(entries.map(([id, text]) => [id, { text, at: "2026-10-22T16:14:03.000Z" }] as const)),
 });
 
@@ -56,6 +56,18 @@ describe("via Slack comes only from the launcher's map", () => {
     expect(CHANNEL_ATTRIBUTION.slack).toBe("via Slack");
     // The envelope never reaches a bubble.
     expect(rows.some((entry) => JSON.stringify(entry).includes("<channel-"))).toBe(false);
+  });
+
+  it("says via Telegram, and Telegram's placeholder, in a Telegram chat", () => {
+    const view = chat([user("m-tg", ENVELOPE), user("m-old", ENVELOPE.replaceAll("5b1e09aa", "0c0ffee1")), say("Done.")]);
+    const rows = users(derive(view, { channel: option([["m-tg", "what's on today?"]], "telegram") }));
+    expect(rows.map((row) => [row.text, row.attribution, row.channel ?? null])).toEqual([
+      ["what's on today?", "via Telegram", "telegram"],
+      [CHANNEL_PLACEHOLDER.telegram, null, "telegram"],
+    ]);
+    expect(CHANNEL_ATTRIBUTION.telegram).toBe("via Telegram");
+    expect(CHANNEL_PLACEHOLDER.telegram).toBe("Message from Telegram");
+    expect(handoffCardNote("handoff", null, "telegram")).toBe(`Asked from Telegram. ${ONCE_ONLY_NOTE}`);
   });
 
   it("leaves a message the map doesn't name exactly as today, however it looks", () => {
@@ -92,6 +104,16 @@ describe("via Slack comes only from the launcher's map", () => {
       [CHANNEL_PLACEHOLDER.slack, null, true],
       ["can you summarize yesterday's notes?", "via Slack", undefined],
     ]);
+  });
+
+  it("renders nothing for a frame-shaped message while the words aren't known yet (no flash)", () => {
+    const view = chat([user("m-slack", ENVELOPE), say("Here's the summary.")]);
+    const pending = derive(view, { channel: { ...option([]), pending: true } });
+    expect(users(pending)).toEqual([]);
+    expect(JSON.stringify(pending)).not.toContain("<channel-");
+    expect(JSON.stringify(pending)).not.toContain(CHANNEL_PLACEHOLDER.slack);
+    // A message the owner typed in the app is never held back.
+    expect(users(derive(chat([user("m-typed", "hello", { creationSource: "web" })]), { channel: { ...option([]), pending: true } })).map((row) => row.text)).toEqual(["hello"]);
   });
 
   it("a placeholder only for the server's own frame-shaped message, and only in the channel chat", () => {

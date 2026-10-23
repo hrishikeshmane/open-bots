@@ -27,8 +27,8 @@ import * as Executor from "./control/executor.mjs";
 import { createRulesAnswerer, RULES_INSTANCE_ID } from "./control/rulesAnswerer.mjs";
 import { createSiteAllowed } from "./control/rules.mjs";
 import { createHandoffWorker } from "./control/handoffWorker.mjs";
-import { createChannelsService } from "./channels/service.mjs";
-import { uploadFile } from "./control/files.mjs";
+import { createChannelsHub } from "./channels/service.mjs";
+import { readOutFile, uploadFile } from "./control/files.mjs";
 import { readBotsModels } from "./control/botsSettings.mjs";
 import { createRoomHost } from "./control/roomHost.mjs";
 import { readClock } from "./limits/clock.mjs";
@@ -287,15 +287,15 @@ if (config.control) {
   const computerTokenInfo = async (botId, token) => (await computerHost?.tokenInfo?.(botId, token)) ?? null;
   rulesAnswerer = createRulesAnswerer({ paths: rulesPaths, t3Url: config.t3Url, session: limitsSession, claims: ruleClaims, log: note, executorCatalog, computerTokenInfo });
   const webOrigin = `http://${config.webHost ?? "127.0.0.1"}:${config.webPort}`;
-  // Channels (channels/service.mjs; docs/hld/channels.md): the gateway child holds the Slack tokens and
-  // no server credential; the host delivers into each bound Bot's "Slack" chat with the same guarded
+  // Channels (channels/service.mjs; docs/hld/channels.md): one gateway child per surface holds its tokens and
+  // no server credential; each host delivers into a Bot's "Slack" / "Telegram" chat with the same guarded
   // session. Links open the remote web app when remote access is on, else this computer's.
   const channelPaths = config.control.paths;
   const remoteWeb = () => {
     const { record } = remoteNow();
     return record === null ? null : remoteUrls(record).web;
   };
-  channels = createChannelsService({
+  channels = createChannelsHub({
     paths: channelPaths,
     runDir: config.runDir,
     logFile: path.join(path.dirname(config.logFile), "channels.log"),
@@ -307,6 +307,7 @@ if (config.control) {
     remoteWeb,
     timeZone: ownerZone,
     saveToInbox: (botId, name, bytes) => uploadFile(channelPaths, botId, name, bytes),
+    readOut: (botId, segments) => readOutFile(channelPaths, botId, segments),
     readModels: () => readBotsModels(channelPaths),
     log: note,
   });
@@ -423,7 +424,7 @@ if (config.control) {
   note("chat sweep started (chats deleted on the server directly)");
   try {
     channels.start();
-    note("channels started (Slack: the gateway runs while it has tokens and is on)");
+    note("channels started (Slack and Telegram: each gateway runs while it has tokens and is on)");
   } catch (error) {
     note(`channels not started: ${error.message}`);
   }

@@ -165,6 +165,7 @@ import { ALL_SCOPES, LOCAL_ONLY_MESSAGE, routeKey, scopeOf } from "./scopes.mjs"
 import { assertDeviceStateChange } from "./stateScope.mjs";
 import { eventsRoutes } from "../events/api.mjs";
 import { channelsRoutes } from "../channels/api.mjs";
+import { forgetChannelBot } from "../channels/host.mjs";
 
 export const CONTROL_API_VERSION = 1;
 const LOOPBACK_PEERS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -845,7 +846,17 @@ export async function startControlServer({
       if (!context.can("admin")) assertDeviceStateChange(Bots.storedBotState(paths, params.bot), body);
       return Bots.putBotState(paths, params.bot, body, conditions);
     }],
-    ["DELETE", ["v1", "bots", ":bot", "state"], (_request, params) => Bots.removeBotState(paths, params.bot)],
+    ["DELETE", ["v1", "bots", ":bot", "state"], async (_request, params) => {
+      const removed = Bots.removeBotState(paths, params.bot);
+      // The last step of a delete: its Slack chat's binding and the owner's words in it go too (the
+      // delete dialog lists them); what waited in the DM stays held for the next Bot.
+      try {
+        await (channels?.host ? channels.host.botDeleted(params.bot) : forgetChannelBot(paths, params.bot));
+      } catch (error) {
+        onError(error);
+      }
+      return removed;
+    }],
     ["GET", ["v1", "bots", ":bot", "folder"], (_request, params) => Bots.folderInfo(paths, params.bot)],
     ["POST", ["v1", "bots", ":bot", "folder"], async (request, params) => {
       Bots.assertBotId(params.bot);

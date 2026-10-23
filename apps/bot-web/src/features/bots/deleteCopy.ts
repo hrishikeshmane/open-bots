@@ -85,3 +85,24 @@ export function deleteLeftoversNotice(transcripts: BotTranscriptsRemoval | null)
   const first = transcripts.kept[0]!;
   return `Deleted, but ${transcripts.kept.length === 1 ? "one part of its transcripts" : `${transcripts.kept.length} parts of its transcripts`} stayed: ${first}${transcripts.kept.length > 1 ? " …" : ""}`;
 }
+
+/**
+ * What the delete does to the Bot's Slack (or Telegram) link (QA design note; P3-4: the launcher
+ * removes the binding and the owner's words with the Bot: words.json, the records' text and frames in
+ * each surface's host file, and their journal lines, host.mjs `botDeleted`). `goes`: its channel chat
+ * and the words the chat sent it, kept on this computer (what still waits for the next Bot stays until
+ * Review); `kept`: the platform's own copy, and the connection, which waits for another Bot. Both null
+ * when the Bot has nothing to do with that surface.
+ */
+export function channelDeleteLines(surface: "slack" | "telegram", input: { readonly bound: boolean; readonly hasChat: boolean }): { readonly goes: string | null; readonly kept: string | null } {
+  if (!input.bound && !input.hasChat) return { goes: null, kept: null };
+  const name = surface === "telegram" ? "Telegram" : "Slack";
+  const place = surface === "telegram" ? "Your chat in Telegram" : "Your DM in Slack";
+  return {
+    goes: input.hasChat ? `Its ${name} chat, and this computer's copy of what you sent it from ${name}` : null,
+    kept: input.bound ? `${place} (${name} keeps its copy) and the ${name} connection: it waits until you pick another Bot in Settings › Channels` : `${place}: ${name} keeps its copy`,
+  };
+}
+
+/** Slack's (the M1 name). */
+export const slackDeleteLines = (input: { readonly bound: boolean; readonly hasChat: boolean }) => channelDeleteLines("slack", input);

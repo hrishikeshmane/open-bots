@@ -44,10 +44,19 @@ export async function pairingFor(paths, surface = "slack", { nowMs = Date.now() 
 }
 
 /** One `pairing` journal line, applied (the host's). Returns the new phase. */
-export async function applyPairingLine(paths, surface, line, { teamId = null, teamName = null, nowMs = Date.now() } = {}) {
+export async function applyPairingLine(paths, surface, line, { teamId = null, teamName = null, enterpriseId = null, nowMs = Date.now() } = {}) {
   const kit = await loadChannelsKit();
   const before = readPairing(paths, surface);
-  const after = kit.applyCodeAttempt(before, { codeOk: line.pairing?.codeOk === true, teamId: String(line.pairing?.teamId ?? ""), teamName, userId: String(line.pairing?.userId ?? ""), convId: String(line.pairing?.convId ?? "") }, nowMs, { teamId });
+  const after =
+    line.kind === "foreign-code"
+      ? kit.noteForeignCode(before, nowMs)
+      : kit.applyCodeAttempt(
+          before,
+          { codeOk: line.pairing?.codeOk === true, teamId: String(line.pairing?.teamId ?? ""), enterpriseId: typeof line.pairing?.enterpriseId === "string" ? line.pairing.enterpriseId : null, teamName, userId: String(line.pairing?.userId ?? ""), convId: String(line.pairing?.convId ?? ""), userName: typeof line.pairing?.userName === "string" && /^@[A-Za-z0-9_]{3,64}$/.test(line.pairing.userName) ? line.pairing.userName : null },
+          nowMs,
+          // Telegram counts wrong codes per sender: a stranger's guesses never burn the owner's code.
+          { teamId, enterpriseId, perSender: surface === "telegram" },
+        );
   if (after !== before && after !== null) {
     // Files from before round 2 kept the plaintext code: never written back.
     const { code: _code, ...rest } = after;
@@ -59,9 +68,11 @@ export async function applyPairingLine(paths, surface, line, { teamId = null, te
 /** The app's Confirm: the candidate (it must be `userId`) becomes the owner; the code is spent. */
 export async function confirmPairing(paths, surface, userId, nowMs = Date.now()) {
   const state = readPairing(paths, surface);
+  if (state?.state === "contested") throw new GuardError(409, "Someone else sent this code; start over.", "pairing_contested");
   if (state === null || state.state !== "candidate" || state.candidate === null) throw new GuardError(409, "Nobody has sent the code yet.", "no_candidate");
   if (typeof userId !== "string" || userId !== state.candidate.userId) throw new GuardError(409, "That isn't the account that sent the code.", "wrong_candidate");
-  const principal = { surface, kind: "owner", teamId: state.candidate.teamId, userId: state.candidate.userId, convId: state.candidate.convId, pairedAt: new Date(nowMs).toISOString() };
+  // The workspace's name too (when it is the tokens' own): Settings names where it was paired if the tokens change workspace.
+  const principal = { surface, kind: "owner", teamId: state.candidate.teamId, ...(state.candidate.enterpriseId ? { enterpriseId: state.candidate.enterpriseId } : {}), ...(state.candidate.teamName ? { teamName: state.candidate.teamName } : {}), userId: state.candidate.userId, convId: state.candidate.convId, pairedAt: new Date(nowMs).toISOString(), ...(typeof state.candidate.userName === "string" ? { userName: state.candidate.userName } : {}) };
   writeOwner(paths, surface, principal, nowMs);
   writePairing(paths, surface, null);
   return principal;

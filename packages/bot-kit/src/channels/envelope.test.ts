@@ -93,6 +93,15 @@ describe("slackEnvelope", () => {
     });
   });
 
+  it("never takes an organization from the payload: its enterprise_id is the installation's, not the sender's", () => {
+    // A Slack Connect DM from another workspace on a Grid install: event.team is theirs, enterprise_id ours.
+    const result = slackEnvelope({ ...(dm() as Record<string, unknown>), enterprise_id: "E_OURS", event: { ...((dm() as { event: Record<string, unknown> }).event), team: "T_THEIRS", enterprise: "E_OURS" } }, { botUserId: BOT });
+    expect(result.kind).toBe("message");
+    if (result.kind !== "message") return;
+    expect(result.envelope.teamId).toBe("T_THEIRS");
+    expect("enterpriseId" in result.envelope).toBe(false);
+  });
+
   it("names files with their download URL, and a file it can't get as unavailable", () => {
     const result = slackEnvelope(
       dm({
