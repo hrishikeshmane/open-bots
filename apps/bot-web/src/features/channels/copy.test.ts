@@ -18,11 +18,12 @@ import {
   disconnectedText,
   durationText,
   fileTypeWord,
-  FILES_LINE,
+  filesLine,
   filesTitle,
   foreignCodeText,
   gatewayText,
   heldIntro,
+  heldReason,
   heldSendLabel,
   heldTime,
   pairContested,
@@ -84,6 +85,15 @@ describe("Settings › Channels words", () => {
     expect(sessionText(view({ session: { armed: true, reason: null, held: 2 } }).session)).toBe("Active. 2 messages waiting. Review them to send or discard.");
     expect(heldIntro(2, "bot")).toBe("These 2 messages came in while no Bot was talking to this DM. Nothing ran yet: send them to your Bot, or discard them.");
     expect(heldIntro(1, "bot", "telegram")).toBe("This message came in while no Bot was talking to this chat. Nothing ran yet: send it to your Bot, or discard it.");
+    // A deleted switched-to Bot's (QA M2 P3-3): whose they were and who gets them, never "paused".
+    expect(heldIntro(2, "left", "telegram", { leftBot: "Ben", nextBot: "Ana" })).toBe("These 2 messages were for Ben, who isn't here any more. Nothing ran yet: send them to Ana, or discard them.");
+    expect(heldReason([{ waitingFor: "left", leftBot: "Ben", nextBot: "Ana" }])).toEqual({ why: "left", leftBot: "Ben", nextBot: "Ana" });
+    expect(heldReason([{ waitingFor: "bot" }, { waitingFor: "bot" }]).why).toBe("bot");
+    expect(heldReason([{ waitingFor: "left", leftBot: "Ben" }, { waitingFor: "session" }]).why).toBe("session");
+    // A mix of "no Bot was there" and "for a deleted Bot" is never "paused" (review r2).
+    const mixed = heldReason([{ waitingFor: "bot" }, { waitingFor: "left", leftBot: "Ben", nextBot: "Ana" }]);
+    expect(mixed).toEqual({ why: "bot-left", nextBot: "Ana" });
+    expect(heldIntro(2, mixed.why, "slack", mixed)).toBe("These 2 messages came in while no Bot was talking to this DM, or were for a Bot that was deleted. Nothing ran yet: send them to Ana, or discard them.");
   });
 
   it("sums up the folds, names a workspace mismatch and a code from another workspace", () => {
@@ -188,6 +198,8 @@ describe("Settings › Channels › Telegram words", () => {
     expect(telegramStatusLine(telegram({ enabled: false }))).toBe("Paused");
     expect(telegramStatusLine(telegram({ principal: null }))).toBe("Waiting for pairing");
     expect(telegramStatusLine(telegram({ gateway: { state: "stood-down", other: "same-root" } }))).toBe("Another OpenBots is connected");
+    // Telegram's 409 can be any program polling the token (design note M2).
+    expect(telegramStatusLine(telegram({ gateway: { state: "stood-down", other: "other-host" } }))).toBe("Another program (or another OpenBots) is using this bot's token");
     expect(telegramStatusLine(telegram({ gateway: { state: "error", detail: "unauthorized" } }))).toBe("On · Ana · not connected to Telegram");
     expect(telegramStatusLine(telegram({ session: { armed: false, reason: "idle", held: 1 } }))).toBe("On · Ana · 1 message waiting for Continue");
     // Switched to another Bot: the one answering now.
@@ -226,7 +238,9 @@ describe("Settings › Channels › Telegram words", () => {
     expect(filesTitle("Ana")).toBe("Send files Ana makes");
     expect(filesTitle(null)).toBe("Send files your Bots make");
     // Documents aren't secret-masked as the reply's text is (sec-channels-m2 should 5): it says so.
-    expect(FILES_LINE).toBe("Files it saves for that reply and links to, up to 25 MB each. They're sent as they are: nothing in them is hidden.");
+    expect(filesLine("Ana")).toBe("Files it saves for that reply and links to, up to 25 MB each. They're sent as they are: nothing in them is hidden.");
+    // The plural title's line agrees with it (QA M2 P3-5).
+    expect(filesLine(null)).toBe("Files they save for that reply and links to, up to 25 MB each. They're sent as they are: nothing in them is hidden.");
     expect(PHOTOS_LINE).toBe("Photos arrive compressed: send one as a file to keep the original.");
     expect(reachableLine("telegram")).toContain('"switch to <name>"');
     expect(reachableLine("telegram")).toContain("/bot");
@@ -287,7 +301,7 @@ describe("Settings › Channels › Telegram words", () => {
       channelChatNote("telegram"),
       TELEGRAM_TRANSIT_LINE,
       reachableLine("telegram"),
-      FILES_LINE,
+      filesLine(null),
       PHOTOS_LINE,
       CONTESTED_LINE,
       continueLine("telegram"),

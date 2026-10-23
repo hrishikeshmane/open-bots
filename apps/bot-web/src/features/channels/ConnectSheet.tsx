@@ -19,7 +19,7 @@ import { launcherControlClient } from "../../connection/control";
 import { useBotDirectory } from "../../lib/bots";
 import { copyText } from "../chat/MessageRows";
 import { PHONE_INPUT, PHONE_TAP } from "../connection/ui";
-import { BotPicker, ConnectFrame, ConnectSheetShell, DoneButton, DoneStep, Field, PairLater, PairStep, usePairingFlow, type PairWords } from "./ConnectShell";
+import { BotPicker, ConnectFrame, ConnectSheetShell, defaultBotPick, DoneButton, DoneStep, Field, PairLater, PairStep, usePairingFlow, useSessionState, type PairWords } from "./ConnectShell";
 import { channelErrorText, foreignCodeText, FULL_SCOPE_REASONS, pairQuestion, PROFILE_LINES, PROFILE_TITLES, SCOPE_REASONS, SCOPES_LEFT_OUT, TRANSIT_LINE } from "./copy";
 import { setSlackView, slackOf, useChannels } from "./store";
 
@@ -232,19 +232,19 @@ const PAIR_WORDS: PairWords = {
 const DONE_LINE = "Send your Bot a message in Slack. It reacts with ⏳ while it works, then replies. Anything that needs you is answered here, in the app.";
 
 /** The flow's state and actions; the layouts below only place them. */
-function useConnectFlow(startAt: ConnectStep, view: SlackView | null, viewKnown: boolean, open: boolean) {
+function useConnectFlow(session: number, startAt: ConnectStep, view: SlackView | null, viewKnown: boolean, open: boolean) {
   const directory = useBotDirectory();
-  const [step, setStep] = useState<ConnectStep>(startAt);
-  const [profile, setProfile] = useState<SlackProfile>(view?.profile ?? "locked-down");
-  const [appToken, setAppToken] = useState("");
-  const [botToken, setBotToken] = useState("");
+  const [step, setStep] = useSessionState<ConnectStep>(session, startAt);
+  const [profile, setProfile] = useSessionState<SlackProfile>(session, view?.profile ?? "locked-down");
+  const [appToken, setAppToken] = useSessionState(session, "");
+  const [botToken, setBotToken] = useSessionState(session, "");
   // A deleted Bot is never the pick (its slug isn't in the list).
-  const [botId, setBotId] = useState<string | null>(view?.bot && !view.bot.gone ? view.bot.botId : null);
-  const [transit, setTransit] = useState(view?.transitAccepted ?? false);
-  const pair = usePairingFlow("slack", view, viewKnown, open, step === 2, () => setStep(3));
+  const [botId, setBotId] = useSessionState<string | null>(session, view?.bot && !view.bot.gone ? view.bot.botId : null);
+  const [transit, setTransit] = useSessionState(session, view?.transitAccepted ?? false);
+  const pair = usePairingFlow("slack", session, view, viewKnown, open, step === 2, () => setStep(3));
   const { setBusy, setError } = pair;
-  // The only Bot is the default pick.
-  const pickedBot = botId ?? (directory.records.length === 1 ? (directory.records[0]?.slug ?? null) : null);
+  // The primary Bot (or the only one) is the default pick.
+  const pickedBot = botId ?? defaultBotPick(directory.records);
   const botName = useMemo(() => directory.records.find((record) => record.slug === pickedBot)?.spec?.name ?? null, [directory.records, pickedBot]);
 
   const saveTokens = async () => {
@@ -350,11 +350,8 @@ function StepActions(props: { readonly flow: Flow; readonly view: SlackView | nu
   return <DoneButton onDone={props.onDone} />;
 }
 
-function ConnectFlow(props: { readonly open: boolean; readonly phone: boolean; readonly startAt: ConnectStep; readonly onClose: () => void; readonly onDone: () => void }) {
-  // While open, every 2 s: the pairing step watches for the code's DM.
-  const channels = useChannels(props.open ? 2_000 : null);
-  const view = slackOf(channels);
-  const flow = useConnectFlow(props.startAt, view, channels.status !== "loading", props.open);
+function ConnectFlow(props: { readonly flow: Flow; readonly view: SlackView | null; readonly phone: boolean; readonly onClose: () => void; readonly onDone: () => void }) {
+  const { flow, view } = props;
   return (
     <ConnectFrame
       actions={<StepActions flow={flow} onClose={props.onClose} onDone={props.onDone} view={view} />}
@@ -371,12 +368,17 @@ function ConnectFlow(props: { readonly open: boolean; readonly phone: boolean; r
 
 /**
  * The connect sheet. `startAt`: where a half-done setup picks up (tokens saved: 1; Pair again: 2).
- * `session` changes on every open, so each opening starts fresh.
+ * `session` changes on every open, so each opening starts fresh. The flow's state is held here, above
+ * the Dialog/Drawer switch: crossing md keeps the step (QA M2 P3-6).
  */
 export function ConnectSheet(props: { readonly open: boolean; readonly session: number; readonly startAt: ConnectStep; readonly phone: boolean; readonly onClose: () => void; readonly onDone: () => void }) {
+  // While open, every 2 s: the pairing step watches for the code's DM.
+  const channels = useChannels(props.open ? 2_000 : null);
+  const view = slackOf(channels);
+  const flow = useConnectFlow(props.session, props.startAt, view, channels.status !== "loading", props.open);
   return (
     <ConnectSheetShell onClose={props.onClose} open={props.open} phone={props.phone}>
-      <ConnectFlow key={props.session} onClose={props.onClose} onDone={props.onDone} open={props.open} phone={props.phone} startAt={props.startAt} />
+      <ConnectFlow flow={flow} onClose={props.onClose} onDone={props.onDone} phone={props.phone} view={view} />
     </ConnectSheetShell>
   );
 }

@@ -37,10 +37,30 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const { values } = parseArgs({ options: { surface: { type: "string", default: "slack" }, "t3-port": { type: "string", default: "4681" }, "control-port": { type: "string", default: "4682" }, "web-port": { type: "string", default: "5081" }, keep: { type: "boolean", default: false } } });
+const USAGE = [
+  "usage: node scripts/qa/channels-real.ts [--surface slack|telegram] [--t3-port 4681 --control-port 4682 --web-port 5081] [--keep]",
+  "  Slack (the default) needs OPEN_BOTS_QA_SLACK_APP_TOKEN=xapp-… and OPEN_BOTS_QA_SLACK_BOT_TOKEN=xoxb-… (a sandbox workspace's app).",
+  "  Telegram needs OPEN_BOTS_QA_TELEGRAM_BOT_TOKEN=123456789:AA… (a throwaway bot made with @BotFather).",
+  "  A person at the keyboard messages the bot at each step. Exit 0 all passed (or --help), 1 a check failed, 2 it couldn't run.",
+].join("\n");
+const OPTIONS = { surface: { type: "string", default: "slack" }, "t3-port": { type: "string", default: "4681" }, "control-port": { type: "string", default: "4682" }, "web-port": { type: "string", default: "5081" }, keep: { type: "boolean", default: false }, help: { type: "boolean", short: "h", default: false } } as const;
+let parsed;
+try {
+  parsed = parseArgs({ options: OPTIONS });
+} catch (error) {
+  // An unknown flag: what it takes, never a stack trace (QA M2 P3-7).
+  process.stdout.write(`channels-real: ${(error as Error).message}\n${USAGE}\n`);
+  process.exit(2);
+}
+const { values } = parsed;
+if (values.help) {
+  // Asked for: the usage, exit 0 (an unknown flag or no tokens stay 2).
+  process.stdout.write(`${USAGE}\n`);
+  process.exit(0);
+}
 const surface = values.surface === "telegram" ? "telegram" : values.surface === "slack" ? "slack" : null;
 if (surface === null) {
-  process.stdout.write("channels-real: --surface slack or telegram\n");
+  process.stdout.write(`channels-real: --surface slack or telegram\n${USAGE}\n`);
   process.exit(2);
 }
 const appToken = process.env.OPEN_BOTS_QA_SLACK_APP_TOKEN?.trim() ?? "";

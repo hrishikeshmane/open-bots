@@ -5,7 +5,7 @@
 // /start + the code pairs; 409 three times stands down; retry_after is waited; files in; sends to
 // the owner's chat only, HTML with a plain-text fallback, typing, documents; no token anywhere.
 import assert from "node:assert/strict";
-import { fork } from "node:child_process";
+import { fork, spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -526,5 +526,29 @@ describe("telegram gateway: credentials", () => {
     await sleep(300);
     assert.ok(!gateway.messages.some((message) => message.type === "stand-down"));
     await gateway.stop();
+  });
+});
+
+describe("channels-real.ts's flags (QA M2 P3-7)", () => {
+  const script = fileURLToPath(new URL("../../../scripts/qa/channels-real.ts", import.meta.url));
+  const run = (...args) => {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("OPEN_BOTS_QA_")));
+    return spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env, timeout: 30_000 });
+  };
+
+  it("--help (with or without --surface) prints the usage and exits 0, starting nothing (review r2)", () => {
+    for (const args of [["--help"], ["--surface", "telegram", "--help"], ["-h"]]) {
+      const done = run(...args);
+      assert.equal(done.status, 0, args.join(" "));
+      assert.match(done.stdout, /^usage: node scripts\/qa\/channels-real\.ts \[--surface slack\|telegram\]/u);
+      assert.doesNotMatch(done.stderr, /ERR_PARSE_ARGS/u);
+    }
+  });
+
+  it("an unknown flag says so with the usage, never a stack trace", () => {
+    const done = run("--bogus");
+    assert.equal(done.status, 2);
+    assert.match(done.stdout, /Unknown option '--bogus'[\s\S]*usage:/u);
+    assert.equal(done.stderr, "");
   });
 });

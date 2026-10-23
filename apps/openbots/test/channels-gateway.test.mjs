@@ -215,7 +215,8 @@ describe("channels gateway: inbound", () => {
     assert.deepEqual(lines.map((line) => line.kind), ["pairing", "pairing", "dropped"]);
     assert.deepEqual(lines[0].pairing, { codeOk: false, teamId: TEAM, userId: STRANGER, convId: dmChannelOf(STRANGER) });
     assert.deepEqual(lines[1].pairing, { codeOk: true, teamId: TEAM, userId: OWNER, convId: OWNER_DM });
-    assert.ok(!JSON.stringify(lines).includes("482"));
+    // The code itself, never a random id or time that happens to hold "482".
+    assert.ok(!/482 ?913/u.test(JSON.stringify(lines)));
     assert.ok(!JSON.stringify(lines).includes("111111"));
     assert.equal(slack.posts.length, 0);
     await gateway.stop();

@@ -36,6 +36,8 @@ const world = {
   slackOnly: false,
   held: [] as Array<{ key: string; text: string; at: string; waitingFor: "session" | "bot"; files: [] }>,
   pairings: 0,
+  /** The primary Bot's slug (the sheet's default pick), or none. */
+  primary: null as string | null,
 };
 const list = (): ChannelsList => ({ surfaces: world.slackOnly ? [normalizeSlackView({ surface: "slack" })] : [normalizeSlackView({ surface: "slack" }), world.telegram], whatsapp: { available: false, reason: "WhatsApp doesn't allow personal AI assistants." } });
 
@@ -62,14 +64,14 @@ vi.mock("../../connection/control", () => ({
   launcherControlClient: () => client,
   useIsPhoneCredential: () => false,
 }));
+const RECORDS = [
+  { slug: "ana", spec: { name: "Ana" } },
+  { slug: "scout", spec: { name: "Scout" } },
+  { slug: "chief", spec: { name: "Chief of Staff" } },
+];
 vi.mock("../../lib/bots", () => ({
-  useBotDirectory: () => ({
-    records: [
-      { slug: "ana", spec: { name: "Ana" } },
-      { slug: "scout", spec: { name: "Scout" } },
-      { slug: "chief", spec: { name: "Chief of Staff" } },
-    ],
-  }),
+  useBotDirectory: () => ({ records: RECORDS }),
+  primarySlugOf: () => world.primary,
 }));
 vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: world.mode }) }));
 vi.mock("../chat/MessageRows", () => ({ copyText: async () => true }));
@@ -93,10 +95,14 @@ async function render() {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root!.render(createElement(ChannelsSettings)));
+  await rerender();
   // The store is the app's one copy: read this test's list now.
   await act(async () => refreshChannels());
   await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+}
+/** Renders again (after the shell's mode changed: a tablet turning past md). */
+async function rerender() {
+  await act(async () => root!.render(createElement(ChannelsSettings)));
 }
 afterEach(async () => {
   await act(async () => root?.unmount());
@@ -109,6 +115,7 @@ afterEach(async () => {
   world.slackOnly = false;
   world.held = [];
   world.pairings = 0;
+  world.primary = null;
 });
 const $ = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
 const $$ = (testId: string) => [...document.querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`)];
@@ -169,7 +176,7 @@ describe("Settings › Channels: Telegram", () => {
     expect(world.updates).toContainEqual({ surface: "telegram", patch: { reachable: ["scout", "chief"] } });
     // One switch for the chat: with another Bot reachable it names them all.
     expect(document.body.textContent).toContain("Send files your Bots make");
-    expect(document.body.textContent).toContain("Files it saves for that reply and links to, up to 25 MB each. They're sent as they are: nothing in them is hidden.");
+    expect(document.body.textContent).toContain("Files they save for that reply and links to, up to 25 MB each. They're sent as they are: nothing in them is hidden.");
     await click($("channels-files"));
     expect(world.updates).toContainEqual({ surface: "telegram", patch: { files: true } });
     // The pairing and the token fold (as Slack's): the summary says who and which bot.
@@ -272,5 +279,57 @@ describe("Settings › Channels: Telegram", () => {
     await click($("channels-continue"));
     expect($("channels-held-dialog")?.textContent).toContain("These 2 messages came in");
     expect($("channels-held-send")?.textContent).toBe("Send them");
+  });
+});
+
+describe("the connect sheet across md, and its Bot pick (QA M2 P3-6, design notes)", () => {
+  const type = async (element: HTMLElement | null, value: string) => {
+    const input = element as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+
+  it("keeps the pairing step (and its code) when the sheet turns from a dialog into a drawer and back", async () => {
+    world.telegram = normalizeTelegramView({ surface: "telegram" });
+    world.primary = "ana";
+    await render();
+    await click($("channels-telegram-connect"));
+    expect($("channels-connect-sheet")?.getAttribute("data-step")).toBe("0");
+    await type($("channels-telegram-token"), "7000000001:AAabc");
+    await click($("channels-telegram-transit"));
+    await click($("channels-save-tokens"));
+    expect($("channels-pair-code")?.textContent).toBe("482913");
+    expect(world.pairings).toBe(1);
+    world.mode = "phone";
+    await rerender();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect($("channels-botfather-steps")).toBeNull();
+    expect($("channels-pair-code")?.textContent).toBe("482913");
+    expect($("channels-connect-sheet")?.getAttribute("data-step")).toBe("1");
+    world.mode = "desktop";
+    await rerender();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect($("channels-pair-code")?.textContent).toBe("482913");
+    // No second code for the same opening.
+    expect(world.pairings).toBe(1);
+  });
+
+  it("with several Bots picks the primary one, so Save isn't silently off", async () => {
+    world.telegram = normalizeTelegramView({ surface: "telegram" });
+    world.primary = "scout";
+    await render();
+    await click($("channels-telegram-connect"));
+    expect($("channels-telegram-bot-picker")?.textContent).toContain("Scout");
+    expect($("channels-telegram-bot-picker-needed")).toBeNull();
+  });
+
+  it("with several Bots and no primary one says Pick a Bot", async () => {
+    world.telegram = normalizeTelegramView({ surface: "telegram" });
+    await render();
+    await click($("channels-telegram-connect"));
+    expect($("channels-telegram-bot-picker-needed")?.textContent).toBe("Pick a Bot to go on.");
+    expect(($("channels-save-tokens") as HTMLButtonElement | null)?.disabled).toBe(true);
   });
 });

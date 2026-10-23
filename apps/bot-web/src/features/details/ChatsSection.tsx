@@ -28,7 +28,7 @@ import { toast } from "~/lib/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftRightIcon, ChevronRightIcon, HistoryIcon, HouseIcon, MessageCircleIcon, Minimize2Icon, MoreHorizontalIcon, PencilIcon, PlusIcon, Repeat2Icon, RotateCcwIcon, SlackIcon, Trash2Icon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftRightIcon, ChevronRightIcon, HistoryIcon, HouseIcon, MessageCircleIcon, Minimize2Icon, MoreHorizontalIcon, PencilIcon, PlusIcon, Repeat2Icon, RotateCcwIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
@@ -37,6 +37,8 @@ import { t3 } from "../../connection/client";
 import { useIsPhoneCredential } from "../../connection/control";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { useServerInfo } from "../../connection/hooks";
+import { SURFACE_NAMES } from "../channels/copy";
+import { SURFACE_ICONS } from "../channels/surfaceIcon";
 import { archiveBotChat, canTidyUp, deleteBotChat, renameBotChat, startBotChat, tidyUpChat, useBotChats } from "../../lib/bots";
 import { launcherInfo, useLauncher } from "../connection/launcher";
 import { useFreshStart } from "../chat/FreshStart";
@@ -66,8 +68,11 @@ function whenText(iso: string, nowMs: number): string {
 const subtitleOf = (chat: BotChat, nowMs: number) => {
   const when = whenText(chat.activityAt, nowMs);
   if (chat.routineId !== null) return when ? `Routine run · ${when}` : "Routine run";
-  // The Bot's Slack chat: the owner's own DM, never a handoff (QA P3-3).
-  if ((chat.channel ?? null) !== null) return when ? `Slack · ${when}` : "Slack";
+  // The Bot's Slack or Telegram chat: the owner's own DM, never a handoff (QA P3-3), named by its surface (QA M2 P2-1).
+  if ((chat.channel ?? null) !== null) {
+    const name = SURFACE_NAMES[chat.channel ?? "slack"];
+    return when ? `${name} · ${when}` : name;
+  }
   if (chat.handoffId !== null) return when ? `Handoff · ${when}` : "Handoff";
   return when;
 };
@@ -89,8 +94,8 @@ const groupLine = (group: Pick<RoutineChatGroup, "latest" | "runs">, nowMs: numb
 
 export interface RowActions {
   readonly onRename: (chat: BotChat, title: string) => Promise<string | null>;
-  /** `slack`: the Slack chat's Start fresh (archived; the next message from Slack opens a new one). */
-  readonly onArchive: (chat: BotChat, archived: boolean, options?: { readonly slack?: boolean }) => Promise<string | null>;
+  /** `channel`: a channel chat's Start fresh (archived; the next message from that surface opens a new one). */
+  readonly onArchive: (chat: BotChat, archived: boolean, options?: { readonly channel?: boolean }) => Promise<string | null>;
   /** null on a phone: deleting a chat is the computer's. */
   readonly onDelete: ((chat: BotChat) => void) | null;
 }
@@ -147,8 +152,10 @@ export function ChatRow(props: {
     if (actions === null || draft.trim() === chat.title) return setRenaming(false);
     if ((await act(() => actions.onRename(chat, draft))) === null) setRenaming(false);
   };
-  const icon = props.icon ?? (chat.home ? <HouseIcon /> : chat.earlier ? <HistoryIcon /> : (chat.channel ?? null) !== null ? <SlackIcon /> : chat.routineId !== null ? <Repeat2Icon /> : <MessageCircleIcon />);
-  const slackChat = (chat.channel ?? null) !== null && !chat.archived;
+  const surface = chat.channel ?? null;
+  const SurfaceIcon = surface === null ? null : SURFACE_ICONS[surface];
+  const icon = props.icon ?? (chat.home ? <HouseIcon /> : chat.earlier ? <HistoryIcon /> : SurfaceIcon !== null ? <SurfaceIcon data-surface={surface} /> : chat.routineId !== null ? <Repeat2Icon /> : <MessageCircleIcon />);
+  const channelChat = surface !== null && !chat.archived;
   const heading = props.heading ?? <span className={cn(chat.archived && "text-muted-foreground")}>{chat.title}</span>;
   return (
     <div data-archived={chat.archived || undefined} data-home={chat.home || undefined} data-testid={props.testId ?? "chat-row"} data-thread={chat.threadId} role="listitem">
@@ -233,9 +240,9 @@ export function ChatRow(props: {
                       <PencilIcon /> Rename
                     </MenuItem>
                   )}
-                  {/* The Slack chat's Start fresh: it is archived, and the next message from Slack opens a new Slack chat (the host makes one). */}
-                  {slackChat ? (
-                    <MenuItem data-testid="chat-start-fresh-slack" onClick={() => void act(() => actions.onArchive(chat, true, { slack: true }))}>
+                  {/* A channel chat's Start fresh: it is archived, and the next message from its surface opens a new chat there (the host makes one). */}
+                  {channelChat ? (
+                    <MenuItem data-testid={`chat-start-fresh-${surface}`} onClick={() => void act(() => actions.onArchive(chat, true, { channel: true }))}>
                       <RotateCcwIcon /> Start fresh
                     </MenuItem>
                   ) : (
@@ -454,8 +461,10 @@ export function ChatsSection(props: DetailsSectionProps) {
     onArchive: async (chat, archived, options) => {
       const done = await archiveBotChat(slug, chat.threadId, archived);
       if (!done.ok) return done.error;
-      if (archived && options?.slack) toast({ title: "Starting fresh in Slack", description: "This chat is archived. Your next message from Slack starts a new one.", actionProps: { children: "Undo", onClick: () => void archiveBotChat(slug, chat.threadId, false) } });
-      else if (archived) toast({ title: `${chat.title} is archived.`, actionProps: { children: "Undo", onClick: () => void archiveBotChat(slug, chat.threadId, false) } });
+      if (archived && options?.channel) {
+        const name = SURFACE_NAMES[chat.channel ?? "slack"];
+        toast({ title: `Starting fresh in ${name}`, description: `This chat is archived. Your next message from ${name} starts a new one.`, actionProps: { children: "Undo", onClick: () => void archiveBotChat(slug, chat.threadId, false) } });
+      } else if (archived) toast({ title: `${chat.title} is archived.`, actionProps: { children: "Undo", onClick: () => void archiveBotChat(slug, chat.threadId, false) } });
       return null;
     },
     onDelete: phoneCredential ? null : (chat) => setConfirm(chat),

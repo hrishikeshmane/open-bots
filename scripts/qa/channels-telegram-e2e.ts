@@ -31,7 +31,9 @@
 //   409         three 409s (another poller): stood down, said so; "Use this computer" takes it back
 //   disconnect  the token, principal and state wiped, BotFather's steps named; nothing answers after
 //
-//   node scripts/qa/channels-telegram-e2e.ts [--t3-port 4741 --control-port 4742 --web-port 5141] [--keep]
+//   node scripts/qa/channels-telegram-e2e.ts [--t3-port 4741 --control-port 4742 --web-port 5141] [--shots DIR] [--keep]
+//   --shots: the built app in a headless browser (needs apps/bot-web/dist): the connect sheet's pairing step
+//   at 1440, 700 (a drawer) and 1440 again (the step kept, QA M2 P3-6), and Ana's panel with her Telegram chat (P2-1).
 import { execFileSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -48,6 +50,7 @@ import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
 // @ts-ignore
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 // @ts-ignore
+import { launchChrome } from "./cdp.mjs";
 import { startTelegramStub } from "./stubs/telegram.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -60,7 +63,7 @@ const TOKEN = `${BOT_ID}:AAe2eTelegram${RUN}secret0123456789ab`;
 const OWNER = 4242;
 const STRANGER = 9999;
 
-const { values } = parseArgs({ options: { "t3-port": { type: "string", default: "4741" }, "control-port": { type: "string", default: "4742" }, "web-port": { type: "string", default: "5141" }, keep: { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { "t3-port": { type: "string", default: "4741" }, "control-port": { type: "string", default: "4742" }, "web-port": { type: "string", default: "5141" }, keep: { type: "boolean", default: false }, shots: { type: "string" } } });
 const ports = { t3: Number(values["t3-port"]), control: Number(values["control-port"]), web: Number(values["web-port"]) };
 for (const port of Object.values(ports)) if (RESERVED.has(String(port))) throw new Error(`port ${port} is not this run's`);
 const listening = execFileSync("ss", ["-ltn"], { encoding: "utf8" });
@@ -156,6 +159,88 @@ async function makeBot(slug: string, name: string) {
   return { slug, name, threadId, projectId, folder };
 }
 
+// ---- shots (--shots): the built app, paired once ---------------------------------------------------
+let chrome: Awaited<ReturnType<typeof launchChrome>> | null = null;
+let shotPage: any = null;
+const web = `http://127.0.0.1:${ports.web}`;
+async function shotsPage() {
+  if (shotPage !== null) return shotPage;
+  if (!fs.existsSync(path.join(dist, "index.html"))) throw new Error("--shots needs the built app (apps/bot-web/dist)");
+  fs.mkdirSync(values.shots!, { recursive: true });
+  chrome = await launchChrome();
+  shotPage = await chrome.newPage({ width: 1440, height: 900 });
+  const pairLink = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", String(ports.web)))?.[0];
+  if (!pairLink) throw new Error("no pairing link");
+  await shotPage.goto(pairLink);
+  await shotPage.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
+  await sleep(2000);
+  return shotPage;
+}
+const viewport = (page: any, width: number, height = 900) => page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+const snap = async (page: any, name: string) => {
+  await sleep(500);
+  await page.screenshot(path.join(values.shots!, `${name}.png`));
+};
+const sheetsDebug = (page: any) => page.evaluate(`[...document.querySelectorAll('[data-testid=channels-connect-sheet]')].map((n) => [n.getAttribute('data-step'), n.getAttribute('data-slot'), n.innerText.slice(0, 60)])`);
+const sheetStep = (page: any) => page.evaluate(`document.querySelector('[data-testid=channels-connect-sheet]')?.getAttribute('data-step') ?? null`);
+const sheetKind = (page: any) => page.evaluate(`(() => { const sheet = document.querySelector('[data-testid=channels-connect-sheet]'); return sheet === null ? null : sheet.closest('[data-slot=drawer-popup]') !== null ? 'drawer' : 'dialog'; })()`);
+
+/** The connect sheet's pairing step across md (a tablet turning): the step stays (QA M2 P3-6). */
+async function sheetShots() {
+  const page = await shotsPage();
+  await page.goto(`${web}/settings#channels`);
+  // Once the list is read: "Finish setup" (the pairing step), not the empty row's "Connect".
+  await page.waitFor(() => document.querySelector("[data-testid=channels-telegram-connect]")?.textContent === "Finish setup", { timeout: 30_000 });
+  await page.click("[data-testid=channels-telegram-connect]");
+  await page.waitFor("[data-testid=channels-connect-sheet]", { timeout: 15_000 }).catch(async (error: Error) => {
+    await snap(page, "sheet-missing");
+    throw error;
+  });
+  await page.waitFor("[data-testid=channels-connect-sheet][data-step='1']", { timeout: 5_000 }).catch(() => undefined);
+  await snap(page, "sheet-pair-1440-light");
+  const before = { step: await sheetStep(page), kind: await sheetKind(page), sheets: await sheetsDebug(page) };
+  await viewport(page, 700);
+  await sleep(800);
+  const narrow = { step: await sheetStep(page), kind: await sheetKind(page), sheets: await sheetsDebug(page) };
+  await snap(page, "sheet-pair-700-light");
+  await viewport(page, 1440);
+  await sleep(800);
+  const wide = { step: await sheetStep(page), kind: await sheetKind(page) };
+  await snap(page, "sheet-pair-1440-again-light");
+  check("shots: the pairing step stays the pairing step across md, a dialog to a drawer and back (QA M2 P3-6)", [before, narrow, wide].every((entry) => entry.step === "1") && narrow.kind !== before.kind, { before, narrow, wide });
+  await page.goto(`${web}/settings#channels`);
+}
+
+/** Ana's panel with her Telegram chat: "Telegram · <time>" and Telegram's mark, in the list and the roster (QA M2 P2-1). */
+async function panelShots(chatId: string) {
+  const page = await shotsPage();
+  await page.goto(`${web}/bots/ana`);
+  await page.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
+  const row = `[data-testid=chat-row][data-thread='${chatId}']`;
+  const visible = await page.waitFor(row, { timeout: 8_000 }).then(() => true, () => false);
+  // The Bot panel: the Bot's pill opens it (calm-shots does the same).
+  if (!visible) await page.click("[data-testid=bot-pill]").catch(() => page.click('[aria-label="Toggle details"]').catch(() => undefined));
+  await page.waitFor(row, { timeout: 15_000 }).catch(async (error: Error) => {
+    await snap(page, "panel-missing");
+    process.stdout.write(`panel: ${JSON.stringify(await page.evaluate(`[...document.querySelectorAll('[data-testid=chat-row]')].map((n) => [n.getAttribute('data-thread'), n.innerText.slice(0, 40)])`))}\n`);
+    throw error;
+  });
+  const seen = await page.evaluate(`(() => { const row = document.querySelector(${JSON.stringify(row)}); return { text: row?.innerText ?? null, mark: row?.querySelector('[data-surface]')?.getAttribute('data-surface') ?? null, roster: [...document.querySelectorAll('[data-testid=roster-surface]')].map((node) => node.getAttribute('data-surface')) }; })()`);
+  check("shots: Ana's panel names her Telegram chat Telegram, with Telegram's mark (QA M2 P2-1)", /\bTelegram · /u.test(String(seen.text)), seen);
+  check("shots: no Slack in the Telegram chat's row; the roster marks Telegram", !/Slack/u.test(String(seen.text)) && seen.mark === "telegram" && seen.roster.includes("telegram"), seen);
+  await snap(page, "ana-panel-telegram-1440-light");
+  // On a phone the panel is a sheet: the Bot's pill opens it.
+  await viewport(page, 390, 844);
+  await page.goto(`${web}/bots/ana`);
+  await page.waitFor("[data-testid=bot-pill]", { timeout: 30_000 });
+  await sleep(600);
+  await page.click("[data-testid=bot-pill]");
+  const phoneRow = await page.waitFor(row, { timeout: 15_000 }).then(() => true, () => false);
+  check("shots: on a phone the panel opens from the pill and lists the Telegram chat", phoneRow, null);
+  await snap(page, "ana-panel-telegram-390-light");
+  await viewport(page, 1440);
+}
+
 const ownerChat = String(OWNER);
 /** What the stub got for the owner's chat, as text (HTML as sent). */
 // OpenBots' own lines wear its mark ("<b>OpenBots:</b> …"; a Bot's reply never does): read without it, and count the marked ones.
@@ -186,6 +271,7 @@ try {
   const running = await until(view, (value) => value.gateway.state === "running", 30_000);
   const firstPoll = tg.calls.findIndex((call: any) => call.method === "getUpdates");
   check("connect: the gateway deletes any webhook, then long-polls (timeout 30)", running.gateway.state === "running" && tg.calls.findIndex((call: any) => call.method === "deleteWebhook") < firstPoll && tg.polls.some((poll: any) => poll.timeout === 30), running.gateway);
+  if (values.shots) await sheetShots();
 
   // ---- stranger ---------------------------------------------------------------------------------
   for (const text of ["/start", "hi", "who are you?"]) tg.message({ from: STRANGER, text });
@@ -229,6 +315,7 @@ try {
   check("reply: one \"Telegram\" chat in Ana's project, not the home chat", typeof chatId === "string" && chatId !== ana.threadId && (await chatOf(chatId)).title === "Telegram", after.chat);
   const words = await api("GET", "/v1/channels/telegram/messages?bot=ana");
   check("reply: the app gets the owner's own words for its \"via Telegram\" bubble", words.body.threadId === chatId && words.body.messages.some((message: any) => message.text === "hello from telegram"), words.body);
+  if (values.shots) await panelShots(chatId);
 
   // ---- the offset across a restart --------------------------------------------------------------------
   await api("PUT", "/v1/channels/telegram", { enabled: false });
@@ -419,6 +506,8 @@ try {
   failures += 1;
   process.stdout.write(`FAIL the run stopped: ${(error as Error)?.stack ?? error}\n`);
 } finally {
+  if (shotPage !== null) check("shots: no page errors", shotPage.consoleErrors.length === 0, shotPage.consoleErrors);
+  await chrome?.close();
   try {
     openbots("stop");
   } catch (error) {

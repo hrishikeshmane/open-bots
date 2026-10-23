@@ -60,8 +60,8 @@ export interface BotChat {
   readonly routineId: string | null;
   /** The handoff record a delivery into this chat belongs to (the ledger's, never a title), else null. */
   readonly handoffId: string | null;
-  /** A channel's chat (the ledger's `channel:<surface>` record: the Bot's "Slack" chat), else null. Never a handoff's. */
-  readonly channel?: "slack" | null;
+  /** A channel's chat (the ledger's `channel:<surface>` record: the Bot's "Slack" or "Telegram" chat), else null. Never a handoff's. */
+  readonly channel?: "slack" | "telegram" | null;
   /** When something last happened there (ISO), for the order and the list's time. */
   readonly activityAt: string;
   readonly thread: ThreadSummary;
@@ -75,11 +75,14 @@ const activityOf = (thread: ThreadSummary) => [thread.latestUserMessageAt, threa
 const routineByTitle = (thread: ThreadSummary, routines: ReadonlyArray<ChatRoutine>) =>
   routines.find((candidate) => candidate.threadId === null && candidate.projectId === thread.projectId && candidate.title === thread.title && thread.createdAt >= candidate.createdAt) ?? null;
 
+/** The surface of a ledger `channel:<surface>` record (a bare `channel:` from an M1 launcher, or a surface we don't know, is Slack's). */
+const channelOfRecord = (recordId: string): "slack" | "telegram" => (recordId.slice("channel:".length).split(/[:.]/u)[0] === "telegram" ? "telegram" : "slack");
+
 function chatOf(thread: ThreadSummary, home: boolean, archived: boolean, routines: ReadonlyArray<ChatRoutine>, made: ReadonlySet<string>, runRoutines: ReadonlyMap<string, string | null>, handoffs: ReadonlyMap<string, string>): BotChat {
   // A chat the ledger names as a handoff's (or an answer's): never the owner's, never a routine's.
   // A channel's chat is in the ledger too (`channel:slack`, channel-class), but it is the owner's own conversation.
   const recorded = home ? null : (handoffs.get(thread.id) ?? null);
-  const channel = recorded !== null && recorded.startsWith("channel:") ? ("slack" as const) : null;
+  const channel = recorded !== null && recorded.startsWith("channel:") ? channelOfRecord(recorded) : null;
   const handoffId = channel === null ? recorded : null;
   // Which routine started it: its first run's message says (`runRoutines`, read from the server);
   // until that is read, T3's naming of a fresh-chat run's thread after its routine (ScheduledTaskService:

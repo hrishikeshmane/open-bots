@@ -153,9 +153,20 @@ export type ChannelHeldChoice = "send" | "discard";
  * a choice: the locked-down profile discards, the full profile asks (409 `held_choice_required`).
  */
 export interface ChannelHeld {
-  /** `waitingFor`: "bot" when they wait because the bound Bot is gone, else the session. */
-  /** `files`: what came with it, each with the type its bytes are (sniffed by the launcher, never Slack's claim; null: unknown). */
-  readonly messages: ReadonlyArray<{ readonly key: string; readonly text: string; readonly at: string; readonly waitingFor: "session" | "bot"; readonly files: ReadonlyArray<{ readonly name: string; readonly type: string | null }> }>;
+  /**
+   * `waitingFor`: "bot" when they came while no Bot was there, "left" when they were for a Bot switched
+   * to and since deleted (`leftBot` its name, `nextBot` the one they go to), else the session.
+   * `files`: what came with it, each with the type its bytes are (sniffed by the launcher, never Slack's claim; null: unknown).
+   */
+  readonly messages: ReadonlyArray<{
+    readonly key: string;
+    readonly text: string;
+    readonly at: string;
+    readonly waitingFor: "session" | "bot" | "left";
+    readonly leftBot?: string | null;
+    readonly nextBot?: string | null;
+    readonly files: ReadonlyArray<{ readonly name: string; readonly type: string | null }>;
+  }>;
   readonly defaultChoice: "discard" | "ask";
 }
 
@@ -348,7 +359,10 @@ export function normalizeChannelHeld(raw: unknown): ChannelHeld {
       const message = obj(entry);
       // An older launcher sends the file names alone.
       const files = (Array.isArray(message.files) ? message.files : []).flatMap((file) => (typeof file === "string" ? [{ name: file, type: null }] : typeof obj(file).name === "string" ? [{ name: String(obj(file).name), type: str(obj(file).type) }] : []));
-      return typeof message.text === "string" ? [{ key: str(message.key) ?? String(index), text: message.text, at: str(message.at) ?? "", waitingFor: message.waitingFor === "bot" ? ("bot" as const) : ("session" as const), files }] : [];
+      if (typeof message.text !== "string") return [];
+      const waitingFor = message.waitingFor === "bot" || message.waitingFor === "left" ? message.waitingFor : ("session" as const);
+      const left = waitingFor === "left" ? { leftBot: str(message.leftBot), nextBot: str(message.nextBot) } : {};
+      return [{ key: str(message.key) ?? String(index), text: message.text, at: str(message.at) ?? "", waitingFor, ...left, files }];
     }),
     defaultChoice: value.defaultChoice === "discard" ? "discard" : "ask",
   };

@@ -492,6 +492,24 @@ describe("channels host: files out (Telegram)", () => {
     s.host.stop();
   });
 
+  it("a deleted Bot's pending document goes at the delete: its staged copy too, and it is never sent (review r2)", async () => {
+    const s = await setup({ files: true });
+    s.j.owner("make me the report");
+    await s.drive();
+    fs.mkdirSync(path.join(s.folders.ana, "out"), { recursive: true });
+    fs.writeFileSync(path.join(s.folders.ana, "out", "report.pdf"), "REPORT");
+    s.t3.finish("chat-ana-telegram", "Here: [the report](out/report.pdf).", { files: ["out/report.pdf"] });
+    await s.drive();
+    const document = s.sent.find((item) => item.op === "document");
+    const staged = path.join(s.paths.channelsDir, ...document.path.split("/"));
+    assert.ok(fs.existsSync(staged));
+    await s.host.botDeleted("ana");
+    assert.ok(!fs.existsSync(path.dirname(staged)), "nothing waits in outgoing/");
+    const outbox = JSON.parse(fs.readFileSync(path.join(s.paths.channelsDir, "outbox-telegram.json"), "utf8")).items;
+    assert.equal(outbox.filter((item) => item.for === "ana").length, 0);
+    s.host.stop();
+  });
+
   it("never sends through a link, or a file over the cap", async () => {
     const s = await setup({ files: true });
     s.j.owner("go on");
@@ -538,6 +556,98 @@ describe("channels host: review round 2", () => {
     assert.ok(s.texts().includes("Ben isn't here any more; you're talking to Ana. The message you sent it waits in the app (Settings › Channels)."), s.texts().join(" | "));
     assert.equal(s.delivered().length, 1, "the second never handed to Ana unasked");
     assert.equal(s.host.held().length, 1);
+    s.host.stop();
+  });
+
+  it("deleting the Bot you switched to mid-run: no \"couldn't finish\" line, and Review says they were its and go to the bound Bot (QA M2 P3-3)", async () => {
+    const s = await setup({ reachable: ["ben"] });
+    s.j.owner("switch to Ben");
+    s.j.owner("first for ben");
+    await s.drive();
+    s.j.owner("second for ben");
+    await s.drive();
+    // The delete removes Ben and his chat: the run it cut off can't be read any more.
+    Bots.removeBotState(s.paths, "ben");
+    s.t3.threads.delete("chat-ben-telegram");
+    await s.drive(5);
+    assert.ok(!s.texts().some((text) => /couldn't finish/.test(text)), s.texts().join(" | "));
+    assert.ok(s.texts().some((text) => /^Ben isn't here any more/.test(text)), s.texts().join(" | "));
+    assert.deepEqual(s.host.held().map((message) => [message.text, message.waitingFor, message.leftBot, message.nextBot]), [["second for ben", "left", "Ben", "Ana"]]);
+    // What's sent now goes to Ana, not behind Ben's held message.
+    s.j.owner("for ana now");
+    await s.drive();
+    assert.ok(!s.texts().some((text) => /review in the app/.test(text)), "the \"isn't here any more\" line already said it waits (review r2)");
+    assert.match(s.delivered().at(-1).text, /for ana now/);
+    assert.equal(s.delivered().at(-1).threadId, "chat-ana-telegram");
+    s.host.stop();
+  });
+
+  it("after a new Bot is picked for a deleted one, new messages go straight to it; only the earlier ones wait for Review, said once (QA M2 P2-2)", async () => {
+    const s = await setup({ surface: "slack" });
+    Bots.removeBotState(s.paths, "ana");
+    s.j.owner("while nobody was here");
+    await s.drive();
+    assert.equal(s.host.held().length, 1);
+    assert.equal(s.host.held()[0].waitingFor, "bot");
+    // The owner picks Cy in Settings.
+    const config = await readChannelsConfig(s.paths);
+    config.surfaces.slack = { ...config.surfaces.slack, botId: "cy", botIdentity: s.identity("cy") };
+    writeChannelsConfig(s.paths, config);
+    s.j.owner("hello cy");
+    await s.drive();
+    assert.equal(s.delivered().length, 1, "the new message isn't held behind the old one");
+    assert.match(s.delivered()[0].text, /hello cy/);
+    assert.doesNotMatch(s.delivered()[0].text, /while nobody was here/);
+    assert.deepEqual(s.host.held().map((message) => [message.text, message.waitingFor]), [["while nobody was here", "bot"]]);
+    const review = s.texts().filter((text) => /review in the app/.test(text));
+    assert.deepEqual(review, ["Your earlier message waits for you to review in the app (Settings › Channels). New messages go to Cy."]);
+    s.t3.finish("chat-cy-slack", "hi");
+    s.j.owner("and again");
+    await s.drive();
+    assert.equal(s.texts().filter((text) => /review in the app/.test(text)).length, 1, "said once");
+    assert.equal(s.delivered().length, 2);
+    s.host.stop();
+  });
+
+  it("deleting a Bot takes its replies out of the outbox and its \"switch to\" lines out of the journal (QA M2 P3-4)", async () => {
+    const s = await setup({ reachable: ["ben"] });
+    s.j.owner("switch to Ben");
+    s.j.owner("ben, the secret plan");
+    await s.drive();
+    s.t3.finish("chat-ben-telegram", "Ben's secret answer");
+    await s.drive();
+    s.j.owner("switch to Ana");
+    await s.drive();
+    for (const item of s.sent) await s.host.onSent({ id: item.id, ok: true, ts: "1" });
+    const outbox = () => fs.readFileSync(path.join(s.paths.channelsDir, "outbox-telegram.json"), "utf8");
+    const journalText = () => fs.readFileSync(path.join(s.paths.channelsDir, "journal", "telegram.jsonl"), "utf8");
+    assert.match(outbox(), /Ben's secret answer/);
+    assert.match(outbox(), /Now talking to Ben/);
+    // A reply still pending at the delete (the gateway hasn't confirmed it, it failed once and waits to
+    // retry) goes at the delete: never retried, never kept as dropped with its text (review r2).
+    const markAt = s.sent.length;
+    s.j.owner("switch to Ben");
+    s.j.owner("ben, one more");
+    await s.drive();
+    s.t3.finish("chat-ben-telegram", "Ben's pending answer");
+    await s.drive();
+    const pending = s.sent.slice(markAt).filter((item) => /Ben's pending answer|Now talking to Ben/.test(item.text ?? ""));
+    assert.equal(pending.length, 2);
+    for (const item of pending) await s.host.onSent({ id: item.id, ok: false, error: "ratelimited", retryAfterMs: 1 });
+    Bots.removeBotState(s.paths, "ben");
+    await s.host.botDeleted("ben");
+    const sentBefore = s.sent.length;
+    assert.doesNotMatch(outbox(), /Ben's secret answer|Ben's pending answer|Now talking to Ben/);
+    assert.equal(JSON.parse(outbox()).items.filter((item) => item.for === "ben").length, 0);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    for (const item of pending) await s.host.onSent({ id: item.id, ok: false, permanent: true, error: "gone" });
+    await s.drive();
+    assert.ok(!s.sent.slice(sentBefore).some((item) => /Ben's|Now talking to Ben/.test(item.text ?? "")), "nothing of Ben's posts after the delete");
+    assert.doesNotMatch(outbox(), /Ben's pending answer|Now talking to Ben/, "not kept as dropped either");
+    assert.match(outbox(), /Now talking to Ana/, "another Bot's lines stay");
+    assert.doesNotMatch(journalText(), /switch to Ben/i);
+    assert.doesNotMatch(journalText(), /secret plan/);
+    assert.match(journalText(), /switch to Ana/, "a switch to another Bot stays");
     s.host.stop();
   });
 

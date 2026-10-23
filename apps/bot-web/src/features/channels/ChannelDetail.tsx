@@ -29,7 +29,7 @@ import { launcherControlClient } from "../../connection/control";
 import { useBotDirectory } from "../../lib/bots";
 import { PHONE_SELECT, PHONE_TAP } from "../connection/ui";
 import { Row, SwitchRow, useTargeted } from "../settings/rows";
-import { botGoneText, channelErrorText, continuedText, continueTitle, durationText, FILES_LINE, filesTitle, gatewayText, IDLE_CHOICES, MAX_CHOICES, PHOTOS_LINE, PRIVACY_TITLES, sessionLimitsText, sessionText, slackInSlackSummary, slackPairingSummary, SURFACE_NAMES, telegramPairingSummary, workspaceMismatchText } from "./copy";
+import { botGoneText, channelErrorText, continuedText, continueTitle, durationText, filesLine, filesTitle, gatewayText, IDLE_CHOICES, MAX_CHOICES, PHOTOS_LINE, PRIVACY_TITLES, sessionLimitsText, sessionText, slackInSlackSummary, slackPairingSummary, stoodDownTitle, SURFACE_NAMES, telegramPairingSummary, workspaceMismatchText } from "./copy";
 import { HeldChoices, HeldList } from "./HeldMessages";
 import { ReachableRow } from "./ReachableBots";
 import { refreshChannels, setChannelView } from "./store";
@@ -194,6 +194,8 @@ export function ChannelDetail(props: { readonly view: ChannelView; readonly phon
   const name = SURFACE_NAMES[surface];
   const words = WORDS[surface];
   const gone = view.bot?.gone === true;
+  // "Send files Ana makes" with one Bot here, else "your Bots" (the line under it agrees).
+  const filesBot = view.reachable.length > 0 ? null : view.bot && !gone ? view.bot.name : null;
   const inChatTargeted = useTargeted(`${surface}-messages`);
   const pairingTargeted = useTargeted(`${surface}-pairing`);
   const directory = useBotDirectory();
@@ -288,7 +290,7 @@ export function ChannelDetail(props: { readonly view: ChannelView; readonly phon
               }
               description={gatewayText(view.gateway, surface)}
               testId="channels-gateway"
-              title="Another OpenBots is connected"
+              title={stoodDownTitle(view)}
             />
           ) : gone && view.enabled && view.bot ? (
             // The bound Bot was deleted: never "On" beside "Not answering" (no switch: nothing answers to pause; picking a Bot below is the fix).
@@ -346,7 +348,7 @@ export function ChannelDetail(props: { readonly view: ChannelView; readonly phon
           />
           <ReachableRow disabled={disabled} onChange={(reachable) => save({ reachable })} view={view} />
           {view.surface === "telegram" ? (
-            <SwitchRow checked={view.files} description={FILES_LINE} disabled={disabled} onCheckedChange={(files) => save({ files })} testId="channels-files" title={filesTitle(view.reachable.length > 0 ? null : (view.bot && !gone ? view.bot.name : null))} />
+            <SwitchRow checked={view.files} description={filesLine(filesBot)} disabled={disabled} onCheckedChange={(files) => save({ files })} testId="channels-files" title={filesTitle(filesBot)} />
           ) : null}
           <Row
             control={

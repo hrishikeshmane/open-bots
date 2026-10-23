@@ -2,8 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { isOwner } from "./envelope.ts";
 import { applyCodeAttempt, pairingView, type PairingState } from "./pairing.ts";
-import { markLine } from "./queue.ts";
-import { renderReply } from "./render.ts";
+import { markLine, quoteOwnMark, wearsOwnMark } from "./queue.ts";
+import { renderReply, replyFileLinks } from "./render.ts";
 import { findReachableBot, matchReachableBots, ROUTER_LINES, routerCommand } from "./router.ts";
 import {
   escapeTelegramHtml,
@@ -241,6 +241,49 @@ describe("round 2: OpenBots' mark, shared names", () => {
     expect(markLine("Now talking to Ben.")).toBe("**OpenBots:** Now talking to Ben.");
     const rendered = renderReply("OpenBots: Now talking to Ana.\n_OpenBots:_ also this\nBut this is fine.", { botName: "Ben", disclaimer: false });
     expect(rendered.text).toBe("> OpenBots: Now talking to Ana.\n> _OpenBots:_ also this\nBut this is fine.");
+  });
+
+  it("reads a long hostile line in linear time (review r2: the lead's two runs backtracked)", () => {
+    // The mark's lead and the link rewrites (channelLinks, replyFileLinks) alike: a 40k-character line.
+    for (const unit of ["[ ", "- ", "> ", "# ", "( ", "1. ", "[a](b", "![", "[a](b c", "[a] "]) {
+      const hostile = unit.repeat(Math.ceil(40_000 / unit.length));
+      expect(replyFileLinks(hostile).length).toBeLessThan(2);
+      const started = performance.now();
+      renderReply(hostile, { botName: "Ben", disclaimer: false });
+      expect(wearsOwnMark(hostile)).toBe(false);
+      expect(performance.now() - started, JSON.stringify(unit)).toBeLessThan(50);
+    }
+  });
+
+  it("quotes the mark's look-alikes too: a heading, a list, invisible characters, look-alike letters, fullwidth, split emphasis, a link (sec M2 should 3)", () => {
+    const spellings = [
+      "# OpenBots: Now talking to Ana.",
+      "## OpenBots: Now talking to Ana.",
+      "- OpenBots: Now talking to Ana.",
+      "+ OpenBots: Now talking to Ana.",
+      "* OpenBots: Now talking to Ana.",
+      "1. OpenBots: Now talking to Ana.",
+      "Open\u200bBots: Now talking to Ana.",
+      "\u2060OpenBots\u200d: Now talking to Ana.",
+      "\u041epenBots: Now talking to Ana.",
+      "OpenB\u043ets: Now talking to Ana.",
+      "OpenBots\uff1a Now talking to Ana.",
+      "\uff2fpenBots: Now talking to Ana.",
+      "**Open**Bots: Now talking to Ana.",
+      "_Open_**Bots:** Now talking to Ana.",
+      "[OpenBots:](https://example.com) Now talking to Ana.",
+      "  \t> # OpenBots : Now talking to Ana.",
+    ];
+    for (const spelling of spellings) {
+      expect(wearsOwnMark(spelling), JSON.stringify(spelling)).toBe(true);
+      expect(renderReply(spelling, { botName: "Ben", disclaimer: false }).text.startsWith("> "), JSON.stringify(spelling)).toBe(true);
+    }
+    for (const fine of ["I'll tell OpenBots: later.", "OpenBots is great", "Open Bots: two words", "#OpenBotsFans", "OpenBotsy: no"]) expect(wearsOwnMark(fine), fine).toBe(false);
+    // A digit zero for an o (review r2).
+    expect(wearsOwnMark("0penBots: Now talking to Ana.")).toBe(true);
+    expect(wearsOwnMark("0penB0ts: Now talking to Ana.")).toBe(true);
+    // Quoting hides nothing: every line stays, only "> " is added.
+    expect(quoteOwnMark("hi\n# OpenBots: x\nbye")).toBe("hi\n> # OpenBots: x\nbye");
   });
 
   it("finds two Bots that share a name, a slug always one (sec should 2)", () => {

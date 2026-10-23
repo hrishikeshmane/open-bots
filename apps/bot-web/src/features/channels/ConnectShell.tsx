@@ -14,13 +14,42 @@ import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "@open-bots/bot-ui/components/wizard";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { CheckIcon } from "lucide-react";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useState, type ReactNode, type SetStateAction } from "react";
 
 import { launcherControlClient } from "../../connection/control";
-import { useBotDirectory } from "../../lib/bots";
+import { primarySlugOf, useBotDirectory } from "../../lib/bots";
 import { PHONE_SELECT, PHONE_TAP } from "../connection/ui";
 import { channelErrorText, CONTESTED_LINE, pairContested, pairOpening } from "./copy";
 import { refreshChannels, setChannelView } from "./store";
+
+/**
+ * `useState` for one opening of a sheet: back to `initial` when `session` changes (each opening starts
+ * fresh), kept otherwise. It lives above the Dialog/Drawer switch, so a phone turning past md (the
+ * sheet becomes a drawer, or a dialog) keeps the step and what was typed (QA M2 P3-6). A late write
+ * from an earlier opening is ignored.
+ */
+export function useSessionState<T>(session: number, initial: T): [T, (next: SetStateAction<T>) => void] {
+  const [slot, setSlot] = useState<{ readonly session: number; readonly value: T }>({ session, value: initial });
+  const value = slot.session === session ? slot.value : initial;
+  const set = useCallback(
+    (next: SetStateAction<T>) =>
+      setSlot((current) => {
+        // A late write from an earlier opening (an answer that came after a reopen) leaves this one alone.
+        if (current.session > session) return current;
+        const base = current.session === session ? current.value : initial;
+        return { session, value: typeof next === "function" ? (next as (previous: T) => T)(base) : next };
+      }),
+    // `initial` is read only for a session's first write: its identity doesn't matter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [session],
+  );
+  return [value, set];
+}
+
+/** The Bot a sheet picks before anyone chooses: the primary Bot, else the only one, else none (design note M2). */
+export function defaultBotPick(records: Parameters<typeof primarySlugOf>[0]): string | null {
+  return primarySlugOf(records) ?? (records.length === 1 ? (records[0]?.slug ?? null) : null);
+}
 
 export function useCountdown(expiresAt: string | null): number | null {
   const [now, setNow] = useState(() => Date.now());
@@ -72,6 +101,12 @@ export function BotPicker(props: { readonly botId: string | null; readonly onCha
         </SelectPopup>
       </Select>
       <p className="text-xs text-muted-foreground/80">{props.hint}</p>
+      {/* Save waits for a Bot: say so rather than leave it disabled without a word (design note M2). */}
+      {props.botId === null && bots.length > 0 ? (
+        <p className="text-xs text-warning-foreground" data-testid={`${props.testId}-needed`}>
+          Pick a Bot to go on.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -318,10 +353,10 @@ export function DoneButton(props: { readonly onDone: () => void }) {
  * is on screen (it picks up what is under way once per sheet, when the launcher's view is known: a
  * candidate to confirm, a contested code to start over, a code still open; else a fresh code).
  */
-export function usePairingFlow(surface: ChannelSurface, view: ChannelView | null, viewKnown: boolean, open: boolean, pairing: boolean, onPaired: () => void) {
-  const [code, setCode] = useState<ChannelPairingCode | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+export function usePairingFlow(surface: ChannelSurface, session: number, view: ChannelView | null, viewKnown: boolean, open: boolean, pairing: boolean, onPaired: () => void) {
+  const [code, setCode] = useSessionState<ChannelPairingCode | null>(session, null);
+  const [error, setError] = useSessionState<string | null>(session, null);
+  const [busy, setBusy] = useSessionState(session, false);
   const newCode = async () => {
     const client = launcherControlClient();
     if (client === null) return;
@@ -333,7 +368,7 @@ export function usePairingFlow(surface: ChannelSurface, view: ChannelView | null
     else setError(channelErrorText(result, surface));
     void refreshChannels();
   };
-  const [opened, setOpened] = useState(false);
+  const [opened, setOpened] = useSessionState(session, false);
   useEffect(() => {
     if (!open || !pairing || opened || code !== null || busy || !viewKnown) return;
     setOpened(true);
@@ -346,7 +381,7 @@ export function usePairingFlow(surface: ChannelSurface, view: ChannelView | null
     void client.channels.pairing(surface).then((result) => {
       if (result.ok && result.value.code !== null && result.value.expiresAt !== null) setCode({ code: result.value.code, expiresAt: result.value.expiresAt });
     });
-  }, [open, pairing, viewKnown, code, busy, opened]);
+  }, [open, pairing, viewKnown, code, busy, opened, session]);
   const confirm = async (userId: string) => {
     const client = launcherControlClient();
     if (client === null) return;

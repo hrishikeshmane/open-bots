@@ -144,3 +144,22 @@ describe("an earlier home chat (Start fresh)", () => {
     expect(document.querySelector('[data-testid="chat-delete-computer"]')).toBeNull();
   });
 });
+
+describe("a channel's chat (QA M2 P2-1)", () => {
+  it("names a Telegram chat Telegram, with Telegram's mark and its own Start fresh", () => {
+    render({ chat: chat({ channel: "telegram", title: "Telegram" }) });
+    expect(host.textContent).toContain("Telegram · ");
+    expect(host.textContent).not.toContain("Slack");
+    expect(host.querySelector('[data-surface="telegram"]')).not.toBeNull();
+    pointer(row(), "pointerdown", "touch");
+    act(() => void vi.advanceTimersByTime(520));
+    expect(document.querySelector('[data-testid="chat-start-fresh-telegram"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="chat-start-fresh-slack"]')).toBeNull();
+  });
+
+  it("still names a Slack chat Slack", () => {
+    render({ chat: chat({ channel: "slack", title: "Slack" }) });
+    expect(host.textContent).toContain("Slack · ");
+    expect(host.querySelector('[data-surface="slack"]')).not.toBeNull();
+  });
+});

@@ -130,17 +130,27 @@ export function reachableLine(surface: ChannelSurface): string {
 
 /** The files switch's title (one switch for the chat: the bound Bot's name, or "your Bots" while others are reachable) and its one line. */
 export const filesTitle = (botName: string | null) => `Send files ${botName ?? "your Bots"} make${botName === null ? "" : "s"}`;
-export const FILES_LINE = "Files it saves for that reply and links to, up to 25 MB each. They're sent as they are: nothing in them is hidden.";
+/** Under filesTitle, in the same number: "Files it saves…" for one Bot, "Files they save…" for "your Bots" (QA M2 P3-5). */
+export const filesLine = (botName: string | null) => `Files ${botName === null ? "they save" : "it saves"} for that reply and links to, up to 25 MB each. They're sent as they are: nothing in them is hidden.`;
 
 /** Telegram compresses a photo sent as a photo (the detail's "In Telegram" fold, the pairing step). */
 export const PHOTOS_LINE = "Photos arrive compressed: send one as a file to keep the original.";
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
+/**
+ * Who holds the connection when this computer stood down. Slack's is always another OpenBots (its
+ * nonce says so); Telegram only knows something else polls the token, unless it is this machine's
+ * other OpenBots (`same-root`): design note M2.
+ */
+export function stoodDownTitle(view: Pick<ChannelView, "surface" | "gateway">): string {
+  return view.surface === "telegram" && view.gateway.other !== "same-root" ? "Another program (or another OpenBots) is using this bot's token" : "Another OpenBots is connected";
+}
+
 /** A surface row's one line in Settings › Channels (the Bot that answers now: the one switched to, else the bound one). */
 function statusLine(view: ChannelView | null, paired: (principal: NonNullable<ChannelView["principal"]>) => string): string {
   if (view === null || !view.connected) return "Not connected";
-  if (view.gateway.state === "stood-down") return "Another OpenBots is connected";
+  if (view.gateway.state === "stood-down") return stoodDownTitle(view);
   if (view.principal === null || view.pairing.state === "open" || view.pairing.state === "candidate" || view.pairing.state === "contested") return "Waiting for pairing";
   // The bound Bot was deleted: never "healthy" (QA P2-2), whatever the connection says.
   if (view.bot?.gone) return `${view.enabled ? "On" : "Paused"} · ${view.bot.name} was deleted · pick another Bot${view.session.held > 0 ? ` · ${plural(view.session.held, "message")} waiting` : ""}`;
@@ -282,9 +292,31 @@ export const continueHowToPair = (surface: ChannelSurface) => (surface === "slac
  * nothing ran yet. One count for this line and the send button (heldSendLabel): "This message" is
  * never above "Send them".
  */
-export function heldIntro(count: number, why: "session" | "bot" = "session", surface: ChannelSurface = "slack"): string {
+export function heldIntro(count: number, why: "session" | "bot" | "left" | "bot-left" = "session", surface: ChannelSurface = "slack", names: { readonly leftBot?: string | null; readonly nextBot?: string | null } = {}): string {
+  const one = count === 1;
+  const it = one ? "it" : "them";
+  // Sent to a Bot switched to and since deleted: whose they were, and who gets them now (QA M2 P3-3).
+  if (why === "left") {
+    const left = names.leftBot ?? "a Bot that was deleted";
+    return `${one ? "This message was" : `These ${count} messages were`} for ${left}, who isn't here any more. Nothing ran yet: send ${it} to ${names.nextBot ?? "your Bot"}, or discard ${it}.`;
+  }
+  // Some came while no Bot was there, some were for a Bot since deleted: both reasons, and who gets them now (review r2).
+  if (why === "bot-left") {
+    return `${one ? "This message" : `These ${count} messages`} came in while no Bot was talking to this ${PLACE[surface]}, or ${one ? "was" : "were"} for a Bot that was deleted. Nothing ran yet: send ${it} to ${names.nextBot ?? "your Bot"}, or discard ${it}.`;
+  }
   const when = why === "bot" ? `while no Bot was talking to this ${PLACE[surface]}` : "while it was paused";
-  return `${count === 1 ? "This message" : `These ${count} messages`} came in ${when}. Nothing ran yet: send ${count === 1 ? "it" : "them"} to your Bot, or discard ${count === 1 ? "it" : "them"}.`;
+  return `${one ? "This message" : `These ${count} messages`} came in ${when}. Nothing ran yet: send ${it} to your Bot, or discard ${it}.`;
+}
+
+/** The held list's reason: one every listed message shares (a mix is the session's: a Continue sends them all). */
+export function heldReason(messages: ReadonlyArray<{ readonly waitingFor: "session" | "bot" | "left"; readonly leftBot?: string | null; readonly nextBot?: string | null }>): { readonly why: "session" | "bot" | "left" | "bot-left"; readonly leftBot?: string | null; readonly nextBot?: string | null } {
+  const first = messages[0];
+  if (first === undefined) return { why: "session" };
+  if (first.waitingFor === "left" && messages.every((message) => message.waitingFor === "left" && message.leftBot === first.leftBot)) return { why: "left", leftBot: first.leftBot ?? null, nextBot: first.nextBot ?? null };
+  if (messages.every((message) => message.waitingFor === "bot")) return { why: "bot" };
+  // None waits for the session: they wait for a Bot, for one of two reasons.
+  if (messages.every((message) => message.waitingFor !== "session")) return { why: "bot-left", nextBot: messages.find((message) => message.nextBot)?.nextBot ?? null };
+  return { why: "session" };
 }
 
 /** The held list's send button: "Send it" for one message, "Send them" for more. */

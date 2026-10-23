@@ -160,6 +160,8 @@ describe("control client: channels", () => {
     expect(normalizeChannelHeld({ messages: [{ text: "hi" }, { key: 3 }, null], defaultChoice: "discard" })).toEqual({ messages: [{ key: "0", text: "hi", at: "", waitingFor: "session", files: [] }], defaultChoice: "discard" });
     expect(normalizeChannelHeld({ messages: [{ text: "x", files: ["a.pdf", { name: "b.png", type: "image/png" }, { nope: 1 }] }] }).messages[0]?.files).toEqual([{ name: "a.pdf", type: null }, { name: "b.png", type: "image/png" }]);
     expect(normalizeChannelHeld({ messages: [{ key: "k", text: "hi", waitingFor: "bot" }] }).messages[0]?.waitingFor).toBe("bot");
+    // A deleted switched-to Bot's: whose they were and who they go to (QA M2 P3-3).
+    expect(normalizeChannelHeld({ messages: [{ key: "k", text: "hi", waitingFor: "left", leftBot: "Ben", nextBot: "Ana" }] }).messages[0]).toMatchObject({ waitingFor: "left", leftBot: "Ben", nextBot: "Ana" });
     expect(normalizeChannelSessionResult({ armed: true, released: 1 })).toEqual({ armed: true, released: 1, discarded: 0, remaining: 0 });
   });
 

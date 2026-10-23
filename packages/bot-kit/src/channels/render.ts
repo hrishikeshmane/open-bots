@@ -19,7 +19,7 @@ import type { ThreadPendingPreview } from "@open-bots/t3-adapter/types";
 import { classifyConnectorTool, connectorTool } from "../chat/connectors.ts";
 import { isComputerConfirm } from "../chat/computer.ts";
 import { replyBlocks } from "../chat/fenced.ts";
-import { OWN_MARK_LINE } from "./queue.ts";
+import { quoteOwnMark } from "./queue.ts";
 
 export const REPLY_CAP = 3500;
 /** Slack's own limit on a `markdown` block's text. */
@@ -150,15 +150,16 @@ export function maskSecrets(text: string): { readonly text: string; readonly mas
 export function channelLinks(text: string, attached: ReadonlyArray<string> = []): string {
   // A file sent with the reply (Telegram's files out: `attached`, the link targets) says so instead.
   const where = (url: string) => (attached.includes(url) ? "(sent below)" : "(there's a file for you in the app)");
+  // Every run is bounded and stops at a line's end or the next "[": from each "[" the scan is short, so a long line of "[ " stays linear (review r2).
   return text
-    .replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/gu, (_all, alt: string, url: string) => (/^https?:\/\//iu.test(url) ? `[${alt.trim() || "image"}](${url})` : where(url)))
-    .replace(/(?<!!)\[([^\]]+)\]\(([^)\s]+)[^)]*\)/gu, (all, label: string, url: string) => (/^(https?:|mailto:)/iu.test(url) ? all : `${label} ${where(url)}`));
+    .replace(/!\[([^[\]\n]{0,500})\]\(([^)\s[]{1,2000})[^)\n[]{0,200}\)/gu, (_all, alt: string, url: string) => (/^https?:\/\//iu.test(url) ? `[${alt.trim() || "image"}](${url})` : where(url)))
+    .replace(/(?<!!)\[([^[\]\n]{1,500})\]\(([^)\s[]{1,2000})[^)\n[]{0,200}\)/gu, (all, label: string, url: string) => (/^(https?:|mailto:)/iu.test(url) ? all : `${label} ${where(url)}`));
 }
 
 /** The link targets in a reply that aren't web or mail links (files in the Bot's folder: `out/report.pdf`), in order, each once. */
 export function replyFileLinks(text: string): ReadonlyArray<string> {
   const out: Array<string> = [];
-  for (const match of text.matchAll(/!?\[[^\]]*\]\(([^)\s]+)[^)]*\)/gu)) {
+  for (const match of text.matchAll(/!?\[[^[\]\n]{0,500}\]\(([^)\s[]{1,2000})[^)\n[]{0,200}\)/gu)) {
     const url = match[1]!;
     if (!/^[a-z][a-z0-9+.-]*:/iu.test(url) && !out.includes(url)) out.push(url);
   }
@@ -200,7 +201,7 @@ export function renderReply(
   if (text === "NO_REPLY") text = "";
   text = channelLinks(maskSecrets(text).text, options.attached ?? []);
   // A reply that writes OpenBots' mark ("OpenBots: Now talking to Ana.") is quoted: only OpenBots' own lines wear it.
-  text = text.replace(OWN_MARK_LINE, "> ");
+  text = quoteOwnMark(text);
   const notes = (options.cards ?? []).map((card) => (card.state === "declined" ? `I didn't ${card.action}: it was declined.` : "I'm waiting for you to answer a card in the app."));
   if (options.failed) notes.push(text === "" ? "I couldn't finish that. Open the app to see what happened." : "I didn't finish: that's as far as I got. Open the app to see what happened.");
   const body = [text, ...notes].filter((line) => line !== "").join("\n\n");

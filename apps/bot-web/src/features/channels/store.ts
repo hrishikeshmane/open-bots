@@ -137,10 +137,9 @@ export function telegramOf(channels: ChannelsState): TelegramView | null {
 }
 
 /**
- * The channel a Bot's DM is bound to, for the roster's surface marker (docs/hld/channels.md §5.2):
- * "slack" when Slack is connected, on and talking to this Bot; else null. Never from a chat's text.
+ * The channels a Bot's DM is bound to, for the roster's surface marks (docs/hld/channels.md §5.2):
+ * each surface that is connected, on and talking to this Bot, in surface order. Never from a chat's text.
  */
-export function boundSurfaceOf(channels: ChannelsState, slug: string): "slack" | null {
-  const slack = slackOf(channels);
-  return slack !== null && slack.connected && slack.enabled && slack.bot !== null && !slack.bot.gone && slack.bot.botId === slug ? "slack" : null;
+export function boundSurfacesOf(channels: ChannelsState, slug: string): ReadonlyArray<ChannelSurface> {
+  return (channels.list?.surfaces ?? []).filter((view) => view.connected && view.enabled && view.bot !== null && !view.bot.gone && view.bot.botId === slug).map((view) => view.surface);
 }

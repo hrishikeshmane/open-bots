@@ -13,12 +13,12 @@ import { QRCodeSvg } from "@open-bots/bot-ui/components/qr-code";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { ExternalLinkIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { useId } from "react";
 
 import { launcherControlClient } from "../../connection/control";
 import { useBotDirectory } from "../../lib/bots";
 import { PHONE_INPUT, PHONE_TAP } from "../connection/ui";
-import { BotPicker, ConnectFrame, ConnectSheetShell, DoneButton, DoneStep, Field, PairLater, PairStep, usePairingFlow, type PairWords } from "./ConnectShell";
+import { BotPicker, ConnectFrame, ConnectSheetShell, defaultBotPick, DoneButton, DoneStep, Field, PairLater, PairStep, usePairingFlow, useSessionState, type PairWords } from "./ConnectShell";
 import { BOTFATHER_STEPS, channelErrorText, PHOTOS_LINE, TELEGRAM_TRANSIT_LINE, telegramPairQuestion } from "./copy";
 import { setChannelView, telegramOf, useChannels } from "./store";
 
@@ -155,15 +155,17 @@ function TelegramPairStep(props: { readonly flow: Flow; readonly view: TelegramV
 }
 
 /** The flow's state and actions; the layouts below only place them. */
-function useTelegramFlow(startAt: TelegramConnectStep, view: TelegramView | null, viewKnown: boolean, open: boolean) {
+function useTelegramFlow(session: number, startAt: TelegramConnectStep, view: TelegramView | null, viewKnown: boolean, open: boolean) {
   const directory = useBotDirectory();
-  const [step, setStep] = useState<TelegramConnectStep>(startAt);
-  const [botToken, setBotToken] = useState("");
-  const [botId, setBotId] = useState<string | null>(view?.bot?.botId ?? null);
-  const [transit, setTransit] = useState(view?.transitAccepted ?? false);
-  const pair = usePairingFlow("telegram", view, viewKnown, open, step === 1, () => setStep(2));
+  const [step, setStep] = useSessionState<TelegramConnectStep>(session, startAt);
+  const [botToken, setBotToken] = useSessionState(session, "");
+  // A deleted Bot is never the pick (its slug isn't in the list).
+  const [botId, setBotId] = useSessionState<string | null>(session, view?.bot && !view.bot.gone ? view.bot.botId : null);
+  const [transit, setTransit] = useSessionState(session, view?.transitAccepted ?? false);
+  const pair = usePairingFlow("telegram", session, view, viewKnown, open, step === 1, () => setStep(2));
   const { setBusy, setError } = pair;
-  const pickedBot = botId ?? (directory.records.length === 1 ? (directory.records[0]?.slug ?? null) : null);
+  // The primary Bot (or the only one) is the default pick.
+  const pickedBot = botId ?? defaultBotPick(directory.records);
 
   const saveToken = async () => {
     const client = launcherControlClient();
@@ -220,11 +222,8 @@ function StepActions(props: { readonly flow: Flow; readonly view: TelegramView |
   return <DoneButton onDone={props.onDone} />;
 }
 
-function TelegramFlow(props: { readonly open: boolean; readonly phone: boolean; readonly startAt: TelegramConnectStep; readonly onClose: () => void; readonly onDone: () => void }) {
-  // While open, every 2 s: the pairing step watches for the code.
-  const channels = useChannels(props.open ? 2_000 : null);
-  const view = telegramOf(channels);
-  const flow = useTelegramFlow(props.startAt, view, channels.status !== "loading", props.open);
+function TelegramFlow(props: { readonly flow: Flow; readonly view: TelegramView | null; readonly phone: boolean; readonly onClose: () => void; readonly onDone: () => void }) {
+  const { flow, view } = props;
   const body = flow.step === 0 ? <BotStep {...flow.bot} error={flow.error} onChange={flow.onBot} view={view} /> : flow.step === 1 ? <TelegramPairStep flow={flow} phone={props.phone} view={view} /> : <DoneStep line={DONE_LINE} />;
   return (
     <ConnectFrame
@@ -246,11 +245,18 @@ export function telegramResumeStep(view: TelegramView | null): TelegramConnectSt
   return 1;
 }
 
-/** The Telegram connect sheet. `session` changes on every open, so each opening starts fresh. */
+/**
+ * The Telegram connect sheet. `session` changes on every open, so each opening starts fresh. The
+ * flow's state is held here, above the Dialog/Drawer switch: crossing md keeps the step (QA M2 P3-6).
+ */
 export function TelegramConnectSheet(props: { readonly open: boolean; readonly session: number; readonly startAt: TelegramConnectStep; readonly phone: boolean; readonly onClose: () => void; readonly onDone: () => void }) {
+  // While open, every 2 s: the pairing step watches for the code.
+  const channels = useChannels(props.open ? 2_000 : null);
+  const view = telegramOf(channels);
+  const flow = useTelegramFlow(props.session, props.startAt, view, channels.status !== "loading", props.open);
   return (
     <ConnectSheetShell onClose={props.onClose} open={props.open} phone={props.phone}>
-      <TelegramFlow key={props.session} onClose={props.onClose} onDone={props.onDone} open={props.open} phone={props.phone} startAt={props.startAt} />
+      <TelegramFlow flow={flow} onClose={props.onClose} onDone={props.onDone} phone={props.phone} view={view} />
     </ConnectSheetShell>
   );
 }

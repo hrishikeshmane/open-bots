@@ -58,6 +58,8 @@ export const CHANNEL_LINES = Object.freeze({
   waitingAck: (bot: string) => `Waiting for you in the app: ${bot} asked you something there. This message goes to it once you answer.`,
   botGone: "The Bot this DM talked to is gone; pick another in the app.",
   noBot: "No Bot is chosen for this DM; pick one in the app.",
+  /** Once a Bot is picked: what came while none was there (or was for a deleted one) still waits for Review; new messages don't. */
+  reviewWaits: (count: number, bot: string) => `${count === 1 ? "Your earlier message waits" : `Your ${count} earlier messages wait`} for you to review in the app (Settings › Channels). New messages go to ${bot}.`,
   needsYou: (bot: string) => `${bot} needs you. Open the app to answer.`,
   accessChange: "Change this in the app.",
   failed: "I couldn't finish that. Open the app to see what happened.",
@@ -92,3 +94,37 @@ export const OWN_MARK = "OpenBots:";
 export const markLine = (text: string): string => `**${OWN_MARK}** ${text}`;
 /** A line of a Bot's reply that starts like OpenBots' mark (any emphasis, a quote's ">", spaces): it gets quoted. */
 export const OWN_MARK_LINE = /^(?=[ \t>*_~`]*OpenBots\s*:)/gimu;
+
+/** Characters that draw nothing (zero-width spaces and joiners, the word joiner, a BOM, soft hyphens, bidi marks). */
+const INVISIBLE = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]/gu;
+/** Cyrillic and Greek letters drawn like the Latin ones in "OpenBots" (NFKC keeps them apart). */
+const LOOKALIKES: Readonly<Record<string, string>> = { О: "O", о: "o", Ο: "O", ο: "o", Օ: "O", օ: "o", р: "p", Р: "P", ρ: "p", Ρ: "P", е: "e", Е: "E", Ε: "E", В: "B", Β: "B", ѕ: "s", Ѕ: "S", Т: "T", Τ: "T", Ν: "N", п: "n", ո: "n" };
+/** How much of a line is read for the mark (its lead, then "OpenBots:"); any padding past it would show. */
+const MARK_HEAD = 512;
+/** The mark after folding: a lead of spaces, quotes, "#", "-", "+", "[" or "(", a list number, then "OpenBots:" (a digit zero for an o too). */
+const OWN_MARK_PLAIN = /^[\s>#+\-[(]*(?:\d{1,3}[.)][\s>#+\-[(]*)?[o0]penb[o0]ts\s*:/iu;
+/**
+ * Whether a line of a Bot's reply would read as OpenBots' mark: NFKC (fullwidth "：", "Ｏ"), no
+ * invisible characters, look-alike letters folded, emphasis anywhere in it dropped ("**Open**Bots:"),
+ * and any lead of spaces, quotes, a heading's "#", a list's "-", "+", "*" or "1.", a link's "[" (sec M2 should 3).
+ */
+export function wearsOwnMark(line: string): boolean {
+  // Only the start of a line can wear the mark: a long line is read no further than that.
+  const plain = line
+    .slice(0, MARK_HEAD)
+    .normalize("NFKC")
+    .replace(INVISIBLE, "")
+    .replace(/[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}]/gu, (letter) => LOOKALIKES[letter] ?? letter)
+    .replace(/[*_~`]/gu, "");
+  // Linear: the lead's one run can't trade characters with a second (a list number must sit between them;
+  // review: two runs backtracked quadratically on a long line of "[ ").
+  return OWN_MARK_PLAIN.test(plain);
+}
+
+/** A reply with every line that wears OpenBots' mark quoted ("> "), so only OpenBots' own lines do. */
+export function quoteOwnMark(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => (wearsOwnMark(line) ? `> ${line}` : line))
+    .join("\n");
+}

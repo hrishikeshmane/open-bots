@@ -29,7 +29,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@open-bots/bot-ui/compon
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@open-bots/bot-ui/components/button";
-import { ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, EllipsisIcon, PinIcon, PinOffIcon, PlusIcon, SlackIcon, StarIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, EllipsisIcon, PinIcon, PinOffIcon, PlusIcon, StarIcon } from "lucide-react";
 import { createSidebarListMotion } from "@open-bots/bot-ui/lib/Sidebar.motion";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
@@ -51,7 +51,9 @@ import { TemplateTiles } from "../bots/TemplateTiles";
 import { RowSheet } from "./RowSheet";
 import { usePreviewRequest, usePreviewScope } from "./previews";
 import { useRoster, type Roster } from "./useRoster";
-import { boundSurfaceOf, useChannels } from "../channels/store";
+import { SURFACE_NAMES } from "../channels/copy";
+import { boundSurfacesOf, useChannels } from "../channels/store";
+import { SURFACE_ICONS } from "../channels/surfaceIcon";
 
 export function RosterSection() {
   const { mode } = useShell();
@@ -345,11 +347,13 @@ function DesktopRow(props: {
   );
 }
 
-/** The channel this Bot's DM talks through (§5.2: "the roster row shows the bound surface"): a quiet mark by its name. */
+/** The channels this Bot's DM talks through (§5.2: "the roster row shows the bound surface"): a quiet mark each by its name. */
 function SurfaceMark(props: { readonly slug: string }) {
   // Read only: Settings and the chats keep the list fresh; the roster never polls for it.
-  const surface = boundSurfaceOf(useChannels(null), props.slug);
-  return surface === "slack" ? <SlackIcon aria-label="Talks in Slack" className="size-3 shrink-0 text-faint" data-surface="slack" data-testid="roster-surface" role="img" /> : null;
+  return boundSurfacesOf(useChannels(null), props.slug).map((surface) => {
+    const Icon = SURFACE_ICONS[surface];
+    return <Icon aria-label={`Talks in ${SURFACE_NAMES[surface]}`} className="size-3 shrink-0 text-faint" data-surface={surface} data-testid="roster-surface" key={surface} role="img" />;
+  });
 }
 
 /** The primary Bot's star by its name: T3's favourite star (ModelListRow.tsx), filled. */

@@ -916,7 +916,7 @@ describe("channels host: fix forward (post-merge review of the polish)", () => {
     s.host.stop();
   });
 
-  it("P3: a new DM waits behind older held messages once another Bot is picked; Send runs them in order", async () => {
+  it("P3, then QA M2 P2-2: once another Bot is picked a new DM goes to it; only what came while none was there waits for Review, oldest first", async () => {
     const s = await setup();
     const beaIdentity = addBea(s);
     Bots.removeBotState(s.paths, "ana");
@@ -926,12 +926,17 @@ describe("channels host: fix forward (post-merge review of the polish)", () => {
     await pick(s, "bea", beaIdentity);
     s.j.owner("three");
     await s.drive();
-    assert.equal(s.t3.calls.filter(([name]) => name === "deliver").length, 0, "three never jumps the queue");
-    assert.deepEqual(s.host.held().map((entry) => [entry.text, entry.waitingFor]), [["one", "bot"], ["two", "bot"], ["three", "bot"]]);
+    const delivered = () => s.t3.calls.filter(([name]) => name === "deliver").map(([, input]) => input);
+    assert.equal(delivered().length, 1, "three goes to Bea at once");
+    assert.match(delivered()[0].text, /three/);
+    assert.doesNotMatch(delivered()[0].text, /\bone\b|\btwo\b/);
+    assert.deepEqual(s.host.held().map((entry) => [entry.text, entry.waitingFor]), [["one", "bot"], ["two", "bot"]]);
+    s.t3.finish(delivered()[0].threadId, "hi");
+    await s.drive();
     await s.host.release("send", s.host.held().map((entry) => entry.key));
     await s.drive();
-    const [deliver] = s.t3.calls.filter(([name]) => name === "deliver").map(([, input]) => input);
-    assert.ok(deliver.text.indexOf("one") < deliver.text.indexOf("two") && deliver.text.indexOf("two") < deliver.text.indexOf("three"), "one turn, oldest first");
+    const second = delivered()[1];
+    assert.ok(second.text.indexOf("one") < second.text.indexOf("two"), "one turn, oldest first");
     s.host.stop();
   });
 

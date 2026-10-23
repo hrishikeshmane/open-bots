@@ -9,13 +9,16 @@ import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 
-import { fileTypeWord, heldIntro, heldSendLabel, heldTime } from "./copy";
+import { fileTypeWord, heldIntro, heldReason, heldSendLabel, heldTime } from "./copy";
 
 /** The list and its intro. `surface`: "this DM" or "this chat" when they wait for a Bot. The intro counts what is listed, as HeldChoices' button does. */
 export function HeldList(props: { readonly messages: ChannelHeld["messages"]; readonly surface: ChannelSurface; readonly className?: string }) {
   return (
     <div className={cn("grid w-full gap-2 text-start", props.className)} data-testid="channels-held">
-      <p className="text-[13px] text-muted-foreground max-md:text-[15px]">{heldIntro(props.messages.length, props.messages.length > 0 && props.messages.every((message) => message.waitingFor === "bot") ? "bot" : "session", props.surface)}</p>
+      <p className="text-[13px] text-muted-foreground max-md:text-[15px]">{(() => {
+          const reason = heldReason(props.messages);
+          return heldIntro(props.messages.length, reason.why, props.surface, reason);
+        })()}</p>
       <ul className="grid max-h-64 gap-1.5 overflow-y-auto">
         {props.messages.map((message) => {
           const time = heldTime(message.at);
