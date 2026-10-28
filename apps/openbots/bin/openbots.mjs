@@ -28,7 +28,7 @@ import { executorCommand, startManagedExecutor, stopManagedExecutor } from "../s
 import { statusBlockers } from "../src/statusBlockers.mjs";
 import { cleanEnv } from "../src/env.mjs";
 import { browserLauncher, openInBrowser } from "../src/browser.mjs";
-import { DEFAULT_WEB_ROOT, PACKAGED } from "../src/kit.mjs";
+import { DEFAULT_WEB_ROOT, importKit, PACKAGED } from "../src/kit.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion, readInstall } from "../src/install.mjs";
 import { runUninstall, uninstallPlan } from "../src/uninstall.mjs";
 import { fetchRelease, runUpdate, supervisorVersion, versionLauncher } from "../src/update.mjs";
@@ -45,7 +45,13 @@ import { installServerRuntime, pruneRuntimes, resolveT3 } from "../src/runtime.m
 import { offlineArchive } from "../src/serverFetch.mjs";
 import { createServerGuard } from "../src/serverGuard.mjs";
 import { builtInInstanceHomes, launcherT3Settings, readT3Settings } from "../src/t3Settings.mjs";
+import { createControlCall } from "../src/controlCall.mjs";
+import { failureText, wordOf } from "../src/statusWords.mjs";
 import { toolsCommand } from "../src/toolsCli.mjs";
+import { createBotsCli } from "../src/botsCli.mjs";
+import { createOperateSession } from "../src/operateSession.mjs";
+import { recordTerminalAnswer } from "../src/control/closers.mjs";
+import { skillsCommand } from "../src/skillsCli.mjs";
 import { signCommand } from "../src/signCli.mjs";
 import { createRemoteCli, phoneUrl } from "../src/remoteCli.mjs";
 import { readRemote, remoteState, remoteUrls } from "../src/remote/config.mjs";
@@ -61,6 +67,7 @@ import {
   readCachedSession,
   SCRIPT_LABEL,
   SCRIPT_SCOPES,
+  expandScopes,
   scriptSessionsToPrune,
   writeCachedSession,
 } from "../src/scriptToken.mjs";
@@ -93,6 +100,9 @@ Commands:
   restart               restart the server (a managed Executor keeps running)
   status [--json]       what blocks Bots (sandbox, sign-in, Executor), then: is it running, on
                         which ports, where its state is, what keeps it running
+  status --bots [--json]
+                        each Bot: its last run, what waits on you (cards, held channel messages,
+                        handoffs, a reply that asks you), its next routine, today's runs, one word
   run                   OpenBots in the foreground: what a service runs
   service install [--cron] | status [--json] | show | restart | uninstall
                         keep OpenBots running across logouts and restarts (a systemd user service,
@@ -126,7 +136,20 @@ Commands:
   sessions [--json] | --revoke <id>
                         the browsers paired with this install (label, paired, last seen, id); sign one out
   token [--json] [--ttl 15m] [--fresh] [--scope S]... | --revoke <id> | --prune
-                        a scoped server bearer for scripts
+                        a scoped server bearer for scripts (--scope read, or operate: read and act)
+  answer <card> --decision allow|decline [--user-approved] [--bot <slug>]
+                        answer an approval card from the terminal (its id from status --bots --json):
+                        decline needs nothing; allow only with --user-approved, the owner's yes for
+                        that card (else NEEDS_USER_APPROVAL, nothing sent); allow is Allow once
+  routines [--bot <slug>] [--json] | routines run <id>
+                        your Bots' routines and when they run next; run one now
+  receipts --bot <slug> [--limit N] [--json]
+                        what a Bot did through your connected apps, newest first, and whether the
+                        record is intact
+  skills install --to <dir> [--dry-run] [--force]
+                        put the openbots skills (status, waiting, approve, routines, receipts) in an
+                        agent's skills folder (~/.claude/skills, ~/.agents/skills); keeps files you
+                        edited unless --force (backed up first)
   executor setup [--catalog-url U] [--external --url U --key-file F | --fake] | start | stop | status [--json] | off
                         Executor, the vault for connected apps
   tools status | install [--from <dir | file:// URL | https:// URL>] [--force] | record --bwrap <file> --socat <file>
@@ -176,7 +199,14 @@ const say = (message) => (progressToStderr ? process.stderr : process.stdout).wr
 const beforeDie = [];
 /** `run` was told to stop (SIGTERM from a service manager): a start that fails because of it is a clean stop, not an error. */
 let stopRequested = false;
-function die(message) {
+/** `--verbose`: a failure shows its whole text and stack (read before the options are parsed). */
+const verbose = process.argv.includes("--verbose");
+/**
+ * Every failure ends here: what happened, then its status word and the one next step
+ * (statusWords.mjs, docs/guide/troubleshooting.md), never a stack unless `--verbose`. On stderr
+ * only, `--json` too: a failing command's stdout stays empty (a script reads the word's line).
+ */
+function die(message, word = "INTERNAL") {
   if (stopRequested) {
     process.stdout.write("[openbots] stopped while starting\n");
     process.exit(0);
@@ -189,9 +219,12 @@ function die(message) {
       // never in the way of the error itself
     }
   }
-  process.stderr.write(`[openbots] error: ${text}\n`);
+  process.stderr.write(failureText(text, word, { verbose }).lines);
   process.exit(1);
 }
+// An error nothing caught is a bug's, not the owner's: one line and INTERNAL (the stack with --verbose).
+process.on("uncaughtException", (error) => die(verbose ? error : (error?.message ?? String(error)), wordOf(error, "INTERNAL")));
+process.on("unhandledRejection", (error) => die(verbose ? error : (error?.message ?? String(error)), wordOf(error, "INTERNAL")));
 
 // `connect` runs on the laptop, usually where no OpenBots is installed (`npx openbots connect`):
 // its own options, no state directory, nothing of this launcher's layout (src/connect.mjs).
@@ -206,6 +239,8 @@ try {
     allowPositionals: true,
     options: {
       help: { type: "boolean", short: "h", default: false },
+      // a failure's whole text and stack (die() reads process.argv itself, before this parse)
+      verbose: { type: "boolean", default: false },
       version: { type: "boolean", short: "v", default: false },
       dev: { type: "boolean", default: process.env.OPEN_BOTS_DEV === "1" },
       // No defaults: unset means "the recorded port, else the default" (ports.mjs resolvePorts).
@@ -228,6 +263,16 @@ try {
       "with-codex": { type: "boolean", default: false },
       scope: { type: "string", multiple: true },
       json: { type: "boolean", default: false },
+      // status --bots: each Bot's last run, what waits on you, its next routine, today's runs, one health word
+      bots: { type: "boolean", default: false },
+      // answer <card> --decision allow|decline [--user-approved]; routines, receipts and answer: --bot <slug>; receipts --limit N
+      decision: { type: "string" },
+      "user-approved": { type: "boolean", default: false },
+      bot: { type: "string" },
+      limit: { type: "string" },
+      // skills install --to <dir> [--dry-run] [--force]
+      to: { type: "string" },
+      "dry-run": { type: "boolean", default: false },
       // open (and start, setup): print the link instead of opening a browser; --no-browser too.
       print: { type: "boolean", default: false },
       "no-browser": { type: "boolean", default: false },
@@ -299,7 +344,7 @@ try {
     },
   });
 } catch (error) {
-  die(`${error.message.split("\n")[0]}\nRun \`openbots --help\` for the commands and options.`);
+  die(`${error.message.split("\n")[0]}\nRun \`openbots --help\` for the commands and options.`, "USAGE");
 }
 const { values, positionals } = parsed;
 progressToStderr = values.json;
@@ -311,14 +356,14 @@ if (values.help || positionals[0] === "help") {
   process.stdout.write(`${USAGE}\n`);
   process.exit(0);
 }
-const KNOWN_COMMANDS = new Set(["start", "stop", "restart", "status", "pair", "open", "logs", "sessions", "token", "executor", "tools", "reset", "remote", "url", "devices", "run", "service", "setup", "update", "uninstall", "sign"]);
-if (positionals[0] !== undefined && !KNOWN_COMMANDS.has(positionals[0])) die(`unknown command ${JSON.stringify(positionals[0])}. Run \`openbots --help\` for the commands.`);
+const KNOWN_COMMANDS = new Set(["start", "stop", "restart", "status", "pair", "open", "logs", "sessions", "token", "executor", "tools", "reset", "remote", "url", "devices", "run", "service", "setup", "update", "uninstall", "sign", "answer", "routines", "receipts", "skills"]);
+if (positionals[0] !== undefined && !KNOWN_COMMANDS.has(positionals[0])) die(`unknown command ${JSON.stringify(positionals[0])}. Run \`openbots --help\` for the commands.`, "USAGE");
 
 let layout;
 try {
   layout = resolveLayout({ dev: values.dev });
 } catch (error) {
-  die(error.message);
+  die(error.message, wordOf(error, "NOT_ISOLATED"));
 }
 // `npx openbots` with nothing installed sets it up (install-v04 §3.1); otherwise a bare command is `status`.
 // "Nothing installed" is no installed launcher (an uninstall keeps the data, not the install).
@@ -335,7 +380,7 @@ try {
   // host.env may set what shapes the layout under the root (the dedicated $HOME, the server's data): again with it.
   if (hostSettings.some((name) => HOST_LAYOUT_VARIABLES.includes(name))) layout = resolveLayout({ dev: values.dev });
 } catch (error) {
-  die(error.message);
+  die(error.message, wordOf(error, "BAD_SETTING"));
 }
 // The release package run from somewhere else (npx's cache, an `npm i -g`) while an install exists:
 // that install's launcher answers, so there is one OpenBots per state dir (install-v04 §3.1).
@@ -368,7 +413,7 @@ let ports;
 try {
   ports = resolvePorts({ flags: values, env: process.env, recorded: recordedPorts });
 } catch (error) {
-  die(error.message);
+  die(error.message, wordOf(error, "BAD_SETTING"));
 }
 const t3Port = ports.t3.port;
 const webPort = ports.web.port;
@@ -382,7 +427,7 @@ const webUrl = `http://127.0.0.1:${webPort}`;
 try {
   assertIsolated(layout, [t3Port, webPort, ctlPort]);
 } catch (error) {
-  die(error.message);
+  die(error.message, wordOf(error, "NOT_ISOLATED"));
 }
 fs.mkdirSync(layout.runDir, { recursive: true, mode: 0o700 });
 
@@ -399,6 +444,7 @@ function refuseConflictingPorts({ keys }) {
     die(
       `this install (${layout.root}) is running on server :${recordedPorts.t3}, web app :${recordedPorts.web}, launcher API :${recordedPorts.control}: ${describeConflicts(conflicts)}. ` +
         "Drop the flag (commands use the recorded ports), or `openbots restart` with the new ports to move it.",
+      "PORT_CONFLICT",
     );
   }
 }
@@ -591,7 +637,7 @@ function writeT3Settings() {
     // A file T3 cannot parse either: dev starts over. Prod keeps the user's file, and T3 must not
     // start on it: T3 would use its defaults, which run codex and claudeAgent on ~/.codex and ~/.claude.
     if (error.code !== "ENOENT" && !layout.dev) {
-      die(`${settingsFile} is not valid JSON, and the server would start on its defaults (its built-in Codex and Claude on your own ~/.codex and ~/.claude). Fix or remove the file, then start again.`);
+      die(`${settingsFile} is not valid JSON, and the server would start on its defaults (its built-in Codex and Claude on your own ~/.codex and ~/.claude). Fix or remove the file, then start again.`, "BAD_SETTING");
     }
     settings = {};
   }
@@ -615,18 +661,23 @@ function serverCommand() {
   try {
     return resolveT3(layout, say);
   } catch (error) {
-    die(error.message);
+    die(error.message, wordOf(error, "SERVER_MISSING"));
   }
 }
 
-function t3Cli(args) {
+function t3Cli(args, { throws = false } = {}) {
   const t3 = serverCommand();
   const result = spawnSync(t3.command, [...args, "--base-dir", layout.t3Home], {
     cwd: layout.t3Home,
     encoding: "utf8",
     env: cleanEnv({ ...t3.env, T3CODE_TELEMETRY_ENABLED: "false" }),
   });
-  if (result.status !== 0) die(`the server's \`${args.join(" ")}\` failed:\n${result.stderr || result.stdout || result.error?.message}`);
+  if (result.status !== 0) {
+    const message = `the server's \`${args.join(" ")}\` failed:\n${result.stderr || result.stdout || result.error?.message}`;
+    // A caller that cleans up after it (operateSession.mjs's revoke) gets an error, not an exit.
+    if (throws) throw new Error(message);
+    die(message, "SERVER_COMMAND_FAILED");
+  }
   return result.stdout.trim();
 }
 
@@ -634,7 +685,7 @@ function mintPairing() {
   const raw = t3Cli(["auth", "pairing", "create", "--json", "--ttl", values.ttl ?? DEFAULT_PAIRING_TTL, "--label", "bot-web"]);
   const parsed = JSON.parse(raw.slice(raw.indexOf("{")));
   const token = parsed.credential ?? parsed.token ?? parsed.pairingToken;
-  if (typeof token !== "string") die(`unexpected pairing output: ${raw}`);
+  if (typeof token !== "string") die(`unexpected pairing output: ${raw}`, "SERVER_COMMAND_FAILED");
   return token;
 }
 
@@ -729,47 +780,47 @@ async function devViteHolds(web) {
  */
 async function verifyPairTargets() {
   const env = await descriptor();
-  if (!env) die(`the server does not answer at ${t3Url}; start this install first (\`openbots start\`), or drop --port to use the ports it recorded`);
+  if (!env) die(`the server does not answer at ${t3Url}; start this install first (\`openbots start\`), or drop --port to use the ports it recorded`, "SERVER_NOT_RUNNING");
   const own = ownEnvironmentId();
   if (own !== null && env.environmentId !== own) {
-    die(`another server answers at ${t3Url} (environment ${env.environmentId}; this install's is ${own}). This install runs on :${recordedPorts?.t3 ?? "?"}; drop --port.`);
+    die(`another server answers at ${t3Url} (environment ${env.environmentId}; this install's is ${own}). This install runs on :${recordedPorts?.t3 ?? "?"}; drop --port.`, "NOT_THIS_INSTALL");
   }
   const supervisorPid = liveSupervisor();
   const t3 = t3Listener();
-  if (t3.supported && !t3.ok) die(`${t3.reason}: not this install's server, and a link would hand it this install's pairing code. ${supervisorPid === null ? "Start this install first (`openbots start`)." : `This install's server runs under supervisor ${supervisorPid}.`}`);
+  if (t3.supported && !t3.ok) die(`${t3.reason}: not this install's server, and a link would hand it this install's pairing code. ${supervisorPid === null ? "Start this install first (`openbots start`)." : `This install's server runs under supervisor ${supervisorPid}.`}`, "NOT_THIS_INSTALL");
   const controlDir = controlPaths(layout).controlDir;
   const token = fs.existsSync(controlDir) ? readControlToken(controlDir) : null;
   if (token) {
     // The recorded port is the supervisor's own; a dev sidecar (scripts/qa/control-sidecar.mjs) has another.
     const sidecar = recordedPorts !== null && ctlPort !== recordedPorts.control;
     const proof = await challengeControl(ctlPort, token);
-    if (proof.answer === "none") die(`no launcher API answers at ${controlUrl(ctlPort)}; start this install first (\`openbots start\`)`);
+    if (proof.answer === "none") die(`no launcher API answers at ${controlUrl(ctlPort)}; start this install first (\`openbots start\`)`, "SERVER_NOT_RUNNING");
     const control = checkListener(ctlPort, { pids: sidecar ? null : supervisorPid === null ? [] : [supervisorPid] });
     if (proof.answer === "other") {
       // A launcher from before the challenge answers it 401 (its bearer gate). On Linux, this
       // install's own supervisor holding the socket proves it as well. Nothing is sent either way.
       const legacy = proof.status === 401 && !sidecar && control.supported && control.ok;
       if (!legacy) {
-        die(`the launcher API at ${controlUrl(ctlPort)} did not prove it holds this install's token (HTTP ${proof.status}): another OpenBots install, another program, or this install's launcher from before that check (\`openbots restart\` updates it). A link would hand the token to it. This install's launcher API is on :${recordedPorts?.control ?? "?"}.`);
+        die(`the launcher API at ${controlUrl(ctlPort)} did not prove it holds this install's token (HTTP ${proof.status}): another OpenBots install, another program, or this install's launcher from before that check (\`openbots restart\` updates it). A link would hand the token to it. This install's launcher API is on :${recordedPorts?.control ?? "?"}.`, "NOT_THIS_INSTALL");
       }
       say(`this install's launcher API (supervisor ${supervisorPid}) predates the token challenge; checked by the process that holds its port instead. \`openbots restart\` updates it.`);
     }
-    if (control.supported && !control.ok) die(`${control.reason}: not this install's launcher API, and a link would hand it this install's token.`);
+    if (control.supported && !control.ok) die(`${control.reason}: not this install's launcher API, and a link would hand it this install's token.`, "NOT_THIS_INSTALL");
   }
   const served = readSupervisorConfig();
   const web = checkListener(webPort, { pids: supervisorPid !== null && served?.webRoot && served.webPort === webPort ? [supervisorPid] : null });
   if (web.supported && web.listening && !web.ok) {
     const vite = await devViteHolds(web);
-    if (!vite.ok) die(`${web.reason}${vite.why ? ` (${vite.why})` : ""}: not this install's web app, and the link would hand it the pairing code and the launcher token.`);
+    if (!vite.ok) die(`${web.reason}${vite.why ? ` (${vite.why})` : ""}: not this install's web app, and the link would hand it the pairing code and the launcher token.`, "NOT_THIS_INSTALL");
   }
   const ownWeb = recordedPorts?.web ?? launcherWebPort(layout);
   if (ownWeb !== null && webPort !== ownWeb) {
-    if (!layout.dev) die(`this install's web app is on :${ownWeb}; a link for :${webPort} would hand this install's token to another page. Drop --web-port.`);
+    if (!layout.dev) die(`this install's web app is on :${ownWeb}; a link for :${webPort} would hand this install's token to another page. Drop --web-port.`, "PORT_CONFLICT");
     const other = await fetch(`http://127.0.0.1:${webPort}/openbots.json`, { signal: AbortSignal.timeout(2000) })
       .then((response) => (response.ok && /json/.test(response.headers.get("content-type") ?? "") ? response.json() : null))
       .catch(() => null);
     if (other !== null && typeof other?.defaultServerUrl === "string" && other.defaultServerUrl !== t3Url) {
-      die(`:${webPort} serves another OpenBots (its server is ${other.defaultServerUrl}, this install's is ${t3Url}); a link for it would hand this install's token over.`);
+      die(`:${webPort} serves another OpenBots (its server is ${other.defaultServerUrl}, this install's is ${t3Url}); a link for it would hand this install's token over.`, "NOT_THIS_INSTALL");
     }
   }
   return env;
@@ -854,7 +905,7 @@ function serviceWorkerOn() {
  */
 async function checkPortsFree(keys, { justStopped, quiet = false }) {
   const shared = sharedPorts(ports, keys);
-  if (shared.length > 0) die(sharedPortsMessage(shared));
+  if (shared.length > 0) die(sharedPortsMessage(shared), "PORT_CONFLICT");
   // Right after a stop (restart) a socket may take a moment to close.
   const busy = await busyPorts(ports, keys, { settleMs: justStopped ? 3_000 : 0 });
   const web = busy.find((entry) => entry.key === "web");
@@ -866,7 +917,7 @@ async function checkPortsFree(keys, { justStopped, quiet = false }) {
       keys = keys.filter((key) => key !== "web");
     }
   }
-  if (busy.length > 0) die(busyPortsMessage(busy));
+  if (busy.length > 0) die(busyPortsMessage(busy), "PORT_BUSY");
   return keys;
 }
 
@@ -882,7 +933,7 @@ async function startUnlocked({ justStopped = false, foreground = false } = {}) {
     // Running or still booting (e.g. mid-restart in another worktree): wait for
     // it instead of spawning a second supervisor on the same home.
     const env = await waitForHealth(existing);
-    if (!env) die(`supervisor ${existing} is running but the server is not healthy; see ${currentServerLog()}`);
+    if (!env) die(`supervisor ${existing} is running but the server is not healthy; see ${currentServerLog()}`, "SERVER_UNHEALTHY");
     say(`already running: server ${env.serverVersion} at ${t3Url} (supervisor pid ${existing})`);
     return null;
   }
@@ -892,7 +943,7 @@ async function startUnlocked({ justStopped = false, foreground = false } = {}) {
   clearRunFiles();
   const webRoot = values["no-web"] ? null : path.resolve(values["web-root"] ?? DEFAULT_WEB_ROOT);
   if (webRoot !== null && !fs.existsSync(path.join(webRoot, "index.html"))) {
-    die(PACKAGED ? `no web app at ${webRoot}: this install is incomplete; run \`openbots setup\` again` : `no bot-web bundle at ${webRoot}; run \`npm run build\` first, or pass --no-web (dev uses Vite)`);
+    die(PACKAGED ? `no web app at ${webRoot}: this install is incomplete; run \`openbots setup\` again` : `no bot-web bundle at ${webRoot}; run \`npm run build\` first, or pass --no-web (dev uses Vite)`, "WEB_APP_MISSING");
   }
   // Fail fast on a port another program holds (fix/cli-polish): before anything is copied, recorded or started.
   const neededKeys = await checkPortsFree(["t3", ...(webRoot === null ? [] : ["web"]), "control"], { justStopped });
@@ -958,13 +1009,13 @@ async function startUnlocked({ justStopped = false, foreground = false } = {}) {
     await stopUnlocked();
     const { problem } = started;
     if (problem?.ports.length > 0) {
-      die(busyPortsMessage(problem.ports.map((entry) => ({ ...entry, holder: portHolder(entry.port) })), { during: true }));
+      die(busyPortsMessage(problem.ports.map((entry) => ({ ...entry, holder: portHolder(entry.port) })), { during: true }), "PORT_BUSY");
     }
     if (problem?.other.length > 0) {
-      die(`the ${problem.other[0].label} did not start (${problem.other[0].message}); everything this start began is stopped. See ${supervisorLog}`);
+      die(`the ${problem.other[0].label} did not start (${problem.other[0].message}); everything this start began is stopped. See ${supervisorLog}`, "SERVER_UNHEALTHY");
     }
     const why = started.timedOut ? `did not become healthy in ${START_TIMEOUT_MS / 60_000} minutes` : "stopped while starting";
-    die(`the server ${why}; everything this start began is stopped. See ${serverLog} and ${supervisorLog}`);
+    die(`the server ${why}; everything this start began is stopped. See ${serverLog} and ${supervisorLog}`, "SERVER_UNHEALTHY");
   }
   beforeDie.splice(beforeDie.indexOf(restorePorts), 1);
   say(`server ${t3.version} is up: ${t3Url} (supervisor pid ${supervisor.pid})`);
@@ -986,7 +1037,7 @@ async function startUnlocked({ justStopped = false, foreground = false } = {}) {
  * start from before) is watched instead of duplicated.
  */
 async function runForeground() {
-  if (layout.dev) die("`run` is for an install's service; the dev stack uses `npm run dev`");
+  if (layout.dev) die("`run` is for an install's service; the dev stack uses `npm run dev`", "WRONG_INSTALL");
   let stopping = false;
   let child = null;
   const supervisorGroup = (signal) => {
@@ -1121,6 +1172,43 @@ async function stopUnlocked() {
 const locked = (fn) =>
   withLock(lockFile, fn, { onWait: (holder) => say(`waiting for another openbots command (pid ${holder}) …`) });
 
+/**
+ * `status --bots`: the status and waiting digest (research 28 §5 item 1) from this install's
+ * launcher API (control/statusDigest.mjs), never the server's database; `--json` is the digest itself.
+ */
+async function statusBots() {
+  const { api } = createControlCall({ layout, port: ctlPort, die, running: () => supervisorAlive(readPid()) });
+  const digest = await api("GET", "/v1/status/bots");
+  if (values.json) {
+    process.stdout.write(`${JSON.stringify(digest, null, 2)}\n`);
+    return;
+  }
+  const { digestText } = await importKit("bot-kit/status");
+  process.stdout.write(`${digestText(digest, digest.timeZone ? { timeZone: digest.timeZone } : {})}\n`);
+}
+
+/** One fresh server session per action, revoked at once (operateSession.mjs): `answer`, `routines run`. */
+const withOperateSession = (body) =>
+  createOperateSession({
+    t3Cli: (args) => t3Cli(args, { throws: args[2] === "revoke" }),
+    listener: t3Listener,
+    url: t3Url,
+    connect: async (options, run) => (await importKit("t3-adapter/script")).withRoutinesSession(options, run),
+    die,
+  })(body);
+
+/** `answer`, `routines`, `receipts` (botsCli.mjs): the launcher API for reads, a fresh session for changes. */
+const botsCli = () =>
+  createBotsCli({
+    values,
+    positionals,
+    say,
+    die,
+    api: createControlCall({ layout, port: ctlPort, die, running: () => supervisorAlive(readPid()) }).api,
+    withSession: withOperateSession,
+    recordAnswer: (answer) => recordTerminalAnswer(controlPaths(layout), answer),
+  });
+
 async function status() {
   const pid = readPid();
   const alive = supervisorAlive(pid);
@@ -1188,7 +1276,7 @@ async function status() {
 /** The logs' last lines, with T3's start banner secrets (its owner pairing token, link and QR code) redacted (logRedact.mjs). */
 function logs() {
   const lines = Number(positionals[1] ?? 60);
-  if (!Number.isInteger(lines) || lines <= 0) die(`logs takes a line count, not ${JSON.stringify(positionals[1])}`);
+  if (!Number.isInteger(lines) || lines <= 0) die(`logs takes a line count, not ${JSON.stringify(positionals[1])}`, "USAGE");
   // Each file under who wrote it; the server's lines say its names the way OpenBots does (logRedact.mjs).
   const files = [["the launcher", supervisorLog, redactLog], ["the server", currentServerLog(), values.raw ? redactLog : serverLogText]];
   // --service: what the service manager (or cron) wrote: `openbots run`'s and the watchdog's lines.
@@ -1254,7 +1342,7 @@ function sessionListedLocally(sessionId) {
 
 async function token() {
   const custom = Boolean(values.scope?.length);
-  const scopes = custom ? values.scope : SCRIPT_SCOPES;
+  const scopes = custom ? expandScopes(values.scope) : SCRIPT_SCOPES;
   let session = values.fresh || values.ttl || custom ? null : readCachedSession(scriptTokenFile);
   if (session !== null && !(await sessionStillValid(session))) {
     clearCachedSession(scriptTokenFile);
@@ -1297,9 +1385,9 @@ function sessions() {
   const cli = layout.dev ? "npm run openbots --" : "openbots";
   if (values.revoke) {
     const phone = listed().find((session) => session.sessionId === values.revoke && session.phone);
-    if (phone) die(`session ${values.revoke} is phone ${phone.phone}'s: \`${cli} devices --revoke ${phone.phone}\` signs it out of the launcher and the server, and stops its pushes`);
+    if (phone) die(`session ${values.revoke} is phone ${phone.phone}'s: \`${cli} devices --revoke ${phone.phone}\` signs it out of the launcher and the server, and stops its pushes`, "NO_SUCH_SESSION");
     if (!listed().some((session) => session.sessionId === values.revoke)) {
-      die(`no paired browser has session ${values.revoke}: \`${cli} sessions\` lists them (the launcher's own sessions are never revoked here)`);
+      die(`no paired browser has session ${values.revoke}: \`${cli} sessions\` lists them (the launcher's own sessions are never revoked here)`, "NO_SUCH_SESSION");
     }
     revokeSession(values.revoke);
     say(`revoked session ${values.revoke}: that browser is signed out (pair it again to use it)`);
@@ -1327,8 +1415,8 @@ async function confirmReset() {
   say(`reset deletes ${layout.t3Home}: every chat, the server's own settings, the paired browsers and sessions, and the routines (the server runs them).`);
   say(`it keeps the rest of ${layout.root}: the Bot folders (projects/), Bot state, the Bots' Claude and Codex config dirs and logins, connectors, Executor, push settings and logs. The Bots stay as folders without their chats; pair the web app again afterwards.`);
   const typed = values.confirm ?? (process.stdin.isTTY ? await ask(`type ${layout.t3Home} to delete it: `) : null);
-  if (typed === null) die(`nothing deleted: pass --confirm ${layout.t3Home} (no terminal to ask on)`);
-  if (path.resolve(typed.trim()) !== path.resolve(layout.t3Home)) die(`nothing deleted: that is not ${layout.t3Home}`);
+  if (typed === null) die(`nothing deleted: pass --confirm ${layout.t3Home} (no terminal to ask on)`, "NOT_CONFIRMED");
+  if (path.resolve(typed.trim()) !== path.resolve(layout.t3Home)) die(`nothing deleted: that is not ${layout.t3Home}`, "NOT_CONFIRMED");
 }
 
 function ask(question) {
@@ -1400,7 +1488,7 @@ switch (command) {
     refuseConflictingPorts({ keys: ["t3", "web", "control"] });
     const sub = positionals[1] ?? "status";
     const commands = remoteCli();
-    if (!["enable", "status", "check", "off"].includes(sub)) die(`remote takes enable, status, check or off, not ${JSON.stringify(sub)}`);
+    if (!["enable", "status", "check", "off"].includes(sub)) die(`remote takes enable, status, check or off, not ${JSON.stringify(sub)}`, "USAGE");
     await commands[sub]();
     break;
   }
@@ -1408,7 +1496,7 @@ switch (command) {
     refuseConflictingPorts({ keys: ["t3", "web", "control"] });
     const sub = positionals[1] ?? "show";
     const commands = remoteCli();
-    if (!["show", "status", "check", "off"].includes(sub)) die(`url takes off, check or status (or nothing), not ${JSON.stringify(sub)}`);
+    if (!["show", "status", "check", "off"].includes(sub)) die(`url takes off, check or status (or nothing), not ${JSON.stringify(sub)}`, "USAGE");
     await (sub === "show" ? commands.url() : commands[sub]());
     break;
   }
@@ -1437,7 +1525,7 @@ switch (command) {
     await runForeground();
     break;
   case "setup": {
-    if (layout.dev) die("setup is for an install; contributors use `npm run setup` and `npm run dev`");
+    if (layout.dev) die("setup is for an install; contributors use `npm run setup` and `npm run dev`", "WRONG_INSTALL");
     refuseConflictingPorts({ keys: ["t3", "web", "control"] });
     const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
     const binDir = path.resolve(values["bin-dir"] ?? defaultBinDir());
@@ -1451,7 +1539,7 @@ switch (command) {
         installed = await installSelf({ layout, version: VERSION, binDir, decide });
       } catch (error) {
         // One plain line, never a stack: what is wrong and what to do (QA v0.5 bug 4).
-        die(error.message);
+        die(error.message, wordOf(error, "SETUP_FAILED"));
       }
       const handed = spawnSync(process.execPath, [appPaths(layout).launcher, ...handedArgs], {
         stdio: "inherit",
@@ -1526,7 +1614,7 @@ switch (command) {
     // An install that was never started (no recorded ports, nothing running) has nothing to restart,
     // and would come up on the default ports, where a dev stack may be (fresh-install re-check NEW-5).
     if (recordedPorts === null && !supervisorAlive(readPid())) {
-      die(`this install (${layout.root}) was never started, so there is nothing to restart: use \`openbots start\` (with --port, --web-port and --control-port to pick its ports).`);
+      die(`this install (${layout.root}) was never started, so there is nothing to restart: use \`openbots start\` (with --port, --web-port and --control-port to pick its ports).`, "NOTHING_TO_RESTART");
     }
     if (managedService()) {
       // The phone URL goes with the stop and comes back after the start, as below.
@@ -1558,7 +1646,7 @@ switch (command) {
     await executorCommand(positionals[1] ?? "status", values, layout, { say, die });
     break;
   case "update": {
-    if (layout.dev || !PACKAGED) die("update is for an installed release; a checkout updates with `git pull && npm run setup && npm run build`, then `openbots restart`");
+    if (layout.dev || !PACKAGED) die("update is for an installed release; a checkout updates with `git pull && npm run setup && npm run build`, then `openbots restart`", "WRONG_INSTALL");
     const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
     const launcherOf = (version) => versionLauncher(layout, version);
     try {
@@ -1613,12 +1701,12 @@ switch (command) {
       });
       if (result.outcome === "rolled-back" || result.outcome === "refused") process.exitCode = 1;
     } catch (error) {
-      die(error.message);
+      die(error.message, wordOf(error, "UPDATE_FAILED"));
     }
     break;
   }
   case "uninstall": {
-    if (layout.dev) die("uninstall is for an install; a checkout is removed by deleting it");
+    if (layout.dev) die("uninstall is for an install; a checkout is removed by deleting it", "WRONG_INSTALL");
     const plan = uninstallPlan(layout, { purge: values.purge, binFile: path.join(path.resolve(values["bin-dir"] ?? defaultBinDir()), "openbots") });
     const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
     await runUninstall({
@@ -1647,7 +1735,7 @@ switch (command) {
     break;
   }
   case "service": {
-    if (layout.dev) die("the service is for an install; the dev stack uses `npm run dev`");
+    if (layout.dev) die("the service is for an install; the dev stack uses `npm run dev`", "WRONG_INSTALL");
     const sub = positionals[1] ?? "status";
     const cli = serviceCli();
     if (sub === "install") {
@@ -1657,7 +1745,7 @@ switch (command) {
     } else if (sub === "uninstall") await cli.uninstall();
     else if (sub === "show") cli.show();
     else if (sub === "restart") {
-      if (!(await cli.through("restart"))) die("no service manager runs this install (`openbots restart` restarts it)");
+      if (!(await cli.through("restart"))) die("no service manager runs this install (`openbots restart` restarts it)", "NO_SERVICE_MANAGER");
     } else if (sub === "status") {
       const status = cli.status();
       if (values.json) process.stdout.write(`${JSON.stringify(status, null, 2)}\n`);
@@ -1665,7 +1753,7 @@ switch (command) {
         say(`always on: ${status.kind === null ? serviceWords(null) : `${serviceWords(status.kind)} (${status.name}${status.active ? ", running" : ", not running"})`}`);
         for (const problem of status.problems) say(`  ! ${serviceProblemText(problem, { name: status.name })}`);
       }
-    } else die(`service takes install, show, status, restart or uninstall, not ${JSON.stringify(sub)}`);
+    } else die(`service takes install, show, status, restart or uninstall, not ${JSON.stringify(sub)}`, "USAGE");
     break;
   }
   case "tools":
@@ -1674,9 +1762,24 @@ switch (command) {
   case "sign":
     await signCommand(positionals[1], values, { say, die });
     break;
+  case "answer":
+    refuseConflictingPorts({ keys: ["t3", "control"] });
+    await botsCli().answer();
+    break;
+  case "routines":
+    refuseConflictingPorts({ keys: ["t3", "control"] });
+    await botsCli().routines();
+    break;
+  case "receipts":
+    refuseConflictingPorts({ keys: ["control"] });
+    await botsCli().receipts();
+    break;
+  case "skills":
+    skillsCommand(positionals[1], values, { say, die, backupRoot: path.join(layout.root, "skills-backup") });
+    break;
   case "status":
     refuseConflictingPorts({ keys: layout.dev ? ["t3"] : ["t3", "web", "control"] });
-    await status();
+    await (values.bots ? statusBots() : status());
     break;
   case "logs":
     logs();
@@ -1687,7 +1790,7 @@ switch (command) {
       try {
         result = forgetPairingOrigins(layout, values["forget-origin"], { ownWebPort: launcherWebPort(layout) ?? webPort, force: values.force });
       } catch (error) {
-        die(error.message);
+        die(error.message, wordOf(error, "USAGE"));
       }
       say(result.removed.length > 0 ? `no longer allowed: ${result.removed.join(", ")}` : "none of those origins were allowed");
       say(`allowed bot-web origins: ${result.remaining.join(", ") || "none"}`);
@@ -1720,7 +1823,7 @@ switch (command) {
   case "reset": {
     // Only a T3 home inside this install's state root that holds nothing else (security review of FI-06).
     const refusal = resetRefusal(layout);
-    if (refusal !== null) die(`nothing deleted: ${refusal}`);
+    if (refusal !== null) die(`nothing deleted: ${refusal}`, "NOT_CONFIRMED");
     await confirmReset();
     await remoteCli().releaseForStop();
     await locked(async () => {

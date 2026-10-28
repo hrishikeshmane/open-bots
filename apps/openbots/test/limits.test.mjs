@@ -417,7 +417,7 @@ describe("the limits worker", () => {
 });
 
 describe("routines on a model this host can't run (QA-2 B3 review: they fell back to Opus)", () => {
-  const OPUS = { instanceId: "claude-bots", model: "claude-opus-4-1" };
+  const OPUS_MODEL = { instanceId: "claude-bots", model: "claude-opus-4-1" };
   const HAIKU = { instanceId: "claude-bots", model: "claude-haiku-5-5" };
   const RESTRICTED = { restricted: true, available: ["claude-haiku-5-5"], source: "modelOverrides" };
   const bots = [
@@ -435,12 +435,12 @@ describe("routines on a model this host can't run (QA-2 B3 review: they fell bac
     state = tempState();
     time = clock("2026-10-14T16:00:00Z");
     t3 = fakeT3(time, [
-      routine({ id: "g1", projectId: "project-a", title: "Digest", model: OPUS }),
+      routine({ id: "g1", projectId: "project-a", title: "Digest", model: OPUS_MODEL }),
       routine({ id: "g2", projectId: "project-a", title: "Scan", model: HAIKU }),
       // Paused by the owner, on the same model: never touched.
-      routine({ id: "g3", projectId: "project-a", title: "Old", model: OPUS, enabled: false }),
+      routine({ id: "g3", projectId: "project-a", title: "Old", model: OPUS_MODEL, enabled: false }),
       // Not a Bot's project, and another instance: not the guard's.
-      routine({ id: "g4", projectId: "project-x", model: OPUS }),
+      routine({ id: "g4", projectId: "project-x", model: OPUS_MODEL }),
       routine({ id: "g5", projectId: "project-b", threadId: "thread-b", model: { instanceId: "fake", model: "default" } }),
     ]);
     models = RESTRICTED;
@@ -479,7 +479,7 @@ describe("routines on a model this host can't run (QA-2 B3 review: they fell bac
     t3.runsByThread.set("thread-a", [fire("g2", "2026-10-14T15:30:00.000Z")]);
     await service.cycle();
     assert.deepEqual(t3.calls.at(-1), ["g2", false], "the cap pauses Scan");
-    t3.routines.find((row) => row.id === "g2").model = OPUS;
+    t3.routines.find((row) => row.id === "g2").model = OPUS_MODEL;
     await service.putBot("ada", { runsPerDay: 5, resume: true });
     assert.equal(t3.routines.find((row) => row.id === "g2").enabled, false, "Raise and resume skips a routine on a model this host lacks");
     time.set("2026-10-15T07:00:30Z");

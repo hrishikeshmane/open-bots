@@ -44,7 +44,7 @@ import { setupNextLine } from "../onboarding/readinessText";
 import { useReadiness } from "../onboarding/useReadiness";
 import { moveSectionBy, setPinned } from "./actions";
 import { HandoffsPausedNote } from "./HandoffsPausedNote";
-import { botPath, rowKey, STATUS_TEXT } from "./model";
+import { botPath, rowKey, STATUS_TEXT, WAITING_ON_YOU } from "./model";
 import { BADGE, dotMotion, RosterAvatar } from "./parts";
 import { RowMenuPopup } from "./RowMenu";
 import { TemplateTiles } from "../bots/TemplateTiles";
@@ -264,13 +264,14 @@ function DesktopRow(props: {
         data-slug={row.slug}
         data-status={row.status}
         data-testid="roster-row"
+        data-waiting-on-you={row.waitingOnYou || undefined}
         onKeyDown={onKeyDown}
         {...press}
       >
         <Link
           aria-current={active ? "page" : undefined}
           aria-keyshortcuts="Shift+F10"
-          aria-label={`${[row.name, row.primary ? "primary" : null, row.label, status.toLowerCase()].filter(Boolean).join(", ")}: ${row.statusLine}`}
+          aria-label={`${[row.name, row.primary ? "primary" : null, row.label, status.toLowerCase(), row.waitingOnYou ? WAITING_ON_YOU : null].filter(Boolean).join(", ")}: ${row.statusLine}`}
           className={cn(
             // Grok's row in T3's colours (calm-ui §1.1): a big face, the name and one line, nothing
             // else at rest. The state is the badge on the face (named by the line and the label).
@@ -282,7 +283,7 @@ function DesktopRow(props: {
           data-unread={row.unread || undefined}
           draggable={false}
           ref={linkRef}
-          title={[row.name, row.statusWord, row.label, time, access?.line].filter(Boolean).join(" · ")}
+          title={[row.name, row.statusWord, row.waitingOnYou ? WAITING_ON_YOU : null, row.label, time, access?.line].filter(Boolean).join(" · ")}
           to={botPath(row.slug)}
         >
           <RosterAvatar badge="list" row={row} size={36} />
@@ -485,7 +486,7 @@ function PinTile(props: { readonly row: RosterRow; readonly onActions: () => voi
   const status = STATUS_TEXT[row.status];
   return (
     <Link
-      aria-label={status ? `${row.name}, ${status.toLowerCase()}` : row.name}
+      aria-label={[row.name, status ? status.toLowerCase() : null, row.waitingOnYou ? WAITING_ON_YOU : null].filter(Boolean).join(", ")}
       // press-hold: shrinks slowly while held, the cue that a long press opens the actions.
       className={cn(PIN_TILE, "press-hold")}
       data-slug={row.slug}
@@ -547,12 +548,13 @@ export function PhoneRow(props: { readonly row: RosterRow; readonly now: number;
   const status = STATUS_TEXT[row.status];
   return (
     <Link
-      aria-label={[row.name, row.primary ? "primary" : null, row.label, status.toLowerCase(), row.statusLine].filter(Boolean).join(", ")}
+      aria-label={[row.name, row.primary ? "primary" : null, row.label, status.toLowerCase(), row.waitingOnYou ? WAITING_ON_YOU : null, row.statusLine].filter(Boolean).join(", ")}
       className="grid w-full touch-manipulation grid-cols-[48px_minmax(0,1fr)] items-center gap-3.5 px-5 py-2.5 text-start select-none [-webkit-touch-callout:none] active:bg-row-hover focus-visible:bg-row-hover focus-visible:outline-none"
       data-slug={row.slug}
       data-status={row.status}
       data-testid="roster-row"
       data-unread={row.unread || undefined}
+      data-waiting-on-you={row.waitingOnYou || undefined}
       draggable={false}
       ref={previewRef as React.Ref<HTMLAnchorElement>}
       to={botPath(row.slug)}

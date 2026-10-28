@@ -14,6 +14,10 @@
 //                       scripts/sandbox-tools/build.mjs's output, its manifest and SHA256SUMS, nothing else), checked
 //                       against prebuiltTools.mjs's pin here, so `openbots tools install` and setup
 //                       work offline
+//   src/skills/         the openbots skill pack (apps/openbots/src/skills/openbots) with its manifest.json
+//                       (sha256 per file, written here): `openbots skills install` refuses without it.
+//                       Under src/, not a top-level dir: an installed launcher copies only the
+//                       top-level entries its own PAYLOAD names, so a new one fails every update
 //   web/                the built web app (apps/bot-web/dist) without source maps
 //   t3-pin.json         the server pin: T3's release archive per platform, by sha256 (setup and
 //                       update download and check it; no server bytes ride in the package)
@@ -23,6 +27,8 @@
 //
 // `--build` builds the web app first; `--publishable` drops `"private": true` (kept by default so
 // the tarball can't be published by mistake). Prints the tarball's path, size and sha256.
+// First the private-word scan (scan-private.mjs): a missing list fails; with `--publishable` the
+// scan can't be skipped (OPEN_BOTS_PRIVATE_SCAN=skip is refused, PRIVATE_SCAN_SKIP_REFUSED).
 import { spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -56,6 +62,8 @@ const serverPin = readJson(path.join(repoRoot, "t3-pin.json"));
 }
 const pin = serverPin.tag.replace(/^v/, "");
 
+if ((await run(process.execPath, [path.join(repoRoot, "scripts", "scan-private.mjs"), ...(values.publishable ? ["--release"] : [])])) !== 0) fail("the private-word scan failed (see above)");
+
 if (values.build) await runOrFail(process.execPath, [path.join(repoRoot, "scripts", "ws.mjs"), "build", "@open-bots/bot-web"], { gentle: true });
 if (!fs.existsSync(path.join(webDist, "index.html"))) fail(`no built web app at ${webDist}; run \`npm run build\` first (or pass --build)`);
 
@@ -78,6 +86,12 @@ fs.mkdirSync(stage, { recursive: true });
 // 1. The launcher, as it runs from the checkout (tests stay behind), and the prebuilt sandbox tools,
 // only when every byte is the pinned build (a package whose copy fails its own pin helps no one).
 for (const dir of ["bin", "src", "sandbox-tools"]) fs.cpSync(path.join(launcherDir, dir), path.join(stage, dir), { recursive: true });
+// The openbots skill pack's manifest (sha256 per file): `openbots skills install` refuses without it.
+{
+  const { writeSkillsManifest } = await import(new URL("../apps/openbots/src/skillsCli.mjs", import.meta.url).href);
+  const written = writeSkillsManifest(path.join(stage, "src", "skills", "openbots"), { version: values.version ?? launcher.version });
+  log(`skills: ${written.files.length} files in the manifest`);
+}
 {
   const { PREBUILT_SANDBOX_TOOLS, BUILD_MANIFEST, checkBuildManifest } = await import(new URL("../apps/openbots/src/prebuiltTools.mjs", import.meta.url).href);
   // Exactly the pinned builds, their manifests and sums: nothing else rides along in the package.

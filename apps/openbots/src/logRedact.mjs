@@ -3,16 +3,21 @@
 // T3CODE_NO_BROWSER says (fresh-install QA FI-14). The files stay as T3 wrote them (0600); what
 // `logs` shows is redacted.
 
+import { importKit } from "./kit.mjs";
+
+// Every credential pattern (bot-kit `secrets`, the one list).
+const secrets = await importKit("bot-kit/secrets");
+
 const BLOCKS = /[▀-▟]/gu;
 /** A QR code row: block characters and spaces only, at least a few blocks. */
 const isQrRow = (line) => /^[\s▀-▟]+$/u.test(line) && (line.match(BLOCKS)?.length ?? 0) >= 4;
 
-/** One log line with every secret value replaced by `[redacted]`. */
+/** One log line with every secret value replaced by `[redacted]` (the banner's fields, then bot-kit `secrets`' credentials). */
 export function redactLogLine(line) {
-  return String(line)
+  const fields = String(line)
     .replace(/(\b(?:token|pairing code|credential)\s*:\s*)\S+/giu, "$1[redacted]")
-    .replace(/([#?&](?:token|controlToken|credential|code|secret)=)[^&\s"'<>]+/giu, "$1[redacted]")
-    .replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]{8,}/gu, "$1[redacted]");
+    .replace(/([#?&](?:token|controlToken|credential|code|secret)=)[^&\s"'<>]+/giu, "$1[redacted]");
+  return secrets.redactSecrets(secrets.redactBearer(fields));
 }
 
 /** Log text with secret values redacted and every QR code collapsed to one `[QR code redacted]` line. */

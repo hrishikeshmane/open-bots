@@ -56,6 +56,9 @@ export function toRosterInput(record: RosterRecord, preview?: ThreadPreview | nu
 }
 
 /** The palette's and tooltips' words for a state. */
+/** A row whose Bot's last reply hands the next step back (bot-kit `waitingOnYou`), in words beside its quiet ring. */
+export const WAITING_ON_YOU = "waiting on you";
+
 export const STATUS_TEXT: Readonly<Record<RosterStatus, string>> = {
   "needs-you": "Needs you",
   error: "Failed",

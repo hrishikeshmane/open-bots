@@ -519,4 +519,12 @@ describe("install.mjs: PAYLOAD matches what pack.mjs puts in a package", () => {
     assert.ok(files.length >= 8, "pack.mjs files list read");
     for (const entry of files) assert.ok(PAYLOAD.includes(entry), `${entry} is packed but not in PAYLOAD`);
   });
+
+  // `update` runs the INSTALLED launcher's installVersion, which copies its own PAYLOAD and then
+  // checks the new release's SHA256SUMS: a new top-level entry fails every update from an older
+  // install the same way (alpha.10's top-level skills/ did, from alpha.9). New files go under src/.
+  it("has no entry the launchers already installed don't copy", () => {
+    const released = ["bin", "src", "sandbox-tools", "dist", "web", "t3-pin.json", "executor-pin.json", "package.json", "README.md", "SHA256SUMS"];
+    for (const entry of PAYLOAD) assert.ok(released.includes(entry), `${entry} is new in PAYLOAD: an installed launcher won't copy it, so its update refuses`);
+  });
 });

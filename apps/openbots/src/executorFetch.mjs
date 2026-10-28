@@ -24,6 +24,7 @@ import { cacheDir, fetchHttps, openHttps } from "./compatFetch.mjs";
 import { firstLink } from "./install.mjs";
 import { APP_DIR, REPO_ROOT } from "./paths.mjs";
 import { parseSums, platformKey, requirePrivateDir, SERVER_PLATFORM_KEYS } from "./serverFetch.mjs";
+import { StatusError } from "./statusWords.mjs";
 
 export const EXECUTOR_RELEASES = "https://github.com/UsefulSoftwareCo/executor/releases/download";
 export const EXECUTOR_PIN_FILE = "executor-pin.json";
@@ -128,7 +129,7 @@ function checkFd(fd, label, want) {
     at += read;
   }
   const got = hash.digest("hex");
-  if (got !== want.sha256) throw new Error(`${label} has sha256 ${got.slice(0, 16)}…, not the pinned ${want.sha256.slice(0, 16)}… of ${want.name}`);
+  if (got !== want.sha256) throw new StatusError("HASH_MISMATCH", `${label} has sha256 ${got.slice(0, 16)}…, not the pinned ${want.sha256.slice(0, 16)}… of ${want.name}`);
 }
 
 /** Throws unless `file` is the pinned archive. */
@@ -146,9 +147,9 @@ export async function checkReleaseSums(want, { fetchImpl = fetch } = {}) {
   const { status, buffer } = await fetchHttps(want.sumsUrl, { fetchImpl, maxBytes: 64 * 1024 });
   if (buffer === null) throw new Error(`${want.sumsUrl}: HTTP ${status}`);
   const got = crypto.createHash("sha256").update(buffer).digest("hex");
-  if (got !== want.sumsSha256) throw new Error(`Executor ${want.version}'s SHA256SUMS has sha256 ${got.slice(0, 16)}…, not the pinned ${want.sumsSha256.slice(0, 16)}…`);
+  if (got !== want.sumsSha256) throw new StatusError("HASH_MISMATCH", `Executor ${want.version}'s SHA256SUMS has sha256 ${got.slice(0, 16)}…, not the pinned ${want.sumsSha256.slice(0, 16)}…`);
   const listed = parseExecutorSums(buffer.toString("utf8")).get(want.name);
-  if (listed !== want.sha256) throw new Error(`Executor ${want.version}'s SHA256SUMS ${listed ? "lists another sha256 for" : "doesn't list"} ${want.name}`);
+  if (listed !== want.sha256) throw new StatusError("HASH_MISMATCH", `Executor ${want.version}'s SHA256SUMS ${listed ? "lists another sha256 for" : "doesn't list"} ${want.name}`);
 }
 
 /**

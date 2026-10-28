@@ -19,10 +19,15 @@
 //   4. in headless Chrome: the quiet chip, the failure card, the plan-limit notice, the pause
 //      chip, the routine rows' markers, the "Paused automatic work" card; screenshots at desktop
 //      and phone, light and dark; then "Raise to 26 and resume" (today's 2 plus 24, R3-010; T3 enables them again);
-//   5. stops the private stack and deletes its state (--keep keeps the state dir).
+//   5. a routine's command card nobody answers: declined after the dev wait (3 s), the one note
+//      sent into the run, and the routine's outcome names it;
+//   6. the terminal (research 28 §1, §9): `openbots status --bots --json` names the Bot, its
+//      routines and today's runs; an owner-chat command card shows in it, `openbots answer … allow`
+//      without --user-approved sends nothing (NEEDS_USER_APPROVAL), `… decline` declines it;
+//   7. stops the private stack and deletes its state (--keep keeps the state dir).
 //
 // About 4 minutes, mostly waiting for two scheduled fires.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -31,7 +36,11 @@ import { parseArgs } from "node:util";
 
 import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
+import { AWAY_REDIRECT_TEXT, isAwayMessageId } from "../../packages/bot-kit/src/routines/away.ts";
+import { routineRunOutcomes } from "../../packages/bot-kit/src/routines/runs.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
+import { resolveT3 } from "../../apps/openbots/src/runtime.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -51,9 +60,12 @@ if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new E
 
 const slug = values.slug!;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "hr-honest-state-"));
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+// A routine's card is declined after 3 s here (OPEN_BOTS_DEV_AWAY_DECLINE_MS; 10 minutes by default).
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]!, OPEN_BOTS_DEV_AWAY_DECLINE_MS: "3000" };
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
+/** A command that may fail: its exit code and both outputs (a failure's status word is on stderr). */
+const openbotsTry = (...args: Array<string>) => spawnSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 // The launcher's cached script session (15 min), read again every 10 (scoped ones are fresh each time).
 let cached: { readonly token: string; readonly at: number } | null = null;
 const t3 = (...scopes: Array<string>) => {
@@ -265,6 +277,55 @@ try {
   check("the Bot's cap is 26 now, and the pause is gone", status.ok && status.value.limits.runsPerDay === 26 && (status.value.pause === null || status.value.pause.cap === 26), status.ok ? { limits: status.value.limits, pause: status.value.pause } : status.error);
   // Stop the 1-minute routine before it fires again.
   await withT3Script(t3(), (client) => client.setScheduledTaskEnabled(heartbeat.id, false));
+
+  // ---- 5. declined while you were away (control/awayDecline.mjs; the dev wait is 3 s) -----------
+  const cleanup = await upsert({ title: "Nightly clean-up", prompt: script([{ run: "rm -rf build", ask: true, onDecline: [{ say: "Skipped the clean-up; the rest is done." }] }]), enabled: false, schedule: { type: "daily", timeOfDay: "03:00" } });
+  const cleanupAt = Date.now();
+  await withT3Script(t3(), (client) => client.runScheduledTaskNow(cleanup.id));
+  await settledRun(cleanup.id, cleanupAt);
+  const awayChat = await waitUntil("the note after the declined card", async () => {
+    const chat = await withT3Script(t3(), (client) => client.threadChat(threadId));
+    return chat.items.some((item) => item.kind === "user" && isAwayMessageId(item.messageId)) ? chat : null;
+  });
+  const awayNotes = awayChat.items.filter((item) => item.kind === "user" && isAwayMessageId(item.messageId));
+  check(
+    "away: the routine's command card was declined at its deadline and the run got the one note",
+    awayNotes.length === 1 && awayNotes[0]!.kind === "user" && awayNotes[0]!.text === AWAY_REDIRECT_TEXT && awayChat.requests.some((request) => request.decision === "decline"),
+    { notes: awayNotes.length, requests: awayChat.requests.map((request) => [request.kind, request.decision]) },
+  );
+  const awayOutcome = routineRunOutcomes(awayChat).get(cleanup.id);
+  check("away: the routine's outcome names it", awayOutcome?.declinedAway === "Declined while you were away: run `rm -rf build` (command)", awayOutcome?.declinedAway);
+
+  // ---- 6. the terminal: status --bots and answer (botsCli.mjs, the openbots skill pack) ---------
+  type Digest = { bots: Array<{ slug: string; health: string; runsToday: { cap: number } | null; routines: Array<{ title: string }>; waiting: { cards: Array<{ requestId: string; label: string; kind: string }> } }> };
+  const digestNow = () => JSON.parse(openbots("status", "--bots", "--json")) as Digest;
+  const first = digestNow().bots.find((bot) => bot.slug === slug);
+  check("terminal: status --bots names the Bot, its routines and today's cap", first !== undefined && first.runsToday?.cap === 26 && first.routines.some((routine) => routine.title === "Nightly clean-up"), first);
+  await withT3Script(t3(), (client) => client.send(threadId, "/approve run the deploy"));
+  const card = await waitUntil("the owner's card in the digest", async () => digestNow().bots.find((bot) => bot.slug === slug)?.waiting.cards.find((entry) => entry.kind === "approval") ?? null);
+  check("terminal: the owner's command card is in the digest with its words", typeof card.requestId === "string" && card.label.length > 0, card);
+  // The scripts' sessions live now (`answer` mints one, label openbots-scripts, and must revoke it).
+  const liveActionSessions = () => {
+    const layout = resolveLayout({ dev: true, env: { ...process.env, OPEN_BOTS_DEV_DIR: scratch } });
+    const t3cli = resolveT3(layout);
+    const raw = execFileSync(t3cli.command, ["auth", "session", "list", "--json", "--base-dir", layout.t3Home], { cwd: layout.t3Home, encoding: "utf8", env: { ...t3cli.env, T3CODE_TELEMETRY_ENABLED: "false" } });
+    const listed = JSON.parse(raw.slice(raw.search(/[[{]/))) as unknown;
+    const sessions = (Array.isArray(listed) ? listed : ((listed as { sessions?: Array<unknown> }).sessions ?? [])) as Array<{ client?: { label?: string }; revokedAt?: string | null; expiresAt?: string | null }>;
+    return sessions.filter((entry) => entry.client?.label === "openbots-scripts" && !entry.revokedAt && (!entry.expiresAt || Date.parse(entry.expiresAt) > Date.now())).length;
+  };
+  const sessionsBefore = liveActionSessions();
+  const refused = openbotsTry("answer", card.requestId, "--decision", "allow");
+  check("terminal: allow without --user-approved sends nothing (NEEDS_USER_APPROVAL)", refused.status === 1 && /\[openbots\] NEEDS_USER_APPROVAL: /.test(refused.stderr) && refused.stdout === "", refused.stderr);
+  const still = digestNow().bots.find((bot) => bot.slug === slug)?.waiting.cards.some((entry) => entry.requestId === card.requestId);
+  check("terminal: the card still waits after the refusal", still === true);
+  const declined = openbotsTry("answer", card.requestId, "--decision", "decline");
+  check("terminal: decline answers it", declined.status === 0, declined.stderr);
+  check("terminal: answer's short session is revoked (no new live one)", liveActionSessions() === sessionsBefore, { before: sessionsBefore, after: liveActionSessions() });
+  const closed = await waitUntil("the declined card", async () => {
+    const chat = await withT3Script(t3(), (client) => client.threadChat(threadId));
+    return chat.requests.find((request) => request.id === card.requestId && request.decision === "decline") ?? null;
+  });
+  check("terminal: the server says declined", closed.decision === "decline", closed);
   process.stdout.write(`screenshots in ${out}\n`);
 } catch (error) {
   exitCode = 1;

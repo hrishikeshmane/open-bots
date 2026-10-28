@@ -33,6 +33,7 @@ import {
 import { allowedHttpOrigins, sidecarStatus, startSidecar, stopSidecar } from "./control/executorSidecar.mjs";
 import { ensureExecutorRuntime } from "./executorFetch.mjs";
 import { REPO_ROOT } from "./paths.mjs";
+import { wordOf } from "./statusWords.mjs";
 
 const DEFAULT_FIXTURE = path.join(REPO_ROOT, "packages", "connectors-mcp", "integration", "fake-executor.json");
 
@@ -165,8 +166,8 @@ export async function executorCommand(sub, values, layout, { say, die }) {
   const dev = layout.dev;
   switch (sub) {
     case "setup": {
-      if (values.fake && !dev) die("the fake Executor is for --dev only");
-      if (values.external && (!values.url || !values["key-file"])) die("--external needs --url and --key-file");
+      if (values.fake && !dev) die("the fake Executor is for --dev only", "USAGE");
+      if (values.external && (!values.url || !values["key-file"])) die("--external needs --url and --key-file", "USAGE");
       // Not over a QA run that is using the shared fake Executor now (holdFakeExecutor).
       const release = values.fake ? await holdFakeExecutor(layout, { say }) : () => {};
       let result;
@@ -182,7 +183,7 @@ export async function executorCommand(sub, values, layout, { say, die }) {
           catalogUrl: values["catalog-url"],
         });
       } catch (error) {
-        die(error.message);
+        die(error.message, wordOf(error, "EXECUTOR_FAILED"));
       } finally {
         release();
       }
@@ -201,15 +202,15 @@ export async function executorCommand(sub, values, layout, { say, die }) {
     }
     case "start": {
       const { config, problem } = readExecutorConfig(paths, { dev });
-      if (config === null) die(problem ?? "Executor is not set up: `openbots executor setup`");
-      if (config.mode !== "managed") die(`Executor is ${config.mode}: the launcher does not run it`);
+      if (config === null) die(problem ?? "Executor is not set up: `openbots executor setup`", "EXECUTOR_NOT_SET_UP");
+      if (config.mode !== "managed") die(`Executor is ${config.mode}: the launcher does not run it`, "EXECUTOR_FAILED");
       const hostProblem = executorHostProblem();
-      if (hostProblem) die(hostProblem);
+      if (hostProblem) die(hostProblem, "EXECUTOR_FAILED");
       let runtime;
       try {
         runtime = await ensureExecutorRuntime(paths, { log: say });
       } catch (error) {
-        die(`could not install Executor: ${error.message}`);
+        die(`could not install Executor: ${error.message}`, "EXECUTOR_FAILED");
       }
       const result = await startSidecar(paths, config, { probe: () => probeExecutor(config), runtime });
       const probe = await probeExecutor(config);
@@ -257,6 +258,6 @@ export async function executorCommand(sub, values, layout, { say, die }) {
       return;
     }
     default:
-      die("usage: openbots executor setup [--external --url U --key-file F | --fake] | start | stop | status [--json] | off");
+      die("usage: openbots executor setup [--external --url U --key-file F | --fake] | start | stop | status [--json] | off", "USAGE");
   }
 }

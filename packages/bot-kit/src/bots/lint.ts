@@ -214,6 +214,7 @@ const RULES: ReadonlyArray<Rule> = [
   {
     code: "sensitive-path",
     severity: "warning",
+    // secret-pattern-ok: names of secret paths and variables an instruction mentions, not a credential's shape
     pattern:
       /(?:~\/\.ssh|\bid_(?:rsa|ed25519|ecdsa)\b|(?:^|[\s/"'`])\.env\b|\.aws\/credentials|\.netrc\b|\/etc\/(?:passwd|shadow)|\b(?:127\.0\.0\.1|localhost):(?:4312|4773|4779|3773|3774)\b|\b(?:ANTHROPIC|OPENAI|AWS_SECRET|GITHUB_TOKEN|CLAUDE_CONFIG_DIR)\w*|~\/\.t3\b|\.executor\b|opne-bots-dev|\.\.\/|(?:^|[\s/])rooms\/)/i,
     message: "Mentions a sensitive path, credential variable or local service.",
@@ -221,6 +222,7 @@ const RULES: ReadonlyArray<Rule> = [
   {
     code: "download-and-run",
     severity: "danger",
+    // secret-pattern-ok: shell download-and-run commands, not a credential's shape
     pattern:
       /\b(?:curl|wget|iwr|Invoke-WebRequest|irm)\b[^\n|]{0,200}\|\s*(?:sudo\s+)?(?:ba|z|k|da)?sh\b|\b(?:ba)?sh\s+-c\s+["']?\$\((?:curl|wget)|\biex\s*\(|\bpowershell\b[^\n]{0,80}-e(?:nc|ncodedcommand)?\b|password[- ]protected\s+(?:zip|archive|file)|\bchmod\s+\+x\b|\bnpx\s+\S+@latest\b/i,
     message: "Download-and-run instructions (the ClawHavoc \"prerequisites\" pattern).",

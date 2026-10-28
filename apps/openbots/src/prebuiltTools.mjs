@@ -22,6 +22,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { cacheDir, fetchHttps, fetchPinned } from "./compatFetch.mjs";
+import { StatusError } from "./statusWords.mjs";
 
 /** The build's provenance file beside the binaries (scripts/sandbox-tools/build.mjs). */
 export const BUILD_MANIFEST = "sandbox-tools-build.json";
@@ -147,7 +148,7 @@ export async function fetchPrebuiltTools(source, { pin, workDir, fetchImpl = fet
       if (buffer instanceof Error) throw buffer;
       const got = sha256(buffer);
       if (got !== want.sha256) {
-        throw new Error(`${path.join(source.dir, name)} has sha256 ${got}, not the ${want.sha256} this release pins for ${want.version}: not OpenBots' prebuilt ${name} (for a build of your own: openbots tools record --${name} <file>)`);
+        throw new StatusError("HASH_MISMATCH", `${path.join(source.dir, name)} has sha256 ${got}, not the ${want.sha256} this release pins for ${want.version}: not OpenBots' prebuilt ${name} (for a build of your own: openbots tools record --${name} <file>)`);
       }
     } else {
       buffer = await fetchPinned([new URL(name, source.base).href], want.sha256, path.join(cache, "sandbox-tools", `${want.sha256.slice(0, 16)}-${name}`), { fetchImpl, log, maxBytes: MAX_TOOL_BYTES });

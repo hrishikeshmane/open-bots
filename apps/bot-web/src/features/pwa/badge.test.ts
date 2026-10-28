@@ -21,6 +21,12 @@ describe("botsNeedingYou", () => {
     // The ledger names a Bot this browser doesn't list: nothing to count.
     expect(botsNeedingYou(records, [], new Set(["ghost"]))).toBe(1);
   });
+  it("is status needsYou's rule: a held channel message and a hand-back of the last day count; an old hand-back doesn't", () => {
+    const now = Date.parse("2026-10-28T12:00:00.000Z");
+    expect(botsNeedingYou(records, [], new Set(), { now, held: new Map([["a", 2]]) })).toBe(2);
+    expect(botsNeedingYou(records, [], new Set(), { now, handBackAt: (slug) => (slug === "b" ? now - 3_600_000 : null) })).toBe(2);
+    expect(botsNeedingYou(records, [], new Set(), { now, handBackAt: (slug) => (slug === "b" ? now - 3 * 86_400_000 : null) })).toBe(1);
+  });
 });
 
 describe("badge", () => {

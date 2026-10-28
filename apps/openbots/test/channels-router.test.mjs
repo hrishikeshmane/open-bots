@@ -14,6 +14,7 @@ import { controlPaths } from "../src/control/config.mjs";
 import { readOutFile } from "../src/control/files.mjs";
 import { readChannelsConfig, readChannelsJson, writeChannelsConfig } from "../src/channels/config.mjs";
 import { createChannelsHost } from "../src/channels/host.mjs";
+import { createChannelsHub } from "../src/channels/service.mjs";
 import { writeOwner } from "../src/channels/principals.mjs";
 import { armSession } from "../src/channels/session.mjs";
 import { resolveLayout } from "../src/paths.mjs";
@@ -437,6 +438,35 @@ describe("channels host: Telegram's working indicator", () => {
     assert.ok(ping > 0);
     assert.equal(ops[ping + 1], "react", "typing again after the ping");
     s.host.stop();
+  });
+});
+
+// Research 28 §5 item 2: a pinged card that stops waiting gets one line in the chat its ping went to;
+// the surface that answered it stays quiet (`answeredHere`); the hub hands the notifier's closures to every surface.
+describe("channels host: a pinged card that stops waiting (Telegram, the hub)", () => {
+  it("answered (nobody says who): one line in the Telegram chat, never a second ping; a closure answered from Telegram itself says nothing there", async () => {
+    const s = await setup();
+    s.j.owner("/approve send it");
+    await s.drive();
+    const t = s.t3.thread("chat-ana-telegram");
+    t.approvals.push({ requestId: "req-1", requestKind: "command", createdAt: new Date().toISOString(), prompt: null, runId: t.runs.at(-1).id, live: true });
+    await s.drive();
+    t.approvals.length = 0;
+    t.requests.push({ id: "req-1", kind: "command", status: "resolved", decision: "decline" });
+    await s.drive();
+    assert.deepEqual(s.texts().filter((text) => /answered|needs you/.test(text)).map((text) => text.split("\n")[0].split(" Open")[0]), ["Ana needs you.", "Ana: answered."]);
+    assert.deepEqual(await s.host.claimPings(["req-2"]), ["req-2"]);
+    assert.equal(await s.host.cardClosed({ kind: "request-answered", requestId: "req-2", threadId: "home-ana", answeredFrom: "telegram", how: null, slug: "ana", botName: "Ana" }), false, "answered here: quiet");
+    assert.equal(s.texts().filter((text) => /answered/.test(text)).length, 1);
+    s.host.stop();
+  });
+
+  it("the hub hands a closure to every surface's service", async () => {
+    const seen = [];
+    const fake = ({ surface }) => ({ closed: async (event) => seen.push([surface, event.requestId]) && surface === "telegram", push: async () => false, pushSink: () => ({ on: false }), start() {}, stop: async () => {}, reload: async () => {}, host: {} });
+    const hub = createChannelsHub({ paths: {} }, { makeService: fake });
+    assert.equal(await hub.closed({ kind: "stale-request", requestId: "req-3" }), true);
+    assert.deepEqual(seen.map(([surface]) => surface).sort(), ["slack", "telegram"]);
   });
 });
 

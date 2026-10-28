@@ -8,6 +8,7 @@
  * tells the launcher which Bot's chat this tab shows (`~/lib/presence`: no push while you watch it).
  */
 import { botsWaitingOnOwner } from "@open-bots/bot-kit/handoffs";
+import { repliesAskYou } from "@open-bots/bot-kit/roster";
 import type { ThreadSummary } from "@open-bots/t3-adapter";
 import { toastManager } from "@open-bots/bot-ui/components/toast";
 import { useEffect, useMemo } from "react";
@@ -21,6 +22,8 @@ import { useOpenHandoffs } from "../../lib/handoffs";
 import { botChatOfPath, usePresenceReporter } from "../../lib/presence";
 import { applyUpdate, onWorkerOpen, startServiceWorker, useServiceWorkerState, useUpdateReady } from "../../lib/pwa";
 import { syncDevicePush } from "../../lib/webpush";
+import { useChannels } from "../channels/store";
+import { cachedPreview, usePreviewVersion } from "../roster/previews";
 import { applyBadge, botsNeedingYou } from "./badge";
 
 const NO_THREADS: ReadonlyArray<ThreadSummary> = [];
@@ -52,12 +55,26 @@ export function PwaOverlay() {
 
   // Bots that need you, in any of their chats (the launcher's badge counts the same way), and those
   // whose chat holds a handoff or an answer waiting for your tap (the ledger's).
+  // Held channel messages (each surface's, its bound Bot's) and a fresh hand-back in a home chat's
+  // newest reply (the roster's previews) need you too: one rule, bot-kit status `needsYou`.
   const shell = useShellState(directory.environmentId);
   const open = useOpenHandoffs();
-  const count = useMemo(
-    () => botsNeedingYou(directory.records, shell?.threads ?? NO_THREADS, open.status === "ready" ? botsWaitingOnOwner(open.records) : undefined),
-    [directory.records, shell?.threads, open],
-  );
+  const channels = useChannels(null);
+  const previews = usePreviewVersion();
+  const count = useMemo(() => {
+    const held = new Map<string, number>();
+    for (const view of channels.list?.surfaces ?? []) if (view.bot && !view.bot.gone && view.session.held > 0) held.set(view.bot.botId, (held.get(view.bot.botId) ?? 0) + view.session.held);
+    const handBackAt = (slug: string): number | null => {
+      const home = directory.records.find((record) => record.slug === slug)?.homeThread ?? null;
+      const preview = home && directory.environmentId ? cachedPreview(directory.environmentId, home.id) : null;
+      if (!home || !preview || preview.streaming || !repliesAskYou({ ...home, lastMessage: preview })) return null;
+      const at = Date.parse(preview.at ?? "");
+      return Number.isFinite(at) ? at : null;
+    };
+    return botsNeedingYou(directory.records, shell?.threads ?? NO_THREADS, open.status === "ready" ? botsWaitingOnOwner(open.records) : undefined, { held, handBackAt });
+    // `previews`: a new preview may change a hand-back.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [directory.records, directory.environmentId, shell?.threads, open, channels.list, previews]);
   useEffect(() => applyBadge(count), [count]);
 
   // Once the worker runs: this browser's subscription, kept in step with the launcher's list.

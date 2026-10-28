@@ -23,16 +23,16 @@
 // `validateSlackTokens` is what the control API runs on PUT tokens (no socket is opened).
 import { EventEmitter } from "node:events";
 
+import { secrets } from "./kit.mjs";
 import { checkSlackUrl, EgressError, parseTestOrigin, resolveSlackTarget, retryAfterMs, slackRequest } from "./egress.mjs";
 import { CLOSE_CODES, connectWebSocket } from "./wsClient.mjs";
 
-export const APP_TOKEN = /^xapp-[A-Za-z0-9-]{8,250}$/;
-export const BOT_TOKEN = /^xoxb-[A-Za-z0-9-]{8,250}$/;
-/** Any Slack token shape (xoxb-, xoxp-, xoxa-, xoxe-…, xapp-), for redaction. */
-const ANY_TOKEN = /\b(?:xox[a-z]|xapp)-[A-Za-z0-9-]+/g;
+// The token shapes and their redaction are bot-kit `secrets` (the one list).
+export const APP_TOKEN = secrets.SLACK_APP_TOKEN;
+export const BOT_TOKEN = secrets.SLACK_BOT_TOKEN;
 
 /** `text` with every Slack token replaced (logs, status details, IPC errors). */
-export const redactTokens = (text) => String(text ?? "").replace(ANY_TOKEN, (token) => `${token.slice(0, token.indexOf("-") + 1)}[redacted]`);
+export const redactTokens = secrets.redactSlackTokens;
 
 /** A Web API refusal or failure. `code`: Slack's error (`invalid_auth`, `ratelimited`, …) or the egress's. */
 export class SlackError extends Error {

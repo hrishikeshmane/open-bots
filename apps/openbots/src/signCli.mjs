@@ -22,37 +22,37 @@ export function signingKey(option, home = os.homedir()) {
 }
 
 export async function signCommand(file, values, { say, die, sshKeygen = "ssh-keygen", tmpRoot = os.tmpdir() }) {
-  if (!file) die("sign takes a share file: openbots sign <name>.openbots.json [--key ~/.ssh/id_ed25519] [--github <handle>]");
+  if (!file) die("sign takes a share file: openbots sign <name>.openbots.json [--key ~/.ssh/id_ed25519] [--github <handle>]", "USAGE");
   const kit = await importKit("bot-kit/bots/signature");
   let text;
   try {
     text = fs.readFileSync(file, "utf8");
   } catch (cause) {
-    die(`can't read ${file}: ${cause.code ?? cause.message}`);
+    die(`can't read ${file}: ${cause.code ?? cause.message}`, "SIGN_FAILED");
   }
   const ready = kit.signableShareFile(text);
-  if (typeof ready === "string") die(`${file} can't be signed: ${ready}`);
+  if (typeof ready === "string") die(`${file} can't be signed: ${ready}`, "SIGN_FAILED");
   const github = values.github ?? null;
-  if (github !== null && kit.githubHandle(`github:${github}`) === null) die(`--github takes a GitHub user name, not ${JSON.stringify(github)}`);
+  if (github !== null && kit.githubHandle(`github:${github}`) === null) die(`--github takes a GitHub user name, not ${JSON.stringify(github)}`, "USAGE");
   const key = signingKey(values.key);
-  if (key === null || !fs.existsSync(key)) die(`no SSH key at ${key ?? "~/.ssh/id_ed25519"}: pass --key <private key, or a .pub held by ssh-agent>`);
+  if (key === null || !fs.existsSync(key)) die(`no SSH key at ${key ?? "~/.ssh/id_ed25519"}: pass --key <private key, or a .pub held by ssh-agent>`, "SIGN_FAILED");
   const work = fs.mkdtempSync(path.join(tmpRoot, "openbots-sign-"));
   try {
     const payload = path.join(work, "spec.json");
     fs.writeFileSync(payload, ready.payload, { mode: 0o600 });
     // stdin and the terminal stay attached, so a passphrase prompt works.
     const run = spawnSync(sshKeygen, ["-Y", "sign", "-n", kit.SIGNATURE_NAMESPACE, "-f", key, payload], { stdio: ["inherit", "pipe", "pipe"], encoding: "utf8" });
-    if (run.error) die(`couldn't run ${sshKeygen}: ${run.error.code ?? run.error.message}`);
+    if (run.error) die(`couldn't run ${sshKeygen}: ${run.error.code ?? run.error.message}`, "SIGN_FAILED");
     const signatureFile = `${payload}.sig`;
     if (run.status !== 0 || !fs.existsSync(signatureFile)) {
       const output = `${run.stderr ?? ""}${run.stdout ?? ""}`.trim();
-      if (/unknown option -- Y|illegal option -- Y|usage: ssh-keygen/i.test(output)) die("signing needs OpenSSH 8.0 or newer (`ssh-keygen -Y sign`); this ssh-keygen is older");
-      die(`ssh-keygen couldn't sign: ${output.split("\n").slice(-3).join(" ") || `exit ${run.status}`}`);
+      if (/unknown option -- Y|illegal option -- Y|usage: ssh-keygen/i.test(output)) die("signing needs OpenSSH 8.0 or newer (`ssh-keygen -Y sign`); this ssh-keygen is older", "SIGN_FAILED");
+      die(`ssh-keygen couldn't sign: ${output.split("\n").slice(-3).join(" ") || `exit ${run.status}`}`, "SIGN_FAILED");
     }
     const entry = kit.signatureEntry(fs.readFileSync(signatureFile, "utf8"), github);
     const signed = kit.withSignature(ready.file, entry);
     const check = kit.checkSignatures(JSON.parse(signed).signatures, ready.file.spec);
-    if (check.status !== "verified") die(`the new signature didn't verify (${check.status === "bad" ? check.reason : check.status === "unsupported" ? `${check.keyType} keys can't be checked yet: use an ed25519 or ecdsa-sha2-nistp256 key` : check.status}); the file is unchanged`);
+    if (check.status !== "verified") die(`the new signature didn't verify (${check.status === "bad" ? check.reason : check.status === "unsupported" ? `${check.keyType} keys can't be checked yet: use an ed25519 or ecdsa-sha2-nistp256 key` : check.status}); the file is unchanged`, "SIGN_FAILED");
     const out = values.out ?? file;
     fs.writeFileSync(out, signed);
     say(`signed ${out} with ${check.keyType} ${check.fingerprint}`);

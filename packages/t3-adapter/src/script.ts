@@ -346,8 +346,15 @@ function makeClient(options: ScriptOptions) {
         readonly senderThreadId?: string;
         /** `reserve`: T3's `defer_start` (the run waits, `preparing`, holding the thread, until `releasePreparedRun`). */
         readonly mode?: "start" | "reserve";
+        /**
+         * `auto`: T3's own choice for automatic input (`deliveryIntent: "auto"`, CommandPolicy): steer
+         * the active run when its provider can, else queue behind it, else start. The launcher's note
+         * after a card it declined while nobody was there (bot-kit routines/away.ts).
+         */
+        readonly intent?: "auto";
       }) =>
         dispatch({
+          ...(input.intent === "auto" && input.mode !== "reserve" ? { deliveryIntent: "auto" as const } : {}),
           type: "message.dispatch",
           createdBy: "user",
           creationSource: "server",
@@ -710,7 +717,7 @@ export interface ShellLookups {
    * queue or run tool (T3_DENIED_TOOLS).
    */
   readonly projection: (threadId: string) => Promise<OrchestrationV2ThreadProjection>;
-  readonly deliver: (input: { readonly threadId: string; readonly messageId: string; readonly commandId: string; readonly text: string; readonly senderThreadId?: string; readonly mode?: "start" | "reserve" }) => Promise<void>;
+  readonly deliver: (input: { readonly threadId: string; readonly messageId: string; readonly commandId: string; readonly text: string; readonly senderThreadId?: string; readonly mode?: "start" | "reserve"; readonly intent?: "auto" }) => Promise<void>;
   readonly releasePreparedRun: (threadId: string, runId: string, commandId?: string) => Promise<void>;
   readonly cancelQueuedRun: (threadId: string, runId: string) => Promise<void>;
   readonly interruptRun: (threadId: string, runId: string, reason?: string) => Promise<void>;
@@ -788,6 +795,15 @@ export interface RoutinesSession {
   readonly restartIdleSession: (threadId: string) => Promise<SessionRestartOutcome>;
   /** Every (non-deleted) thread of a project, from T3's shell. */
   readonly projectThreadIds: (projectId: string) => Promise<ReadonlyArray<string>>;
+  /** Every (non-deleted) thread on the server as the shell's snapshot lists it (the launcher's status digest). */
+  readonly listThreads: () => Promise<ReadonlyArray<ThreadSummary>>;
+  /** What a pending request is about (the shell names only its kind): the status digest's card line. */
+  readonly pendingPreview: (threadId: string, requestId: string) => Promise<ThreadPendingPreview | null>;
+  /**
+   * Answers an approval card from the terminal (`openbots answer`): the owner's Deny, or Allow once
+   * only after the owner's yes for that card (`--user-approved`). Needs `orchestration:operate`.
+   */
+  readonly respond: (threadId: string, requestId: string, decision: "accept" | "decline") => Promise<void>;
   /** A project's archived threads (T3 lists them apart from the shell). */
   readonly archivedThreadIds: (projectId: string) => Promise<ReadonlyArray<string>>;
   /** Every project on the server, with its folder (a room's delete finds its seats' projects: security review A2). */
@@ -927,6 +943,9 @@ export function withRoutinesSession<A>(options: ScriptOptions, body: (session: R
           restartIdleSession: (threadId) => Effect.runPromise(client.restartIdleSession(threadId)),
           projectThreadIds: (projectId) =>
             Effect.runPromise(client.listThreads.pipe(Effect.map((threads) => threads.filter((thread) => thread.projectId === projectId).map((thread) => String(thread.id))))),
+          listThreads: () => Effect.runPromise(client.listThreads),
+          pendingPreview: (threadId, requestId) => Effect.runPromise(client.pendingPreview(threadId, requestId)),
+          respond: (threadId, requestId, decision) => Effect.runPromise(client.respond(threadId, requestId, decision)).then(() => undefined),
           listProjects: () => projectsOnce(),
           archivedThreadIds: (projectId) =>
             Effect.runPromise(client.listArchivedThreads.pipe(Effect.map((threads) => threads.filter((thread) => thread.projectId === projectId).map((thread) => String(thread.id))))),

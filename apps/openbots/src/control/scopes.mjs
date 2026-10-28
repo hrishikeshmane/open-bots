@@ -18,6 +18,7 @@ import { DRAFT_ROUTE_SCOPES } from "./draftsApi.mjs";
 import { DRAFT_EDIT_ROUTE_SCOPES } from "./draftEdits.mjs";
 import { FILE_ROUTE_SCOPES } from "./files.mjs";
 import { FRESH_START_ROUTE_SCOPES } from "./freshStart.mjs";
+import { STATUS_ROUTE_SCOPES } from "./statusDigest.mjs";
 import { HANDOFF_ROUTE_SCOPES } from "./handoffsApi.mjs";
 import { ROOM_ROUTE_SCOPES } from "./roomsApi.mjs";
 import { EVENT_ROUTE_SCOPES } from "../events/api.mjs";
@@ -36,6 +37,8 @@ export const ROUTE_SCOPES = Object.freeze({
   // Start fresh (freshStart.mjs): a phone may too; it moves the Bot's home chat and its routines
   // there, and widens nothing (no grant, rule, push or person).
   ...FRESH_START_ROUTE_SCOPES,
+  // The status digest (statusDigest.mjs): a read, so a phone may see it too.
+  ...STATUS_ROUTE_SCOPES,
   // Rooms (roomsApi.mjs): a phone reads them, writes in them and stops them; making, changing and deleting stay on the computer.
   ...ROOM_ROUTE_SCOPES,
   // A Bot's computer (computerApi.mjs): a phone watches it, takes over (to sign in, solve a check or

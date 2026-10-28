@@ -31,7 +31,7 @@ export interface MarkerOptions {
   /** When a run of this routine started waiting on the user (ISO), from `routineWaits`. */
   readonly waitingSince?: string | null;
   /** The routine's latest run in the chat window and how it ended (`routineRunOutcomes`). */
-  readonly outcome?: (Pick<RunOutcome, "kind" | "reason" | "resets" | "resetAt"> & { readonly at: string | null; readonly queuedRuns?: number }) | null;
+  readonly outcome?: (Pick<RunOutcome, "kind" | "reason" | "resets" | "resetAt"> & { readonly at: string | null; readonly queuedRuns?: number; readonly declinedAway?: string | null }) | null;
   /** A slot T3 skipped (`missedRun`). */
   readonly missed?: MissedRun | null;
   /** "Catch up on start" is off: a slot skipped while the computer was off is expected, so the marker is muted. */
@@ -120,7 +120,8 @@ export function routineMarker(routine: Pick<RoutineView, "enabled" | "lastRunAt"
   }
   if (outcome !== null) {
     if (outcome.kind === "failed" || outcome.kind === "error") {
-      return { kind: "failed", label: "Failed", tone: "fail", title: outcome.reason ? `Failed last time: ${outcome.reason}` : "Failed last time" };
+      const away = outcome.declinedAway ? ` · ${outcome.declinedAway}` : "";
+      return { kind: "failed", label: "Failed", tone: "fail", title: `${outcome.reason ? `Failed last time: ${outcome.reason}` : "Failed last time"}${away}` };
     }
     if (outcome.kind === "limit") {
       const when = outcome.resetAt ? relativeAt(outcome.resetAt, options) : outcome.resets;
@@ -130,7 +131,8 @@ export function routineMarker(routine: Pick<RoutineView, "enabled" | "lastRunAt"
       return { kind: "running", label: "Running", tone: "ok", title: `${outcome.at ? `Working on its run from ${sinceAt(outcome.at, options)}` : "Working on its latest run"}${queuedNote(outcome)}` };
     }
   }
-  const quiet = outcome?.kind === "quiet" ? ": nothing new" : "";
+  // Cards the launcher declined while nobody was there (away.ts): the run says what it skipped.
+  const quiet = `${outcome?.kind === "quiet" ? ": nothing new" : ""}${outcome?.declinedAway ? ` · ${outcome.declinedAway}` : ""}`;
   const last = epochOf(routine.lastRunAt);
   if (last !== null && dayKey(last, options.timeZone) === dayKey(options.nowMs, options.timeZone)) {
     return { kind: "today", label: "Today", tone: "ok", title: `Ran ${relativeAt(routine.lastRunAt!, options)}${quiet}` };

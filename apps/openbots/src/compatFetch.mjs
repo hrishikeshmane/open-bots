@@ -20,6 +20,8 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as zlib from "node:zlib";
 
+import { StatusError } from "./statusWords.mjs";
+
 /** Debian bookworm, checked against bookworm's main/binary-<arch>/Packages (SHA256) on 2026-10-16. */
 export const GLIBC_RUNTIMES = Object.freeze({
   x64: {
@@ -157,7 +159,7 @@ export async function fetchPinned(urls, sha256, cached, { fetchImpl = fetch, log
       const { status, buffer } = await fetchHttps(url, { fetchImpl, maxBytes });
       if (buffer === null) throw new Error(`HTTP ${status}`);
       const got = sha256Of(buffer);
-      if (got !== sha256) throw new Error(`sha256 ${got.slice(0, 16)}… is not the pinned ${sha256.slice(0, 16)}…`);
+      if (got !== sha256) throw new StatusError("HASH_MISMATCH", `sha256 ${got.slice(0, 16)}… is not the pinned ${sha256.slice(0, 16)}…`);
       fs.mkdirSync(path.dirname(cached), { recursive: true, mode: 0o700 });
       const tmp = `${cached}.tmp-${process.pid}`;
       fs.writeFileSync(tmp, buffer, { mode: 0o600 });

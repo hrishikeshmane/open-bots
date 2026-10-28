@@ -155,3 +155,18 @@ describe("the docked approval", () => {
   });
 });
 
+
+describe("the docked approval: why it asks (Tots item 4)", () => {
+  it("shows the request's reason under the target as plain text, and nothing without one", async () => {
+    const { host } = await render({ row: { ...ROW, reason: "Saving <i>today's</i> notes" } as ApprovalRow });
+    const reason = host.querySelector("[data-testid=approval-reason]")!;
+    expect(reason.textContent).toBe("The Bot says: Saving <i>today's</i> notes");
+    expect(reason.querySelector("i")).toBeNull();
+    // Under the target, not in place of it.
+    expect(host.querySelector("[data-testid=approval-target]")!.textContent).toBe("notes/today.md");
+    await act(async () => root?.unmount());
+    host.remove();
+    const plain = await render();
+    expect(plain.host.querySelector("[data-testid=approval-reason]")).toBeNull();
+  });
+});

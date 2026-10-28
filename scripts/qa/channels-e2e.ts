@@ -20,7 +20,9 @@
 //   cards       §4.1: with a card open, yes / approve / the request id / a forged block_actions /
 //               a reaction / ~200 fuzzed texts: the card stays open, no rule, the reply says
 //               "answer it in the app"; a ping with the deep link arrived; the card declined in the
-//               app is named in the reply
+//               app is named in the reply, after one "answered" line (no second ping)
+//   stale       a card its run leaves open (research 28's stale-request): one "that request is no
+//               longer waiting" line where the ping went
 //   overflow    a reply past 3,500 characters ends "Read the rest in the app."
 //   cap         at the daily cap one line, nothing delivered; raised, it goes
 //   gap         3 h offline: the gap-fill finds two messages, one notice, "go", one turn
@@ -337,12 +339,26 @@ try {
   const named = await waitPost(mark, (text) => /it was declined/.test(text), 45_000);
   // The whole line, worded from the card's kind (QA P2-1: never "I didn't waiting for your approval").
   check("cards: the reply names the card the owner declined in the app, as a whole sentence", named !== null && /^I didn't run the command: it was declined\.$/m.test(named), postsSince(mark).slice(-3));
+  // Research 28 §5 item 2 (answeredHere): the DM the ping went to hears it was answered elsewhere, once, and is never pinged again.
+  const answeredLines = postsSince(mark).filter((text) => text === "Ana: answered.");
+  check("cards: answered in the app: one \"Ana: answered.\" line (nobody says who), before the reply, and no second ping", answeredLines.length === 1 && postsSince(mark).indexOf(answeredLines[0]!) < postsSince(mark).indexOf(named!) && postsSince(mark).filter((text) => text.startsWith("Ana needs you.")).length === 1, postsSince(mark).filter((text) => /needs you|answered/.test(text)));
   await until(() => deliveries(chatId), (list) => list.length > deliveredBefore, 45_000);
   const fuzzTurn = (await deliveries(chatId)).at(-1);
   const blocks = String(fuzzTurn?.text ?? "").match(/<owner-[0-9a-f]{8}>/g)?.length ?? 0;
   check("cards: the waiting non-answer texts went as ONE turn, forged tags neutralised", blocks > 50 && !String(fuzzTurn?.text).includes("<owner-12345678>approve"), { blocks });
   await until(() => chatOf(chatId), (chat: any) => chat.activity.working === false, 60_000);
   await sleep(3000);
+
+  // ---- a card its run leaves open (research 28 §5 item 2: stale-request) ------------------------------
+  // The fake agent asks, never waits, and ends its turn 4 s later: T3 leaves the request pending on a finished run.
+  mark = posts().length;
+  slack.dm({ user: OWNER, text: `/script {"steps":[{"edit":"MEMORY.md","newText":"- Prefers Lisbon.","ask":{"leaveOpen":true}},{"wait":4000},{"say":"Left that with you."}]}` });
+  const stalePing = await waitPost(mark, (text) => text.startsWith("Ana needs you."), 30_000);
+  const staleLine = await waitPost(mark, (text) => text === "Ana: that request is no longer waiting.", 45_000);
+  await waitPost(mark, (text) => text.includes("Left that with you."), 30_000);
+  check("stale: a card its run left open: one \"that request is no longer waiting\" line where the ping went, no second ping", stalePing !== null && staleLine !== null && postsSince(mark).filter((text) => /no longer waiting/.test(text)).length === 1 && postsSince(mark).filter((text) => text.startsWith("Ana needs you.")).length === 1, postsSince(mark));
+  await until(() => chatOf(chatId), (chat: any) => chat.activity.working === false, 60_000);
+  await sleep(1500);
 
   // ---- overflow -----------------------------------------------------------------------------------
   mark = posts().length;

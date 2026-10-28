@@ -9,7 +9,7 @@
 import * as crypto from "node:crypto";
 
 import { GuardError, readManaged, removeManaged, resolveManaged, writeManaged } from "../control/fsguard.mjs";
-import { loadChannelsKit } from "./kit.mjs";
+import { loadChannelsKit, secrets } from "./kit.mjs";
 
 export const CONFIG_FILE = "config.json";
 export const SECRETS_DIR = "secrets";
@@ -26,9 +26,9 @@ export const channelsDirOf = (paths) => paths.channelsDir ?? `${paths.root}/chan
 /** `xoxb-…3f9a` (Telegram: `123456789:…3f9a`): the token's kind (or bot id) and last four characters, never more. */
 export function fingerprint(token) {
   if (typeof token !== "string" || token.length < 12) return null;
-  const bot = /^(\d{5,15}):/.exec(token)?.[1];
+  const bot = secrets.telegramBotId(token);
   if (bot) return `${bot}:…${token.slice(-4)}`;
-  const kind = /^(xoxb|xapp|xoxp)-/.exec(token)?.[1] ?? "token";
+  const kind = secrets.slackTokenKind(token) ?? "token";
   return `${kind}-…${token.slice(-4)}`;
 }
 

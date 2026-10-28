@@ -18,7 +18,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/menu";
 import { useCardMemory } from "../lib/cardMemory";
 import { cn } from "../lib/utils";
 import { AppChip, appIcon } from "./AppTile";
-import { AlwaysAllowItem, CardError, EndedLine, KIND_ICON, refuseEnter, useRunner, type AlwaysAllowOffer, type ApprovalRow, type CardCommand } from "./Cards";
+import { AlwaysAllowItem, ApprovalReason, CardError, EndedLine, KIND_ICON, refuseEnter, useRunner, type AlwaysAllowOffer, type ApprovalRow, type CardCommand } from "./Cards";
 import { ChatCardButton } from "./ChatCard";
 import { ComposerBanner } from "./ComposerBanner";
 import { DiffText, DraftEditFields, EditedLine, editedInputText, useDraftEdit } from "./DraftEditor";
@@ -170,6 +170,7 @@ export const PendingApproval = memo(function PendingApproval(props: {
                 ) : null}
               </span>
             ) : null}
+            {row.reason ? <ApprovalReason className="line-clamp-2" reason={row.reason} /> : null}
           </span>
         </ComposerBanner.Content>
         <ComposerBanner.Actions className="max-md:grid max-md:grid-cols-1 max-md:gap-2">

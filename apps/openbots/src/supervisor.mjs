@@ -25,6 +25,8 @@ import { createNotifier } from "./notify/notifier.mjs";
 import { createClaims } from "./control/ruleClaims.mjs";
 import * as Executor from "./control/executor.mjs";
 import { createRulesAnswerer, RULES_INSTANCE_ID } from "./control/rulesAnswerer.mjs";
+import { awayDeclinesOf } from "./control/awayDecline.mjs";
+import { closerOf } from "./control/closers.mjs";
 import { createSiteAllowed } from "./control/rules.mjs";
 import { createHandoffWorker } from "./control/handoffWorker.mjs";
 import { createChannelsHub } from "./channels/service.mjs";
@@ -310,6 +312,8 @@ if (config.control) {
     readOut: (botId, segments) => readOutFile(channelPaths, botId, segments),
     readModels: () => readBotsModels(channelPaths),
     log: note,
+    // The cards the launcher declined while nobody was there (awayDecline.mjs, read only): the reply names them.
+    hostOptions: { awayDeclines: (botId, threadId, runId) => awayDeclinesOf(channelPaths, botId, { threadId, runId }), closerOf: (botId, requestId) => closerOf(channelPaths, botId, requestId) },
   });
   // Push notifications: the notifier runs its worker only while the config says push is on.
   try {
@@ -323,7 +327,7 @@ if (config.control) {
       guard: serverGuard,
       note,
       // The third sink (docs/hld/channels.md §3.5): "Also send my notifications here".
-      channelSink: { state: () => channels.pushSink(), push: (message, requestIds) => channels.push(message, requestIds) },
+      channelSink: { state: () => channels.pushSink(), push: (message, requestIds) => channels.push(message, requestIds), closed: (event) => channels.closed(event) },
     });
   } catch (error) {
     note(`push notifications unavailable: ${error.message}`);

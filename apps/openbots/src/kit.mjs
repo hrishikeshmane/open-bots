@@ -16,6 +16,8 @@ export const KIT_ENTRIES = Object.freeze({
   "bot-kit/routines/clock": "packages/bot-kit/src/routines/clock.ts",
   "bot-kit/routines/catchUp": "packages/bot-kit/src/routines/catchUp.ts",
   "bot-kit/routines/waits": "packages/bot-kit/src/routines/waits.ts",
+  // Cards declined while nobody was there (control/awayDecline.mjs): the note, its id, what a card asks.
+  "bot-kit/routines/away": "packages/bot-kit/src/routines/away.ts",
   "bot-kit/bots/refresh": "packages/bot-kit/src/bots/refresh.ts",
   // Start fresh's plan (control/freshStart.mjs).
   "bot-kit/bots/freshStart": "packages/bot-kit/src/bots/freshStart.ts",
@@ -28,6 +30,8 @@ export const KIT_ENTRIES = Object.freeze({
   // `openbots sign` (signCli.mjs): the canonical spec and the SSHSIG check.
   "bot-kit/bots/signature": "packages/bot-kit/src/bots/signature.ts",
   "bot-kit/notify": "packages/bot-kit/src/notify/index.ts",
+  // `openbots status --bots` (control/statusDigest.mjs): the digest and its words.
+  "bot-kit/status": "packages/bot-kit/src/status/index.ts",
   "bot-kit/chat/waiting": "packages/bot-kit/src/chat/waiting.ts",
   "bot-kit/chat/connectors": "packages/bot-kit/src/chat/connectors.ts",
   "bot-kit/chat/drafts": "packages/bot-kit/src/chat/drafts.ts",
@@ -37,6 +41,8 @@ export const KIT_ENTRIES = Object.freeze({
   "bot-kit/events": "packages/bot-kit/src/events/index.ts",
   // Channels (channels/): the envelope, the frame, the reply's render, pairing, the session clock, the manifests.
   "bot-kit/channels": "packages/bot-kit/src/channels/index.ts",
+  // Every credential pattern (the one list): the token checks and redaction in channels/ and logRedact.mjs.
+  "bot-kit/secrets": "packages/bot-kit/src/secrets/index.ts",
   "t3-adapter/script": "packages/t3-adapter/src/script.ts",
   "t3-adapter/policy": "packages/t3-adapter/src/policy.ts",
   "t3-adapter/delivery": "packages/t3-adapter/src/delivery.ts",

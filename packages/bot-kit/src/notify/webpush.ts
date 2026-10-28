@@ -19,7 +19,7 @@ import type { PushPrivacy } from "./config.ts";
 /** What the service worker receives (inside the encryption). At most `MAX_PAYLOAD_BYTES` as JSON. */
 export interface WebPushPayload {
   readonly v: 1;
-  readonly kind: "needs-you" | "reminder" | "failed" | "limit" | "paused" | "routine" | "replied" | "summary" | "test" | "remote";
+  readonly kind: "needs-you" | "reminder" | "failed" | "limit" | "paused" | "routine" | "replied" | "summary" | "test" | "remote" | "closed";
   /** ≤ 120 characters. */
   readonly title: string;
   /** ≤ 400 characters, at most 4 lines. */

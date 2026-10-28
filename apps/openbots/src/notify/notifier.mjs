@@ -32,6 +32,19 @@ const REUSE_BEFORE_MS = 60 * 60_000;
 /** No server guard (tests that don't exercise it): every check passes. */
 const PASS_GUARD = Object.freeze({ check: () => ({ ok: true, exposed: false, reason: null }) });
 
+const plain = (value, max) => (typeof value === "string" && value !== "" && value.length <= max ? value : null);
+
+/** A worker's `channel-closed` event, checked field by field (bot-kit `RequestClosed` + slug, botName, at), else null. */
+export function closedEventOf(raw) {
+  const kind = raw?.kind === "request-answered" || raw?.kind === "stale-request" ? raw.kind : null;
+  const requestId = plain(raw?.requestId, 300);
+  const threadId = plain(raw?.threadId, 300);
+  const slug = plain(raw?.slug, 48);
+  if (kind === null || requestId === null || threadId === null || slug === null) return null;
+  const answeredFrom = kind === "request-answered" ? (["app", "slack", "telegram"].includes(raw.answeredFrom) ? raw.answeredFrom : "app") : null;
+  return { kind, requestId, threadId, slug, botName: plain(raw.botName, 200) ?? slug, answeredFrom, how: plain(raw.how, 40), at: Number.isFinite(raw.at) ? raw.at : Date.now() };
+}
+
 /** Runs the `t3` CLI against the isolated home, asynchronously (the supervisor also serves HTTP). */
 export function t3Cli(t3, args, { timeoutMs = 60_000 } = {}) {
   return new Promise((resolve, reject) => {
@@ -57,7 +70,8 @@ export function t3Cli(t3, args, { timeoutMs = 60_000 } = {}) {
  * `channelSink` (channels/service.mjs, docs/hld/channels.md §3.5): the third sink, "Also send my
  * notifications here": `state()` → `{ on, privacy }` (the worker gets it as `{ type: "channel-sink" }`
  * and runs while it is on), `push(message, requestIds)` posts what the worker composed (`{ type: "channel-push" }`; the
- * cards it names, so a card the channels host already pinged isn't posted twice).
+ * cards it names, so a card the channels host already pinged isn't posted twice), `closed(event)` a card
+ * that stopped waiting (`{ type: "channel-closed" }`: answered elsewhere or stale; the host posts one line where it pinged).
  * The worker never holds a platform token: the channels host posts.
  */
 export function createNotifier({ paths, t3, t3Url, defaultClickOrigin = null, logFile, runDir, note = () => {}, spawnWorker = defaultSpawn, cli = t3Cli, limitEvents = onLimitEvent, ruleEvents = onRuleEvent, handoffEvents = onHandoffEvent, guard = PASS_GUARD, guardRetryMs = 2_000, now = () => Date.now(), channelSink = null }) {
@@ -241,6 +255,10 @@ export function createNotifier({ paths, t3, t3Url, defaultClickOrigin = null, lo
       }
       else if (message?.type === "channel-push" && channelSink !== null && message.message && typeof message.message === "object") {
         Promise.resolve(channelSink.push({ title: typeof message.message.title === "string" ? message.message.title : null, message: String(message.message.message ?? ""), click: typeof message.message.click === "string" ? message.message.click : null }, Array.isArray(message.requestIds) ? message.requestIds.filter((id) => typeof id === "string").slice(0, 50) : [])).catch((error) => note(`could not post a notification to the channel: ${error?.message ?? error}`));
+      }
+      else if (message?.type === "channel-closed" && typeof channelSink?.closed === "function" && message.event && typeof message.event === "object") {
+        const event = closedEventOf(message.event);
+        if (event !== null) Promise.resolve(channelSink.closed(event)).catch((error) => note(`could not tell the channel a card closed: ${error?.message ?? error}`));
       }
       else if (message?.type === "status" && typeof message.state === "string") setState(message.state, typeof message.detail === "string" ? message.detail : null);
       // A push service dropped a subscription: with none left and ntfy off, the worker stops.

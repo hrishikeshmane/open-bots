@@ -19,6 +19,9 @@
 // card (`mcp__computer__preview_confirm`) but never answered by it: the browser host consults them
 // itself (supervisor.mjs `siteAllowed`), so `consider` leaves every such card to the owner.
 //
+// And cards nobody can answer where they were asked (awayDecline.mjs): a routine's or a channel
+// chat's card, after its wait, is declined (never anything else) and its run told once to carry on.
+//
 // One question card too: T3's own "Compact it before continuing?" (Claude's resume question, the
 // adapter's resumeCompaction.ts), asked when an idle chat of 100k+ tokens resumes. On a routine's
 // run nobody is there to tap it and the run would wait for good, so it is answered Keep everything
@@ -39,6 +42,7 @@ import { emitRuleEvent } from "./ruleEvents.mjs";
 import { registrableDomain } from "../computer/psl.mjs";
 import { commandReady, EDIT_TOOLS, matchCommand, matchEdit, matchWebHost, qualifyEdit, qualifyWebHost } from "./ruleMatch.mjs";
 import { addRule, browserSiteProblem, recordRuleUse, usableRules } from "./rules.mjs";
+import { createAwayDecliner } from "./awayDecline.mjs";
 import { ledgerAttribution } from "./handoffs.mjs";
 import { underRoomsRoot } from "./roomSeats.mjs";
 import { botsPath, sandboxToolsBin } from "./sandbox.mjs";
@@ -377,7 +381,7 @@ async function cardContext(paths, bot, card, { env, executorCatalog, computerTok
  * `tokenInfo` (what a computer confirm's token stands for, `{ site, kind, method, url, summary }` or
  * null; never spends it), for "Allow for this site".
  */
-export function createRulesAnswerer({ paths, t3Url, session, claims, log = () => {}, watch = null, env = process.env, executorCatalog = async () => null, computerTokenInfo = async () => null, attribution = ledgerAttribution(paths) }) {
+export function createRulesAnswerer({ paths, t3Url, session, claims, log = () => {}, watch = null, env = process.env, executorCatalog = async () => null, computerTokenInfo = async () => null, attribution = ledgerAttribution(paths), away: awayOptions = {} }) {
   let stopping = false;
   let controller = null;
   let lookups = null;
@@ -405,6 +409,23 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     }
     return { botId, folder: root, botFolders: folders, identity };
   };
+
+  // Cards nobody can answer where they were asked: declined after their wait (awayDecline.mjs). Not a room seat's.
+  const away = createAwayDecliner({
+    paths,
+    claims,
+    attribution,
+    log,
+    env,
+    lookups: () => lookups,
+    botOf: (threadId) => {
+      const thread = threads.get(threadId);
+      const project = thread === undefined ? undefined : projects.get(thread.projectId);
+      if (project === undefined || underRoomsRoot(paths, project.workspaceRoot)) return null;
+      return botOf(thread);
+    },
+    ...awayOptions,
+  });
 
   async function consider(threadId, requestId) {
     const key = `${threadId} ${requestId}`;
@@ -543,7 +564,10 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     for (const thread of list) {
       threads.set(thread.id, thread);
       const pending = thread.pendingRuntimeRequest;
-      if (pending && pending.kind !== "user_input") void consider(thread.id, pending.id).catch((error) => log(`rules: ${error?.message ?? error}`));
+      if (pending && pending.kind !== "user_input") {
+        void consider(thread.id, pending.id).catch((error) => log(`rules: ${error?.message ?? error}`));
+        void away.consider(thread.id, pending.id);
+      }
       else if (pending) void considerQuestion(thread.id, pending.id).catch((error) => log(`resume question: ${error?.message ?? error}`));
     }
   }
@@ -636,6 +660,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     },
     stop() {
       stopping = true;
+      away.stop();
       controller?.abort();
     },
     inspect,
@@ -671,6 +696,6 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       }
       return { ok: true, rule, existing, answered: answeredOrigin, summary: seen.qualified.summary };
     },
-    status: () => ({ connected: lookups !== null, answered, answeredQuestions, problems: Object.fromEntries(problems) }),
+    status: () => ({ connected: lookups !== null, answered, answeredQuestions, away: away.status(), problems: Object.fromEntries(problems) }),
   };
 }

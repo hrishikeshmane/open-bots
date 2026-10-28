@@ -12,5 +12,6 @@
 - [Codex Bots](codex-bots.md)
 - [Safety and your data](safety.md)
 - [The sandbox without root](sandbox-without-root.md)
+- [The openbots skills](skills.md): your Bots from Claude Code or Codex in a terminal.
 - [Troubleshooting](troubleshooting.md)
 - [FAQ](faq.md)

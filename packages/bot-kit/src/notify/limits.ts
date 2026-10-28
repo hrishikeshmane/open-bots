@@ -1,10 +1,26 @@
 /**
- * The notifier's memory, as plain data the launcher persists (`<state>/notifications/sent.json`):
+ * The notifier's memory, as plain data the launcher persists (`<state>/notifications/push-log.json`):
  * which events were handled (dedupe: one push per request id and per run, across restarts), which
- * pushes went out (the per-Bot hourly limit) and what the limit held back. Plus quiet hours.
- * Pure: every function takes `now` (epoch ms) and returns a new log.
+ * pushes went out (the per-Bot hourly limit), what the limit held back, and the cards that stopped
+ * waiting (`closed`: every `stale-request`, and each `request-answered` that had been pinged). Plus
+ * quiet hours. Pure: every function takes `now` (epoch ms) and returns a new log.
  */
+import type { AnsweringSurface, RequestClosedKind } from "./closed.ts";
 import type { QuietHours } from "./config.ts";
+
+/** One card that stopped waiting, as the push log keeps it (a week, at most MAX_CLOSED). */
+export interface ClosedRequestEntry {
+  readonly event: RequestClosedKind;
+  readonly requestId: string;
+  /** The Bot's slug. */
+  readonly bot: string;
+  readonly threadId: string;
+  readonly answeredFrom: AnsweringSurface | null;
+  readonly how: string | null;
+  /** A needs-you push or a reminder had named it (so its follow-up went out). */
+  readonly pinged: boolean;
+  readonly at: number;
+}
 
 export interface PushLog {
   /** Events already pushed, or dropped on purpose (rate limit, muted): never pushed again. */
@@ -13,9 +29,11 @@ export interface PushLog {
   readonly pushes: ReadonlyArray<{ readonly bots: ReadonlyArray<string>; readonly at: number }>;
   /** Events the hourly limit held back. */
   readonly suppressed: ReadonlyArray<{ readonly bot: string; readonly key: string; readonly at: number }>;
+  /** Cards that stopped waiting: the stale-request ledger (a status digest reads it). */
+  readonly closed: ReadonlyArray<ClosedRequestEntry>;
 }
 
-export const EMPTY_PUSH_LOG: PushLog = Object.freeze({ handled: [], pushes: [], suppressed: [] });
+export const EMPTY_PUSH_LOG: PushLog = Object.freeze({ handled: [], pushes: [], suppressed: [], closed: [] });
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -23,6 +41,9 @@ const DAY = 24 * HOUR;
 export const HANDLED_TTL_MS = 7 * DAY;
 export const MAX_HANDLED = 4000;
 const MAX_PUSHES = 2000;
+export const MAX_CLOSED = 500;
+const CLOSED_KINDS: ReadonlySet<string> = new Set(["request-answered", "stale-request"]);
+const ANSWERING: ReadonlySet<string> = new Set(["app", "slack", "telegram"]);
 /** A ceiling across all Bots, whatever the per-Bot limit says. */
 export const MAX_PUSHES_PER_HOUR = 60;
 
@@ -41,6 +62,22 @@ export function decodePushLog(value: unknown): PushLog {
     suppressed: list(value.suppressed).flatMap((entry) =>
       typeof entry.bot === "string" && typeof entry.key === "string" && finite(entry.at) ? [{ bot: entry.bot, key: entry.key, at: entry.at }] : [],
     ),
+    closed: list(value.closed).flatMap((entry) =>
+      typeof entry.event === "string" && CLOSED_KINDS.has(entry.event) && typeof entry.requestId === "string" && typeof entry.bot === "string" && typeof entry.threadId === "string" && finite(entry.at)
+        ? [
+            {
+              event: entry.event as RequestClosedKind,
+              requestId: entry.requestId,
+              bot: entry.bot,
+              threadId: entry.threadId,
+              answeredFrom: typeof entry.answeredFrom === "string" && ANSWERING.has(entry.answeredFrom) ? (entry.answeredFrom as AnsweringSurface) : null,
+              how: typeof entry.how === "string" ? entry.how.slice(0, 40) : null,
+              pinged: entry.pinged === true,
+              at: entry.at,
+            },
+          ]
+        : [],
+    ),
   };
 }
 
@@ -50,7 +87,14 @@ export function prunePushLog(log: PushLog, now: number): PushLog {
     handled: log.handled.filter((entry) => now - entry.at < HANDLED_TTL_MS).slice(-MAX_HANDLED),
     pushes: log.pushes.filter((entry) => now - entry.at < DAY).slice(-MAX_PUSHES),
     suppressed: log.suppressed.filter((entry) => now - entry.at < DAY).slice(-MAX_PUSHES),
+    closed: log.closed.filter((entry) => now - entry.at < HANDLED_TTL_MS).slice(-MAX_CLOSED),
   };
+}
+
+/** Notes a card that stopped waiting, once per request. */
+export function recordClosed(log: PushLog, entry: Omit<ClosedRequestEntry, "at">, now: number): PushLog {
+  if (log.closed.some((old) => old.requestId === entry.requestId)) return log;
+  return { ...log, closed: [...log.closed, { ...entry, at: now }].slice(-MAX_CLOSED) };
 }
 
 export const wasHandled = (log: PushLog, key: string): boolean => log.handled.some((entry) => entry.key === key);

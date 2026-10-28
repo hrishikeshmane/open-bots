@@ -42,7 +42,7 @@ import type {
 import type { FirstRunBubble } from "../bots/firstRun.ts";
 import { introAttemptOf, isIntroMessage } from "../bots/intro.ts";
 import { EDIT_GRANT_INSTANCE_ID } from "@open-bots/t3-adapter/editGrant";
-import { approvalActions, approvalKindLabel, approvalOutcomeLabel, approvalRequestView, webCallTitle, type ApprovalAction, type ApprovalRequestView } from "./approvals.ts";
+import { approvalActions, approvalKindLabel, approvalOutcomeLabel, approvalReason, approvalRequestView, webCallTitle, type ApprovalAction, type ApprovalRequestView } from "./approvals.ts";
 import { classifyConnectorTool, connectorActionLabel, connectorTool, isConnectorItem, type ConnectorApp, type ConnectorCatalog, type ConnectorClass } from "./connectors.ts";
 import { destinationShortLabel, safeText } from "./destination.ts";
 import { computerConfirmSummary, computerNavigateGates, isComputerConfirmApproval } from "./computer.ts";
@@ -289,6 +289,11 @@ export type BotFeedRow =
       readonly detail: string | null;
       /** `detail` is the real command line (mono block); otherwise plain text. */
       readonly detailIsCommand: boolean;
+      /**
+       * Why it asks, under the target: the request's own words when they add to it (bot-kit
+       * `approvalReason`: untrusted, capped, plain), never on a connector's or the browser's card.
+       */
+      readonly reason?: string | null;
       readonly meta: string | null;
       readonly app: ConnectorApp | null;
       readonly toolName: string | null;
@@ -1089,6 +1094,8 @@ export function createBotFeedDeriver() {
               : "",
         detail,
         detailIsCommand: shown?.isCommand === true,
+        // A connector's card names its action and its main field; its prompt stays in View full request.
+        reason: isConnector || connector !== null || viaQuestion ? null : approvalReason(approval.prompt, shown?.text ?? null, toolName),
         meta: connector ? (input && typeof input.channel === "string" ? `To ${input.channel}` : null) : null,
         app: connector?.app ?? null,
         toolName,

@@ -23,3 +23,5 @@ export * from "./ping.ts";
 export * from "./manifest.ts";
 export * from "./telegram.ts";
 export * from "./router.ts";
+// Cards the launcher declined while nobody was there: the reply names them (host.mjs).
+export { awayDeclinedLine, awayDeclines } from "../routines/away.ts";

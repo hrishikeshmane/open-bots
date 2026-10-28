@@ -228,6 +228,12 @@ answer them."
   notify sends `{ type: "channel-push" }` over IPC, so it never holds platform tokens. A card in
   a channel-originated run always pings the channel ("…needs you. Open the app to answer.");
   other kinds only with "Also send my notifications here".
+- **A pinged card that stops waiting** gets one short line where the ping went, never a second
+  ping: who answered it when the launcher knows ("Ana: declined while you were away.", "…: answered by a rule you saved.", "…: answered from the terminal.", control/closers.mjs), else just "Ana: answered." or, when its run ended with it open (`stale-request`), "Ana:
+  that request is no longer waiting." The gateways edit nothing, so it is a new line. The host's
+  run watch notices its own cards; the notifier sends every closure (`{ type: "channel-closed" }`)
+  for the ones its sink pinged; `host.json` `closedCards` keeps it to one. A surface that answered
+  the card itself (`answeredHere`) stays quiet; in phase 1 none can.
 
 ### 3.6 Replies out
 
@@ -263,7 +269,9 @@ deletes secrets, principal, session, cursors and outbox (the audit tail stays), 
 
 ### 4.1 Phase 1: no approval is answerable from a channel
 
-Cards are answered in the app. The **route-completeness test** proves it in four standing layers:
+Cards are answered in the app. A channel chat's card nobody answers is declined by the launcher after
+the surface's session idle limit, with one note into the run (control/awayDecline.mjs: decline only,
+audited, never from the channel path). The **route-completeness test** proves it in four standing layers:
 
 1. **Closed event list.** `envelope.mjs` exports `HANDLED = ["message.im"]` (Telegram: `message`
    in private chats). Every other type (`interactive`, `block_actions`, `slash_commands`,

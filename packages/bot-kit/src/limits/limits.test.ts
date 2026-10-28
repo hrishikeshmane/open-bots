@@ -295,6 +295,14 @@ describe("settings", () => {
     expect(defaults.ok && defaults.value.defaults).toEqual({ runsPerDay: 24, weightedTokensPerDay: 1_000_000 });
     expect(patchDefaults(EMPTY_LIMITS_CONFIG, { runsPerDay: 24 })).toMatchObject({ ok: false });
   });
+
+  it("keep the install's away wait for routine cards (0 = off), refusing anything else", () => {
+    const set = patchDefaults(EMPTY_LIMITS_CONFIG, { defaults: { awayDeclineMinutes: 0 } });
+    expect(set.ok && set.value.defaults).toEqual({ runsPerDay: 48, weightedTokensPerDay: null, awayDeclineMinutes: 0 });
+    expect(parseLimitsConfig({ version: 1, defaults: { awayDeclineMinutes: 30 } }).defaults.awayDeclineMinutes).toBe(30);
+    expect(parseLimitsConfig({ version: 1, defaults: { awayDeclineMinutes: 3000 } }).defaults).toEqual({ runsPerDay: 48, weightedTokensPerDay: null });
+    for (const value of [-1, 2.5, 24 * 60 + 1, "10"]) expect(patchDefaults(EMPTY_LIMITS_CONFIG, { defaults: { awayDeclineMinutes: value } })).toMatchObject({ ok: false });
+  });
 });
 
 describe("caps and counts belong to one Bot, not a slug (R3-015)", () => {

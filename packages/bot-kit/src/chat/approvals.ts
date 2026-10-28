@@ -10,8 +10,10 @@
  * `acceptAlways` is never offered (Claude treats it as a deny) and `cancel` is left to Stop.
  * "Allow this session" is T3's own wording: the grant ends with the provider session.
  */
-import type { ApprovalToolLink } from "@open-bots/t3-adapter/policy";
+import { isPlaceholderText, type ApprovalToolLink } from "@open-bots/t3-adapter/policy";
 import type { ApprovalDecision, ChatApprovalOption, ChatPendingApproval } from "@open-bots/t3-adapter/types";
+
+import { stripHiddenChars } from "../bots/hidden.ts";
 
 export interface ApprovalAction {
   readonly decision: ApprovalDecision;
@@ -186,6 +188,29 @@ export function approvalRequestView(approval: Pick<ChatPendingApproval, "request
     input,
     inputTruncated,
   };
+}
+
+/** The longest reason a card shows (characters, with its "…"); View full request has all of it. */
+export const APPROVAL_REASON_MAX = 280;
+
+/**
+ * Why it asks, under a card's target: the request's own words (T3's prompt: Claude's title or
+ * description, Codex's reason), or null when there are none or they only repeat the target or the
+ * tool (T3's fallback summary is `<Tool>: <command or path or JSON>`). Untrusted text, the Bot's
+ * own claim: never proof of what runs, and never a reason to call a card safe (codex-bots.md §6.1).
+ * One plain block, hidden characters out, capped at APPROVAL_REASON_MAX.
+ */
+export function approvalReason(prompt: string | null | undefined, detail: string | null, toolName: string | null): string | null {
+  if (typeof prompt !== "string" || isPlaceholderText(prompt)) return null;
+  const text = stripHiddenChars(prompt).replace(/\s+/g, " ").trim();
+  if (text === "" || text === toolName) return null;
+  const target = detail?.replace(/\s+/g, " ").trim() ?? "";
+  // T3's own summary, `<Tool>: <what>` (cut at 400 with "..."): the tool's name and the target again.
+  const summary = /^[\w.-]+: ([\s\S]*?)(?:\.\.\.)?$/.exec(text)?.[1] ?? null;
+  if (summary !== null && (summary.startsWith("{") || summary.startsWith("[") || (target !== "" && target.startsWith(summary)))) return null;
+  if (target !== "" && target.includes(text)) return null;
+  const chars = Array.from(text);
+  return chars.length > APPROVAL_REASON_MAX ? `${chars.slice(0, APPROVAL_REASON_MAX - 1).join("").trimEnd()}…` : text;
 }
 
 /**

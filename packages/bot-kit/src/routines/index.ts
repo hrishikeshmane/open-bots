@@ -14,6 +14,7 @@
  *   drafts        the create/edit form ↔ RoutineInput (Supervised, the Bot's model, home thread)
  *   week          the routine calendar: next runs (T3's next run, then its rule) and seven days of them
  *   catchUp       "Catch up on start": which missed routines the launcher runs once when it starts
+ *   away          cards declined while nobody was there: the note, its id, the report line
  */
 export * from "./schedule.ts";
 export * from "./markers.ts";
@@ -27,3 +28,4 @@ export * from "./clock.ts";
 export * from "./proposal.ts";
 export * from "./week.ts";
 export * from "./catchUp.ts";
+export * from "./away.ts";

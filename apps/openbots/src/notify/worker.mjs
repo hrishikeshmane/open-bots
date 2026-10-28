@@ -12,6 +12,7 @@
 //                     (reason: start, reconnect after every lost connection, expiring, rejected by the server)
 //                     { type: "webpush-changed" }      (a push service said a subscription is gone; removed)
 //                     { type: "channel-push", message, requestIds }   (a batch for the channels' sink: { title, message, click }, the cards it names)
+//                     { type: "channel-closed", event }   (a card that stopped waiting: bot-kit RequestClosed + slug, botName, at)
 //
 // worker.json: { paths (controlPaths), t3Url, defaultClickOrigin, batchMs? }. It talks to T3 only
 // through the adapter's script client (`watchShell`), the one place that knows T3's RPC.
@@ -91,7 +92,11 @@ const pipeline = createPushPipeline({
   send: (pushConfig, accessToken, message) => publishNtfy(pushConfig, accessToken, message, { loopbackPorts: launcherLoopbackPorts(paths) }),
   webPush,
   // The channels' sink: the batch goes to the parent, whose channels host posts it (this worker holds no platform token).
-  channel: { send: (message, requestIds = []) => process.send?.({ type: "channel-push", message: { title: message.title ?? null, message: message.message, click: message.click ?? null }, requestIds }) },
+  channel: {
+    send: (message, requestIds = []) => process.send?.({ type: "channel-push", message: { title: message.title ?? null, message: message.message, click: message.click ?? null }, requestIds }),
+    // A card that stopped waiting: the channels host posts one line where its own ping went.
+    closed: (event) => process.send?.({ type: "channel-closed", event }),
+  },
   ...(Array.isArray(paths.devReminderDelaysMs) ? { reminderDelaysMs: paths.devReminderDelaysMs } : {}),
   defaultClickOrigin: config.defaultClickOrigin ?? null,
   ...(Number.isInteger(config.batchMs) ? { batchMs: config.batchMs } : {}),

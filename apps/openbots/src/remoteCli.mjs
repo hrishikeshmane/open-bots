@@ -19,15 +19,16 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as https from "node:https";
 
-import { challengeControl, CHALLENGE_PATH, proofMatches } from "./control/challenge.mjs";
-import { controlPaths, controlUrl } from "./control/config.mjs";
+import { CHALLENGE_PATH, proofMatches } from "./control/challenge.mjs";
+import { controlPaths } from "./control/config.mjs";
 import { createDevices } from "./control/devices.mjs";
-import { readControlToken } from "./control/token.mjs";
+import { createControlCall } from "./controlCall.mjs";
 import { DEFAULT_REMOTE_PORTS, NEVER_MAPPED_PORTS, ONE_ORIGIN_PORTS, readRemote, remoteState, remoteUrls, turnRemoteOff, updateRemote } from "./remote/config.mjs";
 import { authorityOf, GATE_DEFAULT_PORT } from "./remote/gate.mjs";
 import { terminalQr } from "./remote/qr.mjs";
 import { ROUTER_DEFAULT_PORT } from "./remote/router.mjs";
 import { checkServe, mappingHolder, ownerAclRule, readTailnet, runTailscale, serveCommands, serveExpectations, serveMappings, serveOffCommands, stderrLabel, tailscaleBin, verifyRemote } from "./remote/tailscale.mjs";
+import { wordOf } from "./statusWords.mjs";
 
 const PORT_KEYS = ["web", "server", "launcher"];
 
@@ -211,29 +212,8 @@ export function createRemoteCli(ctx) {
   const forbidden = [ports.t3, 4312, 4399, ...NEVER_MAPPED_PORTS];
   const cli = layout.dev ? "npm run openbots --" : "openbots";
 
-  const token = () => {
-    const value = fs.existsSync(controlDir) ? readControlToken(controlDir) : null;
-    if (!value) die(`this install has no launcher token yet: run \`${cli} start\` first`);
-    return value;
-  };
-
-  /** A call to this install's launcher API with the master token, after it proved it holds the token. */
-  async function api(method, route, body) {
-    if (!ctx.running()) die(`this install isn't running: \`${cli} start\` first`);
-    const secret = token();
-    const proof = await challengeControl(ports.control, secret, { attempts: 3 });
-    if (proof.answer !== "ours") die(`the launcher API at ${controlUrl(ports.control)} didn't prove it is this install's (${proof.answer === "none" ? "no answer" : `HTTP ${proof.status}`}); nothing was sent to it`);
-    const response = await fetch(`${controlUrl(ports.control)}${route}`, {
-      method,
-      headers: { authorization: `Bearer ${secret}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(60_000),
-      redirect: "error",
-    });
-    const json = await response.json().catch(() => null);
-    if (!response.ok) die(json?.error ?? `the launcher API answered HTTP ${response.status}`);
-    return json;
-  }
+  // The master token and this install's launcher API, after its proof (controlCall.mjs).
+  const { token, api } = createControlCall({ layout, port: ports.control, die, running: ctx.running });
 
   /**
    * Polls the launcher's remote status until its gate (and, for one origin, its router) hold the
@@ -261,20 +241,20 @@ export function createRemoteCli(ctx) {
   async function localFacts() {
     const environment = await fetchJson(`http://127.0.0.1:${ports.t3}/.well-known/t3/environment`);
     const web = await fetchJson(`http://127.0.0.1:${ports.web}/openbots.json`);
-    if (environment === null) die(`this install's server doesn't answer on :${ports.t3}: \`${cli} start\` first`);
-    if (web === null) die(`this install's web app doesn't answer on :${ports.web} (remote access needs the launcher to serve it)`);
+    if (environment === null) die(`this install's server doesn't answer on :${ports.t3}: \`${cli} start\` first`, "SERVER_NOT_RUNNING");
+    if (web === null) die(`this install's web app doesn't answer on :${ports.web} (remote access needs the launcher to serve it)`, "WEB_APP_MISSING");
     const own = ctx.ownEnvironmentId();
-    if (own !== null && environment.environmentId !== own) die(`another server answers on :${ports.t3}`);
+    if (own !== null && environment.environmentId !== own) die(`another server answers on :${ports.t3}`, "NOT_THIS_INSTALL");
     return { environmentId: environment.environmentId, buildId: typeof web.buildId === "string" ? web.buildId : null };
   }
 
   async function readTailscale() {
     const status = await run(["status", "--json"]);
-    if (!status.ok) die(status.missing ? `the tailscale command isn't installed or isn't on PATH (set OPEN_BOTS_TAILSCALE to its path). Install Tailscale and log in, then run this again.` : `\`tailscale status\` failed (${stderrLabel(status.stderr)}). Is Tailscale running and logged in?`);
+    if (!status.ok) die(status.missing ? `the tailscale command isn't installed or isn't on PATH (set OPEN_BOTS_TAILSCALE to its path). Install Tailscale and log in, then run this again.` : `\`tailscale status\` failed (${stderrLabel(status.stderr)}). Is Tailscale running and logged in?`, "TAILSCALE_PROBLEM");
     const tailnet = readTailnet(status.stdout);
-    if (!tailnet.ok) die(tailnet.problem);
+    if (!tailnet.ok) die(tailnet.problem, "TAILSCALE_PROBLEM");
     const serve = await run(["serve", "status", "--json"]);
-    if (!serve.ok) die(`\`tailscale serve status\` failed (${stderrLabel(serve.stderr)}). Remote access needs it to watch for Funnel, so it stays off. If Tailscale says access is denied, run \`sudo tailscale set --operator=$USER\` once.`);
+    if (!serve.ok) die(`\`tailscale serve status\` failed (${stderrLabel(serve.stderr)}). Remote access needs it to watch for Funnel, so it stays off. If Tailscale says access is denied, run \`sudo tailscale set --operator=$USER\` once.`, "TAILSCALE_PROBLEM");
     return { tailnet, serveText: serve.stdout };
   }
 
@@ -284,8 +264,8 @@ export function createRemoteCli(ctx) {
     const routerPort = router === undefined ? ROUTER_DEFAULT_PORT : Number(router);
     const taken = [ports.t3, ports.web, ports.control, ...NEVER_MAPPED_PORTS];
     const valid = (port) => Number.isInteger(port) && port > 0 && port < 65536 && !taken.includes(port);
-    if (!valid(gatePort)) die("--gate-port: a free loopback port, not one of the launcher's");
-    if (!valid(routerPort) || routerPort === gatePort) die("--router-port: a free loopback port, not one of the launcher's or the gate's");
+    if (!valid(gatePort)) die("--gate-port: a free loopback port, not one of the launcher's", "USAGE");
+    if (!valid(routerPort) || routerPort === gatePort) die("--router-port: a free loopback port, not one of the launcher's or the gate's", "USAGE");
     return { gatePort, routerPort };
   }
 
@@ -331,7 +311,7 @@ export function createRemoteCli(ctx) {
   function runServe(lines) {
     for (const line of lines) {
       const result = spawnSync(line[0], line.slice(1), { encoding: "utf8", timeout: 30_000 });
-      if (result.status !== 0) die(serveFailure(result.stderr || result.stdout, cli));
+      if (result.status !== 0) die(serveFailure(result.stderr || result.stdout, cli), "TAILSCALE_PROBLEM");
       say(`ran: ${line.join(" ")}`);
     }
   }
@@ -343,7 +323,7 @@ export function createRemoteCli(ctx) {
    * `apply` is false (`--no-apply`: printed, exit code 2, null returned).
    */
   async function enable({ httpsPort = values["https-port"], apply = values["no-apply"] !== true, gatePort: gateOverride, routerPort: routerOverride } = {}) {
-    if (!ctx.running()) die(`this install isn't running: \`${cli} start\` first, then \`${cli} url\``);
+    if (!ctx.running()) die(`this install isn't running: \`${cli} start\` first, then \`${cli} url\``, "SERVER_NOT_RUNNING");
     const threeOrigins = values.ports !== undefined;
     const previous = readRemote(controlDir);
     let remotePorts = null;
@@ -352,7 +332,7 @@ export function createRemoteCli(ctx) {
       if (threeOrigins) remotePorts = parseRemotePorts(values.ports);
       else wanted = parseHttpsPort(httpsPort);
     } catch (error) {
-      die(error.message);
+      die(error.message, wordOf(error, "USAGE"));
     }
     const { gatePort, routerPort } = listenerPorts({ ...(gateOverride === undefined ? {} : { gate: gateOverride }), ...(routerOverride === undefined ? {} : { router: routerOverride }) });
     const local = await localFacts();
@@ -384,12 +364,12 @@ export function createRemoteCli(ctx) {
       if (candidates.length === 1) {
         const free = threeOrigins ? null : ONE_ORIGIN_PORTS.find((port) => port !== candidate && heldPorts(port).held.length === 0);
         const hint = threeOrigins ? `\`${cli} remote enable --ports ${tried.held.map((port) => `${Object.entries(remotePorts).find(([, value]) => value === port)[0]}=${port + 1000}`).join(",")}\`` : `\`${cli} url --https-port ${free ?? candidate + 1000}\``;
-        die(`${why}. OpenBots never changes a mapping it didn't make: pick another port, e.g. ${hint}.`);
+        die(`${why}. OpenBots never changes a mapping it didn't make: pick another port, e.g. ${hint}.`, "TAILSCALE_PROBLEM");
       }
       say(`${why}. OpenBots never changes a mapping it didn't make, so it tries another port.`);
     }
-    if (chosen === null) die(`ports ${candidates.join(", ")} are all taken on Tailscale Serve: pick a free one with \`${cli} url --https-port N\`.`);
-    if (!checked.ok) die(checked.problems.join(" "));
+    if (chosen === null) die(`ports ${candidates.join(", ")} are all taken on Tailscale Serve: pick a free one with \`${cli} url --https-port N\`.`, "TAILSCALE_PROBLEM");
+    if (!checked.ok) die(checked.problems.join(" "), "TAILSCALE_PROBLEM");
     const servePorts = [...new Set(Object.values(chosen.ports))];
     if (tailnet.others > 0) {
       say(`warning: other people's devices (or tagged ones) are on this tailnet (${tailnet.others}). Add an access rule so only yours can reach port${servePorts.length === 1 ? "" : "s"} ${servePorts.join(", ")}:`);
@@ -409,7 +389,7 @@ export function createRemoteCli(ctx) {
       runServe(lines);
       const again = await readTailscale();
       const after = checkServe(again.serveText, { ...serveExpectations(chosen), forbidden });
-      if (!after.ok || mappings.some(({ key }) => !after.mapped[key])) die(`Tailscale Serve doesn't show the mapping after running it: ${after.problems.join(" ") || "check `tailscale serve status`"}`);
+      if (!after.ok || mappings.some(({ key }) => !after.mapped[key])) die(`Tailscale Serve doesn't show the mapping after running it: ${after.problems.join(" ") || "check `tailscale serve status`"}`, "TAILSCALE_PROBLEM");
     }
     // Ours to remove again (url off, stop): a line this run made, or the mapping an earlier one made.
     const managed = lines.length > 0 || (previous?.managed === true && mappings.every(({ port, target }) => own.get(port)?.target === target));
@@ -432,14 +412,14 @@ export function createRemoteCli(ctx) {
     const listening = await waitForListeners(record);
     if (!listening.ok) {
       turnRemoteOff(controlDir, `The self-test didn't run: ${listening.why}`);
-      die(`${listening.why}; remote access stays off`);
+      die(`${listening.why}; remote access stays off`, "TAILSCALE_PROBLEM");
     }
     const get = (url, options) => patientGet(url, options, { onWait: () => say("  waiting for Tailscale Serve to answer (its first certificate for this name can take a minute)…") });
     const result = await selfTest(record, { token: token(), controlPort: ports.control, local, options: devTailnetOptions({ dev: layout.dev }), get });
     for (const step of result.steps) say(`  ${step.ok ? "ok" : "failed"}: ${step.step}: ${step.why}`);
     if (!result.ok) {
       turnRemoteOff(controlDir, `The self-test failed: ${result.steps.at(-1)?.why ?? "unknown"}`);
-      die("remote access stays off");
+      die("remote access stays off", "TAILSCALE_PROBLEM");
     }
     const at = new Date().toISOString();
     const on = updateRemote(controlDir, (current) => ({ ...current, state: "on", hostHeader: result.hostHeader, enabledAt: at, verifiedAt: at, pendingSince: null, off: null, problem: null }));
@@ -473,7 +453,7 @@ export function createRemoteCli(ctx) {
     const stored = readRemote(controlDir);
     let on = remoteState(stored) === "on" ? stored : null;
     if (plain) {
-      if (on === null) die(`the phone URL is off: \`${cli} url\` turns it on`);
+      if (on === null) die(`the phone URL is off: \`${cli} url\` turns it on`, "REMOTE_OFF");
       write(`${remoteUrls(on).web}\n`);
       return { url: remoteUrls(on).web, link: null, code: null, expiresAt: null, owner: on.owner.login };
     }
@@ -481,11 +461,11 @@ export function createRemoteCli(ctx) {
     try {
       wanted = parseHttpsPort(httpsPort);
     } catch (error) {
-      die(error.message);
+      die(error.message, wordOf(error, "TAILSCALE_PROBLEM"));
     }
     const moved = on !== null && wanted !== null && on.ports.web !== wanted;
     if (on === null || moved) {
-      if (!turnOn) die(`remote access is off: \`${cli} url\` turns it on`);
+      if (!turnOn) die(`remote access is off: \`${cli} url\` turns it on`, "REMOTE_OFF");
       on = await enable({ httpsPort, apply });
       if (on === null) return null;
     }

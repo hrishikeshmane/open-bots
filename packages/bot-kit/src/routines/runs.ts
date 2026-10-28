@@ -7,6 +7,7 @@
 import type { ChatItem, ThreadChatView } from "@open-bots/t3-adapter/types";
 
 import { epochOf } from "../chat/format.ts";
+import { awayDeclinedLine, awayDeclines } from "./away.ts";
 import { runOutcome, type RunOutcome } from "./outcome.ts";
 import { routineOfRun } from "./waits.ts";
 
@@ -57,6 +58,8 @@ export interface RoutineRunOutcome extends RunOutcome {
   readonly completedAt: string | null;
   /** Later fires of the routine waiting behind it (T3 queues a scheduled prompt behind active work). */
   readonly queuedRuns: number;
+  /** "Declined while you were away: run `rm -rf build` (command)": its cards the launcher declined (away.ts), else null. */
+  readonly declinedAway: string | null;
 }
 
 /** A queued run hasn't started: it waits for the thread. */
@@ -97,7 +100,7 @@ export function outcomeOfRun(run: Pick<ThreadChatView["runs"][number], "status">
  * queued behind the routine's own working run is not "the" run: the row names the one working
  * (and counts the queued ones), so "Working on its run from 10:17 PM", not the queued 10:32 one.
  */
-export function routineRunOutcomes(chat: Pick<ThreadChatView, "runs" | "items"> | null): ReadonlyMap<string, RoutineRunOutcome> {
+export function routineRunOutcomes(chat: (Pick<ThreadChatView, "runs" | "items"> & { readonly requests?: ThreadChatView["requests"] }) | null): ReadonlyMap<string, RoutineRunOutcome> {
   const result = new Map<string, RoutineRunOutcome>();
   if (chat === null) return result;
   const replies = runReplies(chat.items);
@@ -120,6 +123,7 @@ export function routineRunOutcomes(chat: Pick<ThreadChatView, "runs" | "items"> 
       at: WORKING.has(run.status) ? (run.workStartedAt ?? run.startedAt ?? run.requestedAt) : (run.requestedAt ?? run.startedAt),
       completedAt: run.completedAt,
       queuedRuns: QUEUED.has(run.status) ? (queued.get(routineId) ?? 1) - 1 : (queued.get(routineId) ?? 0),
+      declinedAway: awayDeclinedLine(awayDeclines(chat, run.id)),
     });
   }
   return result;

@@ -26,7 +26,7 @@ export function ntfyBody(topic, message) {
     topic,
     message: cut(String(message.message ?? ""), MAX_MESSAGE) || "OpenBots",
     ...(message.title ? { title: cut(String(message.title), MAX_TITLE) } : {}),
-    priority: message.priority === 4 ? 4 : 3,
+    priority: message.priority === 4 ? 4 : message.priority === 2 ? 2 : 3,
     tags: Array.isArray(message.tags) ? message.tags.filter((tag) => /^[a-z0-9_]{1,40}$/.test(tag)).slice(0, 3) : [],
     ...(message.click ? { click: String(message.click) } : {}),
   };

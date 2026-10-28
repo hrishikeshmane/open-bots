@@ -902,6 +902,40 @@ describe("feed: WebFetch and WebSearch cards (QA RQ-03)", () => {
   });
 });
 
+describe("feed: why it asks, under a card's target (Tots item 4)", () => {
+  // A command card whose request carries T3's prompt: Claude's description, Codex's reason.
+  const commandChat = (prompt: string | null): ThreadChatView => {
+    const base = replayThreadChat(approvals.stream)!;
+    const at = "2026-10-14T11:59:00.000Z";
+    const common = { runId: "run-why", providerTurnId: null, parentItemId: null, visibility: "local", startedAt: at, completedAt: null, updatedAt: at, title: null };
+    return {
+      ...base,
+      runs: [...base.runs, { ...base.runs[0]!, id: "run-why", ordinal: 99, status: "waiting", completedAt: null }],
+      items: [
+        ...base.items,
+        { ...common, id: "cmd-why", type: "command_execution", kind: "command", status: "pending", nativeId: "toolu_why", position: 900, command: "rm -rf drafts/old", program: "rm", exitCode: null, failed: false, outputOmitted: false, workspacePreparation: false },
+        { ...common, id: "ap-why", type: "approval_request", kind: "approval", status: "pending", nativeId: "toolu_why", position: 901, requestId: "req-why", requestKind: "command", prompt, appName: null, options: null },
+      ] as ReadonlyArray<ChatItem>,
+      pending: {
+        approvals: [{ requestId: "req-why", requestKind: "command", createdAt: at, prompt, appName: null, options: null, nativeId: "toolu_why", providerTurnId: null, runId: "run-why", live: true, providerSessionId: null }],
+        questions: [],
+      },
+    };
+  };
+  const card = (prompt: string | null) => only(derive(commandChat(prompt)), "approval").find((row) => row.approval.requestId === "req-why")!;
+
+  it("keeps the command as the target and the request's own words as its reason", () => {
+    expect(card("Clean up the old drafts")).toMatchObject({ detail: "rm -rf drafts/old", detailIsCommand: true, reason: "Clean up the old drafts" });
+  });
+  it("has no reason when the request gives none, or only repeats the command", () => {
+    expect(card(null).reason).toBeNull();
+    expect(card("Bash: rm -rf drafts/old").reason).toBeNull();
+  });
+  it("caps a long reason", () => {
+    expect(Array.from(card("because ".repeat(100)).reason!).length).toBeLessThanOrEqual(280);
+  });
+});
+
 describe("feed: what folds with a finished turn (simplify-v04 change 6)", () => {
   const outcome = (icon: string, text: string) => ({ kind: "outcome" as const, icon, text });
   const chip = (icon: string, text: string, tag: string | null = null) => ({ kind: "chip" as const, icon, text, tag });

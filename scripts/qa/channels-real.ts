@@ -36,6 +36,8 @@ import * as readline from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { SLACK_APP_TOKEN, SLACK_BOT_TOKEN, TELEGRAM_BOT_TOKEN } from "../../packages/bot-kit/src/secrets/index.ts";
+
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const USAGE = [
   "usage: node scripts/qa/channels-real.ts [--surface slack|telegram] [--t3-port 4681 --control-port 4682 --web-port 5081] [--keep]",
@@ -66,7 +68,7 @@ if (surface === null) {
 const appToken = process.env.OPEN_BOTS_QA_SLACK_APP_TOKEN?.trim() ?? "";
 const botToken = process.env.OPEN_BOTS_QA_SLACK_BOT_TOKEN?.trim() ?? "";
 const telegramToken = process.env.OPEN_BOTS_QA_TELEGRAM_BOT_TOKEN?.trim() ?? "";
-if (surface === "telegram" && !/^\d{5,15}:[A-Za-z0-9_-]{30,64}$/.test(telegramToken)) {
+if (surface === "telegram" && !TELEGRAM_BOT_TOKEN.test(telegramToken)) {
   process.stdout.write(
     [
       "channels-real --surface telegram: needs a throwaway Telegram bot's token (nothing was started):",
@@ -77,7 +79,7 @@ if (surface === "telegram" && !/^\d{5,15}:[A-Za-z0-9_-]{30,64}$/.test(telegramTo
   );
   process.exit(2);
 }
-if (surface === "slack" && (!/^xapp-/.test(appToken) || !/^xoxb-/.test(botToken))) {
+if (surface === "slack" && (!SLACK_APP_TOKEN.test(appToken) || !SLACK_BOT_TOKEN.test(botToken))) {
   process.stdout.write(
     [
       "channels-real: needs a sandbox Slack app's two tokens (nothing was started):",

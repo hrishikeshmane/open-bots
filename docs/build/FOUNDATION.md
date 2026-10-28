@@ -1929,6 +1929,14 @@ push on with a topic. Web Push to the PWA is the next step (research 16 §6.1 #2
   within the window sends nothing. At most `maxPerBotPerHour` (default 6) per Bot and 60 a
   hour overall; held-back events are counted ("held back by the hourly limit"). A network
   error, a 429 or a 5xx is retried after 30 s, 2 min and 10 min; any other refusal is not.
+- **A card that stops waiting** (research 28 §5 item 2, after T3 Tots' `answeredHere` and
+  `stale-request`). A push that named a card is followed, once it leaves the row, by one quiet
+  replacement saying how (bot-kit `requestClosure` over the chat view): who answered it when the launcher knows (the away decliner, a saved rule, `openbots answer`: control/closers.mjs; else just "answered") or
+  "that request is no longer waiting" (its run ended with it open). ntfy at priority 2; Web Push
+  under the Bot's tag with no renotify, so it takes the needs-you notification's place; reminders
+  cancelled; never a second needs-you. The channels host gets every closure and posts one line
+  where its own ping went, none on the surface that answered (`answeredHere`; channels answer no
+  card yet, so today the app answers). The push log's `closed` list is the stale-request ledger.
 - **Quiet hours** (optional; `HH:MM`–`HH:MM` in an IANA zone, bot-web saves the browser's): the
   batch waits until they end, and only what is still true then is sent, as one push.
 - **What a push may say.** The Bot's name and the event ("Chief of Staff needs you", "Chief of

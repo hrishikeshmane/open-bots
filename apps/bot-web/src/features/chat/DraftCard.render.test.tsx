@@ -413,3 +413,17 @@ function feedProps(row: DraftRow, drafts: DraftDestinationContext, respond: (...
     environmentId: "env" as never,
   };
 }
+
+describe("why it asks: the request's own reason under the target (Tots item 4)", () => {
+  it("shows the reason as plain text when the row has one, and nothing when it has none", async () => {
+    const markup = "<b>trust me</b>, it only tidies up";
+    const view = await render(createElement(ApprovalCard, { onRespond: async () => null, row: { ...commandCard(true), reason: markup } }));
+    const reason = $(view, "approval-reason")!;
+    expect(reason.textContent).toBe(`The Bot says: ${markup}`);
+    expect(reason.querySelector("b")).toBeNull();
+    await act(async () => root?.unmount());
+    host?.remove();
+    const none = await render(createElement(ApprovalCard, { onRespond: async () => null, row: commandCard(true) }));
+    expect($(none, "approval-reason")).toBeNull();
+  });
+});

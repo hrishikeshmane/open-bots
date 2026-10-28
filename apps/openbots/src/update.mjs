@@ -21,6 +21,7 @@ import * as path from "node:path";
 import { PAYLOAD, SUMS_FILE, appPaths, archiveServerPin, currentVersion, firstLink, installedServerVersions, installVersion, isReleaseVersion, pruneVersions, readInstall, removeTree, sumMismatches, switchCurrent, writeInstall } from "./install.mjs";
 import { pruneUnpinnedRuntimes } from "./runtime.mjs";
 import { serverArchivePin } from "./serverFetch.mjs";
+import { StatusError } from "./statusWords.mjs";
 
 export const UPDATE_HEALTHY_MS = 120_000;
 export const RESTART_WARNING = "Restarting stops replies that are in progress and reconnects phones and browsers.";
@@ -58,7 +59,7 @@ export async function fetchRelease(spec, { sha256: expected, run = spawnSync, tm
     if (!/^https:\/\//.test(spec) && !/\.(tgz|tar\.gz)$/.test(spec)) {
       // An unpacked release: its SHA256SUMS is what the sha256 names; only its payload is copied.
       const source = path.resolve(spec);
-      if (sha256File(path.join(source, "SHA256SUMS")) !== expected) throw new Error(`the SHA256SUMS of ${source} doesn't match --sha256; nothing was installed`);
+      if (sha256File(path.join(source, "SHA256SUMS")) !== expected) throw new StatusError("HASH_MISMATCH", `the SHA256SUMS of ${source} doesn't match --sha256; nothing was installed`);
       dir = path.join(unpacked, "package");
       fs.mkdirSync(dir);
       for (const entry of PAYLOAD) {
@@ -80,7 +81,7 @@ export async function fetchRelease(spec, { sha256: expected, run = spawnSync, tm
         if (!fs.existsSync(tarball)) throw new Error(`no such file: ${tarball}`);
       }
       const actual = sha256File(tarball);
-      if (actual !== expected) throw new Error(`the release's sha256 is ${actual}, not the --sha256 given; nothing was installed`);
+      if (actual !== expected) throw new StatusError("HASH_MISMATCH", `the release's sha256 is ${actual}, not the --sha256 given; nothing was installed`);
       // Its own empty dir: an archive's contents are data until checked.
       const untar = run("tar", ["-xzf", tarball, "-C", unpacked, "--no-same-owner", "--no-same-permissions"], { encoding: "utf8" });
       if (untar.status !== 0) throw new Error(`tar failed: ${(untar.stderr ?? "").trim().slice(0, 300)}`);

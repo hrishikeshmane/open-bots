@@ -20,7 +20,9 @@
 //             id derives from the records' keys, so a replay after a crash upserts.
 //   watch     the run: a card it raises pings the channel at once (with a deep link); one "Still
 //             working" line at 2 min; at its end the final reply only (bot-kit `renderReply`) and
-//             the ⏳ reaction removed.
+//             the ⏳ reaction removed. A pinged card that stops waiting (answered, or left
+//             open by the run's end: research 28's `stale-request`) gets one short line (`cardClosed`,
+//             also the notifier's for the cards its sink pinged here), never a second ping.
 //   outbox    every post persisted first (outbox.json), handed to the gateway, retried on
 //             Retry-After, dropped after an hour.
 //   router    (M2) `switch to <name>` / `/bot <name>` moves this surface's pointer among the Bots
@@ -180,6 +182,13 @@ export function createChannelsHost({
   redactJournal = () => applyRedaction(channelsDirOf(paths), surface),
   /** Every surface's channel turns for a Bot (the hub's `automaticRuns`): the cap line counts them all. */
   allChannelRuns = null,
+  /**
+   * `(botId, threadId, runId)` → the cards the launcher declined while nobody was there (control/awayDecline.mjs
+   * `awayDeclinesOf`, from the supervisor: read only, so nothing here reaches the rules store): the reply names them.
+   */
+  awayDeclines = () => [],
+  /** Who closed a card (control/closers.mjs `closerOf`, from the supervisor: read only), or null. */
+  closerOf = () => null,
 }) {
   let stopping = false;
   let controller = null;
@@ -823,6 +832,12 @@ export function createChannelsHost({
       await line(owner, kit.cardPing({ botName: bot.name, privacy, summary: notify.needsYouDetail(kind, preview), link }), `${entry.id}:ping:${request.requestId}`, entry.botId);
       working(owner, entry);
     }
+    // A card it pinged that stopped waiting (answered, saying who when the launcher knows; or the run ended with it open): one line.
+    for (const requestId of entry.pinged) {
+      if (state.closedCards?.[requestId] !== undefined) continue;
+      const outcome = notify.requestClosure(chat, requestId, { answeredFrom: closerOf(entry.botId, requestId) });
+      if (outcome !== null) await closeCard(state, kit, notify, owner, { ...outcome, threadId: entry.threadId }, bot.name, entry.botId);
+    }
     if (current === null || !ENDED.has(current.status)) {
       if (entry.startedAt && now() - Date.parse(entry.startedAt) > runDeadlineMs) return giveUp(state, kit, owner, entry, "its run never ended");
       if (!entry.stillWorking && entry.startedAt && now() - Date.parse(entry.startedAt) > kit.STILL_WORKING_MS) {
@@ -834,7 +849,15 @@ export function createChannelsHost({
     }
     // The run ended: the final reply only. A card is "declined" by its decision, never by how it closed.
     const reply = chat.items.findLast((item) => item.kind === "assistant" && item.runId === entry.runId && !item.streaming) ?? null;
-    const declined = chat.requests.filter((request) => entry.pinged.includes(request.id) && /^(decline|deny)/i.test(String(request.decision ?? "")));
+    // Declined while nobody was there (after the channel session's idle limit): one line names them, with why.
+    let awayLedger = [];
+    try {
+      awayLedger = awayDeclines(entry.botId, entry.threadId, entry.runId);
+    } catch {
+      awayLedger = [];
+    }
+    const awayCards = kit.awayDeclines(chat, entry.runId, awayLedger);
+    const declined = chat.requests.filter((request) => entry.pinged.includes(request.id) && /^(decline|deny)/i.test(String(request.decision ?? "")) && !awayCards.some((card) => card.requestId === request.id));
     const cards = declined.map((request) => ({ action: entry.actions?.[request.id] ?? kit.cardAction(request.kind, null), state: "declined" }));
     const remote = phoneOrigin(remoteWeb());
     const link = remote ? `${remote}/bots/${encodeURIComponent(bot.botId)}/chats/${encodeURIComponent(entry.threadId)}` : null;
@@ -844,7 +867,9 @@ export function createChannelsHost({
       // Never while the session is off (it expired mid-run): the reply names them as in the app (security review M2).
       const armed = (await sessionFor(paths, surface, owner, bound.config.session, now())).armed;
       const documents = surface === "telegram" && bound.config.files === true && reply !== null && armed ? stageDocuments(kit, bot, entry, chat, reply.text) : [];
-      const rendered = kit.renderReply(reply?.text ?? "NO_REPLY", { botName: bot.name, disclaimer: bound.config.disclaimer || bound.config.profile === "locked-down", cards, link, failed: !completed, attached: documents.map((document) => document.target) });
+      // What kind of thing only, as a ping says it: never a card's own words in the channel.
+      const away = kit.awayDeclinedLine(awayCards, { detail: false });
+      const rendered = kit.renderReply(reply?.text ?? "NO_REPLY", { botName: bot.name, disclaimer: bound.config.disclaimer || bound.config.profile === "locked-down", cards, link, failed: !completed, attached: documents.map((document) => document.target), away });
       // While more than one Bot is reachable here, a reply says whose it is.
       // (Then the AI-generated line needn't name it again.)
       const named = bound.reachable.length > 1 && !rendered.skip ? { ...rendered, text: `**${bot.name}**\n\n${rendered.text}`, disclaimer: rendered.disclaimer === null ? null : "AI-generated · OpenBots" } : rendered;
@@ -920,6 +945,20 @@ export function createChannelsHost({
     const fresh = ids.filter((id) => typeof id === "string" && id !== "" && state.pinged[id] === undefined);
     for (const id of fresh) state.pinged[id] = now();
     return fresh;
+  }
+
+  /**
+   * A card that stopped waiting (bot-kit `RequestClosed`): one line, once, only if a ping for it went
+   * here (`state.pinged`), and none on the surface that answered it (`answeredHere`). True when posted.
+   */
+  async function closeCard(state, kit, notify, owner, event, botName, forBot = null) {
+    if (owner === null || typeof event?.requestId !== "string" || state.pinged?.[event.requestId] === undefined) return false;
+    state.closedCards ??= {};
+    for (const [id, at] of Object.entries(state.closedCards)) if (now() - at > PINGED_KEEP_MS) delete state.closedCards[id];
+    if (state.closedCards[event.requestId] !== undefined) return false;
+    state.closedCards[event.requestId] = now();
+    if (notify.answeredHere(event, surface)) return false;
+    return (await line(owner, kit.cardClosedLine({ botName, event }), `close:${event.requestId}`, forBot)) !== null;
   }
 
   // ---- the loop --------------------------------------------------------------------------------
@@ -1226,6 +1265,15 @@ export function createChannelsHost({
         const fresh = claimPings(state, ids);
         if (fresh.length > 0) writeHost(state);
         return fresh;
+      }),
+    /** The notifier's: a card that stopped waiting (`{ kind, requestId, answeredFrom, botName, slug, … }`). True when a line was posted. */
+    cardClosed: (event) =>
+      enqueue(async () => {
+        const state = readHost();
+        const before = JSON.stringify(state);
+        const posted = await closeCard(state, await loadChannelsKit(), await loadNotifyKit(), ownerOf(paths, surface), event, typeof event?.botName === "string" ? event.botName : String(event?.slug ?? "Your Bot"), typeof event?.slug === "string" ? event.slug : null);
+        if (JSON.stringify(state) !== before) writeHost(state);
+        return posted;
       }),
     postLine,
     status,

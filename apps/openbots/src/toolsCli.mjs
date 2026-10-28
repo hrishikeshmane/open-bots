@@ -18,6 +18,7 @@ import * as path from "node:path";
 import { controlPaths } from "./control/config.mjs";
 import { bwrapBelowFloor, BWRAP_FLAW_MESSAGE, BWRAP_MIN_VERSION, bwrapTrial, bwrapVersionText, checkToolsBin, findOnPath, recordedSha256, SANDBOX_BINARIES, sandboxToolsBin, socatTrial, TOOLS_MANIFEST } from "./control/sandbox.mjs";
 import { bundledToolsDir, fetchPrebuiltTools, parseToolsSource, PREBUILT_SANDBOX_TOOLS, prebuiltOrigin, prebuiltWorkDir } from "./prebuiltTools.mjs";
+import { wordOf } from "./statusWords.mjs";
 
 const sha256 = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 /** Where `tools status` and `install` look for the system's own tools (root's dirs, as the Bots' PATH has them). */
@@ -258,7 +259,7 @@ async function toolsInstall(values, layout, { say, die, trials, fetchImpl, pins,
   try {
     result = await ensureSandboxTools(layout, { from: values.from ?? null, force: values.force === true, keepOwn: false, ...(trials ? { trials } : {}), ...(versionOf ? { versionOf } : {}), ...(tmpdir ? { tmpdir } : {}), ...(fetchImpl ? { fetchImpl } : {}), ...(pins ? { pins } : {}), ...(bundled !== undefined ? { bundled } : {}), log: say });
   } catch (error) {
-    die(`could not install the prebuilt tools: ${error.message}`);
+    die(`could not install the prebuilt tools: ${error.message}`, wordOf(error, "TOOLS_MISSING"));
     return;
   }
   const { action, report } = result;
@@ -267,10 +268,10 @@ async function toolsInstall(values, layout, { say, die, trials, fetchImpl, pins,
   } else if (action === "own-prebuilt") {
     say(`OpenBots' prebuilt tools are installed already (${report.bin}) and pass their trials`);
   } else if (action === "unsupported") {
-    die(UNSUPPORTED());
+    die(UNSUPPORTED(), "TOOLS_MISSING");
     return;
   } else if (action === "needs-source") {
-    die(NO_SOURCE);
+    die(NO_SOURCE, "TOOLS_MISSING");
     return;
   } else if (action === "trial-failed") {
     say(`OpenBots' prebuilt tools fail their trial on this computer, so nothing changed: ${result.problem}`);
@@ -289,17 +290,17 @@ export function toolsCommand(sub, values, layout, { say, die, trials, fetchImpl,
   const paths = controlPaths(layout);
   if (sub === "record") {
     const sources = Object.fromEntries(SANDBOX_BINARIES.filter((name) => typeof values[name] === "string").map((name) => [name, path.resolve(values[name])]));
-    if (Object.keys(sources).length === 0) die("tools record needs --bwrap <file> and/or --socat <file> (the binaries you built or extracted)");
+    if (Object.keys(sources).length === 0) die("tools record needs --bwrap <file> and/or --socat <file> (the binaries you built or extracted)", "USAGE");
     let manifest;
     try {
       manifest = recordTools(paths.toolsDir, sources);
     } catch (error) {
-      die(`could not record the tools: ${error.message}`);
+      die(`could not record the tools: ${error.message}`, wordOf(error, "TOOLS_MISSING"));
     }
     for (const [name, entry] of Object.entries(manifest.bin)) say(`${name}: ${entry.version ?? "version unknown"}, sha256 ${entry.sha256}`);
     say(`wrote ${path.join(paths.toolsDir, TOOLS_MANIFEST)}`);
   } else if (sub !== "status") {
-    die(`unknown tools command ${JSON.stringify(sub)}: tools status | tools install [--from <dir | URL>] [--force] | tools record --bwrap <file> --socat <file>`);
+    die(`unknown tools command ${JSON.stringify(sub)}: tools status | tools install [--from <dir | URL>] [--force] | tools record --bwrap <file> --socat <file>`, "USAGE");
   }
   const report = toolsReport(layout, { ...(trials ? { trials } : {}), ...(versionOf ? { versionOf } : {}) });
   sayReport(report, say);

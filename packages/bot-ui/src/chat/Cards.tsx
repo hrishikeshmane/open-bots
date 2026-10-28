@@ -454,6 +454,18 @@ export const KIND_ICON: Readonly<Record<string, typeof TerminalIcon>> = {
   "file-read": FileTextIcon,
 };
 
+/**
+ * Why it asks, under the target: the request's own words, as the Bot put them (plain text, already
+ * capped by bot-kit `approvalReason`). Never what the card is judged by: the target is.
+ */
+export function ApprovalReason(props: { readonly reason: string; readonly className?: string }) {
+  return (
+    <p className={cn("line-clamp-3 text-xs text-muted-foreground [overflow-wrap:anywhere] max-md:text-[13px]", props.className)} data-testid="approval-reason" dir="auto">
+      The Bot says: {props.reason}
+    </p>
+  );
+}
+
 /** Allow once / Always allow / Deny (Always allow never shows for connector tools). */
 export const ApprovalCard = memo(function ApprovalCard(props: {
   readonly row: ApprovalRow;
@@ -480,7 +492,7 @@ export const ApprovalCard = memo(function ApprovalCard(props: {
   return (
     <ChatCard aria-labelledby={titleId} data-request-id={row.approval.requestId} data-testid="approval-card">
       <ChatCardHeader end={row.app ? <AppChip app={row.app} /> : null} icon={<Icon />} subtitle={row.subtitle} title={row.title} titleId={titleId} />
-      {row.detail || row.meta ? (
+      {row.detail || row.meta || row.reason ? (
         <ChatCardBody>
           {row.meta ? <ChatCardMeta>{row.meta}</ChatCardMeta> : null}
           {row.detail ? (
@@ -492,6 +504,7 @@ export const ApprovalCard = memo(function ApprovalCard(props: {
               </p>
             )
           ) : null}
+          {row.reason ? <ApprovalReason className="mt-1.5" reason={row.reason} /> : null}
         </ChatCardBody>
       ) : null}
       {row.note ? (

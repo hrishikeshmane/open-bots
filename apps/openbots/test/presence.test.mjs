@@ -19,6 +19,7 @@ import { createPushPipeline } from "../src/notify/pipeline.mjs";
 import { createPresence, devPresenceIdle, PRESENCE_IDLE_MS, PRESENCE_TTL_MS } from "../src/notify/presence.mjs";
 import { devReminderDelays, ensureVapidKeys, parsePushEndpoint, pushTopic, topicSecret, webPushTestService } from "../src/notify/webpush.mjs";
 import { resolveLayout } from "../src/paths.mjs";
+import { recordTerminalAnswer } from "../src/control/closers.mjs";
 import { composePush, composeWebPush, isPushPath } from "../../../packages/bot-kit/src/notify/index.ts";
 
 function fakeMachine() {
@@ -152,10 +153,12 @@ const project = (machine) => ({ id: "p-cos", title: "cos", workspaceRoot: path.j
 const thread = (fields = {}) => ({ id: "t-cos", projectId: "p-cos", title: "cos", status: "idle", pendingRuntimeRequest: null, lastError: null, latestRunCompletedAt: null, lastVisitedAt: null, activityRunStatus: null, activeRunId: null, latestRunId: null, lastMessage: null, pinnedAt: iso(1), autoSettleDisabledAt: iso(1), createdAt: iso(0), updatedAt: iso(0), ...fields });
 const pending = (id, createdAt = 0) => ({ status: "running", activityRunStatus: "running", latestRunId: "run-1", pendingRuntimeRequest: { id, kind: "command", createdAt: iso(createdAt) } });
 
-function pipelineAt(machine, clock) {
+function pipelineAt(machine, clock, { webPush = null, channel = null, chat = () => ({ runs: [], items: [] }) } = {}) {
   const sent = [];
   const timers = [];
   const pipeline = createPushPipeline({
+    webPush,
+    channel,
     paths: machine.paths,
     readConfig: () => readNotificationsConfig(machine.paths).config,
     readToken: () => null,
@@ -174,7 +177,7 @@ function pipelineAt(machine, clock) {
   });
   pipeline.setLookups({
     pendingPreview: async () => ({ requestId: "r", requestKind: "command", appName: null, tool: { kind: "command", command: "rm -rf ~/x", input: "rm -rf" } }),
-    threadChat: async () => ({ runs: [], items: [] }),
+    threadChat: async (threadId) => chat(threadId),
     routines: async () => [],
   });
   return { pipeline, sent, timers };
@@ -348,7 +351,7 @@ describe("push pipeline: presence and reminders", () => {
       clock.now = T0 + 32 * MIN;
       pipeline.scanReminders();
       await pipeline.flush();
-      assert.equal(sent.length, 2, "answered: no reminder");
+      assert.equal(sent.length, 2, "answered: no reminder (and no follow-up while the chat doesn't say how it closed)");
     } finally {
       machine.cleanup();
     }
@@ -415,6 +418,153 @@ describe("push pipeline: presence and reminders", () => {
       clock.now = T0 + 61 * MIN;
       await pipeline.flush();
       assert.equal(sent.at(-1).title, "Chief of Staff is still waiting for you", "sent when they end, still true");
+    } finally {
+      machine.cleanup();
+    }
+  });
+});
+
+// Research 28 §5 item 2 (T3 Tots' `request.resolved` with `answeredHere`, and `stale-request`): a card
+// that stops waiting replaces its push quietly where the ping went, cancels its reminders, never pings
+// needs-you again, and the push log's `closed` list (the stale-request ledger) notes it.
+describe("push pipeline: a card that stops waiting", () => {
+  const sinks = () => {
+    const web = [];
+    const channel = [];
+    return {
+      web,
+      channel,
+      webPush: { subscriptions: () => [{ id: "sub-1", endpoint: "https://push.example/x", keys: {} }], send: async (_subscription, bytes) => web.push(JSON.parse(Buffer.from(bytes).toString("utf8"))), gone: () => {}, status: () => {} },
+      sink: { send: async () => {}, closed: (event) => channel.push(event) },
+    };
+  };
+  const ledger = (pipeline) => JSON.parse(fs.readFileSync(pipeline.logPath(), "utf8")).closed;
+
+  it("answered after its push (here from the terminal): a quiet replacement on ntfy and Web Push saying who, the channels told, no reminder, no second needs-you", async () => {
+    const machine = botMachine();
+    try {
+      const clock = { now: T0 };
+      const s = sinks();
+      let requests = [];
+      const { pipeline, sent } = pipelineAt(machine, clock, { webPush: s.webPush, channel: s.sink, chat: () => ({ runs: [], items: [], requests, pending: { approvals: [], questions: [] } }) });
+      pipeline.handleItem({ kind: "snapshot", projects: [project(machine)], threads: [thread()] });
+      pipeline.handleItem({ kind: "thread", thread: thread(pending("req-1")) });
+      await pipeline.flush();
+      assert.deepEqual([sent.map((message) => message.title), s.web.map((payload) => payload.kind)], [["Chief of Staff needs you"], ["needs-you"]]);
+      // Allowed from the terminal (`openbots answer` leaves its record): the run carries on, the card is gone from the row.
+      requests = [{ id: "req-1", kind: "command", status: "resolved", decision: "accept" }];
+      recordTerminalAnswer(machine.paths, { botId: "chief-of-staff", threadId: "t-cos", requestId: "req-1", decision: "accept" });
+      clock.now = T0 + 60_000;
+      pipeline.handleItem({ kind: "thread", thread: thread({ status: "running", activityRunStatus: "running", latestRunId: "run-1" }) });
+      await pipeline.flush();
+      assert.deepEqual(sent.at(-1), { title: "Chief of Staff", message: "Answered from the terminal", priority: 2, tags: ["white_check_mark"], click: null });
+      assert.deepEqual([s.web.at(-1).kind, s.web.at(-1).tag, s.web.at(-1).renotify, s.web.at(-1).badge, s.web.at(-1).body], ["closed", "bot:chief-of-staff", false, 0, "Answered from the terminal"]);
+      assert.deepEqual(s.channel, [{ kind: "request-answered", requestId: "req-1", threadId: "t-cos", answeredFrom: "terminal", how: null, slug: "chief-of-staff", botName: "Chief of Staff", at: T0 + 60_000 }]);
+      assert.deepEqual(ledger(pipeline).map((entry) => [entry.event, entry.requestId, entry.answeredFrom, entry.pinged]), [["request-answered", "req-1", "terminal", true]]);
+      // The reminders' times pass: nothing more, ever (a restart included).
+      for (const minutes of [16, 121]) {
+        clock.now = T0 + minutes * MIN;
+        pipeline.scanReminders();
+        await pipeline.flush();
+      }
+      pipeline.handleItem({ kind: "thread", thread: thread({ status: "running", activityRunStatus: "running", latestRunId: "run-1", updatedAt: iso(5) }) });
+      await pipeline.flush();
+      assert.equal(sent.length, 2, "one follow-up, no reminder");
+      assert.equal(sent.filter((message) => /needs you|still waiting/.test(message.title ?? "")).length, 1, "never a second needs-you");
+      assert.equal(s.web.length, 2);
+      for (const message of [...sent, ...s.web]) assert.doesNotMatch(JSON.stringify(message), /\bT3\b|\bthread/i);
+    } finally {
+      machine.cleanup();
+    }
+  });
+
+  it("the badge needs-you is status needsYou's: a channel message still held keeps it at 1 after the card closes (review round 2)", async () => {
+    const machine = botMachine();
+    try {
+      const clock = { now: T0 };
+      const s = sinks();
+      let requests = [];
+      const { pipeline } = pipelineAt(machine, clock, { webPush: s.webPush, channel: s.sink, chat: () => ({ runs: [], items: [], requests, pending: { approvals: [], questions: [] } }) });
+      // A Slack message held for the owner (the channel session was off).
+      const channels = machine.paths.channelsDir ?? path.join(machine.paths.root, "channels");
+      fs.mkdirSync(channels, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(path.join(channels, "host.json"), JSON.stringify({ records: [{ botId: "chief-of-staff", state: "held" }] }));
+      pipeline.handleItem({ kind: "snapshot", projects: [project(machine)], threads: [thread()] });
+      pipeline.handleItem({ kind: "thread", thread: thread(pending("req-1")) });
+      await pipeline.flush();
+      requests = [{ id: "req-1", kind: "command", status: "resolved", decision: "accept" }];
+      clock.now = T0 + 60_000;
+      pipeline.handleItem({ kind: "thread", thread: thread({ status: "running", activityRunStatus: "running", latestRunId: "run-1" }) });
+      await pipeline.flush();
+      assert.deepEqual([s.web.at(-1).kind, s.web.at(-1).badge], ["closed", 1], "the held message still needs you");
+    } finally {
+      machine.cleanup();
+    }
+  });
+
+  it("stale-request: the run ended with the card open: 'no longer waiting' where the ping went, and a ledger entry; a card nobody was told about gets the entry only", async () => {
+    const machine = botMachine({ privacy: "title-only" });
+    try {
+      const clock = { now: T0 };
+      const s = sinks();
+      let requests = [];
+      const { pipeline, sent } = pipelineAt(machine, clock, { webPush: s.webPush, channel: s.sink, chat: () => ({ runs: [], items: [], requests, pending: { approvals: [], questions: [] } }) });
+      pipeline.handleItem({ kind: "snapshot", projects: [project(machine)], threads: [thread()] });
+      pipeline.handleItem({ kind: "thread", thread: thread(pending("req-1")) });
+      await pipeline.flush();
+      requests = [{ id: "req-1", kind: "file-change", status: "cancelled", decision: null, interruption: "run-ended", leftOpen: true }];
+      clock.now = T0 + 30_000;
+      pipeline.handleItem({ kind: "thread", thread: thread({ status: "completed", latestRunId: "run-1", latestRunCompletedAt: iso(30_000) }) });
+      await pipeline.flush();
+      assert.deepEqual(sent.at(-1), { title: null, message: "Chief of Staff: that request is no longer waiting", priority: 2, tags: ["hourglass"], click: null });
+      assert.deepEqual([s.web.at(-1).kind, s.web.at(-1).title, s.web.at(-1).body], ["closed", "OpenBots", "Chief of Staff: that request is no longer waiting"]);
+      assert.deepEqual(s.channel.map((event) => [event.kind, event.requestId, event.how]), [["stale-request", "req-1", "run-ended"]]);
+      assert.deepEqual(ledger(pipeline).map((entry) => [entry.event, entry.requestId, entry.bot, entry.threadId, entry.how, entry.pinged]), [["stale-request", "req-1", "chief-of-staff", "t-cos", "run-ended", true]]);
+      clock.now = T0 + 16 * MIN;
+      pipeline.scanReminders();
+      await pipeline.flush();
+      assert.equal(sent.length, 2, "no reminder for it");
+      // A card a watched tab saw (no push): when it goes stale, nothing is sent; the ledger still has it.
+      pipeline.setPresence([{ slug: "chief-of-staff", threadId: null, until: clock.now + 45_000, attentionAt: clock.now }]);
+      pipeline.handleItem({ kind: "thread", thread: thread(pending("req-2", 16 * MIN)) });
+      await pipeline.flush();
+      pipeline.setPresence([]);
+      requests = [{ id: "req-2", kind: "command", status: "cancelled", decision: null, interruption: "run-ended", leftOpen: true }];
+      clock.now = T0 + 17 * MIN;
+      pipeline.handleItem({ kind: "thread", thread: thread({ status: "completed", latestRunId: "run-2", latestRunCompletedAt: iso(17 * MIN), lastVisitedAt: iso(17 * MIN) }) });
+      await pipeline.flush();
+      assert.equal(sent.length, 2, "never pushed: no follow-up");
+      assert.deepEqual(ledger(pipeline).map((entry) => [entry.event, entry.requestId, entry.pinged]), [["stale-request", "req-1", true], ["stale-request", "req-2", false]]);
+    } finally {
+      machine.cleanup();
+    }
+  });
+
+  it("a card still waiting when its row moves on (a second card shown) is not closed; quiet hours hold the follow-up", async () => {
+    const machine = botMachine({ quietHours: { enabled: true, start: "09:05", end: "10:00", timeZone: "UTC" } });
+    try {
+      const clock = { now: T0 };
+      const s = sinks();
+      let chatNow = { runs: [], items: [], requests: [], pending: { approvals: [{ requestId: "req-1" }], questions: [] } };
+      const { pipeline, sent } = pipelineAt(machine, clock, { webPush: s.webPush, channel: s.sink, chat: () => chatNow });
+      pipeline.handleItem({ kind: "snapshot", projects: [project(machine)], threads: [thread()] });
+      pipeline.handleItem({ kind: "thread", thread: thread(pending("req-1")) });
+      await pipeline.flush();
+      // The row shows a second card while the first still waits: nothing closes.
+      pipeline.handleItem({ kind: "thread", thread: thread(pending("req-2", 1000)) });
+      await pipeline.flush();
+      assert.equal(sent.filter((message) => message.priority === 2).length, 0);
+      assert.deepEqual(s.channel, []);
+      // Inside quiet hours (09:05-10:00) the first is answered: held, then sent when they end.
+      chatNow = { ...chatNow, requests: [{ id: "req-1", kind: "command", status: "resolved", decision: "decline" }], pending: { approvals: [{ requestId: "req-2" }], questions: [] } };
+      clock.now = T0 + 10 * MIN;
+      pipeline.handleItem({ kind: "thread", thread: thread(pending("req-2", 1000)) });
+      pipeline.handleItem({ kind: "thread", thread: thread({ ...pending("req-2", 1000), updatedAt: iso(10 * MIN) }) });
+      await pipeline.flush();
+      const before = sent.length;
+      clock.now = T0 + 61 * MIN;
+      await pipeline.flush();
+      assert.ok(sent.slice(before).some((message) => message.message === "Answered"), JSON.stringify(sent));
     } finally {
       machine.cleanup();
     }

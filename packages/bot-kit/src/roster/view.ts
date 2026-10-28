@@ -16,6 +16,8 @@
  * directory, scripts and tests can all feed it.
  */
 import type { RunBlocker } from "../readiness/runFailure.ts";
+import { replyMarker } from "../routines/outcome.ts";
+import { asksYou } from "./asksYou.ts";
 import { deriveAttention } from "./attention.ts";
 import {
   activityAt,
@@ -95,6 +97,11 @@ export interface RosterRow {
   readonly handoffWaiting: boolean;
   /** The primary Bot: the star by its name, and Remove primary in its menu. */
   readonly primary: boolean;
+  /**
+   * Its last reply hands the next step back to you (`asksYou`: a closing question, "your call",
+   * "shall I"…) while no card, failure or work says more: a quiet mark on the row.
+   */
+  readonly waitingOnYou: boolean;
 }
 
 export interface RosterSectionView {
@@ -214,7 +221,15 @@ export function toRosterRow(bot: RosterBotInput, options: Pick<RosterViewOptions
     pendingRequestId: bot.thread?.pendingRuntimeRequest?.id ?? null,
     handoffWaiting: waiting !== null,
     primary: bot.primary === true,
+    waitingOnYou: (status === "idle" || status === "unread") && repliesAskYou(bot.thread),
   };
+}
+
+/** The home thread's last message is the Bot's own reply (not a marker reply) and it asks you. */
+export function repliesAskYou(thread: RosterThread | null): boolean {
+  const message = thread?.lastMessage;
+  if (!message || thread?.status === "failed" || (message.fromUser ?? message.role === "user") || message.role === "user") return false;
+  return replyMarker(message.text) === null && asksYou(message.text);
 }
 
 /** Orders rows by a list of keys first (its order), then the rest by `rest`. */

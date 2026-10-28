@@ -299,6 +299,24 @@ describe("composePush", () => {
     expect(mixed).toMatchObject({ title: "Chief of Staff needs you", message: "Wants to run a command\nReplied", priority: 4 });
   });
 
+  it("a reply that hands back is 'is waiting on you', and counts in 'N Bots need you' (research 28 §5 item 1)", () => {
+    const on = { failedInT3: false, replyReady: true } as const;
+    expect(classifyRun(chatWith({}, [reply("Draft ready. Shall I send it?")]), "run-1", on).push).toEqual({ kind: "replied", asksYou: true });
+    expect(classifyRun(chatWith({ scheduledTaskId: "task-1" }, [reply("Two options below. Your call.")]), "run-1", { failedInT3: false }).push).toEqual({ kind: "done", asksYou: true });
+    expect(classifyRun(chatWith({}, [reply("```\nproceed?\n```\nRan it.")]), "run-1", on).push).toEqual({ kind: "replied" });
+    const waiting = composePush([item("chief-of-staff", "Chief of Staff", runEvent("run-done", "a"), { run: { kind: "replied", asksYou: true } })], { privacy: "summary", clickOrigin: null });
+    expect(waiting).toMatchObject({ title: "Chief of Staff is waiting on you", message: "Chief of Staff is waiting on you", priority: 3 });
+    const two = composePush(
+      [item("chief-of-staff", "Chief of Staff", runEvent("run-done", "a"), { run: { kind: "replied", asksYou: true } }), item("ops", "Ops", ask("r1"), { detail: "Wants to run a command" })],
+      { privacy: "summary", clickOrigin: null },
+    );
+    expect(two.title).toBe("2 Bots need you");
+    expect(two.message).toContain("Chief of Staff is waiting on you");
+    // One rule (status needsYou): a handoff tap needs you like a card.
+    const tap = { kind: "handoff-waiting", key: "h1", botId: "ops", threadId: "t-ops", which: "handoff", other: "Chief of Staff", at: NOW } as unknown as Parameters<typeof item>[2];
+    expect(composePush([item("ops", "Ops", tap), item("chief-of-staff", "Chief of Staff", ask("r1"), { detail: "Wants to run a command" })], { privacy: "summary", clickOrigin: null }).title).toBe("2 Bots need you");
+  });
+
   it("plan limits: '<Bot> hit your plan limit · resets …' in both modes", () => {
     const limit = composePush([item("ops", "Ops", runEvent("run-done", "a"), { run: { kind: "limit", resets: "4:10pm" } })], { privacy: "summary", clickOrigin: null });
     expect(limit).toEqual({ title: "Ops hit your plan limit · resets 4:10pm", message: "Ops hit your plan limit · resets 4:10pm", priority: 4, tags: ["hourglass_flowing_sand"], click: null });

@@ -78,7 +78,17 @@ export interface LimitValues {
   readonly runsPerDay: number;
   /** Weighted tokens of automatic runs per Bot per day; null: no token cap. */
   readonly weightedTokensPerDay: number | null;
+  /**
+   * Install-wide (defaults only): how long a routine run's card waits before the launcher declines
+   * it and tells the run to carry on (routines/away.ts); 0 turns that off. Absent: the default,
+   * DEFAULT_AWAY_DECLINE_MINUTES.
+   */
+  readonly awayDeclineMinutes?: number;
 }
+
+/** A routine run's card waits this long, by default, before the launcher declines it (routines/away.ts). */
+export const DEFAULT_AWAY_DECLINE_MINUTES = 10;
+export const MAX_AWAY_DECLINE_MINUTES = 24 * 60;
 
 /** One Bot's override: an absent key uses the default; `weightedTokensPerDay: null` turns the token cap off for it. */
 export interface LimitOverride {
@@ -134,6 +144,7 @@ export const EMPTY_LIMITS_CONFIG: LimitsConfig = Object.freeze({ version: 1, def
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 const runsValue = (value: unknown) => (Number.isInteger(value) && (value as number) >= 1 && (value as number) <= MAX_RUNS_PER_DAY ? (value as number) : null);
 const tokensValue = (value: unknown) => (Number.isInteger(value) && (value as number) >= 1 && (value as number) <= MAX_WEIGHTED_TOKENS_PER_DAY ? (value as number) : null);
+const awayValue = (value: unknown) => (Number.isInteger(value) && (value as number) >= 0 && (value as number) <= MAX_AWAY_DECLINE_MINUTES ? (value as number) : null);
 
 /** A stored config, validated: anything malformed falls back to the defaults (never trusted). */
 export function parseLimitsConfig(value: unknown): LimitsConfig {
@@ -154,7 +165,11 @@ export function parseLimitsConfig(value: unknown): LimitsConfig {
   }
   return {
     version: 1,
-    defaults: { runsPerDay: runsValue(defaults.runsPerDay) ?? DEFAULT_RUNS_PER_DAY, weightedTokensPerDay: tokensValue(defaults.weightedTokensPerDay) },
+    defaults: {
+      runsPerDay: runsValue(defaults.runsPerDay) ?? DEFAULT_RUNS_PER_DAY,
+      weightedTokensPerDay: tokensValue(defaults.weightedTokensPerDay),
+      ...(awayValue(defaults.awayDeclineMinutes) === null ? {} : { awayDeclineMinutes: awayValue(defaults.awayDeclineMinutes)! }),
+    },
     bots,
   };
 }
@@ -174,7 +189,7 @@ export type LimitsPatchResult<A> = { readonly ok: true; readonly value: A } | { 
 const describeRuns = `a whole number from 1 to ${MAX_RUNS_PER_DAY}`;
 const describeTokens = `a whole number from 1 to ${MAX_WEIGHTED_TOKENS_PER_DAY}, or null for no token cap`;
 
-/** `PUT /v1/limits` body: `{ defaults: { runsPerDay?, weightedTokensPerDay? } }`. */
+/** `PUT /v1/limits` body: `{ defaults: { runsPerDay?, weightedTokensPerDay?, awayDeclineMinutes? } }`. */
 export function patchDefaults(config: LimitsConfig, body: unknown): LimitsPatchResult<LimitsConfig> {
   if (!isRecord(body) || !isRecord(body.defaults)) return { ok: false, error: "expected { defaults: { runsPerDay?, weightedTokensPerDay? } }" };
   const extra = Object.keys(body).filter((key) => key !== "defaults");
@@ -187,6 +202,9 @@ export function patchDefaults(config: LimitsConfig, body: unknown): LimitsPatchR
     } else if (key === "weightedTokensPerDay") {
       if (value !== null && tokensValue(value) === null) return { ok: false, error: `weightedTokensPerDay must be ${describeTokens}` };
       defaults = { ...defaults, weightedTokensPerDay: value as number | null };
+    } else if (key === "awayDeclineMinutes") {
+      if (awayValue(value) === null) return { ok: false, error: `awayDeclineMinutes must be a whole number from 0 (off) to ${MAX_AWAY_DECLINE_MINUTES}` };
+      defaults = { ...defaults, awayDeclineMinutes: value as number };
     } else return { ok: false, error: `unknown field defaults.${key}` };
   }
   return { ok: true, value: { ...config, defaults } };

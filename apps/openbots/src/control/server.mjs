@@ -153,6 +153,7 @@ import { computerRoutes } from "./computerApi.mjs";
 import { draftsRoutes } from "./draftsApi.mjs";
 import { draftEditRoutes } from "./draftEdits.mjs";
 import { freshStartRoutes } from "./freshStart.mjs";
+import { statusRoutes } from "./statusDigest.mjs";
 import { createLimitsService } from "../limits/service.mjs";
 import { MAX_NOTIFICATIONS_BODY, readNotificationsConfig } from "../notify/config.mjs";
 import { MAX_SUBSCRIBE_BODY, notificationsRoutes } from "../notify/control.mjs";
@@ -166,6 +167,7 @@ import { assertDeviceStateChange } from "./stateScope.mjs";
 import { eventsRoutes } from "../events/api.mjs";
 import { channelsRoutes } from "../channels/api.mjs";
 import { forgetChannelBot } from "../channels/host.mjs";
+import { httpWord } from "../statusWords.mjs";
 
 export const CONTROL_API_VERSION = 1;
 const LOOPBACK_PEERS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -222,6 +224,8 @@ function send(response, status, body, headers = {}) {
   // A body refused before it was read is drained, so a kept-alive connection stays usable.
   if (response.req && !response.req.complete) response.req.resume();
   const isBytes = body instanceof Uint8Array;
+  // Every error says its status word (statusWords.mjs): its own, a known code's, else its status's.
+  if (status >= 400 && !isBytes && typeof body?.error === "string") body = { ...body, word: httpWord(status, body) };
   const payload = body === undefined ? "" : isBytes ? body : JSON.stringify(body);
   response.writeHead(status, {
     "content-type": isBytes ? "application/octet-stream" : "application/json; charset=utf-8",
@@ -911,6 +915,8 @@ export async function startControlServer({
     // Sign out's "Also forget the sites this Bot may use" (`?sites=forget`): every browser-site rule revoked, audited.
     ...computerRoutes({ host: computerHost ?? null, ensure: ensureComputer, paths, readJson, setEnabled: computerSetEnabled, signal: closing.signal, forgetSiteRules: (botId) => forgetBrowserSites(paths, botId), restartSessions: restartComputerSessions }),
     ...draftsRoutes({ paths, connect: t3Connect, readJson, schedule: (run, ms) => scheduleSweep(() => (closed ? undefined : run()), ms), log }),
+    // The status and waiting digest (`openbots status --bots`), through the launcher's own session.
+    ...statusRoutes({ paths, connect: t3Connect, limits }),
     ...freshStartRoutes({ paths, connect: t3Connect, readJson, serverZone: (limits ?? { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }).timeZone, log: (message) => onError(new Error(message)) }),
     // A draft's text edited in place, handed over before its Allow (draftEdits.mjs).
     ...draftEditRoutes({ paths, readJson }),
@@ -1161,6 +1167,7 @@ export async function startControlServer({
         // `reason` says which refusal a `code` is (push notifications: notify/egress.mjs), for the UI's sentence.
         const extra = {
           ...(typeof error.code === "string" ? { code: error.code } : {}),
+          ...(typeof error.word === "string" ? { word: error.word } : {}),
           ...(typeof error.reason === "string" ? { reason: error.reason } : {}),
           // `detail`: what was done before the refusal (Remove's Bots that lost an app), for the page.
           ...(error.detail !== null && typeof error.detail === "object" && !Array.isArray(error.detail) ? { detail: error.detail } : {}),

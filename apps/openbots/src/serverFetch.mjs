@@ -21,6 +21,7 @@ import * as path from "node:path";
 import { cacheDir, fetchHttps, openHttps } from "./compatFetch.mjs";
 import { firstLink } from "./install.mjs";
 import { APP_DIR, REPO_ROOT } from "./paths.mjs";
+import { StatusError } from "./statusWords.mjs";
 
 export const SERVER_RELEASES = "https://github.com/pingdotgg/t3code/releases/download";
 /** Every bump pins these (a release missing one fails it); darwin-x64 too while upstream builds it. */
@@ -177,7 +178,7 @@ function checkArchiveFd(fd, file, want) {
   }
   if (want.size == null && size > MAX_ARCHIVE_BYTES) throw new Error(`${file} is ${size} bytes, more than a server archive can be`);
   const got = sha256OfFd(fd);
-  if (got !== want.sha256) throw new Error(`${file} has sha256 ${got.slice(0, 16)}…, not the pinned ${want.sha256.slice(0, 16)}… of ${want.name}`);
+  if (got !== want.sha256) throw new StatusError("HASH_MISMATCH", `${file} has sha256 ${got.slice(0, 16)}…, not the pinned ${want.sha256.slice(0, 16)}… of ${want.name}`);
 }
 
 /** Throws unless `file` is the pinned archive `want` (`{ name, sha256, size }`): its size first (a truncated download), then its sha256. */

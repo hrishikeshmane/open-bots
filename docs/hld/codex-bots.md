@@ -502,6 +502,16 @@ What reaches bot-web as a T3 runtime request, and what each button sends:
 - "Allow this session" for a command is narrower than for Claude: Codex caches one exact command line
   (E15), where T3 sends Claude a prefix rule. The card says "this exact command".
 - `cancel` (Deny and stop) stays available everywhere.
+- **Never judge an approval safe from its text: T3 often shows a description, not the command.**
+  T3's request prompt is Codex's `reason` (else the command) or, for Claude, the SDK's title,
+  description or decision reason (else `<Tool>: <input>`): words the model chose. Every card (the
+  chat card and the decisions dock, both Claude and Codex Bots) shows the exact target (the command,
+  the paths, the main field) and, under it, those words as "The Bot says: …" (bot-kit
+  `approvalReason`: plain text, hidden characters out, 280 characters, dropped when they only repeat
+  the target; never on a connector's or the browser's card). No check, label or colour treats that
+  text as what runs or as a sign of risk, and no copy calls a card safe, harmless or low risk.
+  Pushes and channel pings keep saying only what kind of thing waits (FOUNDATION "What never
+  reaches Slack"): the reason is a card's own words.
 
 ### 6.2 The escalation gate
 

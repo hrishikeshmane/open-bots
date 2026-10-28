@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 
 import {
+  expandScopes,
   clearCachedSession,
   formatPairedSessions,
   pairedSessions,
@@ -112,5 +113,13 @@ describe("pairedSessions (openbots sessions)", () => {
     assert.match(text, /s-device\n {2}phone dev_0123456789abcdef: `openbots devices` lists it and signs it out/);
     assert.equal(formatPairedSessions([]), "No paired browsers.");
     assert.match(formatPairedSessions(pairedSessions(listed), { cli: "npm run t3 --" }), /Revoke one: npm run t3 -- sessions --revoke <id>/);
+  });
+});
+
+describe("openbots token --scope read|operate (the skill pack's words)", () => {
+  it("reads read as orchestration:read and operate as read and operate; other scopes pass as they are", () => {
+    assert.deepEqual(expandScopes(["read"]), ["orchestration:read"]);
+    assert.deepEqual(expandScopes(["operate"]), ["orchestration:read", "orchestration:operate"]);
+    assert.deepEqual(expandScopes(["read", "operate", "providers:manage"]), ["orchestration:read", "orchestration:operate", "providers:manage"]);
   });
 });

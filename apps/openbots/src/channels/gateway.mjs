@@ -55,7 +55,7 @@ import { readManaged, resolveManaged, writeManaged } from "../control/fsguard.mj
 import { MAX_FILE_BYTES, parseTestOrigin } from "./egress.mjs";
 import { LockHeldError, takeInstanceLock, takeTokenLock } from "./gatewayLock.mjs";
 import { compareTs, openJournal } from "./journal.mjs";
-import { loadChannelsKit } from "./kit.mjs";
+import { loadChannelsKit, secrets } from "./kit.mjs";
 import { createSlackWeb, redactTokens, SlackError, SocketModeClient } from "./slack.mjs";
 
 export const GATEWAY_KEYS = Object.freeze(["channelsDir", "surface", "runtimeLockDir", "nonce", "takeover", "slackApi", "telegramApi", "gapFillAfterMs", "postFloorMs", "dev", "faults"]);
@@ -68,9 +68,6 @@ const SENT_TTL_MS = 24 * 60 * 60_000;
 /** A block_id tag whose startedAt or takeoverAt is later than now + this is refused (a forged "I win forever"). */
 export const MAX_TAG_SKEW_MS = 5 * 60_000;
 const FAULT_MARKER = "fault-crash-before-ack.done";
-/** What a token or a bearer looks like (Slack's, Telegram's `<id>:<secret>`): a gateway.json holding one is refused. */
-const SECRET_SHAPE = /\b(?:xox[a-z]|xapp)-|\bBearer\s|^[A-Za-z0-9_-]{40,}$|\d{5,15}:[A-Za-z0-9_-]{30,}/;
-
 const note = (message) => process.stdout.write(`[${new Date().toISOString()}] channels gateway: ${redactTokens(message)}\n`);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -113,7 +110,7 @@ export function readGatewayConfig(file) {
   if (config === null || typeof config !== "object" || Array.isArray(config)) throw new Error("gateway.json is not an object");
   for (const [key, value] of Object.entries(config)) {
     for (const text of [key, ...(typeof value === "string" ? [value] : Array.isArray(value) ? value.map(String) : [])]) {
-      if (SECRET_SHAPE.test(text)) throw new Error(`gateway.json ${key} looks like a credential; refusing`);
+      if (secrets.looksLikeCredential(text)) throw new Error(`gateway.json ${key} looks like a credential; refusing`);
     }
   }
   if (typeof config.channelsDir !== "string" || !path.isAbsolute(config.channelsDir)) throw new Error("gateway.json channelsDir must be an absolute path");

@@ -18,6 +18,8 @@ import { stripHiddenChars } from "../bots/hidden.ts";
 import { webCallLabel } from "../chat/approvals.ts";
 import { classifyConnectorTool, connectorTool } from "../chat/connectors.ts";
 import { isComputerConfirm } from "../chat/computer.ts";
+import { asksYou } from "../roster/asksYou.ts";
+import { needsYou, type NeedsYouFacts } from "../status/needsYou.ts";
 import type { RunOutcome } from "../routines/outcome.ts";
 import { outcomeOfRun, runReplies } from "../routines/runs.ts";
 import { routineOfRun } from "../routines/waits.ts";
@@ -31,9 +33,10 @@ const BROWSER_ASK = "Wants to use the browser";
 export type RunPush =
   | { readonly kind: "failed"; readonly category: string | null }
   | { readonly kind: "limit"; readonly resets: string | null }
-  | { readonly kind: "done" }
+  /** `asksYou`: its reply hands the next step back (roster `asksYou`): "is waiting on you". */
+  | { readonly kind: "done"; readonly asksYou?: true }
   /** A run the owner started finished with a reply nobody has seen (the opt-in "reply ready"). */
-  | { readonly kind: "replied" };
+  | { readonly kind: "replied"; readonly asksYou?: true };
 
 /** One event of a batch, with what the launcher looked up for "summary" mode. */
 export interface PushItem {
@@ -56,8 +59,8 @@ export interface PushItem {
 export interface NtfyMessage {
   readonly title: string | null;
   readonly message: string;
-  /** ntfy priority: 3 default, 4 high. */
-  readonly priority: 3 | 4;
+  /** ntfy priority: 2 low (a card that stopped waiting: no sound), 3 default, 4 high. */
+  readonly priority: 2 | 3 | 4;
   /** ntfy tags (emoji shortcodes on the phone). */
   readonly tags: ReadonlyArray<string>;
   /** Where tapping the push goes (bot-web), or null. */
@@ -196,8 +199,10 @@ export function classifyRun(
       return { push: { kind: "failed", category: failureCategory(outcome.reason) }, routineId, outcome: outcome.kind };
     case "error":
       return { push: { kind: "failed", category: failureCategory(null, reply?.error?.failureClass ?? null) }, routineId, outcome: outcome.kind };
-    case "ok":
-      return { push: routineId !== null ? { kind: "done" } : options.replyReady === true ? { kind: "replied" } : null, routineId, outcome: outcome.kind };
+    case "ok": {
+      const asks = asksYou(reply?.text) ? ({ asksYou: true } as const) : {};
+      return { push: routineId !== null ? { kind: "done", ...asks } : options.replyReady === true ? { kind: "replied", ...asks } : null, routineId, outcome: outcome.kind };
+    }
     default:
       return { push: null, routineId, outcome: outcome.kind };
   }
@@ -237,8 +242,22 @@ const countText = (metric: "runs" | "tokens", count: number) => {
   return `${value} ${value === 1 ? unit : `${unit}s`} today`;
 };
 
+/** One push item as status needsYou's facts. */
+export function needsYouFacts(item: PushItem): NeedsYouFacts {
+  const kind = item.event.kind;
+  return {
+    cards: kind === "needs-you" || kind === "reminder" || kind === "model-paused" ? 1 : 0,
+    handoffs: kind === "handoff-waiting" ? 1 : 0,
+    handBackAt: asksBack(item) ? item.event.at : null,
+  };
+}
+
+/** A finished run whose reply hands the next step back to you. */
+const asksBack = (item: PushItem): boolean => (item.run?.kind === "done" || item.run?.kind === "replied") && item.run.asksYou === true;
+
 /** The event without the Bot's name: "needs you", "hit your plan limit · resets 4:10pm", … */
 function eventPhrase(item: PushItem): string {
+  if (asksBack(item)) return "is waiting on you";
   switch (pushShownAs(item)) {
     case "needs-you":
     case "model":
@@ -358,7 +377,9 @@ export function composePush(
     return { title, message: lines.join("\n"), priority, tags, click };
   }
   const groups = [...bySlug.values()];
-  const allNeedYou = sorted.every((item) => item.event.kind === "needs-you" || item.event.kind === "reminder" || item.event.kind === "model-paused");
+  // "N Bots need you" only when each item needs you by the one rule (status needsYou): a card (a paused
+  // routine waits on you like one), a handoff tap, a fresh hand-back.
+  const allNeedYou = sorted.every((item) => needsYou(needsYouFacts(item), item.event.at));
   const title = allNeedYou ? `${groups.length} Bots need you` : `Updates from ${groups.length} Bots`;
   const lines = groups.slice(0, MAX_LINES).map((own) => `${eventLine(own[0]!, options.privacy, true)}${more(own.length - 1)}`);
   if (groups.length > MAX_LINES) lines.push(`+${groups.length - MAX_LINES} more Bots`);

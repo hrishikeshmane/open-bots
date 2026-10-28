@@ -50,7 +50,7 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
   const nameOf = () => {
     const name = values.name ?? record()?.name ?? SERVICE_NAME;
     const refusal = serviceNameRefusal(name);
-    if (refusal !== null) die(refusal);
+    if (refusal !== null) die(refusal, "WRONG_INSTALL");
     return name;
   };
 
@@ -59,7 +59,7 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
     const installed = appPaths(layout).launcher;
     if (fs.existsSync(installed)) return installed;
     if (!PACKAGED) return path.join(APP_DIR, "bin", "openbots.mjs");
-    return die("this copy of OpenBots isn't installed (npx keeps it in a cache that can go): run `openbots setup` first, which installs it and offers the service");
+    return die("this copy of OpenBots isn't installed (npx keeps it in a cache that can go): run `openbots setup` first, which installs it and offers the service", "WRONG_INSTALL");
   }
 
   /** What `install` would write for `kind`: `{ kind, name, file, text, lines, commands }`. */
@@ -73,13 +73,13 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
       return { kind, name, file, text, commands: managerCommands(kind, name, { uid, file }) };
     }
     if (kind === "cron") return { kind, name, file: null, lines: renderCronLines({ name, node: process.execPath, launcher, root: layout.root, logPath }), commands: null };
-    return die(`no service kind ${JSON.stringify(kind)}`);
+    return die(`no service kind ${JSON.stringify(kind)}`, "USAGE");
   }
 
   const chosenKind = () => {
     if (values.cron) return "cron";
     const kind = detectKind({ platform, run });
-    if (kind === null) die("this computer has neither a service manager OpenBots knows (systemd's user manager, launchd) nor cron: OpenBots runs until a reboot (`openbots start`)");
+    if (kind === null) die("this computer has neither a service manager OpenBots knows (systemd's user manager, launchd) nor cron: OpenBots runs until a reboot (`openbots start`)", "NO_SERVICE_MANAGER");
     return kind;
   };
 
@@ -137,7 +137,7 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
       try {
         result = await updateCrontab(layout.root, planned.lines, { run, lockFile });
       } catch (error) {
-        return die(`${error.message}. Your crontab is as it was.`);
+        return die(`${error.message}. Your crontab is as it was.`, "SERVICE_FAILED");
       }
       if (result.backup) say(`your crontab as it was is saved in ${result.backup}`);
       writeInstall(layout, { service: { kind, name, file: null, installedAt: new Date().toISOString() } });
@@ -158,7 +158,7 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
       runSteps(planned.commands.activate, run);
     }
     const up = await ops.waitRunning(120_000);
-    if (!up) die(`the service ${name} was installed but OpenBots didn't come up within 2 minutes. See ${logPath} (\`openbots logs --service\`)`);
+    if (!up) die(`the service ${name} was installed but OpenBots didn't come up within 2 minutes. See ${logPath} (\`openbots logs --service\`)`, "SERVICE_FAILED");
     say(`service ${name} installed (${kind}): ${serviceWords(kind)}`);
     return { changed: true, kind, name };
   }
@@ -167,7 +167,7 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
   async function uninstall({ quiet = false } = {}) {
     const recorded = record();
     const name = values.name ?? recorded?.name ?? SERVICE_NAME;
-    if (serviceNameRefusal(name) !== null) die(serviceNameRefusal(name));
+    if (serviceNameRefusal(name) !== null) die(serviceNameRefusal(name), "USAGE");
     const kind = recorded?.name === name ? recorded.kind : null;
     let removed = false;
     // This state dir's crontab lines go whatever the record says (its tag names the state dir).
@@ -179,7 +179,7 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
         const result = await updateCrontab(layout.root, [], { run, lockFile });
         if (result.backup && !quiet) say(`your crontab as it was is saved in ${result.backup}`);
       } catch (error) {
-        return die(`${error.message}. Remove the lines ending in "state=${stateId(layout.root)}" with \`crontab -e\`.`);
+        return die(`${error.message}. Remove the lines ending in "state=${stateId(layout.root)}" with \`crontab -e\`.`, "SERVICE_FAILED");
       }
       removed = true;
     }
@@ -217,7 +217,7 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
     if (action !== "stop" && ops.running() && !status().active) await ops.stopDetached();
     runSteps(commands[action], run);
     const settled = action === "stop" ? await ops.waitStopped(60_000) : await ops.waitRunning(120_000);
-    if (!settled) die(`\`${commands[action].map(([command, args]) => [command, ...args].join(" ")).join("; ")}\` ran, but OpenBots didn't ${action === "stop" ? "stop" : "come up"} in time. See ${logPath}`);
+    if (!settled) die(`\`${commands[action].map(([command, args]) => [command, ...args].join(" ")).join("; ")}\` ran, but OpenBots didn't ${action === "stop" ? "stop" : "come up"} in time. See ${logPath}`, "SERVICE_FAILED");
     if (action === "stop" && ops.running()) await ops.stopDetached();
     return true;
   }

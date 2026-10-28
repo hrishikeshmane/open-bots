@@ -8,7 +8,9 @@
  *   refusals pushRefusalText: the launcher's refusal codes as sentences for Settings
  *   reminders dueReminders: up to two reminders for a card still waiting, never once seen
  *   webpush  composeWebPush / needsYouCount: the encrypted Web Push payload (same vocabulary)
+ *   closed   requestClosure / answeredHere: a card answered elsewhere or gone stale, and its quiet follow-up
  */
+export * from "./closed.ts";
 export * from "./compose.ts";
 export * from "./config.ts";
 export * from "./events.ts";

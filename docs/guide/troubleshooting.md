@@ -2,6 +2,77 @@
 
 Start with `openbots status` and `openbots logs`. Still stuck? Open an issue on this repository.
 
+## Status words
+
+When a command fails, `openbots` says what happened, then one status word and the next step:
+
+```
+[openbots] error: the server does not answer at http://127.0.0.1:4773; start this install first (`openbots start`)
+[openbots] SERVER_NOT_RUNNING: Start OpenBots: `openbots start` (`openbots status` says what is up).
+```
+
+The word stays the same from release to release, so a script can act on it (both lines go to
+stderr; a failing command prints nothing on stdout, `--json` too). The launcher's API says the same
+word in its error answers (`"word"`). `--verbose` shows the whole error, with its stack, for a bug
+report.
+
+| Word | What to do next |
+| --- | --- |
+| `USAGE` | Run `openbots --help` for the commands and options. |
+| `BAD_SETTING` | Fix the setting the message names (a variable, config/host.env or a settings file), then run the command again. |
+| `NOT_ISOLATED` | OpenBots keeps its own state folder and ports: pick another folder (OPEN_BOTS_HOME) or port, never another install's. |
+| `WRONG_INSTALL` | That command is for the other kind of install (a release or the dev stack): see `openbots --help`. |
+| `NOT_CONFIRMED` | Nothing changed: pass the confirmation the message asks for. |
+| `SERVER_NOT_RUNNING` | Start OpenBots: `openbots start` (`openbots status` says what is up). |
+| `NOTHING_TO_RESTART` | Start it first: `openbots start`. |
+| `SERVER_UNHEALTHY` | Read `openbots logs`, then `openbots restart`. |
+| `SERVER_COMMAND_FAILED` | Run the command again with `--verbose`, and read `openbots logs`. |
+| `SERVER_MISSING` | Run `openbots setup` (in a checkout: `npm run setup`). |
+| `WEB_APP_MISSING` | Run `openbots setup` again (in a checkout: `npm run build`). |
+| `PORT_BUSY` | Stop the program the message names, or start on free ports (`--port`, `--web-port`, `--control-port`). |
+| `PORT_CONFLICT` | Drop the port flags: a running install keeps the ports it started on (`openbots status` shows them). |
+| `NOT_THIS_INSTALL` | Another program answers on this install's ports: stop it, or start OpenBots on other ports. |
+| `NO_TOKEN` | Start OpenBots once (`openbots start`): it writes the launcher's token. A script asks `openbots token` for one. |
+| `NO_SUCH_SESSION` | `openbots sessions` lists the paired browsers (`openbots devices` the phones). |
+| `SETUP_FAILED` | Read the message, fix what it names, then run `openbots setup` again. |
+| `HASH_MISMATCH` | The file isn't the release you named: download it again and check its sha256. |
+| `BAD_MANIFEST` | This copy of the files has no usable manifest: install from a release (`npm run pack` writes it in a checkout). |
+| `UPDATE_FAILED` | This install is as it was: read the message, then run `openbots update` again. |
+| `SERVICE_FAILED` | Read `openbots logs --service`; `openbots start` runs OpenBots by hand meanwhile. |
+| `NO_SERVICE_MANAGER` | OpenBots runs until a reboot here: start it again with `openbots start` after one. |
+| `TOOLS_MISSING` | Install bubblewrap and socat, or run `openbots tools install` (docs/guide/sandbox-without-root.md). |
+| `EXECUTOR_NOT_SET_UP` | Run `openbots executor setup`. |
+| `EXECUTOR_FAILED` | Read the message, then `openbots executor status`. |
+| `SIGN_FAILED` | Check the key and ssh-keygen (OpenSSH 8.0 or newer), then run `openbots sign` again. |
+| `TAILSCALE_PROBLEM` | Install Tailscale, log in, turn on MagicDNS and HTTPS, then `openbots url check` (docs/guide/remote-access.md). |
+| `REMOTE_OFF` | Turn the phone address on with `openbots url`. |
+| `LOCAL_ONLY` | Change this on your computer, not from a phone. |
+| `NO_SUCH_BOT` | `openbots status --bots` lists your Bots by name. |
+| `AMBIGUOUS_BOT` | More than one Bot matches: name it exactly (`openbots status --bots` lists them). |
+| `NO_SUCH_CARD` | `openbots status --bots` lists what is waiting; the card may be answered already. |
+| `AMBIGUOUS_CARD` | Name the card by its id (`openbots status --bots --json` lists them). |
+| `NEEDS_USER_APPROVAL` | Ask the owner about this card; only after their yes for it pass `--user-approved` (or answer it in the app). |
+| `REDIRECT_NOT_DELIVERED` | A card was declined while you were away but its note didn't reach the run: open the Bot's chat and tell it to skip that step. |
+| `CHANNEL_NOT_PAIRED` | Pair it in the app (Settings › Channels), then try again. |
+| `PRIVATE_WORDS_MISSING` | Put your private terms (names, logins, hosts) in <dev root>/config/private-words.txt, one per line. |
+| `PRIVATE_WORDS_FOUND` | Generalise or remove each private term the scan names, then run it again. |
+| `PRIVATE_WORDS_BAD_RULE` | Fix the /regex/flags line the scan names in your private-word list. |
+| `PRIVATE_SCAN_SKIP_REFUSED` | A release is always scanned: unset OPEN_BOTS_PRIVATE_SCAN and keep your private-word list in place. |
+| `BAD_REQUEST` | The request was malformed: update the app or the script that sent it. |
+| `FORBIDDEN` | That isn't allowed with this sign-in. |
+| `NOT_FOUND` | It isn't there any more: reload the app, or list it again. |
+| `CONFLICT` | Something else is changing it right now: try again in a moment. |
+| `CHANGED_ELSEWHERE` | It changed somewhere else: reload, then try again. |
+| `TOO_LARGE` | Send less: the message says the limit. |
+| `REFUSED` | Read the message: OpenBots doesn't accept that value. |
+| `RATE_LIMITED` | Wait a minute, then try again. |
+| `UPSTREAM_FAILED` | A service OpenBots needs didn't answer: check the network, then try again. |
+| `UNAVAILABLE` | That part of OpenBots isn't running: `openbots status` says why. |
+| `TIMEOUT` | It took too long: try again; `openbots logs` says more. |
+| `INTERNAL` | Something unexpected broke: run it again with `--verbose` and open an issue with what it prints. |
+
+## Common problems
+
 **Set up (or Settings › Advanced › Bots runtime › Sandbox) says "Bash sandbox": Bot sessions refuse to start.**
 `bwrap` or `socat` is missing. Install them (`sudo apt install bubblewrap socat` or
 `sudo dnf install bubblewrap socat`), or without root follow

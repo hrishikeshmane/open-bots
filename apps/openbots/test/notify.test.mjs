@@ -1005,6 +1005,42 @@ describe("notifier (supervisor side)", () => {
     }
   });
 
+  it("hands the worker's card closures to the channels, checked field by field (research 28 §5 item 2)", async () => {
+    const machine = botMachine();
+    try {
+      writeNotifications(machine.paths, normalizeConfig({ enabled: true, topic: "openbots-test" }), undefined);
+      fs.mkdirSync(machine.layout.runDir, { recursive: true });
+      const closed = [];
+      const workers = [];
+      const notifier = createNotifier({
+        paths: machine.paths,
+        t3: { command: "t3", env: {}, home: machine.layout.t3Home },
+        t3Url: "http://127.0.0.1:4773",
+        logFile: path.join(machine.root, "notifier.log"),
+        runDir: machine.layout.runDir,
+        cli: async () => "[]",
+        spawnWorker: () => {
+          const worker = fakeWorker();
+          workers.push(worker);
+          return worker;
+        },
+        channelSink: { state: () => ({ on: true, privacy: "title-only" }), push: async () => true, closed: async (event) => closed.push(event) },
+      });
+      notifier.reload();
+      workers[0].emit("message", { type: "channel-closed", event: { kind: "request-answered", requestId: "req-1", threadId: "t-cos", slug: "chief-of-staff", botName: "Chief of Staff", answeredFrom: "app", how: null, at: 5, extra: "dropped" } });
+      workers[0].emit("message", { type: "channel-closed", event: { kind: "something-else", requestId: "req-2", threadId: "t", slug: "x" } });
+      workers[0].emit("message", { type: "channel-closed", event: { kind: "stale-request", requestId: "req-3", threadId: "t-cos", slug: "chief-of-staff", answeredFrom: "slack", how: "run-ended", at: 6 } });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.deepEqual(closed, [
+        { kind: "request-answered", requestId: "req-1", threadId: "t-cos", slug: "chief-of-staff", botName: "Chief of Staff", answeredFrom: "app", how: null, at: 5 },
+        { kind: "stale-request", requestId: "req-3", threadId: "t-cos", slug: "chief-of-staff", botName: "chief-of-staff", answeredFrom: null, how: "run-ended", at: 6 },
+      ]);
+      notifier.stop?.();
+    } finally {
+      machine.cleanup();
+    }
+  });
+
   it("answers need-token only while this install's server holds the port: another program there gets nothing and the session is revoked (review of fix/cli-polish)", async () => {
     const machine = botMachine();
     try {

@@ -534,6 +534,31 @@ describe("channels host: round 2 (reviews)", () => {
     s.host.stop();
   });
 
+  it("names the cards the launcher declined while nobody was there in one line, kinds only (the note sent or not)", async () => {
+    const asked = [];
+    const ledger = [{ requestId: "req-a", kind: "command", what: "rm -rf build", delivered: false, runId: null }];
+    const s = await setup({ hostOptions: { awayDeclines: (...args) => (asked.push(args), ledger.map((entry) => ({ ...entry, runId: args[2] }))) } });
+    s.j.owner("/approve x");
+    await s.drive();
+    const chat = s.t3.thread("chat-slack");
+    const run = chat.runs.at(-1);
+    chat.approvals.push({ requestId: "req-a", requestKind: "command", createdAt: new Date().toISOString(), prompt: null, runId: run.id, live: true });
+    await s.drive();
+    chat.approvals.length = 0;
+    chat.requests.push({ id: "req-a", kind: "command", status: "resolved", decision: "decline" });
+    chat.items.push({ kind: "approval", id: "ap-a", requestId: "req-a", runId: run.id, requestKind: "command" });
+    s.t3.finish("chat-slack", "Done.");
+    await s.drive();
+    const reply = s.sent.find((item) => item.op === "post" && /^Done/.test(item.text));
+    const lines = reply.blocks[0].text.split("\n\n");
+    assert.ok(lines.includes("Declined while you were away: a command (the note to carry on wasn't delivered)"), reply.blocks[0].text);
+    assert.ok(!lines.includes("I didn't run the command: it was declined."), reply.blocks[0].text);
+    // Never the card's own words in the channel.
+    assert.doesNotMatch(reply.blocks[0].text, /rm -rf/);
+    assert.deepEqual(asked.at(-1), ["ana", "chat-slack", run.id]);
+    s.host.stop();
+  });
+
   it("words a declined card from its kind as a whole sentence (QA P2-1: never \"I didn't waiting for your approval\")", async () => {
     const s = await setup();
     s.j.owner("/approve send it");
@@ -982,6 +1007,67 @@ describe("channels host: fix forward (post-merge review of the polish)", () => {
     s.j.pairing(true, { teamId: "T_HOME", enterpriseId: "E1", userId: "U7", convId: "D7" });
     await s.drive(1);
     assert.equal(readPairing(s.paths).state, "candidate");
+    s.host.stop();
+  });
+});
+
+// Research 28 §5 item 2 (T3 Tots' `answeredHere` and `stale-request`): a card this surface pinged
+// that stops waiting gets one short line where the ping went (the gateways edit nothing), never a
+// second ping; the surface that answered it stays quiet. Channels answer no card, so it is the app.
+describe("channels host: a pinged card that stops waiting", () => {
+  const pingCard = async (s, requestId) => {
+    s.j.owner("/approve send it");
+    await s.drive();
+    const chat = s.t3.thread("chat-slack");
+    const run = chat.runs.at(-1);
+    chat.approvals.push({ requestId, requestKind: "command", createdAt: new Date().toISOString(), prompt: null, runId: run.id, live: true });
+    await s.drive();
+    assert.equal(s.posts().filter((text) => /needs you/.test(text)).length, 1);
+    return chat;
+  };
+
+  it("answered while the run goes on (here by a saved rule): one line saying who, once, whoever notices first", async () => {
+    const s = await setup({ hostOptions: { closerOf: (botId, requestId) => (botId === "ana" && requestId === "req-7" ? "rule" : null) } });
+    const chat = await pingCard(s, "req-7");
+    chat.approvals.length = 0;
+    chat.requests.push({ id: "req-7", kind: "command", status: "resolved", decision: "accept" });
+    await s.drive();
+    assert.deepEqual(s.posts().filter((text) => text === "Ana: answered by a rule you saved."), ["Ana: answered by a rule you saved."]);
+    // The notifier says the same: still one line.
+    assert.equal(await s.host.cardClosed({ kind: "request-answered", requestId: "req-7", threadId: "chat-slack", answeredFrom: "rule", how: null, slug: "ana", botName: "Ana" }), false);
+    s.t3.finish("chat-slack", "Sent.");
+    await s.drive();
+    assert.equal(s.posts().filter((text) => /answered/.test(text)).length, 1);
+    assert.equal(s.posts().filter((text) => /needs you/.test(text)).length, 1, "never a second ping");
+    s.host.stop();
+  });
+
+  it("stale-request: the run ends with the card still open: \"that request is no longer waiting\", before the reply", async () => {
+    const s = await setup();
+    const chat = await pingCard(s, "req-8");
+    chat.approvals.length = 0;
+    chat.requests.push({ id: "req-8", kind: "file-change", status: "cancelled", decision: null, interruption: "run-ended", leftOpen: true });
+    s.t3.finish("chat-slack", "Done.");
+    await s.drive();
+    const posts = s.posts();
+    const stale = posts.indexOf("Ana: that request is no longer waiting.");
+    assert.ok(stale !== -1, posts.join(" | "));
+    assert.ok(stale < posts.findIndex((text) => /^Done/.test(text)), "the line, then the reply");
+    assert.equal(posts.filter((text) => /no longer waiting/.test(text)).length, 1);
+    for (const text of posts) assert.doesNotMatch(text, /\bT3\b|\bthread/i);
+    s.host.stop();
+  });
+
+  it("the notifier's closures: a line only for a card this surface pinged, and none where it was answered (answeredHere)", async () => {
+    const s = await setup();
+    assert.deepEqual(await s.host.claimPings(["req-9", "req-10"]), ["req-9", "req-10"], "the sink pinged them here");
+    const event = (requestId, extra = {}) => ({ kind: "request-answered", requestId, threadId: "home-ana", answeredFrom: "app", how: null, slug: "ana", botName: "Ana", ...extra });
+    assert.equal(await s.host.cardClosed(event("req-9")), true);
+    assert.equal(await s.host.cardClosed(event("req-9")), false, "once");
+    assert.equal(await s.host.cardClosed(event("req-other")), false, "never pinged here: nothing");
+    assert.equal(await s.host.cardClosed(event("req-10", { answeredFrom: "slack" })), false, "answered from Slack itself: Slack stays quiet");
+    assert.equal(await s.host.cardClosed({ ...event("req-10"), kind: "stale-request", answeredFrom: null, how: "run-ended" }), false, "a card closes once, whatever is said after");
+    assert.deepEqual(s.posts(), ["Ana: answered in the app."]);
     s.host.stop();
   });
 });

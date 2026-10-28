@@ -82,7 +82,7 @@ export const BADGE: Readonly<Record<RosterStatus, string | null>> = {
  * `fluid`: at most `size`, else the cell's width (the phone grid at 320px).
  */
 export function RosterAvatar(props: {
-  readonly row: Pick<RosterRow, "avatar" | "status" | "name">;
+  readonly row: Pick<RosterRow, "avatar" | "status" | "name"> & Partial<Pick<RosterRow, "waitingOnYou">>;
   readonly size: number;
   readonly badge: "pin" | "list" | "none";
   readonly className?: string;
@@ -91,6 +91,8 @@ export function RosterAvatar(props: {
   const { row, size } = props;
   const shown = props.badge !== "none" && (row.status === "needs-you" || row.status === "working" || row.status === "error");
   const tone = shown ? BADGE[row.status] : null;
+  // Its last reply hands back (no card open): a quiet ring in the needs-you colour, never the solid badge.
+  const asks = props.badge !== "none" && !shown && row.waitingOnYou === true;
   const box = props.fluid ? { width: `min(${size}px, 100%)`, aspectRatio: "1 / 1" } : { width: size, height: size };
   return (
     <span className={cn("relative block shrink-0", props.className)} style={box}>
@@ -100,10 +102,11 @@ export function RosterAvatar(props: {
           aria-hidden="true"
           className={cn(
             "absolute block rounded-full",
-            dotMotion(tone),
+            dotMotion(asks ? "bg-canvas" : tone),
+            asks && "border-[1.5px] border-warning",
             props.badge === "pin" ? "end-1.5 bottom-1.5 size-4 shadow-[0_0_0_3px_var(--canvas)]" : "-end-px -bottom-px size-3 shadow-[0_0_0_2.5px_var(--canvas)]",
           )}
-          data-badge={tone === null ? undefined : row.status}
+          data-badge={asks ? "waiting-on-you" : tone === null ? undefined : row.status}
         />
       )}
     </span>

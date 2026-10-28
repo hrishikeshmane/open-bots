@@ -11,6 +11,8 @@ dist/
 # Isolated dev T3 home if someone points it inside the repo
 .t3/
 .t3home/
+# The private-word scan's list (scripts/scan-private.mjs) belongs in the dev root, never here
+config/private-words.txt
 # Env files
 .env
 .env.*
@@ -19,3 +21,6 @@ dist/
 
 # Agent worktrees (kept out of T3 checkpoint snapshots)
 .claude/worktrees/
+
+# The skill pack's manifest: `npm run pack` writes it into the package, never into the checkout
+apps/openbots/src/skills/openbots/manifest.json

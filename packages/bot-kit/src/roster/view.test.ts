@@ -552,3 +552,25 @@ describe("the row's preview reads as the chat does (CP-09)", () => {
     expect(last("user", "[file] inbox/psd3-notes.txt · Text · 128 B\n[file] inbox/chart.png · PNG image · 2 KB")).toBe("You: psd3-notes.txt, chart.png");
   });
 });
+
+describe("waiting on you (a reply that hands back: research 28 §5 item 1)", () => {
+  const replied = (text: string, overrides: Partial<RosterThread> = {}) =>
+    toRosterRow(bot("ana", { thread: thread({ id: "ana-home", latestRunCompletedAt: at("09:00"), lastVisitedAt: at("08:00"), lastMessage: { role: "assistant", text }, ...overrides }) }));
+
+  it("marks a row whose Bot's last reply asks you, keeping its status and line", () => {
+    const row = replied("I drafted it. Shall I send it?");
+    expect(row.waitingOnYou).toBe(true);
+    expect(row.status).toBe("unread");
+    expect(row.statusLine).toBe("I drafted it. Shall I send it?");
+  });
+
+  it("never marks a plain reply, your own message, a card, a failure, work, or a marker reply", () => {
+    expect(replied("Sent the digest.").waitingOnYou).toBe(false);
+    expect(replied("Should I?", { lastMessage: { role: "user", text: "Should I?" } }).waitingOnYou).toBe(false);
+    expect(replied("Shall I send it?", { pendingRuntimeRequest: { id: "r1", kind: "command" } }).waitingOnYou).toBe(false);
+    expect(replied("Shall I send it?", { status: "running" }).waitingOnYou).toBe(false);
+    expect(replied("Shall I send it?", { status: "failed", lastError: "boom" }).waitingOnYou).toBe(false);
+    expect(replied("[SILENT] nothing new, let me know if you need more").waitingOnYou).toBe(false);
+    expect(toRosterRow(bot("ana", { thread: null })).waitingOnYou).toBe(false);
+  });
+});

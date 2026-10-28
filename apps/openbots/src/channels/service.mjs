@@ -348,6 +348,8 @@ export function createChannelsService({
       const click = phoneOrigin(message.click, { allowLoopback: paths.devChannelLoopbackLinks === true }) === null ? null : message.click;
       return (await host.postLine(kit.notificationLine({ ...message, click }))) !== null;
     },
+    /** A card that stopped waiting (the notifier's `closed`): one line here, only if this surface pinged it and didn't answer it. */
+    closed: (event) => host.cardClosed(event),
     /** Whether the notifier should run for this sink (and how private its words are). */
     pushSink() {
       try {
@@ -386,7 +388,7 @@ const PRIVACY_ORDER = ["title-only", "summary", "full"];
 
 /**
  * Every surface's service (M2: Slack and Telegram), for the supervisor: `{ surfaces, host, start,
- * stop, reload, push, pushSink }`. `host.automaticRuns(botId)` is every surface's channel turns
+ * stop, reload, push, closed, pushSink }`. `host.automaticRuns(botId)` is every surface's channel turns
  * (the 48/day); `push` posts a notification to each surface that has "Also send my notifications
  * here" on; `pushSink` is on while any is, at the most private of their privacy settings (the
  * notifier composes once). `options` as createChannelsService's; `makeService` for tests.
@@ -427,6 +429,11 @@ export function createChannelsHub(options, { makeService = createChannelsService
     reload: () => Promise.all(all().map((service) => service.reload())),
     async push(message, requestIds = []) {
       const posted = await Promise.all(all().map((service) => service.push(message, requestIds).catch(() => false)));
+      return posted.some(Boolean);
+    },
+    /** A card that stopped waiting: each surface posts its one line where its own ping went. */
+    async closed(event) {
+      const posted = await Promise.all(all().map((service) => Promise.resolve(service.closed?.(event)).catch(() => false)));
       return posted.some(Boolean);
     },
     pushSink() {

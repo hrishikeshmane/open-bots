@@ -5,26 +5,31 @@
  * each push too; this keeps it right while the app is open.
  */
 import { needsYouCount } from "@open-bots/bot-kit/notify";
+import { needsYou } from "@open-bots/bot-kit/status";
 import type { AttentionInput } from "@open-bots/t3-adapter/types";
 
 import { APP_NAME } from "../../app/version";
 
 /**
- * Bots that need you, one each: one of its chats waits on a request (the launcher's badge counts
- * the same way), or a handoff or an answer waits for your tap in its chat (`handoffWaiting`, from
- * the ledger: bot-kit handoffs `botsWaitingOnOwner`).
+ * Bots that need you, one each, by bot-kit status `needsYou` (the launcher's badge, the push title
+ * and the digest use the same rule): one of its chats waits on a request, a handoff or an answer
+ * waits for your tap (`handoffWaiting`, from the ledger: bot-kit handoffs `botsWaitingOnOwner`), a
+ * channel message is held for you (`held`, by Bot), or its last reply handed back within a day
+ * (`handBackAt`).
  */
 export function botsNeedingYou(
   records: ReadonlyArray<{ readonly slug: string; readonly project: { readonly id: string } | null; readonly homeThread: AttentionInput | null }>,
   threads: ReadonlyArray<AttentionInput & { readonly projectId: string }>,
   handoffWaiting: ReadonlySet<string> = new Set(),
+  more: { readonly now?: number; readonly held?: ReadonlyMap<string, number>; readonly handBackAt?: (slug: string) => number | null } = {},
 ): number {
   const byProject = new Map<string, Array<AttentionInput>>();
   for (const thread of threads) byProject.set(thread.projectId, [...(byProject.get(thread.projectId) ?? []), thread]);
+  const now = more.now ?? Date.now();
   return records.filter((record) => {
-    if (handoffWaiting.has(record.slug)) return true;
     const mine = record.project ? (byProject.get(record.project.id) ?? []) : [];
-    return needsYouCount(mine.length > 0 ? mine : record.homeThread ? [record.homeThread] : []) > 0;
+    const cards = needsYouCount(mine.length > 0 ? mine : record.homeThread ? [record.homeThread] : []);
+    return needsYou({ cards, handoffs: handoffWaiting.has(record.slug) ? 1 : 0, heldMessages: more.held?.get(record.slug) ?? 0, handBackAt: more.handBackAt?.(record.slug) ?? null }, now);
   }).length;
 }
 

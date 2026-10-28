@@ -17,12 +17,11 @@
 // `validateTelegramToken` is what the control API runs on PUT tokens (getMe only).
 import * as crypto from "node:crypto";
 
+import { secrets } from "./kit.mjs";
 import { EgressError, MAX_FILE_BYTES, parseTestOrigin, retryAfterMs, telegramRequest } from "./egress.mjs";
 
 /** A bot token as BotFather hands it out: `<bot id>:<35 characters>`. */
-export const TELEGRAM_TOKEN = /^\d{5,15}:[A-Za-z0-9_-]{30,64}$/;
-/** A token anywhere in a text (a URL's `/bot<token>/`, an error), for redaction. */
-const ANY_TOKEN = /(\d{5,15}):[A-Za-z0-9_-]{30,64}/g;
+export const TELEGRAM_TOKEN = secrets.TELEGRAM_BOT_TOKEN;
 /** The long poll's own timeout (s): Telegram holds the request open this long when nothing is new. */
 export const POLL_TIMEOUT_S = 30;
 /** The longest a `retry_after` is waited (Telegram may ask for more; the gateway tries again then). */
@@ -32,7 +31,7 @@ export { MAX_FILE_BYTES };
 export const TELEGRAM_DOWNLOAD_MAX_BYTES = 20 * 1024 * 1024;
 
 /** `text` with every bot token replaced by `<bot id>:[redacted]` (logs, status details, IPC errors). */
-export const redactTelegramTokens = (text) => String(text ?? "").replace(ANY_TOKEN, (_all, id) => `${id}:[redacted]`);
+export const redactTelegramTokens = secrets.redactTelegramTokens;
 
 /** A Bot API refusal or failure. `code`: unauthorized | conflict | ratelimited | bad_request | forbidden | not_found | network | timeout | bad_response | too_large. */
 export class TelegramError extends Error {

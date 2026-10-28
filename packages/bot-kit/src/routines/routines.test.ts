@@ -17,6 +17,7 @@ import {
   routineDigest,
   routineInput,
   routineMarker,
+  routineRunOutcomes,
   routineOfRun,
   routineWaits,
   routineZoneLabel,
@@ -25,6 +26,9 @@ import {
   serverOffsetAt,
   waitLine,
   zoneOffsetMinutes,
+  AWAY_REDIRECT_TEXT,
+  awayDeclines,
+  awayMessageId,
 } from "./index.ts";
 
 // Wednesday Oct 14 2026, 9:00 AM in Los Angeles (PDT, UTC−7).
@@ -339,5 +343,35 @@ describe("the routine form", () => {
       "p1",
     );
     expect(list.map((item) => item.id)).toEqual(["c", "a", "b"]);
+  });
+});
+
+describe("declined while you were away (away.ts)", () => {
+  // A routine's run whose command card the launcher declined, and its note in the chat.
+  const chatWith = ({ note = true, decision = "decline" }: { readonly note?: boolean; readonly decision?: string } = {}) =>
+    ({
+      runs: [{ id: "run-1", ordinal: 1, status: "completed", userMessageId: "m1", requestedAt: "2026-10-14T14:30:00.000Z", startedAt: "2026-10-14T14:30:00.000Z", completedAt: "2026-10-14T14:45:00.000Z", workStartedAt: null, queueHeld: false, scheduledTaskId: "task-1" }],
+      items: [
+        { kind: "user", id: "u-1", messageId: "m1", runId: "run-1", text: "Scan", createdBy: "user", creationSource: "server", scheduledTaskId: "task-1", senderThreadId: null },
+        { kind: "command", id: "c-1", nativeId: "call-1", runId: "run-1", status: "declined", command: "rm -rf build", program: "rm", exitCode: null, failed: false, outputOmitted: false, workspacePreparation: false },
+        { kind: "approval", id: "a-1", nativeId: "call-1", runId: "run-1", status: "completed", requestId: "req-1", requestKind: "command", prompt: null, appName: null, options: null },
+        ...(note ? [{ kind: "user", id: "u-2", messageId: awayMessageId("req-1"), runId: "run-1", text: AWAY_REDIRECT_TEXT, createdBy: "user", creationSource: "server", scheduledTaskId: null, senderThreadId: null }] : []),
+        { kind: "assistant", id: "r-1", runId: "run-1", text: "Skipped the clean-up; the rest is done.", streaming: false, completedAt: "2026-10-14T14:45:00.000Z", updatedAt: null, startedAt: null },
+      ],
+      requests: [{ id: "req-1", kind: "command", status: "resolved", nativeId: "call-1", decision }],
+    }) as unknown as ThreadChatView;
+
+  it("the routine's outcome and its marker name the card the launcher declined, from the chat alone", () => {
+    const outcome = routineRunOutcomes(chatWith()).get("task-1")!;
+    expect(outcome.declinedAway).toBe("Declined while you were away: run `rm -rf build` (command)");
+    expect(routineMarker(routine({ lastRunAt: "2026-10-14T14:30:00.000Z", lastRunStatus: "succeeded", runCount: 3 }), { ...LA, outcome }).title).toBe(
+      "Ran today at 7:30 AM · Declined while you were away: run `rm -rf build` (command)",
+    );
+  });
+
+  it("a card the owner declined (no note), or one allowed, is not named", () => {
+    expect(routineRunOutcomes(chatWith({ note: false })).get("task-1")!.declinedAway).toBeNull();
+    expect(routineRunOutcomes(chatWith({ decision: "accept" })).get("task-1")!.declinedAway).toBeNull();
+    expect(awayDeclines(chatWith({ note: false }), "run-1", [{ requestId: "req-1", kind: "command", what: "rm -rf build", delivered: false }])).toEqual([{ requestId: "req-1", kind: "command", what: "rm -rf build", delivered: false }]);
   });
 });

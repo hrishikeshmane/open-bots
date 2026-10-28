@@ -9,6 +9,11 @@ The commands you use day to day. `openbots help` lists every command and option.
 | `openbots stop` | Stop OpenBots (and a managed Executor). With a service it stays stopped until `openbots start` or the next boot. |
 | `openbots restart` | Restart the server, for example after an update or a new tool on your `PATH`. |
 | `openbots status` | First what keeps Bots from working (the sandbox, the sign-in, Executor), then: is it running, on which ports, where its data is, and what keeps it running. |
+| `openbots status --bots` | One line per Bot: its health in one word (failing, paused, waiting, working, ok), its last run and how it went, today's automatic runs against the cap, its next routine; then what waits on you (approvals and questions in any of its chats, held Slack or Telegram messages, handoffs, or a last reply that asks you something). `--json` for scripts. |
+| `openbots answer <card> --decision allow\|decline [--user-approved]` | Answer an approval card from the terminal (its id from `openbots status --bots --json`). Decline needs nothing; allow sends only with `--user-approved`, your yes for that card, else `NEEDS_USER_APPROVAL` and nothing is sent. Allow is Allow once. |
+| `openbots routines [--bot <slug>]` | Your Bots' routines and when each runs next; `openbots routines run <id>` runs one now. |
+| `openbots receipts --bot <slug>` | What a Bot did through your connected apps, newest first, and whether that record is intact. |
+| `openbots skills install --to <dir>` | The openbots skills for Claude Code or Codex ([the skills](skills.md)); `--dry-run` first, `--force` replaces files you edited after a backup. |
 | `openbots service install \| status \| show \| restart \| uninstall` | Keep OpenBots running across logouts and restarts (setup offers it). `show` prints the unit or crontab lines first; `restart` restarts it through the service. |
 | `openbots update <.tgz, folder or URL> --sha256 <sha256>` | Install another release beside this one, switch, and go back by itself if it doesn't come up within 2 minutes. |
 | `openbots uninstall [--purge]` | Remove the service, the command and the installed versions. Your data stays unless `--purge`. |

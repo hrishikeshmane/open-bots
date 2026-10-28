@@ -32,6 +32,18 @@
 // presence on the chat the card is in, quiet hours on the owner's zone); at send time the ledger
 // must still say it waits (`handoffWaiting`), so a card tapped within the batch sends nothing.
 //
+// A card that stops waiting (research 28 §5 item 2: T3 Tots' `request.resolved` with `answeredHere`,
+// and `stale-request`): when a Bot chat's pending request leaves its row, the thread's chat view says
+// how (bot-kit `requestClosure`): answered (from the app: channels answer no card) or stale (its run
+// ended with it open, a Stop, a restart). One that a needs-you push or reminder named (`pinged:<id>`)
+// gets one quiet follow-up on ntfy and Web Push (`composeClosedPush`/`composeClosedWebPush`: low
+// priority; the Bot's tag without renotify, so it takes the needs-you notification's place, the badge
+// recounted); every one goes to the channels host (`channel.closed`), which posts one line only where
+// its own ping went. Its reminders are cancelled, nothing needs-you is sent for it again, and the push
+// log's `closed` list keeps every stale-request (and each pinged answer): the ledger a status digest
+// reads. A card still open when the row moved on to another is looked at again with that chat's
+// next change. Quiet hours hold a follow-up; presence and the hourly limit never do.
+//
 // Channels: ntfy (the config's `enabled` with a topic) and Web Push (`webPush`: every subscribed
 // browser gets the same batch as one encrypted push, bot-kit `composeWebPush`). Push is on while
 // either is. A batch counts as delivered when any channel took it; it is tried again only when
@@ -39,18 +51,24 @@
 import * as path from "node:path";
 
 import { listBots } from "../control/bots.mjs";
+import { closerOf } from "../control/closers.mjs";
 import { listRoomSlugs } from "../control/roomStore.mjs";
 import { loadHandoffsKit, readLedger } from "../control/handoffs.mjs";
 import { readManaged, writeManaged } from "../control/fsguard.mjs";
 import { readClock } from "../limits/clock.mjs";
 import { importKit } from "../kit.mjs";
+import { heldChannelMessages } from "../channels/held.mjs";
 import { LOG_FILE } from "./config.mjs";
 
 // bot-kit's pure halves, through kit.mjs (the checkout's sources, or the package's bundles).
 const { joinBotRecords } = await importKit("bot-kit/bots/directory");
+const { needsYou } = await importKit("bot-kit/status");
 const {
   allowedBots,
   classifyRun,
+  closedKey,
+  composeClosedPush,
+  composeClosedWebPush,
   composePush,
   composeWebPush,
   dayCounts,
@@ -67,9 +85,13 @@ const {
   modelPausedCandidate,
   pausedCandidate,
   ruleSentCandidate,
+  pingedKey,
   prunePushLog,
   quietUntil,
+  recordClosed,
   recordPush,
+  reminderKey,
+  requestClosure,
   recordSuppressed,
   seenKey,
   stillRelevant,
@@ -85,6 +107,8 @@ const RETRY_DELAYS_MS = [30_000, 120_000, 600_000];
 const TRANSIENT = new Set(["network", "timeout", "dns_failed"]);
 /** How long a push service keeps an undelivered push: a stale "replied" is noise, a waiting card isn't. */
 const WEB_PUSH_TTL_S = { replied: 60 * 60, default: 12 * 60 * 60 };
+/** Cards that left their chat's row while still open (another card shown), looked at again with its next change. */
+const MAX_LINGERING = 200;
 const SUBSCRIPTIONS_TTL_MS = 5000;
 /** How long the install's time zone is kept between reads of the routine clock. */
 const ZONE_TTL_MS = 30_000;
@@ -122,7 +146,8 @@ function transient(error) {
  * zone or null (the routine clock's). `now`, `setTimer`/`clearTimer` are injectable for tests.
  * `channel` (optional, docs/hld/channels.md §3.5): the third sink, `send(message)` hands the batch,
  * composed like ntfy's at the channel's own privacy, to the channels host; `setChannelSink({ on,
- * privacy })` turns it on and off ("Also send my notifications here").
+ * privacy })` turns it on and off ("Also send my notifications here"). `closed(event)` (optional)
+ * hands it every card that stopped waiting (bot-kit `RequestClosed` plus `slug`, `botName`, `at`).
  */
 export function createPushPipeline({
   paths,
@@ -173,6 +198,8 @@ export function createPushPipeline({
   let log = loadLog();
   let subscriptionCache = { at: -Infinity, list: [] };
   let zoneCache = { at: -Infinity, zone: null };
+  /** requestId → threadId: cards that left the row still open. */
+  const lingering = new Map();
 
   /** The install's time zone (the owner's), read again at most every 30 s; null while none is set. */
   async function installZone() {
@@ -362,7 +389,79 @@ export function createPushPipeline({
     if (watched(home.slug, thread.id)) markSeen();
     // A side chat's push opens that chat (`chat`); the home chat's, the Bot.
     for (const candidate of detectPushCandidates(prev, thread, { now: now(), since: pushOnSince })) enqueue(candidate, home.slug, home.name, home.home ? null : thread.id);
-    if ((prev?.pendingRuntimeRequest?.id ?? null) !== (thread.pendingRuntimeRequest?.id ?? null)) scanReminders();
+    const before = prev?.pendingRuntimeRequest?.id ?? null;
+    const after = thread.pendingRuntimeRequest?.id ?? null;
+    if (before !== null && before !== after) enqueueClosure(before, thread.id, home);
+    for (const [requestId, threadId] of lingering) if (threadId === thread.id && requestId !== after) enqueueClosure(requestId, thread.id, home);
+    if (before !== after) scanReminders();
+  }
+
+  /** A card left its chat's row: find out at send time how (answered, stale, or still open behind another). */
+  function enqueueClosure(requestId, threadId, home) {
+    const key = closedKey(requestId);
+    if (wasHandled(log, key) || queue.has(key) || queue.size >= MAX_QUEUE) return;
+    queue.set(key, { closure: true, candidate: { kind: "request-closed", key, threadId, requestId, at: now() }, slug: home.slug, name: home.name, chat: home.home ? null : threadId, attempts: 0 });
+    schedule(now() + batchMs);
+  }
+
+  /**
+   * One card that left its row: how it closed (the chat view), its follow-up where a push named it,
+   * the channels host told, its reminders cancelled, the ledger noted. Throws while T3 can't be asked.
+   */
+  async function closeOne(entry) {
+    const { requestId, threadId, key } = entry.candidate;
+    // Who closed it, when the launcher knows (closers.mjs): never "the app" by default.
+    const outcome = requestClosure(await lookups.threadChat(threadId), requestId, { answeredFrom: closerOf(paths, entry.slug, requestId) });
+    queue.delete(key);
+    if (outcome === null) {
+      lingering.set(requestId, threadId);
+      if (lingering.size > MAX_LINGERING) lingering.delete(lingering.keys().next().value);
+      return;
+    }
+    lingering.delete(requestId);
+    const event = { ...outcome, threadId };
+    const pinged = wasHandled(log, pingedKey(requestId));
+    log = markHandled(log, [key, reminderKey(requestId, 1), reminderKey(requestId, 2), `request:${requestId}`], now());
+    if (event.kind === "stale-request" || pinged) log = recordClosed(log, { event: event.kind, requestId, bot: entry.slug, threadId, answeredFrom: event.answeredFrom, how: event.how, pinged }, now());
+    saveLog();
+    // Anything still queued about it (a reminder) is moot.
+    for (const [other, queued] of queue) if (!queued.closure && queued.candidate.requestId === requestId) queue.delete(other);
+    if (pinged) await deliverClosed({ slug: entry.slug, name: entry.name, chat: entry.chat, event });
+    // The channels host posts a line only where its own ping went (and stays quiet where it was answered: `answeredHere`).
+    if (typeof channel?.closed === "function") {
+      try {
+        await channel.closed({ ...event, slug: entry.slug, botName: entry.name, at: now() });
+      } catch (error) {
+        note(`could not tell the channels a card closed: ${error?.message ?? error}`);
+      }
+    }
+  }
+
+  /** The quiet follow-up on ntfy and Web Push: best effort, once (never retried, never counted against the hourly limit). */
+  async function deliverClosed(item) {
+    if (config.enabled) {
+      try {
+        await send(config, token, composeClosedPush(item, { privacy: config.privacy, clickOrigin: config.clickOrigin ?? defaultClickOrigin }));
+      } catch (error) {
+        note(`a card's follow-up push failed: ${error?.message ?? error}`);
+      }
+    }
+    const browsers = subscriptions();
+    if (webPush === null || browsers.length === 0) return;
+    const payload = composeClosedWebPush(item, { privacy: config.privacy, badge: await botsNeedingYou(), at: new Date(now()).toISOString() });
+    const bytes = encodeWebPush(payload);
+    for (const subscription of browsers) {
+      try {
+        await webPush.send(subscription, bytes, { ttl: WEB_PUSH_TTL_S.default, urgency: "normal", tag: payload.tag });
+        webPush.status(subscription.id, { ok: true, error: null });
+      } catch (error) {
+        webPush.status(subscription.id, { ok: false, error: String(error?.message ?? error) });
+        if (error?.code === "push_gone") {
+          webPush.gone(subscription.id);
+          subscriptionCache = { at: -Infinity, list: [] };
+        }
+      }
+    }
   }
 
   /**
@@ -451,15 +550,21 @@ export function createPushPipeline({
       replyReady: config.events.replyReady === true,
       ...(zone ? { timeZone: zone } : {}),
     });
+    // A reply that hands back counts toward the badge (status needsYou) until the owner writes again.
+    if (push?.asksYou === true) handBacks.set(entry.slug, now());
     if (push === null || !config.events[RUN_TOGGLE[push.kind]]) return null;
     if (routineId === null) return { ...base, run: push, routine: null };
     return { ...base, run: push, routine: { title: config.privacy === "title-only" ? null : await routineTitle(routineId) } };
   }
 
+  /** Bot → when its newest hand-back reply came (the runs this pipeline classified). */
+  const handBacks = new Map();
+
   /**
-   * Bots that need you (the app badge), as bot-web counts them: one each, whichever of its chats
-   * waits on a request, or whose chat holds a handoff or an answer waiting for your tap (the
-   * ledger's; one it can't read adds none).
+   * Bots that need you (the app badge), by bot-kit status `needsYou`, as bot-web counts them: one
+   * each, whichever of its chats waits on a request, a handoff or answer waiting for your tap (the
+   * ledger's; one it can't read adds none), a channel message held for you, or a hand-back reply of
+   * the last day.
    */
   const botsNeedingYou = async () => {
     const bySlug = new Map();
@@ -467,11 +572,15 @@ export function createPushPipeline({
       const thread = threads.get(threadId);
       if (thread) bySlug.set(home.slug, [...(bySlug.get(home.slug) ?? []), thread]);
     }
-    const needing = new Set([...bySlug].filter(([, list]) => needsYouCount(list) > 0).map(([slug]) => slug));
     const known = new Set([...homes.values()].map((home) => home.slug));
     const waiting = await handoffsWaitingBots().catch(() => new Set());
-    for (const slug of waiting) if (known.has(slug)) needing.add(slug);
-    return needing.size;
+    let held = new Map();
+    try {
+      held = heldChannelMessages(paths);
+    } catch {
+      // no channels here: nothing held
+    }
+    return [...known].filter((slug) => needsYou({ cards: needsYouCount(bySlug.get(slug) ?? []), handoffs: waiting.has(slug) ? 1 : 0, heldMessages: held.get(slug) ?? 0, handBackAt: handBacks.get(slug) ?? null }, now())).length;
   };
 
   /**
@@ -554,7 +663,17 @@ export function createPushPipeline({
     if (lookups === null) return schedule(at + 5000);
     const items = [];
     const done = [];
+    // Cards that stopped waiting first: what is still queued about them goes with them.
+    for (const entry of due.filter((candidate) => candidate.closure === true)) {
+      try {
+        await closeOne(entry);
+      } catch (error) {
+        note(`lookup failed (${error?.message ?? error}); retrying`);
+        return schedule(now() + 5000);
+      }
+    }
     for (const entry of due) {
+      if (entry.closure === true || !queue.has(entry.candidate.key)) continue;
       const key = entry.candidate.key;
       const current = threads.get(entry.candidate.threadId) ?? null;
       if (!stillRelevant(entry.candidate, current) || config.mutedBots.includes(entry.slug)) {
@@ -601,6 +720,8 @@ export function createPushPipeline({
       for (const { entry } of sending) queue.delete(entry.candidate.key);
       log = recordPush(log, sending.map(({ item }) => item.slug), now());
       log = markHandled(log, sending.map(({ entry }) => entry.candidate.key), now());
+      // The cards a push named: their follow-up goes where this went once they stop waiting.
+      log = markHandled(log, sending.flatMap(({ item }) => (item.event.kind === "needs-you" || item.event.kind === "reminder" ? [pingedKey(item.event.requestId)] : [])), now());
       saveLog();
       onDelivery({ at: now(), ok: true, error: null, counts: dayCounts(log, now()) });
     } else {
@@ -648,6 +769,10 @@ export function createPushPipeline({
         case "thread": {
           const prev = threads.get(item.thread.id) ?? null;
           threads.set(item.thread.id, item.thread);
+          // The owner wrote since a hand-back: it no longer waits on them.
+          const owner = homes.get(item.thread.id)?.slug;
+          const since = owner === undefined ? undefined : handBacks.get(owner);
+          if (since !== undefined && Date.parse(item.thread.latestUserMessageAt ?? "") > since) handBacks.delete(owner);
           // A new home thread (a Bot just made) is found once its project is a Bot's.
           if (!homes.has(item.thread.id) && prev === null) refreshBots();
           consider(prev, item.thread);

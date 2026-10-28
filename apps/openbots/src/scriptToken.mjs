@@ -11,6 +11,13 @@ import * as fs from "node:fs";
 export const SCRIPT_LABEL = "openbots-scripts";
 export const SCRIPT_SCOPES = Object.freeze(["orchestration:read", "orchestration:operate", "filesystem:read", "filesystem:write"]);
 export const DEFAULT_SCRIPT_TTL = "15m";
+/**
+ * `openbots token --scope read|operate` (the skill pack's words, research 28 §6): `read` is the
+ * server's `orchestration:read`, `operate` adds `orchestration:operate`; any other scope passes as
+ * it is.
+ */
+export const SCOPE_ALIASES = Object.freeze({ read: ["orchestration:read"], operate: ["orchestration:read", "orchestration:operate"] });
+export const expandScopes = (scopes) => [...new Set(scopes.flatMap((scope) => SCOPE_ALIASES[scope] ?? [scope]))];
 export const DEFAULT_PAIRING_TTL = "15m";
 /** A cached token is reused only while it has at least this long left. */
 export const REUSE_MARGIN_MS = 2 * 60_000;

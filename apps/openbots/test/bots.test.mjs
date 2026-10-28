@@ -280,7 +280,7 @@ describe("bots API", () => {
       assert.equal(fs.existsSync(path.join(machine.paths.botsStateDir, "chief")), false);
       const gone = await get("/v1/bots/chief/state");
       assert.equal(gone.status, 404);
-      assert.deepEqual(gone.json, { error: "not found" });
+      assert.deepEqual(gone.json, { error: "not found", word: "NOT_FOUND" });
       assert.deepEqual((await del("/v1/bots/chief/state")).json, { deleted: false });
     });
 

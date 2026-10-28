@@ -1,0 +1,42 @@
+// The CLI's calls to this install's own launcher API (remoteCli.mjs, `openbots status --bots`,
+// `openbots answer`, `openbots routines`): the master token from <state>/control/token, sent only
+// after the API on the recorded port proved it holds that token (challenge.mjs), as `pair` does.
+// A refusal dies with the API's own status word (statusWords.mjs `httpWord`).
+import * as fs from "node:fs";
+
+import { challengeControl } from "./control/challenge.mjs";
+import { controlPaths, controlUrl } from "./control/config.mjs";
+import { readControlToken } from "./control/token.mjs";
+import { httpWord } from "./statusWords.mjs";
+
+/** `{ token, api }` for one CLI command. `running()`: this install's supervisor is up. */
+export function createControlCall({ layout, port, die, running, fetch: doFetch = globalThis.fetch }) {
+  const controlDir = controlPaths(layout).controlDir;
+  const cli = layout.dev ? "npm run openbots --" : "openbots";
+
+  const token = () => {
+    const value = fs.existsSync(controlDir) ? readControlToken(controlDir) : null;
+    if (!value) die(`this install has no launcher token yet: run \`${cli} start\` first`, "NO_TOKEN");
+    return value;
+  };
+
+  /** A call to this install's launcher API with the master token, after it proved it holds the token. */
+  async function api(method, route, body) {
+    if (!running()) die(`this install isn't running: \`${cli} start\` first`, "SERVER_NOT_RUNNING");
+    const secret = token();
+    const proof = await challengeControl(port, secret, { attempts: 3 });
+    if (proof.answer !== "ours") die(`the launcher API at ${controlUrl(port)} didn't prove it is this install's (${proof.answer === "none" ? "no answer" : `HTTP ${proof.status}`}); nothing was sent to it`, "NOT_THIS_INSTALL");
+    const response = await doFetch(`${controlUrl(port)}${route}`, {
+      method,
+      headers: { authorization: `Bearer ${secret}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(60_000),
+      redirect: "error",
+    });
+    const json = await response.json().catch(() => null);
+    if (!response.ok) die(json?.error ?? `the launcher API answered HTTP ${response.status}`, httpWord(response.status, json));
+    return json;
+  }
+
+  return { token, api };
+}

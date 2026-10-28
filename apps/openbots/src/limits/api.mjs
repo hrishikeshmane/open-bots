@@ -1,7 +1,7 @@
 // Control API routes for the automatic-work limits (served by server.mjs):
 //
 //   GET  /v1/limits                 { version, timeZone, day, resetsAt, defaults, worker, bots: [BotLimitsStatus] }
-//   PUT  /v1/limits                 { defaults: { runsPerDay?, weightedTokensPerDay? } } → the overview
+//   PUT  /v1/limits                 { defaults: { runsPerDay?, weightedTokensPerDay?, awayDeclineMinutes? } } → the overview
 //   GET  /v1/bots/:botId/limits     BotLimitsStatus & { timeZone, worker }: with `routineCosts` (by routine
 //                                   id: lastRunAt, last, average, runs, measured) and `week` (the last
 //                                   seven days' routine runs and weighted tokens on the owner's clock)

@@ -23,6 +23,10 @@ jobs:
       - name: Setup (submodule, overlay install, launcher)
         run: npm run setup
       - name: Lockstep, bot-ui copies, typecheck, tests, build
+        # CI has no private-word list (it is the owner's, never committed): the scan prints that it
+        # was skipped. Only CI sets this; `npm run pack -- --publishable` refuses it.
+        env:
+          OPEN_BOTS_PRIVATE_SCAN: skip
         run: npm run check -- --build
       - name: Fake-agent smoke turn against the server from the pinned release archive
         run: |

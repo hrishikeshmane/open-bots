@@ -57,7 +57,8 @@ export function aliasedEnv(env, name, { same = (a, b) => a === b } = {}) {
   const value = env[name] ? env[name] : null;
   const old = legacy && env[legacy] ? env[legacy] : null;
   if (value !== null && old !== null && !same(value, old)) {
-    throw new Error(`${name}=${value} and ${legacy}=${old} disagree; ${legacy} is its older name: unset one of them`);
+    // Its status word (statusWords.mjs) as a field: env.mjs imports nothing.
+    throw Object.assign(new Error(`${name}=${value} and ${legacy}=${old} disagree; ${legacy} is its older name: unset one of them`), { word: "BAD_SETTING" });
   }
   if (value !== null) return { name, value };
   return old !== null ? { name: legacy, value: old } : null;

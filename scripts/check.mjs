@@ -4,7 +4,8 @@
 //   2. every package is mounted and installed (else typecheck/test would skip it silently)
 //   3. the T3 import boundary: only packages/t3-adapter imports @t3tools/*; and no user-facing
 //      string names T3 (an internal abstraction) or says its "thread" (check-no-t3-copy.mjs)
-//   4. bot-ui copies are not hand-edited
+//   4. bot-ui copies are not hand-edited; no private word in a tracked file (scan-private.mjs:
+//      the dev root's config/private-words.txt; CI skips it out loud, OPEN_BOTS_PRIVATE_SCAN=skip)
 //   5. typecheck and unit tests of every @open-bots/* package (incl. connectors-mcp's
 //      `tsc` and `node --test`), the launcher's and the repo scripts' node tests
 //   6. a notice when the installed Codex is not the one verify:codex-bots-offline passed on
@@ -17,7 +18,7 @@ import { unmountedPackages, vendorDirt } from "./overlay.mjs";
 
 const args = new Set(process.argv.slice(2));
 // Explicit file lists: no shell globs.
-const SCRIPT_TESTS = ["scripts/test/check-t3-imports.test.mjs", "scripts/test/check-no-t3-copy.test.mjs", "scripts/test/homeCanary.test.mjs", "scripts/test/install-cli.test.mjs", "scripts/test/sandbox-tools.test.mjs", "scripts/test/codexRetry.test.mjs", "scripts/test/privateStack.test.mjs", "scripts/test/turnBudget.test.mjs"];
+const SCRIPT_TESTS = ["scripts/test/check-t3-imports.test.mjs", "scripts/test/check-no-t3-copy.test.mjs", "scripts/test/homeCanary.test.mjs", "scripts/test/install-cli.test.mjs", "scripts/test/sandbox-tools.test.mjs", "scripts/test/codexRetry.test.mjs", "scripts/test/privateStack.test.mjs", "scripts/test/turnBudget.test.mjs", "scripts/test/check-secret-patterns.test.mjs", "scripts/test/check-status-words.test.mjs", "scripts/test/scan-private.test.mjs"];
 const node = (script, ...rest) => {
   if (script === "--test-launcher") {
     return run(process.execPath, ["--import", "./test/standInPath.mjs", "--test", "test/*.test.mjs"], { gentle: true, cwd: path.join(repoRoot, "apps", "openbots") });
@@ -36,7 +37,9 @@ for (const [label, script, ...rest] of [
   ["lockstep", "check-lockstep.mjs"],
   ["T3 import boundary", "check-t3-imports.mjs"],
   ["no user-facing T3, thread or a Bot's run", "check-no-t3-copy.mjs"],
+  ["status words", "check-status-words.mjs"],
   ["bot-ui copies", "sync-ui.mjs", "check"],
+  ["private-word scan", "scan-private.mjs"],
   ["typecheck", "ws.mjs", "typecheck"],
   ["test", "ws.mjs", "test"],
   ["launcher tests", "--test-launcher"],

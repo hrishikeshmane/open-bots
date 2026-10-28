@@ -5,8 +5,11 @@
  * notifications here". Privacy per surface, like ntfy's: `title-only` (the default: who needs you,
  * nothing of what), `summary` (what kind of thing it asks), `full` (the same for a card: a card's
  * own words never leave the app).
+ * A card that stopped waiting gets one short line where its ping went (`cardClosedLine`; the
+ * gateways edit nothing, so it is a new line, never an edit), and never a second ping.
  * Pure.
  */
+import { closedPhrase, type RequestClosed } from "../notify/closed.ts";
 
 export type ChannelPrivacy = "title-only" | "summary" | "full";
 export const CHANNEL_PRIVACY: ReadonlyArray<ChannelPrivacy> = ["title-only", "summary", "full"];
@@ -26,4 +29,9 @@ export function cardPing(input: { readonly botName: string; readonly privacy: Ch
 export function notificationLine(message: { readonly title: string | null; readonly message: string; readonly click: string | null }): string {
   const text = [message.title, message.message].filter((part): part is string => typeof part === "string" && part.trim() !== "").join("\n");
   return message.click ? `${text}\n${message.click}` : text;
+}
+
+/** A pinged card answered elsewhere, or gone stale: "Ana: answered by a rule you saved.", "Ana: answered.", "Ana: that request is no longer waiting." */
+export function cardClosedLine(input: { readonly botName: string; readonly event: Pick<RequestClosed, "kind" | "answeredFrom"> }): string {
+  return `${input.botName}: ${closedPhrase(input.event)}.`;
 }
