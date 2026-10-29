@@ -410,6 +410,9 @@ describe("telegram gateway: one poller per token", () => {
     const state = stateRoot(tg, { takeover: true });
     tg.conflict(5);
     const gateway = startGateway(state);
+    // Each 409 is followed by the gateway's own 1.5 s pause: 7.5 s of them overran one 15 s wait for
+    // "running" on a starved machine. So each poll is waited for in turn, then the running one.
+    for (let n = 1; n <= 6; n += 1) await waitFor(() => tg.polls.length >= n, `poll ${n}`);
     await gateway.running();
     assert.ok(!gateway.messages.some((message) => message.type === "stand-down"));
     await gateway.stop();

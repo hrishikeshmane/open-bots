@@ -128,7 +128,7 @@ const pairing = makePairing({ webPort: values["web-port"]!, env, stateRoot });
 function pairLink(): string {
   const out = pairing.link();
   const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(out)?.[0];
-  if (!link || !link.includes("controlToken=")) throw new Error("no pairing link with a control token (is the control API running?)");
+  if (!link || !link.includes("controlTicket=")) throw new Error("no pairing link with a control ticket (is the control API running?)");
   return link;
 }
 
@@ -360,9 +360,13 @@ try {
     { goto: `${web}/bots/hidden` },
     { waitFor: "[data-testid=hidden-bot-row]" },
     { eval: "[...document.querySelectorAll('[data-testid=hidden-bot-row]')].map((row) => row.textContent).join('|')" },
-    { eval: "document.querySelector('[data-testid=hidden-bots-count]')?.textContent ?? ''" },
+    // The count is the account menu's Hidden Bots row (the owner row's popover, shell design §2).
+    { eval: "(() => { [...document.querySelectorAll('[data-testid=account-button]')].find((button) => button.getClientRects().length > 0)?.click(); return null; })()" },
+    { waitFor: "[data-testid=account-popover] [data-testid=hidden-bots-count]" },
+    { eval: "document.querySelector('[data-testid=account-popover] [data-testid=hidden-bots-count]')?.textContent ?? ''" },
+    { press: "Escape" },
   ]);
-  const [, saved, exportedText, , lintClean, pinned, importedPath, , duplicatedPath, , renameSaved, , hiddenRows, hiddenCount] = evals2;
+  const [, saved, exportedText, , lintClean, pinned, importedPath, , duplicatedPath, , renameSaved, , hiddenRows, , hiddenCount] = evals2;
   check(saved === true, "edit: saved");
   const agents = String(await readFile(one.folder, "AGENTS.md"));
   const botJson = JSON.parse(String(await readFile(one.folder, "bot.json"))) as Record<string, any>;
@@ -410,7 +414,7 @@ try {
   const projectTitle = await projectTitleOf(renamedT3.project?.id ?? "");
   check(projectTitle === renamed && renamedT3.threads.every((thread) => thread.title === renamed), `rename: the T3 project and home thread take the new name (project ${JSON.stringify(projectTitle)}, threads ${JSON.stringify(renamedT3.threads.map((thread) => thread.title))})`);
   check((await stateOf(duplicateSlug))?.placement?.hidden === true, "hide: BotState hidden");
-  check(String(hiddenRows).includes(renamed) && String(hiddenCount) !== "", "hide: listed under Hidden Bots, counted in the footer");
+  check(String(hiddenRows).includes(renamed) && String(hiddenCount) !== "", "hide: listed under Hidden Bots, counted in the account menu");
 
   // ---- rollback: a create that fails leaves nothing behind -------------------------------------
   // Driven through the app's own lifecycle module (Vite serves it at /src/…), with a plan that

@@ -1,4 +1,4 @@
-// Adapted from T3 Code apps/web/src/components/settings/settingsLayout.tsx @ 88d104a35f (SYNC.md).
+// Adapted from T3 Code apps/web/src/components/settings/settingsLayout.tsx @ 9e09926d97 (SYNC.md).
 // SettingsSection, SettingsRow and SettingsUnavailableGroup with their markup and classes as
 // upstream. Dropped: the settings-search targets, the project/environment scope (inheritance,
 // reset-to-inherited, the inert "lacks permission" control) and the server-settings keys, which
@@ -35,7 +35,7 @@ export function SettingsSection({
       ) : (
         <div data-settings-scroll-target className="flex min-h-7 items-start justify-between gap-4 px-3 sm:px-4">
           <div className="flex min-w-0 items-center gap-1">
-            <h2 className="flex min-h-7 items-center gap-2 text-sm font-normal text-foreground/70">
+            <h2 className="flex min-h-7 items-center gap-2 text-base font-semibold text-foreground">
               {icon}
               {title}
             </h2>
@@ -90,7 +90,7 @@ export function SettingsRow({
       aria-disabled={disabled || undefined}
       data-slot="settings-row"
       className={cn(
-        "@container/settings-row rounded-xl px-3 sm:px-4 aria-disabled:opacity-64 aria-disabled:[&_*]:text-muted-foreground",
+        "group/settings-row @container/settings-row rounded-xl px-3 sm:px-4 aria-disabled:opacity-64 aria-disabled:[&_*]:text-muted-foreground",
         children ? "pt-3 pb-1" : "py-3",
         className,
       )}
@@ -100,7 +100,7 @@ export function SettingsRow({
           <div className="flex min-h-5 items-center gap-1.5">
             <h3 className="text-sm font-medium text-foreground">{title}</h3>
           </div>
-          {description ? <p className="max-w-xl text-xs leading-normal text-muted-foreground/80">{description}</p> : null}
+          {description ? <p className="max-w-2xl text-balance text-xs leading-normal text-muted-foreground">{description}</p> : null}
           {status ? <div className="pt-0.5 text-xs text-muted-foreground">{status}</div> : null}
         </div>
         {control ? (

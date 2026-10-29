@@ -226,7 +226,6 @@ async function main() {
     await page.goto(stack.pairLink());
     await page.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
     await sleep(1_200);
-    await page.evaluate("localStorage.setItem('openbots:details-open', 'true'), 'noop'");
     const q = (selector: string) => `document.querySelector(${JSON.stringify(selector)})`;
     const until = async (expression: string, timeout = 20_000) => {
       try {
@@ -240,17 +239,15 @@ async function main() {
       await page.evaluate(`(() => { const el = ${q(selector)}; el.focus(); const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, "value").set.call(el, ""); el.dispatchEvent(new Event("input", { bubbles: true })); })()`);
       await page.send("Input.insertText", { text });
     };
+    // Bot settings › Routines (shell design §5: the full section, its "+" and rows; a route modal
+    // over the chat on a computer, full screen on a phone). Reads are scoped to the modal.
+    const S = "[data-testid=bot-settings]";
     const openRoutines = async () => {
-      await page.goto(`${stack.web}/bots/${bot.slug}`);
+      await page.goto(`${stack.web}/bots/${bot.slug}/edit?section=routines`);
       await page.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
+      await page.waitFor(`${S}[data-section=routines] [data-testid=details-routines]`, { timeout: 20_000 });
       await sleep(1_000);
-      const phone = (await page.evaluate("window.innerWidth")) < 768;
-      if (phone) {
-        await page.click("button[aria-label='Scout profile']");
-        await sleep(800);
-      }
-      await page.waitFor("[data-testid=details-routines]", { timeout: 20_000 });
-      await page.evaluate("(async () => { document.querySelectorAll('[data-testid=details-more]:not([data-open]) [data-testid=details-more-toggle]').forEach((toggle) => toggle.click()); await new Promise((resolve) => setTimeout(resolve, 500)); document.querySelector('[data-testid=details-routines]')?.scrollIntoView({ block: 'start' }); return 'noop'; })()");
+      await page.evaluate(`document.querySelector('${S} [data-testid=details-routines]')?.scrollIntoView({ block: 'start' }), 'noop'`);
       await sleep(400);
     };
     const viewport = async (width: number, height: number, dark: boolean) => {
@@ -264,7 +261,7 @@ async function main() {
         for (const dark of [false, true]) {
           await viewport(width, height, dark);
           await openRoutines();
-          await page.click("[data-testid=routine-new]");
+          await page.click(`${S} [data-testid=routine-new]`);
           await page.waitFor("[data-testid=routine-cadence-event]");
           await page.click("[data-testid=routine-cadence-event]");
           await page.waitFor("[data-testid=routine-event-repo]");
@@ -286,7 +283,7 @@ async function main() {
         for (const dark of [false, true]) {
           await viewport(width, height, dark);
           await openRoutines();
-          await page.click(`[data-testid=routine-row][data-routine-id="${routineId}"]`);
+          await page.click(`${S} [data-testid=routine-row][data-routine-id="${routineId}"]`);
           await page.waitFor("[data-testid=routine-events-received]");
           await page.click("[data-testid=routine-events-received]");
           await page.waitFor("[data-testid=delivery-row]");
@@ -303,7 +300,7 @@ async function main() {
 
     // ---- picker: the option, the fields, Create from the dialog --------------------------------
     await openRoutines();
-    await page.click("[data-testid=routine-new]");
+    await page.click(`${S} [data-testid=routine-new]`);
     await page.waitFor("[data-testid=routine-dialog]");
     check("picker: the dialog offers \"When something happens\"", await until(`${q("[data-testid=routine-cadence-event]")}?.textContent === "When something happens"`));
     await page.click("[data-testid=routine-cadence-event]");
@@ -353,12 +350,12 @@ async function main() {
 
     // ---- row ---------------------------------------------------------------------------------
     await openRoutines();
-    check("row: \"When a new issue opens in o/r\"", await until(`${q(`[data-testid=routine-row][data-routine-id="${routineId}"]`)}?.innerText.includes("When a new issue opens in o/r")`));
+    check("row: \"When a new issue opens in o/r\"", await until(`${q(`${S} [data-testid=routine-row][data-routine-id="${routineId}"]`)}?.innerText.includes("When a new issue opens in o/r")`));
 
     // ---- received: T3's deliveries, in our words ------------------------------------------------
     const deliveries = await stack.control.events.deliveries(bot.slug, routineId);
     check("received: T3 logged one signed delivery", deliveries.ok && deliveries.value.deliveries.length === 1 && deliveries.value.deliveries[0]!.outcome === "accepted" && deliveries.value.deliveries[0]!.signatureVerified, deliveries);
-    await page.click(`[data-testid=routine-row][data-routine-id="${routineId}"]`);
+    await page.click(`${S} [data-testid=routine-row][data-routine-id="${routineId}"]`);
     await page.waitFor("[data-testid=routine-events-received]");
     const status = (await page.evaluate(`${q("[data-testid=routine-status]")}?.innerText ?? ""`)) as string;
     check("received: the dialog's status line is the trigger", status.includes("When a new issue opens in o/r"), status);

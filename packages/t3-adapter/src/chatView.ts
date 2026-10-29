@@ -31,6 +31,7 @@ import {
 import { resolveT3McpToolDefinition, resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import { compactDynamicToolOutput, htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 
+import { createCodexTurnFailureOverlay } from "./codexTurnFailure.ts";
 import { contextWindowView, latestProviderTurnTokenUsage } from "./contextWindow.ts";
 import { serverCopy, serverNote, serverSentence } from "./copy.ts";
 import { presentResumeCompaction } from "./resumeCompaction.ts";
@@ -523,8 +524,11 @@ export function createChatViewMapper() {
   let previousRuns: Projection["runs"] | null = null;
   let previousAttempts: Projection["attempts"] | null = null;
   let previousChatRuns: ReadonlyArray<ChatRun> = [];
+  // A Codex turn whose end T3 couldn't read, stopped by the launcher: read as the failure it was.
+  const codexTurnFailures = createCodexTurnFailureOverlay();
 
-  return (projection: Projection, meta: ChatStateMeta = LIVE_META): ThreadChatView => {
+  return (raw: Projection, meta: ChatStateMeta = LIVE_META): ThreadChatView => {
+    const projection = codexTurnFailures(raw);
     const rows = projectQuestionHistory(projection);
     const items = rows.map((row) => {
       const cached = itemCache.get(row);
@@ -630,6 +634,8 @@ export function createChatViewMapper() {
             runId: link.runId,
             live: approval.responseCapability === "live",
             providerSessionId: link.providerSessionId,
+            reason: approval.reason ?? null,
+            fullAccessOverride: approval.fullAccessOverride ?? null,
           };
         }),
         questions: open(pendingRequests.userInputs).map((question) => {

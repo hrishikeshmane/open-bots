@@ -4,16 +4,15 @@
     {
       "upstream": "components/chat/ComposerBanner.tsx",
       "local": "src/chat/ComposerBanner.tsx",
-      "mode": "adapted",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
-      "note": "held at 88d104a35f until WP4 (research 29 R12): upstream removed Peek/placement and the 1/N stack the docks are built on; the docks move to ComposerBanner.Attachment, then this returns to copy"
+      "mode": "copy",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/chat/ComposerBannerStack.tsx",
       "local": "src/chat/ComposerBannerStack.tsx",
-      "mode": "adapted",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
-      "note": "held at 88d104a35f until WP4 (research 29 R12): upstream removed Peek/placement and the 1/N stack the docks are built on; the docks move to ComposerBanner.Attachment, then this returns to copy"
+      "mode": "copy",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+      "note": "kept as a copy for NoticeText (upstream ThreadNow builds on it); bot-web never imports it (dockImports.test.ts)"
     },
     {
       "upstream": "components/chat/ComposerControl.tsx",
@@ -25,7 +24,7 @@
       "upstream": "components/chat/ComposerPrimaryActions.tsx",
       "local": "src/chat/ComposerPrimaryActions.tsx",
       "mode": "adapted",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
       "note": "the send and stop buttons as upstream (markup, classes, SVGs); the pending-action menu, stage backdrop art, compact-history toggle and dispatch logic dropped"
     },
     {
@@ -47,6 +46,13 @@
       "mode": "adapted",
       "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
       "note": "formatContextWindowTokens merged into ContextWindowMeter.tsx (the snapshot math is the adapter's contextWindow.ts)"
+    },
+    {
+      "upstream": "components/chat/ThreadNow.tsx",
+      "local": "src/chat/DockAlsoWaiting.tsx",
+      "mode": "adapted",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+      "note": "line style only (lineClassName, icon, cut text, inline action with its touch hit area), for the dock's \"Also waiting: … · Show\" line (research 29 WP4); not centred in the timeline's column, no NoticeText details popover"
     },
     {
       "upstream": "components/chat/TimelineUserMessageRow.tsx",
@@ -74,21 +80,21 @@
       "local": "src/chat/PendingApproval.tsx",
       "mode": "adapted",
       "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
-      "note": "docked presentation kept (research 29 arena A): upstream deleted ComposerPendingApprovalPanel.tsx (#26255) and shows approvals on timeline rows; with ComposerPendingApprovalActions.tsx, our approval rows and labels (bot-kit), Deny and Allow once visible, Always allow in the menu with its scope"
+      "note": "docked presentation kept (research 29 arena A): upstream deleted ComposerPendingApprovalPanel.tsx (#26255) and shows approvals on timeline rows; its whole, selectable command block (max-h-40, scrolls, never cut) taken, credentials masked in what is shown; with ComposerPendingApprovalActions.tsx, our approval rows and labels (bot-kit), Deny and Allow once visible, Always allow in the menu with its scope"
     },
     {
       "upstream": "components/chat/ComposerPendingApprovalActions.tsx",
       "local": "src/chat/PendingApproval.tsx",
       "mode": "adapted",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
-      "note": "merged into PendingApproval.tsx (see ComposerPendingApprovalPanel.tsx)"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+      "note": "merged into PendingApproval.tsx (see the TimelinePendingApprovalRow.tsx entry: ComposerPendingApprovalPanel.tsx is gone upstream); the More menu is MenuPopup width=\"content\" (#22566), our max width kept for long scoped labels on a phone"
     },
     {
       "upstream": "components/chat/ComposerPendingUserInputPanel.tsx",
       "local": "src/chat/PendingUserInput.tsx",
       "mode": "adapted",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
-      "note": "our question rows: lettered options as keys, free text in the card (the composer stays the chat's), Answer for what a tap can't finish"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+      "note": "our question rows (Cards.tsx QuestionFields): #23255's radio (OptionRadio, ported) or CheckboxMark first and the key in Kbd last, unpicked rows dimmed, the folded header's separator; lettered keys (digits are the composer's), free text in the card (the composer stays the chat's), Answer for what a tap can't finish"
     },
     {
       "upstream": "components/chat/WorkLog.tsx",
@@ -125,7 +131,7 @@
       "local": "src/components/AppRouteModal.tsx",
       "mode": "adapted",
       "commit": "29f33af7d7e81ced8d0c3098ea0fe0ff1895d6a7",
-      "note": "post-pin (T3 #24847; not at 88d104a35f, so `sync-ui check` says REMOVED upstream until the bump): onClose is a prop instead of useCloseAppModal (sidebar/mainAppLocation), env() safe areas instead of pt-safe/pb-safe, the full-screen phone layout switches at md (our phone, < 768px) instead of sm, no scale under reduced motion, Esc ignored while another layer (the palette, a dialog) is open above it, a className and test id on AppRouteModalClose"
+      "note": "post-pin (T3 #24847; newer than the 9e09926d97 pin, so `sync-ui check` lists it as POST-PIN until a bump reaches it): onClose is a prop instead of useCloseAppModal (sidebar/mainAppLocation), env() safe areas instead of pt-safe/pb-safe, the full-screen phone layout switches at md (our phone, < 768px) instead of sm, no scale under reduced motion, Esc ignored while another layer (the palette, a dialog) is open above it, a className and test id on AppRouteModalClose, an onBeforeClose that can hold a close (a page's unsaved edits)"
     },
     {
       "upstream": "components/ui/autocomplete.tsx",
@@ -190,6 +196,12 @@
     {
       "upstream": "components/DiffPanelShell.tsx",
       "local": "src/components/DiffPanelShell.tsx",
+      "mode": "copy",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
+    },
+    {
+      "upstream": "components/ui/draft-input.tsx",
+      "local": "src/components/draft-input.tsx",
       "mode": "copy",
       "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
@@ -276,14 +288,14 @@
       "upstream": "components/settings/ProviderInstanceCard.tsx",
       "local": "src/components/ProviderRow.tsx",
       "mode": "adapted",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
       "note": "the list row only (mode \"list\": the provider icon, name, status dot and \"headline · detail\" line, classes as upstream); the instance editor, switch, version advisories, accent colours and settings writes dropped; an action and an expandable body take the switch's place"
     },
     {
       "upstream": "components/settings/providerStatus.ts",
       "local": "src/components/ProviderRow.tsx",
       "mode": "adapted",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
       "note": "merged into ProviderRow.tsx: PROVIDER_STATUS_STYLES as upstream; getProviderSummary is bot-kit readiness providerRows (our checks, plain words)"
     },
     {
@@ -332,7 +344,7 @@
       "upstream": "components/settings/settingsLayout.tsx",
       "local": "src/components/settingsLayout.tsx",
       "mode": "adapted",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
       "note": "SettingsSection, SettingsRow, SettingsUnavailableGroup as upstream; the settings-search targets and the project/environment scope (inheritance, reset, inert permission control) dropped; `disabled` sets aria-disabled"
     },
     {
@@ -340,6 +352,20 @@
       "local": "src/components/sheet.tsx",
       "mode": "copy",
       "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
+    },
+    {
+      "upstream": "components/ui/sidebar.tsx",
+      "local": "src/components/sidebar.tsx",
+      "mode": "adapted",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+      "note": "SidebarInput and SidebarMenuButton (sidebarMenuButtonVariants) only, as upstream; no provider, rail, sheet or collapsed-only tooltip (shell design §1)"
+    },
+    {
+      "upstream": "components/sidebar/SidebarThreadHeader.tsx",
+      "local": "src/components/SidebarSearchHeader.tsx",
+      "mode": "adapted",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+      "note": "the search field and \"+\" as upstream, in OpenBots' words (Search Bots and messages, Clear search, New Bot) with a PlusIcon; no projects; result ids take a prefix; the \"+\" takes a test id and is left out without onNew (G1, shell design §1)"
     },
     {
       "upstream": "components/ui/skeleton.tsx",
@@ -375,14 +401,14 @@
       "upstream": "components/ui/toast.logic.ts",
       "local": "src/components/toast.logic.ts",
       "mode": "adapted",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
       "note": "shouldRenderThreadScopedToast dropped (it took T3 contracts' thread refs); the rest as upstream"
     },
     {
       "upstream": "components/ui/toast.tsx",
       "local": "src/components/toast.tsx",
       "mode": "adapted",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
       "note": "as upstream (ToastProvider top-right, AnchoredToastProvider, stacking, swipe, visible-time auto-dismiss); the thread-scoped filter (threadRef/threadId, useActiveThreadRefFromRoute: T3's router and composer-draft store) dropped, every toast shows; MorphIcon swapped for the same lucide-react icons"
     },
     {
@@ -435,8 +461,26 @@
       "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
+      "upstream": "hooks/useCommitOnBlur.ts",
+      "local": "src/hooks/useCommitOnBlur.ts",
+      "mode": "copy",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
+    },
+    {
       "upstream": "hooks/useCopyToClipboard.ts",
       "local": "src/hooks/useCopyToClipboard.ts",
+      "mode": "copy",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
+    },
+    {
+      "upstream": "hooks/useLiveRegion.ts",
+      "local": "src/hooks/useLiveRegion.ts",
+      "mode": "copy",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
+    },
+    {
+      "upstream": "hooks/useNowMinute.ts",
+      "local": "src/hooks/useNowMinute.ts",
       "mode": "copy",
       "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
@@ -457,7 +501,7 @@
       "upstream": "env.ts",
       "local": "src/lib/env.ts",
       "mode": "adapted",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
       "note": "isElectron is always false in bot-web"
     },
     {
@@ -473,10 +517,23 @@
       "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
+      "upstream": "rightPanelLayout.ts",
+      "local": "src/lib/rightPanelLayout.ts",
+      "mode": "copy",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
+    },
+    {
       "upstream": "components/Sidebar.motion.ts",
       "local": "src/lib/Sidebar.motion.ts",
       "mode": "copy",
       "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
+    },
+    {
+      "upstream": "lib/sidebarTree.ts",
+      "local": "src/lib/sidebarTree.ts",
+      "mode": "adapted",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+      "note": "the tree's aria-label is \"Roster\", not \"Threads\"; the rest verbatim (G1's rail and roster, DESIGN §4)"
     },
     {
       "upstream": "lib/softwareKeyboard.ts",

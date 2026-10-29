@@ -631,9 +631,9 @@ describe("push pipeline: a saved rule's use in a routine (saved rules step 4)", 
       pipeline.handleItem({ kind: "snapshot", projects: [project(machine)], threads: [thread()] });
       // A focused tab with attention on the Bot: a needs-you is held back, a rule's use is not.
       pipeline.setPresence([{ slug: "chief-of-staff", threadId: null, until: T0 + 45_000, attentionAt: T0 }]);
-      pipeline.handleRuleEvent({ type: "rule-sent", botId: "chief-of-staff", requestId: "req-1", at: iso(0), detail: "Send to sam@acme.example" });
+      pipeline.handleRuleEvent({ type: "rule-sent", botId: "chief-of-staff", requestId: "req-1", at: iso(0), detail: "Sent a message" });
       await pipeline.flush();
-      assert.deepEqual(sent.map((message) => [message.title, message.message]), [["Chief of Staff used a saved rule", "Send to sam@acme.example in a routine"]]);
+      assert.deepEqual(sent.map((message) => [message.title, message.message]), [["Chief of Staff used a saved rule", "Sent a message in a routine"]]);
       // The hourly limit (1) is used up: the next use still goes.
       pipeline.handleRuleEvent({ type: "rule-sent", botId: "chief-of-staff", requestId: "req-2", at: iso(1000), detail: "Fetch from docs.example.com" });
       await pipeline.flush();

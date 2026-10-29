@@ -6,7 +6,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { botChats, firstMessageTitle, handoffChatThreads, nextChatTitle, routineChatLinks, routineRunCandidates, type BotChat, type ChatLink } from "@open-bots/bot-kit/bots";
 import { randomUUID } from "@open-bots/bot-ui/lib/utils";
-import type { EnvironmentId } from "@open-bots/t3-adapter";
+import type { EnvironmentId, ModelRef } from "@open-bots/t3-adapter";
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
 import { t3 } from "../../connection/client";
@@ -166,13 +166,13 @@ const noControl = (): { readonly ok: false; readonly error: string } => ({ ok: f
 /** What a slug's Bot is, for an action (the directory's last read). */
 const botFor = lastBotRecord;
 
-/** Starts a side chat with the Bot ("New chat", "New chat 2", …): `{ threadId }`. */
-export async function startBotChat(slug: string, existingTitles: ReadonlyArray<string>): Promise<ActionResult<{ readonly threadId: string }>> {
+/** Starts a side chat with the Bot ("New chat", "New chat 2", …), on its model or `options.model`: `{ threadId }`. */
+export async function startBotChat(slug: string, existingTitles: ReadonlyArray<string>, options: { readonly model?: ModelRef } = {}): Promise<ActionResult<{ readonly threadId: string }>> {
   const control = launcherControlClient();
   if (control === null) return noControl();
   const known = botFor(slug);
   if (known === null) return { ok: false, error: `No Bot called “${slug}” on this server.` };
-  return actions.createChat({ environmentId: known.environmentId, control, record: known.record, title: nextChatTitle(existingTitles) });
+  return actions.createChat({ environmentId: known.environmentId, control, record: known.record, title: nextChatTitle(existingTitles), ...(options.model ? { model: options.model } : {}) });
 }
 
 /** The owner's Rename: the chat keeps that name, and never takes one from its first message. */

@@ -6,7 +6,7 @@
 import { alwaysAllowLabel, assessDestination, folderRelativeTarget, linkIdOf, waitingSince, type BotFeedRow, type DestinationView } from "@open-bots/bot-kit/chat";
 import { RULE_DAILY_CAP, visibleRuleBytes } from "@open-bots/bot-kit/control";
 import { DraftCard, ApprovalCard, ErrorCard, NextTimeOffer, PlanCard, QuestionCard, SecretCard } from "@open-bots/bot-ui/chat/Cards";
-import { AssistantBody, DayCaption, EventChip, OutcomeLine, PendingRow, StepList, UserBubble, WorkedToggle, type BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
+import { AssistantBody, DayCaption, EventChip, PeerCaption, OutcomeLine, PendingRow, StepList, UserBubble, WorkedToggle, type BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
 import { PendingApproval } from "@open-bots/bot-ui/chat/PendingApproval";
 import { PendingUserInput } from "@open-bots/bot-ui/chat/PendingUserInput";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
@@ -20,6 +20,7 @@ import { browserTimeZone, installZone, useRoutineClock } from "~/lib/routineCloc
 
 import { FirstRunRow, type FirstRunContext } from "./FirstRun";
 import { PrimaryOfferRow, type PrimaryOfferContext } from "./PrimaryOffer";
+import { StarterOfferRow, type StarterOfferContext } from "./StarterOffer";
 import { AttachmentStrip, HtmlArtifact } from "./Attachments";
 import { ChatLinkRow } from "./ChatLinkRow";
 import { ComputerShot } from "./ComputerShot";
@@ -89,6 +90,8 @@ export interface FeedActions {
   readonly firstRun?: FirstRunContext | null;
   /** The primary Bot's home chat while it offers Look ahead (PrimaryOffer.tsx); null elsewhere. */
   readonly primaryOffer?: PrimaryOfferContext | null;
+  /** A template Bot's home chat while it offers its paused starter routine (StarterOffer.tsx); null elsewhere. */
+  readonly starterOffer?: StarterOfferContext | null;
 }
 
 /**
@@ -310,16 +313,30 @@ export const FeedRowView = memo(function FeedRowView(props: {
   switch (row.kind) {
     case "caption":
       return <DayCaption text={row.text} />;
+    case "peers":
+      return <PeerCaption senders={row.senders.map((sender) => ({ ...(props.actions.handoffs?.identityOf(sender.id) ?? { shape: null, color: null }), name: sender.name }))} />;
     case "first-run":
       return <FirstRunRow bubble={row.bubble} context={props.actions.firstRun ?? null} />;
     case "offer":
-      return <PrimaryOfferRow context={props.actions.primaryOffer ?? null} environmentId={props.environmentId} proposals={props.actions.proposals ?? null} />;
+      return row.offer === "starter" ? (
+        <StarterOfferRow context={props.actions.starterOffer ?? null} environmentId={props.environmentId} proposals={props.actions.proposals ?? null} />
+      ) : (
+        <PrimaryOfferRow context={props.actions.primaryOffer ?? null} environmentId={props.environmentId} proposals={props.actions.proposals ?? null} />
+      );
     case "user":
       return (
-        <UserMessage environmentId={props.environmentId} last={props.lastUser === true} onDelete={row.local === "failed" ? () => controller.discardLocal(row.messageId) : undefined} onRetry={row.local === "failed" ? () => controller.retryLocal(row.messageId) : undefined} row={row} />
+        <UserMessage botName={bot.name} environmentId={props.environmentId} last={props.lastUser === true} onDelete={row.local === "failed" ? () => controller.discardLocal(row.messageId) : undefined} onRetry={row.local === "failed" ? () => controller.retryLocal(row.messageId) : undefined} row={row} />
       );
     case "assistant":
-      return inBot(<ReplyMessage environmentId={props.environmentId} newest={props.newestReply === true} row={row} />, "assistant-message");
+      return inBot(
+        <ReplyMessage
+          environmentId={props.environmentId}
+          mentions={row.mentions?.map((sender) => ({ ...(props.actions.handoffs?.identityOf(sender.id) ?? { shape: null, color: null }), name: sender.name }))}
+          newest={props.newestReply === true}
+          row={row}
+        />,
+        "assistant-message",
+      );
     case "worked":
       return inBot(<WorkedToggle controls={`steps-${row.runId}`} expanded={row.expanded} failed={row.failed} label={row.label} onToggle={() => controller.toggleRun(row.runId)} summary={foldSummary(row.steps)} />);
     case "steps":
@@ -833,8 +850,8 @@ export function Feed(props: {
       <div
         aria-busy={historyLoading || undefined}
         aria-label="Conversation"
-        // T3's top fade under the floating pill on desktop (calm-ui §1.3); the phone header keeps its solid canvas.
-        className="h-full overflow-y-auto overscroll-contain px-6 pt-16 [--workspace-titlebar-scroll-fade-height:4rem] md:topbar-scroll-fade max-md:px-4 max-md:pt-[calc(env(safe-area-inset-top)+80px)]"
+        // Under T3's header row on desktop (shell design §3); the phone header floats, with its solid canvas.
+        className="h-full overflow-y-auto overscroll-contain px-6 pt-6 max-md:px-4 max-md:pt-[calc(env(safe-area-inset-top)+80px)]"
         data-testid="chat-feed"
         onScroll={onScroll}
         ref={scroller}

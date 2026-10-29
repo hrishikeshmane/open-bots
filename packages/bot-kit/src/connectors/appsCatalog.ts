@@ -7,9 +7,11 @@
  *   recommendedCards(cards)             // ≤ 6 not yet connected: first-run, templates', one-tap, the feed's head
  *   filterCards(cards, { query, group }) // search name, line and category; a chip
  *   connectedCards(cards)               // "N connected" and Your apps (signed-out first)
+ *   appsListedHere({ status, entries, apps }) // what a new Bot's intro may name (bots/intro.ts)
  */
-import type { AppIcon, AvailableAppEntry, CatalogApp, CatalogRequirement, SignInMethod } from "../control/index.ts";
+import type { AppIcon, AvailableAppEntry, CatalogApp, CatalogRequirement, ExecutorStatus, SignInMethod } from "../control/index.ts";
 import { connectorApp } from "../chat/connectors.ts";
+import { appsHostProblem, MCP_PRESETS } from "./appsSetup.ts";
 
 // ---------------------------------------------------------------- chips (apps-v2 §1)
 
@@ -191,10 +193,13 @@ export const connectedCount = (cards: ReadonlyArray<AppCard>) => cards.filter((c
 /** Apps OpenBots puts first, in order (apps-v2 §1): OpenBot's first-run apps, templates' suggestions, the one-tap vendor apps. */
 export const RECOMMENDED_FIRST: ReadonlyArray<string> = ["gmail", "google-calendar", "notion", "linear", "slack", "google-drive", "airtable", "atlassian"];
 
+/** A card's app id: the preset's, the feed entry's or the added app's slug (what templates and RECOMMENDED_FIRST name). */
+export const cardAppId = (card: AppCard): string => card.preset?.id ?? card.entry?.id ?? card.app?.slug ?? card.key;
+
 /** Recommended (≤ 6, not yet connected): our list first, then the feed's hand-picked head (its first 45). */
 export function recommendedCards(cards: ReadonlyArray<AppCard>, { limit = 6, first = RECOMMENDED_FIRST }: { readonly limit?: number; readonly first?: ReadonlyArray<string> } = {}): Array<AppCard> {
   const open = cards.filter((card) => card.state === "connect" || card.state === "add" || card.state === "not_signed_in");
-  const idOf = (card: AppCard) => card.preset?.id ?? card.entry?.id ?? card.app?.slug ?? card.key;
+  const idOf = cardAppId;
   const picked: Array<AppCard> = [];
   for (const id of first) {
     const card = open.find((candidate) => idOf(candidate) === id);
@@ -205,6 +210,26 @@ export function recommendedCards(cards: ReadonlyArray<AppCard>, { limit = 6, fir
     if (!picked.includes(card)) picked.push(card);
   }
   return picked.slice(0, limit);
+}
+
+/**
+ * What Connect apps can offer on this install, for a new Bot's intro (bots/intro.ts `IntroAppsHere`),
+ * read the way Connect apps reads it: null when Executor's status is unknown (the read failed);
+ * `canRun` false when this computer can't run apps (`appsHostProblem`: nothing may be promised);
+ * `listed` its cards (`buildAppCards` over the feed, the apps added and the one-tap apps), or null
+ * while apps are off or a read failed (it lists the whole feed once they are on).
+ */
+export function appsListedHere(input: {
+  readonly status: ExecutorStatus | null;
+  readonly entries: ReadonlyArray<AvailableAppEntry> | null;
+  readonly apps: ReadonlyArray<CatalogApp> | null;
+}): { readonly canRun: boolean; readonly listed: ReadonlyArray<{ readonly id: string; readonly name: string }> | null } | null {
+  const { status } = input;
+  if (status === null) return null;
+  if (appsHostProblem(status) !== null) return { canRun: false, listed: [] };
+  if (status.configured !== true || !status.reachable || input.entries === null || input.apps === null) return { canRun: true, listed: null };
+  const cards = buildAppCards({ entries: input.entries, apps: input.apps, presets: MCP_PRESETS });
+  return { canRun: true, listed: cards.map((card) => ({ id: cardAppId(card), name: card.name })) };
 }
 
 /** A pasted address (the search box takes a URL too): the URL, or null. */

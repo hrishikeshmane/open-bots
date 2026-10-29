@@ -6,7 +6,10 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { APP_DIR, canonicalPath, coversHomeOrRoot, envPairs, envPathList, liveInstallDirs, liveT3Entries, nativeBinaryProblem, REPO_ROOT, wrappedNativeBinary } from "../paths.mjs";
+import { APP_DIR, canonicalPath, coversHomeOrRoot, envPairs, envPathList, liveInstallDirs, liveT3Entries, nativeVersionsDir, REPO_ROOT, wrappedNativeBinary } from "../paths.mjs";
+import { claudeInstallerDir, claudeNativeResolution } from "../nativeHints.mjs";
+import { codexNativeResolution } from "./codexVerify.mjs";
+import { findOnPath } from "./sandbox.mjs";
 
 export const DEFAULT_CONTROL_PORT = 4779;
 /** The T3 provider instance Bots run on (adapter: BOTS_PROVIDER_INSTANCE_ID). */
@@ -50,6 +53,79 @@ export const HOST_SECRET_DIRS = Object.freeze([
   path.join(".cache", "aws"),
   path.join(".cache", "snowflake"),
 ]);
+/**
+ * The user's browser profiles (sign-ins, cookies, saved passwords, history), relative to $HOME,
+ * for this platform: the Linux ones (native, Flatpak, Snap) everywhere, the macOS ones on darwin.
+ */
+export function browserProfileDirs(platform = process.platform) {
+  const linux = [
+    ".mozilla",
+    ".librewolf",
+    ".waterfox",
+    ".zen",
+    ".floorp",
+    ...["google-chrome", "google-chrome-beta", "google-chrome-unstable", "chromium", "BraveSoftware", "microsoft-edge", "microsoft-edge-beta", "microsoft-edge-dev", "vivaldi", "opera", "epiphany", "falkon", "qutebrowser"].map((name) => path.join(".config", name)),
+    ...["mozilla", "google-chrome", "chromium", "BraveSoftware", "microsoft-edge", "vivaldi", "opera"].map((name) => path.join(".cache", name)),
+    path.join(".local", "share", "epiphany"),
+    path.join(".local", "share", "qutebrowser"),
+    ...["org.mozilla.firefox", "com.google.Chrome", "org.chromium.Chromium", "com.brave.Browser", "com.microsoft.Edge", "com.vivaldi.Vivaldi", "com.opera.Opera", "io.gitlab.librewolf-community", "app.zen_browser.zen"].map((id) => path.join(".var", "app", id)),
+    path.join("snap", "firefox"),
+    path.join("snap", "chromium"),
+  ];
+  if (platform !== "darwin") return linux;
+  const support = path.join("Library", "Application Support");
+  return [
+    ...linux,
+    ...[path.join("Google", "Chrome"), path.join("Google", "Chrome Beta"), path.join("Google", "Chrome Canary"), "Chromium", "BraveSoftware", "Microsoft Edge", "Firefox", "Vivaldi", "com.operasoftware.Opera", "Arc", "Orion", "zen", "Floorp", "LibreWolf", "Waterfox"].map((name) => path.join(support, name)),
+    ...[path.join("Google", "Chrome"), "Chromium", "BraveSoftware", "Microsoft Edge", "Firefox", "Mozilla", "com.apple.Safari"].map((name) => path.join("Library", "Caches", name)),
+    path.join("Library", "Safari"),
+    path.join("Library", "Cookies"),
+    path.join("Library", "Containers", "com.apple.Safari"),
+    path.join("Library", "WebKit"),
+  ];
+}
+/**
+ * Shell and REPL histories (every command typed, often a token in one), relative to $HOME: the
+ * files and the dirs that hold them (fish's, nushell's, atuin's database, macOS's per-session ones).
+ */
+export const SHELL_HISTORY_PATHS = Object.freeze([
+  ".bash_history",
+  ".zsh_history",
+  ".zhistory",
+  ".histfile",
+  ".sh_history",
+  ".ksh_history",
+  ".history",
+  ".bash_sessions",
+  ".zsh_sessions",
+  ".python_history",
+  ".node_repl_history",
+  ".ts_node_repl_history",
+  ".psql_history",
+  ".mysql_history",
+  ".sqlite_history",
+  ".rediscli_history",
+  ".mongosh",
+  ".dbshell",
+  ".irb_history",
+  ".pry_history",
+  ".lesshst",
+  ".scala_history",
+  ".Rhistory",
+  ".histdb",
+  path.join(".local", "share", "fish"),
+  path.join(".config", "fish", "fish_history"),
+  path.join(".config", "nushell", "history.txt"),
+  path.join(".config", "nushell", "history.sqlite3"),
+  path.join(".local", "share", "atuin"),
+  path.join(".local", "share", "zsh"),
+  path.join(".local", "state", "zsh"),
+  path.join(".cache", "zsh"),
+  path.join(".julia", "logs"),
+  path.join(".ipython", "profile_default", "history.sqlite"),
+]);
+/** Browser profiles and shell histories, relative to $HOME (controlPaths `hostPrivatePaths`). */
+export const hostPrivatePaths = (platform = process.platform) => [...browserProfileDirs(platform), ...SHELL_HISTORY_PATHS];
 /**
  * HOST_SECRET_DIRS plus `$OPEN_BOTS_SECRET_DIRS` (paths.mjs envPathList: `:`-separated, each
  * relative to $HOME or absolute): the host's own secret and state folders, e.g. a wrapper's
@@ -174,25 +250,51 @@ export function hostClaudeTemps(env = process.env, { platform = process.platform
 }
 
 /**
- * The dirs to write-deny for the native binary a wrapper `codex` on `pathValue` runs (paths.mjs
- * wrappedNativeBinary): its own dir, or for a tool manager's layout the whole `tools/codex/`, so
- * no version dir (the next update's included) can be planted or swapped (review L2). None or one.
+ * The dirs to write-deny for a native binary (or a dir of versions, as given): for a version manager's layout (paths.mjs
+ * nativeVersionsDir) the dir of every version, so none (the next update's included) can be
+ * planted or swapped (review L2), else its own dir. Never one holding a home or the root.
  */
-function wrappedCodexOnPath(pathValue, home) {
-  for (const dir of String(pathValue ?? "").split(path.delimiter).filter(Boolean)) {
-    const file = path.join(dir, "codex");
-    try {
-      fs.accessSync(file, fs.constants.X_OK);
-    } catch {
+function nativeDenyDirs(files, homes) {
+  const dirs = [];
+  const held = [...new Set(homes.flatMap((home) => [path.resolve(home), canonicalPath(home)]))];
+  for (const file of files) {
+    if (typeof file !== "string") continue;
+    const versions = fs.existsSync(file) && fs.statSync(file).isDirectory() ? file : nativeVersionsDir(file);
+    const dir = versions !== null && fs.existsSync(versions) ? fs.realpathSync(versions) : fs.existsSync(file) ? path.dirname(fs.realpathSync(file)) : null;
+    if (dir === null || dir === path.parse(dir).root || held.some((home) => home === dir || home.startsWith(`${dir}${path.sep}`))) continue;
+    dirs.push(dir);
+  }
+  return dirs;
+}
+
+/**
+ * The native binaries to write-deny the dirs of: what `$OPEN_BOTS_CODEX_NATIVE` and
+ * `$OPEN_BOTS_CLAUDE_NATIVE` resolve to (nativeHints.mjs: a stale one's newest sibling version,
+ * the one a wrapper is seen to run; trusted ones only) and the hints themselves (their version
+ * layout outlives the version they name); unnamed, the one a wrapper `codex` on PATH is seen to
+ * run (paths.mjs wrappedNativeBinary).
+ */
+function nativeBinaryFiles(env, home, userHome) {
+  const codex = findOnPath("codex", env.PATH);
+  const files = [];
+  // Claude's in the user's own home, where the verify scripts and status look (its installer's versions too).
+  const claude = claudeNativeResolution(env, { home: userHome });
+  if (claude !== null && fs.existsSync(claudeInstallerDir(userHome))) files.push(claudeInstallerDir(userHome));
+  for (const [name, resolution] of [
+    ["OPEN_BOTS_CODEX_NATIVE", codexNativeResolution(env, { pathFile: codex, home })],
+    ["OPEN_BOTS_CLAUDE_NATIVE", claude],
+  ]) {
+    if (resolution === null) {
+      if (name === "OPEN_BOTS_CODEX_NATIVE" && codex !== null) files.push(wrappedNativeBinary(codex, "codex", { home }));
       continue;
     }
-    const native = wrappedNativeBinary(file, "codex", { home });
-    if (native === null) return [];
-    const versionDir = path.dirname(native);
-    const toolDir = path.dirname(versionDir);
-    return [path.basename(toolDir) === "codex" && path.basename(path.dirname(toolDir)) === "tools" ? toolDir : versionDir];
+    files.push(resolution.path);
+    // The hint's version layout, whatever was used: while it runs its realpath may sit elsewhere
+    // (a version dir that is a link), and the layout is where the next update (or a plant) lands.
+    // A refused hint (writable by others…) is not denied by its own dir: only its version layout.
+    if (path.isAbsolute(resolution.hint) && nativeVersionsDir(resolution.hint) !== null) files.push(resolution.hint);
   }
-  return [];
+  return files;
 }
 
 /** Every path the control API writes to, or names in the bots' deny rules. */
@@ -331,20 +433,18 @@ export function controlPaths(layout, { home = os.homedir(), env = process.env } 
     wrapperDirs: [...new Set(envPairs("OPEN_BOTS_HOME_POINTERS", env).filter(([, target]) => !coversHomeOrRoot(home, target)).map(([, target]) => path.resolve(home, target)))],
     /**
      * The dirs of the native binaries the host names (`$OPEN_BOTS_CODEX_NATIVE`,
-     * `$OPEN_BOTS_CLAUDE_NATIVE`, trusted ones only), or, unnamed, the one a wrapper `codex` on
-     * PATH is seen to run (its whole `tools/codex/` in a tool manager's layout): write-denied to
-     * Bots, so none can swap the binary a wrapper runs (review L3).
+     * `$OPEN_BOTS_CLAUDE_NATIVE`, as resolved: nativeBinaryFiles), or, unnamed, the one a wrapper
+     * `codex` on PATH is seen to run (the dir of every version in a tool manager's layout):
+     * write-denied to Bots, so none can swap the binary a wrapper runs (review L3).
      */
-    nativeBinaryDirs: [
-      ...new Set(
-        ["OPEN_BOTS_CODEX_NATIVE", "OPEN_BOTS_CLAUDE_NATIVE"]
-          .map((name) => (typeof env[name] === "string" ? env[name].trim() : ""))
-          .filter((file) => file !== "" && nativeBinaryProblem(file) === null)
-          .map((file) => path.dirname(fs.realpathSync(file)))
-          .concat(typeof env.OPEN_BOTS_CODEX_NATIVE === "string" && env.OPEN_BOTS_CODEX_NATIVE.trim() !== "" ? [] : wrappedCodexOnPath(env.PATH, serverHome)),
-      ),
-    ],
+    nativeBinaryDirs: [...new Set(nativeDenyDirs(nativeBinaryFiles(env, serverHome, home), homes))],
     hostSecretFiles: homes.flatMap((base) => HOST_SECRET_FILES.map((file) => path.join(base, file))),
+    /**
+     * The browser profiles and shell histories under every home (hostPrivatePaths): read-denied to
+     * Codex Bots' commands by name (codexReadDenies; the existing ones). Claude Bots' shells, with
+     * the dedicated $HOME, get the user's whole home hidden instead.
+     */
+    hostPrivatePaths: homes.flatMap((base) => hostPrivatePaths().map((rel) => path.join(base, rel))),
     /** Claude credential files Bots must never read (the bots dir's own and the user's). */
     credentialFiles: [path.join(layout.root, "claude-bots", ".credentials.json"), ...homes.map((base) => path.join(base, ".claude", ".credentials.json"))],
     /** The installed releases (`openbots setup`): denied to Bots for reads and writes (a Bot that could write the launcher's code would own its next start). */

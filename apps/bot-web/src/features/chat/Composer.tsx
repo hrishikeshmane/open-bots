@@ -9,8 +9,8 @@
  * that starts a run folds the keyboard so the reply shows (a steer or queue keeps it up).
  *
  * Attach (button, paste, drop; the same rules for all three, bot-kit files `attachmentRoute`):
- * images go to the model as images when its provider takes them; in a Bot's chat any other file
- * (25 MB; a video too: T3 uploads images only) is uploaded into the Bot's inbox/ when you send,
+ * GIF, JPEG, PNG and WebP images go to the model as images when its provider takes them; in a Bot's
+ * chat any other file (25 MB: a PDF, an SVG, a video) is uploaded into the Bot's inbox/ when you send,
  * and the message names each one on its own line (bot-kit files `withFileTrailers`). Up to 20 a
  * message (`MAX_FILES_PER_MESSAGE`, under T3's 100): past it a quiet toast, the first 20 kept.
  * Each shows as a thumbnail (an image), a poster frame (a video) or a chip, each removable.
@@ -19,8 +19,8 @@
  * listens the field is read-only (T3's voiceInputFreezesEditor), Send is hidden, and Cancel, the
  * status line and Done take the controls' row (T3 mobile's layout). Dictation only writes the draft.
  */
-import { composerKeyAction, composerPlaceholder, dispatchLabel, lastSentText, REDIRECT_PHONE_HINT, REDIRECT_SEND_LABEL, redirectPlaceholder, resolveDispatch, splitQuote, withQuote } from "@open-bots/bot-kit/chat";
-import { attachmentRoute, formatFileSize, MAX_FILES_PER_MESSAGE, withFileTrailers, withinFileCap, type FileEntry } from "@open-bots/bot-kit/files";
+import { composerKeyAction, composerPlaceholder, dispatchLabel, lastSentText, REDIRECT_SEND_LABEL, redirectDeniesLine, redirectPlaceholder, type RedirectTargets, resolveDispatch, splitQuote, withQuote } from "@open-bots/bot-kit/chat";
+import { attachmentRoute, formatFileSize, MAX_FILES_PER_MESSAGE, MODEL_IMAGE_ACCEPT, withFileTrailers, withinFileCap, type FileEntry } from "@open-bots/bot-kit/files";
 import { ComposerControl, ComposerControlIcon } from "@open-bots/bot-ui/chat/ComposerControl";
 import { ComposerSendButton, ComposerStopButton, StopGlyph } from "@open-bots/bot-ui/chat/ComposerPrimaryActions";
 import { ComposerSurface } from "@open-bots/bot-ui/chat/ComposerSurface";
@@ -32,7 +32,7 @@ import { Menu, MenuGroup, MenuGroupLabel, MenuPopup, MenuRadioGroup, MenuRadioIt
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@open-bots/bot-ui/components/tooltip";
 import { textDirection } from "@open-bots/bot-ui/lib/textDirection";
 import { cn, isMacPlatform } from "@open-bots/bot-ui/lib/utils";
-import { ChevronDownIcon, FileIcon, FileVideoIcon, PlayIcon, PlusIcon, ShieldAlertIcon, ShieldCheckIcon, SparklesIcon, XIcon } from "lucide-react";
+import { FileIcon, FileVideoIcon, PlayIcon, PlusIcon, ShieldAlertIcon, ShieldCheckIcon, SparklesIcon, XIcon } from "lucide-react";
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import type { UploadOutcome } from "../../lib/files";
@@ -85,14 +85,6 @@ const readDataUrl = (file: File) =>
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(file);
   });
-
-/**
- * The chips' chevron as T3's ComposerControlChevron drew it at "xs" (.3348). T3 dropped it
- * (#25869); research 29 WP1 decides whether ours go too.
- */
-function ControlChevron() {
-  return <ChevronDownIcon aria-hidden="true" className="size-3 shrink-0 text-current opacity-50" data-composer-control-chevron strokeWidth={2.25} />;
-}
 
 function IconButton(props: { readonly label: string; readonly className?: string | undefined; readonly children?: ReactNode } & React.ComponentProps<"button">) {
   const { label, className, children, ...rest } = props;
@@ -247,6 +239,8 @@ export const Composer = memo(forwardRef<
      * The hint, the send button's label and its steer glyph say so; ⌘↵ still queues.
      */
     readonly redirecting?: boolean | undefined;
+    /** What a redirect's send denies and leaves waiting (bot-kit `RedirectTargets`): the hint's words. */
+    readonly redirectTargets?: RedirectTargets | undefined;
     /** Shown above the input (editing a draft, queued messages). */
     readonly above?: ReactNode | undefined;
     /**
@@ -511,7 +505,7 @@ export const Composer = memo(forwardRef<
     if (files.current) files.current.value = "";
     // Where each goes, in order (bot-kit attachmentRoute), then the first ones under the cap.
     let imageBytesHeld = images.reduce((total, image) => total + image.sizeBytes, 0);
-    const accepted: Array<{ readonly file: File; readonly route: "image" | "image-inbox" | "video-inbox" | "inbox" }> = [];
+    const accepted: Array<{ readonly file: File; readonly route: "image" | "image-inbox" | "video-inbox" | "inbox"; readonly mimeType: string }> = [];
     let refusal: string | null = null;
     for (const file of picked) {
       const route = attachmentRoute(file, { canAttachImages: props.canAttachImages, canUpload: props.onUploadFile !== undefined, imageBytesHeld });
@@ -520,15 +514,16 @@ export const Composer = memo(forwardRef<
         continue;
       }
       if (route.kind === "image") imageBytesHeld += file.size;
-      accepted.push({ file, route: route.kind === "image" ? "image" : route.thumbnail === "image" ? "image-inbox" : route.thumbnail === "video" ? "video-inbox" : "inbox" });
+      accepted.push({ file, route: route.kind === "image" ? "image" : route.thumbnail === "image" ? "image-inbox" : route.thumbnail === "video" ? "video-inbox" : "inbox", mimeType: route.kind === "image" ? route.mimeType : file.type });
     }
     const { kept, dropped } = withinFileCap(images.length + docs.length, accepted);
     if (refusal !== null) setImageError(refusal);
     if (dropped > 0) toast({ title: `Up to ${MAX_FILES_PER_MESSAGE} files a message`, description: `Kept the first ${MAX_FILES_PER_MESSAGE}.` });
     const nextDocs: PendingFile[] = [];
     const next: Image[] = [];
-    for (const { file, route } of kept) {
-      if (route === "image") next.push({ name: file.name, mimeType: file.type, sizeBytes: file.size, dataUrl: await readDataUrl(file) });
+    for (const { file, route, mimeType } of kept) {
+      // T3's type for an untyped image (a drag from another app), so its data URL says it too.
+      if (route === "image") next.push({ name: file.name, mimeType, sizeBytes: file.size, dataUrl: await readDataUrl(mimeType === file.type ? file : new File([file], file.name, { type: mimeType, lastModified: file.lastModified })) });
       else nextDocs.push({ id: nextFileId++, file, entry: null, thumbnail: route === "image-inbox" ? "image" : route === "video-inbox" ? "video" : null });
     }
     if (next.length > 0) setImages((current) => [...current, ...next]);
@@ -539,7 +534,7 @@ export const Composer = memo(forwardRef<
   // a shortened name already ends in one ("Steer Chief of St…", never "St……").
   const placeholder = props.disabled
     ? (props.disabledReason ?? "Offline")
-    : (props.placeholder ?? (redirecting ? redirectPlaceholder(props.botName, props.phone ? 12 : 48) : composerPlaceholder(props.botName, dispatch, props.phone ? 12 : 48).replace(/…{2,}$/u, "…")));
+    : (props.placeholder ?? (redirecting ? redirectPlaceholder(props.botName, props.phone ? 12 : 48, props.redirectTargets) : composerPlaceholder(props.botName, dispatch, props.phone ? 12 : 48).replace(/…{2,}$/u, "…")));
   const showStop = props.running;
   const sendLabel = redirecting ? REDIRECT_SEND_LABEL : dispatchLabel(dispatch);
   const sendTitle = props.running
@@ -548,7 +543,8 @@ export const Composer = memo(forwardRef<
 
   const fileInput = (
     <input
-      accept={props.onUploadFile ? undefined : "image/*"}
+      // A Bot's chat takes any file (a PDF, a video…: into its inbox/); elsewhere only T3's image types.
+      accept={props.onUploadFile ? undefined : MODEL_IMAGE_ACCEPT}
       className="hidden"
       data-testid="composer-file-input"
       multiple
@@ -731,11 +727,10 @@ export const Composer = memo(forwardRef<
                 >
                   <ComposerControlIcon icon={SparklesIcon} size="xs" />
                   {props.model?.label}
-                  {(props.model?.choices.length ?? 0) > 1 ? <ControlChevron /> : null}
                 </ComposerControl>
               }
             />
-            <MenuPopup align="start" side="top">
+            <MenuPopup align="end" side="top">
               <MenuGroup>
                 <MenuGroupLabel>{props.model.provider ?? "Model"}</MenuGroupLabel>
                 <MenuRadioGroup
@@ -761,7 +756,7 @@ export const Composer = memo(forwardRef<
       <DictateMic disabled={props.disabled} onStart={() => void dictation.start()} phase={dictation.state.phase} size={props.phone || (!modelChip && props.runtimeLocked) ? "md" : "sm"} />
     ) : null;
   const sendControls = (
-    <span className="ms-auto flex items-center gap-1">
+    <span className="flex items-center gap-1">
       {props.running && text.trim() && !props.placeholder && !props.phone ? (
         <span className="me-1 hidden text-2xs text-faint lg:inline">
           ↵ {sendLabel.toLowerCase()} · {mod}↵ {dispatchLabel(alternate).toLowerCase()}
@@ -800,10 +795,11 @@ export const Composer = memo(forwardRef<
   };
   // A phone has no keyboard hint and no ⌘↵: once words are typed (the placeholder is gone), one quiet
   // line says a send denies the waiting cards, so a card that lands mid-typing is never denied unseen.
+  // On any width it names the request when a send leaves another card waiting (review WP4 r1).
   const redirectHint =
-    redirecting && props.phone && (text.trim() !== "" || images.length > 0 || docs.length > 0) ? (
-      <div className="px-2.5 pt-0.5 pb-1 text-xs text-muted-foreground" data-testid="composer-redirect-hint">
-        {REDIRECT_PHONE_HINT}
+    redirecting && (props.phone || (props.redirectTargets?.leaves ?? 0) > 0) && (text.trim() !== "" || images.length > 0 || docs.length > 0) ? (
+      <div className="truncate px-2.5 pt-0.5 pb-1 text-xs text-muted-foreground" data-testid="composer-redirect-hint">
+        {redirectDeniesLine(props.redirectTargets)}
       </div>
     ) : null;
   // Under the composer, the room's "Goes to …" (props.footer): one quiet line, outside the surface.
@@ -896,7 +892,6 @@ export const Composer = memo(forwardRef<
               <PlusIcon />
             </IconButton>
           ) : null}
-          {modelChip}
           {/* A Bot always asks first: its chat header says so, and a menu that can't change it is gone
               (simplify-v04 change 2). A raw chat's mode is a real choice, so it keeps the menu. */}
           {props.runtimeLocked ? null : (
@@ -906,7 +901,6 @@ export const Composer = memo(forwardRef<
                   <ComposerControl aria-label={`Approvals: ${modeLabel}`} className="text-muted-foreground hover:text-foreground" data-testid="mode-chip" size="xs">
                     <ComposerControlIcon icon={ModeIcon} size="xs" />
                     {modeLabel}
-                    <ControlChevron />
                   </ComposerControl>
                 }
               />
@@ -924,7 +918,11 @@ export const Composer = memo(forwardRef<
               </MenuPopup>
             </Menu>
           )}
-          {sendControls}
+          {/* The model sits with Send on the right, as T3 groups them (#25869). */}
+          <span className="ms-auto flex min-w-0 items-center gap-1">
+            {modelChip}
+            {sendControls}
+          </span>
         </div>
         )}
         {fileInput}

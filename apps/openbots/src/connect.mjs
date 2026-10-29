@@ -9,9 +9,13 @@
 //   3. the rebuilt loopback link opened in this computer's browser (printed only with --print);
 //   4. in the foreground: a dropped tunnel comes back with backoff (1, 3, 10, 30 s), Ctrl-C closes
 //      it and stops nothing on the remote.
-// The pairing code and the launcher token never reach this terminal or an argv: they ride the ssh
-// channel's stdout into this process and go to the browser only (T3 redacts its ssh errors the same
-// way, command.ts redactSshErrorOutput). Node built-ins only (plus browser.mjs and paths.mjs, built-ins
+// The launcher's master token never leaves the remote: `pair --json` carries a one-time, 60-second
+// ticket for it (control/tickets.mjs), which the web app swaps for the token over the forwarded
+// launcher API. The pairing code and that ticket ride the ssh channel's stdout into this process
+// and are never printed (unless --print), but they do reach an argv: the browser opener's
+// (`open`/`xdg-open <link>`), readable by other local users while it runs, which is why the link
+// holds only one-time, short-lived secrets (T3 redacts its ssh errors the same way, command.ts
+// redactSshErrorOutput). Node built-ins only (plus browser.mjs and paths.mjs, built-ins
 // too), so `npm run pack` can ship it as one file (dist/openbots-connect.mjs) for a Mac with nothing
 // installed but Node and ssh.
 import { spawn } from "node:child_process";
@@ -26,14 +30,14 @@ export const CONNECT_USAGE = (cli) => `Usage: ${cli} [user@]host [--remote-home 
 From this computer, reach OpenBots on another one over SSH: it starts OpenBots there if it's
 stopped, forwards its three ports to the same ports here (127.0.0.1 only) and opens a one-time
 pairing link in your browser. It stays in the foreground; Ctrl-C disconnects (OpenBots keeps
-running there). Needs Node and the system ssh here, OpenBots installed there (\`npx openbots\`).
+running there). Needs Node and the system ssh here, OpenBots installed there (from the release file).
 
   host                  anything ssh takes: user@host, or a Host from ~/.ssh/config
   --remote-home DIR     the install's state folder there, when it isn't the default (~/.openbots)
                         and the remote's \`openbots\` command doesn't already point at it; quote a
                         ~ path so this shell leaves it alone: --remote-home '~/my-openbots'
   --print               print the link and a QR code instead of opening a browser (the link is a
-                        secret for 15 minutes: one use)
+                        secret: one use, within a minute)
   -h, --help            this text`;
 
 /** The line the remote script prints before its JSON (a login shell may print anything before it). */
@@ -173,15 +177,17 @@ export function pairingFromRemote(line) {
   const fragmentKeys = [...fragment.keys()];
   const control = url.searchParams.get("control");
   const token = fragment.get("token");
-  const controlToken = fragment.get("controlToken");
+  const controlTicket = fragment.get("controlTicket");
+  // An OpenBots there from before tickets puts its master token in the link: never open that.
+  if (fragment.has("controlToken")) throw new Error("the remote's OpenBots puts its launcher token in the pairing link (an older version): update OpenBots there");
   const problems = [
     url.protocol === "http:" && url.hostname === "127.0.0.1" && Number(url.port) === ports.web && url.pathname === "/pair" ? null : "not this install's loopback /pair page",
     url.searchParams.get("host") === serverUrl ? null : "its server is not the reported one",
     control === null || control === controlUrl ? null : "its launcher API is not the reported one",
     query.every((key) => key === "host" || key === "control") && new Set(query).size === query.length ? null : "unexpected query parameters",
-    fragmentKeys.every((key) => key === "token" || key === "controlToken") && new Set(fragmentKeys).size === fragmentKeys.length ? null : "unexpected fragment parameters",
+    fragmentKeys.every((key) => key === "token" || key === "controlTicket") && new Set(fragmentKeys).size === fragmentKeys.length ? null : "unexpected fragment parameters",
     token !== null && TOKEN.test(token) ? null : "no usable pairing code",
-    (control === null) === (controlToken === null) && (controlToken === null || TOKEN.test(controlToken)) ? null : "no usable launcher token",
+    (control === null) === (controlTicket === null) && (controlTicket === null || TOKEN.test(controlTicket)) ? null : "no usable launcher ticket",
   ].filter(Boolean);
   if (problems.length > 0) throw new Error(`the remote's pairing link is unexpected: ${problems.join("; ")}`);
   return {
@@ -189,7 +195,7 @@ export function pairingFromRemote(line) {
     serverUrl,
     controlUrl: control === null ? null : controlUrl,
     token,
-    controlToken,
+    controlTicket,
     environmentId: typeof line.environmentId === "string" ? line.environmentId : null,
     version: typeof line.openbots === "string" ? line.openbots : null,
     home: typeof line.home === "string" ? line.home : null,
@@ -199,7 +205,7 @@ export function pairingFromRemote(line) {
 
 /** The link for this computer's browser: the launcher's own shape (bin/openbots.mjs mintPairingLink). */
 export function localLink(pairing) {
-  const control = pairing.controlUrl === null ? { query: "", fragment: "" } : { query: `&control=${encodeURIComponent(pairing.controlUrl)}`, fragment: `&controlToken=${pairing.controlToken}` };
+  const control = pairing.controlUrl === null ? { query: "", fragment: "" } : { query: `&control=${encodeURIComponent(pairing.controlUrl)}`, fragment: `&controlTicket=${pairing.controlTicket}` };
   return `http://127.0.0.1:${pairing.ports.web}/pair?host=${encodeURIComponent(pairing.serverUrl)}${control.query}#token=${pairing.token}${control.fragment}`;
 }
 
@@ -207,8 +213,8 @@ export function localLink(pairing) {
 export function redact(text, secrets = []) {
   let out = String(text);
   for (const secret of secrets) if (typeof secret === "string" && secret.length >= 6) out = out.split(secret).join("[redacted]");
-  out = out.replace(/("(?:access_token|bearerToken|credential|pairingToken|token|controlToken|link)"\s*:\s*")[^"]+(")/giu, "$1[redacted]$2");
-  return out.replace(/((?:^|[#&?\s])(?:token|controlToken)=)[^&\s"']+/giu, "$1[redacted]");
+  out = out.replace(/("(?:access_token|bearerToken|credential|pairingToken|token|controlToken|controlTicket|link)"\s*:\s*")[^"]+(")/giu, "$1[redacted]$2");
+  return out.replace(/((?:^|[#&?\s])(?:token|controlToken|controlTicket)=)[^&\s"']+/giu, "$1[redacted]");
 }
 
 /** The ports in `ports` (an object) that this computer's 127.0.0.1 can't bind now. */
@@ -267,7 +273,7 @@ const lastLines = (text, count = 4) =>
 /** One plain line for a remote run that failed. */
 function remoteFailure(target, result, secrets) {
   const stderr = redact(result.stderr, secrets);
-  if (/openbots-connect: not-installed/.test(stderr)) return `OpenBots isn't installed on ${target} (no \`openbots\` command there): run \`npx openbots\` there once, or pass --remote-home <its state folder>`;
+  if (/openbots-connect: not-installed/.test(stderr)) return `OpenBots isn't installed on ${target} (no \`openbots\` command there): install it there from the release file once (\`npx --yes --package=./openbots-<version>.tgz openbots\`), or pass --remote-home <its state folder>`;
   const noHome = stderr.match(/openbots-connect: no-home (.*)/);
   if (noHome) return `no OpenBots install at ${noHome[1].trim()} on ${target}: --remote-home names the install's state folder there (quote a ~ path: --remote-home '~/my-openbots')`;
   if (result.code === 255 || result.code === null) return `could not reach ${target} over ssh: ${lastLines(stderr) || "no answer"}`;
@@ -365,7 +371,7 @@ export async function connectMain(argv, deps = {}) {
     } catch (error) {
       return fail(redact(error.message));
     }
-    secrets = [pairing.token, pairing.controlToken];
+    secrets = [pairing.token, pairing.controlTicket];
     const { ports } = pairing;
     say(`OpenBots ${pairing.version ?? "?"} on ${target}${pairing.home ? ` (${pairing.home})` : ""}: web app :${ports.web}, server :${ports.server}, launcher API :${ports.control}`);
     const portList = `${ports.web}, ${ports.server} and ${ports.control}`;
@@ -395,7 +401,7 @@ export async function connectMain(argv, deps = {}) {
         say(`forwarding 127.0.0.1:${portList} to ${target} over ssh`);
         const link = localLink(pairing);
         if (launcher === null) {
-          say(`open this link in a browser on this computer (one use, valid ${pairing.expiresIn}):`);
+          say(`open this link in a browser on this computer (one use, ${pairing.controlUrl === null ? `valid ${pairing.expiresIn}` : "within a minute"}):`);
           out.write(`${link}\n`);
           if (qr) out.write(`${await qr(link)}\n`);
         } else if (await openInBrowser(link, launcher.command, { spawnImpl, env })) {

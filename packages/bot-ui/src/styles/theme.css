@@ -155,6 +155,11 @@
   /* ---- geometry and layers (shared with T3's primitives) ---- */
   --radius: 0.5rem;
   --control-radius: 0.5rem;
+  /* T3's sidebar geometry (components/sidebar.tsx, SidebarSearchHeader.tsx). */
+  --sidebar-content-inset: 0.5rem;
+  --sidebar-control-gap: 0.5rem;
+  --sidebar-icon-color: color-mix(in srgb, var(--sidebar-muted-foreground) 85%, var(--sidebar));
+  --sidebar-row-content-inset: 0.625rem;
   --command-shell-inset: 0.5rem;
   --command-content-inset: 1rem;
   --floating-content-inset: 0.75rem;
@@ -167,6 +172,8 @@
 
   /* ---- app layout (docs/hld/mockup.html) ---- */
   --roster-width: 264px;
+  /* The sidebar collapsed to avatars (shell design §4): a 36px face and its badge in a 48px square. */
+  --rail-width: 64px;
   --details-width: 280px;
   --drawer-width: 340px;
   --topbar-height: 52px;
@@ -851,6 +858,22 @@
   transition-property: opacity, scale;
   transition-duration: var(--duration-enter), var(--duration-spring);
   transition-timing-function: var(--ease-out), var(--ease-spring);
+  @starting-style {
+    opacity: 0;
+    scale: var(--motion-pop-from);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition-property: opacity;
+  }
+}
+
+/* The Bot's 👍 landing on your message (DESIGN §6, chat/FeedRows BotReactionPill): a quick pop from
+   --motion-pop-from with its fade, both --duration-release on --ease-out. Reduced motion: the
+   fade only. */
+@utility reaction-pop {
+  transition-property: opacity, scale;
+  transition-duration: var(--duration-release);
+  transition-timing-function: var(--ease-out);
   @starting-style {
     opacity: 0;
     scale: var(--motion-pop-from);

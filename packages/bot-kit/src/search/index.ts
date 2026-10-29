@@ -2,7 +2,7 @@
  * Fuzzy matching for the command palette and other quick pickers. Pure and small: every query
  * word must match one of the fields, as a substring, or (in the first field, the title) as a
  * subsequence ("cos" finds "Chief of Staff", "inbtri" finds "Inbox Triage"); the score ranks
- * exact and prefix matches over word starts over substrings over scattered letters, and earlier
+ * exact matches over whole words over prefixes over word starts over substrings over scattered letters, and earlier
  * fields (the title) over later ones (keywords, group).
  *
  *   const score = fuzzyScore("cos", ["Chief of Staff", "bot daily"]);   // number, or null for no match
@@ -24,21 +24,21 @@ const isBoundary = (text: string, index: number) => index === 0 || BOUNDARY.test
 
 /**
  * One query word against one normalized field: higher is better, null when it does not match.
- *   1000 the whole field · 800 field prefix · 600 + a word start · 400 a substring ·
- *   up to ~300 for a subsequence (word starts and runs of consecutive letters score more).
+ *   1000 the whole field · 900 the field's first word · 850 + a whole word elsewhere ("auth" in
+ *   "use auth" beats "author": T3 #24032) · 800 + a field prefix · 600 + a word start ·
+ *   400 a substring · up to ~300 for a subsequence (word starts and runs of consecutive letters score more).
  */
 export function wordScore(word: string, field: string, subsequences = true): number | null {
   if (word === "" || field === "") return null;
   if (field === word) return 1000;
-  if (field.startsWith(word)) return 800 + Math.min(word.length, 50);
-  let index = field.indexOf(word);
-  let substring = index === -1 ? null : 400;
-  while (index !== -1) {
-    if (isBoundary(field, index)) {
-      substring = 600 + Math.min(word.length, 50);
-      break;
-    }
-    index = field.indexOf(word, index + 1);
+  const bonus = Math.min(word.length, 49);
+  let substring: number | null = null;
+  for (let index = field.indexOf(word); index !== -1; index = field.indexOf(word, index + 1)) {
+    const end = index + word.length;
+    const whole = end === field.length || BOUNDARY.test(field[end]!);
+    const score = index === 0 ? (whole ? 900 : 800 + bonus) : isBoundary(field, index) ? (whole ? 850 + bonus : 600 + bonus) : 400;
+    if (substring === null || score > substring) substring = score;
+    if (score >= 900) break;
   }
   if (substring !== null || !subsequences) return substring;
   // Subsequence: prefer word starts and runs; the plain left-most walk finds any match it missed.
@@ -109,7 +109,10 @@ export {
   messageResults,
   parsePaletteQuery,
   plainSnippet,
+  snippetWindow,
   type MessageResult,
   type PaletteQuery,
   type SearchBot,
 } from "./messages.ts";
+export { matchBots, OVERVIEW_MESSAGE_LIMIT, searchOverview, seeAllTarget, type SearchOverview, type SeeAllTarget } from "./overview.ts";
+export { nextShownOrder, visibleResults, type SettledResults, type ShownOrder } from "./stable.ts";

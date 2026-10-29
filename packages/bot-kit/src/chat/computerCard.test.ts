@@ -13,6 +13,7 @@ import type { ThreadChatView } from "@open-bots/t3-adapter/types";
 import { describe, expect, it } from "vite-plus/test";
 
 import { COMPUTER_CONFIRM_NO_SUMMARY, COMPUTER_CONFIRM_TITLE, createBotFeedDeriver, type BotFeedRow } from "./feed.ts";
+import { isoAt } from "./format.ts";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const recorded = JSON.parse(fs.readFileSync(path.join(repo, "packages/t3-adapter/src/testdata/fake-approvals.json"), "utf8")) as { stream: unknown[] };
@@ -138,5 +139,24 @@ describe("the computer's confirm card", () => {
     const done = stepsOf(withNavigate(chatFor("claude", { token: TOKEN, summary: SUMMARY }, "accept"), "completed"));
     expect(done).toContain("Went to shop.example/cart");
     expect(done).not.toContain("Asked to open shop.example/cart");
+  });
+});
+
+describe("a browser call while the computer is off", () => {
+  // The Bot called preview_status after Off: Claude 2.1.312 answers "No such tool available" (it dropped
+  // the server), older Claude the server's "The computer is off for this Bot."; T3 keeps only "failed".
+  const base = chatFor("claude", { token: TOKEN, summary: SUMMARY }, "accept");
+  const chat = { ...base, items: base.items.map((item) => (item.kind === "tool" ? { ...item, toolName: "mcp__computer__preview_status", toolSource: null, input: { kind: "object", value: {} }, outputFailed: true } : item)) } as unknown as ThreadChatView;
+  const startedAt = Date.parse(chat.items.find((item) => item.kind === "tool")!.startedAt!);
+  const labels = (computerOffSince: string | null) =>
+    createBotFeedDeriver()(chat, { expandedRunIds: new Set(chat.runs.map((run) => run.id)), now: Date.parse("2026-10-14T12:00:00Z"), locale: "en-US", timeZone: "UTC", approvalGate: null, computerOffSince })
+      .filter((row) => row.kind === "steps")
+      .flatMap((row) => (row as { readonly steps: ReadonlyArray<{ readonly label: string }> }).steps.map((step) => step.label));
+
+  it("reads Tried to use its computer, which is off, once the launcher says it was off by then", () => {
+    expect(labels(isoAt(startedAt - 1000))).toContain("Tried to use its computer, which is off");
+    // Not off (or off only later): the plain failed step.
+    expect(labels(null)).toContain("Checked the browser");
+    expect(labels(isoAt(startedAt + 60_000))).not.toContain("Tried to use its computer, which is off");
   });
 });

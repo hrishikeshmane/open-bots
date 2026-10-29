@@ -1,3 +1,5 @@
+import { TooltipProvider } from "@open-bots/bot-ui/components/tooltip";
+import { attachSidebarTree, SIDEBAR_TREE_PROPS } from "@open-bots/bot-ui/lib/sidebarTree";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 
 import { registry } from "../../features";
@@ -6,16 +8,23 @@ import { SidebarHeader } from "./Toolbar";
 
 /**
  * Left column (the roster on desktop/tablet, the home screen on phones).
- * The header is the brand row, or the phone home bar (toolbar items, see
- * Toolbar.tsx). Everything else comes from registered sidebar sections:
- *   top     under the brand row (e.g. "new Bot")
+ * On phones the header is the home bar (toolbar items, see Toolbar.tsx); desktop
+ * and tablet have no brand row (shell design §1). Everything else comes from
+ * registered sidebar sections:
+ *   top     the header's place (the Search field and "+", the phone's search entry)
  *   main    the scrolling list (roster sections, T3 threads…)
- *   footer  pinned to the bottom (connection, account, settings)
+ *   footer  pinned to the bottom (the owner row)
  * Settings opens as a modal over it (its nav is the modal's), so the roster never swaps out.
+ *
+ * The rail (shell design §4, `sidebarForm` "rail"): the same sections in their rail form (each
+ * reads `useShell().sidebarForm`: avatars only, the "+" and your avatar at the bottom), the list a
+ * tree with roving focus (T3's sidebarTree: ↑/↓, Home/End, one Tab stop), and the open form's
+ * header kept mounted but `inert` and hidden (T3's collapsed sidebar), so a query survives.
  */
 export function Sidebar() {
-  const { mode } = useShell();
+  const { mode, sidebarForm } = useShell();
   const phone = mode === "phone";
+  const rail = sidebarForm === "rail";
   return (
     <nav
       aria-label="Roster"
@@ -23,25 +32,52 @@ export function Sidebar() {
         "group/sidebar flex h-full min-h-0 flex-col text-sidebar-foreground",
         phone ? "bg-canvas pt-[calc(env(safe-area-inset-top)+10px)] pb-[calc(env(safe-area-inset-bottom)+16px)]" : "bg-sidebar surface-grain px-2 pt-3 pb-2.5",
       )}
+      data-form={sidebarForm}
       data-testid="sidebar"
     >
       <SidebarHeader />
-      {registry.sidebar.top.map((section) => (
-        <section.component key={section.id} />
-      ))}
-      <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", phone ? "mt-2 px-2" : "mt-3")}>
-        {registry.sidebar.main.map((section) => (
+      {/* In the rail the header stays mounted (a query and its caret survive ⌘B) but out of reach. */}
+      <div className={rail ? "hidden" : "contents"} hidden={rail} inert={rail}>
+        {registry.sidebar.top.map((section) => (
           <section.component key={section.id} />
         ))}
       </div>
-      {/* Phones show these in the account sheet (Toolbar.tsx) instead. */}
-      {phone ? null : (
-        // No rule above it (Grok): the avatar and the Connect apps pill sit on the sidebar itself.
-        <div className="mt-auto grid min-w-0 grid-cols-1 gap-0.5 pt-2">
-          {registry.sidebar.footer.map((section) => (
-            <section.component key={section.id} />
-          ))}
-        </div>
+      {rail ? (
+        // T3's tooltip timing for its sidebar rows: a quick first one, the next at once.
+        <TooltipProvider closeDelay={0} delay={150} timeout={400}>
+          <div
+            {...SIDEBAR_TREE_PROPS}
+            className="-mx-2 flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto overscroll-contain px-2 pt-0.5 outline-none [scrollbar-width:none]"
+            data-testid="rail"
+            ref={attachSidebarTree}
+          >
+            {registry.sidebar.main.map((section) => (
+              <section.component key={section.id} />
+            ))}
+          </div>
+          <div className="mt-auto flex flex-col items-center gap-2 pt-2">
+            {registry.sidebar.footer.map((section) => (
+              <section.component key={section.id} />
+            ))}
+          </div>
+        </TooltipProvider>
+      ) : (
+        <>
+          <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", phone ? "mt-2 px-2" : "mt-3")}>
+            {registry.sidebar.main.map((section) => (
+              <section.component key={section.id} />
+            ))}
+          </div>
+          {/* Phones show these in the account sheet (Toolbar.tsx) instead. */}
+          {phone ? null : (
+            // No rule above it (Grok): the owner row sits on the sidebar itself.
+            <div className="mt-auto grid min-w-0 grid-cols-1 gap-0.5 pt-2">
+              {registry.sidebar.footer.map((section) => (
+                <section.component key={section.id} />
+              ))}
+            </div>
+          )}
+        </>
       )}
     </nav>
   );

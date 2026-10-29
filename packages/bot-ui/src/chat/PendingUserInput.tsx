@@ -2,13 +2,13 @@
  * A question the Bot asks, docked above the composer (simplify-v04 change 5). Adapted by hand from
  * T3's ComposerPendingUserInputPanel.tsx: a header row that folds the question away (so a tall one
  * stops covering the chat; the next question opens again), `1/N`, a quiet dismiss, the options in
- * a bounded scroll, and a single-choice question answered on a tap. Ours: the lettered options
- * (A, B, C… as keys, bot-kit questions), free text in the card (our composer stays the chat's,
+ * a bounded scroll, a single-choice question answered on a tap, and (#23255) each option's radio or
+ * checkbox with its key aligned at the end. Ours: lettered keys (A, B, C…, bot-kit questions), free text in the card (our composer stays the chat's,
  * for "no, do X instead"), and Answer for anything a tap can't finish (multi-select, several
  * questions, typed text).
  */
 import type { ChatAnswers } from "@open-bots/t3-adapter/types";
-import { buildAnswers, dockPositionLabel, optionLetter } from "@open-bots/bot-kit/chat";
+import { buildAnswers, dockPositionLabel } from "@open-bots/bot-kit/chat";
 import { MessageCircleQuestionIcon } from "lucide-react";
 import { memo, useState, type ReactNode } from "react";
 
@@ -50,9 +50,12 @@ export const PendingUserInput = memo(function PendingUserInput(props: {
                 {single ? single.header : `${request.questions.length} questions`}
               </span>
               {collapsed && single ? (
-                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" dir="auto">
-                  {single.question}
-                </span>
+                <>
+                  <ComposerBanner.Separator />
+                  <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" dir="auto">
+                    {single.question}
+                  </span>
+                </>
               ) : null}
             </ComposerBanner.Content>
             <ComposerBanner.Actions>
@@ -88,9 +91,6 @@ export const PendingUserInput = memo(function PendingUserInput(props: {
                 Skip
               </ChatCardButton>
             ) : null}
-            <span className="text-xs text-muted-foreground max-md:hidden">
-              {single && single.options.length > 0 ? `Press ${optionLetter(0)}–${optionLetter(single.options.length - 1)} to pick` : null}
-            </span>
             {props.waiting}
           </div>
         </CollapsiblePanel>

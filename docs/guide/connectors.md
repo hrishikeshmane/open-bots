@@ -31,7 +31,8 @@ Status: connectors are tested end to end against Executor with a stand-in app. A
 
 Everything happens in the web app. No terminal, no commands.
 
-1. **Open Connect apps** at the bottom of the sidebar (on a phone, in the account menu).
+1. **Open Connect apps**: the plug by your name at the bottom of the sidebar (or **Connect apps**
+   in the menu your name opens).
    It's a catalog of about 1,800 apps, each with its own icon. Search, pick a category (Email &
    chat, Calendar, Docs & files, Work, Code, More), or start with **Recommended**.
 2. **Press Connect.** The first time, OpenBots sets apps up by itself. One quiet line says how far
@@ -55,9 +56,11 @@ OpenBots checks the server before it saves anything. OpenAPI and GraphQL aren't 
 
 Adding or connecting an app gives it to no Bot.
 
-**A computer that can't run apps.** Apps need glibc 2.35 or newer on Linux (Amazon Linux 2 has
-2.26). On an older system, Connect apps says "Apps need another computer". Running apps on
-another computer is coming soon.
+**An older Linux.** Apps need glibc 2.35. On an older one (Amazon Linux 2 has 2.26) they run with
+OpenBots' own system libraries, the ones the chat server already uses: nothing to install
+([Older Linux](install.md#older-linux-glibc-older-than-228)). Only a computer that can't do that
+(musl, such as Alpine) gets "Apps need another computer"; running apps on another computer is
+coming soon.
 
 Errors are one plain line. The details (the runtime's address, version, log) are in
 **Settings › Advanced › Apps runtime**. Your sign-in keys are in **Settings › Advanced › Sign-in keys**.
@@ -107,8 +110,8 @@ openbots executor setup --external --url http://127.0.0.1:4312 --key-file /path/
 
 Two ways:
 
-- **From the app:** its detail in Connect apps › **Give to a Bot**. Or from the Bot: its **Apps**
-  (in its panel, under **More**). Pick an app and an account, choose the classes, and **Save**.
+- **From the app:** its detail in Connect apps › **Give to a Bot**. Or from the Bot: **Apps** in its
+  settings (the gear in its panel). Pick an app and an account, choose the classes, and **Save**.
 - **From the chat:** ask for something the Bot can't reach yet ("Check my Gmail"). The Bot answers
   with a card that names the app, its reason in its own words, and what it says it needs. **Give
   <Bot> Gmail…** opens the grant editor for that app, in place. It starts at read only, whatever

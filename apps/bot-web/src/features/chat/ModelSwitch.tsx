@@ -6,6 +6,11 @@
  * page to pick another. Retrying the same model is never offered; once the chat runs on another
  * one, Try again is.
  *
+ * On Codex the chat itself can't move: before a turn Codex compacts the conversation on the chat's
+ * previous model, the refused one, so every later turn fails the same way (fix-codex-modelnotfound
+ * round 2). There the card offers "Start fresh on <model>" (`onStartFresh`): the Bot moves to it and a
+ * new chat opens with the failed message in its composer, unsent. Try again is never offered there.
+ *
  * `ModelBlockedCard` is the same switch before a turn (QA-2 B3): on a host whose models are
  * restricted (the launcher's `models`, as on Bedrock) a model outside them never fails, Claude
  * quietly runs its own default (Opus) instead, so the chat sends nothing on it and says so calmly.
@@ -42,6 +47,11 @@ export interface ModelSwitchAction {
   readonly botSlug: string | null;
   /** Who couldn't reply: the Bot's name (null: "It"). */
   readonly botName?: string | null;
+  /**
+   * A Codex Bot: a new chat on `slug` with the failed message in its composer (this chat can't
+   * change models); resolves to an error, or null. Absent: the card switches this chat.
+   */
+  readonly onStartFresh?: ((slug: string) => Promise<string | null>) | null;
 }
 
 export function ModelUnavailableCard(props: { readonly row: ErrorRow; readonly action: ModelSwitchAction | null | undefined; readonly onRetry: () => void }) {
@@ -67,6 +77,51 @@ export function ModelUnavailableCard(props: { readonly row: ErrorRow; readonly a
     setSwitchFailed(failure !== null);
     if (failure !== null) setError(failure);
   };
+  const startFresh = action?.onStartFresh ?? null;
+  if (startFresh) {
+    // Moved elsewhere already: a fresh chat on that model; else on the card's target.
+    const fresh = switched ? { slug: action!.current, name: action!.nameOf(action!.current) } : target;
+    const start = async (slug: string) => {
+      setBusy(true);
+      setError(null);
+      const failure = await startFresh(slug);
+      setBusy(false);
+      if (failure !== null) setError(failure);
+    };
+    const said = switched
+      ? `${who} couldn't reply on ${failedName}, and this chat can't change models: start a fresh one on ${fresh!.name}.`
+      : `${who} couldn't reply on ${failedName}: your provider doesn't offer it on this account.${target?.proven ? ` ${target.name} has worked here.` : ""} This chat can't change models, so start a fresh one.`;
+    return (
+      <ErrorCard
+        actions={
+          <>
+            {fresh ? (
+              <ChatCardButton data-testid="model-start-fresh" disabled={busy} onClick={() => void start(fresh.slug)} tone="primary">
+                {busy ? <Spinner className="size-3.5" /> : null}
+                Start fresh on {fresh.name}
+              </ChatCardButton>
+            ) : null}
+            {action?.botSlug ? (
+              <ChatCardButton data-testid="model-pick" render={<Link params={{ slug: action.botSlug }} to="/bots/$slug/edit" />} tone="ghost">
+                Pick another
+              </ChatCardButton>
+            ) : null}
+          </>
+        }
+        message={
+          <>
+            {said}
+            {error ? (
+              <span className="mt-1 block text-destructive-foreground" role="alert">
+                {error}
+              </span>
+            ) : null}
+          </>
+        }
+        row={row}
+      />
+    );
+  }
   // The buttons say what to do; the sentence says what happened (and whether the offer worked here).
   const message = switched
     ? `${who} couldn't reply on ${failedName}. It's on ${action.nameOf(action.current)} now${row.canRetry ? ": try again." : "."}`

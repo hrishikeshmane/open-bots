@@ -49,7 +49,7 @@ function ComputerRow(props: { readonly bot: DetailsBot; readonly nowMs: number }
   );
 }
 
-function UsageRow(props: { readonly bot: DetailsBot; readonly nowMs: number }) {
+export function UsageRow(props: { readonly bot: DetailsBot; readonly nowMs: number }) {
   // The host-wide summary (the share) is asked for once the breakdown opens: Usage is open.
   const [opened, setOpened] = useState(false);
   const { usage, meter, estimating, summaryError, counting, historyError, backfill } = useBotUsage(props.bot.environmentId, props.bot.homeThread?.id ?? null, props.nowMs, opened);

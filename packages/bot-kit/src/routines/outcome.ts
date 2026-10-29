@@ -17,6 +17,7 @@
  * can reuse it for pushes.
  */
 import { isoAt } from "../chat/format.ts";
+import { modelUnavailable } from "../chat/providerErrors.ts";
 
 /** The reply tokens of a quiet run, as the persona's working rules teach them (bots/persona.ts). */
 export const QUIET_TOKENS: ReadonlyArray<string> = ["[SILENT]", "NO_REPLY"];
@@ -371,7 +372,8 @@ export function runOutcome(input: {
   if (marker?.kind === "limit") return { kind: "limit", reason: marker.notice, resets: marker.resets, resetAt: marker.resetAt, marker };
   if (input.error?.failureClass === "usage_limit") return { kind: "limit", reason: input.error.message, resets: null, resetAt: input.error.resetAt, marker };
   if (marker?.kind === "failure") return { kind: "failed", reason: marker.reason, resets: null, resetAt: null, marker };
-  if (input.status === "failed" || input.status === "rolled_back") return { kind: "error", reason: input.error?.message ?? null, resets: null, resetAt: null, marker };
+  // A model this account can't use reads as the chat's card says it, never the provider's sentence.
+  if (input.status === "failed" || input.status === "rolled_back") return { kind: "error", reason: modelUnavailable(input.error?.message) ? "model not available" : (input.error?.message ?? null), resets: null, resetAt: null, marker };
   if (input.status === "interrupted" || input.status === "cancelled") return { kind: "stopped", reason: null, resets: null, resetAt: null, marker };
   if (marker?.kind === "quiet" && (input.failedSteps ?? 0) === 0) return { kind: "quiet", reason: marker.note, resets: null, resetAt: null, marker };
   return { kind: "ok", reason: null, resets: null, resetAt: null, marker };

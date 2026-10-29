@@ -11,7 +11,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createInterface } from "node:readline";
 
-import { isShebangScript, nativeBinaryProblem, wrappedNativeBinary } from "../../apps/openbots/src/paths.mjs";
+import { codexNativeNote, codexNativeResolution } from "../../apps/openbots/src/control/codexVerify.mjs";
+import { isShebangScript, wrappedNativeBinary } from "../../apps/openbots/src/paths.mjs";
 import { hostSetting } from "./hostSettings.mjs";
 
 /**
@@ -64,18 +65,18 @@ export function codexVersion(bin) {
 
 /**
  * The native Codex binary: `--codex <path>`, else `$OPEN_BOTS_CODEX_NATIVE` (or host.env's: hostSettings.mjs; the binary a wrapper
- * around `codex` runs, what the launcher pins: codexVerify.mjs), else the one a wrapper `codex` first
- * on PATH is seen to run (paths.mjs wrappedNativeBinary), else the first `codex` on PATH
+ * around `codex` runs, what the launcher pins: codexVerify.mjs), a hint: stale (a version manager's update
+ * removed it), the newest sibling version, else what the wrapper is seen to run, as the launcher
+ * resolves it (codexVerify.mjs codexNativeResolution, said on stderr); unnamed, the one a wrapper `codex` first
+ * on PATH is seen to run (paths.mjs wrappedNativeBinary); else the first `codex` on PATH
  * that reports itself as `codex-cli`. `{ bin, version, wrapper }`: `wrapper` is the `codex` on
- * PATH when it is not that binary (a wrapper in front of it), else null.
+ * PATH when it is not that binary (a wrapper in front of it), else null. `version`: a test's stand-in.
  */
-export function findNativeCodex({ explicit, env = process.env, pathValue = process.env.PATH ?? "" } = {}) {
+export function findNativeCodex({ explicit, env = process.env, pathValue = process.env.PATH ?? "", version: versionOf = codexVersion, say = (line) => process.stderr.write(`${line}\n`) } = {}) {
   const candidates = [];
   if (explicit) candidates.push(path.resolve(explicit));
   const named = hostSetting("OPEN_BOTS_CODEX_NATIVE", env);
-  if (typeof named === "string" && nativeBinaryProblem(named) === null) candidates.push(named);
   const onPath = pathValue.split(path.delimiter).filter(Boolean).map((dir) => path.join(dir, "codex"));
-  // Unnamed: the binary a wrapper `codex` first on PATH is seen to run, as the launcher finds it (resolveCodex).
   // The first executable file, as the launcher's findOnPath takes it (review L4).
   const executable = (file) => {
     try {
@@ -86,13 +87,21 @@ export function findNativeCodex({ explicit, env = process.env, pathValue = proce
     }
   };
   const first = onPath.find(executable);
-  const seen = typeof named === "string" && named.trim() !== "" ? null : first === undefined ? null : wrappedNativeBinary(first, "codex");
-  if (seen !== null) candidates.push(seen);
+  if (typeof named === "string" && named.trim() !== "") {
+    const resolution = codexNativeResolution({ OPEN_BOTS_CODEX_NATIVE: named }, { pathFile: first ?? null });
+    const note = codexNativeNote(resolution);
+    if (note !== null && !explicit) say(`[openbots] ${note}`);
+    if (resolution.path !== null) candidates.push(resolution.path);
+  } else if (first !== undefined) {
+    // Unnamed: the binary a wrapper `codex` first on PATH is seen to run, as the launcher finds it (resolveCodex).
+    const seen = wrappedNativeBinary(first, "codex");
+    if (seen !== null) candidates.push(seen);
+  }
   candidates.push(...onPath);
   for (const bin of candidates) {
     // A `#!` script is a wrapper, never the binary to stamp (the launcher reads it as one with no native binary).
     if (!executable(bin) || isShebangScript(bin)) continue;
-    const version = codexVersion(bin);
+    const version = versionOf(bin);
     if (version === null) continue;
     const real = fs.realpathSync(bin);
     return { bin: real, version, wrapper: first !== undefined && fs.realpathSync(first) !== real ? first : null };

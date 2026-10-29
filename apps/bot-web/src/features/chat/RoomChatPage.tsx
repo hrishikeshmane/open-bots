@@ -8,11 +8,11 @@
  * (its author is the seat the room host read); nothing is read from a message's text.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { chatSafetyLine, createBotFeedDeriver, quotedMessageKey, replyBlocks, splitQuote } from "@open-bots/bot-kit/chat";
+import { createBotFeedDeriver, quotedMessageKey, replyBlocks, roomCaptionRuns, splitQuote } from "@open-bots/bot-kit/chat";
 import { budgetLabel, MAX_ROOM_BUDGET, MIN_ROOM_BUDGET } from "@open-bots/bot-kit/rooms";
 import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import { ChatCard, ChatCardBody, ChatCardFooter, ChatCardHeader } from "@open-bots/bot-ui/chat/ChatCard";
-import { BotRow, EventChip } from "@open-bots/bot-ui/chat/FeedRows";
+import { BotRow, EventChip, PeerCaption } from "@open-bots/bot-ui/chat/FeedRows";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Input } from "@open-bots/bot-ui/components/input";
@@ -23,9 +23,9 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId, ThreadId } from "@open-bots/t3-adapter";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronLeftIcon, CircleStopIcon, EllipsisIcon, GaugeIcon, PlayIcon, Trash2Icon, UsersIcon } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { PageBody, PageHeader } from "../../app/shell/PageHeader";
+import { DetailsToggle, PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { useShell } from "../../app/shell/ShellContext";
 import { t3 } from "../../connection/client";
 import { useIsPhoneCredential } from "../../connection/control";
@@ -33,18 +33,14 @@ import { useActiveEnvironment } from "../../connection/hooks";
 import { useBotDirectory } from "../../lib/bots";
 import { runCommand } from "../../lib/commands";
 import { scrollToMessage } from "../../lib/cards";
-import { deleteRoom, postToRoom, resumeRoom, roomMessageId, roomSendLine, setRoomBudget, shortTokens, stopRoom, useRoom, type RoomLine, type RoomMemberView, type RoomView } from "../../lib/rooms";
+import { deleteRoom, postToRoom, resumeRoom, roomMessageId, roomSendLine, roomWaitLine, setRoomBudget, shortTokens, stopRoom, useRoom, type RoomLine, type RoomMemberView, type RoomView } from "../../lib/rooms";
 import { PHONE_DIALOG, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
 import { Composer, type ComposerHandle } from "./Composer";
-import { ChatPillFrame } from "./ChatPill";
 import { MessageActionsProvider, type MessageActions } from "./MessageRows";
 import { RoomBotMessage, RoomOwnerMessage } from "./RoomMessages";
-import { SafetyLineControl } from "./SafetyLine";
 import { RoomDock, type RoomDecision, type SeatCardRow } from "./RoomDock";
 import { identityOf, type ChatIdentity } from "./useBot";
 
-/** A room's seats run supervised with no apps, so its line is "Asks first · No apps" (chatSafetyLine). */
-const ROOM_SAFETY = chatSafetyLine({ runtimeMode: "approval-required", bot: true, access: { state: "none", compact: "No apps", line: "No apps" } });
 const FALLBACK: ChatIdentity = { name: "", shape: null, color: null, description: null };
 
 /** Each member's face and name: its Bot's bot.json (the directory), else the room's name for it. */
@@ -394,6 +390,8 @@ export function RoomChatPage(props: { readonly slug: string }) {
   // The owner's queued messages wait under the card (RoomQueue), not in the feed above it.
   const queuedIds = useMemo(() => new Set<string>(room?.queued ?? []), [room?.queued]);
   const shown = useMemo(() => page.lines.filter((line) => (line.kind === "owner" ? !queuedIds.has(line.id) : line.kind !== "event" || (eventChip(line) !== null && line.event?.code !== pauseCard))), [page.lines, pauseCard, queuedIds]);
+  // "Messages from A and B" (DESIGN §7) before a stretch where two or more Bots spoke between your messages.
+  const captions = useMemo(() => roomCaptionRuns(shown, (line) => (line.kind === "reply" && line.author.kind === "bot" ? line.author.slug : line.kind === "handoff" && line.handoff ? line.handoff.from : null)), [shown]);
 
   // Stays at the newest line while it was there (a new reply, a member starting).
   const pinned = useRef(true);
@@ -491,23 +489,55 @@ export function RoomChatPage(props: { readonly slug: string }) {
   // Where the message goes (design review 5, 9): after the member working, else to who it mentions,
   // everyone, a Reply's Bot or the lead; with text, about what today comes to with it (research 25
   // §6.5: the cost before you send). Nothing typed: who it goes to only (calm-ui §1.9).
-  const footer = pauseCard !== null ? null : working ? `Goes after ${workingName} · ${shortTokens(room.budget.spent)} of ${shortTokens(room.budget.limit)} today` : roomSendLine(room, draft, { replyTo: quote?.slug ?? null, nameOf });
+  const footer = pauseCard !== null ? null : working ? roomWaitLine(room, workingName ?? working.slug) : roomSendLine(room, draft, { replyTo: quote?.slug ?? null, nameOf });
   const owners = page.lines.filter((line) => line.kind === "owner").map((line) => line.text);
   const queuedTexts = page.lines.filter((line) => line.kind === "owner" && queuedIds.has(line.id)).map((line) => line.text);
   const queue = queuedTexts.length > 0 ? <RoomQueue after={workingName ?? "this one"} paused={lastBudget} texts={queuedTexts} /> : null;
 
+  // One line of the room's feed (what the caption, when one goes first, sits above).
+  const roomLine = (line: RoomLine, index: number): ReactNode => {
+    if (line.kind === "owner") return <RoomOwnerMessage key={line.id} line={line} phone={phone} />;
+    if (line.kind === "reply" && line.author.kind === "bot") {
+      const face = faces.get(line.author.slug) ?? { ...FALLBACK, name: line.author.slug };
+      const previous = shown[index - 1];
+      const continued = previous?.kind === "reply" && previous.author.kind === "bot" && previous.author.slug === line.author.slug;
+      // The reply without its card blocks (a handoff shows as its own line below).
+      return <RoomBotMessage continued={continued} face={face} key={line.id} line={line} phone={phone} text={replyBlocks(line.text, { streaming: false }).text} />;
+    }
+    if (line.kind === "handoff" && line.handoff) {
+      const from = faces.get(line.handoff.from)?.name || line.handoff.from;
+      const to = faces.get(line.handoff.to)?.name || line.handoff.to;
+      return (
+        <div data-line={line.id} data-testid="room-handoff" key={line.id}>
+          <EventChip detail={line.handoff.task} icon="switch" more={null} strong={`${from} → ${to}`} text="" tone="default" />
+        </div>
+      );
+    }
+    const chip = eventChip(line);
+    if (chip === null) return null;
+    return (
+      <div data-code={line.event?.code ?? ""} data-line={line.id} data-testid="room-event" key={line.id}>
+        <EventChip detail={null} icon={chip.icon} more={null} strong={null} text={line.text} tone={chip.tone} />
+      </div>
+    );
+  };
+
   return (
     <MessageActionsProvider value={messageActions}>
     <div className="relative flex min-h-0 flex-1 flex-col" data-room={room.slug} data-room-state={room.state} data-testid="room-view">
-      {/* No title bar (calm-ui §1.9): the chat's pill, with the members' faces stacked, the room's
-          name, its paused state when it is paused, and the room's menu (members, budget, Stop). */}
-      <header className="flex shrink-0 items-center justify-center gap-2.5 px-4 pt-[calc(env(safe-area-inset-top)+10px)] pb-1.5 md:pt-3" data-testid="room-header">
+      {/* The chat header's layout (shell design §3): the members' faces, the room's name, its paused
+          state and its menu (members, budget, Stop) on the left, the panel toggle on the right (its
+          Members and the safety foot). Phones: Back, the pill, the toggle. */}
+      <header
+        className={cn("flex shrink-0 items-center gap-2.5", phone ? "px-4 pt-[calc(env(safe-area-inset-top)+10px)] pb-1.5" : "h-(--topbar-height) border-b border-border-soft px-3 sm:ps-4 sm:pe-3")}
+        data-testid="room-header"
+      >
         {phone ? (
           <Button aria-label="Back" className="size-11! rounded-full bg-surface text-strong shadow-float [&_svg]:size-5" render={<Link to="/" />} size="icon-xl" variant="ghost">
             <ChevronLeftIcon />
           </Button>
         ) : null}
-        <ChatPillFrame className={phone ? "me-auto" : undefined} phone={phone}>
+        <span className={cn("flex min-w-0 items-center", phone ? "me-auto h-11 rounded-full bg-surface pe-1 shadow-float" : "flex-1")}>
           <span className="flex -space-x-1.5 ps-1.5" data-testid="room-faces">
             {room.members.slice(0, 4).map((member) => {
               const face = faces.get(member.slug) ?? FALLBACK;
@@ -515,18 +545,16 @@ export function RoomChatPage(props: { readonly slug: string }) {
             })}
           </span>
           <span className="flex min-w-0 items-baseline gap-1.5 ps-2 pe-1">
-            <h1 className={cn("truncate font-semibold text-strong", phone ? "text-base" : "text-sm")}>{room.name}</h1>
+            <h1 className={cn("truncate font-semibold text-strong", phone ? "text-base" : "text-[14.5px]")}>{room.name}</h1>
             {room.state === "paused" ? (
               <span className="shrink-0 text-xs text-warning-foreground" data-testid="room-paused">
                 {room.pausedReason === "stopped" ? "Stopped" : room.pausedReason === "budget" ? "Paused for today" : "Paused"}
               </span>
             ) : null}
           </span>
-          {/* The room's safety line, as every chat's pill has it: its seats have no apps (a seat has no
-              .mcp.json, roomSeats.mjs) and each asks before it acts. */}
-          <SafetyLineControl accessState="none" className={cn("shrink-0 rounded-full px-2", phone && "h-9 min-w-9 [&_svg]:size-4")} line={ROOM_SAFETY} quiet />
           <RoomMenu faces={faces} onBudget={() => setBudgetOpen("change")} onDelete={() => setDeleteOpen(true)} room={room} />
-        </ChatPillFrame>
+        </span>
+        <DetailsToggle />
       </header>
       <div
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
@@ -552,29 +580,14 @@ export function RoomChatPage(props: { readonly slug: string }) {
             </div>
           ) : null}
           {shown.map((line, index) => {
-            if (line.kind === "owner") return <RoomOwnerMessage key={line.id} line={line} phone={phone} />;
-            if (line.kind === "reply" && line.author.kind === "bot") {
-              const face = faces.get(line.author.slug) ?? { ...FALLBACK, name: line.author.slug };
-              const previous = shown[index - 1];
-              const continued = previous?.kind === "reply" && previous.author.kind === "bot" && previous.author.slug === line.author.slug;
-              // The reply without its card blocks (a handoff shows as its own line below).
-              return <RoomBotMessage continued={continued} face={face} key={line.id} line={line} phone={phone} text={replyBlocks(line.text, { streaming: false }).text} />;
-            }
-            if (line.kind === "handoff" && line.handoff) {
-              const from = faces.get(line.handoff.from)?.name || line.handoff.from;
-              const to = faces.get(line.handoff.to)?.name || line.handoff.to;
-              return (
-                <div data-line={line.id} data-testid="room-handoff" key={line.id}>
-                  <EventChip detail={line.handoff.task} icon="switch" more={null} strong={`${from} → ${to}`} text="" tone="default" />
-                </div>
-              );
-            }
-            const chip = eventChip(line);
-            if (chip === null) return null;
+            const caption = captions.get(index);
+            const row = roomLine(line, index);
+            if (caption === undefined || row === null) return row;
             return (
-              <div data-code={line.event?.code ?? ""} data-line={line.id} data-testid="room-event" key={line.id}>
-                <EventChip detail={null} icon={chip.icon} more={null} strong={null} text={line.text} tone={chip.tone} />
-              </div>
+              <Fragment key={line.id}>
+                <PeerCaption senders={caption.map((slug) => faces.get(slug) ?? { ...FALLBACK, name: slug })} />
+                {row}
+              </Fragment>
             );
           })}
           {lastBudget ? <BudgetCard onRaise={() => setBudgetOpen("resume")} room={room} /> : null}

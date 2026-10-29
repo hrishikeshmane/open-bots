@@ -6,7 +6,7 @@ import { EyeIcon, PencilIcon } from "lucide-react";
 import { useState } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
-import { formatChord } from "../../app/shell/shortcuts";
+import { formatChord, KEY_HINT_CLASS } from "../../app/shell/shortcuts";
 import { launcherControlClient } from "../../connection/control";
 import { PHONE_TAP } from "../connection/ui";
 import { BotAvatar } from "./Avatar";
@@ -37,7 +37,7 @@ export function HiddenBotsPage() {
           {hidden.length === 0 ? (
             directory.status === "loading" ? null : (
               <Notice testId="hidden-bots-empty" title="No hidden Bots">
-                Hide a Bot from its settings or with Hide in the command palette ({formatChord("mod+k")}); it shows up here.
+                Hide a Bot from its settings or with Hide in the command palette<span className={KEY_HINT_CLASS}> ({formatChord("mod+k")})</span>; it shows up here.
               </Notice>
             )
           ) : (

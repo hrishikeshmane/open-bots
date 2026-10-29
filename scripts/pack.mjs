@@ -26,7 +26,8 @@
 //   package.json        `openbots`, no dependencies
 // Left out: the fake agent and the other dev-only paths (they live in the checkout only).
 //
-// `--build` builds the web app first; `--publishable` drops `"private": true` (kept by default so
+// `--build` builds the web app first (it is rebuilt anyway when built under another version than
+// the package's: scripts/lib/webVersion.mjs); `--publishable` drops `"private": true` (kept by default so
 // the tarball can't be published by mistake). Prints the tarball's path, size and sha256.
 // First the private-word scan (scan-private.mjs): a missing list fails; with `--publishable` the
 // scan can't be skipped (OPEN_BOTS_PRIVATE_SCAN=skip is refused, PRIVATE_SCAN_SKIP_REFUSED).
@@ -37,6 +38,7 @@ import * as path from "node:path";
 import { parseArgs } from "node:util";
 
 import { capture, fail, log, readJson, repoRoot, run, runOrFail } from "./lib/common.mjs";
+import { webBuildPlan, webVersionProblem } from "./lib/webVersion.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -65,8 +67,15 @@ const pin = serverPin.tag.replace(/^v/, "");
 
 if ((await run(process.execPath, [path.join(repoRoot, "scripts", "scan-private.mjs"), ...(values.publishable ? ["--release"] : [])])) !== 0) fail("the private-word scan failed (see above)");
 
-if (values.build) await runOrFail(process.execPath, [path.join(repoRoot, "scripts", "ws.mjs"), "build", "@open-bots/bot-web"], { gentle: true });
-if (!fs.existsSync(path.join(webDist, "index.html"))) fail(`no built web app at ${webDist}; run \`npm run build\` first (or pass --build)`);
+// The web app shows the package's version (About, CREATED_WITH): a dist built under another one
+// (`--version`, a bump since) is rebuilt under it, never shipped beside a launcher it disagrees with.
+const version = values.version ?? launcher.version;
+const webBuild = webBuildPlan({ distDir: webDist, version, build: values.build });
+if (webBuild.build) await runOrFail(process.execPath, [path.join(repoRoot, "scripts", "ws.mjs"), "build", "@open-bots/bot-web"], { gentle: true, env: webBuild.env });
+{
+  const problem = webVersionProblem(webDist, version);
+  if (problem) fail(`${problem}; run \`npm run build\` first (or pass --build)`);
+}
 
 const sha256 = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 /** Every regular file under `dir`, relative, sorted (no symlinks in a package). */
@@ -90,7 +99,7 @@ for (const dir of ["bin", "src", "sandbox-tools"]) fs.cpSync(path.join(launcherD
 // The openbots skill pack's manifest (sha256 per file): `openbots skills install` refuses without it.
 {
   const { writeSkillsManifest } = await import(new URL("../apps/openbots/src/skillsCli.mjs", import.meta.url).href);
-  const written = writeSkillsManifest(path.join(stage, "src", "skills", "openbots"), { version: values.version ?? launcher.version });
+  const written = writeSkillsManifest(path.join(stage, "src", "skills", "openbots"), { version });
   log(`skills: ${written.files.length} files in the manifest`);
 }
 {
@@ -141,10 +150,10 @@ const commit = capture("git", ["rev-parse", "HEAD"], { allowFailure: true }) || 
 const dirty = capture("git", ["status", "--porcelain", "--", "apps", "packages"], { allowFailure: true }) !== "";
 const manifest = {
   name: "openbots",
-  version: values.version ?? launcher.version,
+  version,
   ...(values.publishable ? {} : { private: true }),
   type: "module",
-  description: "OpenBots: AI teammates on your own computer, on the Claude Code and Codex subscriptions you already have. Run `npx openbots`.",
+  description: "OpenBots: AI teammates on your own computer, on the Claude Code and Codex subscriptions you already have. Install from the release file: `npx --yes --package=./openbots-<version>.tgz openbots`.",
   license: launcher.license ?? "MIT",
   bin: { openbots: "./bin/openbots.mjs" },
   engines: launcher.engines,
@@ -160,7 +169,7 @@ fs.writeFileSync(
     "AI teammates that live on your own computer, use the Claude Code and Codex subscriptions you already have, and ask before they act.",
     "",
     "```sh",
-    "npx openbots        # installs OpenBots for you, then sets it up: the sandbox, the Bots' sign-in, always on",
+    "npx --yes --package=./openbots-<version>.tgz openbots   # from the release file's folder: installs OpenBots, then sets it up",
     "openbots status     # is it running, and how to reach it",
     "```",
     "",

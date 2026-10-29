@@ -21,6 +21,7 @@ import {
   DEFAULT_CATALOG_URL,
   DEFAULT_EXECUTOR_PORT,
   ensureManagedKeys,
+  executorCompat,
   executorHostProblem,
   executorStatus,
   holdFakeExecutor,
@@ -31,11 +32,22 @@ import {
   writeExecutorConfig,
 } from "./control/executor.mjs";
 import { allowedHttpOrigins, sidecarStatus, startSidecar, stopSidecar } from "./control/executorSidecar.mjs";
+import { compatTools } from "./executorCompat.mjs";
 import { ensureExecutorRuntime } from "./executorFetch.mjs";
 import { REPO_ROOT } from "./paths.mjs";
 import { wordOf } from "./statusWords.mjs";
 
 const DEFAULT_FIXTURE = path.join(REPO_ROOT, "packages", "connectors-mcp", "integration", "fake-executor.json");
+
+/**
+ * The managed Executor's runtime for this computer: the pinned release, patched to load OpenBots'
+ * own system libraries when this system's glibc is too old for it (executorCompat.mjs; the glibc
+ * tree and patchelf are fetched once, by sha256, and `log` says so). Options go to ensureExecutorRuntime.
+ */
+export async function managedRuntime(paths, { compat = executorCompat(), tools = compatTools, ensure = ensureExecutorRuntime, ...options } = {}) {
+  const log = options.log ?? (() => {});
+  return ensure(paths, { ...options, compat: compat ? await tools(paths, { log }) : null });
+}
 
 /** Re-applies the bots settings when the bots dir exists (so the Executor paths are denied now). */
 export function reapply(paths) {
@@ -77,13 +89,27 @@ export async function startManagedExecutor(layout, say) {
     return;
   }
   try {
-    const runtime = await ensureExecutorRuntime(paths, { log: say });
+    const runtime = await managedRuntime(paths, { log: say });
     const result = await startSidecar(paths, config, { probe: () => probeExecutor(config), runtime, timeoutMs: 90_000 });
     say(result.started ? `Executor ${config.executorVersion} starting at ${config.url} (sidecar pid ${result.pid})` : `Executor already running (sidecar pid ${result.pid})`);
+    if (runtime.compat) say(`apps: ${compatWords()}`);
     if (result.keys?.problem) say(`warning: ${result.keys.problem}`);
   } catch (error) {
     say(`could not start Executor: ${error.message}`);
   }
+}
+
+/** `openbots status`' words for a managed Executor on OpenBots' own system libraries, or null (`compat`: executorCompat's answer). */
+export function compatWords(compat = executorCompat()) {
+  return compat ? `running with OpenBots' own system libraries (this system's glibc ${compat.glibc} is older than they need)` : null;
+}
+
+/** `openbots status`' apps line for this install, or null: only a managed Executor on OpenBots' own system libraries has one. */
+export function managedAppsLine(layout, { compat = executorCompat(), hostProblem = executorHostProblem() } = {}) {
+  const paths = controlPaths(layout);
+  const { config } = readExecutorConfig(paths, { dev: layout.dev });
+  if (config?.mode !== "managed" || hostProblem || !compat) return null;
+  return `apps: ${sidecarStatus(paths, config).running ? compatWords(compat) : `stopped; they run with OpenBots' own system libraries here (glibc ${compat.glibc})`}`;
 }
 
 export async function stopManagedExecutor(layout, say) {
@@ -137,14 +163,14 @@ export function setUpExecutor(paths, { dev = false, mode = "managed", fixture, u
  * start). `onProgress(percent)` (0-100) as it goes: the download is most of it.
  * Resolves `{ mode, setUp, started, reachable, error }` once it answers or `timeoutMs` passes.
  */
-export async function turnOnExecutor(paths, { dev = false, fake = false, timeoutMs = 120_000, hostProblem = executorHostProblem(), onProgress = () => {}, ensureRuntime = ensureExecutorRuntime } = {}) {
+export async function turnOnExecutor(paths, { dev = false, fake = false, port, timeoutMs = 120_000, hostProblem = executorHostProblem(), onProgress = () => {}, ensureRuntime = managedRuntime } = {}) {
   const read = readExecutorConfig(paths, { dev });
   if (read.config === null && read.problem) throw new Error(read.problem);
   // A managed Executor this computer can't run is never set up or started (QA v0.4 bug 4).
   if (hostProblem && !fake && (read.config === null || read.config.mode === "managed")) throw Object.assign(new Error(hostProblem), { reason: "host" });
   let config = read.config;
   const setUp = config === null;
-  if (config === null) config = setUpExecutor(paths, { dev, mode: fake ? "fake" : "managed" }).config;
+  if (config === null) config = setUpExecutor(paths, { dev, mode: fake ? "fake" : "managed", port }).config;
   let started = false;
   if (config.mode === "managed") {
     // The download is 0-90 %, unpacking and the trial 90-95 %, Executor's first start the rest.
@@ -208,7 +234,7 @@ export async function executorCommand(sub, values, layout, { say, die }) {
       if (hostProblem) die(hostProblem, "EXECUTOR_FAILED");
       let runtime;
       try {
-        runtime = await ensureExecutorRuntime(paths, { log: say });
+        runtime = await managedRuntime(paths, { log: say });
       } catch (error) {
         die(`could not install Executor: ${error.message}`, "EXECUTOR_FAILED");
       }
@@ -216,6 +242,7 @@ export async function executorCommand(sub, values, layout, { say, die }) {
       const probe = await probeExecutor(config);
       say(`${result.started ? "started" : "already running"}: Executor ${config.executorVersion} at ${config.url} (sidecar pid ${result.pid}); ${probe.reachable ? "answering" : `not answering yet (${probe.error}); log ${result.log}`}`);
       if (result.keys?.problem) say(`warning: ${result.keys.problem}`);
+      if (runtime.compat) say(`apps: ${compatWords()}`);
       return;
     }
     case "stop": {

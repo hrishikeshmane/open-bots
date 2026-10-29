@@ -1,7 +1,7 @@
 import { createContext, use } from "react";
 
 import type { CommandContext, ShellControls } from "../registry/types";
-import type { LayoutMode } from "./layout";
+import type { LayoutMode, SidebarForm } from "./layout";
 import { NO_SELECTION, type ShellSelection } from "./selection";
 
 export interface ShellState extends ShellControls {
@@ -15,7 +15,10 @@ export interface ShellState extends ShellControls {
   /** The Settings modal is open over the frame (which keeps the page that opened it). */
   readonly modalOpen: boolean;
   readonly detailsOpen: boolean;
+  /** The sidebar is the open roster (or, on phones, the home screen), not the rail. */
   readonly sidebarOpen: boolean;
+  /** The sidebar's form (layout.ts `sidebarForm`): "open", "rail" (64px of avatars) or "home" (phones). */
+  readonly sidebarForm: SidebarForm;
   readonly paletteOpen: boolean;
   readonly setPaletteOpen: (open: boolean) => void;
   readonly commandContext: CommandContext;
@@ -30,6 +33,7 @@ export const ShellContext = createContext<ShellState>({
   modalOpen: false,
   detailsOpen: false,
   sidebarOpen: true,
+  sidebarForm: "open",
   paletteOpen: false,
   setPaletteOpen: noop,
   openPalette: noop,

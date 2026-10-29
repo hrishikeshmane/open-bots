@@ -6,7 +6,7 @@ import type { EnvironmentId } from "./ids.ts";
 import { makeSearch, messageSearchQuery, toMessageSearchMatch } from "./search.ts";
 
 const env = "env-1" as EnvironmentId;
-const match = { threadId: "thread-1", projectId: "project-1", source: "user", snippet: "…the quarterly report draft…", messageCreatedAt: "2026-10-16T08:00:00.000Z" };
+const match = { threadId: "thread-1", projectId: "project-1", source: "user", snippet: "…the quarterly report draft…", messageCreatedAt: "2026-10-16T08:00:00.000Z", messageId: "message-7", quality: 1, hits: 2 };
 
 /** A runtime whose thread search answers from `answer`, recording what it was asked. */
 function fakeRuntime(answer: (input: { readonly query: string; readonly limit?: number }) => AsyncResult.AsyncResult<unknown, unknown>) {
@@ -19,16 +19,23 @@ function fakeRuntime(answer: (input: { readonly query: string; readonly limit?: 
 }
 
 describe("message search (T3 orchestration.searchThreads)", () => {
-  it("sends only a trimmed query of 2-200 characters", () => {
+  it("sends a trimmed query only with a word T3 searches messages for (3+ letters, or 2-letter CJK)", () => {
     expect(messageSearchQuery("  report ")).toBe("report");
     expect(messageSearchQuery("r")).toBeNull();
+    expect(messageSearchQuery("re")).toBeNull();
+    expect(messageSearchQuery("re po")).toBeNull();
+    expect(messageSearchQuery("q3 report")).toBe("q3 report");
+    expect(messageSearchQuery("東京")).toBe("東京");
     expect(messageSearchQuery("   ")).toBeNull();
+    // A pasted wall of text searches by its first 200 characters, as T3's own client does.
     expect(messageSearchQuery("x".repeat(200))).toHaveLength(200);
-    expect(messageSearchQuery("x".repeat(201))).toBeNull();
+    expect(messageSearchQuery("x".repeat(201))).toBe("x".repeat(200));
   });
 
-  it("maps matches to plain views, an unreadable time to null", () => {
+  it("maps matches to plain views (the message id, quality and hits), an unreadable time or an older server's missing fields to null", () => {
     expect(toMessageSearchMatch(match)).toEqual(match);
+    const { messageId: _id, quality: _quality, hits: _hits, ...older } = match;
+    expect(toMessageSearchMatch(older)).toEqual({ ...older, messageId: null, quality: null, hits: null });
     expect(toMessageSearchMatch({ ...match, messageCreatedAt: null }).messageCreatedAt).toBeNull();
     expect(toMessageSearchMatch({ ...match, messageCreatedAt: new Date("2026-10-16T09:00:00.000Z") }).messageCreatedAt).toBe("2026-10-16T09:00:00.000Z");
   });

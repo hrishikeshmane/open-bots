@@ -64,4 +64,50 @@ describe("the docked question", () => {
     await act(async () => host.querySelector<HTMLElement>("[data-testid=question-option]")!.click());
     expect(onAnswer).toHaveBeenCalledWith({ Venue: "Lisbon" });
   });
+
+  it("leads each option with a radio (pick one) or a checkbox (pick many) and ends it with its key", async () => {
+    const { host } = await render(rowOf([question("Venue", ["Lisbon", "Porto"]), question("Snacks", ["Tea", "Cake", "Fruit"], { multiSelect: true })]));
+    const [venue, snacks] = [...host.querySelectorAll("fieldset")];
+    // A radio is the row itself (role radio, not a nested input); a checkbox is T3's CheckboxMark.
+    expect([...venue!.querySelectorAll("[data-testid=question-option]")].map((option) => option.getAttribute("role"))).toEqual(["radio", "radio"]);
+    expect(venue!.querySelectorAll("[data-slot=checkbox]")).toHaveLength(0);
+    expect(snacks!.querySelectorAll("[data-testid=question-option] [data-slot=checkbox]")).toHaveLength(3);
+    expect([...snacks!.querySelectorAll("[data-testid=question-key]")].map((key) => [key.tagName, key.textContent])).toEqual([
+      ["KBD", "A"],
+      ["KBD", "B"],
+      ["KBD", "C"],
+    ]);
+    // A screen reader reads the option, not its key ("Tea", never "Tea A").
+    expect(snacks!.querySelector("[data-testid=question-key]")!.closest("[aria-hidden=true]")).not.toBeNull();
+    // The key is the row's last part, after the label (aligned in its own column).
+    const option = snacks!.querySelector("[data-testid=question-option]")!;
+    expect(option.lastElementChild!.querySelector("kbd")).not.toBeNull();
+    expect(option.firstElementChild!.getAttribute("data-testid")).toBe("question-mark");
+    // The old hint line is gone: each key sits beside its option.
+    expect(host.textContent).not.toContain("to pick");
+  });
+
+  it("checks what you pick: the picked row at full contrast, the others dimmed", async () => {
+    const { host } = await render(rowOf([question("Snacks", ["Tea", "Cake"], { multiSelect: true }), question("Venue", ["Lisbon"])]));
+    const tea = host.querySelector<HTMLElement>("fieldset [data-testid=question-option]")!;
+    expect(tea.getAttribute("aria-checked")).toBe("false");
+    expect(tea.className).toContain("text-foreground/70");
+    expect(tea.querySelector("[data-slot=checkbox]")!.hasAttribute("data-unchecked")).toBe(true);
+    await act(async () => tea.click());
+    expect(tea.getAttribute("aria-checked")).toBe("true");
+    expect(tea.className).not.toContain("text-foreground/70");
+    expect(tea.querySelector("[data-slot=checkbox]")!.hasAttribute("data-checked")).toBe(true);
+    const lisbon = host.querySelector<HTMLElement>("fieldset:nth-of-type(2) [data-testid=question-option]")!;
+    await act(async () => lisbon.click());
+    expect(lisbon.querySelector("[data-checked]")).not.toBeNull();
+  });
+
+  it("folded, the header reads title · question", async () => {
+    const { host } = await render(rowOf([question("Venue", ["Lisbon", "Porto"])]));
+    await act(async () => host.querySelector<HTMLElement>("[data-pending-user-input-toggle]")!.click());
+    const toggle = host.querySelector("[data-pending-user-input-toggle]")!;
+    expect(toggle.getAttribute("data-pending-user-input-toggle")).toBe("collapsed");
+    expect(toggle.querySelector("[data-slot=composer-banner-separator]")).not.toBeNull();
+    expect(toggle.textContent).toContain("Venue·Venue?");
+  });
 });

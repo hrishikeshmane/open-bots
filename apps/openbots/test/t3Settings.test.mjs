@@ -19,6 +19,10 @@ import {
   withManagedEnvironment,
   pinnedSettingsStatus,
   pinSettingsOff,
+  pinnedOffHistory,
+  pinnedOffLogLine,
+  pinSettingsTick,
+  recordPinnedOff,
 } from "../src/t3Settings.mjs";
 import { botsModelsInfo } from "../src/control/botsSettings.mjs";
 
@@ -540,5 +544,73 @@ describe("linked environments and guest sharing stay off (security review of the
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("each turn-off is recorded: when it last happened, which, and how many in the last hour (QA alpha.12 P2)", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pinned-log-"));
+    try {
+      const now = Date.parse("2026-10-29T12:00:00.000Z");
+      assert.deepEqual(pinnedOffHistory(dir, now), { lastTurnedOffAt: null, lastKeys: [], turnedOffLastHour: 0, pinFailingSince: null });
+      assert.deepEqual(pinnedOffHistory(null, now), { lastTurnedOffAt: null, lastKeys: [], turnedOffLastHour: 0, pinFailingSince: null });
+      recordPinnedOff(dir, ["guestSharingEnabled"], now - 2 * 60 * 60 * 1000);
+      recordPinnedOff(dir, ["linkedEnvironmentsEnabled"], now - 30 * 60 * 1000);
+      recordPinnedOff(dir, ["linkedEnvironmentsEnabled", "guestSharingEnabled"], now - 60 * 1000);
+      assert.deepEqual(pinnedOffHistory(dir, now), { lastTurnedOffAt: "2026-10-29T11:59:00.000Z", lastKeys: ["linkedEnvironmentsEnabled", "guestSharingEnabled"], turnedOffLastHour: 2, pinFailingSince: null });
+      assert.equal(fs.statSync(path.join(dir, "pinned-off.json")).mode & 0o777, 0o600);
+      // A day later it is forgotten; the next record drops the old ones.
+      const later = now + 25 * 60 * 60 * 1000;
+      assert.deepEqual(pinnedOffHistory(dir, later), { lastTurnedOffAt: null, lastKeys: [], turnedOffLastHour: 0, pinFailingSince: null });
+      recordPinnedOff(dir, ["guestSharingEnabled"], later);
+      assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "pinned-off.json"), "utf8")).turnedOff.length, 1);
+      // A broken file reads as nothing and is replaced by the next record.
+      fs.writeFileSync(path.join(dir, "pinned-off.json"), "{");
+      assert.equal(pinnedOffHistory(dir, later).lastTurnedOffAt, null);
+      recordPinnedOff(dir, ["guestSharingEnabled"], later);
+      assert.equal(pinnedOffHistory(dir, later).turnedOffLastHour, 1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a pin that throws is said and noted, the setting still on; the next good pin ends it (review S3)", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pin-fails-"));
+    try {
+      const file = path.join(dir, "settings.json");
+      fs.writeFileSync(file, JSON.stringify({ guestSharingEnabled: true }));
+      const lines = [];
+      const t0 = Date.parse("2026-10-29T12:00:00.000Z");
+      const broken = () => {
+        throw new Error("EACCES: permission denied");
+      };
+      pinSettingsTick({ file, controlDir: dir, note: (line) => lines.push(line), pin: broken, now: () => t0 });
+      pinSettingsTick({ file, controlDir: dir, note: (line) => lines.push(line), pin: broken, now: () => t0 + 60_000 });
+      assert.equal(lines.length, 2);
+      assert.match(lines[0], /could not turn the server's pinned settings off: EACCES/);
+      // Since the first failure in a row; the setting is still on.
+      assert.equal(pinnedOffHistory(dir, t0 + 120_000).pinFailingSince, "2026-10-29T12:00:00.000Z");
+      assert.deepEqual(pinnedSettingsStatus(JSON.parse(fs.readFileSync(file, "utf8"))).on, ["guestSharingEnabled"]);
+      // The real pin works again: turned off, logged, the failure over.
+      pinSettingsTick({ file, controlDir: dir, note: (line) => lines.push(line), now: () => t0 + 180_000 });
+      assert.match(lines[2], /^turned guest sharing \(guestSharingEnabled\) off again/);
+      assert.deepEqual(pinnedOffHistory(dir, t0 + 180_000), { lastTurnedOffAt: "2026-10-29T12:03:00.000Z", lastKeys: ["guestSharingEnabled"], turnedOffLastHour: 1, pinFailingSince: null });
+      // A failure, then a tick with nothing on, also ends it.
+      pinSettingsTick({ file, controlDir: dir, note: () => {}, pin: broken, now: () => t0 + 240_000 });
+      pinSettingsTick({ file, controlDir: dir, note: () => {}, now: () => t0 + 300_000 });
+      assert.equal(pinnedOffHistory(dir, t0 + 300_000).pinFailingSince, null);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the warning and the log agree in number and name exactly the ones that were on (QA alpha.12 P3)", () => {
+    assert.match(pinnedSettingsStatus({ linkedEnvironmentsEnabled: true }).warning, /^The server's links to your other machines are on\. OpenBots keeps them off/);
+    assert.match(pinnedSettingsStatus({ guestSharingEnabled: true }).warning, /^The server's guest sharing is on\. OpenBots keeps it off/);
+    assert.match(pinnedSettingsStatus({ guestSharingEnabled: true }).warning, /turns it off again/);
+    assert.equal(pinnedOffLogLine(["guestSharingEnabled"]), "turned guest sharing (guestSharingEnabled) off again in the server's settings; OpenBots keeps it off");
+    assert.equal(pinnedOffLogLine(["linkedEnvironmentsEnabled"]), "turned links to your other machines (linkedEnvironmentsEnabled) off again in the server's settings; OpenBots keeps them off");
+    assert.equal(
+      pinnedOffLogLine(["linkedEnvironmentsEnabled", "guestSharingEnabled"]),
+      "turned links to your other machines (linkedEnvironmentsEnabled) and guest sharing (guestSharingEnabled) off again in the server's settings; OpenBots keeps both off",
+    );
   });
 });

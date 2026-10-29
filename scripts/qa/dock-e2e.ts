@@ -14,7 +14,8 @@
 //   I3 Enter never means Always allow (nothing in the dock takes the focus, Enter in the composer
 //      answers nothing, Enter on "⋯" opens a menu and answers nothing);
 //   I4 Always allow names its exact scope in its label;
-//   I5 the "Asks first" header line stays;
+//   I5 the "Asks first" line stays one glance away (since G2 the panel's foot, `details-safety`: the
+//      header shield is gone; opened beside a waiting decision, which stays in view at 1440);
 //   I6 decisions are never folded or auto-dismissed (out of the feed, in the dock, still there after
 //      the feed scrolls and time passes; gone only once answered);
 // and change 5's other promises (the composer stays usable, several stack with 1/N) and change 6's
@@ -73,7 +74,7 @@ fs.mkdirSync(shotsDir, { recursive: true });
 
 // ---- page functions (plain JS: serialized with toString and run in the page) ------------------
 
-/** A toast on screen (T3's: top-right, a phone across the top) against the dock, the composer and the chat's pill. */
+/** A toast on screen (T3's: top-right, a phone across the top) against the dock, the composer and the chat header's controls (the title and the panel toggle). */
 function toastPlacement() {
   const box = (element) => (element ? element.getBoundingClientRect() : null);
   const overlaps = (a, b) => a !== null && b !== null && !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
@@ -81,14 +82,17 @@ function toastPlacement() {
   const toast = box(document.querySelector("[data-slot=toast-viewport] > [data-position]"));
   const dock = box(document.querySelector("[data-testid=decision-dock]"));
   const composer = box(document.querySelector("[data-testid=composer]"));
-  const pill = box(document.querySelector("[data-testid=chat-pill]"));
+  // G2: the header row (desktop) or the phone's floating title and toggle; the pill is gone.
+  const visible = (element) => !!element && element.checkVisibility() && element.getBoundingClientRect().width > 1;
+  const controls = [...document.querySelectorAll("[data-testid=chat-title], [data-testid=details-toggle], [data-testid=chat-back]")].filter(visible).map(box);
+  const pill = controls.length === 0 ? null : { left: Math.min(...controls.map((r) => r.left)), top: Math.min(...controls.map((r) => r.top)), right: Math.max(...controls.map((r) => r.right)), bottom: Math.max(...controls.map((r) => r.bottom)) };
   return {
     text: document.querySelector("[data-slot=toast-viewport] [data-slot=toast-title]")?.textContent ?? null,
     toast: round(toast),
     width: innerWidth,
     overDock: overlaps(toast, dock),
     overComposer: overlaps(toast, composer),
-    overPill: overlaps(toast, pill),
+    overPill: controls.some((control) => overlaps(toast, control)),
     pill: round(pill),
   };
 }
@@ -143,24 +147,29 @@ function dockState() {
         always: buttons(item, "[data-decision=always], [data-action=always]"),
         more: buttons(item, "[data-testid=approval-more], [data-testid=handoff-more]"),
         count: text(item.querySelector("[data-testid=dock-count]")) || null,
-        // A card behind the front one is hidden until the stack opens: its number as written.
+        // Its number as written (only the front card mounts now).
         countText: item.querySelector("[data-testid=dock-count]")?.textContent?.trim() ?? null,
         // A question: its header row and Answer (or, for one tap, its first option) in view.
         question: item.querySelector("[data-testid=question-card]") ? { header: inView(item.querySelector("[data-pending-user-input-toggle]")), answer: inView(item.querySelector("[data-testid=question-submit]") ?? item.querySelector("[data-testid=question-option]")) } : null,
         title: text(item.querySelector("[data-testid=handoff-title]")) || null,
       };
     }),
-    peek: vis(q("[data-slot=composer-banner-peek]")),
+    // The rest are said in words above the one card (research 29 WP4: T3 deleted the peeking stack).
+    also: vis(q("[data-testid=dock-also-waiting]")) ? text(q("[data-testid=dock-also-waiting-text]")) : null,
+    alsoShow: vis(q("[data-testid=dock-also-waiting-show]")) ? { inView: inView(q("[data-testid=dock-also-waiting-show]")), height: Math.round(q("[data-testid=dock-also-waiting]").getBoundingClientRect().height) } : null,
+    stackParts: all("[data-slot=composer-banner-peek], [data-composer-banner-stack-expanded-items]").length,
     // Decisions never sit (or fold) in the feed while they wait.
     feedDecisions: feed ? all("[data-testid=approval-card], [data-testid=question-card], [data-testid=draft-card], [data-testid=secret-card]", feed).length + all("[data-testid=handoff-card]", feed).filter((card) => card.querySelector("[data-action=send]")).length : null,
-    composer: input ? { disabled: input.disabled === true || input.getAttribute("aria-disabled") === "true", focused: document.activeElement === input, value: input.value ?? input.textContent ?? "" } : null,
+    composer: input ? { disabled: input.disabled === true || input.getAttribute("aria-disabled") === "true", focused: document.activeElement === input, value: input.value ?? input.textContent ?? "", placeholder: input.getAttribute("placeholder"), hint: text(q("[data-testid=composer-redirect-hint]")) || null } : null,
     focusInDock: !!dock && dock.contains(document.activeElement),
     firstTab: (() => {
       const first = dock?.querySelector("button[data-decision]:not(:disabled), button[data-action]:not(:disabled)");
       return first ? first.getAttribute("data-decision") ?? first.getAttribute("data-action") ?? first.getAttribute("data-testid") ?? first.getAttribute("aria-label") : null;
     })(),
-    // The header's own line: in the viewport (the header-aware inView is for what sits under it).
-    safety: all("[data-testid=chat-access]").filter(vis).map((element) => ({ text: text(element), inView: element.getBoundingClientRect().top >= 0 && element.getBoundingClientRect().bottom <= innerHeight })),
+    // The panel foot's line (G2): in the viewport (the header-aware inView is for what sits under it).
+    safety: all("[data-testid=details-safety]").filter(vis).map((element) => ({ text: text(element), asksFirst: element.hasAttribute("data-asks-first"), inView: element.getBoundingClientRect().top >= 0 && element.getBoundingClientRect().bottom <= innerHeight })),
+    // G2: no shield left in a Bot chat's header (raw chats keep theirs).
+    headerShield: all("[data-testid=chat-header] [data-testid=chat-access], [data-testid=chat-phone-header] [data-testid=chat-access]").length,
     worked: all("[data-testid=worked-toggle]").filter(vis).map((element) => ({ text: text(element), expanded: element.getAttribute("aria-expanded") })),
     outcomes: feed ? all("[data-row=outcome]", feed).filter(vis).map(text) : [],
     chips: feed ? all("[data-testid=event-chip]", feed).filter(vis).map(text) : [],
@@ -214,9 +223,12 @@ function batchState() {
       })),
     })),
     singles: all("[data-testid=decision-dock] [data-dock-item]").filter((item) => item.getAttribute("data-dock-item") !== "batch").length,
+    also: text(document.querySelector("[data-testid=decision-dock] [data-testid=dock-also-waiting-text]")) || null,
     feedDecisions: feed ? all("[data-testid=approval-card], [data-testid=draft-card], [data-testid=batch-card]", feed).length : null,
     focusInDock: !!dock && dock.contains(document.activeElement),
-    safety: all("[data-testid=chat-access]").filter(vis).map((element) => ({ text: text(element), inView: element.getBoundingClientRect().top >= 0 && element.getBoundingClientRect().bottom <= innerHeight })),
+    safety: all("[data-testid=details-safety]").filter(vis).map((element) => ({ text: text(element), asksFirst: element.hasAttribute("data-asks-first"), inView: element.getBoundingClientRect().top >= 0 && element.getBoundingClientRect().bottom <= innerHeight })),
+    // G2: no shield left in a Bot chat's header (raw chats keep theirs).
+    headerShield: all("[data-testid=chat-header] [data-testid=chat-access], [data-testid=chat-phone-header] [data-testid=chat-access]").length,
     width: { inner: innerWidth, dockRight: dock ? Math.round(dock.getBoundingClientRect().right) : null },
   };
 }
@@ -342,6 +354,19 @@ try {
   const settle = (selector: string, ms = 1_500): ReadonlyArray<Step> => [{ waitFor: selector }, ...dark, { sleep: ms }];
   const dockOf = (count: number) => `document.querySelector('[data-testid=decision-dock]')?.getAttribute('data-count') === '${count}'`;
   const press = (key: string): Step => ({ eval: `(() => { const target = document.activeElement ?? document.body; for (const type of ['keydown', 'keypress', 'keyup']) target.dispatchEvent(new KeyboardEvent(type, { key: ${JSON.stringify(key)}, code: ${JSON.stringify(key)}, bubbles: true, cancelable: true })); return 'noop'; })()` });
+  // I5 since G2: the safety line is the panel's foot (`details-safety`, DESIGN §5), no longer a header
+  // shield. Open the panel beside the waiting decision (a column at 1440, the sheet on a phone), read the
+  // state, shoot, and close it again so the rest of the run sees the chat at rest.
+  const withPanel = (label: string, phone: boolean, read: (label: string) => Step, shot: string): ReadonlyArray<Step> => [
+    phone ? { tap: "[data-testid=details-toggle]" } : { click: "[data-testid=details-toggle]" },
+    waitUntil("document.querySelector('[data-testid=details-safety]')?.checkVisibility()", 10_000),
+    { sleep: 700 },
+    read(label),
+    ...shots(shot),
+    phone ? { tap: "[data-testid=details-drawer] [data-testid=sheet-done]" } : { click: "[data-testid=details-close]" },
+    waitUntil("!document.querySelector('[data-testid=details-safety]')?.checkVisibility()", 10_000),
+    { sleep: 500 },
+  ];
 
   const browse = (label: string, steps: ReadonlyArray<Step>): Map<string, unknown> => {
     const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
@@ -372,13 +397,14 @@ try {
   // ---- at rest with decisions waiting: 1440, then 390 -------------------------------------------
   const scoutDock = `${dockOf(1)} && document.querySelector('[data-testid=decision-dock] [data-testid=approval-card]')`;
   const chiefDock = `${dockOf(2)}`;
-  const peek: Step = { click: "[data-slot=composer-banner-peek]" };
+  const show: Step = { click: "[data-testid=decision-dock] [data-testid=dock-also-waiting-show]" };
   const waiting = browse("waiting", [
     { goto: `${web}/bots/${SCOUT}` },
     waitUntil(scoutDock, 30_000),
     ...settle("[data-testid=decision-dock]"),
     state("scout-1440"),
     ...shots("01-approval-docked-1440"),
+    ...withPanel("scout-1440-panel", false, state, "01c-approval-docked-panel-1440"),
     ...toastOverDock("1440"),
     { touch: false },
     // Scrolled to the top: the decision can't scroll away.
@@ -416,15 +442,20 @@ try {
     ...settle("[data-testid=decision-dock]"),
     state("chief-1440"),
     json("chat-live", "return [...document.querySelectorAll('[data-testid=chat-view] > [aria-live=polite]')].map((element) => element.textContent);"),
-    json("sr-labels", "return { peek: document.querySelector('[data-testid=decision-dock] [data-slot=composer-banner-peek]')?.getAttribute('aria-label') ?? null, group: document.querySelector('[data-testid=decision-dock] [data-composer-banner-stack-expanded-items]')?.getAttribute('aria-label') ?? null, live: document.querySelector('[data-testid=dock-announcement]')?.textContent ?? null };"),
+    json("sr-labels", "return { show: document.querySelector('[data-testid=decision-dock] [data-testid=dock-also-waiting-show]')?.getAttribute('aria-label') ?? null, also: document.querySelector('[data-testid=decision-dock] [data-testid=dock-also-waiting-text]')?.textContent ?? null, live: document.querySelector('[data-testid=dock-announcement]')?.textContent ?? null };"),
+    // No hover-expand (T3 removed it, #25401): a pointer over the dock changes nothing.
+    { eval: "(() => { const dock = document.querySelector('[data-testid=decision-dock]'); for (const type of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter']) dock?.dispatchEvent(new PointerEvent(type, { bubbles: type.endsWith('over'), pointerType: 'mouse' })); return 'noop'; })()" },
+    { sleep: 500 },
+    state("chief-1440-hover"),
     ...shots("03-two-decisions-1440"),
-    peek,
+    show,
     { sleep: 700 },
     state("chief-1440-expanded"),
-    ...shots("04-two-decisions-expanded-1440"),
+    ...shots("04-next-decision-shown-1440"),
     // The handoff's own "⋯": Always allow A → B. Opened from the keyboard, its one item is the
-    // highlighted one; Enter on it does nothing (I3).
-    { eval: "document.body.click(), 'noop'" },
+    // highlighted one; Enter on it does nothing (I3). Show again first: it brings the handoff back.
+    show,
+    { sleep: 700 },
     { sleep: 500 },
     { eval: "(() => { const more = document.querySelector('[data-testid=decision-dock] [data-testid=handoff-more]'); more?.focus(); more?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 })); return 'noop'; })()" },
     { sleep: 600 },
@@ -442,8 +473,9 @@ try {
     ...settle("[data-testid=decision-dock]"),
     state("scout-390"),
     ...shots("05-approval-docked-390"),
+    ...withPanel("scout-390-panel", true, state, "05c-approval-docked-panel-390"),
     ...toastOverDock("390"),
-    // NIT 9: on a phone the target itself opens the full request: its "View full request" is inside that one button, no second control (QA v0.4 bug 5 wants the words shown).
+    // NIT 9: on a phone "View full request" is one 44px control under the target (research 29 #11: the target is a selectable block, no longer the button), no second one (QA v0.4 bug 5 wants the words shown).
     json("phone-link", "const link = document.querySelector('[data-testid=decision-dock] [data-testid=approval-view-request]'); return link ? (link.checkVisibility() && !link.closest('[data-testid=approval-target-toggle]')) : null;"),
     { tap: "[data-testid=decision-dock] [data-testid=approval-target-toggle]" },
     { sleep: 600 },
@@ -461,10 +493,10 @@ try {
     ...settle("[data-testid=decision-dock]"),
     state("chief-390"),
     ...shots("07-two-decisions-390"),
-    { tap: "[data-slot=composer-banner-peek]" },
+    { tap: "[data-testid=decision-dock] [data-testid=dock-also-waiting-show]" },
     { sleep: 800 },
     state("chief-390-expanded"),
-    ...shots("08-two-decisions-expanded-390"),
+    ...shots("08-next-decision-shown-390"),
     // A short phone (or the keyboard up): 390×500, collapsed and with the next card brought forward.
     { viewport: [390, 500] },
     { goto: `${web}/bots/${CHIEF}` },
@@ -472,10 +504,17 @@ try {
     ...settle("[data-testid=decision-dock]"),
     state("chief-500"),
     ...shots("15-two-decisions-390x500"),
-    { tap: "[data-slot=composer-banner-peek]" },
+    { tap: "[data-testid=decision-dock] [data-testid=dock-also-waiting-show]" },
     { sleep: 900 },
     state("chief-500-expanded"),
     ...shots("16-next-decision-390x500"),
+    // The keyboard up: the composer focused with words in it, at 390×500 (the visual viewport a phone keeps).
+    { tap: "[data-testid=composer-input]" },
+    { type: ["[data-testid=composer-input]", "no, do X instead"] },
+    { sleep: 600 },
+    state("chief-500-keyboard"),
+    ...shots("16b-keyboard-up-390x500"),
+    { eval: "(() => { const input = document.querySelector('[data-testid=composer-input]'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(input, ''); input.dispatchEvent(new Event('input', { bubbles: true })); input.blur(); return 'noop'; })()" },
     { goto: `${web}/bots/${SCOUT}` },
     waitUntil(scoutDock, 30_000),
     ...settle("[data-testid=decision-dock]"),
@@ -492,7 +531,7 @@ try {
     const [left, top, right] = placed?.toast ?? [0, 0, 0];
     const inset = size === "1440" ? 32 : 16;
     check(
-      `toasts (${size}): a toast over a docked approval sits at the top${size === "1440" ? " right" : ""}, under the chat's pill, clear of the dock and the composer`,
+      `toasts (${size}): a toast over a docked approval sits at the top${size === "1440" ? " right" : ""}, under the chat header's title and toggle, clear of the dock and the composer`,
       placed !== undefined && placed.toast !== null && !placed.overDock && !placed.overComposer && !placed.overPill && Math.abs(placed.width - right - inset) <= 1 && (size === "1440" || Math.abs(left - inset) <= 1) && top >= (placed.pill?.[3] ?? 0),
       placed,
     );
@@ -503,7 +542,8 @@ try {
     const scout = w(`scout-${size}`);
     check(`I1 (${size}): the pending approval shows its target, Deny and Allow once without scrolling, in the dock`, scout?.dock?.count === 1 && shown(approvalIn(scout)), scout && { dock: scout.dock, card: approvalIn(scout) });
     check(`I6 (${size}): …and not in the feed`, scout?.feedDecisions === 0, scout?.feedDecisions);
-    check(`I5 (${size}): the header still says "Asks first"`, scout?.safety.length === 1 && scout.safety[0]!.text.startsWith("Asks first") && scout.safety[0]!.inView, scout?.safety);
+    const scoutPanel = w(`scout-${size}-panel`);
+    check(`I5 (${size}): no shield in the chat header; opened beside the waiting decision, the panel's foot says "Asks first"${size === "1440" ? " and the approval stays shown in the dock" : ""}`, scout?.headerShield === 0 && scoutPanel?.safety.length === 1 && scoutPanel.safety[0]!.text.startsWith("Asks first") && scoutPanel.safety[0]!.asksFirst && scoutPanel.safety[0]!.inView && (size !== "1440" || shown(approvalIn(scoutPanel))), scoutPanel && { shield: scout?.headerShield, safety: scoutPanel.safety, card: size === "1440" ? approvalIn(scoutPanel) : undefined });
     check(`I3 (${size}): nothing in the dock took the focus`, scout !== null && !scout.focusInDock, scout?.focusInDock);
     check(`I2 (${size}): Deny comes before Allow once in the tab order, Always allow is no button on the card`, scout?.firstTab === "decline" && approvalIn(scout)?.always.length === 0, scout && { first: scout.firstTab, always: approvalIn(scout)?.always });
     const chief = w(`chief-${size}`);
@@ -514,7 +554,9 @@ try {
       widths.every((width) => width !== undefined && width.inner === Number(size) && width.composerRight !== null && width.composerRight <= width.inner && width.composerOverflow !== null && width.composerOverflow <= 1 && width.dockRight !== null && width.dockRight <= width.inner && width.cardsRight <= width.inner),
       widths,
     );
-    check(`several stack (${size}): two decisions, the first in front with "1 of 2", the other "2 of 2" peeking (B6)`, chief?.dock?.count === 2 && chief.cards.length === 2 && front !== null && front.count === "1 of 2" && chief.cards.filter((card) => !card.front).every((card) => card.countText === "2 of 2") && chief.peek, chief && { dock: chief.dock, cards: chief.cards.map((card) => [card.kind, card.front, card.count, card.countText]), peek: chief.peek });
+    check(`several (${size}): two decisions, ONE card in front with "1 of 2", the other named on the Also waiting line, no peek or stack (B6, WP4)`, chief?.dock?.count === 2 && chief.cards.length === 1 && front !== null && front.count === "1 of 2" && /^Also waiting: \S/.test(chief.also ?? "") && !/ and \d+ more$/.test(chief.also ?? "") && chief.alsoShow?.inView === true && chief.stackParts === 0, chief && { dock: chief.dock, cards: chief.cards.map((card) => [card.kind, card.front, card.count, card.countText]), also: chief.also, show: chief.alsoShow, stack: chief.stackParts });
+    const shownNext = w(`chief-${size}-expanded`);
+    check(`Show (${size}): the approval comes to the front, "2 of 2", and the line names the handoff`, shownNext?.cards.length === 1 && shownNext.cards[0]?.kind === "approval" && shownNext.also === "Also waiting: A handoff", shownNext && { cards: shownNext.cards.map((card) => [card.kind, card.count]), also: shownNext.also });
     check(`I2 (${size}): the handoff in front shows Send once and Don't send, both visible, Don't send not in "⋯"`, front?.kind === "handoff" && front.allow[0]?.inView === true && front.deny[0]?.inView === true && front.deny[0]?.inMenu === false && front.always.length === 0, front);
     const expanded = w(`chief-${size}-expanded`);
     check(`I1 (${size}): expanded, the approval behind it shows its target, Deny and Allow once without scrolling`, shown(approvalIn(expanded)), approvalIn(expanded));
@@ -525,13 +567,21 @@ try {
   check("MUST 3 (390×500): the handoff in front keeps Send once and Don't send in view (its card scrolls, its actions don't)", shortFront?.kind === "handoff" && shortFront.allow[0]?.inView === true && shortFront.deny[0]?.inView === true, shortFront);
   check("MUST 3/I1 (390×500): the approval brought forward shows its target, Deny and Allow once in view", shown(approvalIn(w("chief-500-expanded"))) && approvalIn(w("chief-500-expanded"))!.front, approvalIn(w("chief-500-expanded")));
   check("MUST 3/I1 (390×500): a lone approval shows its target, Deny and Allow once in view", shown(approvalIn(w("scout-500"))), approvalIn(w("scout-500")));
-  check("NIT 9 (390): no separate 'View full request' control on the phone (the words sit in the target's button); a tap on the target opens the full request", waiting.get("phone-link") === false && waiting.get("phone-full") === true, { link: waiting.get("phone-link"), full: waiting.get("phone-full") });
+  check("NIT 9 (390): one 'View full request' control on the phone (the 44px line under the target, ⋯ at its end); a tap on it opens the full request", waiting.get("phone-link") === false && waiting.get("phone-full") === true, { link: waiting.get("phone-link"), full: waiting.get("phone-full") });
   const unknown = approvalIn(w("chief-1440-expanded"));
   check("NIT 11: when the provider didn't say which command, Deny is the primary button", unknown?.target?.text === "The Bot didn't say which command." && unknown.deny[0]?.tone === "primary" && unknown.allow[0]?.tone === "secondary", unknown);
-  const labels = waiting.get("sr-labels") as { peek: string | null; group: string | null; live: string | null } | undefined;
-  check("SHOULD 8: screen readers hear 'Show 1 more decision' and 'Other decisions'", labels?.peek === "Show 1 more decision" && labels.group === "Other decisions", labels);
+  const labels = waiting.get("sr-labels") as { show: string | null; also: string | null; live: string | null } | undefined;
+  check("SHOULD 8: screen readers hear what Show brings ('Show next decision: …', the name the line shows)", labels?.show !== null && labels?.show !== undefined && labels.show === `Show next decision: ${(labels.also ?? "").replace(/^Also waiting: /, "")}`, labels);
+  check("WP4 r1: a handoff in front, an approval behind: the hint says a send denies 1 of the 2 waiting", w("chief-1440")?.composer?.placeholder === "Deny 1 of 2 and redirect Chief of Staff…", w("chief-1440")?.composer);
+  check("WP4 r1 (390×500): once words are typed, the line names the request a send denies", /^Sending denies \S/.test(w("chief-500-keyboard")?.composer?.hint ?? "") && w("chief-500-keyboard")?.composer?.hint !== "Sending denies the waiting request", w("chief-500-keyboard")?.composer);
+  const hovered = w("chief-1440-hover");
+  check("WP4: no hover-expand: a pointer over the dock still shows one card", hovered?.cards.length === 1 && hovered.stackParts === 0, hovered && { cards: hovered.cards.length, stack: hovered.stackParts });
+  const keyboard = w("chief-500-keyboard");
+  check("WP4 (390×500, keyboard up): the Also waiting line, its Show and the front card's actions stay in view while you type", keyboard?.composer?.focused === true && keyboard.alsoShow?.inView === true && (keyboard.alsoShow?.height ?? 99) <= 24 && (keyboard.cards[0]?.allow[0]?.inView ?? false) && (keyboard.cards[0]?.deny[0]?.inView ?? false), keyboard && { composer: keyboard.composer, show: keyboard.alsoShow, card: keyboard.cards[0] && { allow: keyboard.cards[0].allow, deny: keyboard.cards[0].deny } });
   check("NIT 10: the dock's live region says what and the count ('Waiting on you: A handoff (1 of 2)')", labels?.live === "Waiting on you: A handoff (1 of 2)", labels?.live);
-  check("NIT 10: the chat's live region says who, what and the count ('Chief of Staff needs you: A handoff (1 of 2)')", (waiting.get("chat-live") as Array<string> | undefined)?.includes("Chief of Staff needs you: A handoff (1 of 2)") === true, waiting.get("chat-live"));
+  // The words ("Chief of Staff needs you: A handoff (1 of 2)") are spoken on a change only; opening
+  // the chat is the announcer's silent baseline (research 29 #16; bot-kit nextChatAnnouncement's tests).
+  check("NIT 10: the chat's live region is there and silent on open (one region, no role=status)", JSON.stringify(waiting.get("chat-live")) === JSON.stringify([""]), waiting.get("chat-live"));
   check("SHOULD 7: under reduced motion nothing in the dock slides (only fades)", waiting.get("reduced-motion") === 0, waiting.get("reduced-motion"));
   const scrolled = w("scout-1440-scrolled");
   check("I6: scrolled to the top of the chat, the decision is still in view", shown(approvalIn(scrolled)) && scrolled?.dock?.inView === true, approvalIn(scrolled));
@@ -563,7 +613,7 @@ try {
     { goto: `${web}/bots/${CHIEF}` },
     waitUntil(chiefDock, 30_000),
     ...settle("[data-testid=decision-dock]"),
-    peek,
+    show,
     { sleep: 700 },
     { click: "[data-testid=decision-dock] [data-dock-item=approval] [data-decision=decline]" },
     waitUntil(dockOf(1), 20_000),
@@ -627,6 +677,28 @@ try {
     { goto: `${web}/bots/${INBOX}` },
     waitUntil(`${dockOf(1)} && document.querySelector('[data-testid=decision-dock] [data-decision=accept]:not(:disabled)')`, 30_000),
     ...settle("[data-testid=decision-dock]"),
+    // Every write to a live region that was already there (a region mounted with its words isn't
+    // read out), so a change is counted where a screen reader would hear it (review G1 R2).
+    {
+      eval: `(() => {
+        const view = document.querySelector('[data-testid=chat-view]');
+        const known = new Set(view.querySelectorAll('[aria-live]'));
+        const last = new Map([...known].map((region) => [region, region.textContent]));
+        window.__spoken = [];
+        new MutationObserver((records) => {
+          for (const record of records) {
+            const node = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+            const region = node?.closest('[aria-live]');
+            if (!region || !known.has(region)) continue;
+            const text = region.textContent.trim();
+            if (text !== '' && text !== (last.get(region) ?? '').trim()) window.__spoken.push(text);
+            last.set(region, region.textContent);
+          }
+          for (const region of view.querySelectorAll('[aria-live]')) if (!known.has(region)) { known.add(region); last.set(region, region.textContent); }
+        }).observe(view, { subtree: true, childList: true, characterData: true });
+        return 'noop';
+      })()`,
+    },
     // Allow once, then the same spot again the moment the next card is there: as a double tap lands.
     {
       eval: `new Promise((resolve) => {
@@ -654,12 +726,19 @@ try {
     state("double-after"),
     { sleep: 500 },
     state("double-settled"),
+    json("double-spoken", "return window.__spoken ?? null;"),
   ]);
   const tap = double.get("double-tap") as { first: string; second: string; hit: string | null; live: boolean } | null | undefined;
   const second = await pendingCard(INBOX, 3_000);
   check("MUST 1: a second tap the moment the next card takes the spot does nothing (its buttons wait)", tap !== null && tap !== undefined && tap.first !== tap.second && tap.live === false && second !== null, { tap, pending: second?.requestId ?? null });
   const settled = (double.get("double-settled") ?? null) as State | null;
-  check("MUST 1: …then the next card is answerable, still waiting, Deny and Allow once live", settled?.dock?.count === 1 && settled.cards[0]?.allow[0]?.disabled === false && settled.cards[0]?.deny[0]?.disabled === false, settled?.cards[0]);
+  const spoken = (double.get("double-spoken") ?? null) as ReadonlyArray<string> | null;
+  check(
+    "G1 R2: the next card coming into the dock is spoken once, by one region (the chat's announcer leaves the dock's changes to the dock)",
+    spoken !== null && spoken.filter((text) => /needs you|Waiting on you/.test(text)).length === 1,
+    spoken,
+  );
+    check("MUST 1: …then the next card is answerable, still waiting, Deny and Allow once live", settled?.dock?.count === 1 && settled.cards[0]?.allow[0]?.disabled === false && settled.cards[0]?.deny[0]?.disabled === false, settled?.cards[0]);
 
   // ---- batch approvals (research 25 §5 #8): three file writes asked together, then two sends ----
   await idle(OFFICE);
@@ -685,6 +764,7 @@ try {
     ...settle("[data-testid=decision-dock]"),
     batchState1("batch-1440"),
     state("batch-1440-dock"),
+    ...withPanel("batch-1440-panel", false, batchState1, "20c-batch-panel-1440"),
     ...waveShot("a-batch-1440"),
     ...shots("20-batch-1440"),
     { viewport: [390, 844] },
@@ -695,6 +775,7 @@ try {
     batchState1("batch-390"),
     ...waveShot("a-batch-390"),
     ...shots("21-batch-390"),
+    ...withPanel("batch-390-panel", true, batchState1, "21c-batch-panel-390"),
     // Enter on Allow all answers nothing (the key that sends and answers elsewhere).
     { eval: "document.querySelector('[data-testid=batch-allow-all]')?.focus(), 'noop'" },
     press("Enter"),
@@ -735,7 +816,8 @@ try {
     const card = view?.cards[0] ?? null;
     check(`batch (${size}): one card lists the three writes instead of three cards`, view?.dock?.count === 3 && view.dock.cards === 1 && view.cards.length === 1 && card?.count === 3 && card.rows.length === 3 && view.singles === 0, view && { dock: view.dock, cards: view.cards.map((entry) => entry.count), singles: view.singles });
     check(`batch I1 (${size}): every row's target in full and in view; Deny all and Allow all visible, neither in a menu`, card !== null && card.rows.every((row) => row.targetInView && /^notes\/(monday|tuesday|wednesday)\.md$/.test(row.target)) && card.deny?.inView === true && card.deny.inMenu === false && card.allow?.inView === true && card.allow.inMenu === false && card.deny.disabled === false && card.allow.disabled === false, card);
-    check(`batch I6/I3/I5 (${size}): nothing in the feed, nothing took the focus, "Asks first" stays`, view?.feedDecisions === 0 && view.focusInDock === false && view.safety.length === 1 && view.safety[0]!.text.startsWith("Asks first") && view.safety[0]!.inView, view && { feed: view.feedDecisions, focus: view.focusInDock, safety: view.safety });
+    const panelView = bs(`batch-${size}-panel`);
+    check(`batch I6/I3/I5 (${size}): nothing in the feed, nothing took the focus, "Asks first" stays (the panel's foot, opened beside the card)`, view?.feedDecisions === 0 && view.focusInDock === false && view.headerShield === 0 && panelView?.safety.length === 1 && panelView.safety[0]!.text.startsWith("Asks first") && panelView.safety[0]!.asksFirst && panelView.safety[0]!.inView && panelView.dock?.count === 3, view && { feed: view.feedDecisions, focus: view.focusInDock, shield: view.headerShield, safety: panelView?.safety, dock: panelView?.dock });
     check(`batch I7 (${size}): the card stays inside the viewport`, view !== null && view.width.inner === Number(size) && view.width.dockRight !== null && view.width.dockRight <= view.width.inner, view?.width);
   }
   const batchEntered = bs("batch-390-enter");
@@ -752,7 +834,7 @@ try {
   const decided = (answeredBatch?.rows ?? []).map((row) => officeChat.requests.find((request) => request.id === row.requestId)?.decision ?? null);
   check("batch: the server has each item's own answer, in the rows' order (accept, decline, accept)", decided.join() === "accept,decline,accept", decided);
   const behind = bs("sends");
-  check("batch: the answered card stays in front, the next batch waits behind it", behind?.cards.length === 2 && behind.cards.find((card) => card.phase === "done")?.front === true && behind.cards.find((card) => card.phase === "waiting")?.front === false, behind?.cards.map((card) => [card.phase, card.front, card.count]));
+  check("batch: the answered card stays in front (the one card), the next batch waits, named on the Also waiting line", behind?.cards.length === 1 && behind.cards[0]?.phase === "done" && behind.cards[0].front === true && /^Also waiting: \S+ 2 \S+$/.test(behind.also ?? ""), behind && { cards: behind.cards.map((card) => [card.phase, card.front, card.count]), also: behind.also });
   const afterDone = bs("after-done");
   check("batch: Done takes the answered card away; the sends still wait", afterDone?.cards.length === 1 && afterDone.cards[0]?.phase === "waiting", afterDone?.cards.map((card) => card.phase));
   const sends = afterDone?.cards.find((card) => card.phase === "waiting") ?? null;

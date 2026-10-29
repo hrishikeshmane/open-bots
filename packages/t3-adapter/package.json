@@ -44,6 +44,10 @@
     "./shared/*": {
       "types": "./src/shared/*.ts",
       "default": "./src/shared/*.ts"
+    },
+    "./client-runtime/*": {
+      "types": "./src/client-runtime/*.ts",
+      "default": "./src/client-runtime/*.ts"
     }
   },
   "scripts": {

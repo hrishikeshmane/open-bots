@@ -43,6 +43,7 @@ import { registrableDomain } from "../computer/psl.mjs";
 import { commandReady, EDIT_TOOLS, matchCommand, matchEdit, matchWebHost, qualifyEdit, qualifyWebHost } from "./ruleMatch.mjs";
 import { addRule, browserSiteProblem, recordRuleUse, usableRules } from "./rules.mjs";
 import { createAwayDecliner } from "./awayDecline.mjs";
+import { createCodexTurnWatch } from "./codexTurnFailures.mjs";
 import { ledgerAttribution } from "./handoffs.mjs";
 import { underRoomsRoot } from "./roomSeats.mjs";
 import { botsPath, sandboxToolsBin } from "./sandbox.mjs";
@@ -57,6 +58,13 @@ export const COMPUTER_CONFIRM = "mcp__computer__preview_confirm";
 const isComputerConfirmTool = (tool) =>
   tool?.kind === "tool" && typeof tool.toolName === "string" && (tool.toolName === COMPUTER_CONFIRM || (tool.toolSource?.key === "mcp:computer" && /(?:^|[_.])preview_confirm$/.test(tool.toolName)));
 /** What the card says when a confirm is a send or a click: it never becomes a rule. */
+/**
+ * What a push or a channel notification says a rule did: a fixed phrase per card kind (compose.ts's
+ * contract: never a command, recipient, host or file name). The card's own `summary` stays on this
+ * computer (the rules audit, the app).
+ */
+export const RULE_PUSH_PHRASE = Object.freeze({ destination: "Sent a message", "web-host": "Fetched a web page", command: "Ran a command", edit: "Edited a file", "browser-site": "Opened a site" });
+
 export const BROWSER_SEND_NOTE = "Only opening a site can be allowed for good; sending data asks each time.";
 
 let policy = null;
@@ -381,7 +389,7 @@ async function cardContext(paths, bot, card, { env, executorCatalog, computerTok
  * `tokenInfo` (what a computer confirm's token stands for, `{ site, kind, method, url, summary }` or
  * null; never spends it), for "Allow for this site".
  */
-export function createRulesAnswerer({ paths, t3Url, session, claims, log = () => {}, watch = null, env = process.env, executorCatalog = async () => null, computerTokenInfo = async () => null, attribution = ledgerAttribution(paths), away: awayOptions = {} }) {
+export function createRulesAnswerer({ paths, t3Url, session, claims, log = () => {}, watch = null, env = process.env, executorCatalog = async () => null, computerTokenInfo = async () => null, attribution = ledgerAttribution(paths), away: awayOptions = {}, codexTurns: codexTurnOptions = {} }) {
   let stopping = false;
   let controller = null;
   let lookups = null;
@@ -426,6 +434,8 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     },
     ...awayOptions,
   });
+  // Codex Bot runs Codex ended in a way T3 can't read (codexTurnFailures.mjs): stopped as failed. Same shell, same session.
+  const codexTurns = createCodexTurnWatch({ paths, lookups: () => lookups, log, ...codexTurnOptions });
 
   async function consider(threadId, requestId) {
     const key = `${threadId} ${requestId}`;
@@ -508,7 +518,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       answered += 1;
       // A send or a fetch in a routine's run: pushed, every one (the notifier; nothing is sent while push is off).
       if ((card.kind === "destination" || card.kind === "web-host") && unattended) {
-        emitRuleEvent({ type: "rule-sent", botId: bot.botId, ruleId: decision.rule.id, threadId, requestId, at: new Date().toISOString(), detail: summary }, log);
+        emitRuleEvent({ type: "rule-sent", botId: bot.botId, ruleId: decision.rule.id, threadId, requestId, at: new Date().toISOString(), detail: RULE_PUSH_PHRASE[card.kind] ?? null }, log);
       }
     } catch (error) {
       log(`rules: could not answer ${requestId} in ${threadId}: ${error?.message ?? error}`);
@@ -558,11 +568,14 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       for (const thread of item.threads) threads.set(thread.id, thread);
     } else if (item.kind === "project") projects.set(item.project.id, item.project);
     else if (item.kind === "project-removed") projects.delete(item.projectId);
-    else if (item.kind === "thread-removed") threads.delete(item.threadId);
-    else if (item.kind !== "thread") return;
+    else if (item.kind === "thread-removed") {
+      threads.delete(item.threadId);
+      codexTurns.forget(item.threadId);
+    } else if (item.kind !== "thread") return;
     const list = item.kind === "snapshot" ? item.threads : item.kind === "thread" ? [item.thread] : [];
     for (const thread of list) {
       threads.set(thread.id, thread);
+      codexTurns.observe(thread);
       const pending = thread.pendingRuntimeRequest;
       if (pending && pending.kind !== "user_input") {
         void consider(thread.id, pending.id).catch((error) => log(`rules: ${error?.message ?? error}`));
@@ -657,10 +670,12 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
   return {
     start() {
       void run();
+      codexTurns.start();
     },
     stop() {
       stopping = true;
       away.stop();
+      codexTurns.stop();
       controller?.abort();
     },
     inspect,
@@ -696,6 +711,6 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       }
       return { ok: true, rule, existing, answered: answeredOrigin, summary: seen.qualified.summary };
     },
-    status: () => ({ connected: lookups !== null, answered, answeredQuestions, away: away.status(), problems: Object.fromEntries(problems) }),
+    status: () => ({ connected: lookups !== null, answered, answeredQuestions, away: away.status(), codexTurns: codexTurns.status(), problems: Object.fromEntries(problems) }),
   };
 }

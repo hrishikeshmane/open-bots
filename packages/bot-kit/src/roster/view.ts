@@ -317,6 +317,14 @@ export function buildRosterView(bots: ReadonlyArray<RosterBotInput>, options: Ro
 }
 
 /**
+ * The rail's avatars, top to bottom (shell design §4): the pins in pin order, then every other Bot
+ * in the roster's order (its sections, each by activity).
+ */
+export function railRows(view: Pick<RosterView, "pinned" | "order">): ReadonlyArray<RosterRow> {
+  return [...view.pinned, ...view.order.filter((row) => !row.pinned)];
+}
+
+/**
  * The Bot ⌥↑ / ⌥↓ moves to: the next or previous one in `order`, staying put at either end.
  * From outside the roster (no Bot open, or a hidden one), ↓ starts at the top and ↑ at the bottom.
  */

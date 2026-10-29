@@ -20,6 +20,7 @@ import { FILE_ROUTE_SCOPES } from "./files.mjs";
 import { FRESH_START_ROUTE_SCOPES } from "./freshStart.mjs";
 import { STATUS_ROUTE_SCOPES } from "./statusDigest.mjs";
 import { HANDOFF_ROUTE_SCOPES } from "./handoffsApi.mjs";
+import { OWNER_ROUTE_SCOPES } from "./ownerApi.mjs";
 import { ROOM_ROUTE_SCOPES } from "./roomsApi.mjs";
 import { EVENT_ROUTE_SCOPES } from "../events/api.mjs";
 import { CHANNEL_ROUTE_SCOPES } from "../channels/api.mjs";
@@ -136,6 +137,8 @@ export const ROUTE_SCOPES = Object.freeze({
   "POST /v1/routines/clock/claims": "admin",
   "POST /v1/routines/clock/claims/release": "admin",
   "POST /v1/devices/codes": "device:mint",
+  // A pairing link's one-time ticket for the master token: the computer only.
+  "POST /v1/pairing/tickets": "device:mint",
   "GET /v1/devices": "admin",
   "DELETE /v1/devices": "admin",
   "GET /v1/devices/self": "device:self",
@@ -149,6 +152,8 @@ export const ROUTE_SCOPES = Object.freeze({
   // Handoffs (handoffsApi.mjs): a phone reads the ledger (peer bubbles and cards come only from it);
   // every tap, Always allow included, stays on the computer in phase 1.
   ...HANDOFF_ROUTE_SCOPES,
+  // The owner's name (ownerApi.mjs): a phone shows it; changing it stays on the computer.
+  ...OWNER_ROUTE_SCOPES,
   // A draft edited in place (draftEdits.mjs): handed over before its Allow, so a phone that may answer a card may edit it.
   ...DRAFT_EDIT_ROUTE_SCOPES,
   // Event triggers (../events/api.mjs): reading is `read`; making, changing or removing one binds

@@ -11,7 +11,7 @@
 //     viewer shows Markdown, a CSV table, the image from a Blob, and the HTML page as text (it never
 //     runs); downloads are attachments (nosniff, a sandbox CSP), fetched with the bearer;
 //   - the Files page lists out/ and inbox/ (never the link), an upload can be removed there; the
-//     details pane has a Files section; nothing says T3;
+//     Bot settings › Files (the panel's gear; Files left the panel) lists the newest; nothing says T3;
 //   - Any file in (research 25 §5 #10): 21 files picked keep the first 20 with a quiet toast (a drop
 //     past the cap too); a mixed set (two images, a small mp4, a PDF) shows thumbnails, the
 //     video's poster frame and a chip; on send the mp4 lands in inbox/ byte for byte (sniffed
@@ -27,9 +27,9 @@
 //     same SearchField). Shots: <out>/e-library-<1440|390>-<dark|light>.png.
 //   - Side chats (wave 4 C): a side chat's reply makes a file and links the summary again; the Library
 //     then links both to that side chat (`/bots/<slug>/chats/<segment>#message=<id>`), the home
-//     chat's files keep theirs, and Open in chat lands on the side chat with that reply ringed; the
-//     Bot panel's Files section has the same links (1440: beside the chat; 390: the sheet closes
-//     first). Shots: <out>/c-library-side-chat-* and c-panel-files-* (1440/390, dark/light).
+//     chat's files keep theirs, and Open in chat lands on the side chat with that reply ringed; Bot
+//     settings › Files has the same links (1440: the modal over the chat; 390: full screen, from the
+//     sheet's gear; Open in chat closes it). Shots: <out>/c-library-side-chat-* and c-panel-files-*.
 // Screenshots at 1440x900 (dark and light) and 390x844 (dark; the mixed composer in both themes).
 //
 //   node scripts/qa/files-e2e.ts --web-port 5205 [--t3-port 4841 --control-port 4842] --out /tmp/files-shots
@@ -416,16 +416,20 @@ try {
     { eval: "[...document.querySelectorAll('[data-testid=assistant-message]')].at(-1)?.scrollIntoView({ block: 'center' }), 'noop'" },
     { sleep: 400 },
     { screenshot: path.join(out, "08-reply-cards-1440-light.png") },
-    // The Bot panel is closed at rest (simplify-v04 change 1): the chat's pill opens it (calm-ui §1.3),
-    // and Files sits under its More fold (§1.8).
-    { click: "[data-testid=bot-pill]" },
-    waitFor("document.querySelector('[data-testid=details-files] [data-testid=file-row]')"),
-    { eval: "document.querySelectorAll('[data-testid=details-more]:not([data-open]) [data-testid=details-more-toggle]').forEach((toggle) => toggle.click()), 'noop'" },
+    // The Bot panel is closed at rest; Files left it for Bot settings › Files (shell design §5): the
+    // header's toggle opens the panel, its gear opens Bot settings, the nav picks Files.
+    { click: "[data-testid=chat-header] [data-testid=details-toggle]" },
+    { waitFor: "[data-testid=details-pane]" },
+    { waitFor: "[data-testid=details-settings]" },
     { sleep: 400 },
-    { eval: "document.querySelector('[data-testid=details-files]')?.scrollIntoView({ block: 'center' }), 'noop'" },
+    json("panel-files", "return { files: Boolean(document.querySelector('[data-testid=details-pane] [data-testid=details-files]')), more: Boolean(document.querySelector('[data-testid=details-more]')) };"),
+    { click: "[data-testid=details-settings]" },
+    { waitFor: "[data-testid=bot-settings]" },
+    { click: "[data-testid=bot-settings-nav-item][data-section=files]" },
+    waitFor("document.querySelector('[data-testid=bot-settings][data-section=files] [data-testid=details-files] [data-testid=file-row]')"),
     { sleep: 500 },
-    json("details", "const section = document.querySelector('[data-testid=details-files]'); return section ? [...section.querySelectorAll('[data-testid=file-row]')].map((row) => row.getAttribute('data-path')) : null;"),
-    { screenshot: path.join(out, "09-details-files-1440-light.png") },
+    json("details", "const section = document.querySelector('[data-testid=bot-settings] [data-testid=details-files]'); return section ? [...section.querySelectorAll('[data-testid=file-row]')].map((row) => row.getAttribute('data-path')) : null;"),
+    { screenshot: path.join(out, "09-settings-files-1440-light.png") },
     { goto: `${web}/bots/${slug}/files` },
     waitFor("document.querySelectorAll('[data-testid=files-page] [data-testid=file-row]').length >= 7"),
     { sleep: 600 },
@@ -503,7 +507,9 @@ try {
     pdfTab,
   );
   const details = (seen.get("details") as Array<string> | null | undefined) ?? null;
-  check("the details pane has a Files section with the Bot's newest files", details !== null && details.length >= 3, details);
+  check("Bot settings › Files (reached from the panel's gear) lists the Bot's newest files", details !== null && details.length >= 3, details);
+  const panelFiles = seen.get("panel-files") as { files: boolean; more: boolean } | undefined;
+  check("…and the panel itself has no Files section and no More fold any more", panelFiles?.files === false && panelFiles.more === false, panelFiles);
   const page = seen.get("page") as { out: Array<string>; inbox: Array<string>; text: string } | undefined;
   check(
     "the Files page lists out/ (folders included, never the link) and inbox/",
@@ -762,11 +768,10 @@ try {
   const sideHref = `${sidePath}#message=${encodeURIComponent(sideReplyId ?? "")}`;
   const linkRead = (scope: string) =>
     `return Object.fromEntries([...document.querySelectorAll('${scope} [data-testid=file-row]')].map((row) => { const link = row.querySelector('[data-testid=file-row-chat]'); return [row.getAttribute('data-path'), link ? { href: link.getAttribute('href'), id: link.getAttribute('data-message-id'), chat: link.getAttribute('data-thread-id') } : null]; }));`;
-  const landed = (label: string) => json(label, "const row = document.querySelector('[data-linked]'); return { path: location.pathname, hash: location.hash, linked: row?.getAttribute('data-message-id') ?? null, text: row?.textContent?.slice(0, 80) ?? null, sheet: !!document.querySelector('[data-testid=details-drawer]'), composer: !!document.querySelector('[data-testid=composer-input]') };");
+  const landed = (label: string) => json(label, "const row = document.querySelector('[data-linked]'); return { path: location.pathname, hash: location.hash, linked: row?.getAttribute('data-message-id') ?? null, text: row?.textContent?.slice(0, 80) ?? null, sheet: !!document.querySelector('[data-testid=details-drawer]'), modal: !!document.querySelector('[data-testid=bot-settings]'), composer: !!document.querySelector('[data-testid=composer-input]') };");
   const waitLanded = waitFor(`location.pathname === ${JSON.stringify(sidePath)} && !!document.querySelector('[data-linked]')`, 30_000);
   const clickSide = (scope: string) => ({ eval: `[...document.querySelectorAll('${scope} [data-testid=file-row]')].find((row) => row.getAttribute('data-path') === 'out/side-report.md')?.querySelector('[data-testid=file-row-chat]')?.click(), 'noop'` });
   const libraryReady = waitFor("document.querySelector('[data-testid=files-out] [data-testid=file-row][data-path=\"out/side-report.md\"] [data-testid=file-row-chat]')", 30_000);
-  const openMore = { eval: "document.querySelectorAll('[data-testid=details-more]:not([data-open]) [data-testid=details-more-toggle]').forEach((toggle) => toggle.click()), 'noop'" };
   const panelReady = waitFor("document.querySelector('[data-testid=details-files] [data-testid=file-row][data-path=\"out/side-report.md\"] [data-testid=file-row-chat]')", 30_000);
   const toFiles = { eval: "document.querySelector('[data-testid=details-files]')?.scrollIntoView({ block: 'center' }), 'noop'" };
   const fifth: Array<Record<string, unknown>> = [
@@ -791,9 +796,13 @@ try {
     { goto: `${web}/bots/${slug}` },
     { waitFor: "[data-testid=composer-input]" },
     { sleep: 800 },
-    { click: "[data-testid=chat-header] [data-testid=bot-pill]" },
+    // Bot settings › Files, from the panel's gear (shell design §5: Files left the panel).
+    { click: "[data-testid=chat-header] [data-testid=details-toggle]" },
+    { waitFor: "[data-testid=details-settings]" },
+    { click: "[data-testid=details-settings]" },
+    { waitFor: "[data-testid=bot-settings]" },
+    { click: "[data-testid=bot-settings-nav-item][data-section=files]" },
     { sleep: 600 },
-    openMore,
     panelReady,
     toFiles,
     { sleep: 500 },
@@ -812,15 +821,20 @@ try {
     waitLanded,
     { sleep: 600 },
     landed("panel-landed-1440"),
-    // 390: the Bot sheet; Open in chat closes it first.
+    // 390: Bot settings full screen, from the sheet's gear; Open in chat closes it.
     { viewport: [390, 844] },
     { goto: `${web}/bots/${slug}` },
     { waitFor: "[data-testid=composer-input]" },
     { sleep: 800 },
-    { click: "[data-testid=bot-pill]" },
-    { waitFor: "[data-testid=details-drawer]" },
+    // The sheet's gear opens Bot settings (full screen), its Files chip the page.
+    { click: "[data-testid=chat-phone-header] [data-testid=details-toggle]" },
+    { waitFor: "[data-testid=details-drawer] [data-testid=details-settings]" },
     { sleep: 800 },
-    openMore,
+    { click: "[data-testid=details-drawer] [data-testid=details-settings]" },
+    { waitFor: "[data-testid=bot-settings-chips]" },
+    { sleep: 600 },
+    { click: "[data-testid=bot-settings-chips] [data-testid=bot-settings-nav-item][data-section=files]" },
+    { sleep: 600 },
     panelReady,
     toFiles,
     { sleep: 500 },
@@ -865,18 +879,19 @@ try {
     { brief: sideLib["out/brief-v2.md"], chart: sideLib["out/chart.png"] },
   );
   check("still no dead links (the unlinked file)", sideLib["out/unlinked.txt"] === null, sideLib["out/unlinked.txt"]);
-  type Landed = { path: string; hash: string; linked: string | null; text: string | null; sheet: boolean; composer: boolean };
+  type Landed = { path: string; hash: string; linked: string | null; text: string | null; sheet: boolean; modal: boolean; composer: boolean };
   const landedOk = (entry: Landed | undefined) => entry?.path === sidePath && entry.linked === sideReplyId && entry.composer && entry.text?.includes("side report") === true && !entry.hash.includes("message=");
   for (const label of ["side-landed-1440-dark", "side-landed-1440-light", "side-landed-390-dark", "side-landed-390-light"]) {
     check(`Open in chat (${label.replace("side-landed-", "")}) lands on the side chat with that reply ringed (data-linked)`, landedOk(run5.seen.get(label) as Landed | undefined), run5.seen.get(label));
   }
   const panel1440 = (run5.seen.get("panel-1440") ?? {}) as SideLinks;
-  check("the Bot panel's Files section has the same links (the side chat's file, 1440)", panel1440["out/side-report.md"]?.href === sideHref && panel1440["out/side-report.md"]?.chat === sideThread, panel1440);
-  check("…and its Open in chat lands on the side chat, ringed (1440)", landedOk(run5.seen.get("panel-landed-1440") as Landed | undefined), run5.seen.get("panel-landed-1440"));
+  check("Bot settings › Files has the same links (the side chat's file, 1440)", panel1440["out/side-report.md"]?.href === sideHref && panel1440["out/side-report.md"]?.chat === sideThread, panel1440);
+  const landed1440 = run5.seen.get("panel-landed-1440") as Landed | undefined;
+  check("…and its Open in chat closes the modal and lands on the side chat, ringed (1440)", landedOk(landed1440) && landed1440?.modal === false, landed1440);
   const panel390 = run5.seen.get("panel-390") as { links: SideLinks; min: number } | undefined;
-  check("phone: the sheet's Files links are the same, 44px targets", panel390?.links["out/side-report.md"]?.href === sideHref && (panel390?.min ?? 0) >= 44, panel390);
+  check("phone: Bot settings › Files (from the sheet's gear) has the same links, 44px targets", panel390?.links["out/side-report.md"]?.href === sideHref && (panel390?.min ?? 0) >= 44, panel390);
   const landed390 = run5.seen.get("panel-landed-390") as Landed | undefined;
-  check("phone: Open in chat from the sheet closes it and lands on the side chat, ringed", landedOk(landed390) && landed390?.sheet === false, landed390);
+  check("phone: Open in chat from Bot settings › Files closes it (and the sheet) and lands on the side chat, ringed", landedOk(landed390) && landed390?.sheet === false && landed390.modal === false, landed390);
   const newBotSearch = run5.seen.get("new-bot-search-390") as { input: number; field: number; width: number } | undefined;
   check("phone: New Bot's search field is at least 44px tall (the same SearchField)", (newBotSearch?.input ?? 0) >= 44 && (newBotSearch?.width ?? 999) <= 390, newBotSearch);
   say(`screenshots in ${out}`);

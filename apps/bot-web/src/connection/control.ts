@@ -1,7 +1,8 @@
 /**
  * The openbots launcher's control API (writes outside project roots: the bots
  * provider config dir, connector state). Its URL and bearer token arrive in
- * the pairing link (`?control=<url>#…&controlToken=<token>`) and are kept in
+ * the pairing link (`?control=<url>#…&controlTicket=<one-time ticket>`, swapped once for the
+ * token: `redeemLinkControl`) and are kept in
  * localStorage per paired server (environment id): a token is used only while
  * its server is the active one, and Forget drops it with the server. Use
  * `useLauncherControl()` and the typed client from @open-bots/bot-kit/control.
@@ -12,7 +13,7 @@
  * /openbots.json, and the token a device token (`device: true`): `allowedControlUrl` takes nothing
  * else, so a link with `control=https://evil…` is refused (docs/hld/phone-loop.md §7.5).
  */
-import { makeControlClient, type ControlClient } from "@open-bots/bot-kit/control";
+import { makeControlClient, redeemPairingTicket, type ControlClient } from "@open-bots/bot-kit/control";
 import { CONTROL_LINK_PARAMS } from "@open-bots/t3-adapter";
 import { useSyncExternalStore } from "react";
 
@@ -135,12 +136,42 @@ export function loopbackUrl(value: string | null): string | null {
   }
 }
 
-/** The launcher URL and token a pairing link carries (`?control=` + `#controlToken=`, or `?controlToken=`), without saving them. */
-export function controlFromLink(link: URL): { readonly url: string; readonly token: string } | null {
+/**
+ * What a pairing link carries for the launcher: its URL (`?control=`) and either the one-time
+ * ticket the launcher's links carry (`#controlTicket=`, swapped for the token by
+ * `redeemLinkControl`) or, from older links and QA sidecars, the token itself (`#controlToken=`).
+ */
+export type LinkControl = { readonly url: string; readonly token: string } | { readonly url: string; readonly ticket: string };
+
+/** The launcher control a pairing link carries (see LinkControl), without saving or redeeming it. */
+export function controlFromLink(link: URL): LinkControl | null {
   const hash = new URLSearchParams(link.hash.startsWith("#") ? link.hash.slice(1) : link.hash);
-  const token = (hash.get(CONTROL_LINK_PARAMS.token) ?? link.searchParams.get(CONTROL_LINK_PARAMS.token) ?? "").trim();
+  const read = (key: string) => (hash.get(key) ?? link.searchParams.get(key) ?? "").trim();
   const url = loopbackUrl(link.searchParams.get(CONTROL_LINK_PARAMS.url));
-  return token && url !== null ? { url, token } : null;
+  if (url === null) return null;
+  const ticket = read(CONTROL_LINK_PARAMS.ticket);
+  if (ticket) return { url, ticket };
+  const token = read(CONTROL_LINK_PARAMS.token);
+  return token ? { url, token } : null;
+}
+
+/**
+ * The launcher URL and token for a link's control: a ticket is swapped once over the loopback
+ * launcher (60 s, one use); a refusal says to open a fresh link (`openCommand`).
+ */
+export async function redeemLinkControl(
+  control: LinkControl,
+  openCommand: string,
+  redeem: typeof redeemPairingTicket = redeemPairingTicket,
+): Promise<{ readonly ok: true; readonly control: { readonly url: string; readonly token: string } } | { readonly ok: false; readonly error: string }> {
+  if (!("ticket" in control)) return { ok: true, control };
+  const result = await redeem(control.url, control.ticket);
+  if (result.ok) return { ok: true, control: { url: control.url, token: result.token } };
+  const again = `Run ${openCommand} on the computer for a fresh link.`;
+  if (result.code === "ticket_used") return { ok: false, error: `This pairing link was already used (each link works once). ${again}` };
+  if (result.code === "ticket_expired") return { ok: false, error: `This pairing link has expired (it works for one minute). ${again}` };
+  if (result.code === "bad_ticket") return { ok: false, error: `This pairing link isn't valid any more (OpenBots may have restarted since). ${again}` };
+  return { ok: false, error: `${result.error} ${again}` };
 }
 
 /** Saves (or with null, forgets) the launcher control token of one paired server. */

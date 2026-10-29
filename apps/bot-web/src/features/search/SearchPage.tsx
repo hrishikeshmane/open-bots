@@ -4,20 +4,19 @@
  * chats (T3 returns each chat's best match; the chat's find shows the rest). A quoted query
  * searches messages only, like the palette.
  */
-import { fuzzyScore, parsePaletteQuery } from "@open-bots/bot-kit/search";
 import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import { Input } from "@open-bots/bot-ui/components/input";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { SearchIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { useShell } from "../../app/shell/ShellContext";
 import { PHONE_INPUT } from "../connection/ui";
 import { openMessageResult, resultTime, resultTitle, ResultAvatar, Snippet, useResultTexts } from "./results";
-import { useMessageSearch, useSearchBots } from "./useMessageSearch";
+import { useSearchOverview } from "./useSearchOverview";
 
 const BOT_LIMIT = 8;
 
@@ -27,19 +26,8 @@ export function SearchPage() {
   const navigate = useNavigate();
   const initial = (useSearch({ strict: false }) as { q?: string }).q ?? "";
   const [query, setQuery] = useState(initial);
-  const parsed = parsePaletteQuery(query);
-  const search = useMessageSearch(parsed.text);
-  const textOf = useResultTexts(search.results);
-  const bots = useSearchBots();
-  const botMatches = useMemo(() => {
-    if (parsed.messagesOnly || parsed.text === "") return [];
-    return bots
-      .map((bot) => ({ bot, score: fuzzyScore(parsed.text, [bot.name, bot.record.spec?.label ?? "", bot.record.spec?.description ?? ""]) }))
-      .filter((entry) => entry.score !== null)
-      .toSorted((a, b) => b.score! - a.score!)
-      .slice(0, BOT_LIMIT)
-      .map((entry) => entry.bot);
-  }, [bots, parsed.text, parsed.messagesOnly]);
+  const search = useSearchOverview(query, { messageLimit: Number.MAX_SAFE_INTEGER, botLimit: BOT_LIMIT });
+  const textOf = useResultTexts(search.messages);
   const update = (next: string) => {
     setQuery(next);
     void navigate({ to: "/bots/search", search: next === "" ? {} : { q: next }, replace: true });
@@ -66,16 +54,16 @@ export function SearchPage() {
           />
         </div>
 
-        {parsed.text === "" ? (
+        {search.text === "" ? (
           <p className="mt-6 px-1 text-sm text-muted-foreground" data-testid="search-page-hint">
             Find a Bot by name, or anything you or your Bots wrote. Put the words in quotes to search messages only.
           </p>
         ) : null}
 
-        {botMatches.length > 0 ? (
+        {search.bots.length > 0 ? (
           <section aria-label="Bots" className="mt-5" data-testid="search-page-bots">
             <h2 className="px-2.5 pb-1 text-xs font-medium text-faint">Bots</h2>
-            {botMatches.map((bot) => (
+            {search.bots.map((bot) => (
               <Link className={row} key={bot.slug} params={{ slug: bot.slug }} to="/bots/$slug">
                 <BotAvatar color={bot.record.spec?.avatar.color ?? null} shape={bot.record.spec?.avatar.shape ?? null} size={28} />
                 <span className="min-w-0 flex-1">
@@ -87,25 +75,30 @@ export function SearchPage() {
           </section>
         ) : null}
 
-        {parsed.text !== "" ? (
+        {search.text !== "" ? (
           <section aria-label="Messages" className="mt-5" data-testid="search-page-messages">
-            <h2 className="px-2.5 pb-1 text-xs font-medium text-faint">Messages</h2>
-            {search.status === "loading" ? (
-              <p className="inline-flex items-center gap-2 px-2.5 py-2 text-sm text-muted-foreground">
-                <Spinner className="size-3.5" /> Searching messages…
-              </p>
-            ) : search.status === "error" ? (
+            <h2 className="flex items-center gap-2 px-2.5 pb-1 text-xs font-medium text-faint">
+              Messages
+              {/* Beside the heading, never instead of the list: the rows on screen stay while a refining query is out (T3 #24343). */}
+              {search.status === "loading" ? (
+                <span className="inline-flex items-center gap-1.5 font-normal text-muted-foreground" data-testid="search-page-searching">
+                  <Spinner className="size-3" /> Searching messages…
+                </span>
+              ) : null}
+            </h2>
+            {search.messages.length > 0 || search.status === "loading" ? null : search.status === "error" ? (
               <p className="px-2.5 py-2 text-sm text-error-foreground">Couldn't search messages: {search.error}</p>
             ) : search.status === "idle" ? (
-              <p className="px-2.5 py-2 text-sm text-muted-foreground">Type at least 2 characters to search messages.</p>
-            ) : search.results.length === 0 ? (
-              <p className="px-2.5 py-2 text-sm text-muted-foreground" data-testid="search-page-none">
-                No messages match “{parsed.text}”.
-              </p>
+              <p className="px-2.5 py-2 text-sm text-muted-foreground">Type a word of 3 or more letters to search messages.</p>
             ) : (
+              <p className="px-2.5 py-2 text-sm text-muted-foreground" data-testid="search-page-none">
+                No messages match “{search.text}”.
+              </p>
+            )}
+            {search.messages.length > 0 ? (
               <>
-                {search.results.map((result) => (
-                  <button className={row} data-testid="search-result" key={result.key} onClick={() => openMessageResult((to) => void navigate({ to }), search.environmentId, result, search.query)} type="button">
+                {search.messages.map((result) => (
+                  <button className={row} data-testid="search-result" key={result.key} onClick={() => openMessageResult((to) => void navigate({ to }), search.environmentId, result, search.messageQuery)} type="button">
                     <span className="mt-0.5">
                       <ResultAvatar result={result} size={28} />
                     </span>
@@ -116,14 +109,14 @@ export function SearchPage() {
                       </span>
                       <span className="mt-0.5 line-clamp-2 block text-[13px] leading-snug text-muted-foreground max-md:text-sm">
                         {textOf(result).speaker}
-                        <Snippet query={search.query} text={textOf(result).text} />
+                        <Snippet query={search.messageQuery} text={textOf(result).text} />
                       </span>
                     </span>
                   </button>
                 ))}
                 <p className="mt-3 px-2.5 text-xs text-faint">Each chat shows its best match. Open it to find the others there.</p>
               </>
-            )}
+            ) : null}
           </section>
         ) : null}
       </PageBody>

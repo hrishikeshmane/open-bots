@@ -946,7 +946,7 @@ describe("feed: WebFetch and WebSearch cards (QA RQ-03)", () => {
 
 describe("feed: why it asks, under a card's target (Tots item 4)", () => {
   // A command card whose request carries T3's prompt: Claude's description, Codex's reason.
-  const commandChat = (prompt: string | null): ThreadChatView => {
+  const commandChat = (prompt: string | null, asked: Partial<ThreadChatView["pending"]["approvals"][number]> = {}): ThreadChatView => {
     const base = replayThreadChat(approvals.stream)!;
     const at = "2026-10-14T11:59:00.000Z";
     const common = { runId: "run-why", providerTurnId: null, parentItemId: null, visibility: "local", startedAt: at, completedAt: null, updatedAt: at, title: null };
@@ -959,12 +959,12 @@ describe("feed: why it asks, under a card's target (Tots item 4)", () => {
         { ...common, id: "ap-why", type: "approval_request", kind: "approval", status: "pending", nativeId: "toolu_why", position: 901, requestId: "req-why", requestKind: "command", prompt, appName: null, options: null },
       ] as ReadonlyArray<ChatItem>,
       pending: {
-        approvals: [{ requestId: "req-why", requestKind: "command", createdAt: at, prompt, appName: null, options: null, nativeId: "toolu_why", providerTurnId: null, runId: "run-why", live: true, providerSessionId: null }],
+        approvals: [{ requestId: "req-why", requestKind: "command", createdAt: at, prompt, appName: null, options: null, nativeId: "toolu_why", providerTurnId: null, runId: "run-why", live: true, providerSessionId: null, ...asked }],
         questions: [],
       },
     };
   };
-  const card = (prompt: string | null) => only(derive(commandChat(prompt)), "approval").find((row) => row.approval.requestId === "req-why")!;
+  const card = (prompt: string | null, asked: Partial<ThreadChatView["pending"]["approvals"][number]> = {}) => only(derive(commandChat(prompt, asked)), "approval").find((row) => row.approval.requestId === "req-why")!;
 
   it("keeps the command as the target and the request's own words as its reason", () => {
     expect(card("Clean up the old drafts")).toMatchObject({ detail: "rm -rf drafts/old", detailIsCommand: true, reason: "Clean up the old drafts" });
@@ -975,6 +975,21 @@ describe("feed: why it asks, under a card's target (Tots item 4)", () => {
   });
   it("caps a long reason", () => {
     expect(Array.from(card("because ".repeat(100)).reason!).length).toBeLessThanOrEqual(280);
+  });
+  it("says why a full-access chat still asks (T3 #22546), in plain words, with the provider's own reason", () => {
+    expect(card(null).fullAccess).toBeNull();
+    const rule = card(null, { fullAccessOverride: "ask_rule", reason: "Matched an ask rule: Bash(rm:*)" }).fullAccess!;
+    expect(rule.reason).toBe("Matched an ask rule: Bash(rm:*)");
+    expect(rule.why).toBe("Full access skips approvals, but a rule in the agent's settings says to ask before this action, so it still asks.");
+    const check = card(null, { fullAccessOverride: "provider_check" }).fullAccess!;
+    expect(check).toMatchObject({ reason: null });
+    expect(check.why).toMatch(/safety checks of its own that no setting can skip/);
+    // A value T3 adds later reads as the agent's own check, never as nothing.
+    expect(card(null, { fullAccessOverride: "something_new" }).fullAccess?.why).toBe(check.why);
+    // Plain words: no product names, no "thread".
+    expect(`${rule.why} ${check.why}`).not.toMatch(/T3|thread/i);
+    // A reason that only repeats the command adds nothing.
+    expect(card(null, { fullAccessOverride: "ask_rule", reason: "rm -rf drafts/old" }).fullAccess!.reason).toBeNull();
   });
 });
 
@@ -1043,6 +1058,28 @@ describe("a real Codex run on a model Bedrock refuses", () => {
   });
 });
 
+
+// Codex 0.165 (#56445): the same refusal ends the turn with codexErrorInfo "modelNotFound", which the
+// pinned T3's Codex schema lacks, so T3 never sees the turn end. The launcher reads it from the rollout
+// and stops the run with a reason the adapter reads back (t3-adapter codexTurnFailure.ts).
+describe("a Codex 0.165 run on a refused model, stopped by the launcher", () => {
+  const text = fs.readFileSync(path.join(repo, "packages/t3-adapter/src/testdata/codex-0165-model-not-found.json"), "utf8");
+
+  it("shows the model card for the run's model, never a Stop", () => {
+    const rows = derive(replayThreadChat((JSON.parse(text) as { stream: unknown[] }).stream)!);
+    expect(rows.filter((row) => row.kind === "error")).toEqual([
+      expect.objectContaining({ cause: "model-unavailable", model: "gpt-6.1-sol", canRetry: true, details: expect.stringContaining("does not exist") }),
+    ]);
+    expect(JSON.stringify(rows)).not.toMatch(/"Stopped"|You stopped/);
+  });
+
+  it("control: a person's Stop of the same run is a Stop, with no card", () => {
+    const stopped = text.replaceAll("Codex ended this turn (modelNotFound): The model `gpt-6.1-sol` does not exist or you do not have access to it.", "Run interrupted by user");
+    const rows = derive(replayThreadChat((JSON.parse(stopped) as { stream: unknown[] }).stream)!);
+    expect(rows.filter((row) => row.kind === "error")).toEqual([]);
+    expect(JSON.stringify(rows)).toMatch(/"Stopped"|You stopped/);
+  });
+});
 
 describe("feed: Tidy up", () => {
   const chat = replayThreadChat(approvals.stream)!;

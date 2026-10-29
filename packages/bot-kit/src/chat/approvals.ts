@@ -14,6 +14,7 @@ import { isPlaceholderText, type ApprovalToolLink } from "@open-bots/t3-adapter/
 import type { ApprovalDecision, ChatApprovalOption, ChatPendingApproval } from "@open-bots/t3-adapter/types";
 
 import { stripHiddenChars } from "../bots/hidden.ts";
+import { maskCredentials } from "../secrets/index.ts";
 
 export interface ApprovalAction {
   readonly decision: ApprovalDecision;
@@ -209,8 +210,38 @@ export function approvalReason(prompt: string | null | undefined, detail: string
   const summary = /^[\w.-]+: ([\s\S]*?)(?:\.\.\.)?$/.exec(text)?.[1] ?? null;
   if (summary !== null && (summary.startsWith("{") || summary.startsWith("[") || (target !== "" && target.startsWith(summary)))) return null;
   if (target !== "" && target.includes(text)) return null;
-  const chars = Array.from(text);
-  return chars.length > APPROVAL_REASON_MAX ? `${chars.slice(0, APPROVAL_REASON_MAX - 1).join("").trimEnd()}…` : text;
+  // A reason may quote the command: credentials masked as the target is (before the cap, never half a key).
+  const chars = Array.from(maskCredentials(text).text);
+  return chars.length > APPROVAL_REASON_MAX ? `${chars.slice(0, APPROVAL_REASON_MAX - 1).join("").trimEnd()}…` : chars.join("");
+}
+
+/** The question a full-access card answers in a popover (T3 #22546's words). */
+export const FULL_ACCESS_QUESTION = "Why am I being asked this?";
+
+/**
+ * Why a full-access chat still asks (T3 #22546), in plain words, or null when it isn't one:
+ * `override` is the adapter's `fullAccessOverride`; `reason` the provider's own (untrusted, one
+ * plain line, capped like approvalReason, and only when it adds to the target).
+ */
+export function fullAccessAsk(approval: Pick<ChatPendingApproval, "fullAccessOverride" | "reason">, detail: string | null): { readonly why: string; readonly reason: string | null } | null {
+  const override = approval.fullAccessOverride ?? null;
+  if (override === null) return null;
+  const why =
+    override === "ask_rule"
+      ? "Full access skips approvals, but a rule in the agent's settings says to ask before this action, so it still asks."
+      : "Full access skips approvals, but the agent still stops for a few safety checks of its own that no setting can skip, such as a delete whose path it can't check. Look at the request and allow it if it's what you expect.";
+  return { why, reason: approvalReason(approval.reason ?? null, detail, null) };
+}
+
+/**
+ * An approval's target as its card shows it (research 29 #11: whole, never cut; it scrolls):
+ * credentials masked (bot-kit `secrets` `maskCredentials`, `[hidden: …]`; paths stay, so a read of
+ * `~/.ssh` says so), so a token in a command doesn't sit on screen; `hidden` says how many, so the
+ * card can say View full request has the exact text.
+ */
+export function shownApprovalTarget(detail: string): { readonly text: string; readonly hidden: number } {
+  const { text, masked } = maskCredentials(detail);
+  return { text, hidden: masked };
 }
 
 /**

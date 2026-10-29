@@ -180,3 +180,49 @@ describe("the answer under its reply", () => {
     expect(only(rows, "handoff-answer")).toMatchObject([{ itemId: "reply-b", record: { state: "answer-awaiting-owner" } }]);
   });
 });
+
+describe("\"Messages from …\" before other Bots' messages (DESIGN §7)", () => {
+  const from = (botId: string, messageId: string, id: string) =>
+    record({ id, key: `handoff:${id}:0`, source: { botId, identity: "aaaaaaaaaaaa", threadId: `thread-${botId}`, itemId: `reply-${id}`, index: 0, runId: `r-${id}` }, delivery: { messageId, attempt: 1, nonce: "a3f9c21e", runId: "r1", reservedAt: T0, startedAt: T0, files: [], withdrawn: [], baseline: 0 } });
+  const NAMED: Record<string, string> = { ...NAMES, "account-manager": "Account Manager", chief: "Chief", ops: "Ops" };
+  const options = (records: ReadonlyArray<HandoffRecord>) => ({ handoffs: { ...handoffs(records), nameOf: (botId: string) => NAMED[botId] ?? botId } });
+
+  it("one caption before a run of peer bubbles, the senders in order of first appearance; the Bot's reply after it gets their names", () => {
+    const records = [from("account-manager", "m-a", "ho_a"), from("chief", "m-b", "ho_b"), from("account-manager", "m-c", "ho_c")];
+    const rows = derive(
+      chat([user("m-a", "x", { creationSource: "server" }), user("m-b", "x", { creationSource: "server" }), user("m-c", "x", { creationSource: "server" }), say("Account Manager sent the threads and Chief flagged the accounts.")], [run("r1", "m-c")]),
+      options(records),
+    );
+    expect(rows.map((row) => row.kind).filter((kind) => kind !== "caption")).toEqual(["peers", "peer", "peer", "peer", "assistant"]);
+    expect(only(rows, "peers")).toEqual([{ kind: "peers", key: "peers:peer:i" + (position - 3), senders: [{ id: "account-manager", name: "Account Manager" }, { id: "chief", name: "Chief" }] }]);
+    expect(only(rows, "assistant")[0]?.mentions).toEqual([{ id: "account-manager", name: "Account Manager" }, { id: "chief", name: "Chief" }]);
+  });
+
+  it("each run gets its own caption, and the owner's message ends a run's mentions", () => {
+    const records = [from("account-manager", "m-a", "ho_a"), from("chief", "m-b", "ho_b")];
+    const rows = derive(
+      chat(
+        [user("m-a", "x", { creationSource: "server" }), say("Got it from Account Manager.", { runId: "r1" }), user("m-own", "Thanks. Chief?", { runId: "r2" }), say("Chief hasn't written yet.", { runId: "r2" }), user("m-b", "x", { creationSource: "server", runId: "r3" })],
+        [run("r1", "m-a"), run("r2", "m-own"), run("r3", "m-b")],
+      ),
+      options(records),
+    );
+    expect(only(rows, "peers").map((row) => row.senders.map((sender) => sender.name))).toEqual([["Account Manager"], ["Chief"]]);
+    expect(only(rows, "assistant").map((row) => row.mentions?.map((sender) => sender.name) ?? null)).toEqual([["Account Manager"], null]);
+  });
+
+  it("no caption without a peer bubble: the Bot's own handoff card is not a message from another Bot", () => {
+    const text = 'On it.\n```openbots-handoff\n{"to": "inbox-concierge", "task": "Draft it"}\n```';
+    const rows = derive(chat([user("m1", "plan it"), say(text, { id: "reply-9" })], [run("r1", "m1")]), options([]));
+    expect(only(rows, "peers")).toEqual([]);
+    expect(only(rows, "assistant").every((row) => row.mentions === undefined)).toBe(true);
+  });
+
+  it("a handoff card right before an answer: the caption sits above the answer's bubble, not between the Bot's words and its card", () => {
+    const answered = record({ state: "answer-delivered", answer: { text: "Here is the draft.", truncated: false, itemId: "reply-b", runId: "rb", usedApps: [], at: T0, consent: { by: "tap", at: T0 }, delivery: { messageId: "m-answer", attempt: 1, nonce: "b4c5d6e7", runId: "r2", reservedAt: T0, startedAt: T0, files: [], withdrawn: [], baseline: 1 } } });
+    const text = 'Asking Inbox Concierge.\n```openbots-handoff\n{"to": "inbox-concierge", "task": "Draft it"}\n```';
+    const rows = derive(chat([user("m1", "draft it"), say(text, { id: "reply-1" }), user("m-answer", "<answer …>", { creationSource: "server", runId: "r2" })], [run("r1", "m1"), run("r2", "m-answer")]), options([answered]));
+    expect(rows.map((row) => row.kind).filter((kind) => kind !== "caption" && kind !== "user")).toEqual(["assistant", "handoff", "peers", "peer"]);
+    expect(only(rows, "peers")[0]?.senders).toEqual([{ id: "inbox-concierge", name: "Inbox Concierge" }]);
+  });
+});

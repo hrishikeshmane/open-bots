@@ -1,0 +1,11 @@
+{
+  "title": "Acknowledge: a lone 👍, then the work and the report",
+  "description": "The persona's acknowledge rule in its one-emoji form (bots/persona.ts): the turn's first output is only 👍, then a command runs and the Bot reports. The chat folds the 👍 into a reaction on the owner's message (bot-kit chat/feed.ts); the report is a normal reply.",
+  "chunkMs": 15,
+  "steps": [
+    { "say": "👍" },
+    { "run": "ls notes/", "output": "drafts.md\nlist.md\n", "ms": 600 },
+    { "say": "Done: the top 10 drafts are queued in notes/drafts.md. Nothing is sent until you look." }
+  ],
+  "qa": [{ "name": "default", "expect": { "items": ["assistant_message", "command_execution", "assistant_message"], "text": ["👍", "Done: the top 10"] } }]
+}

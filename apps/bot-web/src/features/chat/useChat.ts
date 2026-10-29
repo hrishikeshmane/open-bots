@@ -5,6 +5,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   claudeSessionMayBeStale,
+  computerToolOfItem,
   createBotFeedDeriver,
   draftEditMessageId,
   feedDisclosureReducer,
@@ -47,7 +48,7 @@ import { startTransition, useCallback, useEffect, useMemo, useReducer, useRef, u
 
 import { t3 } from "../../connection/client";
 import { useServerInfo } from "../../connection/hooks";
-import { useComputerPendingSummary } from "../../connection/launcherComputer";
+import { useComputerOffSince, useComputerPendingSummary } from "../../connection/launcherComputer";
 import { appAtomRegistry } from "../../lib/atomRegistry";
 import { runCommand } from "../../lib/commands";
 import { currentBudgetLine } from "../../lib/limits";
@@ -189,6 +190,9 @@ export function useChat(
   // The Bot's computer asking to go ahead on Codex: the card's summary comes from the launcher (CONTRACT M3).
   const computerAsks = isBot && (chat?.pending.approvals.some((approval) => approval.requestKind === "mcp-elicitation" && isComputerConfirmApproval(approval, null)) ?? false);
   const computerPendingSummary = useComputerPendingSummary(botSlug, computerAsks);
+  // A browser call that failed: was the computer off (the launcher's offSince)? Asked again for each new one.
+  const failedComputerCalls = isBot ? (chat?.items.filter((item) => item.kind === "tool" && computerToolOfItem(item) !== null && (item.status === "failed" || item.outputFailed)).length ?? 0) : 0;
+  const computerOffSince = useComputerOffSince(botSlug, failedComputerCalls);
   const onCodex = chat?.model.instanceId === CODEX_BOTS_INSTANCE_ID;
   const runBlocker = onCodex ? codexBlocker : claudeRunBlocker;
   const codexBlockerRef = useRef(codexBlocker);
@@ -294,9 +298,10 @@ export function useChat(
             channel,
             signInTo,
             computerPendingSummary,
+            computerOffSince,
             modelNames,
           }),
-    [modelNames, computerPendingSummary, chat, deriver, disclosure.expandedRunIds, localMessages, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, ownerEdits, runBlocker, serverStartedAt, approvalGate, codexCalls, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, awayDeclined, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, channel, signInTo],
+    [modelNames, computerPendingSummary, computerOffSince, chat, deriver, disclosure.expandedRunIds, localMessages, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, ownerEdits, runBlocker, serverStartedAt, approvalGate, codexCalls, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, awayDeclined, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, channel, signInTo],
   );
 
   // Drop optimistic rows the server echoed (or queued).
@@ -641,8 +646,10 @@ export function useChat(
     [environmentId, threadId, latestChat, send, respond, attendedRun],
   );
 
-  // The dock's approvals a send would deny now (the composer's "Deny and redirect" hint); 0: none.
-  const redirectable = useMemo(() => redirectPlan(chat, editGrant.grant, attendedRun).deny.length, [chat, editGrant.grant, attendedRun]);
+  // The dock's approvals a send would deny now (the composer's "Deny and redirect" hint): their
+  // request ids, and how many (0: none).
+  const redirectDenies = useMemo(() => redirectPlan(chat, editGrant.grant, attendedRun).deny.map((entry) => entry.requestId), [chat, editGrant.grant, attendedRun]);
+  const redirectable = redirectDenies.length;
 
   const answer = useCallback(
     async (requestId: string, answers: ChatAnswers) => {
@@ -785,6 +792,7 @@ export function useChat(
     editDraft,
     redirect,
     redirectable,
+    redirectDenies,
     answer,
     dismiss,
     answerSecret,

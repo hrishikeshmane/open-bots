@@ -233,13 +233,28 @@ export function launcherT3Settings(settings, { dev = null, models = null, builtI
 /** T3 settings the launcher keeps off (start, and `pinSettingsOff` while it runs). */
 export const PINNED_OFF_SETTINGS = Object.freeze(["linkedEnvironmentsEnabled", "guestSharingEnabled"]);
 
-const PINNED_LABELS = Object.freeze({ linkedEnvironmentsEnabled: "links to your other machines", guestSharingEnabled: "guest sharing" });
+// What each one is called, and whether that name is plural (so the sentences agree in number).
+const PINNED_LABELS = Object.freeze({
+  linkedEnvironmentsEnabled: { label: "links to your other machines", plural: true },
+  guestSharingEnabled: { label: "guest sharing", plural: false },
+});
+
+/** "it"/"them" and "is"/"are" for these keys: plural when more than one, or one with a plural name. */
+const pinnedNumber = (keys) => (keys.length > 1 || PINNED_LABELS[keys[0]]?.plural === true ? { it: "them", is: "are" } : { it: "it", is: "is" });
 
 /** Which pinned-off settings a settings.json turns on (`null`: no file), with `warning` naming them. */
 export function pinnedSettingsStatus(settings) {
   const on = isRecord(settings) ? PINNED_OFF_SETTINGS.filter((key) => settings[key] === true) : [];
-  const warning = on.length === 0 ? null : `The server's ${on.map((key) => PINNED_LABELS[key]).join(" and ")} ${on.length === 1 ? "is" : "are"} on. OpenBots keeps ${on.length === 1 ? "it" : "them"} off: a Bot could reach another machine or someone outside could see a chat. The launcher turns ${on.length === 1 ? "it" : "them"} off again within a minute; restart it if this stays.`;
+  if (on.length === 0) return { on, warning: null };
+  const { it, is } = pinnedNumber(on);
+  const warning = `The server's ${on.map((key) => PINNED_LABELS[key].label).join(" and ")} ${is} on. OpenBots keeps ${it} off: a Bot could reach another machine or someone outside could see a chat. The launcher turns ${it} off again within a minute; restart it if this stays.`;
   return { on, warning };
+}
+
+/** The supervisor's log line after `pinSettingsOff` turned `keys` off: names exactly those. */
+export function pinnedOffLogLine(keys) {
+  const named = keys.map((key) => `${PINNED_LABELS[key]?.label ?? key} (${key})`).join(" and ");
+  return `turned ${named} off again in the server's settings; OpenBots keeps ${keys.length > 1 ? "both" : pinnedNumber(keys).it} off`;
 }
 
 /**
@@ -259,6 +274,89 @@ export function pinSettingsOff(file) {
   fs.writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`, { mode });
   fs.renameSync(temp, file);
   return on;
+}
+
+/** `<control>/pinned-off.json`: when the supervisor turned a pinned setting back off (QA alpha.12 P2). */
+export const PINNED_OFF_LOG = "pinned-off.json";
+const PINNED_OFF_KEEP_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+
+const validEntry = (entry) => isRecord(entry) && typeof entry.at === "string" && Number.isFinite(Date.parse(entry.at)) && Array.isArray(entry.keys);
+/** The log: `turnedOff` (each turn-off) and `pinFailing` (`{ since, at, error }` while the pin keeps failing). */
+const readPinnedOffFile = (controlDir) => {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(controlDir, PINNED_OFF_LOG), "utf8"));
+    const failing = isRecord(parsed?.pinFailing) && typeof parsed.pinFailing.since === "string" && Number.isFinite(Date.parse(parsed.pinFailing.since)) ? parsed.pinFailing : null;
+    return { turnedOff: Array.isArray(parsed?.turnedOff) ? parsed.turnedOff.filter(validEntry) : [], pinFailing: failing };
+  } catch {
+    return { turnedOff: [], pinFailing: null };
+  }
+};
+const writePinnedOffFile = (controlDir, log) => {
+  fs.mkdirSync(controlDir, { recursive: true, mode: 0o700 });
+  const temp = path.join(controlDir, `.${PINNED_OFF_LOG}.${process.pid}.tmp`);
+  fs.writeFileSync(temp, `${JSON.stringify(log.pinFailing === null ? { turnedOff: log.turnedOff } : log, null, 2)}\n`, { mode: 0o600 });
+  fs.renameSync(temp, path.join(controlDir, PINNED_OFF_LOG));
+};
+
+/** Notes that `pinSettingsOff` just turned `keys` off: kept a day, at most 50, written atomically (0600); a failing pin is over. */
+export function recordPinnedOff(controlDir, keys, now = Date.now()) {
+  const kept = readPinnedOffFile(controlDir).turnedOff.filter((entry) => now - Date.parse(entry.at) < PINNED_OFF_KEEP_MS);
+  writePinnedOffFile(controlDir, { turnedOff: [...kept, { at: new Date(now).toISOString(), keys: [...keys] }].slice(-50), pinFailing: null });
+}
+
+/** Notes that the pin failed (the setting may still be on): `since` the first failure in a row (review S3). */
+export function recordPinFailure(controlDir, error, now = Date.now()) {
+  const log = readPinnedOffFile(controlDir);
+  const at = new Date(now).toISOString();
+  writePinnedOffFile(controlDir, { turnedOff: log.turnedOff, pinFailing: { since: log.pinFailing?.since ?? at, at, error: String(error).slice(0, 300) } });
+}
+
+/** The pin worked (nothing was on, or it turned it off): a failing pin is over. */
+export function clearPinFailure(controlDir) {
+  const log = readPinnedOffFile(controlDir);
+  if (log.pinFailing !== null) writePinnedOffFile(controlDir, { turnedOff: log.turnedOff, pinFailing: null });
+}
+
+/**
+ * One check of the supervisor's pin (every minute): turn the pinned settings back off, log it and
+ * note it for readiness; when the pin throws, say so and note it (`pinFailing`: readiness says
+ * restart OpenBots, Home after about 2 minutes).
+ */
+export function pinSettingsTick({ file, controlDir = null, note, pin = pinSettingsOff, now = Date.now }) {
+  if (!file) return;
+  try {
+    const off = pin(file);
+    if (off.length > 0) note(pinnedOffLogLine(off));
+    if (!controlDir) return;
+    if (off.length > 0) recordPinnedOff(controlDir, off, now());
+    else clearPinFailure(controlDir);
+  } catch (error) {
+    note(`could not turn the server's pinned settings off: ${error?.message ?? error}`);
+    if (!controlDir) return;
+    try {
+      recordPinFailure(controlDir, error?.message ?? error, now());
+    } catch (recordError) {
+      note(`could not note that: ${recordError?.message ?? recordError}`);
+    }
+  }
+}
+
+/**
+ * The last day of `recordPinnedOff`: when it last turned one back off (`null`: not in the last day),
+ * which, and how many times in the last hour (readiness: Home says so from 3); `pinFailingSince`
+ * while the pin keeps failing.
+ */
+export function pinnedOffHistory(controlDir, now = Date.now()) {
+  const log = controlDir ? readPinnedOffFile(controlDir) : { turnedOff: [], pinFailing: null };
+  const recent = log.turnedOff.filter((entry) => now - Date.parse(entry.at) < PINNED_OFF_KEEP_MS && Date.parse(entry.at) <= now + 60_000);
+  const last = recent.at(-1) ?? null;
+  return {
+    lastTurnedOffAt: last?.at ?? null,
+    lastKeys: last === null ? [] : last.keys.filter((key) => PINNED_OFF_SETTINGS.includes(key)),
+    turnedOffLastHour: recent.filter((entry) => now - Date.parse(entry.at) < HOUR_MS).length,
+    pinFailingSince: log.pinFailing?.since ?? null,
+  };
 }
 
 /**

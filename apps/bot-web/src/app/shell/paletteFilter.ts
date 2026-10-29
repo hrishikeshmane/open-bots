@@ -60,5 +60,19 @@ export function matchedGroups(commands: ReadonlyArray<RegistryCommand>, context:
   return [...groups].map(([value, items]) => ({ value, items }));
 }
 
+/**
+ * The whole list (T3 #24343's rules): the ranked commands, then the self-matching sources'
+ * entries (messages) strictly below them, so late message results never move a row above;
+ * a quoted query (`messagesOnly`) lists only those.
+ */
+export function paletteGroups(
+  ranked: ReadonlyArray<RegistryCommand>,
+  matched: ReadonlyArray<RegistryCommand>,
+  query: { readonly raw: string; readonly messagesOnly: boolean },
+  context: CommandContext,
+): ReadonlyArray<PaletteGroup> {
+  return [...(query.messagesOnly ? [] : filterCommands(ranked, query.raw, context)), ...matchedGroups(matched, context)];
+}
+
 /** Group order of the empty palette; groups not listed follow in registration order. */
 export const EMPTY_GROUP_ORDER: ReadonlyArray<string> = ["Jump to", "Actions", "Bots", "Navigation", "Settings"];

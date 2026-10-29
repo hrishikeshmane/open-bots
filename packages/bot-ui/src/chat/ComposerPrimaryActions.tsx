@@ -1,4 +1,4 @@
-// Adapted from T3 Code apps/web/src/components/chat/ComposerPrimaryActions.tsx @ 88d104a35f (SYNC.md).
+// Adapted from T3 Code apps/web/src/components/chat/ComposerPrimaryActions.tsx @ 9e09926d97 (SYNC.md).
 // The send button (`sendButton`) and the stop button (`renderStopGenerationButton`) with their
 // markup and classes as upstream. Dropped: the pending-action menu, the stage backdrop art, the
 // compact-history toggle and the dispatch logic, which read T3's stores; the caller passes the
@@ -36,7 +36,8 @@ export function ComposerStopButton({ className, ...props }: ComponentProps<"butt
 
 /**
  * The round send button (upstream `sendButton`): the arrow at rest; while a run goes, upstream's
- * steer (corner-up-right) or queue (list-plus) icon; a spinner while busy.
+ * steer (corner-up-right) or queue (list-plus) icon; a spinner while busy. Disabled, it turns
+ * grey (upstream #25869) instead of fading the accent.
  */
 export function ComposerSendButton({
   className,
@@ -48,8 +49,8 @@ export function ComposerSendButton({
     <button
       type="button"
       className={cn(
-        "relative isolate flex h-9 w-9 items-center justify-center overflow-hidden rounded-full shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:inset-shadow-control-highlight hover:scale-105 active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:opacity-64 disabled:shadow-none disabled:hover:scale-100 sm:h-8 sm:w-8 [&_svg]:pointer-events-none",
-        "bg-message-action text-message-action-foreground enabled:shadow-message-action/24 hover:bg-message-action-hover",
+        "relative isolate flex h-9 w-9 items-center justify-center overflow-hidden rounded-full shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:inset-shadow-control-highlight hover:scale-105 active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:shadow-none disabled:hover:scale-100 sm:h-8 sm:w-8 [&_svg]:pointer-events-none",
+        "bg-message-action text-message-action-foreground enabled:shadow-message-action/24 hover:bg-message-action-hover disabled:bg-foreground/12 disabled:text-muted-foreground",
         className,
       )}
       {...props}

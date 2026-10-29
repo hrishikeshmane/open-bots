@@ -17,10 +17,11 @@ import { busyLocalPorts, connectMain, localLink, OUTPUT_MARKER, pairingFromRemot
 import { scratchDir } from "./scratch.mjs";
 
 const TOKEN = "KA4TZEYL23NP";
-const CONTROL_TOKEN = "control-token-for-the-test-0123456789abcdefghijk";
+// A pairing link carries a one-time launcher ticket (control/tickets.mjs), never the master token.
+const CONTROL_TICKET = "obt_ticket-for-the-test-0123456789abcdefghijklm";
 
 function remoteLine(ports, overrides = {}) {
-  const link = `http://127.0.0.1:${ports.web}/pair?host=${encodeURIComponent(`http://127.0.0.1:${ports.server}`)}&control=${encodeURIComponent(`http://127.0.0.1:${ports.control}`)}#token=${TOKEN}&controlToken=${CONTROL_TOKEN}`;
+  const link = `http://127.0.0.1:${ports.web}/pair?host=${encodeURIComponent(`http://127.0.0.1:${ports.server}`)}&control=${encodeURIComponent(`http://127.0.0.1:${ports.control}`)}#token=${TOKEN}&controlTicket=${CONTROL_TICKET}`;
   return { openbots: "0.5.0", serverVersion: "0.0.0", environmentId: "env-remote", home: "/home/u/.openbots", ports, expiresIn: "15m", link, ...overrides };
 }
 
@@ -134,10 +135,17 @@ describe("what the remote sends back", () => {
     for (const [line, why] of refusals) assert.throws(() => pairingFromRemote(line), why);
   });
 
+  it("never opens a link that carries the master launcher token (an OpenBots there from before tickets)", () => {
+    const old = remoteLine(ports, { link: remoteLine(ports).link.replace(`controlTicket=${CONTROL_TICKET}`, "controlToken=master-token-0123456789") });
+    assert.throws(() => pairingFromRemote(old), /launcher token in the pairing link.*update OpenBots there/);
+    assert.match(localLink(pairingFromRemote(remoteLine(ports))), /#token=[^&]+&controlTicket=obt_/);
+    assert.doesNotMatch(localLink(pairingFromRemote(remoteLine(ports))), /controlToken/);
+  });
+
   it("redacts the secrets, T3's credential keys and link parameters", () => {
-    const text = `x ${TOKEN} {"credential":"abc123456"} #token=zzz&controlToken=yyy ${CONTROL_TOKEN}`;
-    const out = redact(text, [TOKEN, CONTROL_TOKEN]);
-    for (const secret of [TOKEN, CONTROL_TOKEN, "abc123456", "zzz", "yyy"]) assert.ok(!out.includes(secret), secret);
+    const text = `x ${TOKEN} {"credential":"abc123456"} #token=zzz&controlToken=yyy&controlTicket=www ${CONTROL_TICKET}`;
+    const out = redact(text, [TOKEN, CONTROL_TICKET]);
+    for (const secret of [TOKEN, CONTROL_TICKET, "abc123456", "zzz", "yyy", "www"]) assert.ok(!out.includes(secret), secret);
   });
 
   it("finds a local port another program holds", async () => {
@@ -248,6 +256,10 @@ describe("connect, whole, on a stand-in ssh", () => {
     const done = connectMain(["me@box"], { spawnImpl: ssh.spawnImpl, platform: "linux", env: { DISPLAY: ":0", PATH: process.env.PATH }, out: out.stream, err: err.stream, signals, sleep: () => Promise.resolve() });
     await until(() => ssh.opened.length === 1, "the browser opened");
     assert.equal(ssh.opened[0], remoteLine(ports).link);
+    // The browser opener's argv (readable by any local user) carries the one-time ticket only.
+    const opener = ssh.calls.find(([command]) => command === "xdg-open");
+    assert.ok(opener[1].includes(`controlTicket=${CONTROL_TICKET}`));
+    assert.doesNotMatch(opener.join(" "), /controlToken/);
     await until(() => /connected\. Ctrl-C/.test(out.text()), "connected");
     ssh.tunnels[0].drop();
     await until(() => /reconnected/.test(out.text()), "reconnected");
@@ -259,7 +271,7 @@ describe("connect, whole, on a stand-in ssh", () => {
     assert.equal(ssh.tunnels.length, 2);
     assert.ok(ssh.tunnels.every((tunnel) => tunnel.signalCode === "SIGTERM" || tunnel.exitCode === 255));
     const everything = out.text() + err.text() + JSON.stringify(ssh.calls.filter(([command]) => command === "ssh"));
-    for (const secret of [TOKEN, CONTROL_TOKEN]) assert.ok(!everything.includes(secret), "no secret in the output or an ssh argv");
+    for (const secret of [TOKEN, CONTROL_TICKET]) assert.ok(!everything.includes(secret), "no secret in the output or an ssh argv");
     assert.equal(signals.listenerCount("SIGINT"), 0);
   });
 

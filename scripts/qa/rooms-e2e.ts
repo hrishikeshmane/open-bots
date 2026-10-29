@@ -20,13 +20,16 @@
 //   8. Stop room while a member works: its run is interrupted, the rest dropped, the next message resumes;
 //   9. isolation as generated: every seat's settings deny the projects dir, its siblings and other
 //      rooms in both layers; no .mcp.json; the room log is in the control dir;
-//  10. a room is one feed with no new chrome (no details toggle, one composer);
+//  10. a room is one feed and one composer; its header's toggle opens the panel (Members, the safety
+//      foot), whose gear opens the room's settings, a route modal closing to the room;
 //  11. a team of six (research 25 §6.5): New room takes 2 to 6 Bots; @everyone (Everyone first in the
 //      @ list) wakes all six, the lead last, its digest holding the other five; the footer shows the cost
-//      before the send ("Goes to all 6 · about 120k of 1M today"); six Bots and two handoffs fit one
+//      before the send ("Goes to all 6 · about 120k of 1M tokens today"); six Bots and two handoffs fit one
 //      message; a member woken later reads what was said since its last turn (the fake agent's /since);
 //      Reply (the chat's toolbar on room rows) quotes a message and wakes only its Bot; Pause handoffs
 //      refuses a member's block in a room, saying so;
+//  G3. a stretch where two or more Bots spoke between the owner's messages opens with "Messages from A
+//      and B" (DESIGN §7), at 1440 and 390;
 // Screenshots at 1440x900 and 390x844 in dark and light, in --out.
 //
 //   node scripts/qa/rooms-e2e.ts [--t3-port 4987 --control-port 4988 --web-port 5387] [--out /tmp/v05-rooms-shots] [--keep]
@@ -210,6 +213,25 @@ try {
   const shot = (name: string): ReadonlyArray<Step> => [{ sleep: 600 }, { screenshot: path.join(out, `${name}.png`) }];
   /** A screen in both themes. */
   const both = (name: string): ReadonlyArray<Step> => [...dark, ...shot(`${name}-dark`), ...light, ...shot(`${name}-light`), ...dark];
+  // G3 (DESIGN §7): the room's "Messages from …" captions, in feed order with the lines around them.
+  const captionsJson = (label: string) =>
+    json(
+      label,
+      `const lines = [...document.querySelectorAll('[data-testid=room-feed] :is([data-testid=peer-caption], [data-testid=room-owner], [data-testid=room-reply], [data-testid=room-handoff], [data-testid=room-event])')];
+       const runs = []; let run = null; let caption = null;
+       for (const node of lines) {
+         const id = node.getAttribute('data-testid');
+         if (id === 'peer-caption') { caption = { text: node.textContent, role: node.getAttribute('role'), faces: node.querySelectorAll('[data-sender] svg').length }; continue; }
+         if (id === 'room-reply' || id === 'room-handoff') {
+           if (run === null) { run = { caption, authors: [] }; runs.push(run); }
+           const author = node.querySelector('[data-author]')?.getAttribute('data-author');
+           if (author && !run.authors.includes(author)) run.authors.push(author);
+         } else run = null;
+         caption = null;
+       }
+       return runs;`,
+    );
+  type CaptionRun = { caption: { text: string; role: string | null; faces: number } | null; authors: Array<string> };
   const openRoom = (slug: string, wait = "[data-testid=room-feed]"): ReadonlyArray<Step> => [{ goto: `${web}/rooms/${slug}` }, { waitFor: wait }, ...dark, { sleep: 900 }];
   const feedJson = (label: string) =>
     json(
@@ -331,6 +353,36 @@ try {
     { sleep: 1500 },
     feedJson("empty"),
     ...both("01-room-empty-1440"),
+    // The room's panel (shell design §5): the header's toggle opens Members and the safety foot; its
+    // gear opens "{Room} settings", a route modal that closes to the room.
+    { click: "[data-testid=room-header] [data-testid=details-toggle]" },
+    { waitFor: "[data-testid=room-members] [data-testid=room-member-row]" },
+    { sleep: 600 },
+    json(
+      "room-panel",
+      `const pane = document.querySelector('[data-testid=details-pane]');
+      return {
+        pressed: document.querySelector('[data-testid=room-header] [data-testid=details-toggle]')?.getAttribute('aria-pressed') ?? null,
+        members: [...(pane?.querySelectorAll('[data-testid=room-member-row]') ?? [])].map((row) => row.textContent),
+        safety: pane?.querySelector('[data-testid=details-safety]')?.textContent ?? null,
+        botParts: ['details-needs-you', 'details-screen', 'details-routines'].filter((id) => pane?.querySelector('[data-testid=' + id + ']')),
+        gear: document.querySelector('[data-testid=details-settings]')?.getAttribute('aria-label') ?? null,
+        headerShield: document.querySelector('[data-testid=room-header] [data-testid=chat-access], [data-testid=room-header] [data-asks-first]') !== null,
+        composer: document.querySelectorAll('[data-testid=composer]').length,
+      };`,
+    ),
+    ...both("01b-room-panel-1440"),
+    { click: "[data-testid=details-settings]" },
+    { waitFor: "[data-testid=room-settings]" },
+    { sleep: 700 },
+    json("room-settings", "return { path: location.pathname, modal: !!document.querySelector('[data-app-modal]'), members: document.querySelectorAll('[data-testid=room-settings] [data-testid=room-member-row]').length, budget: document.querySelector('[data-testid=room-settings-budget]')?.textContent ?? null, feedBehind: document.querySelectorAll('[data-testid=room-feed]').length };"),
+    ...both("01c-room-settings-1440"),
+    { press: "Escape" },
+    { sleep: 900 },
+    json("room-settings-closed", "return { path: location.pathname, modal: !!document.querySelector('[data-app-modal]'), feed: document.querySelectorAll('[data-testid=room-feed]').length };"),
+    // Closed again for the rest of the run.
+    { click: "[data-testid=room-header] [data-testid=details-toggle]" },
+    { sleep: 500 },
     sidebarJson("sidebar-after"),
   ]);
   const atRest = rest.get("sidebar") as Sidebar | undefined;
@@ -339,7 +391,17 @@ try {
   const after = rest.get("sidebar-after") as Sidebar | undefined;
   check("0: New room (a computer's) makes the room, which opens, and it is a row after the Bots", after?.rooms === 1 && after.section === true, after);
   const empty = rest.get("empty") as Feed | undefined;
-  check("10: a room is one feed with one composer, no details toggle and no model chip", empty?.feeds === 1 && empty.composer === 1 && empty.detailsToggle === false && empty.modelChip === false, empty);
+  check("10: a room is one feed with one composer, the panel toggle and no model chip", empty?.feeds === 1 && empty.composer === 1 && empty.detailsToggle === true && empty.modelChip === false, empty);
+  const roomPanel = rest.get("room-panel") as { pressed: string | null; members: Array<string>; safety: string | null; botParts: Array<string>; gear: string | null; headerShield: boolean; composer: number } | undefined;
+  check(
+    "10: the room's panel lists its three members (the lead marked) and the safety foot, none of a Bot's parts, no shield in the header",
+    roomPanel?.pressed === "true" && roomPanel.members.length === 3 && roomPanel.members.filter((row) => /Lead$/.test(row)).length === 1 && /Asks first/.test(roomPanel.safety ?? "") && roomPanel.botParts.length === 0 && roomPanel.gear === "Room settings" && !roomPanel.headerShield && roomPanel.composer === 1,
+    roomPanel,
+  );
+  const roomSettings = rest.get("room-settings") as { path: string; modal: boolean; members: number; budget: string | null; feedBehind: number } | undefined;
+  check("10: the panel's gear opens the room's settings as a modal over the room (Members, the budget)", roomSettings?.modal === true && /^\/rooms\/[^/]+\/settings$/.test(roomSettings.path) && roomSettings.members === 3 && /today/.test(roomSettings.budget ?? "") && roomSettings.feedBehind === 1, roomSettings);
+  const roomSettingsClosed = rest.get("room-settings-closed") as { path: string; modal: boolean; feed: number } | undefined;
+  check("10: Esc closes the room's settings back to the room", roomSettingsClosed?.modal === false && /^\/rooms\/[^/]+$/.test(roomSettingsClosed.path) && roomSettingsClosed.feed === 1, roomSettingsClosed);
   const listed = await settled(() => control.rooms.list());
   const slug = listed.ok ? (listed.value.rooms[0]?.slug ?? "launch-crew") : "launch-crew";
   let room = await view(slug);
@@ -589,7 +651,7 @@ try {
     ...both("08c-stopped-1440"),
   ]);
   const working = stopView.get("working") as Feed | undefined;
-  check("8: while a member works the feed shows its pending row, and the footer says where a message goes and the cost (design review 5, 9)", working?.pending === "chief" && /^Goes after Chief of Staff · \S+ of \S+ today$/.test(working.footer ?? "") && working.input === "Message Launch crew", working);
+  check("8: while a member works the feed shows its pending row, and the footer says where a message goes and the cost (design review 5, 9)", working?.pending === "chief" && /^Sends after Chief of Staff finishes · \S+ of \S+ tokens today$/.test(working.footer ?? "") && working.input === "Message Launch crew", working);
   room = await view(slug);
   const leadRuns = (await projection(await seatNow("chief"))).runs;
   check("8: Stop room pauses the room and interrupts the member's run; the rest is dropped", room.state === "paused" && room.pausedReason === "stopped" && leadRuns.at(-1)?.status === "interrupted" && !(await exchange(slug, m8.id)).some((line) => line.kind === "reply" && line.author.kind === "bot" && line.author.slug === "editor"), { room, last: leadRuns.at(-1), ex: await exchange(slug, m8.id) });
@@ -604,6 +666,7 @@ try {
   const final = browse("final", [
     ...openRoom(slug, "[data-testid=room-reply]"),
     feedJson("final"),
+    captionsJson("captions-1440"),
     ...both("09-room-1440"),
     { type: ["[data-testid=composer-input]", "Ask @Wr"] },
     { waitFor: "[data-testid=mention-list]" },
@@ -615,6 +678,7 @@ try {
     { sleep: 600 },
     ...both("09c-room-390"),
     feedJson("phone-room"),
+    captionsJson("captions-390"),
     // The keyboard up: a short viewport, the list open above the field (design review 10).
     { viewport: [390, 480] },
     { type: ["[data-testid=composer-input]", "Ask @"] },
@@ -633,6 +697,16 @@ try {
     { waitFor: "[data-testid=room-row]" },
     ...both("09e-sidebar-with-room-1440"),
   ]);
+  for (const width of ["1440", "390"]) {
+    const runs = (final.get(`captions-${width}`) as Array<CaptionRun> | undefined) ?? [];
+    const named = (count: number) => (count <= 3 ? count : 2);
+    check(
+      `G3 §7 (${width}): a stretch where two or more Bots spoke between your messages opens with "Messages from …" (a separator, a face per name); one Bot answering you gets none`,
+      runs.some((run) => run.authors.length >= 2) &&
+        runs.every((run) => (run.authors.length >= 2 ? run.caption !== null && run.caption.role === "separator" && run.caption.text.startsWith("Messages from ") && run.caption.faces === named(run.authors.length) : run.caption === null)),
+      runs,
+    );
+  }
   const finalFeed = final.get("final") as Feed | undefined;
   const phoneRoom = final.get("phone-room") as Feed | undefined;
   check("at 390 the placeholder is the room's alone (nothing cut), and \"Goes to\" is the footer's (design review 9)", phoneRoom?.input === "Message Launch crew", phoneRoom?.input);
@@ -686,7 +760,7 @@ try {
   check("11: New room takes 2 to 6 Bots: six picked, a seventh can't be", picker?.legend === "Bots (2 to 6)" && picker.picked === 6 && picker.critic === true, picker);
   const teamMentions = (teamView.get("team-mentions") as Array<string> | undefined) ?? [];
   check("11: the @ list offers Everyone first, then the six members (none cut)", teamMentions.length === 7 && /Everyone/.test(teamMentions[0] ?? ""), teamMentions);
-  check("11: before the send the footer says who it goes to and the cost: \"Goes to all 6 · about 120k of 1M today\"", teamView.get("everyone-footer") === "Goes to all 6 · about 120k of 1M today", teamView.get("everyone-footer"));
+  check("11: before the send the footer says who it goes to and the cost: \"Goes to all 6 · about 120k of 1M tokens today\"", teamView.get("everyone-footer") === "Goes to all 6 · about 120k of 1M tokens today", teamView.get("everyone-footer"));
   const teamList = await settled(() => control.rooms.list());
   const team = teamList.ok ? teamList.value.rooms.find((candidate) => candidate.name === "Full team") ?? null : null;
   check("11: the room has six Bots, the lead the first picked", team !== null && team.members.length === 6 && team.members.find((member) => member.role === "lead")?.slug === "chief" && teamList.ok && teamList.value.maxBots === 6, team);
@@ -747,7 +821,7 @@ try {
   check("11: room rows have the chat's toolbar: React, Reply, Copy", JSON.stringify(replyView.get("toolbar")) === JSON.stringify(["React", "Reply", "Copy"]), replyView.get("toolbar"));
   const replyQuote = replyView.get("reply-quote") as { quote: string | null; footer: string | null } | undefined;
   check("11: Reply quotes Writer's message above the composer, and the footer says it goes to Writer", /Quoting Writer/.test(replyQuote?.quote ?? "") && replyQuote?.footer === "Goes to Writer", replyQuote);
-  check("11: with text, the footer says the cost for Writer alone", /^Goes to Writer · about \S+ of 1M today$/.test(String(replyView.get("reply-footer"))), replyView.get("reply-footer"));
+  check("11: with text, the footer says the cost for Writer alone", /^Goes to Writer · about \S+ of 1M tokens today$/.test(String(replyView.get("reply-footer"))), replyView.get("reply-footer"));
   const replied = (await lines(teamSlug)).findLast((line) => line.kind === "owner");
   const replyAnswers = replied ? await waitFor("the quoted Bot's answer", async () => (await exchange(teamSlug, replied.id)).find((line) => line.kind === "reply")) : null;
   await idleRoom(teamSlug);

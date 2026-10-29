@@ -11,7 +11,7 @@
 //      templates through the web app (intro skipped), placed, given memory, a routine run that fails
 //      ("[ROUTINE_FAILURE]") and a few messages: a reply with a table, a file change waiting for
 //      Allow, a command waiting in another Bot, an unread reply. Shots: the hero chat (1440 dark),
-//      the approval card, the details pane, the quiet home, the phone home and chat (390 dark), a room
+//      the approval card, the Bot panel (bot-panel, details-pane crop) and "{Name} settings" (bot-settings), the quiet home, the phone home and chat (390 dark), a room
 //      of three of them (1440 and 390 dark: two mentioned, then the lead; the desktop one with the room's
 //      menu open on its 1M budget), a handoff (its card, then its answer waiting), an app request and its grant dialog
 //      (1440 light), the routines in the Bot panel and Settings › This device on a phone (a stub
@@ -360,6 +360,9 @@ try {
   dev("start", "--with-claude", "--service-worker", "--port", ports.t3, "--web-port", ports.web, "--control-port", ports.control);
   devUp = true;
   const control = makeControlClient({ url: `http://127.0.0.1:${ports.control}`, token: fs.readFileSync(path.join(devState, "control", "token"), "utf8").trim() });
+  // Settings › General › Your name: the owner row shows a person, not the computer's name.
+  const named = await control.owner.set("Alex");
+  if (!named.ok) throw new Error(`owner: ${named.error}`);
   const ensured = await control.ensureBotsProvider();
   if (!ensured.ok) throw new Error(`ensure: ${ensured.error}`);
   const settingsFile = path.join(ensured.value.configDir, "settings.json");
@@ -406,11 +409,20 @@ try {
   await page.goto(`${web}/bots/new`);
   await page.waitFor("[data-testid=template-new-room]");
   await sleep(1500);
+  // As tall as the list down to New room, so no template is cut in half at the bottom.
+  // The "Or start your own" list New room is in: its last row is the page's end.
+  const ownList = "(() => { const el = document.querySelector('[data-testid=template-new-room]'); return el ? (el.closest('ul, [role=list]') ?? el.parentElement) : null; })()";
+  const roomBottom = (await page.evaluate(`${ownList}?.getBoundingClientRect().bottom ?? 0`)) as number;
+  if (roomBottom > 876) {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: Math.min(1600, Math.ceil(roomBottom + 24)), deviceScaleFactor: 1, mobile: false });
+    await sleep(1200);
+  }
   const gallery = path.join(out, "new-bot-templates-full-1440-dark.png");
   await page.screenshot(gallery);
   const galleryPane = await rectOf(page, "[data-testid=main-pane]");
-  const newRoom = await rectOf(page, "[data-testid=template-new-room]");
-  if (galleryPane) crop(gallery, path.join(out, "new-bot-templates-1440-dark.png"), { x: galleryPane.x, y: 0, width: galleryPane.width, height: Math.min(900, Math.ceil((newRoom ? newRoom.y + newRoom.height : 616) + 24)) });
+  const ownBottom = (await page.evaluate(`${ownList}?.getBoundingClientRect().bottom ?? null`)) as number | null;
+  if (galleryPane) crop(gallery, path.join(out, "new-bot-templates-1440-dark.png"), { x: galleryPane.x, y: 0, width: galleryPane.width, height: Math.ceil((ownBottom ?? 616) + 24) });
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 
   const listing = await control.listBots();
   if (!listing.ok) throw new Error(`list: ${listing.error}`);
@@ -492,7 +504,7 @@ try {
     const full = path.join(os.tmpdir(), `readme-shots-handoff-${process.pid}.png`);
     await page.screenshot(full);
     // A waiting card is docked above the composer; its answer is in the feed, under the reply that handed it off.
-    const box = (await page.evaluate(`(() => { const card = document.querySelector('[data-testid=handoff-card]'); if (!card) return null; const r = card.getBoundingClientRect(); const top = Math.max(0, r.y - ${above}); return { x: Math.max(0, r.x - 16), y: top, width: r.width + 32, height: r.bottom - top + 16 }; })()`)) as { x: number; y: number; width: number; height: number } | null;
+    const box = (await page.evaluate(`(() => { const card = document.querySelector('[data-testid=handoff-card]'); if (!card) return null; const r = card.getBoundingClientRect(); const top = Math.max(0, r.y - ${above}); const composer = document.querySelector('[data-testid=composer]')?.getBoundingClientRect(); const docked = composer && composer.top >= r.bottom - 24 && composer.top - r.bottom < 40; const left = Math.max(0, Math.min(r.x, docked ? composer.left : r.x) - 16); const right = Math.max(r.right, docked ? composer.right : r.right) + 16; const bottom = docked ? composer.bottom : r.bottom; return { x: left, y: top, width: right - left, height: bottom - top + 16 }; })()`)) as { x: number; y: number; width: number; height: number } | null;
     if (box) crop(full, path.join(out, file), box);
     fs.rmSync(full, { force: true });
   };
@@ -543,30 +555,42 @@ try {
   await sleep(300);
   const hero = path.join(out, "web-chat-approval-1440-dark.png");
   await page.screenshot(hero);
+  // The card is docked on the composer: the crop takes both, so its foot isn't cut.
   const card = await rectOf(page, "[data-testid=approval-card]", 12);
-  if (card) crop(hero, path.join(out, "approval-card-1440-dark.png"), card);
+  const composer = await rectOf(page, "[data-testid=composer]", 12);
+  if (card) {
+    const bottom = composer && composer.y >= card.y ? composer.y + composer.height : card.y + card.height;
+    const left = Math.min(card.x, composer?.x ?? card.x);
+    const right = Math.max(card.x + card.width, composer ? composer.x + composer.width : 0);
+    crop(hero, path.join(out, "approval-card-1440-dark.png"), { x: left, y: card.y, width: right - left, height: bottom - card.y });
+  }
   await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-  // The Bot panel is closed at rest (simplify-v04 change 1), so the hero has none: the chat's pill
-  // opens it (calm-ui §1.3) for its own crop, with its More fold open (§1.8) for usage and routines.
-  await page.click("[data-testid=bot-pill]");
+  // The Bot panel is closed at rest (simplify-v04 change 1), so the hero has none: the header's toggle
+  // opens it (shell design §5: Needs you, the screen, Routines and the safety foot).
+  await page.click('[aria-label="Toggle details"]');
   await page.waitFor("[data-testid=details-pane]", { timeout: 30_000 });
-  await page.waitFor("[data-testid=details-more-toggle]", { timeout: 30_000 });
-  await page.evaluate("document.querySelectorAll('[data-testid=details-more]:not([data-open]) [data-testid=details-more-toggle]').forEach((toggle) => toggle.click())");
+  await page.waitFor("[data-testid=details-routines]", { timeout: 30_000 });
   await sleep(2000);
   await asDefaultInstall(page, devSwaps);
   await sleep(300);
-  const withPanel = path.join(os.tmpdir(), `readme-shots-panel-${process.pid}.png`);
+  const withPanel = path.join(out, "bot-panel-1440-dark.png");
   await page.screenshot(withPanel);
   const details = await rectOf(page, "[data-testid=details-pane]");
   if (details) crop(withPanel, path.join(out, "details-pane-1440-dark.png"), details);
-  // Its routines (routines.md): the More fold scrolled to them.
-  await page.evaluate("document.querySelector('[data-testid=details-routines]')?.scrollIntoView({ block: 'center' })");
+  // The panel down to its safety line (routines.md): what needs you, the screen, the routines.
+  const foot = await rectOf(page, "[data-testid=details-safety]", 16);
+  if (details) crop(withPanel, path.join(out, "details-routines-1440-dark.png"), { x: details.x, y: details.y, width: details.width, height: Math.min(details.height, foot ? foot.y + foot.height - details.y : details.height) });
+  say(`texts: ${JSON.stringify(await page.evaluate("[document.querySelector('[data-testid=account-row]')?.innerText, document.querySelector('[data-testid=composer]')?.innerText, document.querySelector('[data-testid=details-safety]')?.innerText, document.querySelector('[data-testid=details-routines]')?.innerText]"))}`);
+  // Behind the gear: "{Name} settings", the modal over the chat, at Profile (where the gear opens it).
+  await page.click("[data-testid=details-settings]");
+  await page.waitFor("[data-testid=bot-settings][data-section=profile]", { timeout: 30_000 });
+  await sleep(1200);
+  await asDefaultInstall(page, devSwaps);
+  await sleep(300);
+  await page.screenshot(path.join(out, "bot-settings-1440-dark.png"));
+  await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await sleep(800);
-  await page.screenshot(withPanel);
-  const routinesBox = await rectOf(page, "[data-testid=details-routines]", 12);
-  if (details && routinesBox) crop(withPanel, path.join(out, "details-routines-1440-dark.png"), { x: details.x, y: routinesBox.y, width: details.width, height: routinesBox.height });
-  fs.rmSync(withPanel, { force: true });
-  say(`texts: ${JSON.stringify(await page.evaluate("[document.querySelector('[data-testid=account-row]')?.innerText, document.querySelector('[data-testid=composer]')?.innerText, document.querySelector('[data-testid=details-usage]')?.innerText, document.querySelector('[data-testid=details-routines]')?.innerText]"))}`);
 
   // The quiet home: the sidebar and an empty main pane (simplify-v04 change 4).
   await page.goto(`${web}/`);
@@ -616,7 +640,7 @@ try {
   const before = await replies();
   const asked = await control.rooms.post(room.slug, { id: newRoomMessageId(Date.now(), (count) => crypto.getRandomValues(new Uint8Array(count))), text: "Who books the flights?" });
   if (!asked.ok) throw new Error(`room post: ${asked.error}`);
-  await until("the room's cost line", () => page.evaluate("document.body.innerText.includes(' of 1M today')") as Promise<boolean>, (shown) => shown === true, 60_000);
+  await until("the room's cost line", () => page.evaluate("document.body.innerText.includes(' of 1M tokens today')") as Promise<boolean>, (shown) => shown === true, 60_000);
   await sleep(300);
   await page.screenshot(path.join(out, "room-1440-dark.png"));
   await until(`${before + 1} room replies`, replies, (count) => count > before, 180_000);
@@ -646,6 +670,10 @@ try {
   // ---- 2. a fresh normal-mode install: setup (the wizard), then its saved app with OpenBots stopped -
   prod("start", "--port", prodPorts.t3, "--web-port", prodPorts.web, "--control-port", prodPorts.control);
   prodUp = true;
+  // Your name here too: the saved app's phone header shows the owner's initials.
+  const prodControl = controlPaths(resolveLayout({ dev: false, env: prodEnv }), { env: prodEnv });
+  const prodNamed = await makeControlClient({ url: `http://127.0.0.1:${prodPorts.control}`, token: fs.readFileSync(path.join(prodControl.controlDir, "token"), "utf8").trim() }).owner.set("Alex");
+  if (!prodNamed.ok) say(`owner (prod): ${prodNamed.error}`);
   const prodWeb = `http://127.0.0.1:${prodPorts.web}`;
   const fresh = await newPage({ width: 1440, height: 900, dark: true });
   await fresh.goto(pairLink(prod("pair"))!);
@@ -729,13 +757,22 @@ try {
   await until("the Gmail and Calendar cards", () => hello.evaluate("document.querySelectorAll('[data-testid=first-run-app]').length") as Promise<number>, (count) => count >= 2, 30_000);
   await sleep(2500);
   await hello.evaluate("document.activeElement?.blur()");
+  // Tall enough for the whole script (the primary-Bot offer comes after the apps), then cropped from
+  // its first bubble down to the app cards.
+  const scrolled = (await hello.evaluate("Math.max(0, ...[...document.querySelectorAll('*')].filter((el) => /auto|scroll/.test(getComputedStyle(el).overflowY)).map((el) => el.scrollHeight - el.clientHeight))")) as number;
+  if (scrolled > 0) {
+    await hello.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: Math.min(1800, 900 + scrolled + 24), deviceScaleFactor: 1, mobile: false });
+    await sleep(1500);
+  }
   const helloFull = path.join(out, "openbot-first-run-full-1440-dark.png");
   await hello.screenshot(helloFull);
   const helloPane = await rectOf(hello, "[data-testid=main-pane]");
-  if (helloPane) crop(helloFull, path.join(out, "openbot-first-run-1440-dark.png"), helloPane);
+  const lastApp = (await hello.evaluate("(() => { const apps = [...document.querySelectorAll('[data-testid=first-run-app]')]; const r = apps.at(-1)?.getBoundingClientRect(); return r ? r.bottom : null; })()")) as number | null;
+  if (helloPane) crop(helloFull, path.join(out, "openbot-first-run-1440-dark.png"), { ...helloPane, height: lastApp === null ? helloPane.height : Math.min(helloPane.height, lastApp - helloPane.y + 12) });
+  await hello.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   say(`first run: ${JSON.stringify(await hello.evaluate("[...document.querySelectorAll('[data-testid=first-run]')].map((el) => el.dataset.bubble)"))}`);
 
-  // Connect apps as the sidebar pill opens it: Recommended, then every app A–Z, with their own icons;
+  // Connect apps as the sidebar's plug opens it: Recommended, then every app A–Z, with their own icons;
   // in both themes (the README picks one).
   const gridShot = async (shotPage: Page, theme: "dark" | "light") => {
     await shotPage.click("[data-testid=connect-apps]");

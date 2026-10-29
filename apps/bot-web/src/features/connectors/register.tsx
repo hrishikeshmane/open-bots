@@ -11,7 +11,7 @@
  * the account feature's (order 120); it links here.
  */
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
-import { ActivityIcon, PlugIcon, ShieldCheckIcon } from "lucide-react";
+import { ActivityIcon, BlocksIcon, PlugIcon, ShieldCheckIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 
 import { defineFeature, type CommandContext } from "../../app/registry/types";
@@ -55,8 +55,8 @@ export default defineFeature({
     ];
   },
   overlays: [{ id: "connectors.dialog", component: ConnectAppsOverlay }],
-  // After F3's Profile 20, Computer and usage 30, Routines 40 and Memory 50: the mockup's order stays whole.
-  details: [{ id: "connectors.apps", order: 60, title: "Apps", bare: true, when: (selection) => selection.kind === "bot", component: AppsDetails }],
+  // Bot settings › Apps, after Profile and Rules (shell design §5).
+  botSettings: [{ id: "apps", order: 30, title: "Apps", icon: BlocksIcon, component: AppsDetails }],
   commands: [
     {
       id: "connectors.connect-apps",

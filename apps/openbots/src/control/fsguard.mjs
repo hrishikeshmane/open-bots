@@ -540,3 +540,17 @@ export function chmodManaged(root, segments, mode, { allowDot = false } = {}) {
   }
   return true;
 }
+
+/**
+ * An empty read-only (0444) regular file of ours: what Codex's bwrap leaves on the host as the
+ * mount point of a read deny on a missing path. Nobody makes one by hand where a credential dir
+ * or a Bot folder belongs.
+ */
+export function isPlaceholder(file) {
+  try {
+    const stat = fs.lstatSync(file);
+    return stat.isFile() && stat.size === 0 && (stat.mode & 0o777) === 0o444 && stat.uid === process.getuid?.();
+  } catch {
+    return false;
+  }
+}

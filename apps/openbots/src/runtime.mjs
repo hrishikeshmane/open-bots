@@ -67,7 +67,7 @@ function glibcTooOld() {
 
 const COMPAT_FETCH = path.join(APP_DIR, "src", "compatFetch.mjs");
 const LOADERS = Object.freeze({ x64: "ld-linux-x86-64.so.2", arm64: "ld-linux-aarch64.so.1" });
-const loaderName = () => LOADERS[process.arch] ?? LOADERS.x64;
+export const loaderName = () => LOADERS[process.arch] ?? LOADERS.x64;
 
 /** Runs compatFetch.mjs (async downloads; `offline`: the cache only) from this synchronous code; its progress goes to stderr. */
 function runCompatFetch(what, target, offline) {
@@ -126,11 +126,12 @@ function readStamp(dir) {
   }
 }
 
-function patchElf(patchelf, glibc, target) {
+/** Points `target`'s ELF interpreter and RPATH at `glibc` (then the system's own library dirs, `libDirs`). */
+export function patchElf(patchelf, glibc, target, { libDirs = ["/lib64", "/usr/lib64"] } = {}) {
   // Two separate calls, RPATH (not RUNPATH) first: a single combined call, or
   // RUNPATH, yields a binary that segfaults at startup (patchelf 0.17-0.19).
   for (const args of [
-    ["--force-rpath", "--set-rpath", `${glibc}:/lib64:/usr/lib64`, target],
+    ["--force-rpath", "--set-rpath", [glibc, ...libDirs].join(":"), target],
     ["--set-interpreter", path.join(glibc, loaderName()), target],
   ]) {
     const result = spawnSync(patchelf, args, { stdio: "inherit" });

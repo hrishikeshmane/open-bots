@@ -13,7 +13,8 @@
 // request (src/remote/requests.mjs) needs the owner's tailnet login, absent failing closed, so
 // another person's device on a shared tailnet gets neither the app nor /openbots.json. On the
 // remote Host, /openbots.json adds `remote` (the three remote URLs, from remote.json, never from a
-// request) and the answers carry an enforced Content-Security-Policy and HSTS.
+// request) and the answers carry an enforced Content-Security-Policy and HSTS. Loopback answers
+// carry their own CSP (loopbackCsp: it holds the launcher token), and nothing may frame either.
 //
 // It runs inside the supervisor, so a request must never be able to crash the
 // process: every handler error becomes a 4xx/5xx response (see guard()).
@@ -40,8 +41,11 @@ const TYPES = {
   ".map": "application/json; charset=utf-8",
 };
 
-/** On every answer: no MIME sniffing, and no Referer (pairing links carry `?host=` and `?control=`). */
-const BASE_HEADERS = Object.freeze({ "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" });
+/**
+ * On every answer: no MIME sniffing, no Referer (pairing links carry `?host=` and `?control=`), and
+ * no framing (beside the CSPs' `frame-ancestors 'none'`, for browsers that only know the header).
+ */
+const BASE_HEADERS = Object.freeze({ "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY" });
 
 /** The service worker served while the launcher's flag is off: it unregisters itself and clears OpenBots' caches. */
 export const KILL_SWITCH_WORKER = `// OpenBots: this launcher has the service worker turned off, so this one removes itself.
@@ -126,6 +130,33 @@ export function remoteCsp(urls, scriptHashes) {
 }
 
 /**
+ * The loopback web app's Content-Security-Policy (security review P2-1): this origin holds the
+ * launcher's control token, so scripts only from the app (and its inline theme script, by hash)
+ * and nothing framing it. Connections, images, media and frames stay open to any http(s)/ws(s)
+ * origin: the connect page may pair with another server than this install's (phone-loop.md §7.9:
+ * on loopback, connect-src stays wider in v1), and that server's images, media and agent HTML
+ * frames (sandboxed, never same-origin) come from wherever it is.
+ */
+export function loopbackCsp(scriptHashes) {
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'wasm-unsafe-eval' ${scriptHashes.join(" ")}`.trim(),
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: http: https:",
+    "font-src 'self' data:",
+    "connect-src 'self' http: https: ws: wss:",
+    "frame-src http: https: blob: data:",
+    "media-src 'self' http: https: blob: data:",
+    "worker-src 'self' blob:",
+    "manifest-src 'self'",
+    "frame-ancestors 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "object-src 'none'",
+  ].join("; ");
+}
+
+/**
  * A loopback Host, any port (DNS rebinding: a page on another name can't read this one): an SSH
  * forward may use another local port (`ssh -L 8080:127.0.0.1:5174`).
  */
@@ -188,7 +219,9 @@ export function createStaticHandler({ root, config, serviceWorker = false, remot
     // Serve may rewrite the Host to its loopback target (remote.json `hostHeader`, measured by the
     // self-test; unknown while pending): a remote request is then the remote web app all the same.
     const remoteHost = namedHost || (isRemote && record !== null && record.hostHeader !== "preserved");
-    let extra = {};
+    // Loopback (and a remote request while Serve's Host rewriting is still unknown) gets the
+    // loopback policy; the remote web name gets the remote one.
+    let extra = { "content-security-policy": loopbackCsp(scriptHashes) };
     if (isRemote) {
       const refusal = ownerRefusal(request, record);
       if (refusal !== null) {

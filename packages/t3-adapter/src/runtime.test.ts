@@ -36,6 +36,14 @@ describe("stripPairingSecretsFromUrl", () => {
     expect(stripped).toContain("host=");
     expect(stripped).toContain("control=");
   });
+
+  it("drops the launcher's one-time ticket too", () => {
+    const url = new URL("http://127.0.0.1:5174/pair?host=h&control=http%3A%2F%2F127.0.0.1%3A4779#token=ABC&controlTicket=obt_tick");
+    const stripped = stripPairingSecretsFromUrl(url).toString();
+    expect(stripped).not.toContain("obt_tick");
+    expect(stripped).not.toContain("ABC");
+    expect(stripped).toContain("control=");
+  });
 });
 
 describe("catalog store", () => {

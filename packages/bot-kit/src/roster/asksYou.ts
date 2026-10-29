@@ -14,9 +14,16 @@
  *      without its "?" ("Shall I book it."), or a hand-back phrase ("your call", "ready when you
  *      are", "I need your OK", "let me know which…"), never negated ("I don't need your input").
  *
+ * A reply that carries an `openbots-handoff` block (one of its own, not one quoted inside another fence) never counts: its ask is the handoff card, which
+ * the ledger counts while it waits (status `needsYou` `handoffs`), and once the owner sends it the
+ * Bot waits on the other Bot, not on you (QA 0.6.0-alpha.12: "Nothing goes out until you say so."
+ * under a handoff kept the sender in the tab's count after Send).
+ *
  * The roster and `openbots status --bots` then say it waits on you even with no card open; a
  * reply-ready push says "is waiting on you". Pure.
  */
+
+import { replyBlocks } from "../chat/fenced.ts";
 
 /** Hand-back phrases that count anywhere in the last sentence, lowercase, matched as whole words. */
 export const HAND_BACK_PHRASES: ReadonlyArray<string> = Object.freeze([
@@ -106,6 +113,9 @@ export function ownProse(text: string): ReadonlyArray<string> {
 /** True when the reply's last sentence, after its sign-offs, asks you (see the module comment). */
 export function asksYou(text: string | null | undefined): boolean {
   if (typeof text !== "string" || text.trim() === "") return false;
+  // Its handoff card asks (an unclosed block too: a preview may cut the reply inside it). One only
+  // shown inside another fence is no card (`nested`, as the feed and the worker read it, review R1).
+  if (replyBlocks(text, { streaming: false }).handoffs.some((part) => !part.nested)) return false;
   const lines = ownProse(text);
   // A question followed only by its options (a list) still ends the reply.
   let last = lines.length - 1;

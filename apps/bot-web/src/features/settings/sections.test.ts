@@ -13,6 +13,7 @@ describe("settingsSectionOf", () => {
     expect(settingsSectionOf("#diagnostics")).toBe("advanced");
     expect(settingsSectionOf("")).toBe("general");
     expect(settingsSectionOf("#nope")).toBe("general");
+    expect(settingsSectionOf("#your-name")).toBe("general");
   });
   it("puts Providers between General and Notifications, and lands the provider links there", () => {
     expect(SETTINGS_SECTIONS.map((section) => section.id)).toEqual(["general", "providers", "notifications", "channels", "phone", "safety", "advanced", "about"]);

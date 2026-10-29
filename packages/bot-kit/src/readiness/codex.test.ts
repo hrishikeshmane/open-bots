@@ -119,6 +119,27 @@ describe("codexReadinessWarnings and codexBotBlocker", () => {
     expect(codexReadinessWarnings(input({ probe: { state: "ok", info: report } })).map((w) => w.id)).toEqual(["codex-approval-lookup"]);
     expect(byId(codexReadinessChecks(input({ probe: { state: "ok", info: report } })))["codex-approvals"]).toMatchObject({ status: "warning" });
   });
+  it("a stale native Codex setting: a warning while one was found, an error naming the setting when none was", () => {
+    const found = { setting: "OPEN_BOTS_CODEX_NATIVE", found: true, version: "0.166.0", configured: "0.165.0", note: "Codex: using 0.166.0 (the configured 0.165.0 is gone)" };
+    const fresh = info({ native: found, verified: { state: "unverified", reason: "not verified yet" } });
+    const approvals = byId(codexReadinessChecks(input({ probe: { state: "ok", info: fresh } })))["codex-approvals"]!;
+    expect(approvals).toMatchObject({ status: "warning", blocking: false, commands: [CODEX_VERIFY_COMMAND] });
+    expect(approvals.summary).toBe("Codex: using 0.166.0 (the configured 0.165.0 is gone): Allow once only until its offline checks pass.");
+    expect(approvals.hint).toMatch(/OPEN_BOTS_CODEX_NATIVE in config\/host\.env/);
+    expect(codexReadinessWarnings(input({ probe: { state: "ok", info: fresh } })).map((w) => [w.id, w.severity, w.title])).toEqual([["codex-native", "warning", found.note]]);
+    // Its suite passed: still a warning (the setting is stale), no command.
+    const passed = byId(codexReadinessChecks(input({ probe: { state: "ok", info: info({ native: found }) } })))["codex-approvals"]!;
+    expect(passed).toMatchObject({ status: "warning", summary: `${found.note}.`, commands: [] });
+    const none = { setting: "OPEN_BOTS_CODEX_NATIVE", found: false, version: null, configured: "0.165.0", note: "Codex: OPEN_BOTS_CODEX_NATIVE names /t/codex/0.165.0/codex, which is gone, and no other Codex binary was found: point OPEN_BOTS_CODEX_NATIVE at the one installed now" };
+    const missing = info({ native: none, verified: {} });
+    const error = byId(codexReadinessChecks(input({ probe: { state: "ok", info: missing } })))["codex-approvals"]!;
+    expect(error.status).toBe("error");
+    expect(error.summary).toMatch(/OPEN_BOTS_CODEX_NATIVE/);
+    expect(codexReadinessWarnings(input({ probe: { state: "ok", info: missing } })).map((w) => [w.id, w.severity])).toEqual([["codex-native", "error"]]);
+    // Never a run blocker: Codex Bots still run through the wrapper.
+    expect(codexRunBlocker(codexReadinessChecks(input({ probe: { state: "ok", info: missing } })))).toBeNull();
+    expect(info({ native: { note: "" } }).native).toBeNull();
+  });
   it("picks out only Codex warnings", () => {
     const warnings = codexReadinessWarnings(input({ probe: { state: "ok", info: info({ verified: {} }) } }));
     const mixed = [{ id: "mcp-unexpected", severity: "error" as const, title: "", detail: "", items: [], permanent: false }, ...warnings];

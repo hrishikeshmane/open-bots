@@ -14,6 +14,8 @@ export interface ChatFindTarget {
   readonly source: string;
   /** T3's snippet of it (bot-kit `locateMatchRow`). */
   readonly snippet: string;
+  /** The message itself, when the server names it (T3 #24343): the chat opens on that row. */
+  readonly messageId?: string | null;
 }
 
 export interface ChatFindRequest {

@@ -325,9 +325,9 @@ const FIELDS = {
   /**
    * The Bot's own browser (docs/hld/computer-use.md): on or off. Launcher-owned: only
    * `PUT /v1/bots/:bot/computer` (computer/enable.mjs) changes it; a state PUT keeps what is stored.
-   * Absent on older states: off.
+   * Absent on older states: off. `changedAt`: when it last switched (absent on older states).
    */
-  computer: struct({ enabled: boolean }, { strict: true }),
+  computer: struct({ enabled: boolean, changedAt: isoDateTime }, { optional: ["changedAt"], strict: true }),
   /** Offers the owner turned down (Not now, Dismiss), one mark per offer. */
   offers: (value, where) => {
     array(MAX_OFFER_MARKS, offerMark)(value, where);

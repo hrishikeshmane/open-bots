@@ -3,7 +3,7 @@ import { firstRunLastLine } from "@open-bots/bot-kit/bots";
 import type { BotFirstRun } from "@open-bots/bot-kit/domain";
 import { HANDOFFS_PAUSED_FOR_ALL } from "@open-bots/bot-kit/handoffs";
 import type { RosterBotInput, RosterHandoffs, RosterRow, RosterStatus } from "@open-bots/bot-kit/roster";
-import type { ProjectSummary, ThreadPreview, ThreadSummary } from "@open-bots/t3-adapter";
+import { withCodexRunFailure, type ProjectSummary, type ThreadPreview, type ThreadSummary } from "@open-bots/t3-adapter";
 
 /** The parts of a Bot directory record (`~/lib/bots` `BotRecord`) the roster reads. */
 export interface RosterRecord {
@@ -38,7 +38,9 @@ export function toRosterInput(record: RosterRecord, preview?: ThreadPreview | nu
       thread === null
         ? null
         : {
-            ...thread,
+            // A Codex run the launcher stopped for a failure the server couldn't read: the shell says
+            // "interrupted", the preview says what failed (t3-adapter codexTurnFailure.ts).
+            ...withCodexRunFailure(thread, preview?.codexRunFailure),
             lastMessage:
               preview === undefined
                 ? undefined

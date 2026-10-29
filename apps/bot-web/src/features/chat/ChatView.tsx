@@ -4,8 +4,8 @@
  * side chats, docs/hld/side-chats.md) and `/threads/:env/:thread`.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { handoffChatLinks, introCutOff } from "@open-bots/bot-kit/bots";
-import { chatSafetyLine, decisionAnnouncement, draftChangedSince, draftDeliveries, TIDY_UP_COMMAND, knownDestinationCheck, quotedMessageKey, redirectsSend, shortBotName, splitDecisions, splitQuote, type BotFeedRow } from "@open-bots/bot-kit/chat";
+import { chatPathSegment, handoffChatLinks, introCutOff } from "@open-bots/bot-kit/bots";
+import { chatSafetyLine, decisionAnnouncement, decisionLabel, draftChangedSince, draftDeliveries, TIDY_UP_COMMAND, knownDestinationCheck, quotedMessageKey, redirectsSend, shortBotName, splitDecisions, splitQuote, type BotFeedRow } from "@open-bots/bot-kit/chat";
 import { splitFileTrailers } from "@open-bots/bot-kit/files";
 import { grantAccount } from "@open-bots/bot-kit/connectors";
 import { RECOMMENDED_BOT_MODEL, modelUnavailableHere, modelsRanInChat, restrictBotsModels, switchTargetModel } from "@open-bots/bot-kit/prefs";
@@ -16,26 +16,28 @@ import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, RUNTIME_MODES, type EnvironmentId, type ProjectId, type ThreadId } from "@open-bots/t3-adapter";
-import { Link } from "@tanstack/react-router";
-import { ArchiveRestoreIcon, ChevronLeftIcon, ChevronRightIcon, PencilIcon, ShieldAlertIcon, ShieldCheckIcon, XIcon } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { ArchiveRestoreIcon, PencilIcon, ShieldAlertIcon, ShieldCheckIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { useInBackground } from "../../app/shell/BackgroundChat";
-import { formatChord } from "../../app/shell/shortcuts";
 import { useShell } from "../../app/shell/ShellContext";
 import { toast } from "~/lib/toast";
 import { t3 } from "../../connection/client";
+import { appAtomRegistry } from "../../lib/atomRegistry";
 import { useConnectionStatus, useServerInfo } from "../../connection/hooks";
 import { launcherControlClient, useLauncherControl } from "../../connection/control";
-import { archiveBotChat, botModelProblem, botProviderProblem, modelOf, rememberSentDestinations, switchBotModel, canTidyUp, tidyUpUnavailable, titleChatFromFirstMessage, useBotChats, useBotDirectory, useBotRecord } from "../../lib/bots";
+import { archiveBotChat, botModelProblem, botProviderProblem, modelOf, rememberSentDestinations, startBotChat, switchBotModel, canTidyUp, tidyUpUnavailable, titleChatFromFirstMessage, useBotChats, useBotDirectory, useBotRecord } from "../../lib/bots";
 import { uploadToInbox } from "../../lib/files";
 import { usePrefs } from "../../lib/prefs";
-import { revealDetailsSection, useBotAccess, useBotConnectorCatalog, useBotConnectors, useConnectorCatalog } from "../../lib/connectors";
+import { useBotAccess, useBotConnectorCatalog, useBotConnectors, useConnectorCatalog } from "../../lib/connectors";
 import { useLimitFeedEvents } from "../../lib/limits";
+import { ChatAnnouncer } from "./ChatAnnouncer";
 import { chatStatus } from "./chatStatus";
-import { ChatPillFrame, PillFace } from "./ChatPill";
+import { ChatHeader } from "./ChatHeader";
 import { Composer, type ComposerHandle, type ModelChoice } from "./Composer";
 import { draftKey } from "./composerDraft";
+import { startFreshChat } from "./startFresh";
 import { CardLinkNotice, useCardLink } from "./CardLink";
 import { useMessageLink } from "./MessageLink";
 import { DecisionDock } from "./DecisionDock";
@@ -53,6 +55,7 @@ import { useAppChat } from "./appChat";
 import { FindBar } from "./find/FindBar";
 import { useFirstRun } from "./FirstRun";
 import { usePrimaryOffer } from "./PrimaryOffer";
+import { useStarterOffer } from "./StarterOffer";
 import { useChatFind } from "./find/useChatFind";
 import { IntroRestart, type IntroFailure } from "./IntroRestart";
 import { ModelBlockedCard, type ModelSwitchAction } from "./ModelSwitch";
@@ -66,7 +69,6 @@ import { useRunContext } from "../onboarding/useReadiness";
 import { useChat } from "./useChat";
 import { ContextRing } from "./ContextRing";
 import { useFreshStart } from "./FreshStart";
-import { usePhoneHeaderFit } from "./usePhoneHeaderFit";
 
 function useDelayed(flag: boolean, ms: number): boolean {
   const [value, setValue] = useState(false);
@@ -156,9 +158,8 @@ export function ChatView(props: {
   const connectorCatalog = useBotConnectorCatalog(props.botSlug ?? null);
   // "Can access", on a Bot's home chat (a raw thread has no grant of its own).
   const access = useBotAccess(props.isBot ? (props.botSlug ?? null) : null);
-  const setDetailsOpen = shell.setDetailsOpen;
-  // The safety line's tap: what acts without asking (Rules) while there is some, else what it can reach.
-  const openSafety = useCallback((target: "rules" | "apps") => revealDetailsSection(setDetailsOpen, target === "rules" ? "details.rules" : "connectors.apps"), [setDetailsOpen]);
+  const navigate = useNavigate();
+  const settingsSlug = props.isBot ? (props.botSlug ?? null) : null;
   // Saved rules answer cards for it: the safety line counts them (design review of M1).
   const botRules = useBotRules(props.isBot ? (props.botSlug ?? null) : null);
   const activeRules = botRules.view?.status === "ok" ? botRules.view.rules.filter((rule) => rule.suspended === null).length : 0;
@@ -264,8 +265,6 @@ export function ChatView(props: {
   const showLoading = useDelayed(chat === null, 300);
   const status = chatStatus({ offline, pendingCards, running });
 
-  // A quiet live region: one announcement per state change, never the timer.
-  const announcement = pendingCards > 0 ? `${bot.name} needs you` : running ? `${bot.name} is working` : rows.some((row) => row.kind === "assistant") ? `${bot.name} is idle` : "";
 
   // Model chip: the thread's provider instance and its models (on the bots instance, only those that
   // resolve on this host: any other would silently run Claude's default, RC-03).
@@ -512,6 +511,39 @@ export function ChatView(props: {
     },
     [provider?.instanceId, provider?.driver, chat?.model.instanceId, botRecord, environmentId, setModel],
   );
+  // A Codex Bot's chat can't change models (Codex compacts on the refused one first): the card starts
+  // a fresh chat on the model instead, the failed message in its composer (startFresh.ts).
+  const failedText = useMemo(() => {
+    if (unavailableRow === null) return null;
+    const asked = chat?.items.findLast((item) => item.kind === "user" && item.runId === unavailableRow.runId);
+    return asked?.kind === "user" ? asked.text : null;
+  }, [unavailableRow, chat?.items]);
+  const freshTitles = useMemo(() => [botChats.home, ...botChats.chats, ...botChats.archived].flatMap((entry) => (entry ? [entry.title] : [])), [botChats.home, botChats.chats, botChats.archived]);
+  const freshInstance = provider?.driver === "codex" && props.isBot && botRecord !== null && slugOfBot !== null ? provider.instanceId : null;
+  const whenShellLists = useCallback(async (env: EnvironmentId, id: string) => {
+    for (let waited = 0; waited < 4000; waited += 200) {
+      if (appAtomRegistry.get(t3.shell.atom(env)).threads.some((entry) => entry.id === id)) return;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }, []);
+  const startFresh = useCallback(
+    async (slug: string) => {
+      if (freshInstance === null || slugOfBot === null) return "This chat's Bot isn't known yet.";
+      return startFreshChat({
+        environmentId,
+        model: { instanceId: freshInstance, model: slug },
+        text: failedText,
+        deps: {
+          switchBot: (model) => switchModel(model.model),
+          startChat: (model) => startBotChat(slugOfBot, freshTitles, { model }),
+          // Once the server lists it, as Chats' New chat opens one (else at 4 s): a chat page opened
+          // before that never sees its runs end live.
+          open: (id) => void whenShellLists(environmentId, id).then(() => navigate({ to: "/bots/$slug/chats/$threadId", params: { slug: slugOfBot, threadId: chatPathSegment(id) } })),
+        },
+      });
+    },
+    [freshInstance, slugOfBot, environmentId, failedText, switchModel, freshTitles, navigate, whenShellLists],
+  );
   const modelSwitch = useMemo((): ModelSwitchAction | null => {
     if (unavailableModel === null || provider === null) return null;
     const models = provider.models.map((entry) => ({ slug: entry.slug, name: entry.name }));
@@ -523,8 +555,9 @@ export function ChatView(props: {
       botSlug: props.isBot ? (props.botSlug ?? null) : null,
       botName: props.isBot ? bot.name : null,
       botModel: storedModel,
+      ...(freshInstance !== null ? { onStartFresh: startFresh } : {}),
     };
-  }, [unavailableModel, provider, modelSlug, proven, preferredModel, hostHaiku, switchModel, props.isBot, props.botSlug, storedModel, bot.name]);
+  }, [unavailableModel, provider, modelSlug, proven, preferredModel, hostHaiku, switchModel, props.isBot, props.botSlug, storedModel, bot.name, freshInstance, startFresh]);
   // Routine proposal cards create in the Bot's home chat, on its model (docs/hld/routine-proposals.md),
   // from a side chat too (a routine is the Bot's: it runs in the home chat or a fresh one).
   const proposalProjectId = props.isBot && botRecord?.project ? botRecord.project.id : null;
@@ -566,9 +599,12 @@ export function ChatView(props: {
   // The primary Bot's Look ahead offer (PrimaryOffer.tsx): after the home chat's rows, zero model turns.
   const primaryOffer = usePrimaryOffer({ record: props.isBot && sideChat === null ? botRecord : null, threadId, environmentId });
   const primaryOfferContext = primaryOffer.context;
+  // A template Bot's paused starter routine (StarterOffer.tsx): "Morning brief is ready · Turn on", zero model turns.
+  const starterOffer = useStarterOffer({ record: props.isBot && sideChat === null ? botRecord : null, threadId, environmentId });
+  const starterOfferContext = starterOffer.context;
   const feedActions = useMemo(
-    (): FeedActions => ({ ...actions, ...(modelSwitch === null ? {} : { modelSwitch }), proposals, apps, botSlug: linkSlug, handoffs, botFolder, chatScope, firstRun: firstRunContext, primaryOffer: primaryOfferContext }),
-    [actions, modelSwitch, proposals, apps, linkSlug, handoffs, botFolder, chatScope, firstRunContext, primaryOfferContext],
+    (): FeedActions => ({ ...actions, ...(modelSwitch === null ? {} : { modelSwitch }), proposals, apps, botSlug: linkSlug, handoffs, botFolder, chatScope, firstRun: firstRunContext, primaryOffer: primaryOfferContext, starterOffer: starterOfferContext }),
+    [actions, modelSwitch, proposals, apps, linkSlug, handoffs, botFolder, chatScope, firstRunContext, primaryOfferContext, starterOfferContext],
   );
   // The decisions dock (simplify-v04 change 5): what waits on you leaves the feed for the dock above
   // the composer. A handoff waits while its card offers a tap (on a phone too: the dock says where
@@ -584,7 +620,9 @@ export function ChatView(props: {
   );
   const decisions = useMemo(() => splitDecisions(rows, handoffWaits), [rows, handoffWaits]);
   const firstRunRows = firstRun.rows;
-  const offerRows = primaryOffer.rows;
+  const primaryRows = primaryOffer.rows;
+  const starterRows = starterOffer.rows;
+  const offerRows = useMemo(() => (starterRows.length === 0 ? primaryRows : primaryRows.length === 0 ? starterRows : [...starterRows, ...primaryRows]), [primaryRows, starterRows]);
   const feedRows = useMemo(
     () => (firstRunRows.length === 0 && offerRows.length === 0 ? decisions.feed : [...firstRunRows, ...decisions.feed, ...offerRows]),
     [firstRunRows, decisions.feed, offerRows],
@@ -594,7 +632,6 @@ export function ChatView(props: {
   const blocking = decisions.dock.filter((row) => row.kind === "approval" || row.kind === "draft" || row.kind === "question" || row.kind === "secret").length;
   // What waits, and how many, for the live region (review r1 NIT 10): "Scout needs you: Change files (1 of 2)".
   const waitingOn = decisionAnnouncement(decisions.dock);
-  const liveText = pendingCards > 0 && waitingOn !== null ? `${bot.name} needs you: ${waitingOn}` : announcement;
   // "Sent. It reads this after you answer." (review r1 SHOULD 6): until nothing waits any more.
   const [sentWhileWaiting, setSentWhileWaiting] = useState(false);
   const waitingCards = useRef(0);
@@ -606,6 +643,13 @@ export function ChatView(props: {
   // one. A question or a secret request in the dock keeps the queue (and its note); so does Edit.
   const redirectDecision = useMemo(() => redirectsSend(decisions.dock, { running, editing: editing !== null, denies: controller.redirectable }), [decisions.dock, running, editing, controller.redirectable]);
   const redirecting = redirectDecision.redirect;
+  // What a send would deny, by name, and what it leaves waiting (a handoff in front, say): the
+  // composer's hint says it (review WP4 r1), so the card in view never reads as the one denied.
+  const redirectTargets = useMemo(() => {
+    const denied = new Set(controller.redirectDenies);
+    const denies = decisions.dock.flatMap((row) => ((row.kind === "approval" || row.kind === "draft") && denied.has(row.approval.requestId) ? [decisionLabel(row)] : []));
+    return { denies, leaves: decisions.dock.length - denies.length };
+  }, [decisions.dock, controller.redirectDenies]);
   const redirectingRef = useRef(false);
   const dockDrafts = useRef<ReadonlySet<string>>(new Set());
   useLayoutEffect(() => {
@@ -711,134 +755,22 @@ export function ChatView(props: {
     [providerProblem, botInstance, botSlug, environmentId, providers, queue, cancelQueued, resumeQueue, steerQueued, routineTitles, editing, props.isBot, codexRunBlocker, introAttempt, introRecord, driver, introFailure, archived, handoffNote, phone, decisions.dock.length, unarchiving, unarchive, modelBlocked, modelSwitch, bot.name, blockedName, blocking, cardLink, messageLink, handoffHolding, editGrant, revokeEditGrant, rulesSuspendedByDeny, revokeRule, resumeRule, sentWhileWaiting],
   );
 
-  // "Asks first · <apps>" in every chat header (simplify-v04 change 3): a Bot's with what it can
-  // reach, a raw chat's with its mode. The name keeps the pill to itself; the line sits under it.
-  // It counts what answers without asking: the Bot's saved rules and this session's edits grant.
+  // "Asks first" (simplify-v04 change 3): a Bot's chat says it at the panel's foot and in Bot
+  // settings › Rules (shell design §5); a raw chat, which has no panel, states its mode in the header.
   const editsThisSession = editGrant !== null;
   const safety = useMemo(
     () => chatSafetyLine({ runtimeMode, bot: props.isBot, access: props.isBot ? access : null, rules: activeRules, editsThisSession }),
     [props.isBot, runtimeMode, access, activeRules, editsThisSession],
   );
-  // Quiet (the shield alone) only while nothing answers without asking (calm-ui §1.3).
-  const quietSafety = safety.tone === "default" && safety.rules === null && !editsThisSession;
-  const safetyLine = <SafetyLineControl accessState={access?.state} className={cn("shrink-0 rounded-full", quietSafety ? "px-2" : "max-w-[55%]", phone && quietSafety && "h-9 min-w-9 [&_svg]:size-4")} line={safety} onOpen={props.isBot ? openSafety : undefined} quiet={quietSafety} />;
-  const headerFit = usePhoneHeaderFit(phone, { name: bot.name, title: sideChat?.title ?? null, access: null });
-  const face = <PillFace color={bot.color} shape={bot.shape} size={phone ? 26 : 24} status={status} />;
-  const detailsChord = formatChord("mod+\\");
-  const header = phone ? (
-    // Solid canvas down to the pill's bottom, then an 18px fade (a fixed length, so a taller
-    // safe-area inset never moves the fade onto the pill: design review of M1).
-    <header
-      className="pointer-events-none absolute inset-x-0 top-0 z-10 bg-[linear-gradient(to_bottom,var(--canvas)_calc(100%_-_18px),transparent)] px-4 pt-[calc(env(safe-area-inset-top)+10px)] pb-[18px]"
-      data-testid="chat-phone-header"
-    >
-      <div className="flex items-center gap-2.5">
-        <Button
-          aria-label={sideChat !== null && botSlug ? "Back to the home chat" : "Back"}
-          className="pointer-events-auto size-11! rounded-full bg-surface text-strong shadow-float [--control-icon-color:currentColor] [&_svg]:size-5"
-          data-testid="chat-back"
-          render={sideChat !== null && botSlug ? <Link params={{ slug: botSlug }} to="/bots/$slug" /> : <Link to="/" />}
-          size="icon-xl"
-          variant="ghost"
-        >
-          <ChevronLeftIcon />
-        </Button>
-        {/* The pill is the profile (opens the Bot sheet). The Bot's name has priority: a side chat's
-            title goes second, on its own line, cut or dropped when there is no room (usePhoneHeaderFit).
-            The safety line rides at the pill's end: a shield, or its words when something answers
-            without asking (calm-ui §1.3). */}
-        <span className="flex min-w-0 flex-1" data-testid="chat-header-room" ref={headerFit.refs.room}>
-          <ChatPillFrame phone pillRef={headerFit.refs.pill}>
-            <button
-              aria-label={sideChat !== null ? `${bot.name} profile, ${sideChat.title}` : `${bot.name} profile`}
-              className="press inline-flex h-full min-w-0 items-center gap-2 rounded-full ps-2 pe-2 text-base font-semibold text-strong"
-              data-testid="bot-pill"
-              onClick={shell.toggleDetails}
-              type="button"
-            >
-              {face}
-              {sideChat !== null ? (
-                <span className="grid min-w-0 text-start leading-tight" ref={headerFit.refs.column}>
-                  <span className="truncate text-sm" data-testid="chat-header-name" dir="auto" ref={headerFit.refs.name}>
-                    {bot.name}
-                  </span>
-                  <span
-                    className={cn("truncate text-xs font-normal text-muted-foreground", !headerFit.fit.title && "sr-only")}
-                    data-shown={headerFit.fit.title || undefined}
-                    data-testid="side-chat-title"
-                    dir="auto"
-                    ref={headerFit.refs.title}
-                  >
-                    {sideChat.title}
-                  </span>
-                </span>
-              ) : (
-                <span className="truncate" data-testid="chat-header-name" dir="auto" ref={headerFit.refs.name}>
-                  {bot.name}
-                </span>
-              )}
-            </button>
-            <span className="contents" data-testid="chat-safety-row">
-              {safetyLine}
-            </span>
-          </ChatPillFrame>
-        </span>
-      </div>
-    </header>
-  ) : (
-    // No title bar (calm-ui §1.3): Grok's small pill, centered over the feed, which fades out under it (T3's topbar-scroll-fade).
-    <header
-      className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center px-6 pt-3"
-      data-testid="chat-header"
-    >
-      <ChatPillFrame className="max-w-[min(34rem,100%)]" phone={false}>
-        {sideChat !== null && botSlug ? (
-          // A side chat: the Bot's name leads back to its home chat, then this chat's name opens the panel.
-          <span className="flex min-w-0 items-center gap-1.5 ps-1.5 pe-1 text-sm font-semibold">
-            {face}
-            <Link
-              className="max-w-[45%] shrink-0 truncate text-muted-foreground transition-colors hover:text-foreground"
-              data-testid="side-chat-home"
-              dir="auto"
-              params={{ slug: botSlug }}
-              title={`${bot.name}: home chat`}
-              to="/bots/$slug"
-            >
-              {bot.name}
-            </Link>
-            <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
-            <button
-              aria-pressed={shell.detailsOpen}
-              className="min-w-0 truncate text-start text-strong hover:underline hover:decoration-border hover:underline-offset-4"
-              data-testid="side-chat-title"
-              dir="auto"
-              onClick={shell.toggleDetails}
-              title={`${sideChat.title} · Details (${detailsChord})`}
-              type="button"
-            >
-              {sideChat.title}
-            </button>
-          </span>
-        ) : (
-          <button
-            aria-label={`${bot.name} profile`}
-            aria-pressed={shell.detailsOpen}
-            className="press inline-flex h-full min-w-0 items-center gap-2 rounded-full ps-1.5 pe-2 text-sm font-semibold text-strong hover:bg-row-hover"
-            data-testid="bot-pill"
-            onClick={shell.toggleDetails}
-            title={`${bot.name} · Details (${detailsChord})`}
-            type="button"
-          >
-            {face}
-            {/* Block and capped so a long name ends in "…" (B8). */}
-            <span className="block min-w-0 truncate" data-testid="chat-header-name" dir="auto">
-              {bot.name}
-            </span>
-          </button>
-        )}
-        {safetyLine}
-      </ChatPillFrame>
-    </header>
+  const header = (
+    <ChatHeader
+      bot={{ name: bot.name, color: bot.color ?? null, shape: bot.shape ?? null }}
+      end={props.isBot ? null : <SafetyLineControl className="max-w-[55%] shrink-0 rounded-full" line={safety} />}
+      sideChat={sideChat}
+      slug={settingsSlug}
+      status={status}
+      threadId={threadId}
+    />
   );
 
   // The context ring (research 25 §6.2): Tidy up sends T3's own `/compact` through the same send;
@@ -886,9 +818,8 @@ export function ChatView(props: {
           </span>
         </div>
       ) : null}
-      <span aria-live="polite" className="sr-only" role="status">
-        {liveText}
-      </span>
+      {/* A quiet live region: one announcement per state change, never the timer. */}
+      <ChatAnnouncer chatKey={threadId} name={bot.name} ready={chat !== null} state={pendingCards > 0 ? "needs-you" : running ? "working" : "idle"} waitingOn={pendingCards > 0 ? waitingOn : null} />
       {chat === null ? (
         <div className="grid flex-1 place-items-center text-sm text-muted-foreground" data-testid="chat-loading">
           {showLoading ? (
@@ -968,6 +899,7 @@ export function ChatView(props: {
             phone={phone}
             placeholder={editing ? `Tell ${shortBotName(bot.name, phone ? 10 : 40)} what to change…` : undefined}
             redirecting={redirecting}
+            redirectTargets={redirectTargets}
             ref={composer}
             running={running}
             runtimeLocked={props.isBot}

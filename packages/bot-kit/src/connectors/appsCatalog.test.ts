@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { AvailableAppEntry, CatalogApp } from "../control/index.ts";
-import { appGroup, buildAppCards, cardLine, connectedCards, connectedCount, entrySignIn, filterCards, iconFor, installedState, pastedUrl, recommendedCards, signInMethods } from "./appsCatalog.ts";
+import type { AvailableAppEntry, CatalogApp, ExecutorStatus } from "../control/index.ts";
+import { appGroup, appsListedHere, buildAppCards, cardLine, connectedCards, connectedCount, entrySignIn, filterCards, iconFor, installedState, pastedUrl, recommendedCards, signInMethods } from "./appsCatalog.ts";
 import { MCP_PRESETS } from "./appsSetup.ts";
 
 const entry = (id: string, name: string, rank: number, extra: Partial<AvailableAppEntry> = {}): AvailableAppEntry => ({
@@ -118,5 +118,22 @@ describe("the apps grid (apps-v2 §1)", () => {
     expect(iconFor([{ url: "/l", theme: "light" }, { url: "/d", theme: "dark" }], "dark")?.url).toBe("/d");
     expect(iconFor([{ url: "/any", theme: null }], "dark")?.url).toBe("/any");
     expect(iconFor([], "light")).toBeNull();
+  });
+});
+
+describe("appsListedHere (what a new Bot's intro may name)", () => {
+  const status = (extra: Partial<ExecutorStatus>) => ({ configured: true, mode: "managed", reachable: true, findings: [], problems: [], ...extra }) as unknown as ExecutorStatus;
+
+  it("is unknown without a status, and nothing can run on a host that can't run apps", () => {
+    expect(appsListedHere({ status: null, entries: null, apps: null })).toBeNull();
+    expect(appsListedHere({ status: status({ configured: false, reachable: false, mode: null, hostProblem: "glibc 2.26" }), entries: null, apps: null })).toEqual({ canRun: false, listed: [] });
+  });
+
+  it("lists Connect apps' cards once apps are on, and doesn't know while they're off or a read failed", () => {
+    expect(appsListedHere({ status: status({ configured: false, reachable: false }), entries: null, apps: null })).toEqual({ canRun: true, listed: null });
+    expect(appsListedHere({ status: status({}), entries: null, apps: [] })).toEqual({ canRun: true, listed: null });
+    const here = appsListedHere({ status: status({}), entries: [entry("gmail", "Gmail", 0)], apps: [] });
+    expect(here?.canRun).toBe(true);
+    expect(here?.listed?.map((card) => card.id)).toEqual([...MCP_PRESETS.map((preset) => preset.id), "gmail"]);
   });
 });

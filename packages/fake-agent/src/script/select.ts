@@ -111,6 +111,37 @@ function named(name: string, input: string, dirs: ReadonlyArray<string>): Select
  */
 export const INTRO_MARKER_LINE = /^\s*\[open-bots intro\][^\S\r\n]*(?:\r?\n|$)/;
 
+/** "the owner" in the intro's no-apps line, as the Bot would say it to them. */
+const toOwner = (text: string) =>
+  text
+    .replace(/\bthe owner's\b/g, "your")
+    .replace(/\bthe owner (\w+?)s\b/g, "you $1")
+    .replace(/\bthe owner\b/g, "you")
+    .replace(/\bthey\b/g, "you")
+    .replace(/\btheir\b/g, "your")
+    .replace(/\bits folder\b/g, "my folder");
+
+/**
+ * The intro's apps line answered plainly (`{{intro.apps}}` in scripts/intro.json): what bot-kit's
+ * intro asks in "2. **Your apps**: …" (the apps it was given, the ones Connect apps lists here, or
+ * none where apps can't run), so a run shows what this install can really offer. Kept in step by
+ * hand with bot-kit `bots/intro.ts`; empty when the intro has no apps item (Codex).
+ */
+export function introAppsReply(prompt: string): string {
+  const line = /^2\. \*\*Your apps\*\*: (.*)$/m.exec(prompt)?.[1];
+  if (line === undefined) return "";
+  const gave = /OpenBots gave you (.*?)\. Name them/.exec(line)?.[1];
+  if (gave !== undefined) return `**Apps:** ${gave}.`;
+  const helps = /would help most \(([^)]*)\)/.exec(line)?.[1];
+  const without = /\(for example: ([^)]*)\)/.exec(line)?.[1];
+  if (/Apps can't run on this computer/.test(line)) {
+    return `**Apps:** none, this computer can't run them. Without them I can ${toOwner(without ?? "help with what you share here")}. You can add apps later in Connect apps, from another computer that can run them.`;
+  }
+  if (helps !== undefined) return `**Apps:** none yet. ${helps} would help most, and you can connect them in Connect apps.`;
+  if (without !== undefined) return `**Apps:** none yet. Without them I can ${toOwner(without)}. You can add apps later in Connect apps.`;
+  return "**Apps:** none yet.";
+}
+
 /**
  * The launcher's "Describe a Bot" turn (`POST /v1/drafts`): its prompt's first line is exactly
  * this (bot-kit `bots/describe.ts` DESCRIBE_MARKER, kept in step by hand).
@@ -183,7 +214,10 @@ export function selectScript(prompt: string, options: SelectOptions = {}): Selec
     return { ...named("handoff-answer", envelope.task, dirs), vars: { input: envelope.task, from: envelope.from } };
   }
   // A new Bot's intro answers with a role summary and a question card, like a real Bot would.
-  if (INTRO_MARKER_LINE.test(prompt)) return named("intro", "", dirs);
+  if (INTRO_MARKER_LINE.test(prompt)) {
+    const intro = named("intro", "", dirs);
+    return intro.name === "intro" ? { ...intro, vars: { ...intro.vars, "intro.apps": introAppsReply(prompt) } } : intro;
+  }
   // A "Describe a Bot" draft answers with one JSON object, like the model the launcher asks.
   if (DESCRIBE_MARKER_LINE.test(prompt)) return named("describe", "", dirs);
   const scenario = parseScenario(prompt);

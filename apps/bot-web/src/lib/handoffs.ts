@@ -2,8 +2,8 @@
  * Handoffs between Bots (docs/hld/handoffs-rooms.md) as bot-web sees them: the launcher's ledger
  * is the ONLY source of who handed what to whom, so peer bubbles, the cards' states, the chips and
  * the "is this a handoff run?" answer all come from `GET /v1/handoffs` (bot-kit handoffs). A chat
- * reads its Bot's records (both directions) as it opens, again while one of them is open, and on
- * focus. The roster and the needs-you badge read every Bot's OPEN records in one call
+ * reads its Bot's records (both directions) as it opens, again while one of them is open (or a card
+ * waits for its record: `useAwaitedHandoff`), and on focus. The roster and the needs-you badge read every Bot's OPEN records in one call
  * (`useOpenHandoffs`, `?open=1`): a tap the owner owes there makes the Bot's row need you.
  * Fail closed: without a launcher, while it hasn't answered yet, or when its ledger can't be read,
  * `readable` is false and every run of a Bot chat counts as a handoff run (no "Allow this session",
@@ -12,7 +12,7 @@
 import type { ControlResult, HandoffList } from "@open-bots/bot-kit/control";
 import { ledgerAttributionOf, OPEN_HANDOFF_STATES, runOrigin, type HandoffRecord, type HandoffSettings, type LedgerAttribution, type RunOrigin } from "@open-bots/bot-kit/handoffs";
 import type { ThreadChatView } from "@open-bots/t3-adapter";
-import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 
 import { launcherControlClient } from "~/connection/control";
 import { notifyRulesChanged } from "~/lib/savedRules";
@@ -151,9 +151,17 @@ export function pollDelay(open: boolean, roster = false): number {
   return open ? (roster ? ROSTER_OPEN_POLL_MS : OPEN_POLL_MS) : IDLE_POLL_MS;
 }
 
+/**
+ * Per Bot: until when (ms) a chat shows a handoff card the ledger has no record of yet ("Waiting for
+ * OpenBots…"). The launcher records a block a tick after its run ends, so the chat reads on the fast
+ * beat meanwhile instead of the 15 s one (QA alpha.13: the card waited 12.6 s to dock).
+ */
+const awaiting = new Map<string, Map<symbol, number>>();
+const awaitsRecord = (slug: string) => [...(awaiting.get(slug)?.values() ?? [])].some((until) => until > Date.now());
+
 function schedule(slug: string) {
   if (timers.has(slug) || (listeners.get(slug)?.size ?? 0) === 0) return;
-  const open = (values.get(slug)?.records ?? []).some((record) => OPEN_HANDOFF_STATES.has(record.state));
+  const open = (values.get(slug)?.records ?? []).some((record) => OPEN_HANDOFF_STATES.has(record.state)) || awaitsRecord(slug);
   timers.set(
     slug,
     window.setTimeout(() => {
@@ -162,6 +170,29 @@ function schedule(slug: string) {
       else schedule(slug);
     }, pollDelay(open)),
   );
+}
+
+/**
+ * A chat shows a handoff card of this Bot's that the ledger hasn't recorded yet: read now, then on the
+ * fast beat until `until` (ms) or until it unmounts (the record came, or the chat closed).
+ */
+export function useAwaitedHandoff(slug: string | null, until: number | null): void {
+  useEffect(() => {
+    if (slug === null || until === null) return;
+    const token = Symbol(slug);
+    const mine = awaiting.get(slug) ?? new Map<symbol, number>();
+    mine.set(token, until);
+    awaiting.set(slug, mine);
+    // Cut a slow wait short: read now and reschedule on the fast beat.
+    const timer = timers.get(slug);
+    if (timer !== undefined) window.clearTimeout(timer);
+    timers.delete(slug);
+    void refreshHandoffs(slug).finally(() => schedule(slug));
+    return () => {
+      mine.delete(token);
+      if (mine.size === 0) awaiting.delete(slug);
+    };
+  }, [slug, until]);
 }
 
 /** A chat of this Bot: read fresh now, then on its beat and on focus. */

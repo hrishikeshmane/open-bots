@@ -99,10 +99,40 @@ export function composerPlaceholder(botName: string, dispatch: ComposerDispatch,
  * While only approvals hold the turn, Enter denies them and steers the message in (T3 #21503,
  * research 29 WP7): the composer's hint and its send button say so. ⌘↵ still queues.
  */
-export const redirectPlaceholder = (botName: string, maxName = 48): string => `Deny and redirect ${shortBotName(botName, maxName)}…`.replace(/…{2,}$/u, "…");
+export const redirectPlaceholder = (botName: string, maxName = 48, targets?: RedirectTargets): string => `${redirectVerb(targets)} and redirect ${shortBotName(botName, maxName)}…`.replace(/…{2,}$/u, "…");
 export const REDIRECT_SEND_LABEL = "Deny and send";
 /** The phone's visible cue while a send would deny (it has no keyboard hint and no ⌘↵). */
 export const REDIRECT_PHONE_HINT = "Sending denies the waiting request";
+
+/**
+ * What a "Deny and send" denies (review WP4 r1: with a handoff in front and an approval behind it,
+ * the hint must not read as if the card in view were the one denied): the denied requests' labels
+ * (bot-kit `decisionLabel`), and how many other waiting requests a send leaves as they are.
+ */
+export interface RedirectTargets {
+  readonly denies: ReadonlyArray<string>;
+  readonly leaves: number;
+}
+
+/** "Deny" (the one waiting request), "Deny all 3" (everything waiting), "Deny 1 of 2" (a handoff stays). */
+function redirectVerb(targets: RedirectTargets | undefined): string {
+  const count = targets?.denies.length ?? 1;
+  const leaves = targets?.leaves ?? 0;
+  if (leaves > 0) return `Deny ${count} of ${count + leaves}`;
+  return count > 1 ? `Deny all ${count}` : "Deny";
+}
+
+/**
+ * The line under the field once words are typed: the phone's cue, and on any width when a send
+ * leaves another card waiting, which request it denies by name ("Sending denies Run a command").
+ */
+export function redirectDeniesLine(targets?: RedirectTargets): string {
+  const denies = targets?.denies ?? [];
+  if ((targets?.leaves ?? 0) === 0) return denies.length > 1 ? `Sending denies all ${denies.length} waiting requests` : REDIRECT_PHONE_HINT;
+  const [first] = denies;
+  if (first === undefined) return REDIRECT_PHONE_HINT;
+  return denies.length === 1 ? `Sending denies ${first}` : `Sending denies ${first} and ${denies.length - 1} more`;
+}
 
 /**
  * Whether the composer holds new words since a redirect's send: anything in the field but the sent

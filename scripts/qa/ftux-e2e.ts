@@ -9,7 +9,7 @@
 //   3. reload: it resumes at the same question;
 //   4. a name + Enter: USER.md's Name line says it; "Nice to meet you, <name>…" with the field prefilled OpenBot;
 //      then "A little about me" with its bullets, the Connect line and the Gmail and Google Calendar cards;
-//   5. a new name + Enter renames the Bot (bot.json, the pill); BotState.firstRun is done;
+//   5. a new name + Enter renames the Bot (bot.json, the chat header's name); BotState.firstRun is done;
 //   6. Connect on the Gmail card opens the Connect apps dialog;
 //   7. a typed message starts exactly one turn (the fake agent's reply), and T3 has that one message;
 //   8. reload: everything shows at once (no replay), the fields answered, nothing waits.
@@ -82,7 +82,8 @@ const answerIn = (id: string) => `(${q(`[data-testid=first-run][data-bubble=${id
 /** The page's own launcher pairing (the private stack's): BotState and USER.md of the Bot on screen. */
 const inPage = (what: "state" | "user") =>
   `(async () => { const slug = location.pathname.split('/')[2]; const entries = JSON.parse(localStorage.getItem('openbots:launcher-control:v2') || '{}'); const c = Object.values(entries)[0]; const r = await fetch(c.url + '/v1/bots/' + slug + ${what === "state" ? "'/state'" : "'/memory/USER.md'"}, { headers: { authorization: 'Bearer ' + c.token } }); if (!r.ok) return 'HTTP ' + r.status; const v = await r.json(); return ${what === "state" ? "v.firstRun ?? null" : "v.contents"}; })()`;
-const pill = `(${q("[data-testid=chat-pill]")}?.innerText.trim() ?? document.title)`;
+// The chat header's name (the title menu's button since the G2 header; the pill before).
+const pill = `(${q("[data-testid=chat-header-name]")}?.innerText.trim() ?? document.title)`;
 const rosterNames = `[...document.querySelectorAll('[data-testid=roster-row]')].map((el) => el.innerText.split('\\n')[0])`;
 
 const steps: Array<Step> = [];
@@ -267,7 +268,7 @@ try {
   check("the name is in USER.md", /^- Name: Ada$/m.test(String(got("c.user"))), String(got("c.user")).slice(0, 200));
   check("BotState.firstRun is at the Bot's name", json("c.state") === JSON.stringify({ script: "openbot", step: "bot-name", ownerName: OWNER }), got("c.state"));
   check("the rename shows as saved", got("d.answer") === true);
-  check("the pill says the new name", got("d.pill") === true);
+  check("the chat header says the new name", got("d.pill") === true);
   const done = got("d.state") as { step?: string; botName?: string; ownerName?: string } | null;
   check("BotState.firstRun is done", done?.step === "done" && done.botName === RENAMED && done.ownerName === OWNER, done);
   check("Connect opens the Connect apps dialog", got("e.dialog") === true && got("e.closed") === true, [got("e.dialog"), got("e.closed")]);

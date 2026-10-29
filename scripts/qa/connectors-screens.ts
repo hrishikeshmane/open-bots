@@ -9,7 +9,7 @@
 //   editor    /bots/<slug>/apps           the grant editor after granting Gmail read+outbound, Calendar read
 //                                         (without the sandbox: opted in through its dialog first)
 //   apps      /apps                       Connect apps (Slack not connected, the Bot shown under Gmail)
-//   details   /bots/<slug> + details      the Bot's "Apps" section with recent activity
+//   details   /bots/<slug>/edit?section=apps  Bot settings › Apps with recent activity
 //   audit     /bots/<slug>/apps/activity  the full log (a read, an approved send, a refusal)
 // The Bot is created (on the fake agent: the run stops on any other provider) and the grant saved
 // through the UI; the audit lines come from the installed .mcp.json entry run as Claude runs it.
@@ -282,21 +282,13 @@ try {
   child.stdin.end();
   await new Promise((resolve) => child.once("exit", resolve));
 
-  // 3. The four screens everywhere. The desktop Bot panel is closed at rest (simplify-v04 change 1):
-  //    a stored open opens it.
-  const details = (label: string) =>
-    label === "desktop"
-      ? [{ eval: "localStorage.setItem('openbots:details-open', 'true'), 'noop'" }, { goto: `${web}/bots/${slug}` }, { waitFor: "[data-testid=apps-details]" }, { sleep: 600 }, { eval: "document.querySelector('[data-testid=apps-details]')?.closest('section')?.scrollIntoView({ block: 'start' }) ?? 'none'" }]
-      : [
-          { goto: `${web}/bots/${slug}` },
-          // The chat's pill opens the Bot panel (calm-ui §1.3: no header bar).
-          { waitFor: "[data-testid=bot-pill]" },
-          { sleep: 800 },
-          { click: "[data-testid=bot-pill]" },
-          { waitFor: "[data-testid=apps-details]" },
-          { sleep: 600 },
-          { eval: "document.querySelector('[data-testid=apps-details]')?.closest('section')?.scrollIntoView({ block: 'start' }) ?? 'none'" },
-        ];
+  // 3. The four screens everywhere. A Bot's Apps live in "{Name} settings" › Apps
+  //    (/bots/<slug>/edit?section=apps), no longer the panel.
+  const details = () => [
+    { goto: `${web}/bots/${slug}/edit?section=apps` },
+    { waitFor: "[data-testid=bot-settings][data-section=apps] [data-testid=apps-details]" },
+    { sleep: 600 },
+  ];
   const second = browse([
     { goto: pairLink() },
     { waitFor: "[data-testid=app-shell]" },

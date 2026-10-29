@@ -9,7 +9,7 @@
  * full request, never a third button): Allow once then hands the edit over before it allows.
  * Props only; bot-web's DecisionDock renders it inside a ComposerBanner.
  */
-import { dockPositionLabel, FILE_CONTENT_NOTE, NO_COMMAND_DETAIL, NO_DETAIL, splitApprovalActions, type ApprovalAction } from "@open-bots/bot-kit/chat";
+import { dockPositionLabel, FILE_CONTENT_NOTE, NO_COMMAND_DETAIL, NO_DETAIL, shownApprovalTarget, splitApprovalActions, type ApprovalAction } from "@open-bots/bot-kit/chat";
 import type { ApprovalDecision } from "@open-bots/t3-adapter/types";
 import { EllipsisIcon, GlobeIcon, SearchIcon, ShieldCheckIcon, TriangleAlertIcon } from "lucide-react";
 import { memo, useId, useSyncExternalStore, type ReactNode } from "react";
@@ -18,7 +18,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/menu";
 import { useCardMemory } from "../lib/cardMemory";
 import { cn } from "../lib/utils";
 import { AppChip, appIcon } from "./AppTile";
-import { AlwaysAllowItem, ApprovalReason, CardError, EndedLine, KIND_ICON, refuseEnter, useRunner, type AlwaysAllowOffer, type ApprovalRow, type CardCommand } from "./Cards";
+import { AlwaysAllowItem, ApprovalReason, CardError, FullAccessWhy, maskedText, EndedLine, KIND_ICON, refuseEnter, useRunner, type AlwaysAllowOffer, type ApprovalRow, type CardCommand } from "./Cards";
 import { ChatCardButton } from "./ChatCard";
 import { ComposerBanner } from "./ComposerBanner";
 import { DiffText, DraftEditFields, EditedLine, editedInputText, useDraftEdit } from "./DraftEditor";
@@ -75,6 +75,8 @@ export const PendingApproval = memo(function PendingApproval(props: {
   const label = (action: ApprovalAction) => (busy === action.decision ? `${action.label}…` : action.label);
   const blocks = (action: ApprovalAction) => disabled || (unseen && action.decision !== "decline" && action.decision !== "cancel");
   const Detail = row.detailIsCommand ? "code" : "span";
+  // Whole, credentials masked (bot-kit `shownApprovalTarget`); View full request has the exact text.
+  const shown = row.detail ? shownApprovalTarget(row.detail) : null;
   // The provider didn't say what it would run: Deny is the primary there (review r1 NIT 11).
   const primary = row.detail === NO_COMMAND_DETAIL || row.detail === NO_DETAIL ? "decline" : "accept";
   // "⋯": beside the buttons on a desktop; on a phone beside View full request, so
@@ -91,7 +93,8 @@ export const PendingApproval = memo(function PendingApproval(props: {
             </ChatCardButton>
           }
         />
-        <MenuPopup align="end" className="max-w-[min(22rem,calc(100vw-2rem))]" side="top">
+        {/* Sized to its rows, left-aligned (T3 #22566); a long scoped label still wraps on a phone. */}
+        <MenuPopup align="end" className="max-w-[min(22rem,calc(100vw-2rem))]" side="top" width="content">
           {more.map((action) => (
             <MenuItem
               aria-description={action.warning ?? undefined}
@@ -133,36 +136,36 @@ export const PendingApproval = memo(function PendingApproval(props: {
               // Phones: "⋯" sits beside the target's View full request line, not on a row of its own,
               // and over it only: the target keeps the card's full width (QA v0.6: a long command wrapped
               // at ~28 characters beside a column kept clear for it).
-              <span className="relative flex w-full min-w-0 items-end gap-2" data-testid="approval-target-row">
-                {/* The exact target, never cut without a way to see all of it: it scrolls in place, and a
-                    tap on it shows everything asked, as View full request does (§6 row 3). */}
-              <button
-                aria-controls={full ? requestId : undefined}
-                aria-expanded={full}
-                aria-label={`What it asks: ${row.detail}. ${full ? "Hide" : "Show"} the full request`}
-                className="block min-w-0 flex-1 cursor-pointer rounded-sm text-start focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none"
-                data-testid="approval-target-toggle"
-                onClick={() => setFull(!full)}
-                type="button"
-              >
+              <span className="relative flex w-full min-w-0 flex-col items-stretch gap-0.5" data-testid="approval-target-row">
+                {/* The exact target, whole and selectable (T3 #26255): never cut, it scrolls after ~8 lines
+                    (on a phone with the keyboard up, less: the dock's room keeps Deny and Allow once in view). */}
                 <Detail
                   className={cn(
-                    "block w-full min-w-0 overflow-auto text-[13px] text-foreground [scrollbar-width:thin] max-md:text-[14px]",
-                    // A wrapped command gets twice the room of a plain target (T3 at .3348).
-                    row.detailIsCommand ? "max-h-40 font-mono text-[12.5px] whitespace-pre-wrap break-all" : "max-h-20 whitespace-pre-line [overflow-wrap:anywhere]",
+                    "block w-full min-w-0 overflow-auto rounded-sm text-[13px] text-foreground select-text! [scrollbar-width:thin] focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none focus-visible:ring-inset max-md:text-[14px]",
+                    row.detailIsCommand
+                      ? "max-h-40 font-mono text-xs leading-5 whitespace-pre-wrap wrap-anywhere max-md:max-h-[min(10rem,max(3.75rem,calc(var(--dock-room,24rem)-12rem)))] max-md:text-[12.5px]"
+                      : "max-h-20 whitespace-pre-line [overflow-wrap:anywhere]",
                   )}
+                  data-approval-detail="complete"
                   data-testid="approval-target"
                   dir="auto"
+                  tabIndex={0}
                 >
-                  {row.detail}
+                  {shown!.text}
                 </Detail>
-                {/* Phones: the target and View full request are one 44px tap, not two controls (simplify §0's phone count). */}
+                {/* Phones: View full request is one 44px line under the target, ⋯ at its end (simplify §0's phone count). */}
                 {phone ? (
-                  <span className={cn("flex min-h-11 items-center text-xs text-muted-foreground", options !== null && "pe-12")} data-testid="approval-view-request">
-                    {full ? "Hide request" : "View full request"}
-                  </span>
+                  <button
+                    aria-controls={full ? requestId : undefined}
+                    aria-expanded={full}
+                    className={cn("flex min-h-11 w-full min-w-0 cursor-pointer items-center rounded-sm text-start text-xs text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none", options !== null && "pe-12")}
+                    data-testid="approval-target-toggle"
+                    onClick={() => setFull(!full)}
+                    type="button"
+                  >
+                    <span data-testid="approval-view-request">{full ? "Hide request" : "View full request"}</span>
+                  </button>
                 ) : null}
-              </button>
                 {phone && options !== null ? (
                   <span className="absolute end-0 bottom-0" data-testid="approval-more-slot">
                     {options}
@@ -171,6 +174,7 @@ export const PendingApproval = memo(function PendingApproval(props: {
               </span>
             ) : null}
             {row.reason ? <ApprovalReason className="line-clamp-2" reason={row.reason} /> : null}
+            {row.fullAccess ? <FullAccessWhy fullAccess={row.fullAccess} /> : null}
           </span>
         </ComposerBanner.Content>
         <ComposerBanner.Actions className="max-md:grid max-md:grid-cols-1 max-md:gap-2">
@@ -193,14 +197,14 @@ export const PendingApproval = memo(function PendingApproval(props: {
           ))}
           {sideButton?.button ? (
             <ChatCardButton
-              aria-description={`Saves a rule for exactly: ${sideButton.exact}`}
+              aria-description={`Saves a rule for exactly: ${maskedText(sideButton.exact)}`}
               data-decision="always"
               data-testid={sideButton.button.testId}
               disabled={busy !== null || unseen || !row.approval.live}
               onClick={() => void run("always", sideButton.onAlwaysAllow)}
               // Enter never saves a rule (simplify §6 tests): a click, a tap or Space only.
               onKeyDown={refuseEnter}
-              title={`Saves a rule for exactly: ${sideButton.exact}`}
+              title={`Saves a rule for exactly: ${maskedText(sideButton.exact)}`}
               tone="secondary"
             >
               {`${sideButton.button.label}${busy === "always" ? "…" : ""}`}
@@ -222,11 +226,14 @@ export const PendingApproval = memo(function PendingApproval(props: {
             {changed ? <EditedLine disabled={disabled} onReset={edit.reset} /> : null}
           </div>
         ) : null}
+        {shown !== null && shown.hidden > 0 && !editShown ? (
+          <p data-testid="approval-hidden">{shown.hidden === 1 ? "A key in it is hidden here." : `${shown.hidden} keys in it are hidden here.`} View full request shows the exact text.</p>
+        ) : null}
         {/* "The server doesn't send the file's new content…" is under View full request (§1.7); any other note says why the card is as it is. */}
         {row.note && row.note !== FILE_CONTENT_NOTE ? <p data-testid="approval-note">{row.note}</p> : null}
         {sideButton?.button ? (
           <p data-testid="approval-always-exact">
-            {sideButton.button.label} saves a rule for exactly <span className="font-mono break-all text-foreground">{sideButton.exact}</span>, and nothing else.
+            {sideButton.button.label} saves a rule for exactly <span className="font-mono break-all text-foreground">{maskedText(sideButton.exact)}</span>, and nothing else.
             {sideButton.note ? <> {sideButton.note}</> : null}
           </p>
         ) : null}

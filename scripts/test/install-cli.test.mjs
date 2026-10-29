@@ -6,14 +6,19 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { SHIM_MARKER, shimText } from "../install-cli.mjs";
+import { SHIM_MARKER, shimText, uninstallShim } from "../install-cli.mjs";
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "install-cli.mjs");
-const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8" });
+const home = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-install-cli-home-"));
+const env = { ...process.env, HOME: home, OPEN_BOTS_HOME: path.join(home, "state"), OPEN_BOTS_DEV: "", XDG_CACHE_HOME: "" };
+const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env });
 
 describe("npm run install-cli (fresh-install QA FI-08)", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-install-cli-"));
-  after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  after(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  });
   const shim = path.join(dir, "bin", "openbots");
 
   it("writes an executable shim that runs this checkout's launcher, and it runs", () => {
@@ -38,6 +43,27 @@ describe("npm run install-cli (fresh-install QA FI-08)", () => {
     const removed = run("--dir", path.join(dir, "bin"), "--uninstall");
     assert.equal(removed.status, 0, removed.stderr);
     assert.equal(fs.existsSync(shim), false);
+    // The command is gone, so it says where the data stays and how to remove it.
+    assert.match(removed.stdout, new RegExp(`your Bots, chats and sign-ins stay in ${path.join(home, "state")}`));
+    assert.match(removed.stdout, /to remove them: chmod -R u\+w '.*\/state' && rm -rf '.*\/state'/);
+  });
+
+  it("won't remove the command while OpenBots runs or its service would start it at boot", () => {
+    const base = { file: "/x/openbots", ours: true, exists: true, cacheDir: path.join(dir, "no-cache") };
+    let removed = 0;
+    const remove = () => (removed += 1);
+    const running = uninstallShim({ ...base, remove, status: () => ({ running: true, supervisorPid: 42, root: "/s" }) });
+    assert.equal(running.ok, false);
+    assert.match(running.why, /still running \(supervisor pid 42\): run `openbots stop` first/);
+    const service = uninstallShim({ ...base, remove, status: () => ({ running: false, service: { kind: "cron", name: "openbots", installed: true }, root: "/s" }) });
+    assert.match(service.why, /cron service \(openbots\) would start it again at boot: run `openbots service uninstall` first/);
+    assert.equal(removed, 0);
+    const unknown = uninstallShim({ ...base, remove, status: () => null });
+    assert.equal(unknown.ok, true);
+    assert.match(unknown.lines.join("\n"), /whether OpenBots still runs is unknown/);
+    const stopped = uninstallShim({ ...base, remove, status: () => ({ running: false, service: null, root: "/s" }) });
+    assert.deepEqual(stopped.lines, ["removed /x/openbots", "your Bots, chats and sign-ins stay in /s", "to remove them: chmod -R u+w '/s' && rm -rf '/s'"]);
+    assert.equal(removed, 2);
   });
 
   it("quotes the launcher's path for sh", () => {

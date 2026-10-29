@@ -113,7 +113,9 @@ export const NO_COMPUTER_RULES = Object.freeze({ bots: [], pins: [], allow: [], 
  * Computer on (nothing pinned, nothing asked): a session that started while its Computer was on
  * keeps its running server, and its next call must reach it and answer "The computer is off for
  * this Bot." rather than wait on a card (measured on native Claude 2.1.303: removing an allow
- * mid-session makes the next call ask; a deny drops the tools, "No such tool available"). A new
+ * mid-session makes the next call ask; a deny drops the tools, "No such tool available"; Claude
+ * 2.1.282 and 2.1.312 disconnect the server anyway once it leaves the settings, so there the call
+ * answers "No such tool available": still closed). A new
  * session gets no tools: the Bot folder's `.mcp.json` entry is gone, so no server starts (and with
  * no Computer on, `computer` is not in the allowlist either). Its folder denies `preview_confirm`
  * (botFolderSettings.mjs COMPUTER_OFF_DENY), so no card asks for a computer that is off.

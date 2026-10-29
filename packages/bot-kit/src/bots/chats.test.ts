@@ -55,6 +55,16 @@ describe("botChats (docs/hld/side-chats.md)", () => {
     expect(listed.archived.map((chat) => [chat.threadId, chat.archived])).toEqual([["t-old", true]]);
   });
 
+  it("chats active in the same minute (the list shows minutes) go by creation, newest first, then id (QA alpha.12 design note)", () => {
+    // Made one after another in one minute, each with a reply a few seconds apart in another order.
+    const made = [3, 1, 4, 2].map((n, index) => thread(`t-note-${n}`, { createdAt: `2026-10-29T05:39:0${n}.000Z`, latestUserMessageAt: `2026-10-29T05:39:${String(20 + index * 7).padStart(2, "0")}.000Z` }));
+    const same = thread("t-note-2b", { createdAt: "2026-10-29T05:39:02.000Z", latestUserMessageAt: "2026-10-29T05:39:50.000Z" });
+    const later = thread("t-later", { createdAt: "2026-10-29T05:00:00.000Z", latestUserMessageAt: "2026-10-29T05:41:00.000Z" });
+    const listed = botChats({ projectId: "p-bot", homeThreadId: "t-home", threads: [home, ...made, same, later] });
+    expect(listed.chats.map((chat) => chat.threadId)).toEqual(["t-later", "t-note-4", "t-note-3", "t-note-2", "t-note-2b", "t-note-1"]);
+    expect(groupChats(listed.chats).own.map((chat) => chat.threadId)).toEqual(["t-later", "t-note-4", "t-note-3", "t-note-2", "t-note-2b", "t-note-1"]);
+  });
+
   it("a thread named like a routine is its run only when the routine runs in fresh chats, in this project, made after it, and not a chat the owner made", () => {
     const early = thread("t-early", { title: "Morning brief", createdAt: "2026-10-01T00:00:00.000Z" });
     const bound = { ...brief, threadId: "t-home" };

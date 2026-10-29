@@ -9,14 +9,16 @@ import {
   introCutOff,
   introFirstAttempt,
   introIds,
+  introAppListed,
   introMessage,
   introQuestionTool,
   introTemplateOf,
   isIntroMessage,
 } from "./intro.ts";
+import { appName as appNameOf } from "./apps.ts";
 import { OPEN_BOTS_RULES, renderPersonaFiles } from "./persona.ts";
 import { draftFromTemplate, newBotState, planNewBot, withIntro, withPlacement } from "./plan.ts";
-import { BLANK_INTRO_TOPICS, BOT_TEMPLATES, findTemplate } from "./templates.ts";
+import { BLANK_INTRO_TOPICS, BLANK_WITHOUT_APPS, BOT_TEMPLATES, findTemplate, OPENBOT_TEMPLATE } from "./templates.ts";
 
 const model = { instanceId: "claude-bots", model: "claude-haiku-4-5" };
 const now = "2026-10-14T09:00:00.000Z";
@@ -100,9 +102,53 @@ describe("introMessage", () => {
     expect(some).not.toContain("help most");
     const unknown = introMessage({ spec, template: chief, granted: null });
     expect(unknown).toContain("only ones whose tools you actually have (connected apps are tools of the `connectors` server)");
-    expect(unknown).toContain("If you have none, say so and name the ones that would help most (Gmail, Google Calendar and Slack)");
+    expect(unknown).toContain("If you have none, say so, and name the ones that would help most (Gmail, Google Calendar and Slack)");
     const bare = introMessage({ spec: { requiredConnectors: [] }, granted: [] });
     expect(bare).toContain("you have none. Say so in a few words.");
+  });
+
+  it("names only the suggested apps Connect apps lists here (by id, name or inside a card's name)", () => {
+    const spec = plan().spec; // Gmail, Google Calendar, Slack suggested
+    const listed = [
+      { id: "gmail", name: "Gmail" },
+      { id: "notion", name: "Notion" },
+    ];
+    for (const granted of [[], null]) {
+      const text = introMessage({ spec, template: chief, driver: "claudeAgent", granted, appsHere: { canRun: true, listed } });
+      expect(text).toContain("name the ones that would help most (Gmail): the owner connects them in Connect apps.");
+      expect(text).not.toMatch(/Google Calendar|Slack|Notion/);
+    }
+    // Apps can run but are off: Connect apps lists the feed once they're on, so every suggestion may be named.
+    const off = introMessage({ spec, template: chief, granted: [], appsHere: { canRun: true, listed: null } });
+    expect(off).toContain("(Gmail, Google Calendar and Slack)");
+    expect(introAppListed("jira", [{ id: "atlassian", name: "Atlassian (Jira, Confluence)" }])).toBe(true);
+    expect(introAppListed("google-calendar", [{ id: "x", name: "Google Calendar" }])).toBe(true);
+    expect(introAppListed("gmail", [{ id: "notion", name: "Notion" }])).toBe(false);
+  });
+
+  it("where apps can't run, promises none: says what it does without them and how to add them later", () => {
+    for (const template of [...BOT_TEMPLATES, OPENBOT_TEMPLATE]) {
+      for (const granted of [[], null]) {
+        const text = introMessage({ spec: plan(template).spec, template, driver: "claudeAgent", granted, appsHere: { canRun: false, listed: [] } });
+        expect(text, template.id).toContain("Apps can't run on this computer, so promise none");
+        expect(text, template.id).toContain(`(for example: ${template.withoutApps})`);
+        expect(text, template.id).toContain("apps can be added later in Connect apps, from another computer that can run them.");
+        expect(text, template.id).not.toMatch(/help most|the owner connects them/);
+        for (const connector of template.requiredConnectors) expect(text, `${template.id} ${connector.app}`).not.toContain(appNameOf(connector.app));
+      }
+    }
+    const blank = introMessage({ spec: { requiredConnectors: [] }, driver: "claudeAgent", granted: [], appsHere: { canRun: false, listed: [] } });
+    expect(blank).toContain(`(for example: ${BLANK_WITHOUT_APPS})`);
+  });
+
+  it("when none of its apps is listed here, promises none and says what it does without them", () => {
+    const text = introMessage({ spec: plan(triage).spec, template: triage, driver: "claudeAgent", granted: [], appsHere: { canRun: true, listed: [{ id: "notion", name: "Notion" }] } });
+    expect(text).toContain("The apps that would help aren't in Connect apps here, so promise none");
+    expect(text).toContain(`(for example: ${triage.withoutApps}), and that apps can be added later in Connect apps.`);
+    expect(text).not.toMatch(/Gmail|help most/);
+    // Granted apps are still named as given.
+    const some = introMessage({ spec: plan().spec, template: chief, granted: [{ slug: "gmail", classes: ["read"] }], appsHere: { canRun: false, listed: [] } });
+    expect(some).toContain("OpenBots gave you Gmail (read)");
   });
 
   it("on Codex, neither lists nor suggests apps: Codex Bots can't use them yet (CP-07, shot 10)", () => {
@@ -219,6 +265,9 @@ describe("BotState.intro", () => {
 describe("the persona", () => {
   it("tells the Bot to record the owner's answers in USER.md and MEMORY.md", () => {
     expect(OPEN_BOTS_RULES).toContain("When the owner answers a question you asked (your intro questions too), record the answer right away");
+    // A page that stays up to date is a file in out/pages/ plus a routine card that refreshes it (research 26 #4, Pages).
+    expect(OPEN_BOTS_RULES).toMatch(/page that stays up to date[^\n]*out\/pages\/[^\n]*propose a routine[^\n]*NO_REPLY/);
+    expect(OPEN_BOTS_RULES.indexOf("out/pages/")).toBeLessThan(OPEN_BOTS_RULES.indexOf("```openbots-routine"));
     expect(renderPersonaFiles(plan().spec)["AGENTS.md"]).toContain("facts about them in USER.md, how they want the work done in MEMORY.md");
   });
 

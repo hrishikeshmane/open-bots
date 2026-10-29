@@ -14,7 +14,7 @@ import { classifyUrl, clickSummary, createGates, decideRequest, navigateSummary,
 import { computerPaths, ensureComputerDirs, privateDir } from "./paths.mjs";
 import { createLocalProvider } from "./provider.mjs";
 import { createProxy } from "./proxy.mjs";
-import { friendlyError, jpegSize, SHOT_NAME, snapshot, targetLocator } from "./snapshot.mjs";
+import { clearSecretFields, friendlyError, jpegSize, SHOT_NAME, snapshot, targetLocator } from "./snapshot.mjs";
 import { peerInodeOf, peerProblem, serveSocket } from "./socket.mjs";
 
 export const IDLE_STOP_MS = 10 * 60 * 1000;
@@ -560,7 +560,9 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
     if (!browser || browser.screencastTab) return;
     startScreencast(entry, browser);
     browser.viewerTimer = setInterval(() => {
-      if (Date.now() - entry.viewerAt < viewerIdleMs) return;
+      // A frame long-poll still waiting is a viewer too: a screen that doesn't change for longer than
+      // the idle time must still send the next change to it (review G2 R1).
+      if (Date.now() - entry.viewerAt < viewerIdleMs || (entry.waiters?.length ?? 0) > 0) return;
       clearInterval(browser.viewerTimer);
       stopScreencast(browser);
     }, Math.min(5000, viewerIdleMs));
@@ -1216,6 +1218,9 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
       }
       if (input.type === "releaseControl") {
         if (entry.controller === "you") {
+          // What the owner typed into a secret field is emptied while they still hold the browser,
+          // so the Bot's next snapshot never reads it (sec-beta P2-7).
+          for (const tab of entry.browser?.tabs.values() ?? []) await clearSecretFields(tab.page, secretField).catch(noop);
           entry.controller = "agent";
           if (entry.dialog) {
             void entry.dialog.dismiss().catch(noop);

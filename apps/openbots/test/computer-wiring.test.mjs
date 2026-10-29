@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 
 import { COMPUTER_MCP_FILE, computerEntry, computerRoot, computerSocket, setComputerEnabled } from "../src/computer/enable.mjs";
 import { ACT, claudeToolRule, READ } from "../src/computer/tools.mjs";
-import { createBotFolder, getBotState, MANAGED_MCP_KEYS, putBotState, readBotMcpJson, removeBotFolder, writeBotMcpConnectors } from "../src/control/bots.mjs";
+import { createBotFolder, getBotState, MANAGED_MCP_KEYS, putBotState, readBotMcpJson, removeBotFolder, setBotComputer, writeBotMcpConnectors } from "../src/control/bots.mjs";
 import { ensureBotsSettings, managedRules, validateOptions, DEFAULT_OPTIONS } from "../src/control/botsSettings.mjs";
 import { ensureCodexBotsConfig, managedCodexConfig } from "../src/control/codexBotsConfig.mjs";
 import { controlPaths } from "../src/control/config.mjs";
@@ -119,8 +119,8 @@ describe("turning a Bot's Computer on and off (Claude)", () => {
     const ensure = () => ensureClaude(m);
 
     const on = await setComputerEnabled({ paths: m.paths, botId: "shop-bot", enabled: true, host, ensure });
-    assert.deepEqual(on.computer, { enabled: true });
-    assert.deepEqual(getBotState(m.paths, "shop-bot").body.computer, { enabled: true });
+    assert.equal(on.computer.enabled, true);
+    assert.deepEqual(getBotState(m.paths, "shop-bot").body.computer, on.computer);
     const entry = readBotMcpJson(m.paths, "shop-bot").doc.mcpServers.computer;
     assert.deepEqual(entry, { type: "stdio", command: process.execPath, args: [COMPUTER_MCP_FILE, "--socket", computerSocket(m.paths, "shop-bot")] });
     assert.equal(readBotMcpJson(m.paths, "plain-bot").doc, null, "another Bot gets no entry");
@@ -141,7 +141,7 @@ describe("turning a Bot's Computer on and off (Claude)", () => {
     // A state PUT never flips the switch: the stored value stays.
     const { etag } = getBotState(m.paths, "shop-bot").headers;
     const put = putBotState(m.paths, "shop-bot", { ...getBotState(m.paths, "shop-bot").body, computer: { enabled: false } }, { ifMatch: etag });
-    assert.deepEqual(put.body.computer, { enabled: true });
+    assert.equal(put.body.computer.enabled, true);
     const sneaky = putBotState(m.paths, "plain-bot", { ...getBotState(m.paths, "plain-bot").body, computer: { enabled: true } }, { ifMatch: getBotState(m.paths, "plain-bot").headers.etag });
     assert.equal(sneaky.body.computer, undefined);
 
@@ -152,8 +152,12 @@ describe("turning a Bot's Computer on and off (Claude)", () => {
     assert.deepEqual(readBotMcpJson(m.paths, "shop-bot").doc.mcpServers.computer, entry);
     assert.ok(MANAGED_MCP_KEYS.includes("computer"), "the launcher owns the key (exports and imports never carry .mcp.json)");
 
+    const onAt = put.body.computer.changedAt;
+    assert.ok(Number.isFinite(Date.parse(onAt)), "On records when it switched");
+    assert.equal(setBotComputer(m.paths, "shop-bot", true).computer.changedAt, onAt, "On again keeps its time");
     const off = await setComputerEnabled({ paths: m.paths, botId: "shop-bot", enabled: false, host, ensure });
-    assert.deepEqual(off.computer, { enabled: false });
+    assert.equal(off.computer.enabled, false);
+    assert.ok(Date.parse(off.computer.changedAt) >= Date.parse(onAt), "Off records when it switched (the chat's offSince)");
     assert.equal(readBotMcpJson(m.paths, "shop-bot").doc, null, "the file goes with its last server");
     const after = settingsOf(m);
     assert.ok(!after.allowedMcpServers.some((item) => item.serverName === "computer"));

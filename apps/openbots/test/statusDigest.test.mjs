@@ -10,7 +10,9 @@ import { after, before, describe, it } from "node:test";
 import { controlPaths } from "../src/control/config.mjs";
 import { ROUTE_SCOPES } from "../src/control/scopes.mjs";
 import { startControlServer } from "../src/control/server.mjs";
-import { heldChannelMessages, newestMessage, STATUS_ROUTE_SCOPES } from "../src/control/statusDigest.mjs";
+import { digestChatRow, heldChannelMessages, newestMessage, STATUS_ROUTE_SCOPES } from "../src/control/statusDigest.mjs";
+import { importKit } from "../src/kit.mjs";
+import { loadScriptClient } from "../src/limits/kit.mjs";
 import { loadHandoffsKit, writeLedger } from "../src/control/handoffs.mjs";
 import { ensureControlToken } from "../src/control/token.mjs";
 import { resolveLayout } from "../src/paths.mjs";
@@ -18,7 +20,13 @@ import { resolveLayout } from "../src/paths.mjs";
 const PROJECT = "5b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e";
 const HOME = "57e43924-67b6-4dea-b8c9-10b68bd8f42f";
 const SIDE = "6f0c2b8e-4f7d-4d4b-9b1e-2a1c3d4e5f60";
-const at = (hhmm) => `2026-10-28T${hhmm}:00.000Z`;
+// The fixture's clock times, as of a "10:00" an hour ago (a fixed date aged out of bot-kit's 24 h
+// hand-back window, HAND_BACK_MAX_AGE_MS, and the test failed from the next day on).
+const TEN = Math.floor((Date.now() - 3_600_000) / 60_000) * 60_000;
+const at = (hhmm) => {
+  const [hours, minutes] = hhmm.split(":").map(Number);
+  return new Date(TEN + ((hours - 10) * 60 + minutes) * 60_000).toISOString();
+};
 
 const stored = (workspaceRoot) => ({
   stateVersion: 1,
@@ -184,5 +192,30 @@ describe("GET /v1/status/bots", () => {
     assert.deepEqual(newestMessage({ items: [{ kind: "user", text: "go", scheduledTaskId: "r1", senderThreadId: null }] }), { role: "user", text: "go", fromUser: false });
     assert.equal(newestMessage(null), null);
     assert.deepEqual([...heldChannelMessages(paths)], [["chief", 2]]);
+  });
+});
+
+describe("digestChatRow (fix-codex-modelnotfound follow-up 4)", () => {
+  const RUN = "run:thread:home:ordinal:2";
+  const MESSAGE = "The model `gpt-6.1-sol` does not exist or you do not have access to it.";
+  const row = { id: "home", status: "interrupted", latestRunId: RUN, lastError: null };
+  // The chat view after the launcher stopped the run (t3-adapter codexTurnFailure.ts reads it back as failed).
+  const view = { runs: [{ id: "run:thread:home:ordinal:1", ordinal: 1, status: "completed" }, { id: RUN, ordinal: 2, status: "failed" }], items: [{ kind: "error", runId: RUN, code: "modelNotFound", message: MESSAGE }] };
+
+  it("reads a Codex run the launcher stopped as the failure it was, and the digest says so", async () => {
+    const script = await loadScriptClient();
+    const status = await importKit("bot-kit/status");
+    const mapped = digestChatRow(row, view, script);
+    assert.deepEqual(mapped, { ...row, status: "failed", lastError: MESSAGE });
+    const chat = { ...mapped, title: "Ana", home: true, pendingRuntimeRequest: null, latestRunCompletedAt: "2026-10-29T04:00:00.000Z", lastVisitedAt: null, activityRunStatus: null, lastMessage: null };
+    const digest = status.buildDigest({ now: Date.parse("2026-10-29T05:00:00.000Z"), bots: [{ slug: "ana", name: "Ana", chats: [chat], routines: [], runsToday: null, handoffsWaiting: 0, heldMessages: 0 }] });
+    assert.deepEqual([digest.bots[0].lastRun.outcome, digest.bots[0].lastRun.line, digest.bots[0].health], ["failed", "Model not available", "failing"]);
+  });
+
+  it("leaves a person's Stop, an unread chat and another run as the shell has them", async () => {
+    const script = await loadScriptClient();
+    assert.equal(digestChatRow(row, null, script), row);
+    assert.equal(digestChatRow(row, { ...view, items: [] }, script), row);
+    assert.deepEqual(digestChatRow({ ...row, latestRunId: "run:other" }, view, script), { ...row, latestRunId: "run:other" });
   });
 });

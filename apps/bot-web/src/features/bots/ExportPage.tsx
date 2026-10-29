@@ -19,6 +19,7 @@ import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { CREATED_WITH } from "../../app/version";
 import { t3 } from "../../connection/client";
 import { runCommand } from "../../lib/commands";
+import { useRoutineClock } from "../../lib/routineClock";
 import { PHONE_HIT, PHONE_TAP } from "../connection/ui";
 import { BotAvatar } from "./Avatar";
 import { FormSection } from "./BotForm";
@@ -60,9 +61,16 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
     () => (record.project ? routinesState.routines.filter((routine) => routine.projectId === record.project?.id) : []),
     [routinesState.routines, record.project],
   );
+  // One-time reminders stay home: the launcher's clock knows which routines they are.
+  const clockState = useRoutineClock();
+  const clockRoutines = "value" in clockState ? clockState.value?.routines : undefined;
+  const once = useMemo(
+    () => new Set(Object.entries(clockRoutines ?? {}).flatMap(([id, entry]) => (entry.when.kind === "once" ? [id] : []))),
+    [clockRoutines],
+  );
   const candidates = useMemo(
-    () => (routinesState.status === "ready" ? exportRoutines(live, record.state?.routines ?? {}) : spec.starterRoutines),
-    [routinesState.status, live, record.state, spec.starterRoutines],
+    () => (routinesState.status === "ready" ? exportRoutines(live, record.state?.routines ?? {}, once) : spec.starterRoutines),
+    [routinesState.status, live, record.state, spec.starterRoutines, once],
   );
   const knowledge = useKnowledgeFiles(props.directory, record);
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());

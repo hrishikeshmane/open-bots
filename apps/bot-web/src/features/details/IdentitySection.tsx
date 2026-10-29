@@ -1,14 +1,14 @@
 /**
- * The Bot's identity (mockup `.ident`): avatar, name, "role · model", description. Desktop and
- * tablet left-aligned with a 52px avatar; the phone sheet centers it with an 84px avatar.
+ * The Bot's identity (mockup `.ident`): avatar, name, "role · model", description, and what it can
+ * do. Bot settings › Profile shows it to a phone's token (editing is the computer's): left-aligned
+ * with a 52px avatar on a wide screen, centered with an 84px one on a phone.
  */
 import { chatSafetyLine } from "@open-bots/bot-kit/chat";
 import { RUNTIME_MODES } from "@open-bots/t3-adapter";
 import { BotAvatar } from "@open-bots/bot-ui/avatar/BotAvatar";
-import { Button } from "@open-bots/bot-ui/components/button";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { Link, useRouter } from "@tanstack/react-router";
-import { PencilIcon, ShieldCheckIcon, TriangleAlertIcon } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { ShieldCheckIcon, TriangleAlertIcon } from "lucide-react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
 import { useShell } from "../../app/shell/ShellContext";
@@ -18,14 +18,11 @@ import { useBotRules } from "../../lib/savedRules";
 import { DetailsLoading, useSelectedBot } from "./useSelectedBot";
 import { modelLabel } from "./useDetailsBot";
 
-const EDIT_ROUTE = "/bots/$slug/edit";
-
 export function IdentitySection(props: DetailsSectionProps) {
   const state = useSelectedBot(props.selection);
   const shell = useShell();
   const info = useServerInfo(state.status === "ready" ? state.bot.environmentId : null);
-  // F2's edit page; hidden until the lifecycle feature registers it.
-  const canEdit = EDIT_ROUTE in useRouter().routesByPath;
+  const navigate = useNavigate();
   const access = useBotAccess(state.status === "ready" ? state.bot.slug : null);
   const rules = useBotRules(state.status === "ready" ? state.bot.slug : null);
   const activeRules = rules.view?.status === "ok" ? rules.view.rules.filter((rule) => rule.suspended === null).length : 0;
@@ -70,7 +67,8 @@ export function IdentitySection(props: DetailsSectionProps) {
         )}
         data-opens={line.opens ?? undefined}
         data-testid="details-what"
-        onClick={() => revealDetailsSection(shell.setDetailsOpen, line.opens === "rules" ? "details.rules" : "connectors.apps")}
+        // Inside Bot settings already: its Rules or Apps page replaces this one.
+        onClick={() => revealDetailsSection(navigate, bot.slug, line.opens === "rules" ? "rules" : "apps", { replace: true })}
         title={line.description}
         type="button"
       >
@@ -86,19 +84,6 @@ export function IdentitySection(props: DetailsSectionProps) {
           ) : null}
         </span>
       </button>
-      {phone || !canEdit ? null : (
-        <Button
-          aria-label={`Edit ${bot.name}`}
-          // Touch has no hover (B14): on a coarse pointer it always shows, as a 44px target.
-          className="absolute end-2 top-0 opacity-0 transition-opacity group-hover/ident:opacity-100 focus-visible:opacity-100 pointer-coarse:-end-2 pointer-coarse:-top-2 pointer-coarse:size-11 pointer-coarse:opacity-100"
-          render={<Link params={{ slug: bot.slug }} to={EDIT_ROUTE} />}
-          size="icon-sm"
-          title="Edit name, persona and model"
-          variant="ghost"
-        >
-          <PencilIcon />
-        </Button>
-      )}
     </div>
   );
 }

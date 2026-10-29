@@ -1,25 +1,25 @@
 /**
  * What the user typed or pasted on the connect page → what to pair with. One
- * field takes either a pairing link (`…/pair?host=…&control=…#token=…&controlToken=…`,
+ * field takes either a pairing link (`…/pair?host=…&control=…#token=…&controlTicket=…`,
  * T3's own `…/pair#token=…`, or `?token=`) or a bare one-time code next to the
- * server URL field. The launcher's control token is split off: T3's exchange
- * only gets its own token.
+ * server URL field. The launcher's control ticket (or, in older links, its token)
+ * is split off: T3's exchange only gets its own token.
  */
 import { CONTROL_LINK_PARAMS } from "@open-bots/t3-adapter";
 
-import { controlFromLink } from "../../connection/control";
+import { controlFromLink, type LinkControl } from "../../connection/control";
 
 export type PairingInput =
   | { readonly kind: "empty" }
   | { readonly kind: "invalid"; readonly error: string }
   | {
       readonly kind: "link";
-      /** The link without our control token (T3 reads `token` and `host`). */
+      /** The link without our control ticket or token (T3 reads `token` and `host`). */
       readonly pairingUrl: string;
       /** The server it pairs with (`?host=`, else the link's own origin). */
       readonly host: string;
       /** The launcher control API the link carries, if any (loopback only). */
-      readonly control: { readonly url: string; readonly token: string } | null;
+      readonly control: LinkControl | null;
     }
   | { readonly kind: "code"; readonly host: string; readonly code: string };
 
@@ -50,8 +50,10 @@ export function parsePairingInput(text: string, hostField: string): PairingInput
     const token = hash.get("token") ?? url.searchParams.get("token");
     if (!token) return { kind: "invalid", error: "That link has no pairing token (#token=…). Run the pair command again and copy the whole link." };
     const control = controlFromLink(url);
-    hash.delete(CONTROL_LINK_PARAMS.token);
-    url.searchParams.delete(CONTROL_LINK_PARAMS.token);
+    for (const key of [CONTROL_LINK_PARAMS.token, CONTROL_LINK_PARAMS.ticket]) {
+      hash.delete(key);
+      url.searchParams.delete(key);
+    }
     url.hash = hash.toString();
     const host = normalizeHost(url.searchParams.get("host") ?? url.origin) ?? url.origin;
     return {

@@ -7,7 +7,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const state = { needsYou: true, mode: "desktop" as "desktop" | "phone" };
+const state = { needsYou: true, mode: "desktop" as "desktop" | "phone", form: "open" as "open" | "rail" | "home", updatedAt: null as string | null };
 const room = () => ({
   slug: "launch-crew",
   name: "Launch crew",
@@ -19,16 +19,18 @@ const room = () => ({
   state: "active",
   pausedReason: null,
   problem: null,
+  updatedAt: state.updatedAt,
 });
 
 vi.mock("../../lib/rooms", () => ({ useRooms: () => ({ status: "ready", rooms: [room()], max: 8, problem: null }), useRoomsLive: () => undefined }));
 vi.mock("../../lib/bots", () => ({ useBotDirectory: () => ({ environmentId: "env", records: [] }) }));
-vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: state.mode }) }));
+vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: state.mode, sidebarForm: state.form, pathname: "/" }) }));
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
   return {
     ...actual,
-    Link: (props: { readonly children?: unknown; readonly className?: string; readonly "data-testid"?: string }) => createElement("a", { className: props.className, "data-testid": props["data-testid"] }, props.children as never),
+    Link: (props: { readonly children?: unknown; readonly className?: string; readonly "data-testid"?: string; readonly "aria-label"?: string }) =>
+      createElement("a", { className: props.className, "data-testid": props["data-testid"], "aria-label": props["aria-label"] }, props.children as never),
     useRouterState: () => "/",
   };
 });
@@ -78,5 +80,31 @@ describe("a room's sidebar row", () => {
     expect(line.textContent).toBe("chief is working");
     expect(line.className).toContain("text-muted-foreground");
     expect(view.querySelector("[data-badge]")).toBeNull();
+  });
+
+  it("lines up with the Bots' rows in the open sidebar: their grid, a 36px face stack, and its time", async () => {
+    state.needsYou = false;
+    state.mode = "desktop";
+    state.form = "open";
+    state.updatedAt = new Date().toISOString();
+    const view = await render();
+    const row = view.querySelector("[data-testid=room-row]")!;
+    expect(row.className).toContain("grid-cols-[36px_minmax(0,1fr)]");
+    expect(row.querySelector("[data-testid=room-faces]")?.className).toContain("size-9");
+    expect(row.querySelector("[data-testid=roster-time]")?.textContent).toMatch(/\d/);
+    state.updatedAt = null;
+  });
+
+  it("names a rail room with its status line, as its tooltip shows", async () => {
+    state.needsYou = false;
+    state.mode = "desktop";
+    state.form = "rail";
+    const view = await render();
+    expect(view.querySelector("[data-testid=room-row]")?.getAttribute("aria-label")).toBe("Launch crew, chief is working");
+    state.needsYou = true;
+    await act(async () => root?.unmount());
+    host?.remove();
+    expect((await render()).querySelector("[data-testid=room-row]")?.getAttribute("aria-label")).toBe("Launch crew, needs you");
+    state.form = "open";
   });
 });

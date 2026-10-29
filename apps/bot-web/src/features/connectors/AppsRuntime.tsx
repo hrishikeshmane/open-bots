@@ -31,7 +31,7 @@ export function AppsRuntimePanel() {
   const status = "value" in executor ? executor.value : null;
   if (status === null) return <p className="text-xs text-muted-foreground">{executor.status === "no-control" ? "Open OpenBots from your computer to see this." : "Checking…"}</p>;
   const details = [
-    `mode: ${status.mode ?? "not set up"}`,
+    `mode: ${status.mode ?? "not set up"}${status.compat ? ` (OpenBots' own system libraries; glibc ${status.compat.glibc})` : ""}`,
     `address: ${status.url ?? "—"}`,
     `version: ${status.version ?? "—"}`,
     `answering: ${status.reachable ? "yes" : `no${status.error ? ` (${status.error})` : ""}`}`,
@@ -44,7 +44,7 @@ export function AppsRuntimePanel() {
   return (
     <div className="grid gap-2" data-testid="apps-runtime">
       <div className="grid">
-        <Row label="Runs" value={status.mode === "managed" ? "On this computer" : status.mode === "external" ? "Your own server" : status.mode === "fake" ? "Stand-in (dev)" : "Not set up"} />
+        <Row label="Runs" value={status.mode === "managed" ? (status.compat ? "On this computer, with OpenBots' own system libraries" : "On this computer") : status.mode === "external" ? "Your own server" : status.mode === "fake" ? "Stand-in (dev)" : "Not set up"} />
         <Row label="Address" mono value={status.url} />
         <Row label="Version" mono value={status.version} />
         <Row label="Answering" value={status.reachable ? "Yes" : status.configured ? "No" : "—"} />

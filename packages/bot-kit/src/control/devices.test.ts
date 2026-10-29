@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { claimDevice, cleanClaimCode, phoneLabel } from "./devices.ts";
+import { claimDevice, cleanClaimCode, phoneLabel, redeemPairingTicket } from "./devices.ts";
 
 describe("phone pairing helpers", () => {
   it("cleans a typed code into ABCD-EFGH-JKLM, or refuses it", () => {
@@ -27,5 +27,23 @@ describe("phone pairing helpers", () => {
     expect(calls[0]?.init?.headers).toEqual({ "content-type": "application/json" });
     const refused = await claimDevice("https://box.tail1234.ts.net:9443", { code: "AAAA-AAAA-AAAA", label: "iPhone" }, async () => new Response(JSON.stringify({ error: "That code is wrong or has run out.", code: "bad_code" }), { status: 401 }));
     expect(refused).toEqual({ ok: false, status: 401, error: "That code is wrong or has run out.", code: "bad_code" });
+  });
+
+  it("redeems a pairing ticket on the loopback launcher with JSON and no bearer, and reads a refusal", async () => {
+    const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
+    const ok = await redeemPairingTicket("http://127.0.0.1:4779/", "obt_x", async (url, init) => {
+      calls.push({ url: String(url), init });
+      return new Response(JSON.stringify({ controlToken: "master" }), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    expect(ok).toEqual({ ok: true, token: "master" });
+    expect(calls[0]?.url).toBe("http://127.0.0.1:4779/v1/pairing/redeem");
+    expect(calls[0]?.init?.headers).toEqual({ "content-type": "application/json" });
+    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ ticket: "obt_x" });
+    const used = await redeemPairingTicket("http://127.0.0.1:4779", "obt_x", async () => new Response(JSON.stringify({ error: "This pairing link was already used.", code: "ticket_used" }), { status: 410 }));
+    expect(used).toEqual({ ok: false, status: 410, error: "This pairing link was already used.", code: "ticket_used" });
+    const down = await redeemPairingTicket("http://127.0.0.1:4779", "obt_x", async () => {
+      throw new TypeError("fetch failed");
+    });
+    expect(down).toMatchObject({ ok: false, status: 0 });
   });
 });

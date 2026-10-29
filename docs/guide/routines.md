@@ -9,7 +9,7 @@ time, that run is skipped and the routine says so, unless you turn on **Catch up
 (below).
 
 <p>
-  <img src="../showcase/details-routines-1440-dark.png" width="280" alt="Chief of Staff's routines in its panel: Morning brief marked Failed, End-of-day wrap and Weekly review paused">
+  <img src="../showcase/details-routines-1440-dark.png" width="280" alt="Chief of Staff's panel: a row saying Morning brief failed, its screen (Computer is off), then its routines: Morning brief marked Failed, End-of-day wrap and Weekly review paused, and Asks first at the foot">
 </p>
 
 ## Make one
@@ -18,8 +18,8 @@ time, that run is skipped and the routine says so, unless you turn on **Catch up
   exact prompt the routine will send, the schedule in words, the next three runs in your time zone,
   and how many runs a day it adds against the Bot's cap. Nothing exists until you tap **Create
   routine**. **Edit** opens the routine dialog with the card filled in.
-- **Make it yourself.** In the Bot's panel, under **More**, **Routines › +** (or **New routine…**
-  in Ctrl+K).
+- **Make it yourself.** Open the Bot's panel (the panel button at the top right of its chat) and
+  press the **+** by **Routines** (or **New routine…** in Ctrl+K).
 
 A schedule is one of:
 

@@ -9,7 +9,7 @@ import { useEffect, useState, type FormEvent } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { t3 } from "../../connection/client";
-import { setLauncherControl } from "../../connection/control";
+import { redeemLinkControl, setLauncherControl } from "../../connection/control";
 import { setActiveEnvironment } from "../../connection/hooks";
 import { runtimeConfigReady } from "../../connection/runtimeConfig";
 import { runCommand } from "../../lib/commands";
@@ -59,6 +59,17 @@ export function ConnectPage() {
     }
     setPending(true);
     setError(null);
+    // A link's one-time launcher ticket is swapped first, so a refused one spends no pairing code.
+    let control: { readonly url: string; readonly token: string } | null = null;
+    if (parsed.kind === "link" && parsed.control) {
+      const redeemed = await redeemLinkControl(parsed.control, launcherCli().openCommand);
+      if (!redeemed.ok) {
+        setPending(false);
+        setError(redeemed.error);
+        return;
+      }
+      control = redeemed.control;
+    }
     const input = parsed.kind === "link" ? { pairingUrl: parsed.pairingUrl } : { host: parsed.host, pairingCode: parsed.code };
     const result = await runCommand(t3.servers.pair, input);
     setPending(false);
@@ -66,7 +77,7 @@ export function ConnectPage() {
       setError(humanizePairingError(result.error, { pairCommand, kind: parsed.kind === "link" ? "link" : "code" }));
       return;
     }
-    if (parsed.kind === "link" && parsed.control) setLauncherControl(result.value, parsed.control);
+    if (control !== null) setLauncherControl(result.value, control);
     setActiveEnvironment(result.value);
     void refreshLauncher();
     setSecret("");

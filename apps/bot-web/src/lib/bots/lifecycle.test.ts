@@ -3,6 +3,7 @@ import {
   botStateJson,
   draftFromBot,
   draftFromTemplate,
+  findTemplate,
   introCutOff,
   isIntroMessage,
   joinBotRecords,
@@ -13,7 +14,7 @@ import {
   type NewBotPlan,
 } from "@open-bots/bot-kit/bots";
 import { knownDestinationId } from "@open-bots/bot-kit/chat";
-import type { ControlClient, ControlResult } from "@open-bots/bot-kit/control";
+import type { AvailableAppEntry, CatalogApp, ControlClient, ControlResult, ExecutorStatus } from "@open-bots/bot-kit/control";
 import { integrityOf } from "@open-bots/bot-kit/domain";
 import { BOT_AVATAR_SHAPES } from "@open-bots/bot-ui/avatar/BotAvatar";
 import type { ChatSendInput, CommandResult, EnvironmentId, ProjectSummary, ThreadSummary } from "@open-bots/t3-adapter";
@@ -518,7 +519,10 @@ describe("the creation intro", () => {
   type Grants = ReadonlyArray<{ readonly slug: string; readonly classes: ReadonlyArray<string> }>;
 
   /** The launcher's store for one Bot's state: revisions, If-Match and create-only, like the real one. */
-  function launcher(options: { readonly refuseIntro?: boolean; readonly grants?: Grants | "unreadable" } = {}) {
+  /** What Connect apps reads (`/v1/executor`, its feed, its apps); unreadable when absent. */
+  type AppsRead = { readonly status: Partial<ExecutorStatus>; readonly entries?: ReadonlyArray<Partial<AvailableAppEntry>>; readonly apps?: ReadonlyArray<Partial<CatalogApp>> };
+  function launcher(options: { readonly refuseIntro?: boolean; readonly grants?: Grants | "unreadable"; readonly apps?: AppsRead; readonly plan?: NewBotPlan } = {}) {
+    const made = options.plan ?? plan;
     let stored: Record<string, unknown> | null = null;
     let revision = 0;
     const log: Array<string> = [];
@@ -542,16 +546,19 @@ describe("the creation intro", () => {
         log.push(`put ${(state["intro"] as { status: string } | undefined)?.status ?? "no intro"}`);
         return ok({});
       },
+      executor: async () => (options.apps ? ok({ configured: false, reachable: false, mode: null, findings: [], problems: [], ...options.apps.status }) : no(500, "no launcher answer")),
+      availableApps: async () => ok({ version: 1, configured: true, mode: "managed", entries: options.apps?.entries ?? [], custom: [], at: "2026-10-14T09:00:00.000Z" }),
+      executorCatalog: async () => ok({ version: 1, configured: true, mode: "managed", apps: options.apps?.apps ?? [] }),
       connectors: async (slug: string) =>
         options.grants === undefined ? no(404, "no connector state") : options.grants === "unreadable" ? no(500, "disk") : ok({ botId: slug, allowlist: { version: 1, apps: options.grants }, manifest: null, bundle: [] }),
     } as unknown as ControlClient;
     /** The record a page sees now (a reload reads it afresh). */
     const read = (thread: Partial<ThreadSummary> = {}): BotRecord =>
       joinBotRecords({
-        listing: { root: "/r", bots: [{ botId: plan.slug, folder: true, state: stored, problem: null, revision: etag() }] },
+        listing: { root: "/r", bots: [{ botId: made.slug, folder: true, state: stored, problem: null, revision: etag() }] },
         projects: [project],
         threads: [homeThread(thread)],
-        specs: new Map([[plan.slug, plan.files["bot.json"]!]]),
+        specs: new Map([[made.slug, made.files["bot.json"]!]]),
       })[0]!;
     return { control, log, read, intro: () => stored?.["intro"] };
   }
@@ -609,6 +616,34 @@ describe("the creation intro", () => {
     expect(await open(lifecycle(), control, read({ latestUserMessageAt: "2026-10-14T09:00:01.000Z", latestRunStartedAt: "2026-10-14T09:00:01.000Z" }))).toEqual({ ok: true, value: "none" });
     expect(await open(lifecycle(), control, read())).toEqual({ ok: true, value: "none" });
     expect(t3.calls()).toBe(1);
+  });
+
+  it("names only apps Connect apps lists here, and none where apps can't run (dogfood: Gmail isn't in the catalog)", async () => {
+    // The Travel Planner template: Gmail and Google Calendar would help.
+    const travel = findTemplate("travel-planner")!;
+    const fromTemplate = planNewBot({ draft: draftFromTemplate(travel, { model, avatar: { shape: "pill", color: "#4b9cf5" } }), template: travel, context: { root: "/r", taken: [], now: "2026-10-14T00:00:00.000Z", createdWith: "t" } });
+    const sent = async (apps: AppsRead | undefined) => {
+      const { control, read, t3, first } = setup({ grants: [], plan: fromTemplate, ...(apps ? { apps } : {}) });
+      await first.createBot({ environmentId: env, control, plan: fromTemplate, intro: true });
+      expect(await open(first, control, read())).toEqual({ ok: true, value: "sent" });
+      return t3.turns[0]!.text;
+    };
+    // This computer can't run apps: Connect apps lists only the one-tap apps, and none can be connected.
+    const oldHost = await sent({ status: { hostProblem: "Connected apps need a newer system (glibc 2.35+)" } });
+    expect(oldHost).toContain("Apps can't run on this computer, so promise none");
+    expect(oldHost).toContain("from another computer that can run them");
+    expect(oldHost).toContain(travel.withoutApps);
+    expect(oldHost).not.toMatch(/Gmail|Google Calendar|help most/);
+    // Apps on, and the feed lists Gmail but not Google Calendar: only Gmail is named.
+    const feed = await sent({ status: { configured: true, reachable: true, mode: "managed" }, entries: [{ id: "gmail", package: "gmail", name: "Gmail", description: "", category: "email", auth: [] }] });
+    expect(feed).toContain("name the ones that would help most (Gmail): the owner connects them in Connect apps.");
+    expect(feed).not.toContain("Google Calendar");
+    // Apps on, neither listed: no promise, what it does without them instead.
+    const neither = await sent({ status: { configured: true, reachable: true, mode: "managed" } });
+    expect(neither).toContain("The apps that would help aren't in Connect apps here, so promise none");
+    expect(neither).not.toMatch(/Gmail|Google Calendar/);
+    // Unknown (the launcher didn't answer): its suggested apps, as before.
+    expect(await sent(undefined)).toContain("name the ones that would help most (Gmail and Google Calendar)");
   });
 
   it("two tabs opening it at once start one turn (T3 replays the second) and record it once", async () => {

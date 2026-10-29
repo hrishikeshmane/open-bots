@@ -1,0 +1,24 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vite-plus/test";
+
+import { ProviderRow, type ProviderStatusKey } from "./ProviderRow";
+
+const row = (status: ProviderStatusKey) =>
+  renderToStaticMarkup(<ProviderRow icon={null} displayName="Claude" status={status} headline="Sign-in not checked yet" detail="run a check" />);
+
+describe("the provider row's status (T3 #18623 neutral)", () => {
+  it("shows no dot and no detail while a check hasn't run", () => {
+    const html = row("neutral");
+    expect(html).toContain('data-status="neutral"');
+    expect(html).not.toContain("rounded-full");
+    expect(html).not.toContain("run a check");
+  });
+
+  it("keeps the dot and the detail for what needs attention", () => {
+    for (const status of ["warning", "error"] as const) {
+      const html = row(status);
+      expect(html).toContain("size-1.5 shrink-0 rounded-full");
+      expect(html).toContain("Sign-in not checked yet · run a check");
+    }
+  });
+});

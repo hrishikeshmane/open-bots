@@ -7,11 +7,15 @@
 //   - ⌘K finds a message across Bots (two Bots match, each with its name, snippet and time); a
 //     quoted query lists messages only; opening the result loads the chat back to that message
 //     (it is older than the chat's live window) and marks it;
+//   - (WP11, T3 #24343) a result opens its chat on THAT message by its id, even where the snippet
+//     alone can't find it (the word is a link's text); the highlighted row stays put while message
+//     results arrive, "Searching messages…" sits in the footer, and a query with no word of 3+
+//     letters searches no messages;
 //   - ⌘F in a chat finds within the loaded messages, pages back for older ones, counts newest first;
 //   - the phone home has a search field that opens /bots/search, whose results open the chat;
 //   - Settings has no "In this browser" switches any more, the page never creates a Notification
-//     (the browser's stubbed to record any), and the details pane's per-Bot switch (under the
-//     panel's More fold) is OFF and DISABLED while push isn't set up, says how to set it up with a
+//     (the browser's stubbed to record any), and the per-Bot switch (Bot settings › Notifications
+//     and usage) is OFF and DISABLED while push isn't set up, says how to set it up with a
 //     link to /settings#notifications, and a click changes nothing (the launcher's mutedBots as before).
 // Screenshots at 1440x900 and 390x844, dark and light.
 //
@@ -55,6 +59,8 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const FAKE = { instanceId: "fake", model: "default" };
 const WORD = "zephyr";
+/** Only in a link's text: T3's snippet reads "quasar plan", the message's Markdown "[quasar plan](…)". */
+const LINKED = "quasar";
 
 let exitCode = 0;
 try {
@@ -124,6 +130,7 @@ try {
   const windowed = await withT3Script(t3(), (client) => client.liveWindow(chief.threadId));
   check(`chief's first message is older than the live window (${sent} turns, ${windowed.runs} runs in the window)`, windowed.hasMoreHistory, windowed);
   await send(inbox.threadId, [`Please file the ${WORD} invoice from Acme under Q3.`]);
+  await send(inbox.threadId, [`See the [${LINKED} plan](https://example.com/plan) before Monday.`, "Remind Chief of Staff about the offsite."]);
 
   const out = path.resolve(values.out!);
   fs.mkdirSync(out, { recursive: true });
@@ -148,6 +155,15 @@ try {
          items: [...group.querySelectorAll('[data-slot=command-item]')].map((item) => item.textContent),
        }));
        return { groups, empty: popup?.querySelector('[data-testid=palette-empty]')?.textContent ?? null, status: popup?.querySelector('[data-testid=palette-status]')?.textContent ?? null, marks: [...(popup?.querySelectorAll('mark') ?? [])].map((mark) => mark.textContent) };`,
+    );
+  // The highlighted row and the footer's line, right after typing (before the debounce and the answer) and later.
+  const highlight = (label: string) =>
+    json(
+      label,
+      `const popup = document.querySelector('[data-testid=command-palette]');
+       const items = [...(popup?.querySelectorAll('[data-slot=command-item]') ?? [])];
+       const on = items.find((item) => item.hasAttribute('data-highlighted'));
+       return { text: on?.textContent ?? null, index: on ? items.indexOf(on) : -1, groups: [...(popup?.querySelectorAll('[data-slot=command-group-label]') ?? [])].map((node) => node.textContent), footer: popup?.querySelector('[data-slot=command-footer] [data-testid=palette-status]')?.textContent ?? null };`,
     );
   const clickItem = (text: string) => ({
     eval: `(() => { const item = [...document.querySelectorAll('[data-testid=command-palette] [data-slot=command-item]')].find((node) => node.textContent.includes(${JSON.stringify(text)})); item?.click(); return 'noop'; })()`,
@@ -198,7 +214,7 @@ try {
     })();`;
   const notes = (label: string) => json(label, "return window.__notes ?? [];");
 
-  // The details pane's Notifications row as the page shows it: its state, the switch's checked and
+  // Bot settings' Notifications row as the page shows it: its state, the switch's checked and
   // disabled state (Base UI's Switch: aria-checked, aria-disabled / data-disabled / a disabled
   // button), its line, the Settings link, and whether it is visible (not inside a closed fold).
   const pushRow = "const read = () => { const row = document.querySelector('[data-testid=details-notifications]'); const sw = row?.querySelector('[data-testid=details-notifications-switch]'); const link = row?.querySelector('[data-testid=details-notifications-settings]'); const box = row?.getBoundingClientRect(); return { text: row?.textContent ?? null, on: row?.getAttribute('data-push') ?? null, setup: row?.getAttribute('data-push-setup') ?? null, checked: sw?.getAttribute('aria-checked') ?? null, disabled: !!sw && (sw.getAttribute('aria-disabled') === 'true' || sw.hasAttribute('data-disabled') || sw.disabled === true), link: link?.getAttribute('href') ?? null, linkText: link?.textContent ?? null, visible: !!row && row.checkVisibility() && !!box && box.width > 0 && box.top >= 0 && box.bottom <= innerHeight }; };";
@@ -241,6 +257,36 @@ try {
     { sleep: 1_200 },
     findState("result-opened"),
     ...shots("02-chat-find-1440"),
+
+    // WP11: the highlight holds while messages arrive; the footer says Searching…; 2 letters search nothing.
+    { goto: `${web}/` },
+    { waitFor: "[data-testid=app-shell]" },
+    { sleep: 1_200 },
+    palette,
+    { waitFor: "[data-testid=command-palette] input" },
+    { type: ["[data-testid=command-palette] input", "chief"] },
+    { eval: "document.querySelector('[data-testid=command-palette] input').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true })), 'noop'" },
+    highlight("highlight-early"),
+    waitText("[data-testid=command-palette]", "Messages"),
+    { sleep: 900 },
+    highlight("highlight-late"),
+    ...shots("10-palette-messages-below-1440"),
+    clearPalette,
+    { type: ["[data-testid=command-palette] input", '"ze'] },
+    { sleep: 900 },
+    paletteState("palette-two-letters"),
+    // A result whose word is only a link's text: opened by its message id.
+    clearPalette,
+    { type: ["[data-testid=command-palette] input", LINKED] },
+    waitText("[data-testid=command-palette]", "Inbox Triage"),
+    { sleep: 500 },
+    paletteState("palette-linked"),
+    clickItem("Inbox Triage"),
+    { waitFor: "[data-testid=chat-find]" },
+    waitText("[data-testid=chat-find-count]", "of"),
+    { sleep: 1_200 },
+    findState("linked-opened"),
+    ...shots("11-chat-find-by-id-1440"),
 
     // ⌘F: newest first, older pages, close.
     { goto: `${web}/bots/chief` },
@@ -287,10 +333,17 @@ try {
     findState("phone-result-opened"),
     ...shots("05-chat-find-390"),
     { viewport: [1440, 900] },
-    { goto: `${web}/bots/search?q=${WORD}` },
-    { waitFor: "[data-testid=search-page-messages]" },
+    // A refining keystroke on the page "See all results" opens: the rows stay, "Searching messages…" beside the heading.
+    { goto: `${web}/bots/search?q=${WORD.slice(0, -1)}` },
+    { waitFor: "[data-testid=search-result]" },
     waitText("[data-testid=search-page-messages]", "Inbox Triage"),
     { sleep: 600 },
+    { eval: `(() => { const input = document.querySelector('[data-testid=search-page-input]'); input.focus(); input.setSelectionRange(input.value.length, input.value.length); return 'noop'; })()` },
+    { type: ["[data-testid=search-page-input]", WORD.slice(-1)] },
+    json("page-refining", "return { value: document.querySelector('[data-testid=search-page-input]')?.value ?? null, rows: document.querySelectorAll('[data-testid=search-result]').length, searching: !!document.querySelector('[data-testid=search-page-searching]') };"),
+    waitText("[data-testid=search-page-messages]", "Inbox Triage"),
+    { sleep: 900 },
+    json("page-refined", "return { rows: document.querySelectorAll('[data-testid=search-result]').length, searching: !!document.querySelector('[data-testid=search-page-searching]') };"),
     ...shots("06-search-page-1440"),
     { viewport: [390, 844] },
     { goto: `${web}/` },
@@ -304,7 +357,7 @@ try {
     ...shots("07-palette-390"),
     { press: "Escape" },
 
-    // Settings: push only (no "In this browser"); the details pane's per-Bot switch.
+    // Settings: push only (no "In this browser"); Bot settings' per-Bot switch.
     { viewport: [1440, 900] },
     { goto: `${web}/settings#notifications` },
     { waitFor: "[data-testid=settings]" },
@@ -312,13 +365,9 @@ try {
     { sleep: 700 },
     json("settings", "return { browserSection: !!document.getElementById('browser-notifications'), switches: [...document.querySelectorAll('[data-testid^=notifications-]')].map((node) => node.getAttribute('data-testid')), text: document.getElementById('settings-root')?.innerText ?? document.body.innerText };"),
     ...shots("08-settings-notifications-1440", [{ eval: "document.getElementById('notifications')?.scrollIntoView({ block: 'start' }), 'noop'" }]),
-    // The desktop Bot panel is closed at rest (simplify-v04 change 1); a stored open opens it.
-    { eval: "localStorage.setItem('openbots:details-open', 'true'), 'noop'" },
-    { goto: `${web}/bots/chief` },
-    { waitFor: "[data-testid=details-notifications-switch]" },
-    // Notifications sits under the panel's More fold (calm-ui §1.8): open it so the row is in view.
-    { waitFor: "[data-testid=details-more-toggle]" },
-    { eval: "document.querySelector('[data-testid=details-more]')?.hasAttribute('data-open') ? 'noop' : (document.querySelector('[data-testid=details-more-toggle]').click(), 'noop')" },
+    // The per-Bot Notifications row lives in "{Name} settings" › Notifications and usage (G2).
+    { goto: `${web}/bots/chief/edit?section=usage` },
+    { waitFor: "[data-testid=bot-settings][data-section=usage] [data-testid=details-notifications-switch]" },
     { sleep: 900 },
     { eval: "document.querySelector('[data-testid=details-notifications]')?.scrollIntoView({ block: 'center' }), 'noop'" },
     { sleep: 400 },
@@ -386,6 +435,18 @@ try {
   const opened = seen.get("result-opened") as Find | undefined;
   check("opening chief's result opens its chat with find on the query", opened?.path === "/bots/chief" && opened.open && opened.value === WORD, opened);
   check("…loaded back to the old message, which is marked and in view", (opened?.activeText ?? "").toLowerCase() === WORD && (opened?.activeRow ?? "").includes("budget review") && opened?.inView === true, opened);
+  type Highlight = { text: string | null; index: number; groups: Array<string>; footer: string | null };
+  const early = seen.get("highlight-early") as Highlight | undefined;
+  const late = seen.get("highlight-late") as Highlight | undefined;
+  check("WP11: ↓ highlights a row before the message results arrive", (early?.text ?? null) !== null && early!.index >= 0 && !early!.groups.includes("Messages"), early);
+  check("…and it is still the highlighted row once they are in, below every other group", late?.text === early?.text && late?.index === early?.index && late?.groups.at(-1) === "Messages", { early, late });
+  check("…while they load, \"Searching messages…\" is in the footer (the list keeps its height)", early?.footer === "Searching messages…", early);
+  const twoLetters = seen.get("palette-two-letters") as Palette | undefined;
+  check("a quoted query with no word of 3+ letters searches no messages and says so", (twoLetters?.groups.length ?? -1) === 0 && /3 or more letters/.test(twoLetters?.empty ?? ""), twoLetters);
+  const linkedPalette = seen.get("palette-linked") as Palette | undefined;
+  check("a word only in a link's text is found (T3 reads the link as its text)", messages(linkedPalette).some((item) => item.includes("Inbox Triage") && item.toLowerCase().includes(`${LINKED} plan`)), linkedPalette);
+  const linked = seen.get("linked-opened") as Find | undefined;
+  check("…and opening it lands on that message by its id, marked and in view (the snippet alone can't find it)", linked?.path === "/bots/inbox" && (linked.activeText ?? "").toLowerCase() === LINKED && (linked.activeRow ?? "").includes(`${LINKED} plan`) && linked.inView === true && !/further back|isn't in this chat/.test(linked.count ?? ""), linked);
   const note = seen.get("find-note") as Find | undefined;
   check("⌘F opens the find bar and counts the newest match first", note?.open === true && /^1 of \d+/.test(note.count ?? "") && (note?.all ?? 0) > 0, note);
   const older = seen.get("find-note-older") as Find | undefined;
@@ -398,6 +459,10 @@ try {
   check("…Esc closes it and clears the marks", closed?.open === false && (closed?.all ?? 0) === 0 && closed?.activeText === null, closed);
   const page = seen.get("search-page") as { path: string; results: Array<string> } | undefined;
   check("the phone home's search field opens /bots/search, which lists both Bots' messages", (page?.path ?? "").startsWith("/bots/search") && page!.results.length >= 2, page);
+  const refining = seen.get("page-refining") as { value: string | null; rows: number; searching: boolean } | undefined;
+  const refined = seen.get("page-refined") as { rows: number; searching: boolean } | undefined;
+  check("the search page keeps its result rows through a refining keystroke, saying Searching messages… beside the heading", refining?.value === WORD && (refining?.rows ?? 0) >= 2 && refining?.searching === true, refining);
+  check("…and lists the refined query's results once they are in", (refined?.rows ?? 0) >= 2 && refined?.searching === false, refined);
   const phone = seen.get("phone-result-opened") as Find | undefined;
   check("…and a result opens that Bot's chat on the message", phone?.path === "/bots/inbox" && (phone.activeText ?? "").toLowerCase() === WORD && phone.inView === true, phone);
   const settingsSeen = seen.get("settings") as { browserSection: boolean; switches: Array<string>; text: string } | undefined;
@@ -407,7 +472,7 @@ try {
   const after = seen.get("details-after") as PushRow | undefined;
   const stored = await control.notifications();
   check("push isn't set up on this private stack (no ntfy topic, no Web Push device)", stored.ok && stored.value.configured !== true && (stored.value.webPush?.subscriptions.length ?? 0) === 0, stored.ok ? { configured: stored.value.configured, devices: stored.value.webPush?.subscriptions.length } : stored.error);
-  check("the details pane's Notifications row is in view once More is open", before?.visible === true, before);
+  check("Bot settings › Notifications and usage shows the Notifications row in view", before?.visible === true, before);
   check("…while push isn't set up its switch is OFF and DISABLED", before?.on === "off" && before.setup === "none" && before.checked === "false" && before.disabled === true, before);
   check("…its line says how to set push up and links to /settings#notifications", /Set up push in/.test(before?.text ?? "") && /Settings › Notifications/.test(before?.linkText ?? "") && /^\/settings#notifications$/.test(before?.link ?? ""), before);
   check("…and never claims a push it can't send (no \"Pushes to\", no \"Muted\")", !/Pushes to|Muted for this Bot/.test(before?.text ?? ""), before);

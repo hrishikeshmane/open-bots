@@ -165,6 +165,17 @@ describe("the composer at rest", () => {
     expect(chip.getAttribute("aria-label")?.startsWith("Model: Sonnet")).toBe(true);
     expect(chip.querySelector("[data-composer-control-icon]")).not.toBeNull();
   });
+
+  it("draws no chevron on its chips, and groups the model with Send on the right (T3 #25869)", () => {
+    const view = render({ phone: false, runtimeLocked: false });
+    expect(view.querySelector("[data-composer-control-chevron]")).toBeNull();
+    expect(view.querySelector("[data-testid=mode-chip] svg:nth-of-type(2)")).toBeNull();
+    const model = view.querySelector("[data-testid=model-chip]")!;
+    const send = view.querySelector("[data-testid=composer-send]")!;
+    const group = model.closest(".ms-auto");
+    expect(group?.contains(send)).toBe(true);
+    expect(group?.contains(view.querySelector("[data-testid=mode-chip]"))).toBe(false);
+  });
 });
 
 // "Deny and send" (research 29 WP7): only approvals hold the turn, so Enter denies them and steers.
@@ -204,6 +215,15 @@ describe("while approvals wait", () => {
     const steering = render({ phone: true, runtimeLocked: true, ref: plain, extra: { running: true, canSteer: true } });
     act(() => plain.current!.setText("Also check Porto"));
     expect(steering.querySelector("[data-testid=composer-redirect-hint]")).toBeNull();
+  });
+
+  it("with a handoff in front and an approval behind, says which a send denies, on a desktop too (review WP4 r1)", () => {
+    const ref = createRef<Handle>();
+    const targets = { denies: ["Run a command"], leaves: 1 };
+    const view = render({ phone: false, runtimeLocked: true, ref, extra: { running: true, redirecting: true, redirectTargets: targets } });
+    expect(field(view).placeholder).toBe("Deny 1 of 2 and redirect Chief of Staff…");
+    act(() => ref.current!.setText("No, just list them"));
+    expect(view.querySelector("[data-testid=composer-redirect-hint]")?.textContent).toBe("Sending denies Run a command");
   });
 
   it("is the usual steer and queue once no approval waits, or before a run is going", () => {
@@ -514,5 +534,35 @@ describe("attachments", () => {
     await pick(view, [file("a.png", "image/png"), file("clip.mp4", "video/mp4")]);
     expect(held(view)).toBe(1);
     expect(view.querySelector("[data-testid=composer-attach-error]")?.textContent).toBe("Only images can be attached here.");
+  });
+
+  it("a Bot receives a PDF in its inbox/, named on its own line; an image the model can't take goes there too (research 29 #21358)", async () => {
+    const uploaded: Array<string> = [];
+    const onUploadFile = async (picked: File) => (uploaded.push(picked.name), { ok: true, entry: { name: picked.name, path: `inbox/${picked.name}`, size: picked.size, modifiedAt: "2026-10-29T09:00:00Z", mime: picked.type || "application/pdf" } });
+    const sends: Array<{ text: string; images: ReadonlyArray<{ readonly mimeType: string }> }> = [];
+    const onSend = async (text: string, options: { readonly images: ReadonlyArray<{ readonly mimeType: string }> }) => (sends.push({ text, images: options.images }), true);
+    const view = render({ phone: false, runtimeLocked: true, onSend: onSend as never, extra: { onUploadFile } });
+    expect(view.querySelector<HTMLInputElement>("[data-testid=composer-file-input]")!.accept).toBe("");
+    await pick(view, [file("Q3 report.pdf", "application/pdf", 2048), file("logo.svg", "image/svg+xml"), file("drag.png", "")]);
+    expect(view.querySelector("[data-testid=composer-attach-error]")).toBeNull();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(view), "Summarise this");
+      field(view).dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(view.querySelector("[data-testid=composer-send]"));
+    expect(uploaded).toEqual(["Q3 report.pdf", "logo.svg"]);
+    expect(sends).toHaveLength(1);
+    expect(sends[0]!.text).toMatch(/^Summarise this\n/);
+    expect(sends[0]!.text).toContain("[file] inbox/Q3 report.pdf · PDF · 2 KB");
+    // The untyped PNG (a drag from another app) goes to the model as T3's image type.
+    expect(sends[0]!.images.map((image) => image.mimeType)).toEqual(["image/png"]);
+  });
+
+  it("outside a Bot's chat the picker offers T3's image types only, and refuses another image type by name", async () => {
+    const view = render({ phone: false, runtimeLocked: true });
+    expect(view.querySelector<HTMLInputElement>("[data-testid=composer-file-input]")!.accept).toBe("image/png,image/jpeg,image/gif,image/webp");
+    await pick(view, [file("logo.svg", "image/svg+xml"), file("empty.png", "image/png", 0)]);
+    expect(held(view)).toBe(0);
+    expect(view.querySelector("[data-testid=composer-attach-error]")?.textContent).toBe("empty.png is empty.");
   });
 });

@@ -41,7 +41,26 @@ const readable = (path: string): boolean => {
   }
 };
 
-/** Bots whose folder says they run on Codex: bot.json mentioning codex, or a project .codex/ dir. */
+/**
+ * The first line of the `.codex/config.toml` OpenBots writes into every Bot folder (its read
+ * denies of the other Bots' folders; codexBotsConfig.mjs CODEX_FOLDER_CONFIG_HEADER): no sign of Codex.
+ */
+export const OPENBOTS_FOLDER_CONFIG_HEADER = "# Managed by OpenBots (codex-bots): this Bot's commands can't read the other Bots' folders.";
+
+/** A project .codex/ dir that is someone's own Codex set-up, not OpenBots' managed one. */
+const ownCodexDir = (dir: string): boolean => {
+  const codex = join(dir, ".codex");
+  if (!existsSync(codex)) return false;
+  try {
+    const entries = readdirSync(codex);
+    const config = join(codex, "config.toml");
+    return !(entries.length === 1 && entries[0] === "config.toml" && readFileSync(config, "utf8").split("\n")[0] === OPENBOTS_FOLDER_CONFIG_HEADER);
+  } catch {
+    return true;
+  }
+};
+
+/** Bots whose folder says they run on Codex: bot.json mentioning codex, or a project .codex/ dir (not OpenBots' own). */
 export const codexBots = (botsRoot: string): string[] => {
   if (!existsSync(botsRoot)) return [];
   const bots: string[] = [];
@@ -50,7 +69,7 @@ export const codexBots = (botsRoot: string): string[] => {
     if (!statSync(dir).isDirectory()) continue;
     const spec = join(dir, "bot.json");
     const mentionsCodex = existsSync(spec) && /"[^"]*codex[^"]*"/i.test(readFileSync(spec, "utf8"));
-    if (mentionsCodex || existsSync(join(dir, ".codex"))) bots.push(name);
+    if (mentionsCodex || ownCodexDir(dir)) bots.push(name);
   }
   return bots.sort();
 };

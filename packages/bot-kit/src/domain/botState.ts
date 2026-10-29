@@ -238,8 +238,8 @@ export const BotFirstRun = Schema.Struct({
 });
 export type BotFirstRun = typeof BotFirstRun.Type;
 
-/** Whether the Bot's Computer (its own browser) is on. */
-export const BotComputer = Schema.Struct({ enabled: Schema.Boolean });
+/** Whether the Bot's Computer (its own browser) is on, and when that last changed (the launcher writes both). */
+export const BotComputer = Schema.Struct({ enabled: Schema.Boolean, changedAt: Schema.optional(Schema.String) });
 export type BotComputer = typeof BotComputer.Type;
 
 const BotStateFields = Schema.Struct({

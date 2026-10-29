@@ -39,7 +39,7 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import { modelUnavailableHere } from "@open-bots/bot-kit/prefs";
 import { BOTS_PROVIDER_INSTANCE_ID, type RoutineView } from "@open-bots/t3-adapter";
 import { useNavigate } from "@tanstack/react-router";
-import { CalendarDaysIcon, CheckIcon, MessagesSquareIcon, PlusIcon, Repeat2Icon } from "lucide-react";
+import { CalendarDaysIcon, CheckIcon, ClockIcon, MessagesSquareIcon, PlusIcon, Repeat2Icon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
@@ -55,6 +55,7 @@ import { LimitCard, MissedLine } from "./RoutineNotices";
 import type { DetailsBot } from "./useDetailsBot";
 import { useSelectedBot } from "./useSelectedBot";
 import { useDetailsAttention } from "./fold";
+import { routinesAttention } from "./routinesAttention";
 import { browserZone, PaneNote, PaneSection, RowButton, RowList, useMinuteNow } from "./ui";
 import { useIsPhoneCredential } from "../../connection/control";
 import { useHostModels } from "../connection/launcher";
@@ -65,6 +66,9 @@ const MARKER_TONE: Readonly<Record<RoutineMarker["tone"], string>> = {
   warn: "text-warning-foreground",
   fail: "text-error-foreground",
 };
+
+/** In the panel, these markers take the when's place (today's state); the rest leave the when showing. */
+const PANEL_MARKERS: ReadonlySet<RoutineMarker["kind"]> = new Set(["needs-you", "missed", "overdue", "failed", "limit", "limit-paused", "running", "today", "paused"]);
 
 const DOT_KINDS: ReadonlySet<RoutineMarker["kind"]> = new Set(["needs-you", "missed", "overdue", "limit", "limit-paused"]);
 
@@ -97,8 +101,8 @@ export function useJumpToCard(bot: DetailsBot): (requestId: string) => Promise<b
   );
 }
 
-function Routines(props: { readonly bot: DetailsBot }) {
-  const { bot } = props;
+function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) {
+  const { bot, panel } = props;
   const nowMs = useMinuteNow();
   const zone = browserZone();
   const list = useAtomValue(t3.routines.listAtom(bot.environmentId));
@@ -205,24 +209,43 @@ function Routines(props: { readonly bot: DetailsBot }) {
       if (!found) setNote("The card is further up the chat: scroll up to it.");
     });
 
-  // Under More: a run waiting on you, the limit's card, a failed, missed, overdue or limit-paused
-  // routine, one on a model this host lacks, or a damaged limits file need you (the fold opens and says so).
-  const needsYou =
-    digest !== null ||
-    (limits !== null && (Boolean(limits.problem) || limitCard(limits, (iso) => iso) !== null)) ||
-    routines.some((routine) => {
-      const marker = markerFor(routine);
-      if (marker.kind === "missed" && clockInfo?.routines[routine.id]?.catchUp !== true) return false;
-      return marker.tone === "warn" || marker.tone === "fail" || modelUnavailableHere(routine.model, BOTS_PROVIDER_INSTANCE_ID, hostModels);
-    });
-  useDetailsAttention("details.routines", needsYou ? "Routines" : null);
+  // What needs you here, named by its cause, for the panel's Needs you row: the limits file, the
+  // limit's pause, a run waiting on you, else the first failed, missed, overdue or limit-paused
+  // routine, or one on a model this host lacks.
+  const flagged = routines.flatMap((routine) => {
+    const marker = markerFor(routine);
+    if (marker.kind === "missed" && clockInfo?.routines[routine.id]?.catchUp !== true) return [];
+    const modelMissing = modelUnavailableHere(routine.model, BOTS_PROVIDER_INSTANCE_ID, hostModels);
+    return marker.tone === "warn" || marker.tone === "fail" || modelMissing ? [{ title: routineTitle(routine.title), marker: marker.label, modelMissing }] : [];
+  });
+  const attention = routinesAttention({
+    limitsProblem: limits !== null && Boolean(limits.problem),
+    limitPaused: limits !== null && limitCard(limits, (iso) => iso) !== null,
+    waiting: digest !== null,
+    flagged: flagged[0] ?? null,
+  });
+  useDetailsAttention("details.routines", attention);
 
+  // "+" New routine; a phone's token can look and run, never add (the launcher's clock is the computer's).
+  // On a phone its 44px target keeps to the heading's line (-my-2).
+  const newRoutine = phone ? null : (
+    <Button aria-label="New routine" className="-me-1.5 text-muted-foreground max-md:-my-2 max-md:size-11" data-testid="routine-new" onClick={() => setOpen({ routineId: "new" })} size="icon-xs" variant="ghost">
+      <PlusIcon />
+    </Button>
+  );
   return (
     <PaneSection
+      data-panel={panel || undefined}
       data-routines-ready={ready || undefined}
       data-testid="details-routines"
+      style={bot.color ? ({ "--bot": bot.color } as React.CSSProperties) : undefined}
+      variant={panel ? "plain" : "grouped"}
+      // The panel's heading is a quiet label (Grok's), drawn below; a page keeps T3's section title.
+      hideTitle={panel}
       headerAction={
         <span className="flex items-center gap-1.5 text-muted-foreground">
+        {panel ? null : (
+        <>
         {/* With the launcher's clock: the install's zone, only when it isn't this browser's. Else only a zone a saved routine showed. */}
         {clockInfo !== null ? (
           installZone(clockInfo) !== zone ? (
@@ -240,15 +263,19 @@ function Routines(props: { readonly bot: DetailsBot }) {
             <CalendarDaysIcon />
           </Button>
         ) : null}
-        {phone ? null : (
-          <Button aria-label="New routine" className="-me-1.5 text-muted-foreground max-md:size-11" data-testid="routine-new" onClick={() => setOpen({ routineId: "new" })} size="icon-xs" variant="ghost">
-            <PlusIcon />
-          </Button>
+        </>
         )}
+        {newRoutine}
         </span>
       }
       title="Routines"
     >
+      {panel ? (
+        <div className="flex h-7 items-center justify-between px-3 sm:px-4" data-testid="routines-heading">
+          <h2 className="text-xs font-medium text-muted-foreground">Routines</h2>
+          {newRoutine}
+        </div>
+      ) : null}
       {digest ? (
         <button
           className="flex w-full items-start gap-3 bg-warning-surface px-3 py-3 text-start text-xs text-foreground hover:bg-warning-surface/80 sm:px-4 max-md:min-h-11 max-md:items-center in-data-[routines-ready]:enter-drop"
@@ -284,7 +311,7 @@ function Routines(props: { readonly bot: DetailsBot }) {
           <PaneNote data-testid="routines-empty">No routines yet.</PaneNote>
         )
       ) : (
-        <RowList variant="divided">
+        <RowList variant={panel ? "plain" : "divided"} {...(panel ? { className: "mx-0 gap-0" } : {})}>
           {routines.map((routine) => {
             const marker = markerFor(routine);
             const schedule = scheduleText(routine.schedule);
@@ -302,6 +329,44 @@ function Routines(props: { readonly bot: DetailsBot }) {
             const modelMissing = modelUnavailableHere(routine.model, BOTS_PROVIDER_INSTANCE_ID, hostModels);
             const cost = limits?.routineCosts?.[routine.id];
             const costText = costLine(cost);
+            const title = `${routineTitle(routine.title)}: ${sentence}${zoneSuffix}.${ownChat ? " Runs in a fresh chat each time." : ""} ${marker.title}${costText !== null ? ` ${costTitle(cost)}` : ""}${modelMissing ? ` ${routine.enabled ? `Its model, ${routine.model.model}, isn't available on this computer: Claude would quietly use its own default, so OpenBots pauses it.` : `Paused: ${routine.model.model} isn't available on this computer.`} Open it and save it again to put it on the Bot's model, then resume it.` : ""}`;
+            if (panel) {
+              // The panel's row (shell design §5, T3's SidebarThreadRow): h-9, a clock in the Bot's colour,
+              // the name, the when on the right; today's marker takes the when's place while it applies.
+              // The name comes first (dogfood day one: "Look ahe…" beside "Weekdays 8:30 AM"): its column grows
+              // to the whole name, the when keeps at least 4.5rem and is cut instead (the row's title says it in full).
+              // A marker or "Model unavailable" is short and never cut: its column is its own width.
+              const shown = PANEL_MARKERS.has(marker.kind) || modelMissing;
+              return (
+                <button
+                  className={cn("grid h-9 w-full items-center gap-2.5 rounded-lg px-3 text-start sm:px-4 outline-none hover:bg-row-hover focus-visible:ring-1 focus-visible:ring-ring max-md:h-11", shown ? "grid-cols-[1rem_minmax(0,1fr)_auto]" : "grid-cols-[1rem_minmax(0,max-content)_minmax(4.5rem,1fr)]", fresh.has(routine.id) && "fresh-highlight")}
+                  data-marker={marker.kind}
+                  data-model-unavailable={modelMissing ? "" : undefined}
+                  data-routine-id={routine.id}
+                  data-testid="routine-row"
+                  key={routine.id}
+                  onClick={() => setOpen({ routineId: routine.id })}
+                  title={title}
+                  type="button"
+                >
+                  <ClockIcon aria-hidden="true" className="size-4 shrink-0 text-bot" />
+                  <span className="min-w-0 truncate text-sm text-foreground" data-testid="routine-name">
+                    {routineTitle(routine.title)}
+                  </span>
+                  {modelMissing ? (
+                    <span className="text-xs whitespace-nowrap text-warning-foreground" data-testid="routine-model-unavailable">
+                      Model unavailable
+                    </span>
+                  ) : shown ? (
+                    <Marker key={marker.kind} marker={marker} />
+                  ) : (
+                    <span className="min-w-0 max-w-full justify-self-end truncate text-xs whitespace-nowrap text-muted-foreground tabular-nums" data-testid="routine-when">
+                      {line.replace(/ · /g, " ")}
+                    </span>
+                  )}
+                </button>
+              );
+            }
             return (
               <RowButton
                 className={fresh.has(routine.id) ? "fresh-highlight" : undefined}
@@ -338,14 +403,14 @@ function Routines(props: { readonly bot: DetailsBot }) {
                     ) : null}
                   </>
                 }
-                title={`${routineTitle(routine.title)}: ${sentence}${zoneSuffix}.${ownChat ? " Runs in a fresh chat each time." : ""} ${marker.title}${costText !== null ? ` ${costTitle(cost)}` : ""}${modelMissing ? ` ${routine.enabled ? `Its model, ${routine.model.model}, isn't available on this computer: Claude would quietly use its own default, so OpenBots pauses it.` : `Paused: ${routine.model.model} isn't available on this computer.`} Open it and save it again to put it on the Bot's model, then resume it.` : ""}`}
+                title={title}
               />
             );
           })}
         </RowList>
       )}
       {/* The last seven days' routine runs and tokens, quiet (one line). */}
-      {limits && routines.length > 0 && weekLine(limits.week) !== null ? (
+      {!panel && limits && routines.length > 0 && weekLine(limits.week) !== null ? (
         <p
           className="px-3 py-2.5 text-xs text-faint sm:px-4"
           data-runs={limits.week!.runs}
@@ -357,7 +422,7 @@ function Routines(props: { readonly bot: DetailsBot }) {
         </p>
       ) : null}
       {/* The day's count from 75% of the cap, or while the counting is off (simplify-v04 change 2). */}
-      {limits && routines.length > 0 && usageLineShown(limits, { problem: Boolean(limits.problem), running: limits.worker.state === "running" }) ? (
+      {!panel && limits && routines.length > 0 && usageLineShown(limits, { problem: Boolean(limits.problem), running: limits.worker.state === "running" }) ? (
         <p
           className={cn("px-3 py-2.5 text-xs sm:px-4", limits.problem ? "text-warning-foreground" : "text-muted-foreground")}
           data-problem={limits.problem ? "true" : undefined}
@@ -419,5 +484,5 @@ export function RoutinesSection(props: DetailsSectionProps) {
   const state = useSelectedBot(props.selection);
   if (state.status !== "ready") return null;
   // Per Bot: another Bot's routines are never "new" ones.
-  return <Routines bot={state.bot} key={state.bot.slug} />;
+  return <Routines bot={state.bot} key={state.bot.slug} panel={props.variant === "panel"} />;
 }

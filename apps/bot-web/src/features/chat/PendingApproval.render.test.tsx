@@ -72,10 +72,16 @@ describe("the docked approval on a phone (QA v0.6: a long command keeps the card
       expect(slot).not.toBeNull();
       expect(slot.className).toContain("absolute");
       expect(slot.parentElement).toBe(row);
-      // The target's button takes the row; only its View full request line keeps clear of ⋯.
+      // The target takes the row's width; only the View full request line under it keeps clear of ⋯.
+      const target = host.querySelector("[data-testid=approval-target]")!;
+      expect(target.parentElement).toBe(row);
+      expect(target.closest("button")).toBeNull();
       const toggle = host.querySelector("[data-testid=approval-target-toggle]")!;
-      expect(toggle.className).toContain("flex-1");
-      expect(toggle.querySelector("[data-testid=approval-view-request]")!.className).toContain("pe-12");
+      expect(toggle.className).toContain("pe-12");
+      expect(toggle.className).toContain("min-h-11");
+      expect(toggle.querySelector("[data-testid=approval-view-request]")).not.toBeNull();
+      await act(async () => (toggle as HTMLElement).click());
+      expect(host.querySelector("[data-testid=approval-request]")).not.toBeNull();
       expect(row.querySelector("[data-testid=approval-more]")).not.toBeNull();
     } finally {
       globalThis.matchMedia = before;
@@ -170,3 +176,78 @@ describe("the docked approval: why it asks (Tots item 4)", () => {
     expect(plain.host.querySelector("[data-testid=approval-reason]")).toBeNull();
   });
 });
+
+describe("the docked approval's command (research 29 #11, T3 #26255 and #22566)", () => {
+  const command = Array.from({ length: 30 }, (_, line) => `printf 'step ${line}: ${"x".repeat(60)}\\n' >> notes/log.md`).join(" &&\n");
+  it("shows the whole command, selectable, scrolling after ~8 lines instead of being cut", async () => {
+    const { host } = await render({ row: { ...ROW, requestKind: "command", detail: command, detailIsCommand: true } as ApprovalRow });
+    const target = host.querySelector<HTMLElement>("[data-testid=approval-target]")!;
+    expect(target.tagName).toBe("CODE");
+    expect(target.textContent).toBe(command);
+    expect(target.getAttribute("data-approval-detail")).toBe("complete");
+    expect(target.className).toContain("max-h-40");
+    expect(target.className).toContain("overflow-auto");
+    expect(target.className).toContain("whitespace-pre-wrap");
+    expect(target.className).not.toMatch(/line-clamp|truncate/);
+    // Selectable and reachable by keyboard: not inside a button.
+    expect(target.closest("button")).toBeNull();
+    expect(target.tabIndex).toBe(0);
+    expect(target.className).toContain("select-text");
+    // On a phone, the dock's room (it shrinks with the keyboard) bounds it, so Deny and Allow once stay in view.
+    expect(target.className).toContain("max-md:max-h-[min(10rem,max(3.75rem,calc(var(--dock-room,24rem)-12rem)))]");
+  });
+
+  it("masks a credential in what it shows and says View full request has the exact text", async () => {
+    const secret = "curl -H 'Authorization: Bearer abcdefghijklmnop0123456789' https://api.example.test";
+    const { host } = await render({ row: { ...ROW, requestKind: "command", detail: secret, detailIsCommand: true, request: { ...ROW.request, input: secret } } as ApprovalRow });
+    const target = host.querySelector("[data-testid=approval-target]")!;
+    expect(target.textContent).toBe("curl -H 'Authorization: [hidden: a bearer token]' https://api.example.test");
+    // Nowhere on the card face: not in an attribute either.
+    expect(host.querySelector("[data-testid=approval-card]")!.outerHTML).not.toContain("abcdefghijklmnop");
+    expect(host.querySelector("[data-testid=approval-hidden]")!.textContent).toBe("A key in it is hidden here. View full request shows the exact text.");
+    await act(async () => host.querySelector<HTMLElement>("button[data-testid=approval-view-request]")!.click());
+    expect(host.querySelector("[data-testid=approval-input]")!.textContent).toBe(secret);
+    await act(async () => root?.unmount());
+    host.remove();
+    const plain = await render();
+    expect(plain.host.querySelector("[data-testid=approval-hidden]")).toBeNull();
+  });
+
+  it("masks the key in a rule's scope too, on the card and in ⋯", async () => {
+    const secret = "curl -H 'Authorization: Bearer abcdefghijklmnop0123456789' https://api.example.test";
+    const { host } = await render({ row: { ...ROW, requestKind: "command", detail: secret, detailIsCommand: true } as ApprovalRow, alwaysAllow: { exact: secret, label: "Always allow this command", onAlwaysAllow: async () => null } });
+    await act(async () => host.querySelector<HTMLElement>("[data-testid=approval-more]")!.click());
+    expect(document.body.innerHTML).not.toContain("abcdefghijklmnop");
+    expect(document.querySelector("[data-testid=approval-always-allow]")!.getAttribute("title")).toContain("[hidden: a bearer token]");
+  });
+
+  it("sizes the ⋯ menu to its rows (MenuPopup width content), capped to the screen", async () => {
+    const { host } = await render();
+    await act(async () => host.querySelector<HTMLElement>("[data-testid=approval-more]")!.click());
+    const popup = document.querySelector<HTMLElement>("[role=menu]")!;
+    expect(popup.className).toContain("w-max");
+    expect(popup.className).not.toContain("min-w-[min(10rem");
+    expect(popup.className).toContain("max-w-[min(22rem,calc(100vw-2rem))]");
+  });
+});
+
+describe("the docked approval in a full-access chat (research 29 #15, T3 #22546)", () => {
+  it("says why it still asks: the provider's reason and Why am I being asked this? with the plain answer", async () => {
+    const fullAccess = { why: "Full access skips approvals, but a rule in the agent's settings says to ask before this action, so it still asks.", reason: "Matched an ask rule: Bash(rm:*)" };
+    const { host } = await render({ row: { ...ROW, fullAccess } as ApprovalRow });
+    expect(host.querySelector("[data-testid=approval-full-access-reason]")!.textContent).toBe("Matched an ask rule: Bash(rm:*)");
+    const why = host.querySelector<HTMLElement>("[data-testid=approval-full-access-why]")!;
+    expect(why.textContent).toBe("Why am I being asked this?");
+    expect(document.querySelector("[data-testid=approval-full-access-answer]")).toBeNull();
+    await act(async () => why.click());
+    expect(document.querySelector("[data-testid=approval-full-access-answer]")!.textContent).toBe(fullAccess.why);
+    // Deny and Allow once are unchanged beside it.
+    expect([...host.querySelectorAll("[data-decision]")].map((element) => element.getAttribute("data-decision"))).toEqual(["decline", "accept"]);
+  });
+
+  it("shows nothing of it on a chat that asks first anyway", async () => {
+    const { host } = await render();
+    expect(host.querySelector("[data-testid=approval-full-access]")).toBeNull();
+  });
+});
+

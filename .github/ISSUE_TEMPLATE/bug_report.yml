@@ -1,0 +1,85 @@
+name: Bug report
+description: Something in OpenBots broke or did the wrong thing.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing OpenBots. A few minutes here saves a lot of back and forth.
+
+        **Never paste a token, an API key, a pairing link or a password.** `openbots status` and
+        `openbots logs` remove secrets, your home folder and this computer's name for you; read what
+        you paste anyway. If something private slipped through, edit the issue and remove it.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: One or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen
+      placeholder: |
+        1. Open a Bot's chat
+        2. Ask it to …
+        3. Press Allow once
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+      description: The exact words of any error help most.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Your computer
+      description: The system and version, for example "Ubuntu 24.04, x64". From a Mac over `openbots connect`? Say both.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed it
+      options:
+        - A release file (.tgz) with npx
+        - From a checkout (git clone)
+        - Something else (say below)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: "`openbots --version`"
+      placeholder: "0.6.0-alpha.13"
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: "`openbots status`"
+      description: Paste what it prints (not `--json`). It is redacted already; check it anyway.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: "`openbots logs` (optional)"
+      description: The last lines around the problem. Secrets are removed; check before you paste.
+      render: text
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: A screenshot (optional)
+      description: Drag it in here. Crop out names, emails and anything else you'd rather keep private.

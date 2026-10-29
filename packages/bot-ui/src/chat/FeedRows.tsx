@@ -2,7 +2,7 @@
  * The chat feed's rows, props only (docs/hld/mockup.html `.msg`, `.user`, `.event`, `.worked`,
  * `.pending`, `.caption`). Data comes from bot-kit's BotFeedRow; bot-web wires commands.
  */
-import { clampMessage, type ChipIcon, type StepRow } from "@open-bots/bot-kit/chat";
+import { clampMessage, peerCaptionParts, peerCaptionText, type ChipIcon, type StepRow } from "@open-bots/bot-kit/chat";
 import {
   ArrowLeftRightIcon,
   BrainIcon,
@@ -40,14 +40,15 @@ import {
   WrenchIcon,
   XIcon,
 } from "lucide-react";
-import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
 import { Spinner } from "../components/spinner";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/tooltip";
 import { cn } from "../lib/utils";
 import { textDirection } from "../lib/textDirection";
 import { observeVisibleAnimation } from "../lib/visibleAnimation";
-import { BotMarkdown } from "../markdown/BotMarkdown";
+import { BotMarkdown, type MarkdownMention } from "../markdown/BotMarkdown";
 import { AppTile } from "./AppTile";
 import { BotAvatar } from "./BotAvatar";
 import { EXPAND_EVENT } from "./events";
@@ -99,7 +100,13 @@ const COLLAPSED_PX = 440;
  * `collapsible`: a long reply folds (the chat passes it for replies that weren't the newest when
  * they came, so the one you just got is never folded under you).
  */
-export const AssistantBody = memo(function AssistantBody(props: { readonly text: string; readonly streaming: boolean; readonly collapsible?: boolean | undefined }) {
+export const AssistantBody = memo(function AssistantBody(props: {
+  readonly text: string;
+  readonly streaming: boolean;
+  readonly collapsible?: boolean | undefined;
+  /** The Bots of the "Messages from …" caption above: their names in their colour (BotMarkdown). */
+  readonly mentions?: ReadonlyArray<MarkdownMention> | undefined;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [tall, setTall] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -123,7 +130,7 @@ export const AssistantBody = memo(function AssistantBody(props: { readonly text:
   if (!collapsible) {
     return (
       <div className="contents" data-find-text="">
-        <BotMarkdown streaming={props.streaming} text={props.text} />
+        <BotMarkdown mentions={props.mentions} streaming={props.streaming} text={props.text} />
       </div>
     );
   }
@@ -141,7 +148,7 @@ export const AssistantBody = memo(function AssistantBody(props: { readonly text:
         ref={ref}
         style={folded ? { maxHeight: COLLAPSED_PX } : undefined}
       >
-        <BotMarkdown streaming={false} text={props.text} />
+        <BotMarkdown mentions={props.mentions} streaming={false} text={props.text} />
       </div>
       {tall ? (
         <button
@@ -176,6 +183,8 @@ export const UserBubble = memo(function UserBubble(props: {
   readonly aside?: ReactNode | undefined;
   /** Under the bubble: your reaction. */
   readonly footer?: ReactNode | undefined;
+  /** On the bubble's bottom corner: the Bot's acknowledgement (BotReactionPill). */
+  readonly badge?: ReactNode | undefined;
   /** On the bubble: the phone's long-press handlers. */
   readonly holdProps?: HTMLAttributes<HTMLDivElement> | undefined;
   /**
@@ -230,9 +239,10 @@ export const UserBubble = memo(function UserBubble(props: {
       {props.aside}
       <div
         {...props.holdProps}
-        className={cn("min-w-0 max-w-[72%] rounded-2xl bg-user-bubble text-strong max-md:max-w-[82%]", open && "w-full")}
+        className={cn("relative min-w-0 max-w-[72%] rounded-2xl bg-user-bubble text-strong max-md:max-w-[82%]", open && "w-full")}
         data-message-target=""
       >
+        {props.badge}
         <FoldedMessageHeader controls={foldId} expanded={open} holdProps={props.holdProps as HTMLAttributes<HTMLButtonElement> | undefined} icon={MessagesSquareIcon} label={props.folded.label} onToggle={() => setOpen((value) => !value)} prefix={props.folded.prefix} summary={props.folded.summary} />
         {/* Mounted while closed, so the chat's find reads it (and opens it on a match). */}
         <div
@@ -254,7 +264,7 @@ export const UserBubble = memo(function UserBubble(props: {
       <div
         {...props.holdProps}
         className={cn(
-          "max-w-[72%] rounded-2xl bg-user-bubble px-3.5 py-2.5 text-sm leading-[1.6] break-words whitespace-pre-wrap text-strong max-md:max-w-[82%] max-md:text-base",
+          "relative max-w-[72%] rounded-2xl bg-user-bubble px-3.5 py-2.5 text-sm leading-[1.6] break-words whitespace-pre-wrap text-strong max-md:max-w-[82%] max-md:text-base",
           props.local === "sending" && "opacity-75",
         )}
         // The text reads in the direction of most of its words (an Arabic message right-to-left,
@@ -267,6 +277,7 @@ export const UserBubble = memo(function UserBubble(props: {
         id={bodyId}
       >
         {body}
+        {props.badge}
       </div>
       </div>
       )}
@@ -292,6 +303,50 @@ export const UserBubble = memo(function UserBubble(props: {
     </div>
   );
 });
+
+/**
+ * The Bot's one-emoji acknowledgement on your message (DESIGN §6): T3's PullRequestReactions pill
+ * shape (`h-6 rounded-full px-2 text-xs`) on the bubble's bottom corner, the bubble's own colour
+ * with a 2px canvas ring. Not a button (you can't react back). `animate`: it just arrived (a live
+ * turn, never a history load): it pops in once (`reaction-pop`; reduced motion fades only).
+ */
+export function BotReactionPill(props: {
+  readonly name: string;
+  readonly emoji: string;
+  readonly animate?: boolean | undefined;
+  /**
+   * Which bottom corner: the right one, or the left one where your own reaction sits under the
+   * right. It hangs 12px under the bubble, inside the next row's top margin (20px, 16px on a
+   * phone), so it never moves anything when it lands.
+   */
+  readonly corner?: "right" | "left" | undefined;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            aria-label={`${props.name} reacted ${props.emoji}`}
+            className={cn(
+              "absolute -bottom-3 inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-user-bubble px-2 text-xs leading-none whitespace-nowrap ring-2 ring-canvas select-none",
+              props.corner === "left" ? "left-2.5" : "right-2.5",
+              props.animate && "reaction-pop",
+            )}
+            data-corner={props.corner ?? "right"}
+            // The chat's find reads the bubble's words, not this.
+            data-find-skip=""
+            data-pop={props.animate || undefined}
+            data-testid="bot-reaction"
+            role="img"
+          />
+        }
+      >
+        {props.emoji}
+      </TooltipTrigger>
+      <TooltipPopup>{`${props.name}: ${props.emoji}`}</TooltipPopup>
+    </Tooltip>
+  );
+}
 
 const CHIP_ICONS: Readonly<Record<ChipIcon, LucideIcon>> = {
   routine: Repeat2Icon,
@@ -393,6 +448,38 @@ export function DayCaption(props: { readonly text: string }) {
   return (
     <div className="self-center text-xs font-medium text-faint max-md:text-[13px]" role="separator">
       {props.text}
+    </div>
+  );
+}
+
+/**
+ * "Messages from A and B" (DESIGN §7) before messages other Bots sent: DayCaption's centered faint
+ * line, each name a 14px face and the name in `text-strong`. Not T3's TimelineSystemDivider: its
+ * hairlines are what Grok drops, and the feed's other captions have none.
+ */
+export function PeerCaption(props: { readonly senders: ReadonlyArray<BotIdentity> }) {
+  const { named, others } = peerCaptionParts(props.senders);
+  const parts: Array<ReactNode> = named.map((sender, index) => (
+    <span className="inline-flex items-center gap-1 align-bottom font-medium text-strong" data-sender="" key={`${index}:${sender.name}`}>
+      <BotAvatar color={sender.color} shape={sender.shape} size={14} />
+      {sender.name}
+    </span>
+  ));
+  if (others > 0) parts.push(<span key="others">{others} others</span>);
+  return (
+    <div
+      aria-label={peerCaptionText(props.senders.map((sender) => sender.name))}
+      className="self-center text-center text-xs text-faint max-md:text-[13px]"
+      data-testid="peer-caption"
+      role="separator"
+    >
+      {"Messages from "}
+      {parts.map((part, index) => (
+        <Fragment key={index}>
+          {index === 0 ? null : index === parts.length - 1 ? " and " : ", "}
+          {part}
+        </Fragment>
+      ))}
     </div>
   );
 }

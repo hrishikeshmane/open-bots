@@ -18,7 +18,7 @@
  */
 import type { BotSpec, BotState } from "../domain/index.ts";
 import { appName } from "./apps.ts";
-import { BLANK_INTRO_TOPICS, findTemplate, type BotTemplate } from "./templates.ts";
+import { BLANK_INTRO_TOPICS, BLANK_WITHOUT_APPS, findTemplate, type BotTemplate } from "./templates.ts";
 
 /**
  * The intro's first line, exactly. An id, not display text: it kept its spelling when the
@@ -138,6 +138,17 @@ export interface IntroGrant {
   readonly classes: ReadonlyArray<string>;
 }
 
+/**
+ * What Connect apps can offer on this install (bot-kit connectors `appsListedHere`, read as Connect
+ * apps reads it), so the intro never promises an app the owner can't find there.
+ */
+export interface IntroAppsHere {
+  /** False when this computer can't run apps (`appsHostProblem`): no app is promised. */
+  readonly canRun: boolean;
+  /** Connect apps' cards (id and name), or null while that isn't known (apps are off: it lists the feed once on). */
+  readonly listed: ReadonlyArray<{ readonly id: string; readonly name: string }> | null;
+}
+
 export interface IntroInput {
   readonly spec: Pick<BotSpec, "requiredConnectors">;
   /** The template it was created from (`introTemplateOf`); undefined for a blank Bot. */
@@ -146,6 +157,8 @@ export interface IntroInput {
   readonly driver?: string | null;
   /** The apps the launcher granted it now, or null when that isn't known. */
   readonly granted: ReadonlyArray<IntroGrant> | null;
+  /** What Connect apps can offer here; null or absent when that isn't known (any suggested app may be named). */
+  readonly appsHere?: IntroAppsHere | null | undefined;
   /** The owner restarted an intro that was cut off (`introCutOff`): it says so and starts over. */
   readonly restart?: boolean;
 }
@@ -155,18 +168,45 @@ const CLASS_WORDS: Readonly<Record<string, string>> = { read: "read", write: "wr
 const list = (items: ReadonlyArray<string>) =>
   items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 
+/** Lower-case, accents gone: how a slug's name is matched against a card's ("Atlassian (Jira, Confluence)" lists Jira). */
+const fold = (value: string) => value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+
+/** Whether Connect apps lists the app a template names by slug: by id, by name, or inside a card's "(…, …)". */
+export function introAppListed(slug: string, listed: ReadonlyArray<{ readonly id: string; readonly name: string }>): boolean {
+  const name = fold(appName(slug));
+  return listed.some((app) => app.id === slug || fold(app.name) === name || fold(app.name).split(/[(),]/).map((part) => part.trim()).includes(name));
+}
+
+/**
+ * What the Bot says when it has no apps: the helpful ones Connect apps lists here, or (none can
+ * be connected here) what it does without them and how apps get added later. Never a promise the
+ * owner can't keep from this install.
+ */
+function noAppsTail(input: IntroInput, suggested: ReadonlyArray<string>): string {
+  const here = input.appsHere ?? null;
+  const without = input.template?.withoutApps ?? BLANK_WITHOUT_APPS;
+  if (here !== null && !here.canRun) {
+    return `. Apps can't run on this computer, so promise none: say in one line what you do without them (for example: ${without}), and that apps can be added later in Connect apps, from another computer that can run them.`;
+  }
+  const offered = here?.listed == null ? suggested : suggested.filter((slug) => introAppListed(slug, here.listed!));
+  if (offered.length > 0) return `, and name the ones that would help most (${list(offered.map(appName))}): the owner connects them in Connect apps.`;
+  if (suggested.length > 0) {
+    return `. The apps that would help aren't in Connect apps here, so promise none: say in one line what you do without them (for example: ${without}), and that apps can be added later in Connect apps.`;
+  }
+  return "";
+}
+
 function appsLine(input: IntroInput): string {
   const granted = input.granted ?? [];
   const grantedSlugs = new Set(granted.map((grant) => grant.slug));
-  const suggested = [...new Set(input.spec.requiredConnectors.map((connector) => connector.app))].filter((app) => !grantedSlugs.has(app)).map(appName);
-  const helps = suggested.length > 0 ? ` If you have none, say so and name the ones that would help most (${list(suggested)}): the owner connects them in Connect apps.` : " If you have none, say so in a few words.";
+  const suggested = [...new Set(input.spec.requiredConnectors.map((connector) => connector.app))].filter((app) => !grantedSlugs.has(app));
   if (input.granted === null) {
-    return `list the apps you were given: only ones whose tools you actually have (connected apps are tools of the \`connectors\` server).${helps}`;
+    const tail = noAppsTail(input, suggested);
+    return `list the apps you were given: only ones whose tools you actually have (connected apps are tools of the \`connectors\` server). If you have none, say so${tail || " in a few words."}`;
   }
   if (granted.length === 0) {
-    return suggested.length > 0
-      ? `you have none yet. Say so, and name the ones that would help most (${list(suggested)}): the owner connects them in Connect apps.`
-      : "you have none. Say so in a few words.";
+    const tail = noAppsTail(input, suggested);
+    return tail ? `you have none yet. Say so${tail}` : "you have none. Say so in a few words.";
   }
   const named = granted.map((grant) => `${appName(grant.slug)} (${grant.classes.map((cls) => CLASS_WORDS[cls] ?? cls).join(", ")})`);
   return `OpenBots gave you ${list(named)}. Name them in one line, only ones whose tools you actually have; say if one seems missing.`;

@@ -126,7 +126,7 @@ const sshCalls = () => fs.readFileSync(path.join(scratch, "calls.jsonl"), "utf8"
 const tunnels = () => (fs.existsSync(path.join(scratch, "tunnels.jsonl")) ? fs.readFileSync(path.join(scratch, "tunnels.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line)) : []);
 const secretsOf = (link) => {
   const fragment = new URLSearchParams(new URL(link).hash.slice(1));
-  return [fragment.get("token"), fragment.get("controlToken")].filter(Boolean);
+  return [fragment.get("token"), fragment.get("controlTicket"), fragment.get("controlToken")].filter(Boolean);
 };
 
 try {
@@ -159,7 +159,16 @@ try {
   await page.goto(link);
   await page.waitFor("[data-testid=connection-status][data-state=connected]", { timeout: 60_000 });
   check("the browser paired through the tunnel (connected)", true);
-  check("the page dropped the secrets from its URL", !(await page.evaluate("location.href")).includes("token="));
+  check("the page dropped the secrets from its URL", !(await page.evaluate("location.href")).includes("token=") && !(await page.evaluate("location.href")).includes("controlTicket="));
+  // The opener's argv (the link) is readable by any local user: a one-time ticket, never the token.
+  const masterToken = fs.readFileSync(path.join(remoteHome, "state", "control", "token"), "utf8").trim();
+  check("the link carries a one-time launcher ticket, never the launcher token", link.includes("&controlTicket=") && !link.includes("controlToken") && !link.includes(masterToken));
+  const replay = await chrome.newPage();
+  await replay.goto(link);
+  await replay.waitFor("[data-testid=pair-route] [role=alert]", { timeout: 30_000 });
+  const replayed = String(await replay.evaluate(`document.querySelector("[data-testid=pair-route] [role=alert]").textContent`));
+  check("the same link a second time is refused: its ticket was used", /already used/.test(replayed) && /open/.test(replayed), replayed);
+  await replay.close?.();
   const calls = sshCalls();
   const execs = calls.filter((args) => !args.includes("-N"));
   const tunnelCalls = calls.filter((args) => args.includes("-N"));
@@ -184,7 +193,7 @@ try {
   const status = remote(["status", "--json"]);
   check("… and leaves the remote install running", status.status === 0 && JSON.parse(status.stdout).running === true, status.stderr);
   const everything = run.out + run.err + refused.out + refused.err + JSON.stringify(sshCalls());
-  check("no pairing code or launcher token in connect's output or any ssh argv", secretsOf(link).every((secret) => !everything.includes(secret)));
+  check("no pairing code, ticket or launcher token in connect's output or any ssh argv", [...secretsOf(link), masterToken].every((secret) => !everything.includes(secret)));
 
   // 5. The one-file build, with --remote-home (the remote's command doesn't name the install).
   if (fs.existsSync(values["connect-file"])) {

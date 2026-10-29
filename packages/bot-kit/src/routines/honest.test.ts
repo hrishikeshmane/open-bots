@@ -523,3 +523,13 @@ describe("routine titles on display (R3-011)", () => {
     expect(routineDigest(new Map([["task-1", wait]]), new Map([["task-1", sneaky]]), LA)?.text).toBe("qa3 hidden title is waiting on you since 8:00 AM");
   });
 });
+
+// A run on a model the provider doesn't offer here (Codex's 404, Bedrock's): said as the chat's card says it.
+describe("a routine run on an unavailable model (fix-codex-modelnotfound follow-up 4)", () => {
+  it("is failed: model not available, not the provider's sentence", () => {
+    const error = { message: "The model `gpt-6.1-sol` does not exist or you do not have access to it.", failureClass: "provider_error", resetAt: null };
+    expect(runOutcome({ status: "failed", finalReply: null, error })).toMatchObject({ kind: "error", reason: "model not available" });
+    // Any other failure keeps its words.
+    expect(runOutcome({ status: "failed", finalReply: null, error: { ...error, message: "Disk full" } })).toMatchObject({ kind: "error", reason: "Disk full" });
+  });
+});

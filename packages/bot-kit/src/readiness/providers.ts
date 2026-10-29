@@ -11,7 +11,7 @@ import type { ReadinessAction } from "./runFailure.ts";
 export type ProviderRowId = "claude" | "codex";
 
 /** T3's provider status keys (providerStatus.ts PROVIDER_STATUS_STYLES): the row's dot. */
-export type ProviderDot = "ready" | "warning" | "error" | "disabled";
+export type ProviderDot = "ready" | "warning" | "error" | "neutral" | "disabled";
 
 /** What the row's button does: Sign in opens the setup wizard's sign-in step; the rest are readiness actions. */
 export type ProviderRowAction = "sign-in" | Extract<ReadinessAction, "ensure-bots" | "ensure-codex-bots" | "refresh-bots" | "refresh-codex-bots">;
@@ -75,7 +75,8 @@ function claudeRow(checks: ReadonlyArray<ReadinessCheck>, status: BotsProviderSt
   }
   if (login.status === "error") return { ...base, dot: "error", headline: "Not signed in", detail: null, action: "sign-in" };
   if (login.status === "off") return { ...base, dot: "disabled", headline: "Off", detail: login.summary, action: null };
-  return { ...base, dot: "warning", headline: "Sign-in not checked yet", detail: null, action: "refresh-bots" };
+  // Not checked is not wrong (T3's neutral status): a grey dot.
+  return { ...base, dot: "neutral", headline: "Sign-in not checked yet", detail: null, action: "refresh-bots" };
 }
 
 function codexRow(checks: ReadonlyArray<ReadinessCheck>, status: BotsProviderStatus | null): ProviderRow {

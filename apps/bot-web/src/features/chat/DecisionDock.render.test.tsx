@@ -1,0 +1,170 @@
+// @vitest-environment jsdom
+/**
+ * The decisions dock is ONE card (research 29 WP4, arena A: T3 deleted the peeking stack, #25401):
+ * only the card in front mounts, the rest are said on an "Also waiting … · Show" line, "Show" walks
+ * them in the order they came (the new front settles first), and the phone handoff note still shows.
+ */
+import type { BotFeedRow } from "@open-bots/bot-kit/chat";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+const { DecisionDock, DOCK_SETTLE_MS } = await import("./DecisionDock");
+
+class Observer {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= Observer as never;
+globalThis.IntersectionObserver ??= Observer as never;
+globalThis.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as never;
+// A batch card scrolls its rows (Base UI ScrollArea reads its viewport's animations).
+Element.prototype.getAnimations ??= () => [];
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+type ApprovalRow = Extract<BotFeedRow, { kind: "approval" }>;
+// Each in a run of its own, so none batch together (bot-kit groupDecisions).
+const approval = (id: string, title: string): ApprovalRow =>
+  ({
+    kind: "approval",
+    key: `request:${id}`,
+    approval: { requestId: id, requestKind: "command", createdAt: "2026-10-19T09:00:00Z", prompt: null, appName: null, options: null, live: true, runId: `run-${id}` },
+    title,
+    subtitle: "",
+    detail: "npm run release",
+    detailIsCommand: true,
+    meta: null,
+    app: null,
+    toolName: null,
+    connector: false,
+    toolClass: null,
+    web: null,
+    actions: [
+      { decision: "accept", label: "Allow once", tone: "primary", warning: null },
+      { decision: "decline", label: "Deny", tone: "secondary", warning: null },
+    ],
+    via: "approval",
+    answers: null,
+    note: null,
+    request: { tool: null, kind: "command", prompt: null, inputLabel: "Command", input: "npm run release", inputTruncated: false },
+    ended: null,
+    toolItemId: null,
+    needsFullInput: false,
+    header: null,
+    continues: false,
+  }) as unknown as ApprovalRow;
+
+let root: Root | null = null;
+let host: HTMLElement | null = null;
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  host?.remove();
+  root = null;
+  host = null;
+  vi.useRealTimers();
+});
+
+const noop = async () => null;
+const controller = {
+  chat: { history: { hasMore: false, loading: false, error: null }, sync: { status: "live", error: null } },
+  respond: noop,
+  respondEdited: noop,
+  answer: noop,
+  dismiss: noop,
+  answerSecret: noop,
+  toggleRun: () => {},
+  loadWork: async () => null,
+  retryLocal: () => {},
+  discardLocal: () => {},
+  retryFullInput: () => {},
+  stop: noop,
+  alwaysAllow: noop,
+  fullFetch: new Map(),
+  ruleOffers: new Map(),
+};
+
+async function render(rows: ReadonlyArray<ApprovalRow>, note: string | null = null, noteTestId?: string) {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  const props = { actions: {} as never, bot: { name: "Scout", shape: null, color: null } as never, controller: controller as never, drafts: null, environmentId: "env" as never, note, noteTestId, phone: true, rows, threadId: "t1" };
+  await act(async () => root!.render(createElement(DecisionDock, props)));
+  return host;
+}
+
+/** The same dock with other rows (a card came or left). */
+async function rerender(rows: ReadonlyArray<ApprovalRow>) {
+  const props = { actions: {} as never, bot: { name: "Scout", shape: null, color: null } as never, controller: controller as never, drafts: null, environmentId: "env" as never, note: null, phone: true, rows, threadId: "t1" };
+  await act(async () => root!.render(createElement(DecisionDock, props)));
+}
+
+const frontKeys = (element: HTMLElement) => [...element.querySelectorAll("[data-dock-item]")].map((item) => item.getAttribute("data-row-key"));
+const alsoText = (element: HTMLElement) => element.querySelector("[data-testid=dock-also-waiting-text]")?.textContent ?? null;
+
+describe("the decisions dock", () => {
+  it("one waiting: its card in T3's attached frame, no Also waiting line, no peek", async () => {
+    const element = await render([approval("a", "Run a command?")]);
+    expect(frontKeys(element)).toEqual(["request:a"]);
+    expect(element.querySelector("[data-composer-banner-drawer] [data-slot=composer-banner]")?.getAttribute("data-composer-banner-surface")).toBe("attached");
+    expect(element.querySelector("[data-testid=dock-also-waiting]")).toBeNull();
+    expect(element.querySelector("[data-slot=composer-banner-peek], [data-composer-banner-stack-expanded-items]")).toBeNull();
+  });
+
+  it("several: only the front card mounts, the rest in words; Show walks them in the order they came", async () => {
+    vi.useFakeTimers();
+    const element = await render([approval("a", "Run a command?"), approval("b", "Change files?"), approval("c", "Fetch a page?")]);
+    expect(element.querySelector("[data-testid=decision-dock]")?.getAttribute("data-count")).toBe("3");
+    expect(frontKeys(element)).toEqual(["request:a"]);
+    expect(alsoText(element)).toBe("Also waiting: Change files and 1 more");
+    const show = () => element.querySelector<HTMLButtonElement>("[data-testid=dock-also-waiting-show]")!;
+    expect(show().getAttribute("aria-label")).toBe("Show next decision: Change files");
+    const spoken = () => element.querySelector("[data-testid=dock-announcement]")?.textContent;
+    expect(spoken()).toBe("Waiting on you: Run a command (1 of 3)");
+    await act(async () => show().click());
+    expect(frontKeys(element)).toEqual(["request:b"]);
+    // Heard as the card reads: its own place, not always "1 of".
+    expect(spoken()).toBe("Waiting on you: Change files (2 of 3)");
+    // The card that just came to the front can't be answered yet (a second tap meant for the last one).
+    expect(element.querySelector("[data-dock-item] fieldset")?.hasAttribute("disabled")).toBe(true);
+    await act(async () => vi.advanceTimersByTime(DOCK_SETTLE_MS + 10));
+    expect(element.querySelector("[data-dock-item] fieldset")?.hasAttribute("disabled")).toBe(false);
+    expect(alsoText(element)).toBe("Also waiting: Fetch a page and 1 more");
+    await act(async () => show().click());
+    expect(frontKeys(element)).toEqual(["request:c"]);
+    expect(alsoText(element)).toBe("Also waiting: Run a command and 1 more");
+    await act(async () => show().click());
+    expect(frontKeys(element)).toEqual(["request:a"]);
+  });
+
+  it("counts cards as \"1 of N\" does: three writes of one run are one batch, one decision", async () => {
+    const write = (id: string) => ({ ...approval(id, "Change files?"), approval: { ...approval(id, "Change files?").approval, requestKind: "file-change", runId: "run-1" } }) as ApprovalRow;
+    const element = await render([write("a"), write("b"), write("c"), approval("d", "Run a command?")]);
+    const dock = element.querySelector("[data-testid=decision-dock]")!;
+    expect(dock.getAttribute("data-count")).toBe("4");
+    expect(dock.getAttribute("data-cards")).toBe("2");
+    expect(dock.getAttribute("aria-label")).toBe("2 decisions waiting on you");
+  });
+
+  it("a card that comes behind the front is said by name, not only by a new count", async () => {
+    const element = await render([approval("a", "Run a command?"), approval("b", "Change files?")]);
+    const spoken = () => element.querySelector("[data-testid=dock-announcement]")?.textContent;
+    // What was there when the chat opened is not "new".
+    expect(spoken()).toBe("Waiting on you: Run a command (1 of 2)");
+    await rerender([approval("a", "Run a command?"), approval("b", "Change files?"), approval("c", "Fetch a page?")]);
+    expect(frontKeys(element)).toEqual(["request:a"]);
+    expect(spoken()).toBe("Waiting on you: Run a command (1 of 3). Also waiting: Fetch a page");
+    // Once another card is in front, the line about the arrival is gone.
+    await act(async () => element.querySelector<HTMLButtonElement>("[data-testid=dock-also-waiting-show]")!.click());
+    expect(spoken()).toBe("Waiting on you: Change files (2 of 3)");
+  });
+
+  it("keeps the note above the card: the phone's handoff note under its own test id", async () => {
+    const element = await render([approval("a", "Run a command?"), approval("b", "Change files?")], "Waiting on Inbox Triage", "handoff-chat-note");
+    const note = element.querySelector("[data-testid=handoff-chat-note]");
+    expect(note?.textContent).toBe("Waiting on Inbox Triage");
+    const line = element.querySelector("[data-testid=dock-also-waiting]")!;
+    expect(note!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.compareDocumentPosition(element.querySelector("[data-dock-item]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});

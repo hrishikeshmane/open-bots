@@ -19,8 +19,9 @@ describe("Executor on an older system", () => {
   const paths = controlPaths(resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state") } }));
 
   it("needs glibc 2.35, says so plainly, and never refuses where it can't tell", () => {
-    assert.equal(executorHostProblem({ glibc: "2.26" }), OLD);
-    assert.equal(executorHostProblem({ glibc: "2.34" }), "Connected apps need a newer system (glibc 2.35+); this machine has glibc 2.34");
+    assert.equal(executorHostProblem({ glibc: "2.26", compat: false }), OLD);
+    assert.equal(executorHostProblem({ glibc: "2.26", compat: true }), null, "OpenBots' own system libraries stand in");
+    assert.equal(executorHostProblem({ glibc: "2.34", compat: false }), "Connected apps need a newer system (glibc 2.35+); this machine has glibc 2.34");
     assert.equal(executorHostProblem({ glibc: "2.35" }), null);
     assert.equal(executorHostProblem({ glibc: "2.39" }), null);
     assert.equal(executorHostProblem({ glibc: "3.0" }), null);

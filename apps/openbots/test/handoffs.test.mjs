@@ -503,6 +503,26 @@ describe("the worker", () => {
     }
   });
 
+  it("records a handoff run that failed on a model the provider doesn't offer as that (fix-codex-modelnotfound follow-up 4)", async () => {
+    const m = machine();
+    const t3 = fakeT3();
+    t3.ownerRun("thread-b", { reply: "ready" });
+    const worker = await workerOn(m, t3);
+    try {
+      t3.ownerRun("thread-a", { text: "Plan the offsite, then hand the email to Inbox Concierge", reply: block(TASK) });
+      await worker.tick();
+      await worker.tapSend(records(m)[0].id);
+      await worker.tick();
+      const sent = records(m)[0];
+      // The chat view after the launcher stopped a Codex run T3 couldn't read (t3-adapter codexTurnFailure.ts): failed, T3's error item.
+      t3.finish("thread-b", sent.delivery.runId, { status: "failed", items: [{ kind: "error", id: "err-1", status: "failed", code: "modelNotFound", failureClass: "provider_error", message: "The model `gpt-6.1-sol` does not exist or you do not have access to it." }] });
+      await worker.tick();
+      assert.deepEqual([records(m)[0].state, records(m)[0].reason], ["done", "Inbox Concierge failed: model not available; nothing goes back."]);
+    } finally {
+      worker.stop();
+    }
+  });
+
   it("stages the race: the owner's message lands first, so T3 queues the reservation; it is cancelled and tried again, fresh", async () => {
     const m = machine();
     const t3 = fakeT3();

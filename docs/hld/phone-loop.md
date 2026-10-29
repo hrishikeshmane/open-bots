@@ -897,7 +897,7 @@ the app calls `POST /v1/devices/self/renew`. The launcher mints a fresh narrowed
 the phone exchanges it, reports the new session, and the launcher revokes the old one and rotates the
 device token. The user re-pairs only after a revoke or 60 days unseen.
 
-**Desktop and SSH pairing don't change** (`/pair?…#token=…&controlToken=…`, master token, loopback
+**Desktop and SSH pairing don't change** (`/pair?…#token=…&controlTicket=…`, a one-time ticket for the master token since P1-2, loopback
 origin). Moving local browsers to device tokens too is a follow-up (§13 Q6).
 
 ### 7.8 Revoking a device

@@ -102,12 +102,22 @@ describe("a room's dock", () => {
     expect(host.querySelector("[data-testid=approval-note]")?.textContent).toBe("Asked in Launch crew.");
   });
 
-  it("counts two members' cards, each named", async () => {
+  it("two members' cards: one in front, the other named on the Also waiting line; Show swaps them", async () => {
     const { host } = await render(2);
     expect(host.querySelector("[data-testid=room-dock]")?.getAttribute("data-count")).toBe("2");
-    // The stack keeps the one behind mounted (it peeks): each card has its place and its Bot's name.
-    expect([...host.querySelectorAll("[data-testid=dock-count]")].map((node) => node.textContent).toSorted()).toEqual(["1 of 2", "2 of 2"]);
-    expect([...host.querySelectorAll("[data-testid=room-card-asker]")].map((node) => node.textContent).toSorted()).toEqual(["Chief of Staff", "Writer"]);
+    // One card mounts (T3 deleted the peeking stack, #25401); it keeps its place, "1 of 2".
+    expect([...host.querySelectorAll("[data-testid=room-card-asker]")].map((node) => node.textContent)).toEqual(["Chief of Staff"]);
+    expect([...host.querySelectorAll("[data-testid=dock-count]")].map((node) => node.textContent)).toEqual(["1 of 2"]);
+    expect(host.querySelector("[data-testid=dock-also-waiting-text]")?.textContent).toBe("Also waiting: Run a command (Writer)");
+    expect(host.querySelector("[data-slot=composer-banner-peek]")).toBeNull();
+    // The same live region as a Bot chat's dock, with who asks.
+    const spoken = () => host.querySelector("[data-testid=room-dock] [aria-live=polite][data-testid=dock-announcement]")?.textContent;
+    expect(spoken()).toBe("Waiting on you: Run a command, from Chief of Staff (1 of 2)");
+    await act(async () => host.querySelector<HTMLButtonElement>("[data-testid=dock-also-waiting-show]")!.click());
+    expect(spoken()).toBe("Waiting on you: Run a command, from Writer (2 of 2)");
+    expect([...host.querySelectorAll("[data-testid=room-card-asker]")].map((node) => node.textContent)).toEqual(["Writer"]);
+    expect([...host.querySelectorAll("[data-testid=dock-count]")].map((node) => node.textContent)).toEqual(["2 of 2"]);
+    expect(host.querySelector("[data-testid=dock-also-waiting-text]")?.textContent).toBe("Also waiting: Run a command (Chief of Staff)");
   });
 
   it("puts what goes after the card below it, outside the card's frame (QA v0.5)", async () => {
@@ -116,7 +126,6 @@ describe("a room's dock", () => {
     const after = host.querySelector("[data-testid=after]");
     expect(after).not.toBeNull();
     expect(card.contains(after)).toBe(false);
-    expect(after!.closest("[data-composer-banner-stack-expanded-items]")).toBeNull();
     expect(card.compareDocumentPosition(after!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // It starts below the card, whole and rounded, with a gap: over its tucked edge it hid the card's bottom (QA MVP).
     const wrap = host.querySelector("[data-testid=room-dock-after]")!;

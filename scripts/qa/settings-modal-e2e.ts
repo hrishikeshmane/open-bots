@@ -11,6 +11,9 @@
 //     close is 44px; nothing wider than 390
 //   - a cold /settings#<anchor> deep link opens its section and closes to /
 //   - every section and anchor (#channels, #providers, #codex, #devices, …) opens its section
+//   - keyboard shortcuts show at 1440 and not at 390 (the theme's, the Keyboard row)
+//   - guest sharing turned on in the server's settings (no Claude Bots here): the launcher turns it
+//     back off; Diagnostics and Safety say so with the time, Home only once it came back 3 times in an hour
 // Shots in DIR, dark and light: the modal over the chat, sections, the phone's chips.
 //
 //   node scripts/qa/settings-modal-e2e.ts --out DIR [--t3-port 4645 --control-port 4646 --web-port 5045] [--keep]
@@ -235,7 +238,7 @@ try {
     await page.waitFor("[data-app-modal]", { timeout: 10_000 }).catch(() => undefined);
     await sleep(500);
     const open = await chatState(page);
-    check(`${width}: ⌘, opens Settings as a modal over the chat; the chat behind is inert and the same node`, open.modal && open.path === "/settings" && open.inert === true && open.sameNode && open.draft === draft, open);
+    check(`${width}: ⌘, opens Settings as a modal over the chat; the chat behind is inert and the same node`, open.modal && open.path === "/settings" && open.inert === true && open.sameNode && open.draft === before.draft && (before.draft ?? "").includes(draft), open);
     const layout = (await page.evaluate(`(() => {
       const modal = document.querySelector("[data-app-modal]");
       const box = modal?.getBoundingClientRect();
@@ -290,7 +293,7 @@ try {
     await escape(page);
     await sleep(400);
     const closed = await chatState(page);
-    check(`${width}: Esc lands on the same chat: the same node, the draft, the scroll, no extra history`, closed.path === `/bots/${SLUG}` && !closed.modal && closed.inert === false && closed.sameNode && closed.draft === draft && closed.scrollTop === before.scrollTop && closed.historyLength === open.historyLength, { before, closed });
+    check(`${width}: Esc lands on the same chat: the same node, the draft, the scroll, no extra history`, closed.path === `/bots/${SLUG}` && !closed.modal && closed.inert === false && closed.sameNode && closed.draft === before.draft && closed.scrollTop === before.scrollTop && closed.historyLength === open.historyLength, { before, closed });
 
     // The X.
     await openSettings(page);
@@ -354,6 +357,217 @@ try {
     }
     check(`${width}: no page errors`, page.consoleErrors.filter((line) => !/favicon|ERR_CONNECTION_REFUSED|net::/.test(line)).length === 0, page.consoleErrors.slice(0, 8));
   }
+
+  // ---- "{Name} settings": the Bot's settings, a route modal over its chat (shell design §5) -------
+  // Each page's own root, inside the modal's page container.
+  const BOT_PAGES: Record<string, string> = {
+    profile: "[data-testid=save-bot]",
+    rules: "[data-testid=bot-settings-safety]",
+    apps: "[data-testid^=apps-details]",
+    computer: "[data-testid=bot-settings-computer]",
+    routines: "[data-testid=details-routines]",
+    memory: "[data-testid=details-memory]",
+    files: "[data-testid=details-files]",
+    chats: "[data-testid=details-chats]",
+    usage: "[data-testid=bot-settings-usage]",
+  };
+  const botState = async (page: Page) => {
+    const chat = await chatState(page);
+    const extra = (await page.evaluate(`(() => {
+      const modal = document.querySelector("[data-app-modal]");
+      const vis = (el) => !!el && el.checkVisibility() && el.getBoundingClientRect().height > 1;
+      const close = modal?.querySelector("[data-testid=app-modal-close]")?.getBoundingClientRect();
+      const pages = ${JSON.stringify(BOT_PAGES)};
+      const container = document.querySelector("[data-testid=bot-settings]");
+      return {
+        botSection: container?.getAttribute("data-section") ?? null,
+        loaded: Object.fromEntries(Object.entries(pages).map(([id, selector]) => [id, !!container?.querySelector(selector)])),
+        nav: vis(modal?.querySelector("[data-testid=bot-settings-nav]")),
+        navItems: [...(modal?.querySelectorAll("[data-testid=bot-settings-nav] [data-testid=bot-settings-nav-item]") ?? [])].map((el) => el.getAttribute("data-section")),
+        chips: vis(modal?.querySelector("[data-testid=bot-settings-chips]")),
+        close: close ? { w: Math.round(close.width), h: Math.round(close.height) } : null,
+        wide: document.documentElement.scrollWidth > innerWidth + 1 || (modal ? modal.scrollWidth > modal.clientWidth + 1 : false),
+        search: location.search,
+      };
+    })()`)) as { botSection: string | null; loaded: Record<string, boolean>; nav: boolean; navItems: Array<string | null>; chips: boolean; close: { w: number; h: number } | null; wide: boolean; search: string };
+    return { ...chat, ...extra };
+  };
+  /** Opens the panel (if closed) and presses its gear: Bot settings over the chat. */
+  const openBotSettings = async (page: Page) => {
+    const hasGear = async () => (await page.evaluate(`(() => { const el = document.querySelector("[data-testid=details-settings]"); return !!el && el.checkVisibility(); })()`)) === true;
+    if (!(await hasGear())) {
+      await page.click("[data-testid=details-toggle]");
+      await page.waitFor(() => { const el = document.querySelector("[data-testid=details-settings]"); return !!el && el.checkVisibility(); }, { timeout: 10_000 }).catch(() => undefined);
+      await sleep(700);
+    }
+    const before = (await page.evaluate("history.length")) as number;
+    await page.click("[data-testid=details-settings]");
+    await page.waitFor("[data-testid=bot-settings]", { timeout: 15_000 }).catch(() => undefined);
+    await sleep(900);
+    return before;
+  };
+
+  for (const [page, width] of [[desk, 1440], [phone, 390]] as const) {
+    const draft = `Bot settings draft at ${width}`;
+    await page.goto(`${web}/bots/${SLUG}`);
+    await markChat(page, draft);
+    const before = await botState(page);
+    const historyBefore = await openBotSettings(page);
+    const open = await botState(page);
+    check(
+      `${width}: the panel's gear opens "{Name} settings" as a modal over the chat; the chat behind is inert and the same node`,
+      open.modal && open.path === `/bots/${SLUG}/edit` && open.botSection === "profile" && open.inert === true && open.sameNode && open.draft === before.draft && (before.draft ?? "").includes(draft),
+      open,
+    );
+    check(`${width}: the gear adds one history entry (Back closes it)`, open.historyLength === historyBefore + 1, { historyBefore, open: open.historyLength });
+    if (width === 1440) {
+      check("1440: Bot settings has the nav in its left column (every page, Profile first), no chips", open.nav && !open.chips && open.navItems.join(",") === Object.keys(BOT_PAGES).join(","), open);
+    } else {
+      check("390: Bot settings is full screen with the pages as chips and a 44px close", open.chips && !open.nav && (open.close?.w ?? 0) >= 44 && (open.close?.h ?? 0) >= 44, open);
+      check("390: Bot settings is nothing wider than the phone", !open.wide, open);
+    }
+    await shots(page, `bot-settings-over-chat-${width}`);
+
+    // Every page from the nav (chips on the phone): its own page, in place (the entry replaced).
+    const visited: Record<string, unknown> = {};
+    for (const id of Object.keys(BOT_PAGES)) {
+      await page.evaluate(`(() => { const items = [...document.querySelectorAll("[data-app-modal] [data-testid=bot-settings-nav-item][data-section=${id}]")]; const el = items.find((item) => item.checkVisibility()) ?? items[0]; el?.click(); return !!el; })()`);
+      await page.waitFor(`[data-testid=bot-settings][data-section=${id}] ${BOT_PAGES[id]}`, { timeout: 10_000 }).catch(() => undefined);
+      await sleep(400);
+      const at = await botState(page);
+      visited[id] = { section: at.botSection, loaded: at.loaded[id], search: at.search, history: at.historyLength, sameNode: at.sameNode };
+      if (id === "files" && width === 1440) {
+        // The Bot has made nothing yet: the page still says so (it is a page, not the panel's quiet section).
+        const text = (await page.evaluate(`document.querySelector("[data-testid=bot-settings]")?.textContent?.trim() ?? null`)) as string | null;
+        await shots(page, `bot-settings-files-empty-${width}`);
+        check("1440: Bot settings › Files with no files yet says so (not a blank page)", (text ?? "").length > 0, { text, loaded: at.loaded.files });
+      }
+      if (width === 1440 && ["rules", "computer", "routines"].includes(id)) await shots(page, `bot-settings-${id}-${width}`);
+    }
+    check(
+      `${width}: each Bot settings page loads from the nav, in place (no new history entry)`,
+      // At 1440 the Bot has no files yet (the check above); one is written before 390.
+      Object.entries(visited).every(([id, v]) => {
+        if (id === "files" && width === 1440) return (v as { section: string }).section === id;
+        const at = v as { section: string; loaded: boolean; search: string; history: number; sameNode: boolean };
+        return at.section === id && at.loaded && at.search === `?section=${id}` && at.history === open.historyLength && at.sameNode;
+      }),
+      visited,
+    );
+
+    // Unsaved Profile edits are never dropped silently: another page, Esc or the X ask first (round 2).
+    if (width === 1440) {
+      const nav = (id: string) => page.evaluate(`(() => { const el = document.querySelector("[data-app-modal] [data-testid=bot-settings-nav-item][data-section=${id}]"); el?.click(); return !!el; })()`);
+      const nameValue = () => page.evaluate(`document.querySelector("[data-testid=bot-name]")?.value ?? null`) as Promise<string | null>;
+      const dialogShown = () => page.evaluate(`!!document.querySelector("[data-testid=discard-dialog]")`) as Promise<boolean>;
+      await nav("profile");
+      await page.waitFor("[data-testid=bot-settings][data-section=profile] [data-testid=bot-name]", { timeout: 15_000 }).catch(() => undefined);
+      await sleep(600);
+      const original = await nameValue();
+      await page.evaluate(`(() => { const el = document.querySelector("[data-testid=bot-name]"); el?.focus(); el?.setSelectionRange?.(el.value.length, el.value.length); })()`);
+      await page.send("Input.insertText", { text: " (draft)" });
+      await sleep(300);
+      await nav("rules");
+      await sleep(700);
+      const askedOnPage = { dialog: await dialogShown(), section: (await botState(page)).botSection };
+      await shots(page, "bot-settings-discard-1440");
+      await page.click("[data-testid=discard-keep]");
+      await sleep(600);
+      const kept = { dialog: await dialogShown(), section: (await botState(page)).botSection, name: await nameValue() };
+      check("1440: with unsaved Profile edits another page asks Discard changes?; Keep editing stays with the edit", askedOnPage.dialog && askedOnPage.section === "profile" && !kept.dialog && kept.section === "profile" && kept.name === `${original} (draft)`, { askedOnPage, kept, original });
+      await escape(page);
+      await sleep(700);
+      const askedOnEsc = { dialog: await dialogShown(), modal: (await botState(page)).modal };
+      await page.click("[data-testid=discard-confirm]");
+      await sleep(900);
+      const discarded = await botState(page);
+      check("1440: Esc asks too, and Discard closes to the chat with nothing saved", askedOnEsc.dialog && askedOnEsc.modal && !discarded.modal && discarded.path === `/bots/${SLUG}`, { askedOnEsc, discarded: { path: discarded.path, modal: discarded.modal } });
+      const historyNow = (await page.evaluate("history.length")) as number;
+      await openBotSettings(page);
+      await page.waitFor("[data-testid=bot-name]", { timeout: 15_000 }).catch(() => undefined);
+      await sleep(600);
+      check("1440: the discarded edit isn't there when Bot settings opens again", (await nameValue()) === original, { name: await nameValue(), original, historyNow });
+    }
+
+    await escape(page);
+    await sleep(500);
+    const closed = await botState(page);
+    check(
+      `${width}: Esc closes Bot settings back to the same chat: the same node, the draft, the scroll, no extra history`,
+      closed.path === `/bots/${SLUG}` && !closed.modal && closed.inert === false && closed.sameNode && closed.draft === before.draft && closed.scrollTop === before.scrollTop && closed.historyLength === open.historyLength,
+      { before, closed },
+    );
+
+    // A cold link: its page, and closing lands on the Bot's chat.
+    await page.goto(`${web}/bots/${SLUG}/edit?section=rules`);
+    await page.waitFor("[data-testid=bot-settings][data-section=rules]", { timeout: 30_000 }).catch(() => undefined);
+    await sleep(1200);
+    const cold = await botState(page);
+    check(`${width}: a cold /bots/${SLUG}/edit?section=rules opens Rules in the modal`, cold.modal && cold.botSection === "rules" && cold.loaded.rules === true, cold);
+    // The safety box is one block: no row divider drawn across its text (round 2's stray line).
+    const lines = (await page.evaluate(`[...document.querySelectorAll("[data-testid=bot-settings-safety] > *")].map((el) => getComputedStyle(el).borderTopWidth)`)) as Array<string>;
+    check(`${width}: Rules' "Asks first" box draws no line across its top (no divider inside it)`, lines.length > 0 && lines.every((value) => value === "0px"), lines);
+    if (width === 390) {
+      check("390: the cold link shows the chips and the 44px close", cold.chips && !cold.nav && (cold.close?.w ?? 0) >= 44 && (cold.close?.h ?? 0) >= 44, cold);
+      const chip = (await page.evaluate(`(() => { const nav = document.querySelector("[data-testid=bot-settings-chips]"); const chip = nav?.querySelector("[data-current]"); if (!nav || !chip) return null; const a = nav.getBoundingClientRect(); const b = chip.getBoundingClientRect(); return { section: chip.getAttribute("data-section"), inView: b.left >= a.left - 1 && b.right <= a.right + 1, h: Math.round(b.height) }; })()`)) as { section: string; inView: boolean; h: number } | null;
+      check("390: the current chip (Rules) in view, 44px tall", chip?.section === "rules" && chip.inView && chip.h >= 44, chip);
+    }
+    await shots(page, `bot-settings-cold-rules-${width}`);
+    await escape(page);
+    await sleep(700);
+    const coldClosed = await botState(page);
+    check(`${width}: closing the cold Bot settings link lands on the Bot's chat`, coldClosed.path === `/bots/${SLUG}` && !coldClosed.modal, coldClosed);
+    if (width === 1440) await withT3Script(t3(), (client) => client.writeFile(plan.workspaceRoot, "out/newsletter-rules.md", "# Newsletter rules\n\nLater: newsletters. Receipts: by month.\n"));
+    check(`${width}: no page errors (Bot settings)`, page.consoleErrors.filter((line) => !/favicon|ERR_CONNECTION_REFUSED|net::/.test(line)).length === 0, page.consoleErrors.slice(0, 8));
+  }
+
+  // ---- keyboard shortcuts only where there is a keyboard (QA alpha.12 design note) ---------------
+  const keyHints = async (page: Page) => {
+    await page.goto(`${web}/settings#appearance`);
+    await page.waitFor("[data-testid=settings]", { timeout: 30_000 }).catch(() => undefined);
+    await sleep(800);
+    const general = (await page.evaluate(`document.querySelector("[data-testid=settings]")?.innerText ?? ""`)) as string;
+    await page.goto(`${web}/settings#about`);
+    await page.waitFor("[data-testid=settings]", { timeout: 30_000 }).catch(() => undefined);
+    await sleep(800);
+    const keyboard = (await page.evaluate(`(() => { const el = document.querySelector("[data-testid=settings-keyboard]"); return !!el && el.checkVisibility() && el.getBoundingClientRect().height > 1; })()`)) as boolean;
+    return { shortcut: /Ctrl\+Shift\+L|⌘⇧L/.test(general), keyboard };
+  };
+  const deskKeys = await keyHints(desk);
+  check("1440: Settings shows the theme's shortcut and the Keyboard row", deskKeys.shortcut && deskKeys.keyboard, deskKeys);
+  const phoneKeys = await keyHints(phone);
+  check("390: Settings shows no keyboard shortcut and no Keyboard row", !phoneKeys.shortcut && !phoneKeys.keyboard, phoneKeys);
+
+  // ---- the server's links (QA alpha.12 P2): an error for every install, here one with no Claude Bots --
+  const settingsFile = path.join(state, "t3home", "userdata", "settings.json");
+  const pinnedLog = path.join(state, "control", "pinned-off.json");
+  const server = () => JSON.parse(fs.readFileSync(settingsFile, "utf8")) as Record<string, unknown>;
+  // As T3's own settings page would: guest sharing on.
+  fs.writeFileSync(settingsFile, `${JSON.stringify({ ...server(), guestSharingEnabled: true }, null, 2)}\n`);
+  const flippedAt = Date.now();
+  await until("the launcher turns guest sharing back off", async () => fs.existsSync(pinnedLog) && server().guestSharingEnabled === false, (ok) => ok, 90_000);
+  say(`guest sharing turned back off after ${Math.round((Date.now() - flippedAt) / 1000)} s`);
+  const textOf = (selector: string) => desk.evaluate(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? null`) as Promise<string | null>;
+  await desk.goto(`${web}/settings#diagnostics`);
+  const row = await until("Diagnostics shows the server-links error", () => textOf("[data-testid=check-server-links][data-status=error]"), (text) => text !== null, 30_000).catch(() => null);
+  check("Diagnostics: an error row says it in one line, with when it was turned back off", row !== null && /Someone outside could watch your chats: OpenBots turned it off again today at \d/.test(row), row);
+  await shots(desk, "server-links-diagnostics-1440");
+  await desk.goto(`${web}/settings#safety`);
+  const safetyRow = await until("Safety says so", () => textOf("[data-testid=safety-warning][data-check=server-links]"), (text) => text !== null, 30_000).catch(() => null);
+  check("Safety: the same line, linking to Diagnostics", safetyRow !== null && /Someone outside could watch your chats/.test(safetyRow), safetyRow);
+  await shots(desk, "server-links-safety-1440");
+  await desk.goto(`${web}/`);
+  await desk.waitFor("[data-testid=home]", { timeout: 30_000 }).catch(() => undefined);
+  await sleep(2500);
+  check("Home: nothing for one turn-off", (await textOf("[data-testid=home-server-links]")) === null);
+  // Twice more within the hour (the log as the supervisor writes it): it keeps coming back.
+  const log = JSON.parse(fs.readFileSync(pinnedLog, "utf8")) as { turnedOff: Array<{ at: string; keys: Array<string> }> };
+  const recent = (minutes: number) => ({ at: new Date(Date.now() - minutes * 60_000).toISOString(), keys: ["guestSharingEnabled"] });
+  fs.writeFileSync(pinnedLog, `${JSON.stringify({ turnedOff: [recent(20), recent(10), ...log.turnedOff] }, null, 2)}\n`, { mode: 0o600 });
+  await desk.goto(`${web}/`);
+  const home = await until("Home says it keeps coming back", () => textOf("[data-testid=home-server-links]"), (text) => text !== null, 30_000).catch(() => null);
+  check("Home: a notice once it came back 3 times in an hour", home === "Guest sharing keeps turning back on: OpenBots turned it off 3 times in the last hour.", home);
+  await shots(desk, "server-links-home-1440");
 } catch (error) {
   exitCode = 1;
   say(`run failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);

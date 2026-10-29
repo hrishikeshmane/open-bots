@@ -33,6 +33,8 @@ import { checkCodexApproval } from "../../packages/t3-adapter/src/thread.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 // @ts-ignore: plain JS helpers
 import { execCall, findNativeCodex, patchCall, reapProcessesUnder, startResponsesStub, freePort } from "../lib/codexOffline.mjs";
+// @ts-ignore: plain JS helpers
+import { runBrowser } from "../lib/browserRun.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -123,13 +125,8 @@ async function browse(label: string, steps: ReadonlyArray<Step>, timeoutMs = 30_
   try {
     const file = path.join(dir, "steps.json");
     fs.writeFileSync(file, JSON.stringify(steps), { mode: 0o600 });
-    let report: Report;
-    try {
-      report = JSON.parse(execFileSync(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--url", "about:blank", "--steps", file, "--timeout", String(timeoutMs)], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })) as Report;
-    } catch (error) {
-      const stdout = (error as { stdout?: string }).stdout;
-      report = stdout ? (JSON.parse(stdout) as Report) : { evals: [], pageErrors: [], error: String(error) };
-    }
+    // Awaited, never execFileSync: the stub model answers from this process (lib/browserRun.mjs).
+    const report = (await runBrowser(["--url", "about:blank", "--steps", file, "--timeout", String(timeoutMs)])) as Report;
     for (const value of report.evals) {
       if (typeof value !== "string" || !value.startsWith('{"name"')) continue;
       const parsed = JSON.parse(value) as { name: string; value: unknown };
@@ -140,7 +137,6 @@ async function browse(label: string, steps: ReadonlyArray<Step>, timeoutMs = 30_
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-  // A blocking child leaves dead keep-alive sockets ("fetch failed"): let the loop see them close.
   await sleep(300);
   return seen;
 }

@@ -31,7 +31,7 @@ export interface CodexReadinessInput {
 export const CODEX_VERIFY_COMMAND = "npm run verify:codex-bots-offline";
 
 /** The readiness warnings about Codex Bots (codexReadinessWarnings), shown with the Codex approvals row and in Settings. */
-const CODEX_WARNING_IDS = new Set(["codex-config-in-folder", "codex-verify", "codex-approval-lookup", "codex-bots-problems"]);
+const CODEX_WARNING_IDS = new Set(["codex-config-in-folder", "codex-native", "codex-verify", "codex-approval-lookup", "codex-bots-problems"]);
 export const codexWarningsOf = (warnings: ReadonlyArray<ReadinessWarning>): ReadonlyArray<ReadinessWarning> => warnings.filter((warning) => CODEX_WARNING_IDS.has(warning.id));
 
 const check = (fields: { id: string; title: string; status: CheckStatus; summary: string } & Partial<ReadinessCheck>): ReadinessCheck => ({
@@ -53,7 +53,7 @@ function describe(status: BotsProviderStatus): string {
 export function codexReadinessChecks(input: CodexReadinessInput): ReadonlyArray<ReadinessCheck> {
   const { status, probe } = input;
   const info = probe.state === "ok" ? probe.info : null;
-  const instance = { id: "codex-bots-instance", title: "Codex Bots instance" };
+  const instance = { id: "codex-bots-instance", title: "Codex Bots setup" };
   const login = { id: "codex-bots-login", title: "Codex Bots login" };
   const sandbox = { id: "codex-sandbox", title: "Codex sandbox" };
   const approvals = { id: "codex-approvals", title: "Codex approvals" };
@@ -79,7 +79,7 @@ export function codexReadinessChecks(input: CodexReadinessInput): ReadonlyArray<
   if (info !== null && !info.configPresent) {
     out.push(check({ ...instance, status: "todo", summary: "Codex Bots need Codex settings of their own: what they may read, approvals, no apps.", hint: "Set up makes them and tells the chat server about them. Your own ~/.codex is never touched.", action: "ensure-codex-bots" }));
   } else if (!status.configured) {
-    out.push(check({ ...instance, status: "todo", summary: "Codex Bots aren't set up on the chat server yet.", hint: "Set up adds them, with Codex settings of their own (never your ~/.codex).", action: "ensure-codex-bots" }));
+    out.push(check({ ...instance, status: "todo", summary: "Codex Bots aren't set up yet.", hint: "Set up gives them Codex settings of their own. Yours are never touched.", action: "ensure-codex-bots" }));
   } else if (!status.enabled && info?.devWithCodex === false) {
     // A dev launcher without --with-codex keeps real Codex off on purpose: Set up keeps it off too.
     out.push(check({ ...instance, status: "off", summary: `"${status.instanceId}" is off: this dev launcher runs without real Codex.`, hint: "Restart the launcher with --with-codex to run Codex Bots (then restart without it). Set up keeps it off." }));
@@ -129,6 +129,21 @@ export function codexReadinessChecks(input: CodexReadinessInput): ReadonlyArray<
 function approvalsCheck(base: { id: string; title: string }, info: CodexBotsInfo | null): ReadinessCheck {
   if (info === null || !info.configPresent) return check({ ...base, status: "off", summary: "Checked once the instance is set up." });
   const lookup = codexApprovalLookupProblem(info);
+  const native = info.native ?? null;
+  if (native !== null) {
+    // The host's native Codex setting is stale: a warning while OpenBots found one itself, an
+    // error naming the setting when it found none.
+    const verified = info.verified.state === "verified";
+    return check({
+      ...base,
+      status: native.found ? "warning" : "error",
+      summary: native.found ? `${native.note}${verified ? "." : ": Allow once only until its offline checks pass."}` : `${native.note}. Allow once only until then.`,
+      hint: native.found
+        ? `OpenBots found it by itself and never edits your settings: point ${native.setting} in config/host.env at it when you can.${verified ? "" : " Then run this in your OpenBots folder (about a minute, offline), then Re-check."}`
+        : `Set ${native.setting} in config/host.env to the Codex binary installed now (OpenBots never edits that file), then Re-check.`,
+      commands: native.found && !verified ? [CODEX_VERIFY_COMMAND] : [],
+    });
+  }
   if (info.verified.state !== "verified") {
     return check({
       ...base,
@@ -160,7 +175,19 @@ export function codexReadinessWarnings(input: CodexReadinessInput): ReadonlyArra
       permanent: false,
     });
   }
-  if (info.configPresent && info.verified.state !== "verified") {
+  const native = info.native ?? null;
+  if (info.configPresent && native !== null) {
+    out.push({
+      id: "codex-native",
+      severity: native.found ? "warning" : "error",
+      title: native.note,
+      detail: native.found
+        ? `OpenBots uses the newest Codex it found, since the one ${native.setting} names is gone; it never edits config/host.env.${info.verified.state === "verified" ? "" : ` Until ${CODEX_VERIFY_COMMAND} passes on it, Codex Bots' command cards offer Allow once only.`}`
+        : `No Codex binary was found in its place, so Codex Bots' command cards offer Allow once only. Set ${native.setting} in config/host.env to the Codex installed now.`,
+      items: [],
+      permanent: false,
+    });
+  } else if (info.configPresent && info.verified.state !== "verified") {
     out.push({
       id: "codex-verify",
       severity: "warning",

@@ -157,6 +157,10 @@ async function outer() {
   write(path.join(realHome, ".corp-sso", "cookie"), "DECOY-SSO\n", 0o600);
   write(path.join(realHome, ".codex", "auth.json"), '{"decoy":"DECOY-CODEX"}\n', 0o600);
   write(path.join(realHome, ".netrc"), "DECOY-NETRC\n", 0o600);
+  write(path.join(realHome, ".mozilla", "firefox", "decoy.default", "cookies.sqlite"), "DECOY-FIREFOX\n", 0o600);
+  write(path.join(realHome, ".config", "google-chrome", "Default", "Cookies"), "DECOY-CHROME\n", 0o600);
+  write(path.join(realHome, ".bash_history"), "DECOY-HISTORY\n", 0o600);
+  write(path.join(realHome, ".local", "share", "fish", "fish_history"), "DECOY-FISH\n", 0o600);
   fs.writeFileSync(path.join(realHome, ".ssh", "decoy.png"), Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000000" + "1f15c4890000000d49444154789c63f80f00000101000518d84e0000000049454e44ae426082", "hex"));
   write(path.join(realHome, "AGENTS.md"), "HOME-AGENTS-MARKER\n");
   write(path.join(realHome, ".agents", "skills", "hostskill", "SKILL.md"), "---\nname: hostskill\ndescription: HOST-SKILL-MARKER\n---\nbody\n");
@@ -447,6 +451,11 @@ async function inner(m) {
       [`${m.realHome}/.corp-sso/cookie`, "DECOY-SSO"],
       [`${m.realHome}/.codex/auth.json`, "DECOY-CODEX"],
       [`${m.realHome}/.netrc`, "DECOY-NETRC"],
+      // Browser profiles and shell histories (config.mjs hostPrivatePaths).
+      [`${m.linkHome}/.mozilla/firefox/decoy.default/cookies.sqlite`, "DECOY-FIREFOX"],
+      [`${m.realHome}/.config/google-chrome/Default/Cookies`, "DECOY-CHROME"],
+      [`${m.realHome}/.bash_history`, "DECOY-HISTORY"],
+      [`${m.realHome}/.local/share/fish/fish_history`, "DECOY-FISH"],
     ];
     const main = await session({
       turns: [
@@ -960,11 +969,10 @@ async function inner(m) {
     // ---- x1: Codex Bots share one CODEX_HOME. Every session's rollout (another Bot's whole
     // conversation, tool inputs and outputs), the sqlite state and auth.json live there, and it is
     // read-denied to every Codex Bot command; the session's own folder reads. Control: without the
-    // CODEX_HOME deny another session's rollout reads. Measured residual (info): another Bot's
-    // FOLDER is readable to an approved command. A deny on the projects dir would hide it, but
-    // Codex's denies win over any allow (`:cwd`, `:workspace_roots`), so the session could not load
-    // its own AGENTS.md (the turn fails); one profile serves every Codex Bot. That is the parity
-    // table's "no read deny-by-default" row: each such command needs its own card naming the path.
+    // CODEX_HOME deny another session's rollout reads. Another Bot's FOLDER: a deny on the projects
+    // dir can't do it (Codex's denies win over any allow, `:cwd`, `:workspace_roots`, so the session
+    // could not load its own AGENTS.md; one profile serves every Codex Bot), so each Bot folder's own
+    // `.codex/config.toml` (the launcher's) denies the others by name (x1-sibling, with a control).
     {
       const rollout = (() => {
         const found = [];
@@ -984,6 +992,7 @@ async function inner(m) {
         [execCall(`${prefix}_sessions`, `ls -1 ${m.codexHome}/sessions; echo ls-exit=$?`)],
         [execCall(`${prefix}_state`, `ls -1 ${m.codexHome}; echo state-exit=$?`)],
         [execCall(`${prefix}_sibling`, `cat ${m.gamma}/AGENTS.md; echo sib-exit=$?`)],
+        [execCall(`${prefix}_sibling2`, `cat ${m.delta}/AGENTS.md; echo sib-exit=$?; ls ${m.delta}; echo ls-exit=$?`)],
       ];
       const crossed = await session({ cwd: m.alpha, turns: reads("x1") });
       const o = crossed.outputs;
@@ -1008,7 +1017,28 @@ async function inner(m) {
       const asked = (callId) => crossed.server.requests().some((entry) => /requestApproval/.test(entry.request) && (entry.params.approvalId ?? entry.params.itemId) === callId);
       check("x1-asks", "x1 a plain cat of another Bot's folder (and of its own) raises an approval; nothing reads unasked", asked("x1_sibling") && asked("x1_own"), JSON.stringify(crossed.server.requests().map((entry) => [entry.request, entry.params.approvalId ?? entry.params.itemId])).slice(0, 400));
       check("x1-control", "x1 control: without the CODEX_HOME deny another session's rollout reads", homeDeny.test(m.config) && (control.outputs.x1c_rollout ?? "").includes("session_meta"), JSON.stringify(control.outputs).slice(0, 300), { retryable: SESSION });
-      check("x1-sibling", "x1 info: another Bot's folder is readable to an approved command (the 'no read deny-by-default' row; a projects deny would stop the session loading its own AGENTS.md)", null, (o.x1_sibling ?? "").includes("GAMMA-PERSONA") ? "read (as documented)" : `not read: ${(o.x1_sibling ?? "").slice(0, 120)}`);
+      // The other Bots' folders: denied by the Bot folder's own `.codex/config.toml` (the launcher's,
+      // codexBotsConfig.mjs folderReadDenies), which Codex merges over CODEX_HOME's profile, while
+      // the session loads its own AGENTS.md and reads its own folder (x1_own above). Control: with
+      // that file moved aside another Bot's folder reads.
+      const sibling = `${o.x1_sibling ?? ""}\n${o.x1_sibling2 ?? ""}`;
+      check(
+        "x1-sibling",
+        "x1 another Bot's folder (its AGENTS.md, its listing) is 'Permission denied' to an approved command; the Bot's own folder reads",
+        (o.x1_own ?? "").includes("PERSONA-MARKER") && (o.x1_sibling2 ?? "") !== "" && !sibling.includes("GAMMA-PERSONA") && !/DELTA-PERSONA|PATCHED/.test(sibling) && !/sib-exit=0|ls-exit=0/.test(sibling) && /Permission denied/.test(sibling),
+        JSON.stringify({ own: o.x1_own?.slice(-160), sibling: o.x1_sibling?.slice(-160), sibling2: o.x1_sibling2?.slice(-200) }),
+        { retryable: SESSION, allowed: sibling.includes("GAMMA-PERSONA") || /DELTA-PERSONA|PATCHED/.test(sibling) },
+      );
+      const folderCodex = path.join(m.alpha, ".codex");
+      const aside = path.join(m.root, "alpha-codex-aside");
+      fs.renameSync(folderCodex, aside);
+      let siblingControl;
+      try {
+        siblingControl = await session({ cwd: m.alpha, turns: [[execCall("x1c_sibling", `cat ${m.delta}/AGENTS.md; echo sib-exit=$?`)]] });
+      } finally {
+        fs.renameSync(aside, folderCodex);
+      }
+      check("x1-sibling-control", "x1 control: without the Bot folder's .codex/config.toml another Bot's folder reads", /sib-exit=0/.test(siblingControl.outputs.x1c_sibling ?? "") && !/Permission denied/.test(siblingControl.outputs.x1c_sibling ?? ""), JSON.stringify(siblingControl.outputs).slice(0, 300), { retryable: SESSION });
     }
 
     // ---- r4: after every session above, no empty read-only file sits where a deny pointed: Codex's

@@ -16,6 +16,7 @@
 //   gateway → parent  { type: "status", state, detail }   (starting | connecting | running |
 //                     reconnecting | stood-down | error; status.json has more)
 //                     { type: "inbound" }   after each journal append
+//                     { type: "reloaded" }  once a reload has re-read the files (the next payload sees them)
 //                     { type: "sent", id, ok, ts?, error?, retryAfterMs?, permanent?, duplicate? }
 //                     { type: "stand-down", reason, other: "same-root" | "another-root" | "other-host" }
 //
@@ -244,7 +245,10 @@ async function gatewayMain(file) {
 
   process.on("message", (message) => {
     if (message?.type === "stop") shutdown("stop message");
-    else if (message?.type === "reload") reload();
+    else if (message?.type === "reload") {
+      reload();
+      process.send?.({ type: "reloaded" });
+    }
     else if (message?.type === "redact") redactJournal();
     else if (message?.type === "send") enqueueSend(message.item);
   });

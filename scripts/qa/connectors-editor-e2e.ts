@@ -249,8 +249,8 @@ try {
     until(`${q("[data-testid=sandbox-notice]")}?.textContent.includes('paused') && ${q("[data-testid=needs-sandbox]")} !== null`), // 15
     { eval: `${q(`${card("gmail")} [data-testid=grant-class][data-class=read] [data-testid=class-consequence]`)}?.textContent ?? 'none'` }, // 16
     ...photo("paused"),
-    // The Bot panel is closed at rest (simplify-v04 change 1): the chat pill opens it (a click adds no eval).
-    ...(values.shots === undefined ? [] : [{ goto: `${web}/bots/${slug}` }, { waitFor: "[data-testid=bot-pill]" }, { click: "[data-testid=bot-pill]" }, { waitFor: "[data-testid=apps-details-paused]" }, { eval: "document.querySelector('[data-testid=apps-details]')?.scrollIntoView({ block: 'start' }) ?? 'none'" }, ...photo("paused-details", { phone: false }), { goto: page }, { waitFor: "[data-testid=grant-editor]" }, { waitFor: "[data-testid=needs-sandbox]" }]),
+    // The Bot's apps summary is Bot settings › Apps (the route modal over its chat; shell design §5).
+    ...(values.shots === undefined ? [] : [{ goto: `${web}/bots/${slug}/edit?section=apps` }, { waitFor: "[data-testid=bot-settings][data-section=apps]" }, { waitFor: "[data-testid=apps-details-paused]" }, { eval: "document.querySelector('[data-testid=apps-details]')?.scrollIntoView({ block: 'start' }) ?? 'none'" }, ...photo("paused-details", { phone: false }), { goto: page }, { waitFor: "[data-testid=grant-editor]" }, { waitFor: "[data-testid=needs-sandbox]" }]),
     { click: "[data-testid=make-read-only]" },
     { sleep: 300 },
     { click: "[data-testid=save-grants]" },

@@ -1,10 +1,10 @@
 {
   "title": "Creation intro: a role summary, then a question card",
-  "description": "What a new Bot answers to open-bots' creation intro (bot-kit bots/intro.ts: bot-web sends it once, the first time the owner opens a new Bot's chat). Plays by itself for any message whose first line is [open-bots intro]. The answers go into USER.md through an approval, as a Supervised Bot's would.",
+  "description": "What a new Bot answers to open-bots' creation intro (bot-kit bots/intro.ts: bot-web sends it once, the first time the owner opens a new Bot's chat). Plays by itself for any message whose first line is [open-bots intro]; {{intro.apps}} answers the intro's apps line as it was asked (select.ts introAppsReply). The answers go into USER.md through an approval, as a Supervised Bot's would.",
   "chunkMs": 25,
   "steps": [
     {
-      "say": "Hi, I'm your new Bot. I take on the work you hand me, keep notes in MEMORY.md and learn about you in USER.md. I draft anything that leaves this machine and ask before I send, change or delete anything; I never buy things or message new people on my own.\n\n**Apps:** none yet. Gmail and Google Calendar would help most, and you can connect them in Connect apps."
+      "say": "Hi, I'm your new Bot. I take on the work you hand me, keep notes in MEMORY.md and learn about you in USER.md. I draft anything that leaves this machine and ask before I send, change or delete anything; I never buy things or message new people on my own.\n\n{{intro.apps}}"
     },
     {
       "question": "A few quick questions so I can do this well.",

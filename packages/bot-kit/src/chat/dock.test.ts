@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ApprovalAction } from "./approvals.ts";
-import { alwaysAllowLabel, decisionAnnouncement, decisionLabel, redirectsSend, splitApprovalActions, splitDecisions, waitsOnYou, type DockedRow } from "./dock.ts";
+import { alsoWaitingText, alwaysAllowLabel, decisionAnnouncement, dockAnnouncement, decisionLabel, redirectsSend, splitApprovalActions, splitDecisions, waitsOnYou, type DockedRow } from "./dock.ts";
 import type { BotFeedRow } from "./feed.ts";
 
 const row = (value: Record<string, unknown>) => value as unknown as BotFeedRow;
@@ -86,6 +86,21 @@ describe("what the dock announces", () => {
     expect(decisionAnnouncement([a, q] as never)).toBe("Change files (1 of 2)");
     expect(decisionLabel(q as never)).toBe("Offsite venue");
     expect(decisionAnnouncement([])).toBeNull();
+  });
+
+  it("the dock's live region: the front with its own place, then a card that came behind it by name", () => {
+    expect(dockAnnouncement(null, null)).toBe("");
+    expect(dockAnnouncement({ label: "Change files", position: { index: 0, count: 1 } }, null)).toBe("Waiting on you: Change files");
+    expect(dockAnnouncement({ label: "Change files", position: { index: 1, count: 3 } }, null)).toBe("Waiting on you: Change files (2 of 3)");
+    expect(dockAnnouncement({ label: "Change files", position: { index: 0, count: 2 } }, "Offsite venue")).toBe("Waiting on you: Change files (1 of 2). Also waiting: Offsite venue");
+  });
+
+  it("says what else waits behind the card in front: the next by name, then how many more", () => {
+    expect(alsoWaitingText([])).toBeNull();
+    expect(alsoWaitingText(["Edit notes/today.md"])).toBe("Edit notes/today.md");
+    expect(alsoWaitingText(["A handoff", "Change files", "Offsite venue"])).toBe("A handoff and 2 more");
+    // A room names the member asking in the label it passes.
+    expect(alsoWaitingText(["Run a command (Writer)", "Offsite venue (Ava)"])).toBe("Run a command (Writer) and 1 more");
   });
 });
 

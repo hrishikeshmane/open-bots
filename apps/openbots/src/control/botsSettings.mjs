@@ -44,7 +44,7 @@ import { ADMITTED_SIGNALS, auditSessions, configuredOptInServers, discoverConfig
 import { dropInvalidPreservedSettings, VALIDATED_KEYS } from "./settingsShape.mjs";
 import { AGENT_RULE_NAME, discoverHostAgents, discoverHostSkills, discoverNestedBotSkills, hostMemoryExcludes, SKILL_OVERRIDE_VALUES } from "./hostContext.mjs";
 import { botsPath, botsPathReadAllowed, botsPathWriteDenied, botsProviderEnvironment, botsSandboxSupport, sandboxToolsBin } from "./sandbox.mjs";
-import { agentBrowserStatus, builtInInstanceHomes, builtInInstancesStatus, pinnedSettingsStatus, readT3Settings, textGenerationStatus } from "../t3Settings.mjs";
+import { agentBrowserStatus, builtInInstanceHomes, builtInInstancesStatus, pinnedOffHistory, pinnedSettingsStatus, readT3Settings, textGenerationStatus } from "../t3Settings.mjs";
 import { claudeComputerRules, computerRoot, ensureComputerRoot, NO_COMPUTER_RULES } from "../computer/enable.mjs";
 import { claudeToolRule, COMPUTER_SERVER, CONFIRM } from "../computer/tools.mjs";
 
@@ -579,7 +579,7 @@ export function hostClaudeTempRules(paths) {
 function bashDenies(paths) {
   const prefixes = [
     "openbots",
-    "npx openbots",
+    "npx openbots", // npx-ok: a deny rule, never shown
     // The checkout's scripts that run the launcher: `npm run openbots` and its older name.
     "npm run openbots",
     "npm run -s openbots",
@@ -1636,8 +1636,12 @@ export function botsProviderInfo(paths, { env = process.env } = {}) {
      * §11e), plus T3's own `enableAgentBrowserAccess` as its settings.json has it (`agentBrowserStatus`).
      */
     agentBrowser: { allowed: false, ...agentBrowserStatus(t3Settings) },
-    /** T3's linked environments and guest sharing, which the launcher keeps off (`pinnedSettingsStatus`): `on` lists any that are on. */
-    pinnedOff: pinnedSettingsStatus(t3Settings),
+    /**
+     * T3's linked environments and guest sharing, which the launcher keeps off (`pinnedSettingsStatus`): `on` lists any
+     * that are on; `lastTurnedOffAt`, `lastKeys` and `turnedOffLastHour` when the supervisor last turned one back off
+     * (`pinnedOffHistory`, the last day).
+     */
+    pinnedOff: { ...pinnedSettingsStatus(t3Settings), ...pinnedOffHistory(paths.controlDir) },
     /**
      * T3's built-in `codex` and `claudeAgent` instances (`builtInInstancesStatus`): the launcher keeps
      * them off, each on an empty home of its own, so nothing in OpenBots' T3 runs on the user's own

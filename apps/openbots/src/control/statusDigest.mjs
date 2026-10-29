@@ -9,6 +9,7 @@ import { GuardError, readManaged } from "./fsguard.mjs";
 import { loadHandoffsKit, readLedger } from "./handoffs.mjs";
 import { heldChannelMessages } from "../channels/held.mjs";
 import { importKit } from "../kit.mjs";
+import { loadScriptClient } from "../limits/kit.mjs";
 import { readClock } from "../limits/clock.mjs";
 import { LOG_FILE } from "../notify/config.mjs";
 
@@ -25,7 +26,17 @@ const MESSAGE_READS_PER_BOT = 4;
 const loadKits = async () => ({
   status: await importKit("bot-kit/status"),
   directory: await importKit("bot-kit/bots/directory"),
+  script: await loadScriptClient(),
 });
+
+/**
+ * A chat's shell row as the digest reads it: a Codex run the launcher stopped for a failure T3
+ * couldn't read (codexTurnFailures.mjs) is that failure, not "stopped" (the row says interrupted;
+ * its chat view, when read, says what failed).
+ */
+export function digestChatRow(thread, view, script) {
+  return script.withCodexRunFailure(thread, view !== null && Array.isArray(view?.runs) ? script.codexRunFailureOfChat(view) : null);
+}
 
 /** bot.json's text per Bot (its name), as the notifier reads it. */
 function readSpecs(listing) {
@@ -113,7 +124,7 @@ export async function collectStatus({ paths, connect, limits = null, now = Date.
         const lastMessage = index < MESSAGE_READS_PER_BOT && view !== null ? newestMessage(view) : null;
         const pendingDetail = request ? await session.pendingPreview(thread.id, request.id).catch(() => null) : null;
         const pendingTarget = request && view !== null ? kits.status.cardTarget(view, request.id) : null;
-        chats.push({ ...thread, title: home ? name : thread.title, home, lastMessage, pendingDetail, pendingTarget });
+        chats.push({ ...digestChatRow(thread, view, kits.script), title: home ? name : thread.title, home, lastMessage, pendingDetail, pendingTarget });
       }
       let runsToday = null;
       if (limits !== null) {

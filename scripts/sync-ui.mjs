@@ -13,21 +13,29 @@
 //   node scripts/sync-ui.mjs diff [file…]    same, always printing full upstream diffs
 //   node scripts/sync-ui.mjs update [file…]  re-copy "copy" entries from the current pin
 //   node scripts/sync-ui.mjs accept <file…>  mark "adapted" entries as reviewed at the current pin
-//   node scripts/sync-ui.mjs add <upstream…> copy new files, e.g. components/ui/tabs.tsx
-//                                            (paths relative to apps/web/src)
+//   node scripts/sync-ui.mjs add [--at <sha>] <upstream…>
+//                                            copy new files, e.g. components/ui/tabs.tsx
+//                                            (paths relative to apps/web/src); --at copies
+//                                            from a later T3 commit than the pin (fetched)
 //   node scripts/sync-ui.mjs md              regenerate packages/bot-ui/SYNC.md
 //
 // Entry modes:
 //   copy     verbatim copy + mechanical import rewrite. Never hand-edit; `update` overwrites.
 //   adapted  hand-written port of an upstream file (e.g. lib/utils.ts without app-store
 //            imports). `check` shows upstream diffs; merge by hand, then `accept`.
+//
+// An entry recorded at a commit newer than the pin (copied ahead of a bump, `add --at`) is
+// "post-pin": `check` verifies the copy against its own commit, never reports it removed or
+// changed, and `update` leaves it until a bump reaches it.
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { capture, fail, log, repoRoot, requireSubmodule, t3Root } from "./lib/common.mjs";
+import { capture, fail, log, repoRoot, requireSubmodule, t3Root as pinnedT3Root } from "./lib/common.mjs";
 
 const UPSTREAM_ROOT = "apps/web/src";
-const PACKAGE_DIR = path.join(repoRoot, "packages", "bot-ui");
+// Tests point these at a scratch git repo and package (scripts/test/sync-ui.test.mjs).
+const t3Root = process.env.OPEN_BOTS_SYNC_UI_T3_ROOT || pinnedT3Root;
+const PACKAGE_DIR = process.env.OPEN_BOTS_SYNC_UI_PACKAGE_DIR || path.join(repoRoot, "packages", "bot-ui");
 const MANIFEST_PATH = path.join(PACKAGE_DIR, "sync-manifest.json");
 const SYNC_MD_PATH = path.join(PACKAGE_DIR, "SYNC.md");
 const DEFAULT_LOCAL_DIRS = [
@@ -67,6 +75,21 @@ function upstreamAt(sha, upstream) {
   });
 }
 
+/** The commit's committer time (seconds); a shallow fetch still has it. */
+const commitTimes = new Map();
+function commitTime(sha) {
+  if (!commitTimes.has(sha)) {
+    ensureCommit(sha);
+    commitTimes.set(sha, Number(capture("git", ["show", "-s", "--format=%ct", sha], { cwd: t3Root })));
+  }
+  return commitTimes.get(sha);
+}
+
+/** Recorded at a T3 commit newer than the pin: copied ahead of a bump. */
+function isPostPin(entry, head) {
+  return entry.commit !== head && commitTime(entry.commit) > commitTime(head);
+}
+
 function upstreamExists(sha, upstream) {
   const out = capture("git", ["cat-file", "-t", `${sha}:${UPSTREAM_ROOT}/${upstream}`], {
     cwd: t3Root,
@@ -76,6 +99,8 @@ function upstreamExists(sha, upstream) {
 }
 
 function defaultLocalFor(upstream) {
+  // apps/web/src's own top-level modules (rightPanelLayout.ts…) sit with the lib copies.
+  if (!upstream.includes("/")) return `src/lib/${upstream}`;
   for (const [prefix, local] of DEFAULT_LOCAL_DIRS) {
     if (upstream.startsWith(prefix)) return local + upstream.slice(prefix.length);
   }
@@ -86,6 +111,10 @@ const EXTENSIONS = ["", ".ts", ".tsx", "/index.ts", "/index.tsx"];
 const T3_SHARED_PREFIX = "@t3tools/shared/";
 const ADAPTER_SHARED_PREFIX = "@open-bots/t3-adapter/shared/";
 const ADAPTER_SHARED_DIR = path.join(repoRoot, "packages", "t3-adapter", "src", "shared");
+// Client-runtime modules a copy may import (pure, no runtime wiring): the adapter re-exports each.
+const T3_CLIENT_RUNTIME_PREFIX = "@t3tools/client-runtime/";
+const ADAPTER_CLIENT_RUNTIME_PREFIX = "@open-bots/t3-adapter/client-runtime/";
+const ADAPTER_CLIENT_RUNTIME_DIR = path.join(repoRoot, "packages", "t3-adapter", "src", "client-runtime");
 
 /** Rewrites `~/…` and relative imports of an upstream file to point at our local copies. */
 function transform(source, entry, manifest, sha) {
@@ -103,8 +132,14 @@ function transform(source, entry, manifest, sha) {
       t3Missing.push(`${specifier} (add packages/t3-adapter/src/shared/${name}.ts re-exporting it)`);
       return specifier;
     }
+    if (specifier.startsWith(T3_CLIENT_RUNTIME_PREFIX)) {
+      const name = specifier.slice(T3_CLIENT_RUNTIME_PREFIX.length);
+      if (fs.existsSync(path.join(ADAPTER_CLIENT_RUNTIME_DIR, `${name}.ts`))) return `${ADAPTER_CLIENT_RUNTIME_PREFIX}${name}`;
+      t3Missing.push(`${specifier} (add packages/t3-adapter/src/client-runtime/${name}.ts re-exporting it, if it is pure)`);
+      return specifier;
+    }
     if (specifier.startsWith("@t3tools/")) {
-      t3Missing.push(`${specifier} (only @t3tools/shared re-exports are supported; port the file as "adapted")`);
+      t3Missing.push(`${specifier} (only @t3tools/shared and client-runtime re-exports are supported; port the file as "adapted")`);
       return specifier;
     }
     if (specifier.startsWith("~/")) target = specifier.slice(2);
@@ -173,13 +208,24 @@ function check({ printDiffs, args }) {
   const head = headCommit();
   let changed = 0;
   let edited = 0;
+  let ahead = 0;
+  let missing = 0;
   for (const entry of selectEntries(manifest, args)) {
-    if (!upstreamExists(head, entry.upstream)) {
+    ensureCommit(entry.commit);
+    if (isPostPin(entry, head)) {
+      ahead += 1;
+      if (!upstreamExists(entry.commit, entry.upstream)) {
+        missing += 1;
+        log(`MISSING at its recorded commit: ${entry.upstream} @ ${entry.commit.slice(0, 10)} (local ${entry.local})`);
+        continue;
+      }
+      log(`POST-PIN: ${entry.upstream} [${entry.mode}] @ ${entry.commit.slice(0, 10)}, newer than the pin; checked against that commit`);
+    } else if (!upstreamExists(head, entry.upstream)) {
       log(`REMOVED upstream: ${entry.upstream} (local ${entry.local})`);
       changed += 1;
       continue;
     }
-    const diff = entry.commit === head ? "" : upstreamDiff(entry, entry.commit, head);
+    const diff = entry.commit === head || isPostPin(entry, head) ? "" : upstreamDiff(entry, entry.commit, head);
     if (diff) {
       changed += 1;
       log(`CHANGED upstream: ${entry.upstream} [${entry.mode}] since ${entry.commit.slice(0, 10)}`);
@@ -194,16 +240,23 @@ function check({ printDiffs, args }) {
     }
   }
   log(
-    `${manifest.files.length} file(s) tracked; ${changed} changed upstream, ${edited} hand-edited. ` +
+    `${manifest.files.length} file(s) tracked; ${changed} changed upstream, ${edited} hand-edited` +
+      (ahead > 0 ? `, ${ahead} post-pin` : "") +
+      (missing > 0 ? `, ${missing} missing at their commit` : "") +
+      ". " +
       (changed > 0 ? "Run `npm run sync-ui -- update` (copies) and merge adapted files by hand." : ""),
   );
-  return { changed, edited };
+  return { changed, edited: edited + missing };
 }
 
 function update(args) {
   const manifest = readManifest();
   const head = headCommit();
   for (const entry of selectEntries(manifest, args)) {
+    if (isPostPin(entry, head)) {
+      log(`keep ${entry.local}: recorded at ${entry.commit.slice(0, 10)}, newer than the pin`);
+      continue;
+    }
     if (entry.mode !== "copy") {
       if (entry.commit !== head && upstreamDiff(entry, entry.commit, head)) {
         log(`skip ${entry.local}: adapted; merge by hand, then \`sync-ui accept ${entry.local}\``);
@@ -229,20 +282,30 @@ function accept(args) {
   writeManifest(manifest);
 }
 
-function add(args) {
+function add(rawArgs) {
+  const at = rawArgs.indexOf("--at");
+  const args = at === -1 ? rawArgs : rawArgs.filter((_arg, index) => index !== at && index !== at + 1);
   if (args.length === 0) fail("add needs upstream paths relative to apps/web/src");
   const manifest = readManifest();
   const head = headCommit();
+  let source = head;
+  if (at !== -1) {
+    const requested = rawArgs[at + 1];
+    if (!requested || !/^[0-9a-f]{7,40}$/.test(requested)) fail("add --at needs a T3 commit sha");
+    ensureCommit(requested);
+    source = capture("git", ["rev-parse", `${requested}^{commit}`], { cwd: t3Root });
+    if (source !== head && commitTime(source) < commitTime(head)) fail(`--at ${requested} is older than the pin; add from the pin instead`);
+  }
   const added = [];
   for (const upstream of args) {
-    if (!upstreamExists(head, upstream)) fail(`${UPSTREAM_ROOT}/${upstream} does not exist at ${head}`);
+    if (!upstreamExists(source, upstream)) fail(`${UPSTREAM_ROOT}/${upstream} does not exist at ${source}`);
     if (manifest.files.some((file) => file.upstream === upstream)) continue;
-    const entry = { upstream, local: defaultLocalFor(upstream), mode: "copy", commit: head };
+    const entry = { upstream, local: defaultLocalFor(upstream), mode: "copy", commit: source };
     manifest.files.push(entry);
     added.push(entry);
   }
   // Transform after registering everything so files added together can import each other.
-  for (const entry of added) writeLocal(entry, transform(upstreamAt(head, entry.upstream), entry, manifest, head));
+  for (const entry of added) writeLocal(entry, transform(upstreamAt(source, entry.upstream), entry, manifest, source));
   writeManifest(manifest);
   log(`added ${added.map((entry) => entry.local).join(", ") || "nothing new"}`);
 }
@@ -259,8 +322,9 @@ function writeSyncMd(manifest) {
 Generated by \`scripts/sync-ui.mjs\` from \`sync-manifest.json\`. Do not edit by hand.
 
 We never import from T3's \`apps/web\`. The UI primitives we reuse are copied here with
-their \`~/…\` imports rewritten to relative paths, and \`@t3tools/shared/<x>\` rewritten to
-\`@open-bots/t3-adapter/shared/<x>\` (the adapter is the only importer of T3 packages).
+their \`~/…\` imports rewritten to relative paths, and \`@t3tools/shared/<x>\` and
+\`@t3tools/client-runtime/<x>\` rewritten to \`@open-bots/t3-adapter/shared/<x>\` and
+\`@open-bots/t3-adapter/client-runtime/<x>\` (the adapter is the only importer of T3 packages).
 
 - **copy**: verbatim copy plus the import rewrite. Never edit these files. To change
   behavior, wrap the component in a new file next to it.
@@ -271,6 +335,10 @@ their \`~/…\` imports rewritten to relative paths, and \`@t3tools/shared/<x>\`
 After every T3 bump, run \`npm run sync-ui\` to list the upstream changes, then
 \`npm run sync-ui -- update\` to refresh the copies.
 
+A file newer than the pin is copied with \`npm run sync-ui -- add --at <T3 commit> <path>\`. Its
+entry is "post-pin": \`check\` verifies it against its own commit and \`update\` keeps it until a
+bump reaches that commit.
+
 | Local file | Upstream (T3 Code) | Mode | T3 commit | Note
 | --- | --- | --- | --- | ---
 ${rows}
@@ -278,7 +346,7 @@ ${rows}
   fs.writeFileSync(SYNC_MD_PATH, body);
 }
 
-requireSubmodule();
+if (!process.env.OPEN_BOTS_SYNC_UI_T3_ROOT) requireSubmodule();
 const [command = "check", ...args] = process.argv.slice(2);
 switch (command) {
   case "check": {

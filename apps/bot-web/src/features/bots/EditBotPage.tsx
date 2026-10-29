@@ -1,9 +1,9 @@
 /**
- * `/bots/$slug/edit`: the same form as create, plus the Bot's lifecycle (hide, duplicate, export,
- * delete). Saving writes the persona files through T3's `projects.writeFile` (the owner writes;
- * the agent can't) and the placement through the control API.
+ * Bot settings › Profile (`/bots/$slug/edit`): the same form as create, plus the Bot's lifecycle
+ * (hide, duplicate, export, delete). Saving writes the persona files through T3's
+ * `projects.writeFile` (the owner writes; the agent can't) and the placement through the control API.
  *
- *   /bots/$slug/duplicate, /bots/$slug/delete   the same page with that dialog open (the palette
+ *   /bots/$slug/duplicate, /bots/$slug/delete   the same modal with that dialog open (the palette
  *                                               commands land here; closing it goes back to /edit)
  */
 import { useAtomValue } from "@effect/atom-react";
@@ -44,15 +44,18 @@ import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { toast } from "~/lib/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { CODEX_BOTS_INSTANCE_ID, type EnvironmentId } from "@open-bots/t3-adapter";
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { CopyIcon, EllipsisIcon, EyeIcon, EyeOffIcon, FileDownIcon, FileWarningIcon, MessageCircleIcon, ShieldAlertIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
+import { useNavigate, useRouter } from "@tanstack/react-router";
+import { CopyIcon, EllipsisIcon, EyeIcon, EyeOffIcon, FileDownIcon, FileWarningIcon, ShieldAlertIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { PageHeader } from "../../app/shell/PageHeader";
-import { WorkspacePageContainer } from "@open-bots/bot-ui/components/WorkspacePageContainer";
+import type { DetailsSectionProps } from "../../app/registry/types";
+import { closeAppModal } from "../../app/shell/appModal";
+import { IdentitySection } from "../details/IdentitySection";
+import { useBotSettingsIntent } from "./botSettings";
+import { baselineAfterMove, formSnapshot, useUnsavedGuard } from "./UnsavedGuard";
 import { CREATED_WITH } from "../../app/version";
 import { t3 } from "../../connection/client";
-import { launcherControlClient } from "../../connection/control";
+import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
 import { PHONE_DIALOG, PHONE_HIT, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
 import { useShellState } from "../../connection/hooks";
 import { runCommand } from "../../lib/commands";
@@ -79,52 +82,50 @@ import { useBotProviderChoices } from "./providers";
 
 export type EditIntent = "duplicate" | "delete" | null;
 
-export function EditBotPage(props: { readonly intent?: EditIntent }) {
-  const { slug } = useParams({ strict: false }) as { slug: string };
+/**
+ * "{Name} settings › Profile" (features/bots/BotSettingsPage.tsx): the edit form, then the Bot's
+ * lifecycle (Hide, Duplicate, Export, Delete) in the "⋯" at its foot. `intent` opens Duplicate or
+ * Delete (`/bots/$slug/duplicate`, `/bots/$slug/delete`: the same modal at Profile).
+ */
+export function BotProfileSettings(props: { readonly slug: string; readonly intent?: EditIntent }) {
+  const { slug } = props;
   const { directory, record } = useBotRecord(slug);
-  const name = record?.spec?.name ?? slug;
   // A repaired bot.json, once saved, makes the record valid and this page swaps the repair view
   // for the plain form: it opens saying "Saved" (B12).
   const [repairSaved, setRepairSaved] = useState(false);
   return (
-    <>
-      <PageHeader
-        actions={
-          <>
-            {record?.homeThread ? (
-              <Button className={PHONE_TAP} render={<Link params={{ slug }} to="/bots/$slug" />} size="sm" variant="ghost">
-                <MessageCircleIcon /> Chat
-              </Button>
-            ) : null}
-            {record?.spec ? <EditActionsMenu directory={directory} record={record} /> : null}
-          </>
-        }
-        // The folder is plumbing (calm-ui §1.8): the title's tooltip has it.
-        title={record ? <span title={record.workspaceRoot}>{`Edit ${name}`}</span> : "Edit Bot"}
-      />
-      {/* T3's page container (WorkspacePageContainer), scrolling under the header. */}
-      <div className="topbar-scroll-fade min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <WorkspacePageContainer>
-        <DirectoryGate directory={directory}>
-          {record?.spec ? (
-            // A Bot deleted and made again elsewhere (a new project) is a new form.
-            <EditForm directory={directory} intent={props.intent ?? null} key={`${record.slug}:${record.project?.id ?? ""}`} record={record} startSaved={repairSaved} />
-          ) : record?.project && record.specProblem !== null ? (
-            <InvalidSpec directory={directory} intent={props.intent ?? null} key={`${record.slug}:${record.project.id}`} onSaved={() => setRepairSaved(true)} record={record} />
-          ) : directory.status === "loading" ? null : (
-            <Notice title={record ? "This Bot's bot.json can't be read" : `No Bot called “${slug}”`}>
-              {record?.specProblem ?? "It may have been deleted, or it lives on another server."}
-            </Notice>
-          )}
-        </DirectoryGate>
-        </WorkspacePageContainer>
-      </div>
-    </>
+    <DirectoryGate directory={directory}>
+      {record?.spec ? (
+        // A Bot deleted and made again elsewhere (a new project) is a new form.
+        <EditForm directory={directory} intent={props.intent ?? null} key={`${record.slug}:${record.project?.id ?? ""}`} record={record} startSaved={repairSaved} />
+      ) : record?.project && record.specProblem !== null ? (
+        <InvalidSpec directory={directory} intent={props.intent ?? null} key={`${record.slug}:${record.project.id}`} onSaved={() => setRepairSaved(true)} record={record} />
+      ) : directory.status === "loading" ? null : (
+        <Notice title={record ? "This Bot's bot.json can't be read" : `No Bot called “${slug}”`}>
+          {record?.specProblem ?? "It may have been deleted, or it lives on another server."}
+        </Notice>
+      )}
+      {record?.spec ? (
+        // Its folder is plumbing (calm-ui §1.8): the foot's tooltip has it.
+        <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground" data-testid="profile-foot" title={record.workspaceRoot}>
+          Hide, duplicate, export or delete
+          <EditActionsMenu directory={directory} record={record} />
+        </div>
+      ) : null}
+    </DirectoryGate>
   );
 }
 
+/** Bot settings › Profile: the form on the computer; a phone's token sees the profile (its edits are the computer's). */
+export function ProfileSection(props: DetailsSectionProps) {
+  const intent = useBotSettingsIntent();
+  const phone = useIsPhoneCredential();
+  const slug = props.selection.kind === "bot" ? props.selection.slug : "";
+  return phone ? <IdentitySection selection={props.selection} /> : <BotProfileSettings intent={intent} slug={slug} />;
+}
+
 /**
- * Hide, Duplicate, Export and Delete in the header's "⋯" (simplify-v04 change 8; the roster's row
+ * Hide, Duplicate, Export and Delete in Profile's "⋯" (simplify-v04 change 8; the roster's row
  * menu has them too). Duplicate and Delete are this page's intents (their dialogs); Delete keeps its
  * type-the-name confirm.
  */
@@ -282,7 +283,7 @@ function EditForm(props: {
   readonly directory: BotDirectory;
   readonly record: BotRecord;
   readonly intent: EditIntent;
-  /** After a successful save (the repair view lifts it, see EditBotPage). */
+  /** After a successful save (the repair view lifts it, see BotProfileSettings). */
   readonly onSaved?: () => void;
   /** Open showing "Saved" (a repaired bot.json was just saved). */
   readonly startSaved?: boolean;
@@ -290,11 +291,14 @@ function EditForm(props: {
   const { directory, record } = props;
   const spec = record.spec!;
   const navigate = useNavigate();
+  const router = useRouter();
   const providers = useBotProviderChoices(directory.environmentId);
   const fallbackModel = modelOf(record) ?? providers.defaultModel ?? { instanceId: "", model: "" };
   const [draft, setDraft] = useState<BotDraft>(() => draftFromBot(spec, record.state, fallbackModel));
   // The Bot's reading voice (BotState voice; null: the default voice), saved with the rest.
   const [voice, setVoice] = useState<BotVoice | null>(() => record.state?.voice ?? null);
+  // What was saved (or loaded): leaving with anything else asks first (UnsavedGuard).
+  const [baseline, setBaseline] = useState(() => formSnapshot({ draft, voice }));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(props.startSaved === true);
@@ -322,8 +326,11 @@ function EditForm(props: {
     const target = botsInstanceModel(info?.providers ?? [], providers.proven);
     const result = await moveBotProvider({ environmentId: directory.environmentId, control, record, model: target });
     setMoving(false);
-    if (result.ok) setDraft((current) => ({ ...current, model: target }));
-    else setError(result.error);
+    if (result.ok) {
+      setDraft((current) => ({ ...current, model: target }));
+      // Saved by the move: not an unsaved edit (review G2 R3).
+      setBaseline((saved) => baselineAfterMove(saved, target));
+    } else setError(result.error);
   };
   const longSection = overlongSection(record.state);
   const folder = useFolderCheck(directory.environmentId, record);
@@ -345,13 +352,16 @@ function EditForm(props: {
     if (record.botJsonIntegrity === shownIntegrity.current) return;
     shownIntegrity.current = record.botJsonIntegrity;
     if (record.botJsonIntegrity === ownWrite.current || record.spec === null) return;
-    setDraft(draftFromBot(record.spec, record.state, fallbackModel));
+    const fresh = draftFromBot(record.spec, record.state, fallbackModel);
+    setDraft(fresh);
+    setBaseline(formSnapshot({ draft: fresh, voice }));
     setReviewed(false);
     setSaved(false);
     // Only a new bot.json resets the form.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [record.botJsonIntegrity]);
 
+  const guard = useUnsavedGuard(!saving && formSnapshot({ draft, voice }) !== baseline, spec.name);
   const setIntent = (intent: EditIntent) => navigate({ to: `/bots/${record.slug}/${intent ?? "edit"}`, replace: true });
 
   const save = async (toSave: BotDraft = draft) => {
@@ -366,6 +376,7 @@ function EditForm(props: {
       if (result.ok) {
         // What was saved has no hidden characters (planEdit strips them): the fields match it now.
         setDraft((current) => (current === toSave ? withoutHiddenChars(current) : current));
+        setBaseline(formSnapshot({ draft: withoutHiddenChars(toSave), voice }));
         setSaved(true);
         setSavedRestart(result.value.sessions);
         props.onSaved?.();
@@ -491,7 +502,7 @@ function EditForm(props: {
           ) : null
         }
       >
-        <Button className={PHONE_TAP} render={<Link params={{ slug: record.slug }} to="/bots/$slug" />} size="sm" variant="ghost">
+        <Button className={PHONE_TAP} onClick={() => closeAppModal(router)} size="sm" type="button" variant="ghost">
           Cancel
         </Button>
         <Button className={PHONE_TAP} data-testid="save-bot" disabled={saving || needsReview || providerProblem !== null} type="submit">
@@ -502,6 +513,7 @@ function EditForm(props: {
       </ActionBar>
     </form>
     {/* Outside the form: React events bubble through portals, and ⌘↩ here must not save the form. */}
+    {guard.dialog}
     <DuplicateDialog directory={directory} onOpenChange={(open) => void setIntent(open ? "duplicate" : null)} open={props.intent === "duplicate"} record={record} />
     <DeleteDialog directory={directory} onOpenChange={(open) => void setIntent(open ? "delete" : null)} open={props.intent === "delete"} record={record} />
     </>
@@ -728,10 +740,6 @@ function DeleteDialog(props: { readonly directory: BotDirectory; readonly record
   );
 }
 
-/** `/bots/$slug/duplicate`: the edit page with the duplicate dialog open. */
-export const DuplicateBotPage = () => <EditBotPage intent="duplicate" />;
-/** `/bots/$slug/delete`: the edit page with the typed delete confirmation open. */
-export const DeleteBotPage = () => <EditBotPage intent="delete" />;
 
 /** What deleting a Bot's folder would remove (the control API walks it), while the dialog is open. */
 function useFolderInfo(slug: string, open: boolean): BotFolderInfo | null {

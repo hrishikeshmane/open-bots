@@ -5,6 +5,10 @@ on:
     branches: [main, "build/**"]
   pull_request:
 
+# Least privilege: the jobs only read the repo (sec-beta P3).
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest

@@ -5,6 +5,7 @@
  * the Bot folder.
  *
  *   botChats(input)                    home, side chats (newest activity first) and archived
+ *   newestChatFirst(a, b)              that order: activity by the minute, then the newest made, then id
  *   routineRunCandidates(input)        threads worth asking which routine started them
  *   groupChats(chats, routines)        the owner's own chats, one group per routine's runs, one of handoffs
  *   handoffChatThreads(records, bot)   the chats the ledger says a handoff (or an answer) ran in
@@ -98,6 +99,24 @@ function chatOf(thread: ThreadSummary, home: boolean, archived: boolean, routine
 /** `chatOf`, marking an earlier home chat (it ran no routine of its own: never a run's chat). */
 const withEarlier = (chat: BotChat, earlier: ReadonlySet<string>): BotChat => (earlier.has(chat.threadId) ? { ...chat, earlier: true, routineId: null } : chat);
 
+/** An ISO time's minute (the list shows minutes), or the text itself when it doesn't parse. */
+const minuteOf = (iso: string): number | string => {
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? Math.floor(ms / 60_000) : iso;
+};
+
+/**
+ * Newest activity first, by the minute the list shows; within one minute, the newest made first,
+ * then by id (QA alpha.12 design note: chats made in the same minute listed in no visible order).
+ */
+export function newestChatFirst(a: BotChat, b: BotChat): number {
+  const [left, right] = [minuteOf(a.activityAt), minuteOf(b.activityAt)];
+  if (left !== right) return left < right ? 1 : -1;
+  const [madeA, madeB] = [a.thread.createdAt, b.thread.createdAt];
+  if (madeA !== madeB) return madeA < madeB ? 1 : -1;
+  return a.threadId.localeCompare(b.threadId);
+}
+
 export function botChats(input: {
   readonly projectId: string | null;
   readonly homeThreadId: string | null;
@@ -121,7 +140,7 @@ export function botChats(input: {
   const handoffs = input.handoffThreads ?? new Map<string, string>();
   const mine = input.threads.filter((thread) => thread.projectId === input.projectId);
   const homeThread = mine.find((thread) => thread.id === input.homeThreadId) ?? null;
-  const newest = (a: BotChat, b: BotChat) => (a.activityAt < b.activityAt ? 1 : a.activityAt > b.activityAt ? -1 : a.threadId.localeCompare(b.threadId));
+  const newest = newestChatFirst;
   const chats = mine.filter((thread) => thread.id !== input.homeThreadId).map((thread) => withEarlier(chatOf(thread, false, false, routines, made, runRoutines, handoffs), earlier)).toSorted(newest);
   const archived = (input.archivedThreads ?? [])
     .filter((thread) => thread.projectId === input.projectId && thread.id !== input.homeThreadId)
@@ -192,7 +211,7 @@ export function groupChats(
     if (chat.routineId === null) own.push(chat);
     else byRoutine.set(chat.routineId, [...(byRoutine.get(chat.routineId) ?? []), chat]);
   }
-  const newest = (a: BotChat, b: BotChat) => (a.activityAt < b.activityAt ? 1 : a.activityAt > b.activityAt ? -1 : a.threadId.localeCompare(b.threadId));
+  const newest = newestChatFirst;
   const groups = [...byRoutine.entries()].map(([routineId, list]): RoutineChatGroup => {
     const runs = list.toSorted(newest);
     const named = routines.find((routine) => routine.id === routineId)?.title;

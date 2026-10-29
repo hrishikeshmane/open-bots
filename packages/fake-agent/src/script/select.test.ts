@@ -14,6 +14,7 @@ describe("bundled scripts", () => {
 
   it("are all valid, titled and have at least one qa run", () => {
     expect(listings.map((listing) => listing.name)).toEqual([
+      "ack",
       "app-reconnect",
       "app-request",
       "approval",
@@ -122,6 +123,22 @@ describe("selectScript", () => {
     // Only the first line counts: quoting it is an ordinary message.
     expect(selectScript("What is [open-bots intro]?", { dirs: bundled }).name).toBe("echo");
     expect(selectScript("[open-bots intro] please", { dirs: bundled }).name).toBe("echo");
+  });
+
+  it("answers the intro's apps line as it was asked ({{intro.apps}}: no promise where apps can't run)", () => {
+    const ask = (apps: string) => `[open-bots intro]\nThis message is from OpenBots.\n\n1. **Your role**, in 1–2 short sentences.\n2. **Your apps**: ${apps}\n3. **2–3 short questions**`;
+    const vars = (apps: string) => selectScript(ask(apps), { dirs: bundled }).vars["intro.apps"];
+    expect(vars("you have none yet. Say so, and name the ones that would help most (Gmail): the owner connects them in Connect apps.")).toBe("**Apps:** none yet. Gmail would help most, and you can connect them in Connect apps.");
+    const oldHost = vars("you have none yet. Say so. Apps can't run on this computer, so promise none: say in one line what you do without them (for example: plan trips with the owner and keep one page per trip from the bookings they paste in), and that apps can be added later in Connect apps, from another computer that can run them.");
+    expect(oldHost).toBe("**Apps:** none, this computer can't run them. Without them I can plan trips with you and keep one page per trip from the bookings you paste in. You can add apps later in Connect apps, from another computer that can run them.");
+    expect(vars("OpenBots gave you Gmail (read). Name them in one line, only ones whose tools you actually have; say if one seems missing.")).toBe("**Apps:** Gmail (read).");
+    expect(vars("you have none. Say so in a few words.")).toBe("**Apps:** none yet.");
+    expect(vars("you have none yet. Say so. Apps can't run on this computer, so promise none: say in one line what you do without them (for example: help with whatever the owner asks, from what they share in the chat), and that apps can be added later in Connect apps, from another computer that can run them.")).toContain("Without them I can help with whatever you ask, from what you share in the chat.");
+    // No apps item (Codex): nothing.
+    expect(selectScript("[open-bots intro]\n1. **Your role**", { dirs: bundled }).vars["intro.apps"]).toBe("");
+    const say = selectScript(ask("you have none. Say so in a few words."), { dirs: bundled }).ops[0];
+    expect(say).toMatchObject({ op: "say" });
+    expect(JSON.stringify(say)).toContain("{{intro.apps}}");
   });
 
   it("answers the launcher's Describe a Bot turn (first line [open-bots describe]) with one JSON draft, whatever the default", () => {

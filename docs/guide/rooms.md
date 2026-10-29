@@ -4,7 +4,7 @@ A room is one conversation with 2 to 6 of your Bots. Ask once, and the right Bot
 Each one still works in its own folder and asks before it acts.
 
 <p>
-  <img src="../showcase/room-1440-dark.png" width="560" alt="A room called Offsite: you ask Research Analyst and Expense Manager about Lisbon, each answers in turn, then Chief of Staff, the lead, answers a message that names nobody and works on the next; under the composer, 33k of the 1M daily budget used">
+  <img src="../showcase/room-1440-dark.png" width="560" alt="A room called Offsite: you ask Research Analyst and Expense Manager about Lisbon, each answers in turn, then Chief of Staff, the lead, answers a message that names nobody and works on the next; the panel lists the members; under the composer, it sends after Chief of Staff finishes, 33k of 1M tokens used today">
   <img src="../showcase/phone-room-390-dark.png" width="160" alt="The same room on a phone">
 </p>
 
@@ -12,7 +12,7 @@ Each one still works in its own folder and asks before it acts.
 
 A room needs at least 2 Bots: **New room** shows on the New Bot page once you have two.
 
-1. Open **New Bot** (the **+** at the top of the sidebar) and pick **New room**, below the
+1. Open **New Bot** (the **+** next to Search at the top of the sidebar) and pick **New room**, below the
    templates. Or press Ctrl+K (⌘K on a Mac) and pick **New room…**.
 2. Give it a name and, if you like, what it's for.
 3. Pick 2 to 6 Bots, and mark one as the **Lead**.
@@ -29,7 +29,7 @@ A room shows in the sidebar, under your Bots.
 - **`@everyone`** wakes every Bot in the room, the lead last.
 - **Reply** on a Bot's message wakes only that Bot.
 - The line under the composer says where your message goes ("Goes to Research Analyst and
-  Expense Manager") and about how much of today's budget it will use. A message sent while a Bot works waits its turn ("Goes after …").
+  Expense Manager") and about how much of today's budget it will use. A message sent while a Bot works waits its turn ("Sends after … finishes").
 - A Bot with nothing new to add stays quiet.
 - A Bot can pass part of the task to another Bot in the room, without a tap. Each message gets
   two rounds. Then the room waits for you.

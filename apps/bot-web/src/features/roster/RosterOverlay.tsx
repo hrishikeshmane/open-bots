@@ -3,6 +3,7 @@
  * fresh for shortcuts and palette commands whatever is on screen, and renders the dialogs those
  * commands open: the shortcut sheet, the Stop all confirmation, the new-section and tag prompt.
  * (Toasts are T3's, mounted in app/App.tsx.) It builds the roster without previews (previews.ts).
+ * It also holds the announcer for Bots off screen (RosterAnnouncer).
  */
 import {
   AlertDialog,
@@ -25,6 +26,7 @@ import { PHONE_DIALOG, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
 import { stopAllRooms } from "../../lib/rooms";
 import { moveToSection, setTag, stopBots } from "./actions";
 import { RosterAvatar } from "./parts";
+import { RosterAnnouncer } from "./RosterAnnouncer";
 import { ShortcutSheet } from "./ShortcutSheet";
 import { stopAllPrompt, textPrompt, useStopAllPrompt, useTextPrompt } from "./ui";
 import { publishRoster, useRoster, useRosterSnapshot } from "./useRoster";
@@ -37,6 +39,7 @@ export function RosterOverlay() {
   useEffect(() => publishRoster({ ...roster, navOrder }), [roster, navOrder]);
   return (
     <>
+      <RosterAnnouncer roster={roster} />
       <ShortcutSheet />
       <StopAllDialog />
       <TextPromptDialog />

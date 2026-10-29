@@ -40,7 +40,7 @@ import { createDeviceSessions } from "./remote/deviceSessions.mjs";
 import { createRemoteManager } from "./remote/manager.mjs";
 import { runTailscale } from "./remote/tailscale.mjs";
 import { SERVER_ENV } from "./runtime.mjs";
-import { pinSettingsOff } from "./t3Settings.mjs";
+import { pinSettingsTick } from "./t3Settings.mjs";
 import { createServerGuard, guardedSession } from "./serverGuard.mjs";
 
 // T3, Executor and everything they start create owner-only files (fresh-install QA FI-15).
@@ -214,16 +214,8 @@ setInterval(rotate, ROTATE_EVERY_MS).unref();
 // T3's links to other machines and guest sharing stay off while we run (the start writes them off;
 // T3's own settings page can turn them back on): checked every minute, written back off at once.
 const PIN_SETTINGS_EVERY_MS = 60_000;
-const pinSettings = () => {
-  const file = config.control?.paths?.t3SettingsFile;
-  if (!file) return;
-  try {
-    const off = pinSettingsOff(file);
-    if (off.length > 0) note(`turned ${off.join(" and ")} off again in the server's settings (OpenBots keeps them off)`);
-  } catch (error) {
-    note(`could not check the server's pinned settings: ${error.message}`);
-  }
-};
+// Readiness shows when (Diagnostics, Safety), how often (Home, from 3 in an hour) and a pin that fails (restart).
+const pinSettings = () => pinSettingsTick({ file: config.control?.paths?.t3SettingsFile, controlDir: config.control?.paths?.controlDir ?? null, note });
 setInterval(pinSettings, PIN_SETTINGS_EVERY_MS).unref();
 
 fs.writeFileSync(config.pidFile, `${process.pid}\n`);

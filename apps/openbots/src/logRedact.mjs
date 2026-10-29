@@ -12,11 +12,24 @@ const BLOCKS = /[▀-▟]/gu;
 /** A QR code row: block characters and spaces only, at least a few blocks. */
 const isQrRow = (line) => /^[\s▀-▟]+$/u.test(line) && (line.match(BLOCKS)?.length ?? 0) >= 4;
 
+/** The keys whose value is a secret wherever it shows: a link's parameter, a JSON or logged object's field. */
+const SECRET_KEYS = "token|controlToken|controlTicket|pairingToken|bearerToken|access_token|refresh_token|credential|code|secret";
+/** The same as an object's field, but `code` (an error's `code: 'ENOENT'` is what a bug report needs). */
+const SECRET_FIELDS = SECRET_KEYS.replace("|code|", "|");
+
 /** One log line with every secret value replaced by `[redacted]` (the banner's fields, then bot-kit `secrets`' credentials). */
 export function redactLogLine(line) {
   const fields = String(line)
     .replace(/(\b(?:token|pairing code|credential)\s*:\s*)\S+/giu, "$1[redacted]")
-    .replace(/([#?&](?:token|controlToken|credential|code|secret)=)[^&\s"'<>]+/giu, "$1[redacted]");
+    .replace(new RegExp(`([#?&](?:${SECRET_KEYS})=)[^&\\s"'<>]+`, "giu"), "$1[redacted]")
+    // The same link URL-encoded inside another one (`%23token%3D…%26…`).
+    .replace(new RegExp(`((?:%23|%3F|%26)(?:${SECRET_KEYS})%3D)(?:(?!%26)[^&\\s"'<>])+`, "giu"), "$1[redacted]")
+    // A JSON or logged object's field: `"controlToken":"…"`, `controlToken: '…'`.
+    .replace(new RegExp(`((?:"|'|\\b)(?:${SECRET_FIELDS})(?:"|')?\\s*:\\s*)("|')(?:\\\\.|(?!\\2).)*\\2`, "giu"), "$1$2[redacted]$2")
+    // A cookie header: every name=value it carries.
+    .replace(/(\b(?:set-)?cookie\s*:\s*)[^\n]+/giu, "$1[redacted]")
+    // A device's launcher token (control/devices.mjs `obd_<id>.<secret>`).
+    .replace(/\bobd_dev_[0-9a-f]{16}\.[A-Za-z0-9_-]{20,}/gu, "obd_[redacted]");
   return secrets.redactSecrets(secrets.redactBearer(fields));
 }
 
@@ -115,4 +128,37 @@ export function serverLogText(text) {
   }
   if (hidden > 0) lines.push(`(${hidden} ${hidden === 1 ? "line" : "lines"} of internal ids left out: \`logs --raw\` shows the log as written)`);
   return lines.join("\n");
+}
+
+// What a tester pastes into a public bug report (`openbots status`, `openbots logs`; docs/beta.md):
+// the home folder as `~` (a login name is often a person's name), another user's home as
+// `/home/<user>`, this computer's name and any tailnet name as placeholders, then every secret as
+// above. `status --json` stays exact: scripts and `openbots connect` read it.
+const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A tailnet address (`box.tail1234.ts.net`, a MagicDNS name). */
+const TAILNET_NAME = /\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.ts\.net\b/giu;
+/** Another account's home (`/home/ana`, `/Users/ana`, `/local/home/ana`). */
+const OTHER_HOME = /(\/(?:home|Users))\/(?!<user>)[^/\s'"`:;,)]+/gu;
+
+/**
+ * Text safe to share: `homes` (both spellings of the home dir, e.g. a symlinked one) become `~`,
+ * other homes `/home/<user>`, `hostnames` (whole words, 4+ characters, never `localhost`) and
+ * tailnet names placeholders, and secrets `[redacted]` (redactLog).
+ */
+export function redactShared(text, { homes = [], hostnames = [] } = {}) {
+  let out = redactLog(text);
+  for (const home of [...new Set(homes.filter((dir) => typeof dir === "string" && dir.length > 1))].sort((a, b) => b.length - a.length)) {
+    out = out.replace(new RegExp(`${escape(home.replace(/\/+$/, ""))}(?=$|[/\\s'"\`:;,)])`, "gmu"), "~");
+  }
+  out = out.replace(OTHER_HOME, "$1/<user>").replace(TAILNET_NAME, "<tailnet name>");
+  const names = new Set();
+  for (const name of hostnames) {
+    if (typeof name !== "string") continue;
+    names.add(name);
+    names.add(name.split(".")[0]);
+  }
+  for (const name of [...names].filter((n) => n.length >= 4 && n.toLowerCase() !== "localhost").sort((a, b) => b.length - a.length)) {
+    out = out.replace(new RegExp(`(?<![\\w.-])${escape(name)}(?![\\w-])`, "giu"), "<this computer>");
+  }
+  return out;
 }

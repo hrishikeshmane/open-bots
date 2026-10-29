@@ -745,6 +745,8 @@ export function createHandoffWorker({
     const run = chat.runs.find((candidate) => candidate.id === record.delivery?.runId);
     if (run === undefined || !["completed", "failed", "cancelled", "interrupted", "rolled_back"].includes(run.status)) return;
     const reply = chat.items.findLast((item) => item.kind === "assistant" && item.runId === run.id && !item.streaming) ?? null;
+    // What it failed on, when it failed (a model this account can't use is said so).
+    const failure = chat.items.findLast((item) => item.kind === "error" && item.runId === run.id && item.status === "failed")?.message ?? null;
     const { kit } = await kits();
     const bots = botsNow();
     const target = bots.find((bot) => bot.botId === record.target.botId);
@@ -756,7 +758,7 @@ export function createHandoffWorker({
       answered = null;
       const current = records.find((candidate) => candidate.id === record.id);
       if (current === undefined || current.state !== "working") return null;
-      let next = kit.onRunFinished(current, { status: run.status, reply: reply === null ? null : { itemId: reply.id, text: reply.text }, runId: run.id, usedApps: usedApps(chat.items, run.id), nowIso: nowIso(now()), targetName: target?.name ?? current.target.botId });
+      let next = kit.onRunFinished(current, { status: run.status, reply: reply === null ? null : { itemId: reply.id, text: reply.text }, error: failure, runId: run.id, usedApps: usedApps(chat.items, run.id), nowIso: nowIso(now()), targetName: target?.name ?? current.target.botId });
       if (next.state === "answer-awaiting-owner" && noModel !== null) next = { ...next, state: "kept", reason: noModel };
       if (next.state === "answer-awaiting-owner") answered = next;
       return next === current ? null : replace(records, next);

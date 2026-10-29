@@ -1,15 +1,15 @@
 #!/usr/bin/env node
-// The details pane counts EVERY run and turn of the week, not just T3's live window (real-Claude QA
+// Bot settings › Usage counts EVERY run and turn of the week, not just T3's live window (real-Claude QA
 // RC-06: "802k+" from the newest 14 turns against 1.44M real), with no model call. T3 sends a
 // thread as a bounded window (runs and provider turns of the newest user turns only); bot-web reads
 // T3's full record of the thread (`usage.backfillAtom`, `/api/orchestration/threads/:id`) when the
 // week reaches past the window. On a PRIVATE, throwaway T3 (this checkout's launcher, a scratch
 // state dir, its own ports; the shared :4773 is never touched) with this checkout's fake agent:
 //
-//   1. a Bot with 3 runs: the window covers them; the pane counts 3 and reads no full record;
+//   1. a Bot with 3 runs: the window covers them; Usage counts 3 and reads no full record;
 //   2. 16 runs: T3's window holds fewer; the full record (the script client's
 //      `threadRecordUsage`, the same decoder bot-web uses) has all 16 runs and their turns;
-//   3. the pane (this checkout's production build of bot-web, served by `vp preview`, in a headless
+//   3. Bot settings › Usage (/bots/<slug>/edit?section=usage; usage left the panel; this checkout's production build of bot-web, served by `vp preview`, in a headless
 //      browser; `node scripts/ws.mjs build @open-bots/bot-web` first) reads it
 //      (`data-backfill=ready`) and counts all 16, with no "at least".
 // The fake agent reports no tokens (ACP has no per-turn usage), so tokens are checked by the unit
@@ -121,17 +121,14 @@ const pairLink = () => {
   return link;
 };
 const shots = values.shots ? path.resolve(values.shots) : null;
-const usageRow = "[data-testid=details-usage]";
+// Usage left the Bot panel for Bot settings › Usage (shell design §5): the route modal's page.
+const usageRow = "[data-testid=bot-settings][data-section=usage] [data-testid=details-usage]";
 const paneSteps = (slug: string, label: string, backfill: string): ReadonlyArray<Step> => [
   { goto: pairLink() },
   { waitFor: "[data-testid=app-shell]" },
   { sleep: 2_000 },
-  // The desktop Bot panel is closed at rest (simplify-v04 change 1); a stored open opens it.
-  { eval: "localStorage.setItem('openbots:details-open', 'true'), 'noop'" },
-  { goto: `${web}/bots/${slug}` },
+  { goto: `${web}/bots/${slug}/edit?section=usage` },
   { waitFor: usageRow },
-  // Usage sits under the Bot panel's More fold (calm-ui §1.8): open it so the row is in view.
-  { eval: "document.querySelectorAll('[data-testid=details-more]:not([data-open]) [data-testid=details-more-toggle]').forEach((toggle) => toggle.click()), 'noop'" },
   { sleep: 400 },
   until(`${label}.backfill`, `${q(usageRow)}?.dataset.backfill === ${JSON.stringify(backfill)} && ${q(usageRow)}?.dataset.runs !== undefined ? ${q(usageRow)}.dataset.backfill : false`),
   probe(`${label}.runs`, `${q(usageRow)}?.dataset.runs ?? null`),
@@ -178,7 +175,7 @@ try {
   for (let n = 1; n <= 3; n += 1) await ask(threadId, quick(n));
   const small = browse("window-only", paneSteps(plan.slug, "small", "idle"));
   check("1 a thread inside T3's window: no full record is read", small.get("small.backfill") === "idle", small.get("small.backfill"));
-  check("1 …and the pane counts its 3 runs", small.get("small.runs") === "3", small.get("small.runs"));
+  check("1 …and Usage counts its 3 runs", small.get("small.runs") === "3", small.get("small.runs"));
 
   // ---- 2. past T3's window -------------------------------------------------------------------------
   const TOTAL = 16;
@@ -191,7 +188,7 @@ try {
 
   // ---- 3. the pane reads it ------------------------------------------------------------------------
   const big = browse("full-record", paneSteps(plan.slug, "big", "ready"));
-  check("3 the pane reads T3's full record (data-backfill=ready)", big.get("big.backfill") === "ready", big.get("big.backfill"));
+  check("3 Bot settings › Usage reads T3's full record (data-backfill=ready)", big.get("big.backfill") === "ready", big.get("big.backfill"));
   check(`3 …and counts all ${TOTAL} runs, complete`, big.get("big.runs") === String(TOTAL), big.get("big.runs"));
   check("3 …the row says so without \"at least\"", String(big.get("big.text")).includes(`${TOTAL} replies`) && !String(big.get("big.text")).includes("at least"), big.get("big.text"));
   check("3 …and so does the breakdown", String(big.get("big.breakdown")).includes(String(TOTAL)) && !String(big.get("big.breakdown")).includes("≥"), big.get("big.breakdown"));

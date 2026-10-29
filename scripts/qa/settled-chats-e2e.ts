@@ -10,7 +10,7 @@
 //     them (BotState chatThreadIds before they exist), each a real chat in its project with one
 //     fake-agent turn, then all 30 settled (`thread.settle`, back-dated one second apart: #01 oldest);
 //   - Bot B has no side chats;
-//   - at 1440x900: (a) both Bots on Home, (b) Bot A's Chats list (details pane) and how many side
+//   - at 1440x900: (a) both Bots on Home, (b) Bot A's Chats list (Bot settings › Chats) and how many side
 //     chats it shows, (c) ⌘K for the oldest side chat's title (and its message), (d) the oldest side
 //     chat opened by its URL; plus the opted-in shell's own view (`olderSettled`) through the API.
 // The Bots-on-Home and home-chat checks must pass; the side-chat count is asserted as observed.
@@ -243,9 +243,9 @@ try {
     { sleep: 800 },
     json("home", "return [...document.querySelectorAll('[data-testid=roster-row]')].map((row) => row.getAttribute('data-slug'));"),
     { screenshot: path.join(out, "00-home-1440-dark.png") },
-    // (b) Bot A's Chats list, then every row (Show all).
-    { goto: `${web}/bots/${botA.slug}` },
-    { waitFor: "[data-testid=details-chats]" },
+    // (b) Bot A's Chats list (Bot settings › Chats), then every row (Show all).
+    { goto: `${web}/bots/${botA.slug}/edit?section=chats` },
+    { waitFor: "[data-testid=bot-settings][data-section=chats] [data-testid=details-chats]" },
     ...dark,
     { sleep: 1_500 },
     chatsState,
@@ -257,8 +257,8 @@ try {
     json("chats-all", "return [...document.querySelectorAll('[data-testid=details-chats] [data-testid=chat-row]')].filter((row) => !row.hasAttribute('data-home') && !row.hasAttribute('data-archived')).map((row) => row.querySelector('[data-testid=chat-open]')?.textContent ?? '');"),
     { screenshot: path.join(out, "02-chats-show-all-1440-dark.png") },
     // Bot B's Chats: the home chat alone.
-    { goto: `${web}/bots/${botB.slug}` },
-    { waitFor: "[data-testid=details-chats]" },
+    { goto: `${web}/bots/${botB.slug}/edit?section=chats` },
+    { waitFor: "[data-testid=bot-settings][data-section=chats] [data-testid=details-chats]" },
     { sleep: 1_000 },
     json("chats-b", "return [...document.querySelectorAll('[data-testid=details-chats] [data-testid=chat-row]')].map((row) => ({ home: row.hasAttribute('data-home') }));"),
     // (c) ⌘K: the oldest side chat's title, then its message.
@@ -352,15 +352,13 @@ try {
   const openedOldest = desktop.get("search-open-oldest") as { path: string; title: string | null; missing: string | null } | undefined;
   check("(c) its result opens it on the Bot's side-chat page, not \"wasn't found\"", openedOldest?.title === titleOf(1) && openedOldest.missing === null && openedOldest.path.startsWith(`/bots/${botA.slug}/chats/`), openedOldest);
 
-  // 390: the Chats list in the details sheet.
+  // 390: the Chats list in Bot settings › Chats.
   const phone = await browse("phone", [
     { viewport: [390, 844] },
-    { goto: `${web}/bots/${botA.slug}` },
-    { waitFor: "[data-testid=bot-pill]" },
+    { goto: `${web}/bots/${botA.slug}/edit?section=chats` },
+    { waitFor: "[data-testid=bot-settings][data-section=chats] [data-testid=details-chats]" },
     ...dark,
     { sleep: 1_000 },
-    press("document.querySelector('[data-testid=bot-pill]')"),
-    { waitFor: "[data-testid=details-chats]" },
     { sleep: 700 },
     { eval: "document.querySelector('[data-testid=details-chats]')?.scrollIntoView({ block: 'start' }), 'noop'" },
     { sleep: 500 },
@@ -368,7 +366,7 @@ try {
     { screenshot: path.join(out, "06-chats-390-dark.png") },
   ]);
   const phoneChats = phone.get("chats") as { rows: Array<{ home: boolean }>; showAll: string | null } | undefined;
-  check("at 390 the details sheet's Chats list has the home chat first", phoneChats?.rows[0]?.home === true, phoneChats?.rows[0]);
+  check("at 390 Bot settings › Chats lists the home chat first", phoneChats?.rows[0]?.home === true, phoneChats?.rows[0]);
   observe("at 390 the Show all button", phoneChats?.showAll ?? null);
   fs.writeFileSync(path.join(out, "observed.json"), JSON.stringify(observed, null, 2));
   say(`screenshots and observed.json in ${out}`);

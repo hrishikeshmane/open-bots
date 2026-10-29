@@ -3,8 +3,8 @@
 //
 //   { type: "rule-sent", botId, ruleId, threadId, requestId, at, detail }
 //     a destination rule allowed a send, or a web-host rule a fetch, in a routine's run (Fable
-//     round 1 change 8, step 4 review: every one is pushed); `detail` is the card's own line
-//     ("Send to sam@acme.example", "Fetch from docs.example.com").
+//     round 1 change 8, step 4 review: every one is pushed); `detail` is a fixed phrase
+//     (rulesAnswerer.mjs `RULE_PUSH_PHRASE`: "Sent a message"), never the card's own line.
 //
 // Every event is delivered once, after the rules audit that records the use is written.
 const listeners = new Set();

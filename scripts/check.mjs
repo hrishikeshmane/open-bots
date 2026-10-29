@@ -18,7 +18,7 @@ import { unmountedPackages, vendorDirt } from "./overlay.mjs";
 
 const args = new Set(process.argv.slice(2));
 // Explicit file lists: no shell globs.
-const SCRIPT_TESTS = ["scripts/test/check-t3-imports.test.mjs", "scripts/test/check-no-t3-copy.test.mjs", "scripts/test/homeCanary.test.mjs", "scripts/test/install-cli.test.mjs", "scripts/test/sandbox-tools.test.mjs", "scripts/test/codexRetry.test.mjs", "scripts/test/privateStack.test.mjs", "scripts/test/turnBudget.test.mjs", "scripts/test/check-secret-patterns.test.mjs", "scripts/test/check-status-words.test.mjs", "scripts/test/scan-private.test.mjs", "scripts/test/toolchain.test.mjs"];
+const SCRIPT_TESTS = ["scripts/test/check-t3-imports.test.mjs", "scripts/test/check-no-t3-copy.test.mjs", "scripts/test/homeCanary.test.mjs", "scripts/test/install-cli.test.mjs", "scripts/test/sandbox-tools.test.mjs", "scripts/test/codexRetry.test.mjs", "scripts/test/privateStack.test.mjs", "scripts/test/turnBudget.test.mjs", "scripts/test/check-secret-patterns.test.mjs", "scripts/test/check-status-words.test.mjs", "scripts/test/check-no-npx.test.mjs", "scripts/test/ci-permissions.test.mjs", "scripts/test/scan-private.test.mjs", "scripts/test/toolchain.test.mjs", "scripts/test/sync-ui.test.mjs", "scripts/test/browserRun.test.mjs", "scripts/test/nativeFinders.test.mjs", "scripts/test/webVersion.test.mjs"];
 const node = (script, ...rest) => {
   if (script === "--test-launcher") {
     return run(process.execPath, ["--import", "./test/standInPath.mjs", "--test", "test/*.test.mjs"], { gentle: true, cwd: path.join(repoRoot, "apps", "openbots") });
@@ -38,6 +38,7 @@ for (const [label, script, ...rest] of [
   ["T3 import boundary", "check-t3-imports.mjs"],
   ["no user-facing T3, thread or a Bot's run", "check-no-t3-copy.mjs"],
   ["status words", "check-status-words.mjs"],
+  ["no npx openbots", "check-no-npx.mjs"],
   ["bot-ui copies", "sync-ui.mjs", "check"],
   ["private-word scan", "scan-private.mjs"],
   ["typecheck", "ws.mjs", "typecheck"],

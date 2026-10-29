@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { APPROVAL_REASON_MAX, approvalReason, folderRelativeTarget } from "./approvals.ts";
+import { APPROVAL_REASON_MAX, approvalReason, folderRelativeTarget, shownApprovalTarget } from "./approvals.ts";
 
 describe("an approval's target, relative to the Bot's folder", () => {
   const folder = "/home/me/.openbots/projects/scout";
@@ -31,6 +31,9 @@ describe("an approval's reason (T3's prompt: the Bot's description, never proof 
     expect(approvalReason('mcp__x__y: {"a":1}', null, "mcp__x__y")).toBeNull();
     expect(approvalReason("mcp__x__y", null, "mcp__x__y")).toBeNull();
   });
+  it("masks a credential the reason quotes", () => {
+    expect(approvalReason("Upload with token=abcdefgh12345678", "curl https://x.test", null)).toBe("Upload with [hidden: a credential]");
+  });
   it("is plain, one block, without hidden characters, and capped", () => {
     expect(approvalReason("Tidy\n\n  up\u202e now", "ls", null)).toBe("Tidy up now");
     const long = approvalReason("why ".repeat(200), "ls", null)!;
@@ -38,3 +41,18 @@ describe("an approval's reason (T3's prompt: the Bot's description, never proof 
     expect(long.endsWith("…")).toBe(true);
   });
 });
+
+describe("an approval's target as the card shows it (research 29 #11)", () => {
+  it("is whole, with credentials masked and counted, and paths left as they are", () => {
+    const command = ["curl -s https://api.example.test/v1 \\", "  -H 'Authorization: Bearer abcdefghijklmnop0123456789' \\", "  -d @notes.json"].join("\n");
+    const shown = shownApprovalTarget(command);
+    expect(shown.hidden).toBe(1);
+    expect(shown.text).toBe(command.replace("Bearer abcdefghijklmnop0123456789", "[hidden: a bearer token]"));
+    expect(shown.text.split("\n")).toHaveLength(3);
+    // A secret file's path is what the owner must see to say no.
+    expect(shownApprovalTarget("cat ~/.ssh/id_rsa")).toEqual({ text: "cat ~/.ssh/id_rsa", hidden: 0 });
+    const long = Array.from({ length: 40 }, (_, line) => `echo line ${line}`).join("\n");
+    expect(shownApprovalTarget(long)).toEqual({ text: long, hidden: 0 });
+  });
+});
+

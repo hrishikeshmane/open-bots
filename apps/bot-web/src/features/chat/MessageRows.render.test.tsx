@@ -124,6 +124,64 @@ describe("message actions", () => {
     expect(calls.quote).toHaveBeenCalledWith({ text: "Answer one", author: "Chief of Staff" });
   });
 
+  it("the Bot's 👍 on your message: a pill on the bubble naming the Bot, not a button, no bubble of its own", async () => {
+    const acked = { ...user("7", "Send it."), reaction: { emoji: "👍", by: "i2", at: "2026-10-16T14:14:05.000Z" } } as BotFeedRow;
+    await render([acked]);
+    const pill = within("user:7").querySelector<HTMLElement>("[data-testid=bot-reaction]")!;
+    expect(pill.tagName).toBe("SPAN");
+    expect(pill.getAttribute("role")).toBe("img");
+    expect(pill.getAttribute("aria-label")).toBe("Chief of Staff reacted 👍");
+    expect(pill.textContent).toBe("👍");
+    expect(pill.closest("button")).toBeNull();
+    // On the bubble's bottom-right corner, in the bubble's colour with a canvas ring (T3's pill shape).
+    expect(pill.parentElement?.getAttribute("data-message-target")).toBe("");
+    expect(pill.className).toMatch(/\bh-6\b.*\brounded-full\b.*\bbg-user-bubble\b.*\btext-xs\b.*\bring-2\b.*\bring-canvas\b/u);
+    expect(pill.className).toMatch(/\bright-2\.5\b/u);
+    // History: it was there when the row mounted, so it doesn't pop.
+    expect(pill.hasAttribute("data-pop")).toBe(false);
+    expect(pill.className).not.toContain("reaction-pop");
+    // The chat's find skips it.
+    expect(pill.hasAttribute("data-find-skip")).toBe(true);
+  });
+
+  it("beside your own reaction (under the bubble's right corner) the Bot's 👍 takes the left corner", async () => {
+    const { toggleMessageReaction } = await import("./reactions");
+    toggleMessageReaction("env|thread|user:11", "👍");
+    await render([{ ...user("11", "Send it."), reaction: { emoji: "👀", by: "i2", at: "2026-10-16T14:14:05.000Z" } } as BotFeedRow]);
+    expect(within("user:11").querySelector("[data-testid=reaction-pill]")).not.toBeNull();
+    expect(within("user:11").querySelector("[data-testid=bot-reaction]")?.getAttribute("data-corner")).toBe("left");
+    toggleMessageReaction("env|thread|user:11", "👍");
+  });
+
+  it("the Bot's 👍 pops in only when it lands on a message you were already looking at", async () => {
+    await render([user("8", "Send it.")]);
+    expect(within("user:8").querySelector("[data-testid=bot-reaction]")).toBeNull();
+    await render([{ ...user("8", "Send it."), reaction: { emoji: "👍", by: "i2", at: "2026-10-16T14:14:05.000Z" } } as BotFeedRow]);
+    const pill = within("user:8").querySelector<HTMLElement>("[data-testid=bot-reaction]")!;
+    expect(pill.getAttribute("data-pop")).toBe("true");
+    expect(pill.className).toContain("reaction-pop");
+  });
+
+  it("\"Messages from …\" renders as a caption, and the reply after it names those Bots in their colour", async () => {
+    const senders = [
+      { id: "account-manager", name: "Account Manager" },
+      { id: "chief", name: "Chief" },
+    ];
+    await render([{ kind: "peers", key: "peers:peer:1", senders } as BotFeedRow, { ...reply("9", "Account Manager and Chief agree. `Chief` is code."), mentions: senders } as BotFeedRow]);
+    const caption = element.querySelector<HTMLElement>("[data-testid=peer-caption]")!;
+    expect(caption.getAttribute("role")).toBe("separator");
+    expect(caption.textContent).toBe("Messages from Account Manager and Chief");
+    const marked = [...within("assistant:9").querySelectorAll("[data-mention]")].map((node) => node.textContent);
+    expect(marked).toEqual(["Account Manager", "Chief"]);
+  });
+
+  it("a name's face shows on its first mention in the reply only, across paragraphs; later ones keep the colour", async () => {
+    const senders = [{ id: "chief", name: "Chief" }];
+    await render([{ ...reply("10", "Chief flagged two.\n\nChief also said Chief would check.\n\n- Chief"), mentions: senders } as BotFeedRow]);
+    const faces = [...within("assistant:10").querySelectorAll<HTMLElement>("[data-mention]")].map((node) => node.querySelector<HTMLElement>("[data-mention-face]")!.hidden);
+    expect(faces).toEqual([false, true, true, true]);
+  });
+
   it("a message written in Slack says so once, findable, with no Send again", async () => {
     const slack = { ...user("5", "can you summarize yesterday's notes?"), attribution: "via Slack", channel: "slack" } as BotFeedRow;
     await render([slack, user("6", "Typed here")]);

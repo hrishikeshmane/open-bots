@@ -213,6 +213,8 @@ export interface ReadinessInput {
   readonly plan?: PlanNotice | undefined;
   /** codex-bots (readiness/codex.ts): omitted where bot-web does not ask. Never blocks the report. */
   readonly codexBots?: CodexReadinessInput | undefined;
+  /** An ISO time in words for a summary ("today at 7:30 AM"); the ISO itself when omitted. */
+  readonly formatTime?: ((iso: string) => string) | undefined;
 }
 
 /** What bot-web knows about push notifications: nothing yet, the launcher's answer, or why it failed. */
@@ -418,7 +420,7 @@ function controlCheck(input: ReadinessInput): ReadinessCheck {
 
 function botsInstanceCheck(input: ReadinessInput, info: BotsProviderInfo | null): ReadinessCheck {
   const { bots } = input;
-  const base = { id: "bots-instance", group: "bots" as const, title: "Bots provider instance", blocking: true };
+  const base = { id: "bots-instance", group: "bots" as const, title: "Bots setup", blocking: true };
   if (input.connection.state !== "connected") return check({ ...base, status: connecting(input) ? "pending" : "off", summary: "Known once connected." });
   const where = info?.configDir ? ` · ${info.configDir}` : "";
   if (info !== null && !info.settingsPresent) {
@@ -426,7 +428,7 @@ function botsInstanceCheck(input: ReadinessInput, info: BotsProviderInfo | null)
       ...base,
       status: "todo",
       summary: "Your Bots need Claude settings of their own: what they may do and which apps they reach.",
-      hint: "Set up makes them and tells the chat server about them. Your own ~/.claude is never touched.",
+      hint: "Set up makes them. Your own Claude settings are never touched.",
       action: "ensure-bots",
     });
   }
@@ -434,8 +436,8 @@ function botsInstanceCheck(input: ReadinessInput, info: BotsProviderInfo | null)
     return check({
       ...base,
       status: "todo",
-      summary: "Your Bots aren't set up on the chat server yet.",
-      hint: info === null ? "Set up needs the launcher control API (see above)." : "Set up adds them, with Claude settings of their own (never your ~/.claude).",
+      summary: "Your Bots aren't set up yet.",
+      hint: info === null ? "Set up needs OpenBots' launcher to be paired (see above)." : "Set up gives them Claude settings of their own. Yours are never touched.",
       action: info === null ? null : "ensure-bots",
     });
   }
@@ -868,13 +870,13 @@ export function mcpWarnings(info: BotsProviderInfo): ReadonlyArray<ReadinessWarn
 function textGenerationTitle(reason: NonNullable<BotsProviderInfo["textGeneration"]>["reason"] | null): string {
   switch (reason) {
     case "missing":
-      return "Chat titles fail until the Bots instance is set up";
+      return "Chat titles wait until your Bots are set up";
     case "disabled":
-      return "Chat titles still run on the Bots instance, which is off";
+      return "Chat titles still run on your Bots' Claude, which is off";
     case "unresolved":
-      return "Chat titles run on a model this host doesn't have";
+      return "Chat titles run on a model this computer doesn't have";
     default:
-      return "Chat titles may run outside the Bots instance";
+      return "Chat titles may run outside your Bots' Claude";
   }
 }
 
@@ -926,7 +928,8 @@ export function settingsWarnings(info: BotsProviderInfo): ReadonlyArray<Readines
       id: "text-generation",
       severity: "warning",
       title: textGenerationTitle(info.textGeneration?.reason ?? null),
-      detail: textWarning,
+      // Before setup the plain consequence; the launcher's wording (names, fallbacks) otherwise.
+      detail: info.textGeneration?.reason === "missing" ? "Set up fixes this too." : textWarning,
       items: [...new Set([info.textGeneration?.instanceId ?? "", ...(info.textGeneration?.projectOverrides ?? []).map((entry) => entry.instanceId)].filter((name) => name !== ""))],
       permanent: false,
     });
@@ -958,18 +961,6 @@ export function settingsWarnings(info: BotsProviderInfo): ReadonlyArray<Readines
       permanent: false,
     });
   }
-  // Linked machines and guest links let a Bot reach another computer or someone outside see a chat.
-  const pinned = info.pinnedOff ?? null;
-  if (pinned !== null && pinned.on.length > 0) {
-    out.push({
-      id: "server-links",
-      severity: "error",
-      title: "The server lets chats reach other machines or guests",
-      detail: pinned.warning ?? "OpenBots keeps the server's links to other machines and guest sharing off.",
-      items: [...pinned.on],
-      permanent: false,
-    });
-  }
   const browserWarning = info.agentBrowser?.warning ?? null;
   if (browserWarning !== null) {
     out.push({
@@ -994,6 +985,82 @@ export function settingsWarnings(info: BotsProviderInfo): ReadonlyArray<Readines
   return out;
 }
 
+const LINKED = "linkedEnvironmentsEnabled";
+const GUESTS = "guestSharingEnabled";
+
+/**
+ * The words for the pinned settings `keys` names (none known: links), agreeing in number like the
+ * launcher's (t3Settings.mjs `pinnedNumber`): "links … are"/"them", "guest sharing is"/"it", both "them".
+ */
+const serverLinksWords = (keys: ReadonlyArray<string>) => {
+  const links = keys.includes(LINKED) || !keys.includes(GUESTS);
+  const guests = keys.includes(GUESTS);
+  const both = links && guests;
+  return {
+    what: both
+      ? "Another computer could reach your Bots' tools and someone outside could watch your chats"
+      : links
+        ? "Another computer could reach your Bots' tools"
+        : "Someone outside could watch your chats",
+    name: both ? "links to your other machines and guest sharing" : links ? "links to your other machines" : "guest sharing",
+    setting: both ? "Links to other machines and guest sharing" : links ? "Links to other machines" : "Guest sharing",
+    it: links ? "them" : "it",
+    is: links ? "are" : "is",
+    keeps: links ? "keep" : "keeps",
+  };
+};
+
+/**
+ * T3's links to other machines and guest sharing, which the launcher keeps off (QA alpha.12 P2): an
+ * error while one is on, and for a day after the launcher last turned one back off, on every install
+ * (it is the chat server's, not Claude's). Never blocks: Bots still run. Absent otherwise.
+ */
+function serverLinksCheck(info: BotsProviderInfo | null, formatTime: (iso: string) => string): ReadinessCheck | null {
+  const pinned = info?.pinnedOff;
+  if (!pinned || (pinned.on.length === 0 && pinned.lastTurnedOffAt === null)) return null;
+  const words = serverLinksWords(pinned.on.length > 0 ? pinned.on : pinned.lastKeys);
+  // The pin itself fails (review S3): the setting stays on until the launcher restarts.
+  const failing = pinned.on.length > 0 && pinned.pinFailingSince !== null;
+  const summary = failing
+    ? `${words.what}: OpenBots couldn't turn ${words.it} off. Restart OpenBots.`
+    : pinned.on.length > 0
+      ? `${words.what}: OpenBots turns ${words.it} off within a minute.`
+      : `${words.what}: OpenBots turned ${words.it} off again ${formatTime(pinned.lastTurnedOffAt!)}.`;
+  const times = pinned.turnedOffLastHour > 1 ? ` It came back ${pinned.turnedOffLastHour} times in the last hour.` : "";
+  return check({
+    id: "server-links",
+    group: "server",
+    title: words.setting,
+    status: "error",
+    summary,
+    hint: failing
+      ? `Something turned ${words.name} on in the server's own settings, and OpenBots could not write ${words.it} back off. Restart OpenBots (it writes ${words.it} off as it starts), and turn ${words.it} off there.`
+      : `Something turned ${words.name} on in the server's own settings.${times} Leave ${words.it} off there; OpenBots keeps ${words.it} off either way.`,
+  });
+}
+
+/** From this many turn-offs in an hour, Home says so too (it keeps coming back). */
+export const SERVER_LINKS_HOME_AFTER = 3;
+
+/** A pin failing this long (the setting on all along) reaches Home too (review S3). */
+export const SERVER_LINKS_PIN_FAILING_HOME_MS = 2 * 60_000;
+
+/**
+ * Home's one line when the server's links keep turning back on (3 times in an hour), or stay on
+ * because the pin fails (about 2 minutes), else null.
+ */
+export function serverLinksHomeNotice(info: BotsProviderInfo | null, nowMs: number): string | null {
+  const pinned = info?.pinnedOff;
+  if (!pinned) return null;
+  if (pinned.on.length > 0 && pinned.pinFailingSince !== null && nowMs - Date.parse(pinned.pinFailingSince) >= SERVER_LINKS_PIN_FAILING_HOME_MS) {
+    const on = serverLinksWords(pinned.on);
+    return `${on.setting} ${on.is} on and OpenBots couldn't turn ${on.it} off: restart OpenBots.`;
+  }
+  if (pinned.turnedOffLastHour < SERVER_LINKS_HOME_AFTER) return null;
+  const words = serverLinksWords(pinned.on.length > 0 ? pinned.on : pinned.lastKeys);
+  return `${words.setting} ${words.keeps} turning back on: OpenBots turned ${words.it} off ${pinned.turnedOffLastHour} times in the last hour.`;
+}
+
 const SEVERITY_ORDER = { error: 0, warning: 1, info: 2 } as const;
 
 /** The plan window at 80% or more, as a readiness warning (Bots and routines stop at the limit). */
@@ -1009,8 +1076,8 @@ export function planWarning(plan: PlanNotice | null | undefined): ReadinessWarni
   };
 }
 
-/** The checks whose warning is a safety cue: Bash running unsandboxed, apps acting unconfined. */
-export const SAFETY_CHECK_IDS: ReadonlySet<string> = new Set(["sandbox", "executor"]);
+/** The checks whose warning is a safety cue: Bash running unsandboxed, apps acting unconfined, the server reachable from elsewhere. */
+export const SAFETY_CHECK_IDS: ReadonlySet<string> = new Set(["sandbox", "executor", "server-links"]);
 
 /**
  * The first safety check that warns or fails, or null (design review of M1): while one does, the
@@ -1028,6 +1095,7 @@ export function readinessReport(input: ReadinessInput): ReadinessReport {
   const checks = [
     serverCheck(input),
     versionCheck(input),
+    ...[serverLinksCheck(info, input.formatTime ?? ((iso) => iso))].filter((item) => item !== null),
     ...providerChecks(input),
     controlCheck(input),
     botsInstanceCheck(input, info),

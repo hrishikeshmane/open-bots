@@ -93,6 +93,34 @@ export function cleanClaimCode(value: string): string | null {
   return `${text.slice(0, 4)}-${text.slice(4, 8)}-${text.slice(8, 12)}`;
 }
 
+/** Why the launcher refused a pairing link's ticket: `ticket_used`, `ticket_expired`, `bad_ticket`. */
+export type PairingTicketRefusal = "ticket_used" | "ticket_expired" | "bad_ticket";
+
+/**
+ * Swaps a pairing link's one-time ticket (`#controlTicket=`, 60 s) for the launcher token, on the
+ * computer's own loopback launcher (`POST /v1/pairing/redeem`, no bearer). The link never carries
+ * the token itself: it rides in a browser opener's argv, which other local users can read.
+ */
+export async function redeemPairingTicket(
+  launcherUrl: string,
+  ticket: string,
+  // A plain fetch on purpose, as claimDevice.
+  // @effect-diagnostics-next-line globalFetch:off
+  fetchImpl: typeof globalThis.fetch = (url, init) => globalThis.fetch(url, init),
+): Promise<{ readonly ok: true; readonly token: string } | { readonly ok: false; readonly status: number; readonly error: string; readonly code?: string }> {
+  let response: Response;
+  try {
+    response = await fetchImpl(`${launcherUrl.replace(/\/+$/, "")}/v1/pairing/redeem`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ticket }) });
+  } catch (error) {
+    return { ok: false, status: 0, error: `The launcher isn't reachable (${String(error)}).` };
+  }
+  const body = (await response.json().catch(() => null)) as { controlToken?: unknown; error?: string; code?: string } | null;
+  if (!response.ok || typeof body?.controlToken !== "string") {
+    return { ok: false, status: response.status, error: body?.error ?? `the launcher refused the link (${response.status})`, ...(typeof body?.code === "string" ? { code: body.code } : {}) };
+  }
+  return { ok: true, token: body.controlToken };
+}
+
 /**
  * Claims a code from the computer (the one launcher call without a bearer): the remote launcher
  * URL from this origin's /openbots.json, never from a link. 401 `bad_code` / `codes_voided`.

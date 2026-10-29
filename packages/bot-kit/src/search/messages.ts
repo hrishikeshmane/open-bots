@@ -7,7 +7,7 @@
  *   messageResults(matches, bots, projects, opts)    MessageResult[]: each match with its Bot
  *   findOccurrences(text, query)                     [start, end][]: every match, left to right
  *   highlightSegments(text, query)                   [{ text, match }] to render
- *   locateMatchRow(rows, { source, snippet })        the feed row a match is, newest first
+ *   locateMatchRow(rows, { source, snippet, messageId })   the feed row a match is: its message, else by text
  *   matchTime(iso, now)                              "2:14 PM" today, else "Yesterday", "Oct 12"
  */
 import type { MessageSearchMatch } from "@open-bots/t3-adapter/types";
@@ -59,10 +59,15 @@ export interface MessageResult<B extends SearchBot = SearchBot> {
   readonly source: string;
   readonly snippet: string;
   readonly at: string | null;
+  /** The message's id (a feed row's `messageId`), for opening the chat right on it; null from older servers. */
+  readonly messageId: string | null;
+  /** T3's match quality (1 whole words, 0.8 a word start, 0.3 inside words, a bonus for phrases); null from older servers. */
+  readonly quality: number | null;
 }
 
 /**
- * T3's matches as results, in T3's order (the person's messages first, then recency). Chats in a
+ * T3's matches as results, in T3's order (#24343: whole words first, then the person's messages,
+ * then how often the chat uses the words, then recency; T3's palette keeps it). Chats in a
  * project that is no Bot's are left out unless `otherChats` (Settings › Advanced "Show other
  * chats"); a Bot's other threads keep their Bot.
  */
@@ -100,6 +105,8 @@ export function messageResults<B extends SearchBot>(
       source: match.source,
       snippet,
       at: match.messageCreatedAt,
+      messageId: match.messageId,
+      quality: match.quality,
     });
   }
   return results;
@@ -131,6 +138,20 @@ export function findOccurrences(text: string, query: string): ReadonlyArray<read
     found.push([index, index + needle.length]);
     from = index + needle.length;
   }
+}
+
+/**
+ * A plain snippet for one line (the sidebar's message hits truncate at its end): when its first
+ * match of `query` starts more than `lead` characters in, it starts at a word a little before the
+ * match, after an ellipsis, so the match is on screen. Otherwise as given.
+ */
+export function snippetWindow(text: string, query: string, lead = 24): string {
+  const first = findOccurrences(text, query)[0];
+  if (first === undefined || first[0] <= lead) return text;
+  const from = first[0] - lead;
+  const space = text.slice(from, first[0]).search(/\s/);
+  const start = space === -1 ? first[0] : from + space + 1;
+  return `…${text.slice(start)}`;
 }
 
 /** `text` cut into plain and matching parts, for a highlighted snippet. */
@@ -336,21 +357,31 @@ export function matchTime(iso: string | null, nowMs: number, locale?: string, ti
 const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /**
- * The feed row a match is (its key), or null when no loaded row holds it: the newest row of the
- * match's kind (a person's message or a reply) whose text, whitespace collapsed, contains the
- * snippet without T3's "…" cuts. T3 cuts from the message's own text, so this is exact.
+ * The feed row a match is (its key), or null when no loaded row holds it. With the message's id
+ * (servers since T3 #24343), the row of that message: the one whose text holds the snippet when
+ * a reply shows as several rows, else its first; none yet is null (it is further back: page on,
+ * never settle for a newer message with the same words). Without an id, or when no row carries
+ * one, the newest row of the match's kind (a person's message or a reply) whose text, whitespace
+ * collapsed, contains the snippet without T3's "…" cuts. The snippet is cut from the message as
+ * it reads (links as their text), so the text alone can miss a message with a link.
  */
 export function locateMatchRow(
-  rows: ReadonlyArray<{ readonly kind: string; readonly key: string; readonly text?: string }>,
-  target: { readonly source: string; readonly snippet: string },
+  rows: ReadonlyArray<{ readonly kind: string; readonly key: string; readonly text?: string; readonly messageId?: string | undefined }>,
+  target: { readonly source: string; readonly snippet: string; readonly messageId?: string | null },
 ): string | null {
   const core = collapse(target.snippet.replace(/^…/, "").replace(/…$/, ""));
+  const holds = (row: { readonly text?: string }) => core !== "" && typeof row.text === "string" && collapse(row.text).includes(core);
+  if (target.messageId != null) {
+    const own = rows.filter((row) => row.messageId === target.messageId);
+    if (own.length > 0) return (own.find(holds) ?? own[0]!).key;
+    if (rows.some((row) => row.messageId !== undefined)) return null;
+  }
   if (core === "") return null;
   const kind = target.source === "user" ? "user" : "assistant";
   for (const wanted of [kind, kind === "user" ? "assistant" : "user"]) {
     for (let index = rows.length - 1; index >= 0; index -= 1) {
       const row = rows[index]!;
-      if (row.kind === wanted && typeof row.text === "string" && collapse(row.text).includes(core)) return row.key;
+      if (row.kind === wanted && holds(row)) return row.key;
     }
   }
   return null;

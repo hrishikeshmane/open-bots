@@ -24,7 +24,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { controlPaths, controlUrl, credentialHint, credentialLookingDirs } from "./control/config.mjs";
-import { executorHostProblem, readExecutorConfig } from "./control/executor.mjs";
+import { compatLine, executorCompat, executorHostProblem, readExecutorConfig } from "./control/executor.mjs";
 import { botsSandboxSupport, botTmpTooLong, findOnPath } from "./control/sandbox.mjs";
 import { readControlToken } from "./control/token.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion, onPath, pruneVersions, readInstall, switchCurrent, writeInstall, writeShim } from "./install.mjs";
@@ -83,6 +83,15 @@ export function sandboxPackagesCommand(release, has = (tool) => findOnPath(tool,
 }
 
 /** a is newer than b (numeric parts compare as numbers; a release is newer than its prerelease, 0.4.0 > 0.4.0-rc.1). */
+/** Setup's last line. "All set up already" only when nothing is left under Next (a stranger read it as done while the sandbox was red). */
+export function setupSummary({ seconds, check, changes, nexts }) {
+  const took = seconds >= 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${seconds} s`;
+  const left = nexts.length === 0 ? "" : ` ${nexts.length === 1 ? "One thing still needs" : `${nexts.length} things still need`} you (Next, below).`;
+  if (check) return `Done in ${took}. Checked only: nothing changed.${left}`;
+  if (changes.length > 0) return `Done in ${took}. Changed: ${changes.join(", ")}.${left}`;
+  return nexts.length === 0 ? `Done in ${took}. Nothing changed: it was all set up already.` : `Done in ${took}. Nothing changed.${left}`;
+}
+
 export function newerVersion(a, b) {
   const parts = (value) => String(value).split(/[.-]/).map((part) => (/^\d+$/.test(part) ? Number(part) : part));
   const [x, y] = [parts(a), parts(b)];
@@ -325,21 +334,26 @@ export async function runSetup(ctx) {
   // page offers the same "Turn on apps" later.
   out();
   const apps = readExecutorConfig(paths, { dev: ctx.layout.dev });
-  // Executor's app runtime needs glibc 2.35: on an older system apps aren't offered (QA v0.4 bug 4).
+  // Executor's app runtime needs glibc 2.35: on an older Linux it runs with OpenBots' own system
+  // libraries (executorCompat.mjs), said in one line; only where those can't stand in are apps
+  // not offered (QA v0.4 bug 4).
   const appsHostProblem = executorHostProblem();
+  const appsCompat = appsHostProblem ? null : executorCompat();
+  const managedApps = apps.config === null || apps.config.mode === "managed";
+  if (appsCompat && managedApps && !values["no-apps"]) out(`    ${compatLine(appsCompat.glibc)}`);
   if (appsHostProblem && (apps.config === null || apps.config.mode === "managed")) {
     if (apps.config === null) skip("Apps", `${appsHostProblem}; skipped`);
     else {
       warn("Apps", `${appsHostProblem}, so Executor can't run here`);
       nexts.push("apps: `openbots executor off` turns them off on this machine");
     }
-  } else if (apps.config !== null) ok("Apps", apps.config.mode === "managed" ? `on (Executor at ${apps.config.url})` : `on (${apps.config.mode} Executor)`);
+  } else if (apps.config !== null) ok("Apps", apps.config.mode === "managed" ? `on (Executor at ${apps.config.url}${appsCompat ? ", with OpenBots' own system libraries" : ""})` : `on (${apps.config.mode} Executor)`);
   else if (values["no-apps"]) skip("Apps", "off (--no-apps); Connect apps in the web app turns them on");
   else if (check) skip("Apps", "off (Connect apps in the web app, or `openbots setup`, turns them on)");
   else if (await decide("Turn on connected apps? Bots can then use apps you add (any app with an MCP server), only as you allow.\n  It runs Executor, a vault for your sign-ins, on this computer (the first start downloads it).", true)) {
     out("    (starting Executor; the first time takes a minute)");
     try {
-      const turned = await turnOnExecutor(paths, { dev: ctx.layout.dev });
+      const turned = await turnOnExecutor(paths, { dev: ctx.layout.dev, port: values["executor-port"] });
       changes.push("apps on");
       if (turned.reachable) ok("Apps", "on: connect an account on Connect apps");
       else {
@@ -403,7 +417,7 @@ export async function runSetup(ctx) {
 
   out();
   const seconds = Math.round((Date.now() - startedAt) / 1000);
-  out(`Done in ${seconds >= 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${seconds} s`}. ${check ? "Checked only: nothing changed." : changes.length === 0 ? "Nothing changed: it was all set up already." : `Changed: ${changes.join(", ")}.`}`);
+  out(setupSummary({ seconds, check, changes, nexts }));
   if (nexts.length > 0) {
     out("");
     out("Next:");

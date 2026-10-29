@@ -4,16 +4,19 @@
  * the intro as Settings › General says) and opens its chat. "Customize" on the tile opens the
  * form. Shared by New Bot, the empty Home and the setup wizard's First Bot step. A tap is easy to
  * make by accident, so a taken name becomes "Name 2" and the toast offers Undo (a clean delete).
+ * The model it will run on is a chip above the rows (the Settings default, else the server's), one
+ * tap to change; the Bot and its intro run on what the chip showed (QA alpha.13 P2).
  */
 import { APPROVAL_PROMISE, BOT_TEMPLATES, draftFromTemplate, freeBotName, PlanError, planNewBot, suggestAvatar, templateOutcome, type BotTemplate } from "@open-bots/bot-kit/bots";
 import { Button } from "@open-bots/bot-ui/components/button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@open-bots/bot-ui/components/menu";
+import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuRadioItemIndicator, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { SettingsGroup } from "@open-bots/bot-ui/components/SettingsGroup";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { toast } from "~/lib/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { EllipsisIcon, ShieldCheckIcon, SlidersHorizontalIcon } from "lucide-react";
+import { BOTS_PROVIDER_INSTANCE_ID, type ModelRef } from "@open-bots/t3-adapter";
+import { ChevronDownIcon, EllipsisIcon, ShieldCheckIcon, SlidersHorizontalIcon } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { CREATED_WITH } from "../../app/version";
@@ -21,7 +24,17 @@ import { launcherControlClient, useIsPhoneCredential } from "../../connection/co
 import { createBot, deleteBot, knownBotRoots, lastBotRecord, refreshBotDirectory, useBotDirectory } from "../../lib/bots";
 import { usePrefs } from "../../lib/prefs";
 import { BotAvatar } from "./Avatar";
-import { useBotProviderChoices } from "./providers";
+import { useBotProviderChoices, type BotProviderChoices, type ProviderChoice } from "./providers";
+
+/** The providers a tap may create on now: ready, and the bots instance only once T3 verified it. */
+export function oneTapChoices(providers: BotProviderChoices): ReadonlyArray<ProviderChoice> {
+  return providers.choices.filter((choice) => choice.ready && (choice.instanceId !== BOTS_PROVIDER_INSTANCE_ID || providers.botsReady));
+}
+
+/** "Sonnet 5.5": the model's name as its provider lists it, else its slug. */
+export function modelName(choices: ReadonlyArray<ProviderChoice>, model: ModelRef): string {
+  return choices.find((choice) => choice.instanceId === model.instanceId)?.models.find((candidate) => candidate.slug === model.model)?.name ?? model.model;
+}
 
 /** Creates a Bot from a template in one call; `busy` names the template while it runs. */
 export function useOneTapCreate() {
@@ -31,16 +44,21 @@ export function useOneTapCreate() {
   const providers = useBotProviderChoices(directory.environmentId);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const ready = providers.defaultModel !== null && directory.environmentId !== null && directory.root !== null;
+  // The chip's pick for this sheet; the default (Settings', else the server's) until one is made.
+  const [picked, setPicked] = useState<ModelRef | null>(null);
+  const choices = oneTapChoices(providers);
+  const pickedReady = picked !== null && choices.some((choice) => choice.instanceId === picked.instanceId && choice.models.some((candidate) => candidate.slug === picked.model));
+  const model = pickedReady ? picked : providers.defaultModel;
+  const ready = model !== null && directory.environmentId !== null && directory.root !== null;
   const create = async (template: BotTemplate, options: { readonly onCreated?: (slug: string) => void } = {}) => {
     const control = launcherControlClient();
-    if (busy !== null || !ready || control === null || providers.defaultModel === null || directory.environmentId === null || directory.root === null) return;
+    if (busy !== null || !ready || control === null || model === null || directory.environmentId === null || directory.root === null) return;
     setBusy(template.id);
     setError(null);
     try {
       const usedColors = directory.records.flatMap((record) => (record.spec ? [record.spec.avatar.color] : []));
       const name = freeBotName(template.name, directory.records);
-      const draft = { ...draftFromTemplate(template, { model: providers.defaultModel, avatar: suggestAvatar(template.name, usedColors) }), name };
+      const draft = { ...draftFromTemplate(template, { model, avatar: suggestAvatar(template.name, usedColors) }), name };
       const plan = planNewBot({
         draft,
         template,
@@ -86,7 +104,60 @@ export function useOneTapCreate() {
   };
   // Loaded, with a provider for Bots but none that can run one now: the Bots aren't signed in (v0.5 QA bug 9).
   const signedOut = providers.loaded && providers.choices.length > 0 && providers.defaultModel === null;
-  return { create, busy, error, ready, signedOut, noProvider: providers.loaded && providers.choices.length === 0, instanceId: providers.defaultModel?.instanceId ?? null };
+  return { create, busy, error, ready, signedOut, noProvider: providers.loaded && providers.choices.length === 0, instanceId: model?.instanceId ?? null, model, choices, pick: setPicked };
+}
+
+/** "Runs on [Sonnet 5.5 ⌄]": the model a tap creates on, a menu of the ready ones to change it. */
+function ModelChip(props: { readonly model: ModelRef; readonly choices: ReadonlyArray<ProviderChoice>; readonly onPick: (model: ModelRef) => void; readonly disabled: boolean }) {
+  const name = modelName(props.choices, props.model);
+  const key = (model: ModelRef) => `${model.instanceId}\u0000${model.model}`;
+  const grouped = props.choices.length > 1;
+  return (
+    <div className="flex items-center gap-1.5 px-3 text-xs text-muted-foreground sm:px-4" data-testid="template-model">
+      {"Runs on "}
+      <Menu>
+        <MenuTrigger
+          render={
+            <button
+              aria-label={`Model: ${name}. Change`}
+              className="inline-flex items-center gap-1 rounded-full bg-control px-2 py-0.5 font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 max-md:-my-2.5 max-md:py-2.5"
+              data-instance={props.model.instanceId}
+              data-model={props.model.model}
+              data-testid="template-model-chip"
+              disabled={props.disabled}
+              type="button"
+            >
+              {name}
+              <ChevronDownIcon aria-hidden className="size-3 text-muted-foreground" />
+            </button>
+          }
+        />
+        <MenuPopup align="start">
+          <MenuRadioGroup
+            onValueChange={(value: string) => {
+              const [instanceId = "", model = ""] = value.split("\u0000");
+              props.onPick({ instanceId, model });
+            }}
+            value={key(props.model)}
+          >
+            {props.choices.map((choice) => (
+              <MenuGroup key={choice.instanceId}>
+                {grouped ? <MenuGroupLabel>{choice.label}</MenuGroupLabel> : null}
+                {choice.models.map((model) => (
+                  <MenuRadioItem data-testid="template-model-option" key={model.slug} value={key({ instanceId: choice.instanceId, model: model.slug })}>
+                    <span className="flex items-center justify-between gap-3">
+                      {model.name}
+                      <MenuRadioItemIndicator />
+                    </span>
+                  </MenuRadioItem>
+                ))}
+              </MenuGroup>
+            ))}
+          </MenuRadioGroup>
+        </MenuPopup>
+      </Menu>
+    </div>
+  );
 }
 
 /** How many templates the compact rows show (Home, the phone home, the setup wizard): the first four. */
@@ -169,6 +240,7 @@ export function TemplateTiles(props: {
           )}
         </p>
       ) : null}
+      {unavailable || oneTap.model === null || count === 0 ? null : <ModelChip choices={oneTap.choices} disabled={oneTap.busy !== null} model={oneTap.model} onPick={oneTap.pick} />}
       {count === 0 ? null : (
       <SettingsGroup className="min-w-0">
         {templates.map((template, index) => {

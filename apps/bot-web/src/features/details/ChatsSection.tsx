@@ -29,7 +29,7 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftRightIcon, ChevronRightIcon, HistoryIcon, HouseIcon, MessageCircleIcon, Minimize2Icon, MoreHorizontalIcon, PencilIcon, PlusIcon, Repeat2Icon, RotateCcwIcon, Trash2Icon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
 import { useShell } from "../../app/shell/ShellContext";
@@ -39,15 +39,15 @@ import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { useServerInfo } from "../../connection/hooks";
 import { SURFACE_NAMES } from "../channels/copy";
 import { SURFACE_ICONS } from "../channels/surfaceIcon";
-import { archiveBotChat, canTidyUp, deleteBotChat, renameBotChat, startBotChat, tidyUpChat, useBotChats } from "../../lib/bots";
+import { archiveBotChat, canTidyUp, deleteBotChat, renameBotChat, tidyUpChat, useBotChats } from "../../lib/bots";
 import { launcherInfo, useLauncher } from "../connection/launcher";
 import { useFreshStart } from "../chat/FreshStart";
 import { useBotHandoffs } from "../../lib/handoffs";
 import { useHandoffBots } from "../chat/handoffChat";
 import { useLongPress } from "../../lib/hold";
 import { botChatOfPath } from "../../lib/presence";
-import { draftKey, requestComposerFocus } from "../chat/composerDraft";
 import { runHeadings } from "./runWhen";
+import { useNewChat } from "./useNewChat";
 import { useSelectedBot } from "./useSelectedBot";
 import { RowBody, RowList, useMinuteNow } from "./ui";
 
@@ -393,29 +393,16 @@ export function ChatsSection(props: DetailsSectionProps) {
   const nowMs = useMinuteNow();
   const [all, setAll] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
-  const [starting, setStarting] = useState(false);
   const [note, setNote] = useState<{ readonly text: string; readonly tone: "error" | "muted"; readonly detail?: ReadonlyArray<string> } | null>(null);
   const [showKept, setShowKept] = useState(false);
   const [confirm, setConfirm] = useState<BotChat | null>(null);
   const [deleting, setDeleting] = useState(false);
   const freshStart = useFreshStart({ slug, name: botName });
-  // A chat just made opens once the server lists it (its page shows only the Bot's own chats).
-  const [opening, setOpening] = useState<string | null>(null);
-  const listed = chats.chats.some((chat) => chat.threadId === opening);
-  useEffect(() => {
-    if (opening === null || slug === null) return;
-    const go = () => {
-      setOpening(null);
-      if (mode !== "desktop") setDetailsOpen(false);
-      void navigate({ to: "/bots/$slug/chats/$threadId", params: { slug, threadId: chatPathSegment(opening) } });
-    };
-    if (listed) {
-      go();
-      return;
-    }
-    const timer = window.setTimeout(go, 4000);
-    return () => window.clearTimeout(timer);
-  }, [opening, listed, slug, mode, setDetailsOpen, navigate]);
+  // A chat just made opens once the server lists it (useNewChat); on small screens the sheet closes first.
+  const closeSheet = useCallback(() => {
+    if (mode !== "desktop") setDetailsOpen(false);
+  }, [mode, setDetailsOpen]);
+  const { start: startChat, starting, opening } = useNewChat(slug, chats, { onOpen: closeSheet, onError: (error) => setNote({ text: error, tone: "error" }) });
   const shown = slug === null ? null : botChatOfPath(pathname, slug);
   const currentId = shown === null || chats.home === null ? null : (shown.threadId ?? chats.home.threadId);
   // The chat on screen is an archived one: its fold opens, so it shows where it is.
@@ -432,15 +419,8 @@ export function ChatsSection(props: DetailsSectionProps) {
     else void navigate({ to: "/bots/$slug/chats/$threadId", params: { slug, threadId: chatPathSegment(chat.threadId) } });
   };
   const start = async () => {
-    setStarting(true);
     setNote(null);
-    const made = await startBotChat(slug, [home, ...chats.chats, ...chats.archived].map((chat) => chat.title));
-    setStarting(false);
-    if (made.ok) {
-      // The new chat opens ready to type in (QA pass 2, shot 52).
-      if (chats.environmentId !== null) requestComposerFocus(draftKey(chats.environmentId, made.value.threadId));
-      setOpening(made.value.threadId);
-    } else setNote({ text: made.error, tone: "error" });
+    await startChat();
   };
   const remove = async (chat: BotChat) => {
     setDeleting(true);

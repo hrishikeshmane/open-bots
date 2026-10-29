@@ -2,7 +2,7 @@ import { makeControlClient } from "@open-bots/bot-kit/control";
 import type { ComputerStreamControl, ComputerStreamInput } from "@open-bots/t3-adapter";
 import { describe, expect, it } from "vite-plus/test";
 
-import { connectLauncherStream, enqueueInput, unreachableDelay, type Visibility } from "./launcherComputer";
+import { askComputerOffSince, connectLauncherStream, enqueueInput, unreachableDelay, type Visibility } from "./launcherComputer";
 
 const frameResponse = (seq: number, controller = "agent", width = 1280) =>
   new Response(new Uint8Array([0xff, 0xd8, seq]), { headers: { "content-type": "image/jpeg", "x-frame-seq": String(seq), "x-frame-width": String(width), "x-frame-height": "800", "x-controller": controller } });
@@ -81,6 +81,17 @@ describe("the launcher's computer stream", () => {
     stream.stop();
   });
 
+  it("waits the frame interval after each frame before the next poll (the panel's ≤2 a second)", async () => {
+    const launcher = fakeLauncher([() => frameResponse(1), () => frameResponse(2)]);
+    const seen = recorder();
+    const waits: Array<number> = [];
+    const stream = connectLauncherStream(launcher.client, "scout", seen.handlers, { canOperate: true, visibility: visibilityStub(), sleep: async (ms) => void waits.push(ms), frameInterval: () => 500 });
+    for (let index = 0; index < 10; index += 1) await tick();
+    expect(seen.frames).toEqual([1, 2]);
+    expect(waits).toEqual([500, 500]);
+    stream.stop();
+  });
+
   it("stops polling while hidden and when stopped", async () => {
     const launcher = fakeLauncher([]);
     const seen = recorder();
@@ -136,5 +147,23 @@ describe("the launcher's computer stream", () => {
     enqueueInput(queue, { ...down, action: "move", x: 5 });
     enqueueInput(queue, { ...down, action: "move", x: 6 });
     expect(queue.map((input) => (input.type === "mouse" ? `${input.action}${input.x}` : input.type))).toEqual(["move0", "down0", "move6"]);
+  });
+});
+
+describe("askComputerOffSince (review S2)", () => {
+  const status = (answers: Array<() => Response>) => makeControlClient({ url: "http://127.0.0.1:4779", token: "tok", fetch: (async () => answers.shift()!()) as unknown as typeof fetch });
+  const computer = (enabled: boolean, offSince: string | null) => () => json(200, { enabled, offSince, controller: "agent", sites: [], downloads: [], steps: [] });
+
+  it("says off only while the launcher says it is off now; on now, or no answer, never", async () => {
+    const seen: Array<string | null> = [];
+    const client = status([computer(false, "2026-10-29T10:00:00.000Z"), computer(true, "2026-10-29T10:00:00.000Z"), () => json(500, { error: "boom" })]);
+    await askComputerOffSince(client, "scout", (value) => seen.push(value));
+    expect(seen).toEqual([null, "2026-10-29T10:00:00.000Z"]);
+    // Off → On: a new failure asks again; the earlier answer is dropped at once and on now is never "off".
+    await askComputerOffSince(client, "scout", (value) => seen.push(value));
+    expect(seen.slice(2)).toEqual([null, null]);
+    // The ask fails: still not "off".
+    await askComputerOffSince(client, "scout", (value) => seen.push(value));
+    expect(seen.slice(4)).toEqual([null, null]);
   });
 });

@@ -115,7 +115,7 @@ export function ProvidersSettings() {
         ))}
       </Section>
       {builtins.length > 0 ? (
-        <FoldedSettingsSection id="builtin-providers" summary={allOff ? "Off, so nothing here runs on your own ~/.claude or ~/.codex" : null} targeted={targeted.builtins} title="Built-in providers">
+        <FoldedSettingsSection id="builtin-providers" summary={allOff ? "Off, so nothing here uses your own Claude or Codex" : null} targeted={targeted.builtins} title="Built-in providers">
           <div className="grid gap-2 px-3 py-3 sm:px-4">
             <p className="text-xs text-muted-foreground">The server's own, which Bots never use: OpenBots keeps them off.</p>
             <ul className="overflow-hidden rounded-xl border border-border-soft bg-surface">

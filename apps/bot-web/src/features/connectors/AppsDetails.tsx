@@ -4,7 +4,7 @@
  * audit (time, action, class, how it went), with links to manage the apps and to the full log.
  * Paused apps, or a granted app that isn't connected, open the fold and name it.
  */
-import { auditRow, CLASS_ORDER, connectorApp, connectorSupport, draftFromAllowlist } from "@open-bots/bot-kit/connectors";
+import { auditRow, CLASS_ORDER, connectAppsRowLine, connectorApp, connectorSupport, draftFromAllowlist } from "@open-bots/bot-kit/connectors";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
@@ -37,6 +37,38 @@ export function formatAuditTime(iso: string, now = Date.now()): string {
 /** A row of the Apps card (ui.tsx's divided row: icon · title over a muted line · end). */
 const ROW = "grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-3 px-3 py-3 hover:bg-row-hover sm:px-4 max-md:min-h-12";
 
+/**
+ * What about a Bot's apps needs you, in words for the panel's Needs you row ("Gmail isn't
+ * connected", "Apps are paused"), else null: paused apps, or a granted app that isn't connected.
+ */
+export function useAppsAttention(slug: string): string | null {
+  const { directory, record } = useBotRecord(slug);
+  const info = useServerInfo(directory.environmentId);
+  const executor = useExecutor();
+  const connectors = useBotConnectors(slug);
+  const catalog = useConnectorCatalog();
+  const overview = useConnectorsOverview();
+  const instanceId = record?.state?.providerInstanceId ?? null;
+  const driver = info?.providers.find((provider) => provider.instanceId === instanceId)?.driver ?? null;
+  const support = connectorSupport({ driver, instanceId, dev: devBuild() });
+  const status = "value" in executor ? executor.value : null;
+  const grants = draftFromAllowlist("value" in connectors ? (connectors.value?.allowlist ?? null) : null);
+  const apps = "value" in catalog ? (catalog.value?.apps ?? []) : [];
+  const paused = "value" in overview ? (overview.value?.bots.find((bot) => bot.botId === slug)?.paused ?? null) : null;
+  const shown = directory.status !== "no-control" && record !== null && info !== null && support.ok && !(status !== null && !status.configured);
+  if (!shown || grants.length === 0) return null;
+  if (paused !== null) return "Apps are paused";
+  if (!("value" in catalog) || catalog.value === null) return null;
+  const off = grants.find((grant) => apps.find((app) => app.slug === grant.slug)?.state !== "connected");
+  return off === undefined ? null : `${apps.find((app) => app.slug === off.slug)?.name ?? off.slug} isn't connected`;
+}
+
+/** The panel's report of the apps (DetailsAttentionContext), for its Needs you row. */
+export function AppsAttention(props: { readonly slug: string }) {
+  useDetailsAttention("connectors.apps", useAppsAttention(props.slug));
+  return null;
+}
+
 export function AppsDetails(props: DetailsSectionProps) {
   const slug = props.selection.kind === "bot" ? props.selection.slug : null;
   return slug === null ? null : <BotApps slug={slug} />;
@@ -60,10 +92,8 @@ function BotApps(props: { readonly slug: string }) {
   const archived = "value" in audit && audit.value?.archived === true;
   const paused = "value" in overview ? (overview.value?.bots.find((bot) => bot.botId === props.slug)?.paused ?? null) : null;
   const policy = "value" in overview ? (overview.value?.policy ?? null) : null;
+  const connectLine = connectAppsRowLine(status);
   // Under More (the Bot panel's fold): paused apps, or a granted app that isn't connected, need you.
-  const shown = directory.status !== "no-control" && record !== null && info !== null && support.ok && !(status !== null && !status.configured);
-  const unconnected = "value" in catalog && catalog.value !== null && grants.some((grant) => apps.find((app) => app.slug === grant.slug)?.state !== "connected");
-  useDetailsAttention("connectors.apps", shown && grants.length > 0 && (paused !== null || unconnected) ? "Apps" : null);
   const section = (children: ReactNode, action?: ReactNode) => (
     <PaneSection headerAction={action} title="Apps">
       {children}
@@ -80,12 +110,12 @@ function BotApps(props: { readonly slug: string }) {
     <div className="flex flex-col gap-6">
       {section(
         <div className="grid [&>*+*]:border-t [&>*+*]:border-border/50" data-testid="apps-details">
-          {status !== null && !status.configured ? (
-            <Link className={ROW} to="/apps">
+          {connectLine !== null ? (
+            <Link className={ROW} data-testid="apps-details-connect" to="/apps">
               <AppMark size={16} slug="other" />
               <span className="min-w-0 space-y-0.5">
                 <b className="block truncate text-sm font-medium text-foreground">Connect apps</b>
-                <span className="block truncate text-xs text-muted-foreground">Connect apps first</span>
+                <span className="block text-xs text-muted-foreground">{connectLine}</span>
               </span>
               <ChevronRightIcon className="size-4 text-muted-foreground" />
             </Link>
@@ -138,7 +168,7 @@ function BotApps(props: { readonly slug: string }) {
         </div>,
         // With no apps, the row above already opens the page.
         grants.length > 0 ? (
-          <Link className={cn("text-xs text-muted-foreground hover:text-foreground", LINK_TAP)} data-testid="apps-manage" params={{ slug: props.slug }} to="/bots/$slug/apps">
+          <Link className={cn("text-xs text-muted-foreground hover:text-foreground", LINK_TAP, "max-md:-my-2")} data-testid="apps-manage" params={{ slug: props.slug }} to="/bots/$slug/apps">
             Manage
           </Link>
         ) : undefined,
@@ -146,7 +176,7 @@ function BotApps(props: { readonly slug: string }) {
       {grants.length > 0 ? (
         <PaneSection
           headerAction={
-            <Link className={cn("text-xs text-muted-foreground hover:text-foreground", LINK_TAP)} data-testid="apps-activity-link" params={{ slug: props.slug }} to="/bots/$slug/apps/activity">
+            <Link className={cn("text-xs text-muted-foreground hover:text-foreground", LINK_TAP, "max-md:-my-2")} data-testid="apps-activity-link" params={{ slug: props.slug }} to="/bots/$slug/apps/activity">
               Full log
             </Link>
           }

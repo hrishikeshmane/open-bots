@@ -102,16 +102,20 @@ export function toRoutineSpec(view: Pick<RoutineView, "title" | "prompt" | "sche
 /**
  * The routines to export for a Bot: its live T3 routines (as edited by the owner), each under
  * the starter id BotState mapped it to, or a fresh id from its title; then starter routines
- * that no longer have a live task are dropped (the owner deleted them).
+ * that no longer have a live task are dropped (the owner deleted them). A one-time reminder
+ * (`once`: the launcher's routine clock arms it as a T3 interval) is left out: a portable spec
+ * has no one-shot schedule, and as its interval it would repeat on import.
  */
 export function exportRoutines(
   live: ReadonlyArray<Pick<RoutineView, "id" | "title" | "prompt" | "schedule">>,
   bindings: Readonly<Record<string, { readonly scheduledTaskId: string }>>,
+  once: ReadonlySet<string> = new Set(),
 ): ReadonlyArray<RoutineSpec> {
   const byTask = new Map(Object.entries(bindings).map(([key, binding]) => [binding.scheduledTaskId, key]));
   const used = new Set<string>();
   const specs: Array<RoutineSpec> = [];
   for (const routine of live) {
+    if (once.has(routine.id)) continue;
     const id = byTask.get(routine.id) ?? uniqueSlug(slugify(routine.title), used);
     if (used.has(id)) continue;
     const spec = toRoutineSpec(routine, id);

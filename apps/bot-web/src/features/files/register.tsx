@@ -1,4 +1,5 @@
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
+import { FolderIcon } from "lucide-react";
 
 import { defineFeature } from "../../app/registry/types";
 import { FilesSection } from "./FilesSection";
@@ -6,13 +7,14 @@ import { FileViewerOverlay } from "./viewer";
 
 /**
  * Files in and out (roadmap item 3, docs/hld/files.md): `/bots/:slug/files` (the Bot's out/ and
- * inbox/), a Files section in the details pane, and the viewer every file card opens. The chat's
+ * inbox/), a Files page in Bot settings, and the viewer every file card opens. The chat's
  * composer uploads (features/chat/Composer) and its cards (features/chat/FileCards) use lib/files.
  */
 export default defineFeature({
   id: "files",
   routes: ({ shell }) => [createRoute({ getParentRoute: () => shell, path: "/bots/$slug/files", component: lazyRouteComponent(() => import("./FilesPage"), "FilesPage") })],
-  details: [{ id: "files.section", order: 60, title: "Files", bare: true, when: (selection) => selection.kind === "bot", component: FilesSection }],
+  // Bot settings › Files (shell design §5: no longer in the panel).
+  botSettings: [{ id: "files", order: 70, title: "Files", icon: FolderIcon, component: FilesSection }],
   commands: [
     {
       id: "files.open",

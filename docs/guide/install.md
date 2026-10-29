@@ -9,24 +9,47 @@ hosts, other ports, other state dirs, paired browsers, and a full removal.
 | | |
 | --- | --- |
 | **Computer** | Linux x64, tested on Amazon Linux 2 and newer. There's no Mac or Windows install yet: from a Mac, [connect](#from-your-laptop) to a Linux machine. |
-| **Apps** (optional) | Connected apps need glibc 2.35 or newer. An older system says so (Amazon Linux 2 has 2.26). |
-| **Node** | Node 24.13.1 or newer (`npx` comes with it). The chat server brings its own runtime. From a checkout: Node 26.12.1 and git. |
+| **Apps** (optional) | Connected apps need glibc 2.35. On an older Linux (Amazon Linux 2 has 2.26) they run with OpenBots' own system libraries, nothing to install ([Older Linux](#older-linux-glibc-older-than-228)). |
+| **Node** | Node 24.13.1 or newer (`npx` comes with it). The chat server brings its own runtime. [Get Node](#get-node) if you don't have it. From a checkout: Node 26.12.1 and git. |
 | **Claude** | [Claude Code](https://code.claude.com/) installed (`claude` on your `PATH`), and any Claude plan that includes Claude Code (for example Pro or Max), an Anthropic API key, or Amazon Bedrock. |
 | **Codex** (optional) | For Codex Bots: the Codex CLI (`codex` on your `PATH`) and a ChatGPT plan that includes Codex. |
 | **Usage** | Bots and their routines use your plan's usage, like your own sessions do. Bots sign in on their own; your `~/.claude` and `~/.codex` are never used. |
 | **The sandbox** (Linux) | `bwrap` (bubblewrap 0.12 or newer: older ones have [CVE-2026-87766](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx) unless your distro patched it) and `socat` on your `PATH`: `sudo apt install bubblewrap socat` or `sudo dnf install bubblewrap socat`. Setup offers them. No root? OpenBots can use its own prebuilt, sha256-pinned copies: see [the sandbox without root](sandbox-without-root.md). |
 | **Disk** | About 500 MB for an install (two versions kept for a rollback, plus the server's runtime copy). A checkout with its installs is about 2 GB. |
+| **A short home path** | The sandbox's sockets live in `~/.openbots/bot-tmp`, and that path must be 72 bytes or less: a home folder of up to about 50 characters (`/home/you` is fine). Setup says so when it's too long; then pick a shorter state folder with `OPEN_BOTS_HOME` ([Another state dir](#another-state-dir)). |
+
+### Get Node
+
+Check with `node --version`. Older than 24.13.1, or none? Any of these works:
+
+- **From nodejs.org:** download the Linux x64 "Prebuilt Binaries" for Node 24 from
+  [nodejs.org/en/download](https://nodejs.org/en/download), unpack it and put its `bin` on your `PATH`:
+
+  ```sh
+  mkdir -p ~/node && tar -xJf node-v24.*-linux-x64.tar.xz -C ~/node --strip-components=1
+  echo 'export PATH="$HOME/node/bin:$PATH"' >> ~/.bashrc && . ~/.bashrc   # or ~/.zshrc
+  ```
+
+- **A version manager** such as [nvm](https://github.com/nvm-sh/nvm) (`nvm install 24`) or
+  [mise](https://mise.jdx.dev/) (`mise use -g node@24`).
+- **Your distro's package**, if it has Node 24 or newer.
+
+An older Linux (glibc older than 2.28, such as Amazon Linux 2 or CentOS 7) can't run the nodejs.org
+build: `node` stops with "GLIBC_2.28 not found". Use the same version's `linux-x64-glibc-217`
+build from [unofficial-builds.nodejs.org](https://unofficial-builds.nodejs.org/download/release/)
+instead, unpacked the same way. OpenBots' own server needs nothing more: it brings a newer glibc
+by itself ([Older Linux](#older-linux-glibc-older-than-228)).
 
 ## What you install
 
-`npx openbots` (or `npm i -g openbots`, then `openbots`) runs `openbots setup` when nothing is
+The release file (`npx --yes --package=./openbots-<version>.tgz openbots`) runs `openbots setup` when nothing is
 installed yet and it runs in a terminal; without one (a script, CI) a bare command is `status`, so
 run `openbots setup --yes` there. With an install present, any copy of the command runs that
 install's (a bare one is `status`).
 
 - **One package, one pinned server.** The package holds the launcher and the web app, and pins the
   exact chat server it was tested with: the server's own release archive for your platform, by
-  sha256. Setup downloads it once from GitHub (about 94 MB for Linux x64), checks it against that
+  sha256. Setup downloads it once from GitHub (about 120 MB for Linux x64), checks it against that
   sha256 before anything unpacks it, and keeps it in `~/.cache/openbots`; nothing downloads it
   again when OpenBots starts or restarts. There is no server to install by hand, and an update
   never moves the server on its own: it moves only with an OpenBots release. Offline, pass
@@ -35,15 +58,18 @@ install's (a bare one is `status`).
 - **If you already run that open-source server** for your own coding (`~/.t3`, ports 3773 and
   3774), OpenBots never changes it, reads from it or connects to it. The launcher refuses those
   ports on every command, and its service has its own name (`openbots`), never that server's.
-- **The npm package isn't published yet.** Build the same package from a checkout with
+- **The npm package isn't published yet**, so the npm registry doesn't have OpenBots. Use the
+  release file you were given: check it with `sha256sum openbots-<version>.tgz` against the sha256
+  that came with it, then `npx --yes --package=./openbots-<version>.tgz openbots` from its folder
+  (the `./` matters). Or build the same package from a checkout with
   `npm run setup && npm run build`, then `npm run pack` (it prints the tarball's path and sha256,
-  e.g. `.cache/pack/openbots-0.5.0.tgz`), then
+  e.g. `.cache/pack/openbots-0.6.0-alpha.13.tgz`), then
   `npx --yes --package=./.cache/pack/openbots-<version>.tgz openbots` (npm 11 runs a bare tarball
   path as a file). That installs OpenBots into `~/.openbots/app` and runs setup; from then on use
   `openbots`.
 - **Disk:** about 500 MB for an install: each version is about 35 MB, setup keeps two, the
   server's runtime in `~/.openbots/runtime` is about 300 MB, and its archive in the cache about
-  100 MB. An update keeps the runtimes the two kept versions pin. Chats grow from there.
+  120 MB. An update keeps the runtimes the two kept versions pin. Chats grow from there.
 
 ### Files setup writes
 
@@ -90,10 +116,12 @@ means yes). Every step checks first, so a second run repairs what's off and says
 4. **Connected apps.** It asks whether to turn on apps (yes by default; `--no-apps` skips it):
    it sets up Executor, the vault for your apps' sign-ins, and starts it on this computer (the
    first start downloads its pinned release, checked by sha256). The first **Connect** in Connect
-   apps does the same later, by itself. Executor needs glibc 2.35 or newer: on an older system
-   (Amazon Linux 2 has 2.26) setup doesn't ask, says "Connected apps need a newer system (glibc
-   2.35+); this machine has glibc 2.26" and skips it, and Connect apps says apps need another
-   computer (Use another computer; coming soon).
+   apps does the same later, by itself. Executor needs glibc 2.35: on an older Linux (Amazon
+   Linux 2 has 2.26) setup asks the same and says one more line, "Apps run with OpenBots' own
+   system libraries on this computer (its glibc 2.26 is older than they need)": the pinned
+   release, checked by sha256 first, is patched to load the glibc 2.36 the chat server already
+   uses ([Older Linux](#older-linux-glibc-older-than-228)). `openbots status` then says "apps:
+   running with OpenBots' own system libraries". `--executor-port N` picks its port (default 4312).
 5. **Always on.** See below.
 6. **Your phone.** With Tailscale on this computer it asks whether to turn on your phone URL
    (private to your tailnet, one Tailscale Serve mapping), and after a yes setup ends on what
@@ -142,7 +170,7 @@ No browser on that machine (a cloud desktop, a server)? From your Mac or Linux l
 and ssh:
 
 ```sh
-npx openbots connect you@your-server
+node openbots-connect.mjs you@your-server     # the one file that came with the release
 ```
 
 It runs `openbots start` there (nothing happens if it's running), reads the install's real ports
@@ -158,10 +186,10 @@ Ctrl-C closes the tunnel without stopping anything there.
 - A port taken on your laptop (another `connect`, a local OpenBots) is refused: stop what holds it.
 - The link never shows in your terminal. `--print` prints it and a QR code instead of opening a
   browser (connect needs that on a laptop without a desktop).
-- Before the npm package is published: copy the one file from the release, `openbots-connect.mjs`
-  (`npm run pack` writes it beside the tarball; Node's built-ins only, nothing to install), and run
-  `node openbots-connect.mjs you@your-server`. Or `npx --yes --package=./openbots-<version>.tgz
-  openbots connect you@your-server`.
+- `openbots-connect.mjs` comes with the release (`npm run pack` writes it beside the tarball; Node's
+  built-ins only, nothing to install). With OpenBots installed on the laptop, `openbots connect
+  you@your-server` does the same, or `npx --yes --package=./openbots-<version>.tgz openbots connect
+  you@your-server` from the release file's folder.
 
 The same by hand, if you'd rather (use your install's ports, `openbots status` shows them):
 
@@ -224,9 +252,9 @@ and it answers as a normal Bot. OpenBot is made once per browser.
 
 ### More Bots
 
-<img src="../showcase/new-bot-templates-1440-dark.png" width="560" alt="The New Bot page: a search, categories and the templates: Chief of Staff, Inbox Triage, Expense Manager, Research Analyst and more">
+<img src="../showcase/new-bot-templates-1440-dark.png" width="560" alt="The New Bot page: a search, categories, the model they run on, the 14 templates from Chief of Staff to Home Admin, then Start blank, Describe the Bot you want and New room">
 
-1. Press **+** (New Bot) at the top of the sidebar.
+1. Press **+** (New Bot), next to Search at the top of the sidebar.
 2. Tap a template (12 of them, like Chief of Staff, Inbox Triage or Travel Planner; search or pick
    a category): that creates it. **Customize**, in a template's **⋯**, opens a short form first
    (name, what it does, avatar, model; the rest under **More options**). **Start blank** starts
@@ -239,7 +267,7 @@ and it answers as a normal Bot. OpenBot is made once per browser.
 A template's routines start paused, so nothing runs until you say so. With Bots, Home stays quiet:
 your Bots in the sidebar, and a banner only when something needs you.
 
-<img src="../showcase/home-1440-dark.png" width="620" alt="Home on a desktop: four Bots in the sidebar, two with a badge that needs you, the Connect apps button below them, and an empty main pane with New Bot">
+<img src="../showcase/home-1440-dark.png" width="620" alt="Home on a desktop: Search and + at the top of the sidebar, four Bots with what they are doing, two with a badge that needs you, your name and the Connect apps plug at the bottom, and an empty main pane with New Bot">
 
 ## Always on
 
@@ -299,7 +327,10 @@ A checkout updates with `git pull && npm run setup && npm run build && openbots 
 
 ## From a checkout
 
-Contributors run OpenBots from a clone: `npm run setup` downloads the pinned server's archive
+Contributors run OpenBots from a clone. It needs Node 26.12.1 exactly (the version the chat
+server's own workspace builds with), its `corepack` (Node 26 doesn't bring one: `npm install -g
+corepack`), and git. With mise: `mise install node@26.12.1`, then `mise exec node@26.12.1 -- npm run setup`.
+`npm run setup` downloads the pinned server's archive
 into the shared cache once (every other worktree reuses it) and installs it for the dev stack,
 `npm run build` builds the web app, and `npm run install-cli` puts a small
 `openbots` shim in `~/.local/bin` that runs that checkout's launcher (`--dir DIR` for another
@@ -322,10 +353,16 @@ Downloads are cached in `~/.cache/openbots` (`OPEN_BOTS_CACHE_DIR` moves it). It
 xz. Offline, set `OPEN_BOTS_GLIBC_DIR` to a Debian bookworm lib dir and `OPEN_BOTS_PATCHELF` to a
 patchelf.
 
-Connected apps are the exception: their runtime needs glibc 2.35 and has no such shim, so on an
-older system they stay off (setup and Connect apps say so). An Executor set up
-before keeps no restart loop going: after 5 crashes in a row right after starting it stops, and
-`openbots status` says so.
+Connected apps use the same glibc. Their runtime (Executor) needs 2.35, so on any glibc older than
+that (2.28 to 2.34 too) the first Turn on apps downloads the glibc and patchelf above if this
+computer doesn't have them yet, then unpacks Executor's pinned release, checks its sha256, and
+patches its own copy of every program in it (`executor`, its app runtime `workerd`, its git) to
+load that glibc, in `~/.openbots/executor/runtime/<version>-linux-x64-glibc-compat/`. It must say
+its version and start its app runtime before it is kept. It still listens on 127.0.0.1 only, with
+its own key, and starts, restarts and stops with OpenBots as usual. `OPEN_BOTS_EXECUTOR_COMPAT=0`
+turns this off (apps then stay off on such a system, and setup says so). musl systems (Alpine)
+stay unsupported. An Executor that can't start keeps no restart loop going: after 5 crashes in a
+row right after starting it stops, and `openbots status` says so.
 
 ## No root for the sandbox
 
@@ -406,7 +443,10 @@ Some installs need more than that. Each of these is read from the shell that run
 - `OPEN_BOTS_DENY_MCP` (`,`-separated server names): MCP servers your `claude` or `codex` adds to
   every session on its own; Bots never get them.
 - `OPEN_BOTS_CODEX_NATIVE`: the real Codex binary when the `codex` on your PATH is a wrapper
-  ([Codex Bots](codex-bots.md)).
+  ([Codex Bots](codex-bots.md)). A hint: when an update removes the version it names, OpenBots
+  uses the newest version beside it (versions compared as numbers), else the one the wrapper
+  runs, and `openbots status` prints `Codex: using 0.166.0 (the configured 0.165.0 is gone)`, or,
+  with none found, the setting to fix. OpenBots never rewrites it.
 
 ### Settings for this machine
 
@@ -466,7 +506,7 @@ elsewhere is yours to delete by hand).
 2. `openbots uninstall` lists what it removes and asks once (`--yes` for scripts): it stops
    OpenBots (and a managed Executor), removes the service, the `openbots` command setup wrote and
    every installed version. Your Bots, chats, the Bots' sign-ins and logs stay in `~/.openbots`,
-   and `npx openbots` sets it up again. `openbots uninstall --purge` removes those too, and the
+   and the release file sets it up again. `openbots uninstall --purge` removes those too, and the
    download cache. It deletes only what OpenBots made: a state dir carrying its marker
    (`.openbots-state`) and exactly `~/.cache/openbots` (or `$XDG_CACHE_HOME/openbots`). A cache
    moved with `OPEN_BOTS_CACHE_DIR` is yours to delete; it never deletes `/`, your home, the other
@@ -478,9 +518,15 @@ rm -rf ~/openbots-tools                # the no-root sandbox tools' build dir, i
 rm -rf ~/.npm/_npx                     # optional: npm's cache of npx packages (shared with other npx use)
 ```
 
-From a checkout instead: `openbots stop`, `npm run install-cli -- --uninstall` (removes its
-command), `chmod -R u+w ~/.openbots && rm -rf ~/.openbots` (the sandbox tools dir is read-only on
-purpose), `rm -rf ~/.cache/openbots`, then delete the clone (about 1.8 GB).
+Removed without `--purge` and want the rest gone later? The `openbots` command is gone by then, so
+run the release's own: `npx --yes --package=./openbots-<version>.tgz openbots uninstall --purge`
+(uninstall prints that line too).
+
+From a checkout instead: `openbots stop` (and `openbots service uninstall` if setup installed the
+service), then `npm run install-cli -- --uninstall`. It removes its command, refuses while OpenBots
+still runs or its service would start it at boot, and prints where your data stays and the line that
+removes it: `chmod -R u+w ~/.openbots && rm -rf ~/.openbots ~/.cache/openbots` (the sandbox tools
+dir is read-only on purpose). Then delete the clone (about 1.8 GB).
 
 Bots, chats and transcripts all live under `~/.openbots` (or your `OPEN_BOTS_HOME`), so `--purge`
 removes them. Bot folders you pointed elsewhere stay where they are.

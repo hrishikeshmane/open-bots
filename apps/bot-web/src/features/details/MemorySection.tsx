@@ -38,7 +38,7 @@ function Memory(props: { readonly bot: DetailsBot }) {
       data-testid="details-memory"
       headerAction={
         <Link
-          className="text-xs text-muted-foreground hover:text-foreground max-md:inline-flex max-md:min-h-11 max-md:items-center"
+          className="text-xs text-muted-foreground hover:text-foreground max-md:-my-2 max-md:inline-flex max-md:min-h-11 max-md:items-center"
           data-testid="memory-view-all"
           onClick={() => {
             if (shell.mode !== "desktop") shell.setDetailsOpen(false);

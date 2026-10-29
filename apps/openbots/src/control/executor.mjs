@@ -75,18 +75,42 @@ export function hostMusl() {
   return Array.isArray(objects) && objects.some((file) => typeof file === "string" && /(?:^|\/)(?:ld-musl-[^/]*\.so|libc\.musl-[^/]*\.so)/.test(file));
 }
 
-/**
- * Why a managed Executor can't run on this computer, in the words setup, `status` and the web
- * app's Turn on apps show, or null. Only a glibc it can read and that is older counts, and musl,
- * where its app runtime (a glibc build) was never tried: an external Executor (another machine, a
- * container) and the fake are never refused.
- */
-export function executorHostProblem({ glibc = hostGlibc(), musl = glibc === null && hostMusl() } = {}) {
-  if (musl) return "Connected apps are untested on musl systems (such as Alpine), so OpenBots doesn't start them here";
-  if (glibc === null) return null;
+const glibcOlder = (glibc) => {
   const [major, minor] = glibc.split(".").map(Number);
   const [needMajor, needMinor] = EXECUTOR_MIN_GLIBC;
-  if (major > needMajor || (major === needMajor && minor >= needMinor)) return null;
+  return !(major > needMajor || (major === needMajor && minor >= needMinor));
+};
+
+/** The architectures OpenBots has a pinned Debian bookworm glibc for (compatFetch.mjs GLIBC_RUNTIMES). */
+export const COMPAT_ARCHES = Object.freeze(["x64", "arm64"]);
+
+/**
+ * Whether the managed Executor runs with OpenBots' own system libraries here: `{ glibc }` (this
+ * system's, e.g. "2.26") or null. On Linux with a glibc older than Executor needs, the pinned
+ * release's executables are patched (after its sha256 check) to load the pinned Debian bookworm
+ * glibc 2.36 the server's compat already uses (executorCompat.mjs). `OPEN_BOTS_EXECUTOR_COMPAT=0`
+ * turns that off (setup then says apps need a newer system), `=1` forces it (QA on a new glibc).
+ */
+export function executorCompat({ glibc = hostGlibc(), env = process.env, arch = process.arch, platform = process.platform } = {}) {
+  if (platform !== "linux" || glibc === null || !COMPAT_ARCHES.includes(arch)) return null;
+  if (env.OPEN_BOTS_EXECUTOR_COMPAT === "0") return null;
+  return env.OPEN_BOTS_EXECUTOR_COMPAT === "1" || glibcOlder(glibc) ? { glibc } : null;
+}
+
+/** The one line setup, `status` and Connect apps' runtime details say about the compat libraries. */
+export const compatLine = (glibc) => `Apps run with OpenBots' own system libraries on this computer (its glibc ${glibc} is older than they need).`;
+
+/**
+ * Why a managed Executor can't run on this computer, in the words setup, `status` and the web
+ * app's Turn on apps show, or null. Only a glibc it can read and that is older counts, and only
+ * when OpenBots' own libraries can't stand in (`compat`, executorCompat), and musl, where its app
+ * runtime (a glibc build) was never tried: an external Executor (another machine, a container)
+ * and the fake are never refused.
+ */
+export function executorHostProblem({ glibc = hostGlibc(), musl = glibc === null && hostMusl(), compat = glibc !== null && executorCompat({ glibc }) !== null } = {}) {
+  if (musl) return "Connected apps are untested on musl systems (such as Alpine), so OpenBots doesn't start them here";
+  if (glibc === null || !glibcOlder(glibc) || compat) return null;
+  const [needMajor, needMinor] = EXECUTOR_MIN_GLIBC;
   return `Connected apps need a newer system (glibc ${needMajor}.${needMinor}+); this machine has glibc ${glibc}`;
 }
 
@@ -665,9 +689,9 @@ async function hostFindings(paths, config) {
 
 /**
  * GET /v1/executor: `{ configured, mode, url, version, reachable, error, keyFile, protection,
- * sidecar, findings, problems }`. Never the key.
+ * sidecar, findings, problems, hostProblem, compat }`. Never the key.
  */
-export async function executorStatus(paths, { dev = false, sidecar = () => null, hostProblem = executorHostProblem() } = {}) {
+export async function executorStatus(paths, { dev = false, sidecar = () => null, hostProblem = executorHostProblem(), compat = executorCompat() } = {}) {
   ensureRoot(paths.controlDir);
   const { config, problem } = readExecutorConfig(paths, { dev });
   if (config === null) {
@@ -693,6 +717,8 @@ export async function executorStatus(paths, { dev = false, sidecar = () => null,
     problems,
     // Only a managed Executor runs here; an external or fake one is not this computer's to run.
     hostProblem: config.mode === "managed" ? hostProblem : null,
+    // A managed Executor on OpenBots' own system libraries (executorCompat): `{ glibc, line }`.
+    compat: config.mode === "managed" && compat && !hostProblem ? { glibc: compat.glibc, line: compatLine(compat.glibc) } : null,
     cli: CONNECTORS_CLI,
   };
 }

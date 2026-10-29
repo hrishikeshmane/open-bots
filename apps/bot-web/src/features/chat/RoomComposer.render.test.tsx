@@ -52,7 +52,7 @@ function render(phone = false) {
           { mention: "ChiefOfStaff", name: "Chief of Staff" },
           { mention: "Writer", name: "Writer" },
         ],
-        footer: "Goes to Chief of Staff · 0 of 200k today",
+        footer: "Goes to Chief of Staff · 0 of 200k tokens today",
       }),
     ),
   );
@@ -72,7 +72,7 @@ describe("the composer in a room", () => {
   it("has no model chip, and shows the cost line", () => {
     const { view } = render();
     expect(view.querySelector('[data-testid="model-chip"]')).toBeNull();
-    expect(view.querySelector('[data-testid="composer-footer"]')?.textContent).toBe("Goes to Chief of Staff · 0 of 200k today");
+    expect(view.querySelector('[data-testid="composer-footer"]')?.textContent).toBe("Goes to Chief of Staff · 0 of 200k tokens today");
   });
 
   it("offers the members after @, and Enter picks one instead of sending", () => {

@@ -21,12 +21,12 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { canonicalPath, isShebangScript, wrappedNativeBinary } from "../paths.mjs";
-import { botFolderPaths, projectsTempDir } from "./bots.mjs";
+import { botFolderPaths, botFolderTempDirs, projectsTempDir } from "./bots.mjs";
 import { PERSONA_FILES, PROTECTED_DIRS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS } from "./botsSettings.mjs";
-import { joinEntries, renderToml, splitToml } from "./codexToml.mjs";
-import { codexNativeNamed, codexNativeOverride, codexVerifyStatus } from "./codexVerify.mjs";
+import { joinEntries, renderToml, splitToml, tomlString } from "./codexToml.mjs";
+import { codexNativeNamed, codexNativeNote, codexNativeOverride, codexNativeResolution, codexVerifyStatus } from "./codexVerify.mjs";
 import { executorDenyPaths } from "./executor.mjs";
-import { ensureRoot, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
+import { ensureRoot, isPlaceholder, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
 import { botsPath, findOnPath, homePointers, providerExtraEnvironment, sandboxToolsBin } from "./sandbox.mjs";
 import { codexComputerServer, computerRoot, ensureComputerRoot } from "../computer/enable.mjs";
 import { COMPUTER_SERVER } from "../computer/tools.mjs";
@@ -117,15 +117,141 @@ export const CODEX_FEATURES_OFF = Object.freeze([
 /** Env names commands never get (the default excludes already drop *KEY*, *SECRET*, *TOKEN*). */
 export const CODEX_ENV_EXCLUDES = Object.freeze(["AWS_*", "OPEN_BOTS_*", "T3CODE_*", "CODEX_*", "CLAUDE_*", "ANTHROPIC_*", "OPENAI_*", "SSH_*", "DBUS_*", "GPG_*"]);
 
-/** Names at a Bot folder's root that are read-only for its commands (persona and harness). */
-export const CODEX_WORKSPACE_READ_ONLY = Object.freeze([...PERSONA_FILES, "AGENTS.override.md", ...PROTECTED_DIRS]);
+/** Names at a Bot folder's root that are read-only for its commands (persona and harness, the launcher's `.codex/`). */
+export const CODEX_WORKSPACE_READ_ONLY = Object.freeze([...PERSONA_FILES, "AGENTS.override.md", ...PROTECTED_DIRS, ".codex"]);
 
 /**
  * What Codex loads from a Bot folder by itself and a Bot must never have: project config, rules
  * and hooks (`.codex/`), repo skills and plugin marketplaces (`.agents/`), an instruction file
- * that beats AGENTS.md, and a git root. Any of them is a run blocker (codex_config_in_folder).
+ * that beats AGENTS.md, and a git root. Any of them is a run blocker (codex_config_in_folder),
+ * except the launcher's own `.codex/config.toml` (isManagedFolderConfig).
  */
 export const CODEX_FOLDER_PLANTS = Object.freeze([".codex", ".agents", "AGENTS.override.md", ".git"]);
+
+/**
+ * The first line of the project config the launcher writes into each Bot folder
+ * (`.codex/config.toml`). connectors-mcp's host check knows it too (host-check.ts).
+ */
+export const CODEX_FOLDER_CONFIG_HEADER = "# Managed by OpenBots (codex-bots): this Bot's commands can't read the other Bots' folders.";
+const FOLDER_CONFIG_TABLE = `[permissions.${CODEX_PERMISSION_PROFILE}.filesystem]`;
+const FOLDER_CONFIG_MAX_BYTES = 512 * 1024;
+const FOLDER_DENY_MAX = 2000;
+const FOLDER_DENY_LINE = /^"((?:[^"\\]|\\.)*)" = "deny"$/;
+
+/**
+ * What one Bot folder's commands are read-denied on top of the profile: every other entry of the
+ * Bots folder that exists (other Bots' folders, a leftover, a file), in its resolved spelling.
+ * Codex's denies beat every allow and T3's read-only turns keep only the denies, so the projects
+ * dir can't be denied with the Bot's own folder let back in: its session would fail to load its own
+ * AGENTS.md (measured on Codex 0.162 and 0.165). Codex merges a trusted folder's
+ * `.codex/config.toml` over CODEX_HOME's, so each folder gets its own list there. Never a symlink
+ * (its target could be a home) and never a placeholder file: only existing paths, so bwrap makes
+ * no mount point (a Bot deleted since stays named in a loaded session, which can leave one: the
+ * next create of that name removes it).
+ */
+export function folderReadDenies(folder) {
+  const root = canonicalPath(path.dirname(folder));
+  const own = path.basename(folder);
+  let names = [];
+  try {
+    names = fs.readdirSync(root);
+  } catch {
+    return [];
+  }
+  const denies = [];
+  for (const name of names.sort()) {
+    if (name === own) continue;
+    const entry = path.join(root, name);
+    let stat;
+    try {
+      stat = fs.lstatSync(entry);
+    } catch {
+      continue;
+    }
+    // A name TOML can't hold (a control character) stays readable rather than failing the file.
+    if (stat.isSymbolicLink() || isPlaceholder(entry) || /[\u0000-\u001f\u007f]/.test(name)) continue;
+    denies.push(entry);
+    if (denies.length >= FOLDER_DENY_MAX) break;
+  }
+  return denies;
+}
+
+/** The text of a Bot folder's `.codex/config.toml`: the header, then a deny per path. Pure. */
+export function renderFolderConfig(denies) {
+  return [CODEX_FOLDER_CONFIG_HEADER, "# Every ensure rewrites it. Any other file in .codex/, or any other line, stops this Bot on Codex.", FOLDER_CONFIG_TABLE, ...denies.map((entry) => `${tomlString(entry)} = "deny"`), ""].join("\n");
+}
+
+/**
+ * Whether a Bot folder's `.codex/` is the launcher's own: a plain dir holding only a plain
+ * `config.toml` that is the header and read denies of other entries of the Bots folder, nothing
+ * else (a deny only takes away; and only next to the folder, so no session leaves a mount point
+ * anywhere else). Anything else there is what Codex would load by itself: a run blocker.
+ */
+export function isManagedFolderConfig(folder) {
+  const dir = path.join(folder, ".codex");
+  try {
+    const stat = fs.lstatSync(dir);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) return false;
+    const entries = fs.readdirSync(dir);
+    if (entries.length !== 1 || entries[0] !== "config.toml") return false;
+    const text = readManaged(dir, ["config.toml"], { maxBytes: FOLDER_CONFIG_MAX_BYTES })?.toString("utf8");
+    if (text === undefined) return false;
+    const lines = text.split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    if (lines[0] !== CODEX_FOLDER_CONFIG_HEADER) return false;
+    const table = lines.findIndex((line) => !line.startsWith("#"));
+    if (table < 0 || lines[table] !== FOLDER_CONFIG_TABLE) return false;
+    const root = canonicalPath(path.dirname(folder));
+    const own = path.basename(folder);
+    return lines.slice(table + 1).every((line) => {
+      const match = FOLDER_DENY_LINE.exec(line);
+      if (match === null) return false;
+      let entry;
+      try {
+        entry = JSON.parse(`"${match[1]}"`);
+      } catch {
+        return false;
+      }
+      const name = path.basename(entry);
+      return path.dirname(entry) === root && name !== own && name !== "." && name !== ".." && name !== "" && !name.includes("/");
+    });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Writes each Bot folder's `.codex/config.toml` (folderReadDenies) where `.codex` is missing or
+ * already the launcher's own; a folder holding another `.codex` is left alone (it is a run blocker).
+ * Only when the text changes. Problems are returned, never thrown.
+ */
+export function ensureFolderConfigs(folders, { tempDirs } = {}) {
+  const problems = [];
+  for (const folder of folders) {
+    const dir = path.join(folder, ".codex");
+    try {
+      // An empty 0444 file there is the mount point a `codex sandbox` run with a workspace write
+      // leaves for its own .codex protection: nobody's config.
+      if (isPlaceholder(dir)) fs.rmSync(dir, { force: true });
+      let exists = true;
+      try {
+        fs.lstatSync(dir);
+      } catch {
+        exists = false;
+      }
+      if (exists && !isManagedFolderConfig(folder)) continue;
+      const text = renderFolderConfig(folderReadDenies(folder));
+      if (exists && readManaged(dir, ["config.toml"], { maxBytes: FOLDER_CONFIG_MAX_BYTES })?.toString("utf8") === text) continue;
+      if (!exists) fs.mkdirSync(dir, { mode: 0o700 });
+      ensureRoot(dir);
+      // The temp file outside the folder: a scan meanwhile must see config.toml alone.
+      writeManaged(dir, ["config.toml"], text, { mode: 0o600, ...(tempDirs === undefined ? {} : { tempDirs }) });
+    } catch (error) {
+      problems.push(`could not write ${path.join(dir, "config.toml")} (the other Bots' folders stay readable to this Bot's commands): ${error.message}`);
+    }
+  }
+  return problems;
+}
 
 /**
  * Top-level config keys (first segment) others may keep in config.toml: the provider and auth
@@ -174,7 +300,8 @@ const within = (child, parent) => child === parent || child.startsWith(parent.en
 
 /**
  * The `codex` T3 will run for the instance: found on the built PATH. `wrapper`: it is not the
- * native binary `$OPEN_BOTS_CODEX_NATIVE` names (the binary a wrapper around `codex` runs). Unset,
+ * native binary `$OPEN_BOTS_CODEX_NATIVE` resolves to (the binary a wrapper around `codex` runs;
+ * the setting is a hint: codexVerify.mjs codexNativeResolution). Unset,
  * a wrapper is one whose native binary can be seen without running it (paths.mjs
  * wrappedNativeBinary: a script's last `exec`, a tool manager's version dirs), and any `#!` script
  * (with no native binary when it can't be followed); anything else is taken as native. `native`: that binary, when found.
@@ -187,9 +314,10 @@ export function resolveCodex(pathValue, { env = process.env, home = os.homedir()
     real = fs.realpathSync(file);
   } catch {}
   if (codexNativeNamed(env)) {
-    // Named but not trusted (nativeBinaryProblem): still a wrapper, so the verify gate finds no native binary.
-    const native = codexNativeOverride(env);
-    return { path: file, realpath: real, wrapper: native !== real, ...(native !== null && native !== real ? { native } : {}) };
+    // A hint (codexVerify.mjs codexNativeResolution): stale, the newest sibling version or what the
+    // wrapper runs. Nothing usable: still a wrapper, so the verify gate finds no native binary.
+    const native = codexNativeOverride(env, { pathFile: file, home });
+    return { path: file, realpath: real, wrapper: native !== real, home, ...(native !== null && native !== real ? { native } : {}) };
   }
   // `$HOME` in a wrapper script is the instance's (the dedicated one), as T3 runs it (review L3).
   const native = wrappedNativeBinary(file, "codex", { home });
@@ -205,20 +333,9 @@ export function resolveCodex(pathValue, { env = process.env, home = os.homedir()
  * the launcher's state and logs, T3's secrets and state files, Executor. Each in its resolved
  * spelling, once. An entry that would cover a home, the state root, the Bot folders or the
  * running Codex is left out and reported (it would lock the Bots out of their own folders).
+ * The other Bots' folders are denied per Bot folder instead (folderReadDenies): one profile
+ * serves every Codex Bot, and a deny on its own folder would stop its session.
  */
-/**
- * An empty read-only (0444) regular file of ours: what bwrap leaves as the mount point of a deny
- * on a missing path. Nobody makes one by hand where a credential or config dir belongs.
- */
-export function isPlaceholder(file) {
-  try {
-    const stat = fs.lstatSync(file);
-    return stat.isFile() && stat.size === 0 && (stat.mode & 0o777) === 0o444 && stat.uid === process.getuid?.();
-  } catch {
-    return false;
-  }
-}
-
 export function codexReadDenies(paths, { executorPaths = { dirs: [], files: [] }, keep = [] } = {}) {
   const home = paths.homes?.[0] ?? os.homedir();
   const raw = [
@@ -229,6 +346,10 @@ export function codexReadDenies(paths, { executorPaths = { dirs: [], files: [] }
     // state (a wrapper's credential cache included), all hidden.
     ...(typeof paths.serverHome === "string" && paths.serverHome !== home ? [path.join(paths.serverHome, ".cache"), path.join(paths.serverHome, ".local", "state")] : []),
     ...(paths.hostSecretFiles ?? []),
+    // The user's browser profiles (sign-ins, cookies) and shell histories (config.mjs
+    // HOST_PRIVATE_PATHS), by name: with the dedicated $HOME a Claude Bot's shell gets the user's
+    // whole home hidden, which Codex can't do (a deny there would cover the Bot folders).
+    ...(paths.hostPrivatePaths ?? []),
     // The Bots' browsers (profiles with sign-ins, sockets, shots): never readable to a command.
     typeof paths.root === "string" && paths.root !== "" ? computerRoot(paths) : null,
     paths.claudeBotsDir,
@@ -313,12 +434,13 @@ export function discoverAgentsSkills(paths, { max = 500 } = {}) {
   return unique(found);
 }
 
-/** Per Bot folder, which of CODEX_FOLDER_PLANTS exist (lstat only, never followed). */
+/** Per Bot folder, which of CODEX_FOLDER_PLANTS exist (lstat only, never followed; the launcher's own `.codex/` read). */
 export function scanCodexFolders(folders) {
   const found = [];
   for (const folder of folders) {
     const names = CODEX_FOLDER_PLANTS.filter((name) => {
       try {
+        if (name === ".codex" && isManagedFolderConfig(folder)) return false;
         fs.lstatSync(path.join(folder, name));
         return true;
       } catch {
@@ -609,6 +731,8 @@ export function ensureCodexBotsConfig(paths, { env = process.env, trial = true, 
     problems.push(`${entry} is an empty read-only file, the mount point a Codex sandbox left for a deny on a missing path (OpenBots before 2026-10-16 denied missing paths). If you never made it, remove it: rm ${entry}`);
   }
   const botFolders = unique(botFolderPaths(paths).map(canonicalPath));
+  // Each Bot folder's own read denies (the other Bots' folders), before the scan reads them.
+  problems.push(...ensureFolderConfigs(botFolders, { tempDirs: botFolderTempDirs(paths) }));
   const plants = scanCodexFolders(botFolders);
   for (const { folder, names } of plants) {
     problems.push(`Codex would load ${names.join(", ")} in ${folder}: that Bot cannot run on codex-bots until they are removed (codex_config_in_folder)`);
@@ -696,6 +820,14 @@ export function codexBotsVerify(paths, { env = process.env } = {}) {
   return codexVerifyStatus(paths.controlDir, isRecord(state.codex) ? state.codex : null, { env });
 }
 
+/** What codexBotsInfo says about `$OPEN_BOTS_CODEX_NATIVE` (codexVerify.mjs codexNativeNote), or null. */
+function codexNativeReport(codex, env) {
+  if (!codexNativeNamed(env) || codex?.wrapper !== true) return null;
+  const resolution = codexNativeResolution(env, { pathFile: typeof codex.path === "string" ? codex.path : null, ...(typeof codex.home === "string" ? { home: codex.home } : {}) });
+  const note = codexNativeNote(resolution);
+  return note === null ? null : { setting: "OPEN_BOTS_CODEX_NATIVE", found: resolution.path !== null, version: resolution.version, configured: resolution.hintVersion ?? resolution.hint, note };
+}
+
 export function codexBotsInfo(paths, { env = process.env } = {}) {
   ensureRoot(paths.controlDir);
   const present = fs.existsSync(paths.codexBotsDir);
@@ -728,6 +860,12 @@ export function codexBotsInfo(paths, { env = process.env } = {}) {
      */
     devWithCodex: typeof paths.devWithCodex === "boolean" ? paths.devWithCodex : null,
     codex: isRecord(state.codex) ? state.codex : null,
+    /**
+     * `$OPEN_BOTS_CODEX_NATIVE` gone stale (a version manager's update), or null while it runs or
+     * is unset: `found` and the words ("Codex: using 0.166.0 (the configured 0.165.0 is gone)"),
+     * else the setting to fix. Looked up now, as the verify gate does.
+     */
+    native: codexNativeReport(isRecord(state.codex) ? state.codex : null, env),
     /** The offline suite's last pass vs the installed binary (only `verified` allows "Allow this session" on commands). */
     verified: codexVerifyStatus(paths.controlDir, isRecord(state.codex) ? state.codex : null, { env }),
     sandbox: isRecord(state.sandbox) ? state.sandbox : { available: null, problem: null },

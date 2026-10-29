@@ -22,7 +22,11 @@ app refuse any other provider.
    If the `codex` on your `PATH` is a launcher that wraps the real binary, set
    `OPEN_BOTS_CODEX_NATIVE` to the real binary's absolute path before `openbots start` (or in
    [`config/host.env`](install.md#settings-for-this-machine)). OpenBots then
-   checks that binary and keeps the instance's config in place after the launcher runs.
+   checks that binary and keeps the instance's config in place after the launcher runs. When an
+   update removes the version that path names, OpenBots uses the newest version next to it (or
+   the one the launcher runs) and `openbots status` and Settings say so: "Codex: using 0.166.0
+   (the configured 0.165.0 is gone)". The new version offers Allow once only until the offline
+   checks below pass on it. OpenBots never edits `host.env`: update the path when you can.
 4. In the checkout, run the offline checks once (about a minute, no model call):
 
    ```sh

@@ -97,7 +97,7 @@ describe("parseScript", () => {
       ).length,
     ).toBe(3);
     expect(error(() => steps({ say: "hi" }, { mcp: "t", arguments: { to: "{{answer.venue}}" } }))).toBe(
-      "t.steps[1].arguments.to: unknown variable {{answer.venue}} (known: {{input}}, {{decision}}, {{secret.status}}, {{from}})",
+      "t.steps[1].arguments.to: unknown variable {{answer.venue}} (known: {{input}}, {{decision}}, {{secret.status}}, {{from}}, {{intro.apps}})",
     );
     expect(error(() => steps({ run: "x", ask: true, onAccept: [{ say: "{{ answers venue }}" }] }))).toContain(
       "t.steps[0].onAccept[0].say: unknown variable {{answers venue}}",

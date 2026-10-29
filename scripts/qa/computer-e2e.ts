@@ -32,7 +32,11 @@
 //   shop:     a second site asks again (Allow for this site); it sets a cookie → "Signed in to shop.test";
 //             Remove one site; Sign out of every site with "Also forget the sites" empties both;
 //   off:      the UI switch turns it off → the running session's tool answers "The computer is off for
-//             this Bot."; a new chat lists no computer tools; the settings pin and ask nothing.
+//             this Bot." (Claude 2.1.303), or Claude drops the tools (2.1.282, 2.1.312) and it answers
+//             "No such tool available"; either way the chat reads "Tried to use its computer, which is off"; a new
+//             chat lists no computer tools; the settings pin and ask nothing.
+// "Offered" tools are the request's inline `tools` plus the names Claude lists as deferred behind
+// ToolSearch (2.1.312: in a system reminder), less those it says are no longer available.
 // With --shots DIR: the Computer page Take over first / on / held / off / phone (390), dark and
 // light, the cards (site-card: Allow for this site), the downloads, the tabs, the chat with its thumbnail.
 //
@@ -52,7 +56,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
-import { computerStepText } from "../../packages/bot-kit/src/chat/computer.ts";
+import { COMPUTER_OFF_STEP, computerStepText } from "../../packages/bot-kit/src/chat/computer.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
@@ -169,10 +173,39 @@ const textOf = (content: unknown): string =>
 /** The tool results in a message, as text. */
 const toolResultsOf = (content: unknown): Array<string> =>
   Array.isArray(content) ? content.filter((block) => block && typeof block === "object" && (block as { type?: unknown }).type === "tool_result").map((block) => textOf((block as { content?: unknown }).content)) : [];
+/**
+ * The tools a request offers the model. Older Claude sends every tool inline in `tools`. Claude
+ * 2.1.312 defers MCP tools behind ToolSearch: `tools` holds only the built-ins, ToolSearch and a
+ * `defer_loading` placeholder, and the deferred names come as system-reminder text in the user
+ * messages, "The following deferred tools are now available via ToolSearch…" (one per line) and,
+ * once a server disconnects mid-session, "The following deferred tools are no longer available…".
+ * Read in order, so the last word on each name wins. A deferred tool can still be called by name
+ * (the stub does), so offered means inline or deferred-and-available.
+ */
+const DEFERRED_ADDED = /The following deferred tools are now available via ToolSearch[^\n]*\n([\s\S]*?)(?:\n\s*\n|<\/system-reminder>|$)/g;
+const DEFERRED_REMOVED = /The following deferred tools are no longer available[^\n]*\n([\s\S]*?)(?:\n\s*\n|<\/system-reminder>|$)/g;
+const TOOL_LINE = /^[A-Za-z0-9_.-]+$/;
+const offeredTools = (body: { messages?: Array<{ role: string; content: unknown }>; tools?: Array<{ name?: string; defer_loading?: boolean }> }): Array<string> => {
+  const offered = new Set((body.tools ?? []).filter((tool) => tool.defer_loading !== true).map((tool) => String(tool.name ?? "")));
+  for (const message of body.messages ?? []) {
+    if (message.role !== "user") continue;
+    const text = [textOf(message.content), ...toolResultsOf(message.content)].join("\n");
+    const changes: Array<{ at: number; add: boolean; names: Array<string> }> = [];
+    for (const [pattern, add] of [[DEFERRED_ADDED, true], [DEFERRED_REMOVED, false]] as const) {
+      for (const match of text.matchAll(pattern)) changes.push({ at: match.index ?? 0, add, names: match[1]!.split("\n").map((line) => line.trim()).filter((line) => TOOL_LINE.test(line)) });
+    }
+    for (const change of changes.sort((a, b) => a.at - b.at)) for (const name of change.names) change.add ? offered.add(name) : offered.delete(name);
+  }
+  return [...offered];
+};
 let requests = 0;
 /** What each script's turn saw back (the tool results, in order) and the tools Claude offered. */
 const stubSeen: Record<string, Array<string>> = {};
 const stubTools: Record<string, Array<string>> = {};
+/** Whether that turn's Claude defers tools behind ToolSearch (2.1.312 and later). */
+const stubDeferred: Record<string, boolean> = {};
+/** The computer tools offered on a turn's first request (before its first call). */
+const stubToolsFirst: Record<string, Array<string>> = {};
 const stub = http.createServer((req, res) => {
   const chunks: Array<Buffer> = [];
   req.on("data", (chunk) => chunks.push(chunk));
@@ -182,7 +215,7 @@ const stub = http.createServer((req, res) => {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ input_tokens: 10 }));
       return;
     }
-    let body: { messages?: Array<{ role: string; content: unknown }>; tools?: Array<{ name?: string }> } = {};
+    let body: { messages?: Array<{ role: string; content: unknown }>; tools?: Array<{ name?: string; defer_loading?: boolean }> } = {};
     try {
       body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     } catch {
@@ -196,7 +229,9 @@ const stub = http.createServer((req, res) => {
     let next: Step = null;
     if (name !== null && SCRIPTS[name] && hasTools) {
       stubSeen[name] = seen;
-      stubTools[name] = (body.tools ?? []).map((tool) => String(tool.name ?? "")).filter((tool) => tool.startsWith("mcp__computer__"));
+      stubTools[name] = offeredTools(body).filter((tool) => tool.startsWith("mcp__computer__"));
+      if (seen.length === 0) stubToolsFirst[name] = stubTools[name]!;
+      stubDeferred[name] = (body.tools ?? []).some((tool) => tool.defer_loading === true || tool.name === "ToolSearch");
       next = SCRIPTS[name]!(seen);
     }
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
@@ -535,6 +570,77 @@ try {
   check('page: the chip says "Idle" once the turn is over (it agrees with the caption)', view.chip === "Idle", view.chip);
   const frame = await control.computer.frame(slug, 0);
   check("page: GET …/computer/frame answers a JPEG", frame.ok && frame.value !== null, frame.ok ? (frame.value === null ? "204" : "frame") : frame.error);
+
+  // ---- panel: the Bot panel's Screen (shell design §5) ---------------------------------------------
+  // The browser is open: the panel paints it live at ≤2 frames a second, only while the frame and the
+  // tab can be seen (a frame counter, `data-frames`), on the stream it shares with the Computer page.
+  await page.goto(`${web}/bots/${slug}`);
+  await page.waitFor("[data-testid=composer]", { timeout: 30_000 });
+  if (!(await page.evaluate(`document.querySelector('[aria-label="Toggle details"]')?.getAttribute('aria-pressed') === 'true'`))) await page.click('[aria-label="Toggle details"]');
+  const screenLive = await waitTrue(page, `document.querySelector('[data-testid=screen-frame]')?.dataset.state === 'live'`, 20_000);
+  check("panel: the Screen shows the open browser live (a green dot)", screenLive && (await page.evaluate(`!!document.querySelector('[data-testid=screen-live]')`)) === true, await page.evaluate(`document.querySelector('[data-testid=details-screen]')?.innerText ?? null`));
+  const framesNow = () => page.evaluate(`Number(document.querySelector('[data-testid=screen-frame]')?.dataset.frames ?? -1)`) as Promise<number>;
+  check("panel: it paints a frame of it", await waitTrue(page, `Number(document.querySelector('[data-testid=screen-frame]')?.dataset.frames ?? 0) > 0`, 20_000), await framesNow());
+  check("panel: the caption names the screen and its state", /'s screen · /.test(String(await page.evaluate(`document.querySelector('[data-testid=screen-caption]')?.innerText ?? ''`))), await page.evaluate(`document.querySelector('[data-testid=screen-caption]')?.innerText ?? null`));
+  // Frames flow (review G2 R1): the owner takes the browser and moves it between the fixture's pages
+  // (a new picture each time), so the counts below measure real frames. The page's own frame polls are
+  // counted from its resource timings (`…/computer/frame?after=N`): one loop asks each `after` once.
+  await page.evaluate("performance.setResourceTimingBufferSize(10000)");
+  const took = await control.computer.input(slug, { type: "takeControl" } as never);
+  check("panel: the owner takes the browser to move it (frames to measure)", took.ok, took.ok ? took.value : took.error);
+  let flip = 0;
+  const moves: Array<string> = [];
+  const move = async (times: number) => {
+    for (let index = 0; index < times; index += 1) {
+      flip += 1;
+      const moved = await control.computer.input(slug, { type: "navigate", url: flip % 2 === 0 ? "http://news.test/" : "http://news.test/more" });
+      moves.push(moved.ok ? "ok" : `${moved.status} ${moved.error}`);
+      await sleep(400);
+    }
+  };
+  const framePolls = () => page.evaluate(`performance.getEntriesByType("resource").map((entry) => entry.name).filter((name) => name.includes("/computer/frame"))`) as Promise<Array<string>>;
+  const panelBefore = await framesNow();
+  const started = Date.now();
+  await move(10);
+  const panelAfter = await framesNow();
+  const seconds = (Date.now() - started) / 1000;
+  check("panel: while visible its frame count rises as the screen changes", panelAfter - panelBefore >= 2, { panelBefore, panelAfter, seconds });
+  check("panel: at most 2 frames a second while it streams", panelAfter - panelBefore <= Math.ceil(seconds * 2) + 1, { panelBefore, panelAfter, seconds });
+  // A hidden tab: the counter stands still while the screen keeps changing, and the stream lets go.
+  await page.evaluate(`(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); })()`);
+  await sleep(600);
+  const hiddenAt = await framesNow();
+  const pollsHidden = (await framePolls()).length;
+  await move(6);
+  const hiddenPolls = (await framePolls()).length - pollsHidden;
+  check("panel: a hidden tab paints nothing (the counter stands still while the screen changes, no stream)", (await framesNow()) === hiddenAt && (await page.evaluate(`!document.querySelector('[data-testid=screen-frame]')?.hasAttribute('data-streaming')`)) === true && hiddenPolls <= 1, { hiddenAt, now: await framesNow(), hiddenPolls });
+  await page.evaluate(`(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }); document.dispatchEvent(new Event('visibilitychange')); })()`);
+  check("panel: back in view, it streams again", await waitTrue(page, `document.querySelector('[data-testid=screen-frame]')?.hasAttribute('data-streaming') === true`, 10_000));
+  const resumedAt = await framesNow();
+  await move(5);
+  check("panel: …and its count rises again", (await framesNow()) - resumedAt >= 1, { resumedAt, now: await framesNow() });
+  // Closing the panel ends the stream: no more frame polls while the screen keeps changing.
+  await page.click("[data-testid=details-close]");
+  await sleep(800);
+  const pollsClosed = (await framePolls()).length;
+  await move(6);
+  const closedPolls = (await framePolls()).length - pollsClosed;
+  check("panel: closing the panel ends the stream (no frame polls while the screen changes)", closedPolls <= 1 && (await page.evaluate(`!document.querySelector('[data-testid=screen-frame]')`)) === true, { closedPolls });
+  // The Computer page over the open panel: one stream for both (each `after` asked once), both painting.
+  await page.click('[aria-label="Toggle details"]');
+  await waitTrue(page, `document.querySelector('[data-testid=screen-frame]')?.hasAttribute('data-streaming') === true`, 10_000);
+  await page.click("[data-testid=screen-frame]");
+  check("panel: a click on the screen opens the Computer page", await waitTrue(page, `location.pathname.endsWith('/computer') && !!document.querySelector('[data-testid=computer-view]')`, 15_000), await page.evaluate("location.pathname"));
+  await waitTrue(page, painted, 20_000);
+  const pollsBoth = (await framePolls()).length;
+  const panelBoth = await framesNow();
+  await move(8);
+  const bothPolls = (await framePolls()).slice(pollsBoth).map((name) => new URL(name).searchParams.get("after"));
+  const repeated = bothPolls.filter((after, index) => bothPolls.indexOf(after) !== index);
+  check("panel: the Computer page and the panel share one stream (each frame asked for once)", bothPolls.length >= 2 && repeated.length === 0, { polls: bothPolls, repeated, moves: moves.slice(-8) });
+  check("panel: …and the panel under it still gets its share (≤2 a second)", (await framesNow()) - panelBoth >= 1, { panelBoth, now: await framesNow() });
+  const gaveBack = await control.computer.input(slug, { type: "releaseControl" } as never);
+  check("panel: the owner gives the browser back", gaveBack.ok, gaveBack.ok ? gaveBack.value : gaveBack.error);
   if (shotsDir) {
     for (const dark of [true, false]) {
       const themed = await chrome.newPage({ width: 1440, height: 900, dark });
@@ -729,7 +835,31 @@ try {
   }
   check("off: the turn finishes", await turnDone());
   const offAnswer = stubSeen.status?.[0] ?? "";
-  check(`off: the running session's tool answers "The computer is off for this Bot."`, offAnswer.includes("The computer is off for this Bot.") && !/No such tool available|denied/i.test(offAnswer), offAnswer);
+  // Some Claude versions keep a running session's computer server after Off (2.1.303, measured), so
+  // the call reaches it and the server answers. Others disconnect it once the settings drop it
+  // (2.1.282 with inline tools, 2.1.312 with deferred ones: its reminder lists them as "no longer
+  // available"), and a call answers "No such tool available". Either way it fails closed; which one
+  // is decided by what the turn offered before its call.
+  const keptTools = stubToolsFirst.status?.includes("mcp__computer__preview_status") === true;
+  check(
+    keptTools
+      ? `off: the running session's tool answers "The computer is off for this Bot." (the session kept its tools)`
+      : `off: the running session dropped the computer's tools (Claude disconnected the server) and the call answers "No such tool available"`,
+    keptTools ? offAnswer.includes("The computer is off for this Bot.") && !/No such tool available|denied/i.test(offAnswer) : /No such tool available: mcp__computer__preview_status/.test(offAnswer),
+    { offered: stubToolsFirst.status ?? null, deferred: stubDeferred.status ?? null, answer: offAnswer.slice(0, 200) },
+  );
+  // The chat tells the owner why that call failed, either way (T3 keeps neither answer's text).
+  const offStep = await (async () => {
+    const deadline = Date.now() + 20_000;
+    let text = "";
+    while (Date.now() < deadline) {
+      text = await stepListText();
+      if (text.includes(COMPUTER_OFF_STEP)) break;
+      await sleep(500);
+    }
+    return text;
+  })();
+  check(`off: the chat's step reads "${COMPUTER_OFF_STEP}" (not a failed "Checked the browser", no "No such tool")`, offStep.includes(COMPUTER_OFF_STEP) && !/No such tool|tool_use_error/i.test(offStep), offStep.slice(-400));
   const threadC = await newChat("Scout, after Off");
   await send("SCRIPT-fresh", threadC);
   check("off: the new chat's turn finishes", await turnDone(60_000, threadC));
@@ -765,7 +895,21 @@ try {
   stub.close();
   fixture.close();
   if (values.keep) say(`kept ${scratch}`);
-  else fs.rmSync(scratch, { recursive: true, force: true });
+  else {
+    // Some of the state is read-only (the copied sandbox tools, Claude's own files): `chmod -R u+w` first.
+    try {
+      execFileSync("chmod", ["-R", "u+w", scratch], { stdio: "ignore" });
+    } catch {
+      // whatever it could not change, rmSync reports
+    }
+    let removeError: unknown = null;
+    try {
+      fs.rmSync(scratch, { recursive: true, force: true });
+    } catch (error) {
+      removeError = error;
+    }
+    if (removeError !== null || fs.existsSync(scratch)) check("cleanup: the scratch state is removed", false, String(removeError ?? scratch));
+  }
 }
 const seconds = Math.round((Date.now() - startedAt) / 1000);
 say(failures === 0 ? `computer e2e: all ${results.length} checks passed in ${seconds} s` : `computer e2e: ${failures} of ${results.length} failed (${seconds} s)`);

@@ -1,10 +1,7 @@
-// Adapted from T3 Code apps/web/src/components/ui/toast.logic.ts @ 88d104a35f (see ../../SYNC.md).
+// Adapted from T3 Code apps/web/src/components/ui/toast.logic.ts @ 9e09926d97 (see ../../SYNC.md).
 // As upstream, less shouldRenderThreadScopedToast (OpenBots has no T3 thread route to scope toasts to).
-/**
- * Base UI toast updates omit `undefined` fields, so callers that need to remove
- * an action must pass a defined `actionProps` whose `children` are empty.
- * Treat that payload (and missing children) as "no visible action".
- */
+/** Base UI updates omit undefined; clear actions with defined actionProps and empty children, treated as
+ * invisible. */
 export function hasVisibleToastAction(actionProps: unknown): boolean {
   if (actionProps == null || typeof actionProps !== "object") {
     return false;

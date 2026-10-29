@@ -105,6 +105,15 @@ describe("export", () => {
     const result = buildExport({ spec: plan.spec, routines, now: "2026-10-14T08:00:00.000Z", createdWith: "x" });
     expect(result.ok && (result.file.spec as BotSpec).starterRoutines.map((routine) => routine.id)).toEqual(["morning-brief", "too-often"]);
   });
+
+  it("leaves a one-time reminder out (armed as an interval, it would repeat on import)", () => {
+    const live = [
+      { id: "task-1", title: "Weekly review", prompt: "Review my week.", schedule: { type: "daily" as const, timeOfDay: "16:00", weekdays: [5] } },
+      { id: "task-2", title: "Call the dentist", prompt: "Remind me to call the dentist.", schedule: { type: "interval" as const, everyMs: 814 * 60_000 } },
+    ];
+    expect(exportRoutines(live, {}).map((routine) => routine.title)).toEqual(["Weekly review", "Call the dentist"]);
+    expect(exportRoutines(live, {}, new Set(["task-2"])).map((routine) => routine.title)).toEqual(["Weekly review"]);
+  });
 });
 
 describe("import", () => {

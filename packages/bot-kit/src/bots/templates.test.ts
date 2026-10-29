@@ -4,9 +4,10 @@ import { describe, expect, it } from "vite-plus/test";
 import { KNOWN_APP_SLUGS } from "./apps.ts";
 import { botColor } from "./avatar.ts";
 import { buildExport, parseImport } from "./bundle.ts";
+import { searchTemplates } from "./catalog.ts";
 import { lintSpec } from "./lint.ts";
 import { draftFromTemplate, planNewBot, type PlanContext } from "./plan.ts";
-import { APPROVAL_PROMISE, BOT_TEMPLATES, findTemplate, OPENBOT_TEMPLATE, TEMPLATE_CATEGORIES, templateOutcome, type BotTemplate } from "./templates.ts";
+import { APPROVAL_PROMISE, BLANK_WITHOUT_APPS, BOT_TEMPLATES, findTemplate, OPENBOT_TEMPLATE, TEMPLATE_CATEGORIES, templateOutcome, type BotTemplate } from "./templates.ts";
 
 const model = { instanceId: "fake", model: "default" };
 const context: PlanContext = {
@@ -47,8 +48,8 @@ describe("template cards", () => {
 });
 
 describe("the catalog", () => {
-  it("is twelve templates with unique ids, the four starters first", () => {
-    expect(BOT_TEMPLATES).toHaveLength(12);
+  it("is fourteen templates with unique ids, the four starters first", () => {
+    expect(BOT_TEMPLATES).toHaveLength(14);
     expect(BOT_TEMPLATES.slice(0, 4).map((template) => template.id)).toEqual(FIRST_FOUR);
     expect(new Set(BOT_TEMPLATES.map((template) => template.id)).size).toBe(BOT_TEMPLATES.length);
     expect(BOT_TEMPLATES).not.toContain(OPENBOT_TEMPLATE);
@@ -117,6 +118,42 @@ describe("the catalog", () => {
       }
       expect(planned(template).skippedRoutines, template.id).toEqual([]);
     }
+  });
+
+  it("covers the everyday uses people search for: shopping, price drops, bills and reminders", () => {
+    expect(searchTemplates("price drop").map((template) => template.id)).toEqual(["deal-watcher"]);
+    expect(searchTemplates("shopping").map((template) => template.id)).toContain("deal-watcher");
+    for (const query of ["bills", "medication", "reminders", "renewals"]) expect(searchTemplates(query).map((template) => template.id), query).toContain("home-admin");
+    // Watchers that only report: no write or outbound app, never a purchase.
+    for (const id of ["deal-watcher", "home-admin"]) {
+      const template = findTemplate(id)!;
+      expect(template.persona.rules, id).toMatch(/Red lines: never (buy|pay)/);
+      expect(template.requiredConnectors.every((connector) => connector.classes.every((cls) => cls === "read")), id).toBe(true);
+    }
+  });
+
+  it("gives a newcomer a morning brief that needs no apps, with sources", () => {
+    expect(searchTemplates("morning brief").map((template) => template.id)).toEqual(["chief-of-staff", "research-analyst"]);
+    const analyst = findTemplate("research-analyst")!;
+    expect(analyst.starterRoutines[0]).toMatchObject({ id: "morning-news", schedule: { type: "fixed_time", timeOfDay: "07:00" }, quietToken: "NO_REPLY", suggestEnable: true });
+    expect(analyst.starterRoutines[0]!.prompt).toContain('"Sources:" list');
+    expect(analyst.requiredConnectors.every((connector) => connector.optional === true)).toBe(true);
+    expect(templateOutcome(analyst).runs).toBe("Daily at 7:00 AM · 1 more");
+  });
+
+  it("gives every template its own short no-apps line for the intro, about the owner", () => {
+    const all = [...BOT_TEMPLATES, OPENBOT_TEMPLATE];
+    for (const template of all) {
+      const words = template.withoutApps.split(/\s+/).length;
+      expect(words, template.id).toBeGreaterThanOrEqual(6);
+      expect(words, template.id).toBeLessThanOrEqual(24);
+      expect(template.withoutApps, template.id).toMatch(/^[a-z]/);
+      expect(template.withoutApps, template.id).not.toMatch(/[.!]$/);
+      // What it does without apps: never an app's name.
+      for (const connector of template.requiredConnectors) expect(template.withoutApps.toLowerCase(), template.id).not.toContain(connector.app.replace(/-/g, " "));
+    }
+    expect(new Set(all.map((template) => template.withoutApps)).size).toBe(all.length);
+    expect(all.map((template) => template.withoutApps)).not.toContain(BLANK_WITHOUT_APPS);
   });
 
   it("never uses other products' names or internal terms in its copy", () => {

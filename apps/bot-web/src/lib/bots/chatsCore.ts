@@ -65,13 +65,13 @@ export function makeChatActions(deps: ChatDeps) {
     }
   }
 
-  /** A new side chat named `title`: `{ threadId }` to open. */
-  async function createChat(input: { readonly environmentId: EnvironmentId; readonly control: ControlClient; readonly record: BotRecord; readonly title: string }): Promise<ActionResult<{ readonly threadId: string }>> {
+  /** A new side chat named `title` (on the Bot's model, or `model`): `{ threadId }` to open. */
+  async function createChat(input: { readonly environmentId: EnvironmentId; readonly control: ControlClient; readonly record: BotRecord; readonly title: string; readonly model?: ModelRef }): Promise<ActionResult<{ readonly threadId: string }>> {
     try {
       const { environmentId, control, record } = input;
       if (!record.project) return failed("This Bot no longer has a project on the server.");
       if (!record.homeThread) return failed("This Bot has no home chat yet.");
-      const model = modelOf(record);
+      const model = input.model ?? modelOf(record);
       if (model === null) return failed("This Bot has no model yet: pick one in Edit.");
       const title = input.title.trim();
       const problem = chatTitleProblem(title);

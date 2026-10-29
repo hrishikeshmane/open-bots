@@ -1,5 +1,6 @@
 import { canonicalChord } from "../shell/shortcuts";
 import type {
+  BotSettingsPage,
   Command,
   DetailsSection,
   FeatureDefinition,
@@ -15,6 +16,7 @@ export interface Registry {
   readonly features: ReadonlyArray<FeatureDefinition>;
   readonly sidebar: Readonly<Record<SidebarSlot, ReadonlyArray<SidebarSection>>>;
   readonly details: ReadonlyArray<DetailsSection>;
+  readonly botSettings: ReadonlyArray<BotSettingsPage>;
   readonly commands: ReadonlyArray<Command>;
   readonly toolbar: Readonly<Record<ToolbarItem["area"], ReadonlyArray<ToolbarItem>>>;
   readonly paletteSources: ReadonlyArray<PaletteSource>;
@@ -66,6 +68,8 @@ export function collectFeatures(
   const commands = features.flatMap((feature) => feature.commands ?? []);
   assertUnique("sidebar section", sidebar.map((section) => section.id));
   assertUnique("details section", details.map((section) => section.id));
+  const botSettings = features.flatMap((feature) => feature.botSettings ?? []);
+  assertUnique("Bot settings page", botSettings.map((page) => page.id));
   assertUnique("command", commands.map((command) => command.id));
   const toolbar = features.flatMap((feature) => feature.toolbar ?? []);
   const paletteSources = features.flatMap((feature) => feature.paletteSources ?? []);
@@ -99,8 +103,9 @@ export function collectFeatures(
   const area = (name: ToolbarItem["area"]) => toolbar.filter((item) => item.area === name).toSorted(byOrder);
   return {
     features,
-    sidebar: { top: slot("top"), main: slot("main"), footer: slot("footer") },
+    sidebar: { top: slot("top"), main: slot("main"), footer: slot("footer"), account: slot("account") },
     details: details.toSorted(byOrder),
+    botSettings: botSettings.toSorted(byOrder),
     commands,
     toolbar: { start: area("start"), end: area("end") },
     paletteSources,

@@ -554,6 +554,27 @@ describe("status words: every failure says one word and its next step, never a s
   });
 });
 
+describe("openbots status and logs can be pasted into a public bug report (beta kit)", () => {
+  it("say the home folder as ~ and keep the exact path only in --json", () => {
+    const home = scratchDir("openbots-cli-home-");
+    const state = path.join(home, ".openbots");
+    fs.mkdirSync(path.join(state, "logs"), { recursive: true });
+    fs.writeFileSync(path.join(state, "logs", "supervisor.log"), `[x] supervisor: wrote ${state}/run/state.json on ${os.hostname()}\n`);
+    const env = { HOME: home, OPEN_BOTS_HOME: "", OPEN_BOTS_DEV: "", OPEN_BOTS_SERVER_HOME: "", OPEN_BOTS_T3_HOME: "", OPEN_BOTS_SERVER_PORT: "4891", OPEN_BOTS_T3_PORT: "", OPEN_BOTS_WEB_PORT: "5291", OPEN_BOTS_CONTROL_PORT: "4892" };
+    const status = cli(["status"], env);
+    assert.equal(status.status, 1, status.stderr);
+    assert.match(status.stdout, /not running \(.*; state ~\/\.openbots\)/);
+    assert.ok(!status.stdout.includes(home), status.stdout);
+    const json = JSON.parse(cli(["status", "--json"], env).stdout);
+    assert.equal(json.root, state, "--json is what scripts and connect read: exact");
+    const logs = cli(["logs"], env);
+    assert.equal(logs.status, 0, logs.stderr);
+    assert.match(logs.stdout, /==> the launcher: ~\/\.openbots\/logs\/supervisor\.log <==\n\[x\] supervisor: wrote ~\/\.openbots\/run\/state\.json on (<this computer>|\S{1,3})$/m);
+    assert.ok(!logs.stdout.includes(home), logs.stdout);
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+});
+
 describe("openbots restart on an install that was never started (fresh-install re-check NEW-5)", () => {
   it("refuses and says to use start, instead of starting on the default ports", () => {
     const state = path.join(scratchDir("openbots-cli-"), "state");

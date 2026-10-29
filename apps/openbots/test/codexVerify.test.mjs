@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { nativeBinaryProblem } from "../src/paths.mjs";
-import { codexNativeOverride, codexVerifyStatus, nativeCodexBinary, readCodexVerifyStamp, seedCodexVerifyStamp, versionNumber, writeCodexVerifyStamp, wrapperRunsVersion } from "../src/control/codexVerify.mjs";
+import { codexNativeNote, codexNativeOverride, codexNativeResolution, codexVerifyStatus, nativeCodexBinary, readCodexVerifyStamp, seedCodexVerifyStamp, versionNumber, writeCodexVerifyStamp, wrapperRunsVersion } from "../src/control/codexVerify.mjs";
 
 const roots = [];
 after(() => {
@@ -62,7 +62,7 @@ describe("codexVerifyStatus (Fable round 2, change 2)", () => {
     const { root } = scratch();
     const native = path.join(root, ".wrapper", "tools", "codex", "0.162.1", "codex");
     fs.mkdirSync(path.dirname(native), { recursive: true });
-    fs.writeFileSync(native, "native\n");
+    fs.writeFileSync(native, "native\n", { mode: 0o755 });
     const wrapper = { path: path.join(root, ".wrapper", "bin", "codex"), realpath: path.join(root, "wrapper-exec"), wrapper: true };
     assert.equal(nativeCodexBinary(wrapper, { env: { OPEN_BOTS_CODEX_NATIVE: native } }), native);
     assert.equal(nativeCodexBinary(wrapper, { env: {} }), null, "a wrapper with no native binary named can't be told");
@@ -137,7 +137,53 @@ describe("codexVerifyStatus (Fable round 2, change 2)", () => {
     const gone = path.join(root, "tools", "codex", "0.163.0.739", "codex");
     const status = codexVerifyStatus(control, { path: front, realpath: front, wrapper: true }, { env: { OPEN_BOTS_CODEX_NATIVE: gone } });
     assert.equal(status.state, "unverified");
-    assert.equal(status.reason, `$OPEN_BOTS_CODEX_NATIVE names ${gone}, which is not found: point it at the binary the wrapper runs now`);
+    assert.equal(status.reason, `Codex: OPEN_BOTS_CODEX_NATIVE names ${gone}, which is gone, and no other Codex binary was found: point OPEN_BOTS_CODEX_NATIVE at the one installed now`);
+  });
+});
+
+describe("a stale $OPEN_BOTS_CODEX_NATIVE (a version manager removed its dir)", () => {
+  it("uses the newest sibling version, says so, and stamps follow the binary used: not verified yet until its suite passes", () => {
+    const { root, control } = scratch();
+    const tools = path.join(root, ".tools", "tools", "codex");
+    const at = (v) => path.join(tools, v, "codex");
+    const elf = (file) => {
+      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o755 });
+      fs.writeFileSync(file, `\x7fELF stand-in ${file}`, { mode: 0o755 });
+      return file;
+    };
+    elf(at("0.165.0"));
+    writeCodexVerifyStamp(control, { binary: at("0.165.0"), codexVersion: "0.165.0", checks: 60 });
+    const front = elf(path.join(root, ".tools", "bin", "codex"));
+    const codex = { path: front, realpath: front, wrapper: true };
+    const env = { OPEN_BOTS_CODEX_NATIVE: at("0.165.0") };
+    let printed = "0.165.0 (stable)";
+    const run = (file) => ({ status: 0, stdout: file === front ? printed : `codex-cli ${versionNumber(printed)}\n` });
+    let now = 0;
+    const status = () => codexVerifyStatus(control, codex, { env, home: root, run, now: (now += 60_000) });
+    assert.equal(status().state, "verified", "the hint runs: as before");
+    // The update: 0.166.0 in, 0.165.0's dir gone, host.env untouched.
+    elf(at("0.166.0"));
+    fs.rmSync(path.dirname(at("0.165.0")), { recursive: true });
+    printed = "0.166.0 (stable)";
+    const resolution = codexNativeResolution(env, { pathFile: front });
+    assert.deepEqual([resolution.path, resolution.source], [at("0.166.0"), "sibling"]);
+    assert.equal(codexNativeNote(resolution), "Codex: using 0.166.0 (the configured 0.165.0 is gone)");
+    assert.equal(nativeCodexBinary(codex, { env }), at("0.166.0"));
+    const fresh = status();
+    assert.equal(fresh.state, "unverified", "a new version is not verified yet, as on a first install");
+    assert.equal(fresh.binary, at("0.166.0"));
+    assert.equal(fresh.reason, "Codex: using 0.166.0 (the configured 0.165.0 is gone); that Codex is not verified yet: npm run verify:codex-bots-offline last passed on 0.165.0");
+    // Its suite passes (the suite resolves the same binary): verified, with the setting still stale.
+    writeCodexVerifyStamp(control, { binary: at("0.166.0"), codexVersion: "0.166.0", checks: 60 });
+    assert.equal(status().state, "verified");
+    // The wrapper runs yet another Codex than the one found: changed, never verified.
+    printed = "0.167.0 (stable)";
+    assert.equal(status().state, "changed");
+    // Nothing usable left: unverified, naming the setting.
+    fs.rmSync(tools, { recursive: true });
+    const none = status();
+    assert.equal(none.state, "unverified");
+    assert.equal(none.reason, `Codex: OPEN_BOTS_CODEX_NATIVE names ${at("0.165.0")}, which is gone, and no other Codex binary was found: point OPEN_BOTS_CODEX_NATIVE at the one installed now`);
   });
 });
 

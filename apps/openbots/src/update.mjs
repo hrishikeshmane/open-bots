@@ -154,7 +154,7 @@ function prune(layout, keep, runningVersion) {
  */
 export async function runUpdate({ layout, say, fetch, install, check, restart, healthy, confirm, running, runningVersion = () => null }) {
   const from = currentVersion(layout);
-  if (from === null) throw new Error("nothing is installed to update: run `openbots setup` first (npx openbots)");
+  if (from === null) throw new Error("nothing is installed to update: install from the release file first (`npx --yes --package=./openbots-<version>.tgz openbots`)");
   const release = await fetch();
   try {
     if (release.version === from) {

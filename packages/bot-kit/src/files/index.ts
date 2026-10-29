@@ -122,14 +122,33 @@ export interface PickedFile {
   readonly size: number;
 }
 
+/** The picker's `accept` where only the model's images can go (T3's image types: GIF, JPEG, PNG, WebP). */
+export const MODEL_IMAGE_ACCEPT = [...RASTER].join(",");
+
+const IMAGE_EXTENSIONS: Readonly<Record<string, string>> = { gif: "image/gif", jpeg: "image/jpeg", jpg: "image/jpeg", png: "image/png", webp: "image/webp" };
+
+/**
+ * The type a file goes to the model as, or null when it can't go as an image (T3's
+ * `classifyComposerAttachmentFile`): one of T3's image types, or such a name when the browser gave
+ * no type or a generic one (a drag from another app). SVG, HEIC, BMP and the rest are files.
+ */
+export function modelImageType(file: Pick<PickedFile, "name" | "type">): string | null {
+  const type = bareType(file.type);
+  if (RASTER.has(type)) return type;
+  if (type !== "" && type !== "application/octet-stream") return null;
+  const dot = file.name.lastIndexOf(".");
+  return dot > 0 ? (IMAGE_EXTENSIONS[file.name.slice(dot + 1).toLowerCase()] ?? null) : null;
+}
+
 /**
  * Where one attachment goes (docs/hld/files.md): to the model as an image when its provider takes
- * images and it fits T3's image limits; otherwise, in a Bot's chat, into the Bot's inbox/ (any file
- * up to MAX_UPLOAD_BYTES: a video always goes there, T3 uploads images only), with a thumbnail for
- * a raster image or a video; else refused, with why.
+ * images and it is one of T3's image types within T3's image limits; otherwise, in a Bot's chat,
+ * into the Bot's inbox/ (any file up to MAX_UPLOAD_BYTES: a PDF, an SVG or HEIC, a video, which T3
+ * would stage as files too), with a thumbnail for a raster image or a video; else refused, with
+ * why, refusing what T3 refuses (an empty file, an image type no provider takes).
  */
 export type AttachmentRoute =
-  | { readonly kind: "image" }
+  | { readonly kind: "image"; readonly mimeType: string }
   | { readonly kind: "inbox"; readonly thumbnail: "image" | "video" | null }
   | { readonly kind: "refused"; readonly reason: string };
 
@@ -137,17 +156,19 @@ export function attachmentRoute(
   file: PickedFile,
   options: { readonly canAttachImages: boolean; readonly canUpload: boolean; readonly imageBytesHeld: number },
 ): AttachmentRoute {
-  const image = file.type.toLowerCase().startsWith("image/");
+  const imageType = modelImageType(file);
   const fits = file.size <= MAX_IMAGE_BYTES && options.imageBytesHeld + file.size <= MAX_IMAGE_TOTAL_BYTES;
-  if (options.canAttachImages && image && (fits || !options.canUpload)) {
+  if (file.size === 0) return { kind: "refused", reason: `${file.name} is empty.` };
+  if (options.canAttachImages && imageType !== null && (fits || !options.canUpload)) {
     if (file.size > MAX_IMAGE_BYTES) return { kind: "refused", reason: `${file.name} is over 10 MB.` };
     if (!fits) return { kind: "refused", reason: "Images can total 80 MB a message." };
-    return { kind: "image" };
+    return { kind: "image", mimeType: imageType };
   }
-  if (!options.canUpload) return { kind: "refused", reason: "Only images can be attached here." };
+  if (!options.canUpload) {
+    return { kind: "refused", reason: bareType(file.type).startsWith("image/") ? `${file.name} can't be attached here: attach GIF, JPEG, PNG or WebP images.` : "Only images can be attached here." };
+  }
   if (file.size > MAX_UPLOAD_BYTES) return { kind: "refused", reason: `${file.name} is over 25 MB.` };
-  if (file.size === 0) return { kind: "refused", reason: `${file.name} is empty.` };
-  return { kind: "inbox", thumbnail: isRasterImage(file.type) ? "image" : isVideoFile(file) ? "video" : null };
+  return { kind: "inbox", thumbnail: isRasterImage(imageType ?? file.type) ? "image" : isVideoFile(file) ? "video" : null };
 }
 
 /** The first ones that fit beside `held` under MAX_FILES_PER_MESSAGE, and how many were left out. */

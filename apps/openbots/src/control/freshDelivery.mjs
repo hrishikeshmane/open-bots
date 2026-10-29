@@ -47,7 +47,8 @@ export async function deliverFresh({ lookups, delivery: d, fresh, timeoutMs, now
     if (halted !== null || stopped()) {
       const run = d.runOfMessage(await lookups.projection(threadId), messageId);
       if (run?.status === "queued") await lookups.cancelQueuedRun(threadId, run.id).catch(() => undefined);
-      else if (run !== null) await lookups.interruptRun(threadId, run.id, halted === "paused" ? `OpenBots: ${label}s were paused` : `OpenBots: the ${label} was stopped`).catch(() => undefined);
+      // Who stopped it, as the chat says it (bot-kit chat/stops.ts): the owner's Stop or pause, or the launcher shutting down.
+      else if (run !== null) await lookups.interruptRun(threadId, run.id, halted === "paused" ? `OpenBots: the owner paused ${label}s` : halted === "stopping" ? "OpenBots: it was shutting down" : `OpenBots: the owner stopped the ${label}`).catch(() => undefined);
       await persist({ ...delivery, reservedAt: null, withdrawn: run !== null && run.status !== "queued" ? [...delivery.withdrawn, messageId] : delivery.withdrawn });
       // Paused (or the launcher stopping): it stays queued for later; the owner's Stop stops it.
       return { outcome: stopped() && halted !== "stopping" ? "stopped" : "busy" };

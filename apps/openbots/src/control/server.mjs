@@ -85,6 +85,10 @@
 //   GET|PUT /v1/limits, GET|PUT /v1/bots/:botId/limits the cap on automatic work (../limits/api.mjs)
 //   GET|PUT /v1/routines/clock, PUT|DELETE /v1/routines/clock/:taskId  routines' zones and once
 //                                                     reminders (../limits/clock.mjs)
+//   POST   /v1/pairing/tickets {}                      a one-time ticket for a pairing link { ticket, expiresAt } (master token,
+//                                                     local only; 60 s, memory only: tickets.mjs)
+//   POST   /v1/pairing/redeem {ticket}                 no bearer: the ticket, once, within its minute; a local request, an allowed
+//                                                     Origin (or none), JSON. { controlToken }; 410 ticket_used / ticket_expired, 401 bad_ticket
 //   POST   /v1/devices/codes {label?}                  a phone claim code { code, expiresAt, link } (master token, local only)
 //   POST   /v1/devices/claim {code, label}             no bearer: the code; the remote web Origin; JSON. { device, controlToken,
 //                                                     server: { url, pairingCode } } (a narrowed server pairing, 2 min)
@@ -94,8 +98,8 @@
 //   GET    /v1/remote, POST /v1/remote/check|off       remote access status, a check now, turn it off (admin)
 //
 // Security: bound to 127.0.0.1 only; loopback peers only; Host must be this
-// loopback address (DNS rebinding); every request but a CORS preflight and the
-// challenge needs `Authorization: Bearer <token>`; CORS answers only bot-web origins the
+// loopback address (DNS rebinding); every request but a CORS preflight, the
+// challenge, a phone's claim and a pairing ticket's redeem needs `Authorization: Bearer <token>`; CORS answers only bot-web origins the
 // launcher registered (`start`, `pair --web-port`). Remote access (docs/hld/phone-loop.md §7.5):
 // while remote.json is on, the remote launcher Host and exactly one remote web Origin (from
 // remote.json, never a request) are honoured too; a remote request (../remote/requests.mjs)
@@ -154,6 +158,7 @@ import { draftsRoutes } from "./draftsApi.mjs";
 import { draftEditRoutes } from "./draftEdits.mjs";
 import { freshStartRoutes } from "./freshStart.mjs";
 import { statusRoutes } from "./statusDigest.mjs";
+import { ownerRoutes } from "./ownerApi.mjs";
 import { createLimitsService } from "../limits/service.mjs";
 import { MAX_NOTIFICATIONS_BODY, readNotificationsConfig } from "../notify/config.mjs";
 import { MAX_SUBSCRIBE_BODY, notificationsRoutes } from "../notify/control.mjs";
@@ -162,6 +167,7 @@ import { removeDeviceSubscriptions } from "../notify/subscriptions.mjs";
 import { activeRemote, remoteUrls, turnRemoteOff } from "../remote/config.mjs";
 import { isRemoteRequest, ownerRefusal, remoteAuthority } from "../remote/requests.mjs";
 import { createDevices } from "./devices.mjs";
+import { createTickets, TICKET_REFUSALS } from "./tickets.mjs";
 import { ALL_SCOPES, LOCAL_ONLY_MESSAGE, routeKey, scopeOf } from "./scopes.mjs";
 import { assertDeviceStateChange } from "./stateScope.mjs";
 import { eventsRoutes } from "../events/api.mjs";
@@ -380,6 +386,8 @@ export async function startControlServer({
   routerStatus = () => null,
   /** POST /v1/devices/claim, at most this many a minute in total (tests raise it). */
   claimsPerMinute = CLAIMS_PER_MINUTE,
+  /** Pairing links' one-time tickets (tickets.mjs); one with the real clock when not given (tests pass a fake clock). */
+  tickets = createTickets(),
 }) {
   assertManagedRoots(paths);
   // This API's own port (known once listening): a sidecar or test server is in no endpoints.json.
@@ -587,7 +595,7 @@ export async function startControlServer({
   // `unsupported` is the fake as a computer that can't run Executor (an old glibc) sees it.
   const devExecutor = () => (paths.dev === true ? (process.env.OPEN_BOTS_DEV_EXECUTOR ?? null) : null);
   const fakeTurnOn = () => devExecutor() === "fake";
-  const devHostProblem = () => (devExecutor() === "fake" ? { hostProblem: null } : devExecutor() === "unsupported" ? { hostProblem: Executor.executorHostProblem({ glibc: "2.26" }) } : {});
+  const devHostProblem = () => (devExecutor() === "fake" ? { hostProblem: null } : devExecutor() === "unsupported" ? { hostProblem: Executor.executorHostProblem({ glibc: "2.26", compat: false }) } : {});
   const startTurnOn = () => {
     if (turnOn.state === "starting") return turnOn;
     const fake = fakeTurnOn();
@@ -910,6 +918,8 @@ export async function startControlServer({
     ...clockRoutes({ paths, readJson, serverZone: (limits ?? { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }).timeZone }),
     ...rulesRoutes({ paths, answerer: rulesAnswerer, claims: ruleClaims, readJson }),
     ...handoffsRoutes({ worker: handoffWorker, readJson }),
+    // The owner's name (ownerApi.mjs): one for the install, so the phone and the computer agree.
+    ...ownerRoutes({ paths, readJson }),
     ...roomsRoutes({ host: roomHost, readJson }),
     // A Bot's computer (computerApi.mjs). Its frame long-poll ends when the client goes or this API closes.
     // Sign out's "Also forget the sites this Bot may use" (`?sites=forget`): every browser-site rule revoked, audited.
@@ -924,6 +934,13 @@ export async function startControlServer({
     ...eventsRoutes({ service: events, readJson }),
     ...channelsRoutes({ paths, service: channels, readJson, log: (message) => onError(new Error(message)), onChange: () => notifier?.reload() }),
     ...chatsRoutes({ paths, connect: t3Connect, inUse: handoffWorker === null ? null : (botId, threadId) => handoffWorker.chatInUse(botId, threadId), schedule: (run, ms) => scheduleSweep(() => (closed ? undefined : run()), ms), log: (message) => onError(new Error(message)) }),
+    // A pairing link's one-time ticket (tickets.mjs): `openbots pair`/`open` mint one with the
+    // master token; the web app redeems it (no bearer) before the bearer check, below.
+    ["POST", ["v1", "pairing", "tickets"], async (request, _params, context) => {
+      await readJson(request);
+      if (context.remote || context.device !== null) throw new GuardError(403, LOCAL_ONLY_MESSAGE, "local_only");
+      return tickets.mint();
+    }],
     // Phones (devices.mjs; docs/hld/phone-loop.md §7.6 to §7.8). The claim itself (no bearer) is
     // answered before the bearer check, below.
     ["POST", ["v1", "devices", "codes"], async (request, _params, context) => {
@@ -1124,6 +1141,17 @@ export async function startControlServer({
           throw error;
         }
         return send(response, 200, { device: claimed.device, controlToken: claimed.token, server: { url: remoteUrls(remote).server, pairingCode: pairing.credential } }, cors);
+      }
+      // A pairing link's ticket (tickets.mjs): swapped once, within a minute, for the token the web app
+      // keeps. No bearer; a local request only; JSON (a cross-origin call is preflighted), and an
+      // Origin, when sent, already passed the allowed-origins check above.
+      if (pathname === "/v1/pairing/redeem") {
+        if (request.method !== "POST") return send(response, 405, { error: "method not allowed" }, cors);
+        if (isRemote) return send(response, 403, { error: "This link works only on your computer.", code: "local_only" }, cors);
+        const body = await readJson(request, 4096);
+        const redeemed = tickets.redeem(body?.ticket);
+        if (!redeemed.ok) return send(response, redeemed.code === "bad_ticket" ? 401 : 410, { error: TICKET_REFUSALS[redeemed.code], code: redeemed.code }, cors);
+        return send(response, 200, { controlToken: token }, cors);
       }
       const auth = String(request.headers.authorization ?? "");
       const presented = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";

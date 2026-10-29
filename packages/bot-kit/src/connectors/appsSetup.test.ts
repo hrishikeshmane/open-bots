@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ExecutorStatus } from "../control/index.ts";
-import { addAppErrorText, appsElsewhere, appsHostProblem, appsPower, appsSetupLine, canTurnOn, customAppUrlProblem, MCP_PRESETS, remoteHostProblem } from "./appsSetup.ts";
+import { addAppErrorText, appsElsewhere, connectAppsRowLine, appsHostProblem, appsPower, appsSetupLine, canTurnOn, customAppUrlProblem, MCP_PRESETS, remoteHostProblem } from "./appsSetup.ts";
 
 const status = (patch: Partial<ExecutorStatus> = {}): ExecutorStatus => ({
   configured: true,
@@ -56,6 +56,15 @@ describe("one tap: setting up, and apps on another computer", () => {
     expect(appsSetupLine(off({ turnOn: { state: "starting", error: null, at: null, progress: 40 } }))).toBe("Setting up apps… 40%");
     expect(appsSetupLine(off({ turnOn: { state: "starting", error: null, at: null, progress: 100 } }))).toBe("Setting up apps… 99%");
     expect(appsSetupLine(status())).toBeNull();
+  });
+
+  it("the Bot's Apps row says a computer can't run apps instead of 'Connect apps first' (QA alpha.13)", () => {
+    const hostProblem = "Connected apps need a newer system (glibc 2.35+); this machine has glibc 2.26";
+    expect(connectAppsRowLine(off({ hostProblem }))).toBe(appsElsewhere(off({ hostProblem }))!.line);
+    expect(connectAppsRowLine(off({ turnOn: { state: "failed", error: "sha256 mismatch", at: null, reason: "install" } }))).toMatch(/need another one/);
+    expect(connectAppsRowLine(off())).toBe("Connect apps first");
+    expect(connectAppsRowLine(status())).toBeNull();
+    expect(connectAppsRowLine(null)).toBeNull();
   });
 
   it("a computer that can't run apps, or a setup whose download failed, needs another computer", () => {

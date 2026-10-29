@@ -24,7 +24,7 @@ import { channelsStatusText, channelsSummaries } from "../src/channels/statusLin
 import { forgetPairingOrigins, launcherWebPort, pairingControlParams, prepareControl } from "../src/control/launcher.mjs";
 import { readControlToken } from "../src/control/token.mjs";
 import { botsProviderEnvironment, findOnPath, sandboxToolsBin } from "../src/control/sandbox.mjs";
-import { executorCommand, startManagedExecutor, stopManagedExecutor } from "../src/executorCli.mjs";
+import { executorCommand, managedAppsLine, startManagedExecutor, stopManagedExecutor } from "../src/executorCli.mjs";
 import { statusBlockers } from "../src/statusBlockers.mjs";
 import { cleanEnv } from "../src/env.mjs";
 import { browserLauncher, openInBrowser } from "../src/browser.mjs";
@@ -36,9 +36,10 @@ import { handOffArgs, installSelf, runSetup, runningFromInstall } from "../src/s
 import { markStopped, serviceProblemText, serviceWords, stopMarked } from "../src/service.mjs";
 import { createServiceCli } from "../src/serviceCli.mjs";
 import { applyHostEnv, applyServiceEnv, HOST_LAYOUT_VARIABLES, hostEnvFile } from "../src/serviceEnv.mjs";
+import { nativeSettingNotes } from "../src/nativeHints.mjs";
 import { checkListener, processGroup, processInfo } from "../src/listener.mjs";
 import { withLock } from "../src/lock.mjs";
-import { redactLog, serverLogText } from "../src/logRedact.mjs";
+import { redactLog, redactShared, serverLogText } from "../src/logRedact.mjs";
 import { APP_DIR, REPO_ROOT, assertIsolated, canonicalPath, ensureDirs, hardenStateTree, resetRefusal, resolveLayout } from "../src/paths.mjs";
 import { busyPorts, busyPortsMessage, describeConflicts, listenersSettled, portConflicts, portHolder, readRecordedPorts, resolvePorts, sharedPorts, sharedPortsMessage, startupProblem, writeRecordedPorts } from "../src/ports.mjs";
 import { installServerRuntime, pruneRuntimes, resolveT3 } from "../src/runtime.mjs";
@@ -84,7 +85,7 @@ Usage: openbots <command> [options]
 
 Commands:
   setup [--yes] [--check] [--no-service] [--cron] [--no-sign-in] [--url none|tailscale] [--no-apps]
-        [--bin-dir DIR] [--tools-from DIR|URL] [--forget-env NAME]... [--server-archive FILE]
+        [--bin-dir DIR] [--tools-from DIR|URL] [--forget-env NAME]... [--server-archive FILE] [--executor-port N]
                         install this copy and set it up, asking before anything that needs sudo or
                         signs in: the chat server (downloaded once, checked against this release's
                         sha256), the sandbox, the Bots' sign-in, always on, your phone, and end on
@@ -829,18 +830,23 @@ async function verifyPairTargets() {
   return env;
 }
 
-/** A fresh one-time pairing (verifyPairTargets ran first): its code, and the link that carries it and the control API's URL and token (the secrets only in the fragment). */
-function mintPairingLink() {
+/**
+ * A fresh one-time pairing (verifyPairTargets ran first): its code, and the link that carries it,
+ * the control API's URL and a one-time 60-second ticket for its token (the secrets only in the
+ * fragment; never the token itself: a link rides in a browser's argv).
+ */
+async function mintPairingLink() {
   const token = mintPairing();
-  const control = pairingControlParams(layout, { port: ctlPort, webPort, addOrigins: !values["no-origins"] });
+  const control = await pairingControlParams(layout, { port: ctlPort, webPort, addOrigins: !values["no-origins"] }).catch((error) => die(error.message, "SERVER_UNHEALTHY"));
   return { token, link: `${webUrl}/pair?host=${encodeURIComponent(t3Url)}${control.query}#token=${token}${control.fragment}` };
 }
 
 async function printPairing({ qr = false } = {}) {
   await verifyPairTargets();
-  const { token, link } = mintPairingLink();
+  const { token, link } = await mintPairingLink();
   say(`pairing code (one-time, valid ${values.ttl ?? DEFAULT_PAIRING_TTL}): ${token}`);
   say(`open: ${link}`);
+  if (link.includes("controlTicket=")) say("open the link within a minute (it works once); later, run this again for a fresh one");
   if (qr) process.stdout.write(`${await terminalQr(link)}\n`);
 }
 
@@ -851,7 +857,7 @@ async function printPairing({ qr = false } = {}) {
  */
 async function printPairingJson() {
   const env = await verifyPairTargets();
-  const { link } = mintPairingLink();
+  const { link } = await mintPairingLink();
   const line = {
     openbots: VERSION,
     serverVersion: env.serverVersion ?? null,
@@ -879,7 +885,7 @@ async function deliverPairing({ explicit = false } = {}) {
     return printPairing({ qr: explicit });
   }
   await verifyPairTargets();
-  const { link } = mintPairingLink();
+  const { link } = await mintPairingLink();
   if (await openInBrowser(link, launcher.command)) {
     say(`opened a one-time pairing link in your browser (valid ${values.ttl ?? DEFAULT_PAIRING_TTL}); another browser: \`${cli} pair\` prints one`);
     return;
@@ -1220,6 +1226,8 @@ const botsCli = () =>
   });
 
 async function status() {
+  // What a tester pastes into a bug report: no home path, computer or tailnet name, or secret (redactShared).
+  const show = (message) => say(sharedText(message));
   const pid = readPid();
   const alive = supervisorAlive(pid);
   const env = alive ? await descriptor() : null;
@@ -1245,42 +1253,59 @@ async function status() {
   // Executor this computer can't run or that keeps crashing (statusBlockers.mjs).
   const blockers = statusBlockers(layout);
   const channels = await channelsSummaries(controlPaths(layout));
+  // A native-binary setting gone stale (a version manager's update): what is used instead, or the setting to fix.
+  const nativeSettings = nativeSettingNotes(process.env, { serverHome: layout.serverHome ?? os.homedir() });
   if (!values.json && blockers.length > 0) {
-    say("needs you:");
-    for (const blocker of blockers) say(`  ! ${blocker.id}: ${blocker.text}`);
+    show("needs you:");
+    for (const blocker of blockers) show(`  ! ${blocker.id}: ${blocker.text}`);
   }
   if (values.json) {
     process.stdout.write(
-      `${JSON.stringify({ running, supervisorPid: alive ? pid : null, root: layout.root, version: VERSION, installed: install?.version ?? null, ports: { t3: t3Port, web: webPort, control: ctlPort, recorded: recordedPorts }, service, hostSettings, serverHome: { path: layout.serverHome, dedicated: layout.dedicatedHome }, credentialDirs, blockers, channels, state, environment: foreign ? null : env }, null, 2)}\n`,
+      `${JSON.stringify({ running, supervisorPid: alive ? pid : null, root: layout.root, version: VERSION, installed: install?.version ?? null, ports: { t3: t3Port, web: webPort, control: ctlPort, recorded: recordedPorts }, service, hostSettings, nativeSettings, serverHome: { path: layout.serverHome, dedicated: layout.dedicatedHome }, credentialDirs, blockers, channels, state, environment: foreign ? null : env }, null, 2)}\n`,
     );
   } else if (running) {
-    say(`running: server ${env.serverVersion} at ${t3Url}, environment ${env.environmentId}`);
-    say(`supervisor pid ${pid}, server pid ${state?.t3Pid ?? "?"}, restarts ${state?.restarts ?? 0}`);
-    if (state?.webUrl) say(`OpenBots web app: ${state.webUrl}`);
-    say(`ports: ${portsLine}`);
-    say(stateLine());
+    show(`running: server ${env.serverVersion} at ${t3Url}, environment ${env.environmentId}`);
+    show(`supervisor pid ${pid}, server pid ${state?.t3Pid ?? "?"}, restarts ${state?.restarts ?? 0}`);
+    if (state?.webUrl) show(`OpenBots web app: ${state.webUrl}`);
+    show(`ports: ${portsLine}`);
+    show(stateLine());
     const remote = readRemote(controlPaths(layout).controlDir);
     const remoteNow = remoteState(remote);
-    say(remote === null ? "remote access: off" : remoteNow === "on" ? `remote access: on, ${remoteUrls(remote).web}` : `remote access: ${remoteNow}${remote.off ? ` (${remote.off.reason})` : ""}`);
+    show(remote === null ? "remote access: off" : remoteNow === "on" ? `remote access: on, ${remoteUrls(remote).web}` : `remote access: ${remoteNow}${remote.off ? ` (${remote.off.reason})` : ""}`);
   } else if (foreign) {
-    say(`not this install: ${foreignHolder ?? `another server (environment ${env.environmentId}) answers at ${t3Url}`}; ${alive ? `this install's supervisor (pid ${pid}) is up` : "this install is not running"}`);
+    show(`not this install: ${foreignHolder ?? `another server (environment ${env.environmentId}) answers at ${t3Url}`}; ${alive ? `this install's supervisor (pid ${pid}) is up` : "this install is not running"}`);
   } else if (alive) {
-    say(`starting: supervisor pid ${pid} is up, the server not healthy yet (${t3Url})`);
+    show(`starting: supervisor pid ${pid} is up, the server not healthy yet (${t3Url})`);
   } else {
-    say(`not running (${portsLine}; state ${layout.root})`);
+    show(`not running (${portsLine}; state ${layout.root})`);
   }
+  // Apps on an old glibc run with OpenBots' own system libraries (executorCompat.mjs): said plainly.
+  const appsLine = managedAppsLine(layout);
   if (!values.json) {
-    say(channelsStatusText(channels));
-    say(`host settings: ${hostSettings.length}${hostSettings.length > 0 ? ` (${hostSettings.join(", ")})` : ""}`);
+    if (appsLine) show(appsLine);
+    show(channelsStatusText(channels));
+    show(`host settings: ${hostSettings.length}${hostSettings.length > 0 ? ` (${hostSettings.join(", ")})` : ""}`);
+    for (const note of nativeSettings) show(note.found ? `  ${note.text}` : `  ! ${note.text}`);
     const home = os.homedir();
     const short = (p) => (p === home || p.startsWith(`${home}${path.sep}`) ? `~${p.slice(home.length)}` : p);
-    for (const found of credentialDirs) say(`  ! ${credentialHint(found, { short, hostEnv: hostEnvFile(layout) })}`);
+    for (const found of credentialDirs) show(`  ! ${credentialHint(found, { short, hostEnv: hostEnvFile(layout) })}`);
   }
   if (!values.json && service !== null) {
-    say(`always on: ${service.kind === null ? serviceWords(null) : `${serviceWords(service.kind)} (${service.name})`}`);
-    for (const problem of service.problems) say(`  ! ${serviceProblemText(problem, { name: service.name })}`);
+    show(`always on: ${service.kind === null ? serviceWords(null) : `${serviceWords(service.kind)} (${service.name})`}`);
+    for (const problem of service.problems) show(`  ! ${serviceProblemText(problem, { name: service.name })}`);
   }
   if (!running) process.exitCode = 1;
+}
+
+/** `status` and `logs` text a tester can paste publicly: the home as ~, no computer or tailnet name, no secret (logRedact.mjs redactShared). */
+function sharedText(text) {
+  let real = null;
+  try {
+    real = fs.realpathSync(os.homedir());
+  } catch {
+    real = null;
+  }
+  return redactShared(text, { homes: [os.homedir(), real], hostnames: [os.hostname()] });
 }
 
 /** The logs' last lines, with T3's start banner secrets (its owner pairing token, link and QR code) redacted (logRedact.mjs). */
@@ -1294,7 +1319,7 @@ function logs() {
   for (const [who, file, show] of files) {
     if (!fs.existsSync(file)) continue;
     const content = fs.readFileSync(file, "utf8").split("\n");
-    process.stdout.write(`==> ${who}: ${file} <==\n${show(content.slice(-lines).join("\n"))}\n`);
+    process.stdout.write(`${sharedText(`==> ${who}: ${file} <==\n${show(content.slice(-lines).join("\n"))}`)}\n`);
   }
 }
 

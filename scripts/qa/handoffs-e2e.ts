@@ -13,7 +13,11 @@
 //      answer" (1r; shots 20-* at 1440 and 390, dark and light);
 //   2. B's answer waits for the owner (every answer does); Send back (a click) delivers it into A's
 //      chat as a peer bubble ("Answer to your handoff") and A's result run replies. Meanwhile B's row
-//      needs you, "Waits for you · Answer for Research Analyst" (2r; shots 21-*);
+//      needs you, "Waits for you · Answer for Research Analyst" (2r; shots 21-*). "Messages from Inbox
+//      Concierge" sits above that peer bubble, its name in its colour, and A's reply names it in that
+//      colour with its face (G3, DESIGN §7; shots 06/07);
+//  2b. A's lone 👍 (the fake agent's `ack` script) is a pill on the owner's message, never a bubble,
+//      popping in only on a live arrival (G3, DESIGN §6; shots 19-*);
 //   3. Always allow makes the pair's rule; the next owner-started one goes by itself ("Sent by your
 //      rule"); a routine-started one still asks; the rule shows in Settings › Rules;
 //   4. refusals with reasons: depth (B hands on work it was handed), the pair's daily cap;
@@ -299,6 +303,16 @@ try {
       label,
       `return { title: document.title, rows: Object.fromEntries([...document.querySelectorAll('[data-testid=roster-row]')].map((row) => [row.getAttribute('data-slug'), { status: row.getAttribute('data-status'), line: row.querySelector('[data-testid=roster-status-line]')?.textContent ?? null, word: row.querySelector('[data-testid=roster-status-word]')?.textContent ?? null, badge: row.querySelector('[data-badge]')?.getAttribute('data-badge') ?? null }])) };`,
     );
+  /**
+   * Waits until the tab title and the roster's rows read the same for `quietMs` (at most `ms`): the
+   * rows' line can come before the previews a hand-back ring and the badge read, so a count read on
+   * the first matching line may be a moment early (QA 0.6.0-alpha.12 handoffs 2r).
+   */
+  const rosterSettled = (quietMs = 3_000, ms = 20_000): Step =>
+    waitUntil(
+      `(() => { const now = [document.title, ...[...document.querySelectorAll('[data-testid=roster-row]')].map((row) => [row.getAttribute('data-slug'), row.getAttribute('data-status'), row.querySelector('[data-testid=roster-status-line]')?.textContent, row.querySelector('[data-badge]')?.getAttribute('data-badge')].join('|'))].join('\\n'); if (window.__rosterSeen !== now) { window.__rosterSeen = now; window.__rosterSince = Date.now(); } return Date.now() - window.__rosterSince >= ${quietMs}; })()`,
+      ms,
+    );
   const rowSays = (slug: string, text: string) => `[...document.querySelectorAll('[data-testid=roster-row][data-slug=${slug}] [data-testid=roster-status-line]')].some((line) => line.textContent === ${JSON.stringify(text)})`;
   /** The roster in both themes at 1440 (the sidebar) and 390 (the phone home), then back to 1440. */
   const rosterShots = (name: string, waitFor: string): ReadonlyArray<Step> => [
@@ -323,14 +337,25 @@ try {
   ];
   // calm-ui §1.1: the row's state is its face's badge, said in words by its line (no status word).
   type Roster = { title: string; rows: Record<string, { status: string | null; line: string | null; word: string | null; badge: string | null }> };
-  // The phone chat header (QA v0.2: "Research An…", "No a…" at 390): the name whole, the access words only with room.
+  // The phone chat header (QA v0.2: "Research An…", "No a…" at 390). Since G2 (DESIGN §3) it is Back, the
+  // title pill (the Bot's name, its chats menu) and the panel toggle: the name whole, no safety shield in
+  // the header (the safety words moved to the panel's foot, read by safetyJson below).
   const headerJson = (label: string) =>
     json(
       label,
-      `const name = document.querySelector('[data-testid=chat-header-name]'); const access = document.querySelector('[data-testid=chat-access]'); const back = document.querySelector('[data-testid=chat-back]'); const pill = document.querySelector('[data-testid=bot-pill]')?.parentElement;
-       return { name: name?.textContent ?? null, nameWhole: name ? name.scrollWidth <= name.clientWidth + 1 : null, accessRow: !!access?.closest('[data-testid=chat-pill]') && !access?.closest('[data-testid=bot-pill]'), accessQuiet: access?.hasAttribute('data-quiet') ?? false, accessWords: access?.textContent ?? null, accessLabel: access?.getAttribute('aria-label') ?? null, accessCut: [...(access?.querySelectorAll('span') ?? [])].some((node) => node.getAttribute('aria-hidden') !== 'true' && !node.classList.contains('sr-only') && node.scrollWidth > node.clientWidth + 1), back: back !== null && back.getBoundingClientRect().width >= 44, inside: pill ? pill.getBoundingClientRect().left >= 0 && pill.getBoundingClientRect().right <= window.innerWidth - 16 : null };`,
+      `const header = document.querySelector('[data-testid=chat-phone-header]'); const name = header?.querySelector('[data-testid=chat-header-name]') ?? null; const title = header?.querySelector('[data-testid=chat-title]') ?? null; const back = header?.querySelector('[data-testid=chat-back]') ?? null; const toggle = header?.querySelector('[data-testid=details-toggle]') ?? null; const pill = title?.parentElement ?? null;
+       const box = (element) => element?.getBoundingClientRect() ?? null; const within = (element) => { const r = box(element); return r ? r.left >= 0 && r.right <= window.innerWidth - 16 + 0.5 : null; };
+       return { phoneHeader: header !== null, name: name?.textContent ?? null, nameWhole: name ? name.scrollWidth <= name.clientWidth + 1 : null, titleLabel: title?.getAttribute('aria-label') ?? null, shield: header ? header.querySelectorAll('[data-testid=chat-access]').length : null, back: back !== null && back.getBoundingClientRect().width >= 44, toggle: toggle !== null && toggle.getBoundingClientRect().width >= 44, inside: pill && toggle ? within(pill) === true && within(toggle) === true && box(pill).right <= box(toggle).left : null };`,
     );
-  type Header = { name: string | null; nameWhole: boolean | null; accessRow: boolean; accessQuiet: boolean; accessWords: string | null; accessLabel: string | null; accessCut: boolean; back: boolean; inside: boolean | null };
+  type Header = { phoneHeader: boolean; name: string | null; nameWhole: boolean | null; titleLabel: string | null; shield: number | null; back: boolean; toggle: boolean; inside: boolean | null };
+  // The safety words (calm-ui §1.3) since G2: the panel's foot line, opened from the header's toggle.
+  const safetyJson = (label: string) =>
+    json(
+      label,
+      `const line = [...document.querySelectorAll('[data-testid=details-safety]')].find((element) => element.checkVisibility()) ?? null; const words = line?.querySelector('span') ?? null;
+       return line ? { words: words?.textContent ?? null, asksFirst: line.hasAttribute('data-asks-first'), label: line.getAttribute('aria-label'), cut: words ? words.scrollWidth > words.clientWidth + 1 : null, inside: line.getBoundingClientRect().right <= window.innerWidth } : null;`,
+    );
+  type Safety = { words: string | null; asksFirst: boolean; label: string | null; cut: boolean | null; inside: boolean } | null;
   const cardJson = (label: string) =>
     json(
       label,
@@ -358,6 +383,35 @@ try {
     );
   const peersJson = (label: string) =>
     json(label, `return [...document.querySelectorAll('[data-testid=peer-message]')].map((peer) => ({ role: peer.getAttribute('data-role'), label: peer.querySelector('[data-testid=peer-label]')?.textContent ?? null, text: peer.querySelector('[data-testid=peer-text]')?.textContent ?? null, consent: peer.querySelector('[data-testid=peer-consent]')?.textContent ?? null }));`);
+  // G3 (DESIGN §7): "Messages from …" right above the first peer bubble, and the reply after it naming that Bot in its colour.
+  const captionJson = (label: string) =>
+    json(
+      label,
+      `const caption = document.querySelector('[data-testid=peer-caption]'); const peer = document.querySelector('[data-testid=peer-message]');
+       const row = (node) => node?.closest('[data-row-key]') ?? node;
+       const between = caption && peer ? (() => { let node = row(caption).nextElementSibling; let count = 0; while (node && node !== row(peer) && count < 20) { if (node.textContent.trim() !== '') count += 1; node = node.nextElementSibling; } return node === row(peer) ? count : -1; })() : -1;
+       const name = peer?.querySelector('[data-testid=peer-name]');
+       return { text: caption?.textContent ?? null, role: caption?.getAttribute('role') ?? null, faces: caption?.querySelectorAll('[data-sender] svg').length ?? 0, before: caption && peer ? Boolean(caption.compareDocumentPosition(peer) & Node.DOCUMENT_POSITION_FOLLOWING) : false, between,
+         nameColor: name ? getComputedStyle(name).color : null,
+         kept: { label: peer?.querySelector('[data-testid=peer-label]')?.textContent ?? null, open: peer?.querySelector('[data-testid=peer-open]')?.textContent ?? null, task: (peer?.querySelector('[data-testid=peer-text]')?.textContent ?? '').length > 0 },
+         mentions: [...document.querySelectorAll('[data-testid=assistant-message] [data-mention]')].map((node) => ({ text: node.textContent, color: getComputedStyle(node).color, face: node.querySelector('svg')?.getAttribute('height') ?? null, faceShown: node.querySelector('[data-mention-face]')?.hidden === false })) };`,
+    );
+  type Caption = { text: string | null; role: string | null; faces: number; before: boolean; between: number; nameColor: string | null; kept: { label: string | null; open: string | null; task: boolean }; mentions: Array<{ text: string; color: string; face: string | null; faceShown: boolean }> };
+  // G3 (DESIGN §6): the Bot's lone 👍 is a pill on the owner's message, never a bubble of its own.
+  const ackJson = (label: string) =>
+    json(
+      label,
+      `const pills = [...document.querySelectorAll('[data-testid=bot-reaction]')]; const pill = pills.at(-1); const bubble = pill?.closest('[data-message-target]');
+       const box = pill?.getBoundingClientRect(); const bubbleBox = bubble?.getBoundingClientRect();
+       return { count: pills.length, label: pill?.getAttribute('aria-label') ?? null, role: pill?.getAttribute('role') ?? null, button: pill ? pill.closest('button') !== null : null, pop: pill?.getAttribute('data-pop') ?? null,
+         owner: pill ? pill.closest('[data-testid=user-message]') !== null : false, ownerText: bubble?.textContent?.replace(pill?.textContent ?? '', '').trim() ?? null,
+         corner: box && bubbleBox ? { right: Math.round(bubbleBox.right - box.right), straddles: box.top < bubbleBox.bottom && box.bottom > bubbleBox.bottom, height: Math.round(box.height) } : null,
+         // Nothing reserved for it under the bubble (it lands without moving anything), and it clears the next row.
+         layout: (() => { const row = pill?.closest('[data-row-key]'); const next = row?.nextElementSibling; if (!row || !bubbleBox || !box) return null; return { reserved: Math.round(row.getBoundingClientRect().bottom - bubbleBox.bottom), clear: next ? Math.round(next.getBoundingClientRect().top - box.bottom) : null }; })(),
+         thumbBubbles: [...document.querySelectorAll('[data-testid=assistant-message]')].filter((node) => node.textContent.trim() === '👍').length,
+         report: [...document.querySelectorAll('[data-testid=assistant-message]')].some((node) => node.textContent.includes('Done: the top 10 drafts are queued')) };`,
+    );
+  type Ack = { layout: { reserved: number; clear: number | null } | null; count: number; label: string | null; role: string | null; button: boolean | null; pop: string | null; owner: boolean; ownerText: string | null; corner: { right: number; straddles: boolean; height: number } | null; thumbBubbles: number; report: boolean };
   const browse = (label: string, steps: ReadonlyArray<Step>): Map<string, unknown> => {
     const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
     if (!link) throw new Error("no pairing link");
@@ -414,7 +468,7 @@ try {
     ...light,
     ...shot("01c-card-waits-390-light"),
     ...dark,
-    // A narrower phone: the name stays whole in the pill, the safety line keeps its own row under it.
+    // A narrower phone: the name stays whole in the pill beside Back and the toggle; the safety words are the panel's foot.
     { viewport: [340, 740] },
     ...open(A, "[data-testid=handoff-card]"),
     headerJson("header-340"),
@@ -422,6 +476,14 @@ try {
     ...light,
     ...shot("01d-chat-header-340-light"),
     ...dark,
+    { click: "[data-testid=chat-phone-header] [data-testid=details-toggle]" },
+    waitUntil("document.querySelector('[data-testid=details-drawer] [data-testid=details-safety]')?.checkVisibility()", 10_000),
+    { sleep: 700 },
+    safetyJson("safety-340"),
+    ...shot("01e-panel-safety-340-dark"),
+    { click: "[data-testid=details-drawer] [data-testid=sheet-done]" },
+    waitUntil("!document.querySelector('[data-testid=details-drawer]')?.checkVisibility()", 10_000),
+    { sleep: 400 },
     { viewport: [1440, 900] },
     ...open(A, "[data-testid=handoff-card]"),
     center("[data-testid=handoff-card]"),
@@ -439,16 +501,17 @@ try {
   check("1r: on a phone's home too, the face badged and the line saying Handoff", rosterWaits390?.rows[A]?.status === "needs-you" && rosterWaits390.rows[A]?.line === "Waits for you · Handoff to Inbox Concierge" && rosterWaits390.rows[A]?.badge === "needs-you", rosterWaits390);
   const header390 = first.get("header-390") as Header | undefined;
   check(
-    "1h: at 390 the chat pill shows \"Research Analyst\" whole beside the back button, and no visible safety words cut (no \"Research An…\", \"No a…\"), inside the screen",
-    header390?.name === "Research Analyst" && header390.nameWhole === true && !header390.accessCut && header390.back && header390.inside === true,
+    "1h: at 390 the phone header's title shows \"Research Analyst\" whole (no \"Research An…\") beside the back button and the panel toggle (both 44px), no shield in the header, all inside the screen",
+    header390?.phoneHeader === true && header390.name === "Research Analyst" && header390.nameWhole === true && header390.titleLabel === "Research Analyst chats" && header390.shield === 0 && header390.back && header390.toggle && header390.inside === true,
     header390,
   );
   const header340 = first.get("header-340") as Header | undefined;
+  const safety340 = first.get("safety-340") as Safety | undefined;
   check(
-    // calm-ui §1.3: the safety line rides in the pill as a shield named "Asks first · No apps", so the name never gives way.
-    "1h: at 340 the name stays whole and the pill's shield is named 'Asks first · No apps', beside the name",
-    header340?.name === "Research Analyst" && header340.nameWhole === true && header340.accessRow && header340.accessQuiet && header340.accessWords === "Asks first · No apps" && /No apps/i.test(header340.accessLabel ?? "") && !header340.accessCut && header340.back && header340.inside === true,
-    header340,
+    // calm-ui §1.3, G2: the name never gives way; the safety words are the panel's foot, whole ("No a…" never).
+    "1h: at 340 the name stays whole beside Back and the toggle, no shield in the header; the panel's foot says 'Asks first · No apps', uncut",
+    header340?.phoneHeader === true && header340.name === "Research Analyst" && header340.nameWhole === true && header340.shield === 0 && header340.back && header340.toggle && header340.inside === true && safety340?.words === "Asks first · No apps" && safety340.asksFirst && /No apps/i.test(safety340.label ?? "") && safety340.cut === false && safety340.inside,
+    { header340, safety340 },
   );
   const shownFirst = ((first.get("cards") as Array<Card> | undefined) ?? [])[0];
   const firstButtons = first.get("buttons-390") as { count: number; width: number; out: Array<unknown> } | undefined;
@@ -521,35 +584,53 @@ try {
   // Deny only, no saved rule, no session allow), and the chat says why. Its chats fold into one row.
   await withT3Script(t3(), (client) => client.send(chat1, "/approve run the venue check"));
   const typedCard = await pendingCard(B);
+  // The dock shows ONE card (WP4: "Also waiting · Show"); B's answer may be in front of the typed
+  // card, so Show walks forward until the approval card is there (a click per poll, past the settle).
+  const toApproval = waitUntil("document.querySelector('[data-testid=decision-dock] [data-testid=approval-card]') !== null || (document.querySelector('[data-testid=decision-dock] [data-testid=dock-also-waiting-show]')?.click(), false)");
   const typed = browse("handoff-chat-typed", [
-    ...openChat(B, chat1, "[data-testid=approval-card]"),
+    ...openChat(B, chat1, "[data-testid=decision-dock]"),
+    json("dock-front", "return { cards: document.querySelectorAll('[data-testid=decision-dock] [data-testid=approval-card]').length, also: document.querySelector('[data-testid=dock-also-waiting-text]')?.textContent ?? null };"),
+    toApproval,
     waitUntil("document.querySelector('[data-testid=handoff-chat-note]')"),
     json("typed", "const card = [...document.querySelectorAll('[data-testid=approval-card]')].at(-1); return { actions: card ? [...card.querySelectorAll('[data-decision]')].map((b) => b.getAttribute('data-decision')) : null, note: document.querySelector('[data-testid=handoff-chat-note]')?.textContent?.trim() ?? null };"),
     center("[data-testid=approval-card]"),
     ...both("02c-handoff-chat-owner-card-1440"),
     { viewport: [390, 844] },
-    ...openChat(B, chat1, "[data-testid=handoff-chat-note]"),
+    ...openChat(B, chat1, "[data-testid=decision-dock]"),
+    toApproval,
+    waitUntil("document.querySelector('[data-testid=handoff-chat-note]')"),
     { eval: "document.querySelector('[data-testid=handoff-chat-note]')?.scrollIntoView({ block: 'end' }), 'noop'" },
     json("note-390", "const note = document.querySelector('[data-testid=handoff-chat-note]'); return { inDock: note?.closest('[data-testid=decision-dock], [role=region]') !== null && note !== null, text: note?.textContent?.trim() ?? null };"),
     ...both("02d-handoff-chat-note-390"),
     { viewport: [1440, 900] },
   ]);
+  say(`handoff chat dock at open: ${JSON.stringify(typed.get("dock-front"))}`);
   const dockNote = typed.get("note-390") as { inDock: boolean; text: string | null } | undefined;
   check("design r2: at 390, with a card waiting, the note sits inside the dock", dockNote?.inDock === true && dockNote.text === "Research Analyst's request is in this chat, so Inbox Concierge asks before each step.", dockNote);
   const typedSeen = typed.get("typed") as { actions: Array<string> | null; note: string | null } | undefined;
   check("M1: the owner's own message in B's handoff chat runs handoff-class: its card offers Allow once and Deny only", typedCard !== null && JSON.stringify([...(typedSeen?.actions ?? [])].sort()) === JSON.stringify(["accept", "decline"]), { typedCard: typedCard?.requestKind, typedSeen });
   check("M1: that chat says, above the composer, \"Research Analyst's request is in this chat, so Inbox Concierge asks before each step.\"", typedSeen?.note === "Research Analyst's request is in this chat, so Inbox Concierge asks before each step.", typedSeen?.note);
-  // B's Chats (the desktop Bot panel, closed at rest: a stored open opens it).
+  // B's Chats: since G2 Bot settings › Chats (the panel no longer lists them), and the header's title menu
+  // keeps handoff chats in a Handoffs group of their own.
   const chatsView = browse("handoff-chats", [
-    { eval: "localStorage.setItem('openbots:details-open', 'true'), 'noop'" },
-    ...open(B, "[data-testid=details-chats]"),
+    { goto: `${web}/bots/${B}/edit?section=chats` },
+    { waitFor: "[data-testid=bot-settings] [data-testid=details-chats]" },
+    ...dark,
+    { sleep: 900 },
     { eval: "document.querySelector('[data-testid=details-chats]')?.scrollIntoView({ block: 'start' }), 'noop'" },
-    json("chats", "return { group: document.querySelector('[data-testid=details-chats] [data-routine=handoffs]') !== null, rows: [...document.querySelectorAll('[data-testid=details-chats] [data-testid=chat-row], [data-testid=details-chats] [data-testid=chat-group-row]')].map((row) => row.textContent) };"),
+    json("chats", "return { section: document.querySelector('[data-testid=bot-settings]')?.getAttribute('data-section') ?? null, group: document.querySelector('[data-testid=details-chats] [data-routine=handoffs]') !== null, rows: [...document.querySelectorAll('[data-testid=details-chats] [data-testid=chat-row], [data-testid=details-chats] [data-testid=chat-group-row]')].map((row) => row.textContent) };"),
     ...both("02e-chats-handoffs-row-1440"),
-    { eval: "localStorage.setItem('openbots:details-open', 'false'), 'noop'" },
+    ...open(B),
+    { click: "[data-testid=chat-header] [data-testid=chat-title]" },
+    waitUntil("document.querySelector('[data-testid=title-menu]')", 10_000),
+    { sleep: 500 },
+    json("title-menu", "const menu = document.querySelector('[data-testid=title-menu]'); return menu ? { handoffs: menu.querySelector('[data-testid=title-menu-handoffs]') !== null, chats: [...menu.querySelectorAll('[data-testid=title-menu-chat]')].map((row) => ({ home: row.hasAttribute('data-home'), text: row.textContent })) } : null;"),
+    ...both("02f-title-menu-handoffs-1440"),
   ]);
-  const chatsSeen = chatsView.get("chats") as { group: boolean; rows: Array<string> } | undefined;
-  check("Fable 2: B's Chats folds its handoff chats into one Handoffs row, not among the owner's chats; it says who it came from (design r2)", chatsSeen?.group === true && chatsSeen.rows.some((row) => row.includes("From Research Analyst")), chatsSeen);
+  const chatsSeen = chatsView.get("chats") as { section: string | null; group: boolean; rows: Array<string> } | undefined;
+  const titleMenu = chatsView.get("title-menu") as { handoffs: boolean; chats: Array<{ home: boolean; text: string }> } | null | undefined;
+  check("Fable 2: B's Chats (Bot settings › Chats) folds its handoff chats into one Handoffs row, not among the owner's chats; it says who it came from (design r2)", chatsSeen?.section === "chats" && chatsSeen.group === true && chatsSeen.rows.some((row) => row.includes("From Research Analyst")), chatsSeen);
+  check("G2: B's title menu keeps its handoff chats in a Handoffs group, apart from the home chat and the owner's chats", titleMenu?.handoffs === true && titleMenu.chats.some((row) => row.home), titleMenu);
   if (typedCard) await withT3Script(t3(), (client) => client.respond(typedCard.threadId, typedCard.requestId, "decline"));
   await idle(B);
   const back = browse("answer-back", [
@@ -557,6 +638,7 @@ try {
     { goto: `${web}/` },
     { waitFor: "[data-testid=roster-row]" },
     waitUntil(rowSays(B, "Waits for you · Answer for Research Analyst"), 25_000),
+    rosterSettled(),
     rosterJson("roster-answer"),
     ...rosterShots("21-roster-answer-waits", rowSays(B, "Waits for you · Answer for Research Analyst")),
     ...open(A, "[data-testid=handoff-answer]"),
@@ -579,11 +661,14 @@ try {
     ...openChat(A, answerChat, "[data-testid=peer-message][data-role=answer]"),
     { sleep: 2500 },
     peersJson("peers"),
-    center("[data-testid=peer-message][data-role=answer]"),
+    waitUntil("document.querySelector('[data-testid=assistant-message] [data-mention]')", 20_000),
+    captionJson("caption-1440"),
+    center("[data-testid=peer-caption]"),
     ...shot("06-answer-back-1440-dark"),
     { viewport: [390, 844] },
     ...openChat(A, answerChat, "[data-testid=peer-message]"),
-    center("[data-testid=peer-message][data-role=answer]"),
+    captionJson("caption-390"),
+    center("[data-testid=peer-caption]"),
     ...shot("07-answer-back-390-dark"),
     ...open(A, "[data-testid=handoff-card]"),
     center("[data-testid=handoff-card]"),
@@ -592,8 +677,8 @@ try {
   ]);
   const rosterAnswer = back.get("roster-answer") as Roster | undefined;
   check(
-    "2r: the held answer waits on Inbox Concierge's row, which needs you (one in the badge), and Research Analyst's row still waits for it",
-    rosterAnswer?.rows[B]?.status === "needs-you" && rosterAnswer.rows[B]?.line === "Waits for you · Answer for Research Analyst" && rosterAnswer.rows[A]?.line === "Waiting for Inbox Concierge's answer" && rosterAnswer.rows[A]?.status !== "needs-you" && rosterAnswer.title.startsWith("(1) "),
+    "2r: the held answer waits on Inbox Concierge's row, which needs you (one in the badge, read once settled), and Research Analyst's row still waits for it (no hand-back ring: its handoff reply's ask was the card)",
+    rosterAnswer?.rows[B]?.status === "needs-you" && rosterAnswer.rows[B]?.line === "Waits for you · Answer for Research Analyst" && rosterAnswer.rows[A]?.line === "Waiting for Inbox Concierge's answer" && rosterAnswer.rows[A]?.status !== "needs-you" && rosterAnswer.rows[A]?.badge !== "waiting-on-you" && rosterAnswer.title.startsWith("(1) "),
     rosterAnswer,
   );
   const rosterAnswer390 = back.get("21-roster-answer-waits-390") as Roster | undefined;
@@ -609,6 +694,12 @@ try {
   check("Fable 1: the answer carries what Research Analyst wrote with its handoff (its new chat knows why it asked)", r1.context === "" || (answerMessage?.text ?? "").includes(`<asked-${r1Back?.answer?.delivery?.nonce}>What you wrote with it: ${r1.context}`), { context: r1.context, text: answerMessage?.text.slice(0, 400) });
   const answeredCard = ((backChat.get("answered") as Array<Card> | undefined) ?? []).find((card) => card.state === "done");
   check("design r2: A's card says just Answered (the chip under it says where)", answeredCard?.status === "Answered", backChat.get("answered"));
+  for (const width of ["1440", "390"]) {
+    const seen = backChat.get(`caption-${width}`) as Caption | undefined;
+    check(`G3 §7 (${width}): "Messages from Inbox Concierge" (a separator, with its face) sits right above the answer's peer bubble`, seen?.text === "Messages from Inbox Concierge" && seen.role === "separator" && seen.faces === 1 && seen.before && seen.between === 0, seen);
+    check(`G3 §7 (${width}): the peer's name takes its colour (#2f9e8f), and its label, task and "Open Inbox Concierge's chat" stay`, seen?.nameColor === "rgb(47, 158, 143)" && seen.kept.label === "answered your handoff" && seen.kept.open === "Open Inbox Concierge's chat" && seen.kept.task, seen);
+    check(`G3 §7 (${width}): A's reply after it names Inbox Concierge in that colour, a 14px face on the first mention only, and nothing else`, seen !== undefined && seen.mentions.length >= 1 && seen.mentions.every((mention) => mention.text === "Inbox Concierge" && mention.color === "rgb(47, 158, 143)" && mention.face === "14") && seen.mentions.filter((mention) => mention.faceShown).length === 1 && seen.mentions[0]!.faceShown, seen?.mentions);
+  }
   const aPeers = (backChat.get("peers") as Array<Peer> | undefined) ?? [];
   check("2: A's chat shows it as Inbox Concierge's peer bubble, labelled as the answer", aPeers.some((peer) => peer.role === "answer" && peer.label === "answered your handoff"), aPeers);
   // QA v0.6 P2: the answer chat, open while it goes into the archive, never says "may have been deleted".
@@ -631,6 +722,38 @@ try {
   const archivedChips = (chipsAfter.get("chips") as Array<{ text: string; href: string | null }> | undefined) ?? [];
   check("Fable 3: a closed handoff's chats are archived (both), and A's home chat still shows the answer's chip to its chat", archivedBack !== null && archivedChips.some((chip) => chip.text.includes("Answer from Inbox Concierge") && (chip.href ?? "").endsWith(chatPathSegment(answerChat))), { archived: archivedBack?.answer?.delivery?.archivedAt ?? null, archivedChips });
   check("2: A's result run replied (and handed nothing on)", aAfter.messages.length > 0 && (await withT3Script(t3(), (client) => client.thread(answerChat))).messages.some((message) => message.role === "assistant" && message.text.includes("sent its draft back")));
+
+  // ---- 2b. G3 §6: the Bot's lone 👍 is a reaction on your message ----------------------------------------
+  // Sent from the composer while the chat is open (a live arrival pops in once); a reload shows it still.
+  await idle(A);
+  const ack = browse("ack", [
+    ...open(A),
+    { type: ["[data-testid=composer-input]", "/script ack"] },
+    { press: "Enter" },
+    waitUntil("document.querySelector('[data-testid=bot-reaction]') && [...document.querySelectorAll('[data-testid=assistant-message]')].some((node) => node.textContent.includes('Done: the top 10'))", 30_000),
+    { sleep: 600 },
+    ackJson("ack-live"),
+    center("[data-testid=bot-reaction]"),
+    ...shot("19-ack-1440-dark"),
+    ...open(A, "[data-testid=bot-reaction]"),
+    ackJson("ack-reload"),
+    { viewport: [390, 844] },
+    ...open(A, "[data-testid=bot-reaction]"),
+    center("[data-testid=bot-reaction]"),
+    ackJson("ack-390"),
+    ...shot("19b-ack-390-dark"),
+  ]);
+  await idle(A);
+  const ackLive = ack.get("ack-live") as Ack | undefined;
+  check("G3 §6: the lone 👍 is a pill on your message (\"Research Analyst reacted 👍\", an image, not a button), not a bubble; the report after it renders", ackLive?.count === 1 && ackLive.label === "Research Analyst reacted 👍" && ackLive.role === "img" && ackLive.button === false && ackLive.owner && ackLive.ownerText === "/script ack" && ackLive.thumbBubbles === 0 && ackLive.report, ackLive);
+  check("G3 §6: it popped in, having landed while the chat was open", ackLive?.pop === "true", ackLive?.pop);
+  for (const [label, seen] of [["1440, reloaded", ack.get("ack-reload")], ["390", ack.get("ack-390")]] as const) {
+    const value = seen as Ack | undefined;
+    check(`G3 §6 (${label}): the pill on the bubble's bottom-right corner (24px, straddling its edge), no 👍 bubble, no pop on a history load`, value?.count === 1 && value.pop === null && value.thumbBubbles === 0 && value.corner !== null && value.corner.straddles && value.corner.height === 24 && value.corner.right >= 6 && value.corner.right <= 14, value);
+    check(`G3 §6 (${label}): no layout shift: nothing reserved under the bubble for the pill, and it clears the next row`, value?.layout !== null && value?.layout !== undefined && value.layout.reserved <= 1 && (value.layout.clear === null || value.layout.clear >= 0), value?.layout);
+  }
+  const ackThread = await withT3Script(t3(), (client) => client.thread(homes[A]!));
+  check("G3 §6: the 👍 is still the Bot's own message in the chat's record (only the feed folds it)", ackThread.messages.some((message) => message.role === "assistant" && message.text.trim() === "👍"));
 
   // ---- 3. Always allow: the pair's rule; a routine still asks --------------------------------------
   await ownerSend(A, "/script handoff inbox-concierge");

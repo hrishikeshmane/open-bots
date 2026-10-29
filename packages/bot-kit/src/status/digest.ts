@@ -9,12 +9,13 @@
 import type { AttentionInput, ThreadPendingPreview } from "@open-bots/t3-adapter/types";
 
 import { isoAt } from "../chat/format.ts";
+import { modelUnavailable } from "../chat/providerErrors.ts";
 import { sinceText } from "../chat/waiting.ts";
 import { replyMarker } from "../routines/outcome.ts";
 import { asksYou } from "../roster/asksYou.ts";
 import { freshHandBack, needsYou } from "./needsYou.ts";
 import { pendingRequestLabel, summarizeMessage } from "../roster/status.ts";
-import { targetLines, type CardTarget } from "./target.ts";
+import { targetLines, terminalSafe, type CardTarget } from "./target.ts";
 
 /** One chat of a Bot as the server's shell lists it, with its newest message when read. */
 export interface DigestChat extends AttentionInput {
@@ -126,9 +127,16 @@ function outcomeOf(chat: DigestChat): RunOutcomeWord {
   return marker?.kind === "quiet" ? "quiet" : marker?.kind === "failure" ? "failed" : marker?.kind === "limit" ? "limit" : "ok";
 }
 
-/** A chat's run line: its error, else its reply's first line. */
+/** A line from a reply or an error, as the terminal shows it: credentials masked, no control or hidden characters. */
+const safeLine = (line: string) => terminalSafe(line, { maxLines: 1, maxChars: 120 }).text;
+
+/** A chat's run line: its error, else its reply's first line (safeLine). */
 function runLine(chat: DigestChat): string {
-  if (chat.status === "failed") return chat.lastError ? summarizeMessage(chat.lastError, 90) : "Couldn't reply";
+  return safeLine(rawRunLine(chat));
+}
+
+function rawRunLine(chat: DigestChat): string {
+  if (chat.status === "failed") return modelUnavailable(chat.lastError) ? "Model not available" : chat.lastError ? summarizeMessage(chat.lastError, 90) : "Couldn't reply";
   const message = chat.lastMessage;
   return message && !fromOwner(message) ? summarizeMessage(message.text, 90) : "";
 }
@@ -150,7 +158,7 @@ export function digestBot(bot: DigestBotInput, options: { readonly now: number; 
   // A hand-back counts only where no card, run or failure says more, and only the Bot's own reply.
   // …and only while it is fresh (a day: needsYou's rule): a week-old question has gone quiet.
   const asking = newest.find((chat) => freshHandBack(epoch(chat.latestRunCompletedAt), options.now) && chat.pendingRuntimeRequest === null && chat.status !== "failed" && !ACTIVE.has(chat.status) && chat.lastMessage && !fromOwner(chat.lastMessage) && replyMarker(chat.lastMessage.text) === null && asksYou(chat.lastMessage.text));
-  const asksYouNow = asking ? { chat: asking.title, chatId: asking.id, line: summarizeMessage(asking.lastMessage!.text, 90) } : null;
+  const asksYouNow = asking ? { chat: asking.title, chatId: asking.id, line: safeLine(summarizeMessage(asking.lastMessage!.text, 90)) } : null;
   const next = bot.routines
     .filter((routine) => routine.enabled && epoch(routine.nextRunAt) !== null && epoch(routine.nextRunAt)! >= options.now - 60_000)
     .toSorted((a, b) => epoch(a.nextRunAt)! - epoch(b.nextRunAt)!)[0];

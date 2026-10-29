@@ -1,0 +1,37 @@
+name: Feedback or idea
+description: Something confusing, missing or nice to have. No bug needed.
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Plain words are perfect. **Never paste a token, an API key, a pairing link or a password.**
+  - type: textarea
+    id: what
+    attributes:
+      label: What's on your mind?
+      description: What you were trying to do, and what got in the way or what you'd like.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part?
+      options:
+        - Installing or updating
+        - Chatting with a Bot
+        - Approvals (the cards that ask first)
+        - Routines
+        - Connected apps
+        - Rooms or handoffs
+        - The phone
+        - Something else
+  - type: input
+    id: version
+    attributes:
+      label: "`openbots --version` (optional)"
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: A screenshot (optional)
+      description: Crop out names, emails and anything else you'd rather keep private.

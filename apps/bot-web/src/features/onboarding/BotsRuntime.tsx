@@ -59,7 +59,7 @@ const SEVERITY_ICON = {
 } as const;
 
 /** MCP, settings and Codex warnings, most serious first. */
-export function WarningList(props: { readonly warnings: ReadonlyArray<ReadinessWarning>; readonly testId?: string }) {
+export function WarningList(props: { readonly warnings: ReadonlyArray<ReadinessWarning>; readonly testId?: string; readonly hideItems?: boolean }) {
   if (props.warnings.length === 0) return null;
   return (
     <ul className="grid gap-2" data-testid={props.testId ?? "warning-list"}>
@@ -80,7 +80,7 @@ export function WarningList(props: { readonly warnings: ReadonlyArray<ReadinessW
               {warning.permanent ? <Badge variant="error">Dropped permanently</Badge> : null}
             </div>
             <p className={cn("mt-0.5 text-[12.5px] max-md:text-[13.5px]", warning.severity === "info" ? "text-muted-foreground" : "text-foreground/80")}>{warning.detail}</p>
-            {warning.items.length > 0 ? (
+            {warning.items.length > 0 && props.hideItems !== true ? (
               <ul className={cn("mt-1.5 grid gap-0.5 font-mono text-[11px] max-md:text-[12px]", warning.severity === "info" ? "text-muted-foreground" : "text-foreground/75")}>
                 {warning.items.slice(0, 6).map((item) => (
                   <li className="truncate" key={item} title={item}>
@@ -383,14 +383,21 @@ export function McpPanel(props: { readonly info: BotsProviderInfo | null }) {
 
 /** The bots settings.json: permanent drops, problems of the last ensure, keys the launcher cannot check. */
 export function SettingsFilePanel(props: { readonly info: BotsProviderInfo | null }) {
+  const [details, setDetails] = useState(false);
   if (props.info === null) return null;
   const warnings = settingsWarnings(props.info);
   return (
     <div className="grid gap-2" data-testid="settings-file-panel">
-      <p className="truncate font-mono text-[11.5px] text-muted-foreground" title={props.info.settingsPath}>
-        {props.info.settingsPath}
-      </p>
-      {warnings.length > 0 ? <WarningList testId="settings-warnings" warnings={warnings} /> : <p className="text-[12.5px] text-muted-foreground">No problems on the last ensure.</p>}
+      {warnings.length > 0 ? <WarningList hideItems={!details} testId="settings-warnings" warnings={warnings} /> : <p className="text-[12.5px] text-muted-foreground">No problems the last time it was set up.</p>}
+      {/* Paths and names only on request (QA alpha.13, shot 10): plain words first. */}
+      <button aria-expanded={details} className={cn("justify-self-start text-[12px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline", PHONE_HIT)} data-testid="settings-file-details" onClick={() => setDetails((open) => !open)} type="button">
+        {details ? "Hide details" : "Details"}
+      </button>
+      {details ? (
+        <p className="truncate font-mono text-[11.5px] text-muted-foreground" data-testid="settings-file-path" title={props.info.settingsPath}>
+          {props.info.settingsPath}
+        </p>
+      ) : null}
     </div>
   );
 }

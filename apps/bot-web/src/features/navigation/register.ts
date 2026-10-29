@@ -14,10 +14,10 @@ export default defineFeature({
     },
     {
       id: "navigation.toggle-sidebar",
-      title: "Toggle roster sidebar",
+      title: "Expand or collapse the sidebar",
       group: "Navigation",
       shortcut: "mod+b",
-      keywords: ["sidebar", "left", "roster", "hide"],
+      keywords: ["sidebar", "left", "roster", "rail", "collapse", "expand", "hide"],
       run: ({ shell }) => shell.toggleSidebar(),
     },
     {

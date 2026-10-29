@@ -2,7 +2,7 @@ import type { ChatQuestion } from "@open-bots/t3-adapter/types";
 import { describe, expect, it } from "vite-plus/test";
 
 import { approvalActions, approvalOutcomeLabel, approvalRequestView } from "./approvals.ts";
-import { composerKeyAction, composerPlaceholder, draftChangedSince, REDIRECT_PHONE_HINT, REDIRECT_SEND_LABEL, redirectPlaceholder, resolveDispatch, shortBotName } from "./composer.ts";
+import { composerKeyAction, composerPlaceholder, draftChangedSince, REDIRECT_PHONE_HINT, REDIRECT_SEND_LABEL, redirectDeniesLine, redirectPlaceholder, resolveDispatch, shortBotName } from "./composer.ts";
 import { classifyConnectorTool, connectorActionLabel, connectorTool, parseToolName } from "./connectors.ts";
 import { displayRecipient, presentOutboundDraft } from "./drafts.ts";
 import { clampMessage, dayCaption, dayKey, formatClock, formatDuration, formatWorkingTimer, isoAt, liveThoughtLine, MESSAGE_CLAMP_CHARS, previousDayKey } from "./format.ts";
@@ -383,6 +383,22 @@ describe("Deny and send while approvals wait (research 29 WP7)", () => {
     for (const copy of [redirectPlaceholder("Scout"), REDIRECT_SEND_LABEL]) expect(copy).not.toMatch(/thread|T3|—|–/u);
     expect(REDIRECT_SEND_LABEL).toBe("Deny and send");
     expect(REDIRECT_PHONE_HINT).not.toMatch(/thread|T3|—|–/u);
+  });
+
+  it("says what a send denies: all of them, or which of them when another card stays (review WP4 r1)", () => {
+    // The one waiting request: the words as before.
+    expect(redirectPlaceholder("Scout", 48, { denies: ["Change files"], leaves: 0 })).toBe("Deny and redirect Scout…");
+    expect(redirectDeniesLine({ denies: ["Change files"], leaves: 0 })).toBe("Sending denies the waiting request");
+    expect(redirectDeniesLine()).toBe("Sending denies the waiting request");
+    // Several, nothing else waiting.
+    expect(redirectPlaceholder("Scout", 48, { denies: ["Change files", "Run a command"], leaves: 0 })).toBe("Deny all 2 and redirect Scout…");
+    expect(redirectDeniesLine({ denies: ["Change files", "Run a command"], leaves: 0 })).toBe("Sending denies all 2 waiting requests");
+    // A handoff in front stays: the hint counts, the line names what is denied.
+    expect(redirectPlaceholder("Chief of Staff", 48, { denies: ["Run a command"], leaves: 1 })).toBe("Deny 1 of 2 and redirect Chief of Staff…");
+    expect(redirectPlaceholder("Chief of Staff", 12, { denies: ["Run a command"], leaves: 1 })).toBe("Deny 1 of 2 and redirect Chief of St…");
+    expect(redirectDeniesLine({ denies: ["Run a command"], leaves: 1 })).toBe("Sending denies Run a command");
+    expect(redirectDeniesLine({ denies: ["Run a command", "Change files"], leaves: 1 })).toBe("Sending denies Run a command and 1 more");
+    for (const copy of [redirectDeniesLine({ denies: ["Run a command"], leaves: 1 }), redirectPlaceholder("Scout", 48, { denies: ["a", "b"], leaves: 1 })]) expect(copy).not.toMatch(/thread|T3|—|–/u);
   });
 
   it("the draft changed only when the field holds something but the sent text (equality, never a substring)", () => {

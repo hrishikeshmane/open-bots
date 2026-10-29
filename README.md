@@ -5,7 +5,7 @@
 **AI teammates that run on your own computer and ask before they act.**
 
 <p>
-  <img src="docs/showcase/web-chat-approval-1440-dark.png" width="620" alt="OpenBots on a desktop: a sidebar of four Bots, Chief of Staff's chat with today's plan as a table, and a card above the composer asking to change notes/today.md, with Deny and Allow once">
+  <img src="docs/showcase/web-chat-approval-1440-dark.png" width="620" alt="OpenBots on a desktop: a sidebar with Search, four Bots with the time of their last message and your name at the bottom; Chief of Staff's chat with today's plan as a table, and a card docked on the composer asking to change notes/today.md, with Deny and Allow once">
   <img src="docs/showcase/phone-chat-approval-390-dark.png" width="179" alt="The same chat on a phone, with the same card above the composer">
 </p>
 
@@ -13,8 +13,9 @@ OpenBots is a web app for one person. You make a few Bots and chat with them.
 Each Bot has its own job, memory and apps.
 They run on the `claude` and `codex` tools you already use, with your own plans.
 
-Status: 0.6.0-alpha.12, a private alpha. It installs on Linux x64 only.
+Status: 0.6.0-alpha.13, a private beta. It installs on Linux x64 only.
 There's no Mac or Windows install yet: from a Mac, [connect](#use-it-from-your-mac) to a Linux machine.
+Testing it? Start with [the beta guide](docs/beta.md): what works, what doesn't yet, and how to report a bug.
 
 ## What it does
 
@@ -25,7 +26,7 @@ There's no Mac or Windows install yet: from a Mac, [connect](#use-it-from-your-m
 - **Batch approvals:** several writes or sends in a row come as one list. Allow all, Deny all, or untick the ones to skip.
 - **Voice:** Dictate into the draft, and Read aloud a reply in each Bot's own voice. Speech stays on your device unless you allow the cloud once.
 - Send a Bot files: up to 20 a message, images, PDFs, short videos and more.
-- Find what a Bot made on its Files page: by day, with a search, each file a tap away from the reply that made it, in any of the Bot's chats. The Bot panel's Files have the same links.
+- Find what a Bot made on its Files page: by day, with a search, each file a tap away from the reply that made it, in any of the Bot's chats. Files in the Bot's settings has the same links.
 - Bots keep memory in plain files you can edit.
 - **Fresh start:** a long chat can be tidied up, or started fresh. Memory and routines stay; the old chat is kept.
 - **Primary Bot:** star one Bot. It offers a weekday look-ahead routine, and stays quiet on quiet days.
@@ -38,22 +39,28 @@ There's no Mac or Windows install yet: from a Mac, [connect](#use-it-from-your-m
 
 ## Install
 
-You need Linux x64, Node 24.13.1 or newer, and [Claude Code](https://code.claude.com/).
+You need Linux x64, Node 24.13.1 or newer ([how to get it](docs/guide/install.md#get-node)), and [Claude Code](https://code.claude.com/).
+
+The npm package isn't published yet, so install from the release file you were sent,
+`openbots-<version>.tgz`, with its sha256:
 
 ```sh
-npx openbots       # installs OpenBots and runs setup
+cd ~/Downloads                                     # where the file is
+sha256sum openbots-<version>.tgz                   # must match the sha256 you were given
+npx --yes --package=./openbots-<version>.tgz openbots
 ```
 
 Setup asks a few questions. Each has a safe default.
 It sets up the sandbox, signs your Bots in, and keeps OpenBots running.
 It ends by opening OpenBots in your browser, signed in (with no browser, it prints the link).
+It takes about a minute, most of it one download of about 120 MB.
 
-The npm package isn't published yet. Until then, install from a checkout:
+No release file? Build one from a checkout (this needs Node 26.12.1 and git, see [From a checkout](docs/guide/install.md#from-a-checkout)):
 
 ```sh
 git clone https://github.com/hrishikeshmane/open-bots openbots && cd openbots
 npm run setup && npm run build    # installs and builds everything
-npm run pack                      # makes the package, prints its path
+npm run pack                      # makes the package, prints its path and sha256
 npx --yes --package=./.cache/pack/openbots-<version>.tgz openbots   # the path pack printed
 ```
 
@@ -65,7 +72,7 @@ Run `openbots setup` again any time. It fixes what's wrong and leaves the rest.
 A new install opens into **OpenBot**, your first Bot.
 It asks what to call you, and what to call it.
 Then it offers Gmail and Calendar. Nothing reaches a model until you type.
-More Bots: press **+** (New Bot). Pick one of 12 templates, start blank, or describe the Bot you want.
+More Bots: press **+** (New Bot), next to Search. Pick one of 12 templates, start blank, or describe the Bot you want.
 
 <img src="docs/showcase/openbot-first-run-1440-dark.png" width="560" alt="OpenBot's first run: it says hi, asks what to call you and what to call it, then offers Gmail and Google Calendar with a Connect button each">
 
@@ -74,12 +81,12 @@ More Bots: press **+** (New Bot). Pick one of 12 templates, start blank, or desc
 OpenBots on a cloud desktop or a server? From your Mac (or a Linux laptop), with Node and ssh:
 
 ```sh
-npx openbots connect you@your-server
+node openbots-connect.mjs you@your-server     # the one file that came with the release
 ```
 
 It starts OpenBots there if needed, forwards its ports over SSH and opens it, signed in.
 Ctrl-C disconnects; OpenBots keeps running there.
-Until npm, use the one file from the release: `node openbots-connect.mjs you@your-server`.
+With OpenBots installed on the laptop too, `openbots connect you@your-server` does the same.
 
 ## Use it from your phone
 
@@ -94,18 +101,18 @@ Each Bot keeps its own folder and asks before it acts.
 A daily token budget caps the room: 1M tokens by default. **Stop room** stops it.
 Claude Bots only for now. More: [Rooms](docs/guide/rooms.md).
 
-<img src="docs/showcase/room-1440-dark.png" width="560" alt="A room called Offsite: Research Analyst and Expense Manager answer a question about Lisbon in turn, then Chief of Staff, the lead, works on the next one; under the composer, 33k of the 1M daily budget used">
+<img src="docs/showcase/room-1440-dark.png" width="560" alt="A room called Offsite: under a Messages from Research Analyst and Expense Manager line, both answer a question about Lisbon, then Chief of Staff, the lead, works on the next one; the panel lists the members; under the composer, it sends after Chief of Staff finishes, 33k of 1M tokens used today">
 
 ## Connect apps
 
-1. Press **Connect apps** at the bottom of the sidebar.
+1. Press the plug by your name at the bottom of the sidebar (**Connect apps**).
 2. Find an app: search, a category, or **Recommended**. Press **Connect**.
 3. Sign in, in a small window that comes back to OpenBots. No commands.
 4. Give a Bot the app: open the app, then **Give to a Bot**. Or answer the Bot when it asks.
 
 Google and Microsoft apps need a sign-in key you make once. A card walks you through it.
 Apps that use an API key show a form. A new app starts read only; writes, sends and deletes ask.
-Apps need glibc 2.35 or newer on Linux. An older system says so.
+On a Linux older than glibc 2.35, apps run with OpenBots' own system libraries.
 More: [Connected apps](docs/guide/connectors.md).
 
 <img src="docs/showcase/connect-apps-1440-light.png" width="560" alt="Connect apps: a search box, categories, Recommended apps with their icons, then every app A to Z">
@@ -113,7 +120,7 @@ More: [Connected apps](docs/guide/connectors.md).
 ## A Bot's own computer
 
 A Bot can use a web browser of its own: open pages, read them, click and type.
-Turn it on per Bot: tap its name at the top of its chat, then **More › Computer**. It's off until you do.
+Turn it on per Bot: open its panel (the button at the top right of its chat), then the gear › **Computer**. It's off until you do.
 The first time a Bot opens a new site, sends a form or posts somewhere, it asks you first.
 **Allow for this site** on that card lets it open the site from then on without asking. The sites are listed on the Computer page, each with **Remove**.
 Sign-ins, codes and payments are yours: press **Take over**, do it, then **Give back**. The Bot waits and sees nothing while you hold it.

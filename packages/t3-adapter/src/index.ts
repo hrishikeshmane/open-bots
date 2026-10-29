@@ -39,6 +39,7 @@ export {
 } from "./servers.ts";
 export { EMPTY_SHELL } from "./shell.ts";
 export { TERMINAL_RUN_STATUSES, type ThreadItemView, type ThreadQuestionView, type ThreadView } from "./threadView.ts";
+export { withCodexRunFailure, type CodexRunFailure } from "./codexTurnFailure.ts";
 export { botRuntimeModeRefusal, checkApprovalDecision, checkCodexApproval, checkQuestionAnswers, redirectPlan, type ApprovalResponseInput, type EditCheck, type RedirectPlan } from "./thread.ts";
 export { EDIT_GRANT_INSTANCE_ID, EditGrants, editGrantCandidate, editGrantEnded, editGrantKey, editGrantStart, type EditGrant } from "./editGrant.ts";
 export {
@@ -55,7 +56,7 @@ export {
 } from "./codexBots.ts";
 export { CONNECTORS_SERVER, connectorToolOf, isConnectorTool } from "./policy.ts";
 export { ROUTINE_RUNTIME_MODE } from "./routines.ts";
-export { MESSAGE_SEARCH_LIMIT, MESSAGE_SEARCH_MAX_LENGTH, MESSAGE_SEARCH_MIN_LENGTH, messageSearchQuery } from "./search.ts";
+export { MESSAGE_SEARCH_LIMIT, MESSAGE_SEARCH_MAX_LENGTH, messageSearchQuery } from "./search.ts";
 export { BOT_RUNTIME_MODE, BOTS_PROVIDER_INSTANCE_ID, botProviderRefusal, botsProviderStatus, FAKE_PROVIDER_INSTANCE_ID, isSupervised, PROVIDER_NOT_ALLOWED } from "./bots.ts";
 export { planLabel, totalTokens } from "./usage.ts";
 export { firedAtOfMessageId, scheduledTaskIdOfMessageId, scheduledTriggerOfMessageId } from "./scheduledRuns.ts";

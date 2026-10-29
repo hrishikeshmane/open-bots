@@ -2,8 +2,9 @@
  * The roster in the sidebar's main slot (docs/hld/mockup.html):
  *   desktop/tablet  sections (Daily / Projects / …, then "Bots"; headings once the user made one,
  *                   shown while the pointer is in the sidebar), rows with a big face (its badge
- *                   carries the state), the name and one line (docs/design/calm-ui.md §1.1: no
- *                   word, time, tag or dot at rest); right-click or the hover "…" for row actions. Each
+ *                   carries the state), the name, its time on the right and one line (Grok; shell
+ *                   design §1: no word, tag or dot at rest); right-click or the hover "…" for row
+ *                   actions, Pin and More taking the time's place. Each
  *                   row is one tab stop: ←/→ reach its Pin and More buttons, Shift+F10 or the
  *                   context-menu key opens the actions. On a touch screen (pointer: coarse) the
  *                   "…" always shows and a long-press opens the action sheet
@@ -29,7 +30,8 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@open-bots/bot-ui/compon
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@open-bots/bot-ui/components/button";
-import { ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, EllipsisIcon, PinIcon, PinOffIcon, PlusIcon, StarIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, EllipsisIcon, PinIcon, PinOffIcon, PlusIcon } from "lucide-react";
+import { useNowMinute } from "@open-bots/bot-ui/hooks/useNowMinute";
 import { createSidebarListMotion } from "@open-bots/bot-ui/lib/Sidebar.motion";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
@@ -48,15 +50,15 @@ import { botPath, rowKey, STATUS_TEXT, WAITING_ON_YOU } from "./model";
 import { BADGE, dotMotion, RosterAvatar } from "./parts";
 import { RowMenuPopup } from "./RowMenu";
 import { TemplateTiles } from "../bots/TemplateTiles";
+import { RailRoster } from "./RailRow";
+import { PrimaryStar, RowBody, ROW_GRID, SurfaceMark } from "./RowBody";
 import { RowSheet } from "./RowSheet";
 import { usePreviewRequest, usePreviewScope } from "./previews";
 import { useRoster, type Roster } from "./useRoster";
-import { SURFACE_NAMES } from "../channels/copy";
-import { boundSurfacesOf, useChannels } from "../channels/store";
-import { SURFACE_ICONS } from "../channels/surfaceIcon";
+import { useSidebarQuery } from "../search/sidebarSearch";
 
 export function RosterSection() {
-  const { mode } = useShell();
+  const { mode, sidebarForm, selection } = useShell();
   const roster = useRoster({ previews: true });
   usePreviewScope();
   // "Ready" = it has shown its Bots once: dots, badges and lines that appear after that animate
@@ -66,12 +68,17 @@ export function RosterSection() {
   useEffect(() => {
     if (loaded) setReady(true);
   }, [loaded]);
+  // While the sidebar's search has a query, its results take the roster's place (features/search).
+  const searching = useSidebarQuery() !== "";
   if (roster.status === "no-server") return null;
+  // The rail: avatars only, whatever is typed in the hidden field (shell design §4).
+  if (sidebarForm === "rail") return <RailRoster current={selection.kind === "bot" ? selection.slug : null} environmentId={roster.environmentId} view={roster.view} />;
+  if (searching && mode !== "phone") return null;
   return mode === "phone" ? <PhoneHome ready={ready} roster={roster} /> : <DesktopRoster ready={ready} roster={roster} />;
 }
 
 /** T3's row FLIP on a list whose direct children are rows; runs when `orderKey` changes, never on mount. */
-function useRowMotion(orderKey: string) {
+export function useRowMotion(orderKey: string) {
   const motion = useRef<ReturnType<typeof createSidebarListMotion> | null>(null);
   const attach = useCallback((node: HTMLDivElement | null) => {
     motion.current?.dispose();
@@ -275,7 +282,8 @@ function DesktopRow(props: {
           className={cn(
             // Grok's row in T3's colours (calm-ui §1.1): a big face, the name and one line, nothing
             // else at rest. The state is the badge on the face (named by the line and the label).
-            "grid w-full grid-cols-[36px_minmax(0,1fr)] items-center gap-3 rounded-xl px-2.5 py-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:pe-11",
+            ROW_GRID,
+            "outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:pe-11",
             active ? "bg-row-active shadow-row" : "hover:bg-row-hover",
           )}
           data-access={access?.state}
@@ -286,35 +294,17 @@ function DesktopRow(props: {
           title={[row.name, row.statusWord, row.waitingOnYou ? WAITING_ON_YOU : null, row.label, time, access?.line].filter(Boolean).join(" · ")}
           to={botPath(row.slug)}
         >
-          <RosterAvatar badge="list" row={row} size={36} />
-          <span className="min-w-0">
-            <span className={cn("flex min-w-0 items-center gap-1 text-[14px] leading-normal text-strong", row.unread ? "font-semibold" : "font-medium")} dir="auto">
-              <span className="min-w-0 truncate">{row.name}</span>
-              <PrimaryStar primary={row.primary} />
-              <SurfaceMark slug={row.slug} />
-            </span>
-            {/* min-h: a line still loading keeps the row's height. Unread reads in the full colour. */}
-            <span
-              // A line that fills late (a preview arriving) fades in; later text swaps in place.
-              className={cn(
-                "block min-h-[1.5em] min-w-0 truncate text-[13px] leading-normal transition-opacity duration-(--duration-enter) ease-out",
-                row.unread ? "text-foreground" : "text-muted-foreground",
-                !row.statusLine && "opacity-0",
-              )}
-              data-testid="roster-status-line"
-              dir="auto"
-            >
-              {row.statusLine}
-            </span>
-          </span>
+          <RowBody row={row} time={time} />
         </Link>
         <span
           className={cn(
-            "pointer-events-none absolute inset-y-0 end-1 hidden items-center gap-0.5 rounded-e-[10px] ps-5 group-hover/row:flex group-focus-within/row:flex group-has-[[data-popup-open]]/row:flex",
-            "bg-linear-to-l from-65% to-transparent",
+            // Pin and More take the time's place on the name line, at once (T3 #22303 #25251), over a
+            // fade of the row's colour where they are wider than the time; nothing moves.
+            "pointer-events-none absolute end-2 top-1.5 hidden h-6 items-center gap-0.5 rounded-e-md ps-4 group-hover/row:flex group-focus-within/row:flex group-has-[[data-popup-open]]/row:flex",
+            "bg-linear-to-l from-70% to-transparent",
             active ? "from-row-active" : "from-row-hover",
             // Touch has no hover: "…" always shows, beside the dot (the link keeps room for it).
-            "pointer-coarse:flex pointer-coarse:bg-none pointer-coarse:ps-0",
+            "pointer-coarse:inset-y-0 pointer-coarse:end-1 pointer-coarse:top-0 pointer-coarse:flex pointer-coarse:h-auto pointer-coarse:bg-none pointer-coarse:ps-0",
           )}
         >
           <button
@@ -348,30 +338,12 @@ function DesktopRow(props: {
   );
 }
 
-/** The channels this Bot's DM talks through (§5.2: "the roster row shows the bound surface"): a quiet mark each by its name. */
-function SurfaceMark(props: { readonly slug: string }) {
-  // Read only: Settings and the chats keep the list fresh; the roster never polls for it.
-  return boundSurfacesOf(useChannels(null), props.slug).map((surface) => {
-    const Icon = SURFACE_ICONS[surface];
-    return <Icon aria-label={`Talks in ${SURFACE_NAMES[surface]}`} className="size-3 shrink-0 text-faint" data-surface={surface} data-testid="roster-surface" key={surface} role="img" />;
-  });
-}
-
-/** The primary Bot's star by its name: T3's favourite star (ModelListRow.tsx), filled. */
-function PrimaryStar(props: { readonly primary: boolean }) {
-  return props.primary ? <StarIcon aria-hidden="true" className="size-3 shrink-0 fill-current text-warning" data-testid="roster-primary-star" /> : null;
-}
-
 // ---- phone home ------------------------------------------------------------------------------
 
-/** A clock that ticks each minute, so "7:42 AM" becomes "Yesterday" without a reload. */
+/** A clock that ticks each minute (T3's useNowMinute), so "7:42 AM" becomes "Yesterday" without a reload. */
 export function useMinute(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
+  // An ISO minute in UTC ("2026-10-29T06:17"): its epoch, to the minute.
+  return Date.parse(`${useNowMinute()}:00.000Z`);
 }
 
 function PhoneHome({ roster, ready }: { readonly roster: Roster; readonly ready: boolean }) {
@@ -543,12 +515,13 @@ function PinsMoreTile(props: { readonly more: RosterPinsMore }) {
 
 export function PhoneRow(props: { readonly row: RosterRow; readonly now: number; readonly onActions: () => void; readonly environmentId: EnvironmentId | null }) {
   const { row } = props;
+  const time = rowTime(row.activityAt, props.now);
   const previewRef = usePreviewRequest(props.environmentId, row);
   const press = useLongPress(props.onActions);
   const status = STATUS_TEXT[row.status];
   return (
     <Link
-      aria-label={[row.name, row.primary ? "primary" : null, row.label, status.toLowerCase(), row.waitingOnYou ? WAITING_ON_YOU : null, row.statusLine].filter(Boolean).join(", ")}
+      aria-label={[row.name, row.primary ? "primary" : null, row.label, status.toLowerCase(), row.waitingOnYou ? WAITING_ON_YOU : null, row.statusLine, time].filter(Boolean).join(", ")}
       className="grid w-full touch-manipulation grid-cols-[48px_minmax(0,1fr)] items-center gap-3.5 px-5 py-2.5 text-start select-none [-webkit-touch-callout:none] active:bg-row-hover focus-visible:bg-row-hover focus-visible:outline-none"
       data-slug={row.slug}
       data-status={row.status}
@@ -562,11 +535,17 @@ export function PhoneRow(props: { readonly row: RosterRow; readonly now: number;
     >
       <RosterAvatar badge="list" className="mx-px" row={row} size={46} />
       <span className="min-w-0">
-        {/* The name and one line (Grok): no tag, time, word or dot; unread reads bold. */}
-        <span className={cn("flex min-w-0 items-center gap-1 text-[16px] leading-normal text-strong", row.unread ? "font-semibold" : "font-medium")} dir="auto">
-          <span className="min-w-0 truncate">{row.name}</span>
+        {/* The name, its time on the right, and one line (Grok; shell design §8): no tag, word or
+            dot; unread reads bold, the time too. */}
+        <span className="flex min-w-0 items-center gap-1 text-[16px] leading-normal">
+          <span className={cn("min-w-0 truncate", row.unread ? "font-semibold text-strong" : "font-medium text-strong/78")} data-testid="roster-name" dir="auto">
+            {row.name}
+          </span>
           <PrimaryStar primary={row.primary} />
           <SurfaceMark slug={row.slug} />
+          <time className={cn("ms-auto shrink-0 ps-2 text-[13px] whitespace-nowrap tabular-nums", row.unread ? "text-strong" : "text-faint")} data-testid="roster-time">
+            {time}
+          </time>
         </span>
         <span
           className={cn(

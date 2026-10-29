@@ -16,6 +16,7 @@
  * ask; there is no `all` scope. Every refusal has a reason the owner sees.
  */
 import { dayKey, epochOf, isoAt } from "../chat/format.ts";
+import { modelUnavailable } from "../chat/providerErrors.ts";
 import { quietReply } from "../routines/outcome.ts";
 import { answerText } from "./envelope.ts";
 import { OPEN_HANDOFF_STATES, type HandoffRecord, type HandoffState } from "./record.ts";
@@ -213,12 +214,12 @@ export function admitTap(input: {
 /** The target's handoff run ended: the record's next state and answer. `apps`: connector apps the run called. */
 export function onRunFinished(
   record: HandoffRecord,
-  input: { readonly status: string; readonly reply: { readonly itemId: string; readonly text: string } | null; readonly runId: string; readonly usedApps: ReadonlyArray<string>; readonly nowIso: string; readonly targetName: string },
+  input: { readonly status: string; readonly reply: { readonly itemId: string; readonly text: string } | null; /** The run's failed error item's message, if any. */ readonly error?: string | null; readonly runId: string; readonly usedApps: ReadonlyArray<string>; readonly nowIso: string; readonly targetName: string },
 ): HandoffRecord {
   if (record.state !== "working") return record;
   const at = { updatedAt: input.nowIso };
   if (input.status === "interrupted" || input.status === "cancelled") return { ...record, ...at, state: "stopped", reason: `Stopped in ${input.targetName}'s chat.` };
-  if (input.status !== "completed") return { ...record, ...at, state: "done", reason: input.status === "failed" ? `${input.targetName} stopped with an error; nothing goes back.` : `${input.targetName} stopped before it finished; nothing goes back.` };
+  if (input.status !== "completed") return { ...record, ...at, state: "done", reason: input.status === "failed" ? (modelUnavailable(input.error) ? `${input.targetName} failed: model not available; nothing goes back.` : `${input.targetName} stopped with an error; nothing goes back.`) : `${input.targetName} stopped before it finished; nothing goes back.` };
   if (!record.reply) return { ...record, ...at, state: "done", reason: null };
   const text = input.reply?.text ?? "";
   if (text.trim() === "" || quietReply(text) !== null) return { ...record, ...at, state: "done", reason: `${input.targetName} had nothing to send back.` };

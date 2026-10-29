@@ -6,7 +6,7 @@ other Bot works on it in a new chat of its own, with its own apps and approvals,
 waits for you before it goes back.
 
 <p>
-  <img src="../showcase/handoff-01-card-1440-dark.png" width="720" alt="A handoff card docked above Research Analyst's composer: Hand off to Inbox Triage, the exact task and context, and the buttons Send once, Don't send and ⋯">
+  <img src="../showcase/handoff-01-card-1440-dark.png" width="720" alt="A handoff card docked on Research Analyst's composer: Hand off to Inbox Triage, the exact task and context, and the buttons Send once, Don't send and ⋯">
 </p>
 
 ## How it goes

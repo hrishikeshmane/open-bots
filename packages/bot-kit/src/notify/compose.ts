@@ -27,6 +27,12 @@ import type { PushPrivacy } from "./config.ts";
 import type { PushCandidate } from "./events.ts";
 
 /** A computer confirm (preview_confirm) on the sidebar and in pushes: never its summary or token. */
+/**
+ * What a saved rule did, the only details a "rule-sent" push shows (the launcher's
+ * rulesAnswerer `RULE_PUSH_PHRASE`): anything else (a command, a recipient, a host) says "In a routine".
+ */
+export const RULE_SENT_PHRASES: ReadonlySet<string> = new Set(["Sent a message", "Fetched a web page", "Ran a command", "Edited a file", "Opened a site"]);
+
 const BROWSER_ASK = "Wants to use the browser";
 
 /** What a finished or failed run pushes as: a failure (with a category), a plan-limit hit, a routine done. */
@@ -319,7 +325,7 @@ function detailOf(item: PushItem): string | null {
     case "model":
       return item.event.kind === "model-paused" ? `A routine is paused: ${plainLabel(item.event.model, 80)} isn't available on this computer` : null;
     case "rule":
-      return item.event.kind === "rule-sent" && item.event.detail ? `${plainLabel(item.event.detail, 80)} in a routine` : "In a routine";
+      return item.event.kind === "rule-sent" && item.event.detail !== null && RULE_SENT_PHRASES.has(item.event.detail) ? `${item.event.detail} in a routine` : "In a routine";
     case "done":
       return title;
     case "replied":

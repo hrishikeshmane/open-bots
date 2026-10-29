@@ -21,6 +21,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { cacheDir, fetchHttps, openHttps } from "./compatFetch.mjs";
+import { compatTrial, patchExecutorTree } from "./executorCompat.mjs";
 import { firstLink } from "./install.mjs";
 import { APP_DIR, REPO_ROOT } from "./paths.mjs";
 import { parseSums, platformKey, requirePrivateDir, SERVER_PLATFORM_KEYS } from "./serverFetch.mjs";
@@ -97,14 +98,18 @@ export function executorArchivePin(pin, key = platformKey()) {
   return { version: pin.version, key, name, url: `${base}/${name}`, sumsUrl: `${base}/SHA256SUMS`, sumsSha256: pin.sumsSha256, sha256: archive.sha256, size };
 }
 
-/** Where a managed Executor runtime is installed under the state root. */
-export const executorRuntimeDir = (paths, want) => path.join(paths.executorDir ?? path.join(paths.root, "executor"), "runtime", `${want.version}-${want.key}`);
+/**
+ * Where a managed Executor runtime is installed under the state root; `compat` (a glibc dir): the
+ * copy patched to load OpenBots' own system libraries (executorCompat.mjs), in its own dir.
+ */
+export const executorRuntimeDir = (paths, want, compat = null) =>
+  path.join(paths.executorDir ?? path.join(paths.root, "executor"), "runtime", `${want.version}-${want.key}${compat ? "-glibc-compat" : ""}`);
 const binaryName = (want) => (want.key.startsWith("win32-") ? "executor.exe" : "executor");
-const stampOf = (want) => JSON.stringify({ version: want.version, key: want.key, sha256: want.sha256 });
+const stampOf = (want, compat = null) => JSON.stringify({ version: want.version, key: want.key, sha256: want.sha256, ...(compat ? { glibc: compat } : {}) });
 
-/** The installed runtime `{ dir, binary, version }` when it is the pinned one, else null. */
-export function installedExecutorRuntime(paths, want) {
-  const dir = executorRuntimeDir(paths, want);
+/** The installed runtime `{ dir, binary, version, compat }` when it is the pinned one (patched for `compat`, a glibc dir, when given), else null. */
+export function installedExecutorRuntime(paths, want, compat = null) {
+  const dir = executorRuntimeDir(paths, want, compat);
   let stamp;
   try {
     stamp = fs.readFileSync(path.join(dir, STAMP), "utf8");
@@ -112,7 +117,7 @@ export function installedExecutorRuntime(paths, want) {
     return null;
   }
   const binary = path.join(dir, binaryName(want));
-  return stamp === stampOf(want) && fs.statSync(binary, { throwIfNoEntry: false })?.isFile() ? { dir, binary, version: want.version } : null;
+  return stamp === stampOf(want, compat) && fs.statSync(binary, { throwIfNoEntry: false })?.isFile() ? { dir, binary, version: want.version, compat } : null;
 }
 
 /** Throws unless the open `fd` is the pinned archive: its size first (a truncated download), then its sha256. */
@@ -243,12 +248,17 @@ function trialRun(binary, want) {
 }
 
 /**
- * The pinned Executor runtime for this state root, installed if it isn't: `{ dir, binary, version, installed }`.
+ * The pinned Executor runtime for this state root, installed if it isn't: `{ dir, binary, version, compat, installed }`.
  * `onProgress({ phase: "download" | "unpack" | "check", percent })` (percent of the download, 0-100).
+ * `compat` (`{ glibc, patchelf }`, executorCompat.mjs `compatTools`): a system too old for it; the
+ * checked release's executables are patched in the staging dir to load that glibc, then tried.
  */
-export async function ensureExecutorRuntime(paths, { pin = readExecutorPin(), key = platformKey(), cache = cacheDir(), fetchImpl = fetch, offline = process.env.OPEN_BOTS_EXECUTOR_ARCHIVE || null, onProgress = () => {}, log = () => {}, trial = trialRun } = {}) {
+export async function ensureExecutorRuntime(
+  paths,
+  { pin = readExecutorPin(), key = platformKey(), cache = cacheDir(), fetchImpl = fetch, offline = process.env.OPEN_BOTS_EXECUTOR_ARCHIVE || null, onProgress = () => {}, log = () => {}, compat = null, patchTree = patchExecutorTree, trial = compat ? compatTrial : trialRun } = {},
+) {
   const want = executorArchivePin(pin, key);
-  const present = installedExecutorRuntime(paths, want);
+  const present = installedExecutorRuntime(paths, want, compat?.glibc ?? null);
   if (present) return { ...present, installed: false };
   onProgress({ phase: "download", percent: 0 });
   const archive = await ensureArchive(want, {
@@ -261,14 +271,18 @@ export async function ensureExecutorRuntime(paths, { pin = readExecutorPin(), ke
     },
   });
   onProgress({ phase: "unpack", percent: 100 });
-  const target = executorRuntimeDir(paths, want);
+  const target = executorRuntimeDir(paths, want, compat?.glibc ?? null);
   const parent = path.dirname(target);
   fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
   const staging = unpack(archive, want, parent);
   try {
     onProgress({ phase: "check", percent: 100 });
+    if (compat) {
+      const patched = patchTree(staging, compat);
+      log(`pointed ${patched.length} of Executor's programs at OpenBots' own system libraries (${compat.glibc})`);
+    }
     trial(path.join(staging, binaryName(want)), want);
-    fs.writeFileSync(path.join(staging, STAMP), stampOf(want), { mode: 0o600 });
+    fs.writeFileSync(path.join(staging, STAMP), stampOf(want, compat?.glibc ?? null), { mode: 0o600 });
     fs.rmSync(target, { recursive: true, force: true });
     fs.renameSync(staging, target);
   } catch (error) {
@@ -280,5 +294,5 @@ export async function ensureExecutorRuntime(paths, { pin = readExecutorPin(), ke
     if (name !== path.basename(target) && !name.startsWith(".")) fs.rmSync(path.join(parent, name), { recursive: true, force: true });
   }
   log(`installed Executor ${want.version} in ${target}`);
-  return { dir: target, binary: path.join(target, binaryName(want)), version: want.version, installed: true };
+  return { dir: target, binary: path.join(target, binaryName(want)), version: want.version, compat: compat?.glibc ?? null, installed: true };
 }

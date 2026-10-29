@@ -1064,6 +1064,19 @@ check below with a control (42 checks on Codex 0.162.1).
   profile serves every Codex Bot. It is the parity table's "no read deny-by-default" row: each
   such command needs its own card, which names the path. Closing it needs a profile per Bot
   (per-Bot `CODEX_HOME`s, or a launcher-written project config), a design change for v1.1.
+  **Closed (security finding P2-6, Codex 0.165):** the launcher-written project config. Each Bot
+  folder gets `.codex/config.toml` (`codexBotsConfig.mjs` `ensureFolderConfigs`): a header line and
+  `[permissions.openbots.filesystem]` with a `deny` for every other existing entry of the Bots
+  folder (resolved, no symlinks, no placeholder files), rewritten on every ensure (start, a Bot
+  folder made or deleted, every 12 minutes). Codex merges a trusted folder's file into the profile
+  CODEX_HOME selects, and T3's read-only turns keep its denies, so the folder's own AGENTS.md still
+  loads (verify x1-sibling, control: the file moved aside). The §6.6 scan accepts only that shape
+  (`isManagedFolderConfig`: one plain `config.toml`, the header, and denies of the Bots folder's other
+  entries; a deny only takes away); anything else in `.codex/` still blocks the Bot, and the approval
+  gate still refuses every patch into `.codex/`. A loaded session keeps the list it started with: a
+  Bot made later is denied from that Bot's next session, and a deleted one's name may get bwrap's
+  empty 0444 mount-point file, which the next create of that name removes. The same round denies the
+  user's browser profiles and shell histories by name (config.mjs `hostPrivatePaths`).
 - **Security review (SHIP) hardening.**
   - The rollout lookup is bound to the asking session: `approval-check` takes the asking thread's
     Bot folder (its project's workspace root, the adapter's `folderAtom`), and a call whose rollout

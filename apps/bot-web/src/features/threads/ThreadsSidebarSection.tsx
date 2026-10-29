@@ -6,6 +6,7 @@ import { useShell } from "../../app/shell/ShellContext";
 import { useActiveEnvironment, useShellState } from "../../connection/hooks";
 import { usePrefs } from "../../lib/prefs";
 import { groupThreadsByProject } from "./model";
+import { useSidebarQuery } from "../search/sidebarSearch";
 
 /**
  * Raw T3 projects and threads from the live shell stream, under the Bots: a power-user view,
@@ -13,7 +14,11 @@ import { groupThreadsByProject } from "./model";
  */
 export function ThreadsSidebarSection() {
   const { roster } = usePrefs();
-  if (!roster.showRawT3Projects) return null;
+  // The sidebar's search results take the list's place while a query is typed.
+  const searching = useSidebarQuery() !== "";
+  // Not in the rail either: these chats have no avatar of their own.
+  const rail = useShell().sidebarForm === "rail";
+  if (!roster.showRawT3Projects || searching || rail) return null;
   return <RawThreads />;
 }
 

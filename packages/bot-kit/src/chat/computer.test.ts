@@ -1,7 +1,7 @@
 import type { ChatItem } from "@open-bots/t3-adapter/types";
 import { describe, expect, it } from "vite-plus/test";
 
-import { computerNavigateGates, computerShotName, computerShotOf, computerSteps, computerStepText, computerToolOf, isComputerConfirm, isComputerConfirmApproval, isComputerConfirmPrompt, isComputerTool, lastComputerActivity, siteOf } from "./computer.ts";
+import { COMPUTER_OFF_STEP, computerCallWhileOff, computerNavigateGates, computerShotName, computerShotOf, computerSteps, computerStepText, computerToolOf, isComputerConfirm, isComputerConfirmApproval, isComputerConfirmPrompt, isComputerTool, lastComputerActivity, siteOf } from "./computer.ts";
 import { stepFor } from "./steps.ts";
 
 const tool = (id: string, t3Tool: string | null, value: Record<string, unknown>, status = "completed", minute = 41): ChatItem =>
@@ -146,5 +146,36 @@ describe("a gated navigate: asked until allowed", () => {
     expect(stepFor(navigate, { navigateGate: "allowed" })?.label).toBe("Went to example.com");
     expect(stepFor(navigate)?.label).toBe("Went to example.com");
     expect(computerStepText("preview_navigate", {}, "asked")).toBe("Asked to open a page");
+  });
+});
+
+describe("a browser call while the computer is off", () => {
+  // Claude 2.1.312 drops the computer's tools from a running session once it is turned off ("No such
+  // tool available"); older Claude reaches the server, which answers "The computer is off for this
+  // Bot.". T3 keeps neither text, only that the call failed: the launcher's offSince says why.
+  const call = (id: string, toolName: string, minute: number, failed: { readonly status?: string; readonly outputFailed?: boolean } = { outputFailed: true }): ChatItem =>
+    ({ ...(tool(id, null, {}, failed.status ?? "completed", minute) as unknown as Record<string, unknown>), toolName, toolSource: null, outputFailed: failed.outputFailed ?? false }) as unknown as ChatItem;
+  const OFF = "2026-10-14T14:42:30.000Z";
+
+  it("knows a failed browser call made after the computer was turned off", () => {
+    expect(computerCallWhileOff(call("s", "mcp__computer__preview_status", 43), OFF)).toBe(true);
+    expect(computerCallWhileOff(call("c", "computer.preview_click", 43, { status: "failed" }), OFF)).toBe(true);
+    // Before it was turned off, a call that worked, no off time, another tool: not the computer being off.
+    expect(computerCallWhileOff(call("e", "mcp__computer__preview_status", 41), OFF)).toBe(false);
+    expect(computerCallWhileOff(call("w", "mcp__computer__preview_status", 43, { outputFailed: false }), OFF)).toBe(false);
+    expect(computerCallWhileOff(call("n", "mcp__computer__preview_status", 43), null)).toBe(false);
+    expect(computerCallWhileOff(call("r", "mcp__connectors__send", 43), OFF)).toBe(false);
+  });
+
+  it(`the step row says so, not a failed "Checked the browser"`, () => {
+    const failed = call("s", "mcp__computer__preview_status", 43);
+    expect(stepFor(failed)?.label).toBe("Checked the browser");
+    const row = stepFor(failed, { computerOff: true });
+    expect(row?.label).toBe(COMPUTER_OFF_STEP);
+    expect(COMPUTER_OFF_STEP).toBe("Tried to use its computer, which is off");
+    expect(row?.status).toBe("neutral");
+    expect(stepFor(call("n", "mcp__computer__preview_navigate", 43), { computerOff: true })?.label).toBe(COMPUTER_OFF_STEP);
+    // A call that is no browser call keeps its own label.
+    expect(stepFor(call("r", "Read", 43), { computerOff: true })?.label).not.toBe(COMPUTER_OFF_STEP);
   });
 });

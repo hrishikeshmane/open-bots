@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Command, CommandContext } from "../registry/types";
-import { layoutModeForWidth } from "./layout";
-import { filterCommands, matchedGroups } from "./paletteFilter";
+import { layoutModeForWidth, SIDEBAR_ROOM_MIN_WIDTH, sidebarForm, toggleSidebarForm } from "./layout";
+import { filterCommands, matchedGroups, paletteGroups } from "./paletteFilter";
 import { isReservedSegment, NO_SELECTION, selectionFromPath } from "./selection";
 import {
   canonicalChord,
@@ -16,12 +16,45 @@ import {
 } from "./shortcuts";
 
 describe("layoutModeForWidth", () => {
-  it("uses the mockup breakpoints", () => {
+  it("puts the Bot panel inline from 980px (T3's breakpoint), a sheet to 768px, phones below", () => {
     expect(layoutModeForWidth(1440)).toBe("desktop");
     expect(layoutModeForWidth(1180)).toBe("desktop");
-    expect(layoutModeForWidth(1179)).toBe("tablet");
+    expect(layoutModeForWidth(1024)).toBe("desktop");
+    expect(layoutModeForWidth(980)).toBe("desktop");
+    expect(layoutModeForWidth(979)).toBe("tablet");
     expect(layoutModeForWidth(768)).toBe("tablet");
     expect(layoutModeForWidth(767)).toBe("phone");
+  });
+});
+
+describe("sidebarForm (shell design §4's width table)", () => {
+  const at = (width: number, panelColumn = false, preference = true) => ({ mode: layoutModeForWidth(width), room: width >= SIDEBAR_ROOM_MIN_WIDTH, panelColumn, preference, override: null });
+  it("is open from 1180px, the rail while the panel is open there, the rail below, the home on phones", () => {
+    expect(sidebarForm(at(1440))).toBe("open");
+    expect(sidebarForm(at(1180))).toBe("open");
+    expect(sidebarForm(at(1440, true))).toBe("rail");
+    expect(sidebarForm(at(1179))).toBe("rail");
+    expect(sidebarForm(at(1024, true))).toBe("rail");
+    expect(sidebarForm(at(900))).toBe("rail");
+    expect(sidebarForm(at(390))).toBe("home");
+    // The stored "open when there's room" said no.
+    expect(sidebarForm(at(1440, false, false))).toBe("rail");
+  });
+
+  it("⌘B stores the choice where there's room, and holds a switch elsewhere only while that room lasts", () => {
+    expect(toggleSidebarForm(at(1440))).toEqual({ preference: false, override: null });
+    expect(toggleSidebarForm(at(1440, false, false))).toEqual({ preference: true, override: null });
+    const narrow = toggleSidebarForm(at(1024));
+    expect(narrow).toEqual({ preference: true, override: { form: "open", room: "false:false" } });
+    expect(sidebarForm({ ...at(1024), override: narrow.override })).toBe("open");
+    // Another room (the panel opened, or a wider window) drops it.
+    expect(sidebarForm({ ...at(1024, true), override: narrow.override })).toBe("rail");
+    expect(sidebarForm({ ...at(1440), override: narrow.override })).toBe("open");
+    // The panel open at 1440: ⌘B opens the sidebar beside it, until the panel closes.
+    const beside = toggleSidebarForm(at(1440, true));
+    expect(sidebarForm({ ...at(1440, true), override: beside.override })).toBe("open");
+    expect(sidebarForm({ ...at(1440, true), override: toggleSidebarForm({ ...at(1440, true), override: beside.override }).override })).toBe("rail");
+    expect(toggleSidebarForm(at(390))).toEqual({ preference: true, override: null });
   });
 });
 
@@ -224,5 +257,34 @@ describe("filterCommands", () => {
     expect(filterCommands(listed, "", context).map((group) => group.value)).toEqual(["Jump to", "Actions", "Bots", "Navigation", "Appearance"]);
     // Typing ranks by match instead.
     expect(filterCommands(listed, "theme", context).map((group) => group.value)).toEqual(["Appearance"]);
+  });
+  it("ranks a whole word over a prefix over a word start over mid-word (T3 #24032), ties in registration order", () => {
+    const listed: Array<Command> = [
+      { id: "oauth", title: "OAuth apps", run: () => {} },
+      { id: "author", title: "Authors", run: () => {} },
+      { id: "sign-auth", title: "Sign in auth", run: () => {} },
+      { id: "first", title: "Auth codes", run: () => {} },
+      { id: "second", title: "Auth tokens", run: () => {} },
+      { id: "keys", title: "Keys", keywords: ["auth"], run: () => {} },
+    ];
+    const ids = (query: string) => filterCommands(listed, query, context).flatMap((group) => group.items.map((item) => item.value));
+    expect(ids("auth")).toEqual(["first", "second", "sign-auth", "author", "keys", "oauth"]);
+    // The same query again: the same order (typing never shuffles equal rows).
+    expect(ids("auth")).toEqual(ids("auth "));
+  });
+
+  it("lists messages strictly below every ranked group, and only messages for a quoted query", () => {
+    const ranked: Array<Command> = [
+      { id: "jump:inbox", title: "Inbox Triage", group: "Jump to", run: () => {} },
+      { id: "settings", title: "Open settings", group: "Navigation", run: () => {} },
+    ];
+    const messages: Array<Command> = [{ id: "search.messages:t1", title: "Inbox Triage", group: "Messages", run: () => {} }];
+    const labels = (query: string, messagesOnly = false, matched = messages) => paletteGroups(ranked, matched, { raw: query, messagesOnly }, context).map((group) => group.value);
+    expect(labels("inbox")).toEqual(["Jump to", "Messages"]);
+    expect(labels("inbox", true)).toEqual(["Messages"]);
+    // A late message answer only appends: the rows above are the same objects, in the same places.
+    const before = paletteGroups(ranked, [], { raw: "inbox", messagesOnly: false }, context);
+    const after = paletteGroups(ranked, messages, { raw: "inbox", messagesOnly: false }, context);
+    expect(after.slice(0, before.length)).toEqual(before);
   });
 });

@@ -17,7 +17,7 @@ import { useMemo, useState } from "react";
 
 import { useIsPhoneCredential } from "../../connection/control";
 import { deliveredMessages, runOrigin } from "@open-bots/bot-kit/handoffs";
-import { ledgerAttribution, tapHandoff, type BotHandoffs, type HandoffTap } from "../../lib/handoffs";
+import { ledgerAttribution, tapHandoff, useAwaitedHandoff, type BotHandoffs, type HandoffTap } from "../../lib/handoffs";
 import { useBotDirectory } from "../../lib/bots";
 
 /** What a Bot chat's handoff rows know and do; null in a chat that is no Bot's. */
@@ -70,6 +70,9 @@ export function useHandoffContext(input: { readonly slug: string | null; readonl
     return { slug: input.slug, threadId: input.threadId, isHome: input.homeThreadId === input.threadId, handoffs: input.handoffs, byKey, identityOf, bots, firstTime, completedAtOf };
   }, [input.slug, input.threadId, input.homeThreadId, input.handoffs, records, identityOf, bots, runs]);
 }
+
+/** A usable block's card before the launcher recorded it. */
+const WAITING = "Waiting for OpenBots…";
 
 const clock = (iso: string | null | undefined) => formatClock(iso ?? null, undefined, undefined) ?? "";
 
@@ -195,14 +198,23 @@ export function HandoffRow(props: { readonly row: Extract<BotFeedRow, { kind: "h
         ? "Pair with the launcher to see and send handoffs."
         : done && context.handoffs.status === "ready"
           ? "OpenBots didn't pick this one up (it came before handoffs were on, while OpenBots was stopped, or after this Bot's handoffs for today); nothing was sent."
-          : "Waiting for OpenBots…";
+          : WAITING;
   const to = context.identityOf(parsed.block.to);
+  // While it waits, the chat reads the ledger on the fast beat: the launcher records it a tick after the run ends.
+  const until = status === WAITING ? (completedAt === null ? nowMs : Date.parse(completedAt)) + 30_000 : null;
   return (
-    <HandoffCard
-      actions={[]}
+    <WaitingHandoffCard
+      slug={context.slug}
+      until={until}
       view={{ from, to, task: "", context: null, files: [], answerLine: "", status, tone: "waiting", reason: null, note: null, removed: false, firstTime: false, answer: null, compact: true }}
     />
   );
+}
+
+/** A usable block with no record yet: the card, and a fast read of the ledger until it is recorded. */
+function WaitingHandoffCard(props: { readonly slug: string; readonly until: number | null; readonly view: HandoffCardView }) {
+  useAwaitedHandoff(props.slug, props.until);
+  return <HandoffCard actions={[]} view={props.view} />;
 }
 
 /** Under the receiver's reply that answers a handoff: Send back or Keep here, or what became of it. */

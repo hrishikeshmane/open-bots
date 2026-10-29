@@ -81,6 +81,7 @@ import { newId } from "./uuid.ts";
 export { TERMINAL_RUN_STATUSES } from "./threadView.ts";
 export { DraftTurnError, runDraftTurn, type DraftTurnIds, type DraftTurnInput, type DraftTurnOps, type DraftTurnResult } from "./draftTurn.ts";
 export { keepEverythingAnswers, RESUME_COMPACTION_ANSWERS } from "./resumeCompaction.ts";
+export { codexRunFailureOfChat, codexTurnFailureReason, CODEX_TURN_FAILURE_CODES, runNativeTurnIds, withCodexRunFailure } from "./codexTurnFailure.ts";
 export type { ThreadItemView, ThreadView } from "./threadView.ts";
 /** @deprecated names kept for existing scripts: the same plain types as the live thread slice. */
 export type ScriptThreadView = ThreadView;

@@ -15,7 +15,8 @@
 // `onEnvelope`, and its ack `{ envelope_id }` is sent only after that resolves (the gateway's
 // journal fsync: journal first, ack second). A `disconnect` with reason warning or
 // refresh_requested opens a second link and closes the old one only after the new one's hello
-// (overlap: nothing in between is lost); an unexpected close reconnects with backoff (1 s → 30 s);
+// (overlap: nothing in between is lost; the old one closing first waits for that new link, never a
+// second connect beside it); an unexpected close reconnects with backoff (1 s → 30 s);
 // a link with nothing heard for 90 s (we ping every 30 s) is dropped and reconnected; a 429 on
 // `apps.connections.open` waits its Retry-After, but never more than 5 min.
 // `link_disabled` or a rejected app token is fatal (`fatal` event).
@@ -280,7 +281,10 @@ export class SocketModeClient extends EventEmitter {
         if (!link.hello) reject(new SlackError(`the Socket Mode link closed before its hello (${code})`, "network"));
         if (!link.hello || link.byUs || this.#stopping) return;
         this.emit("note", `link ${id} closed (${code}${reason ? ` ${reason}` : ""})`);
-        if (this.live === 0) {
+        // A replacement already opening (a disconnect warning, the old link closed before its hello):
+        // it, not a second connect, brings the link back; #overlap reconnects if it fails.
+        if (this.live === 0 && this.#replacing) this.#downSince = Date.now();
+        else if (this.live === 0) {
           this.#downSince = Date.now();
           this.emit("down", this.#downSince);
           void this.#reconnect();
@@ -336,6 +340,11 @@ export class SocketModeClient extends EventEmitter {
       this.emit("note", `the replacement link failed (${redactTokens(error?.message ?? error)}); keeping the old one until it closes`);
     } finally {
       this.#replacing = false;
+    }
+    if (this.live === 0 && !this.#stopping) {
+      this.#downSince ??= Date.now();
+      this.emit("down", this.#downSince);
+      void this.#reconnect();
     }
   }
 

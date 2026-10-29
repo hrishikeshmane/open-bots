@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import * as statusKit from "../../../packages/bot-kit/src/status/index.ts";
-import { allowRefusal, answerRefusal, createBotsCli, openCards, pickCard, receiptsText, targetHash } from "../src/botsCli.mjs";
+import { PassThrough, Readable } from "node:stream";
+
+import { allowRefusal, answerRefusal, createBotsCli, openCards, pickCard, receiptsText, targetHash, ttyConfirm, typedConfirm } from "../src/botsCli.mjs";
 
 // A card's target as the digest reads it from the chat (bot-kit status `cardTarget`), for a command's text.
 const NATIVE = "toolu_01HXa9QeZr3vYk2mN8pL4sT6";
@@ -39,9 +41,10 @@ class Died extends Error {
 
 const HASH = targetHash({ requestId: "req-aaaa-111111", target: { kind: "command", text: "git push origin main" } });
 
-function harness(values, positionals, { respond = null, cards = null } = {}) {
+function harness(values, positionals, { respond = null, cards = null, confirm = async () => true } = {}) {
   const calls = { api: [], sent: [], said: [], ran: [], recorded: [] };
   const cli = createBotsCli({
+    confirm,
     values,
     positionals,
     say: (line) => calls.said.push(line),
@@ -67,6 +70,28 @@ function harness(values, positionals, { respond = null, cards = null } = {}) {
 }
 
 describe("openbots answer", () => {
+  it("allow asks the owner to type it on the terminal: no terminal, or anything but `allow`, sends nothing (sec-beta P2-4)", async () => {
+    for (const [typed, why] of [[null, /there is none here/], [false, /allow wasn't typed/]]) {
+      const shown = [];
+      const run = harness({ decision: "allow", "user-approved": true, expect: HASH }, ["answer", "req-aaaa-111111"], { confirm: async (lines) => (shown.push(lines), typed) });
+      await assert.rejects(run.cli.answer(), (error) => error.word === "REFUSED" && why.test(error.message));
+      assert.deepEqual(run.calls.sent, []);
+      assert.deepEqual(run.calls.recorded, []);
+      assert.deepEqual(shown, [["Ana's card …-aaaa-111111 (Wants to run a command)", "  run: git push origin main"]], "the owner sees the exact target");
+    }
+    const declined = harness({ decision: "decline" }, ["answer", "req-aaaa-111111"], { confirm: async () => assert.fail("decline asks nothing") });
+    await declined.cli.answer();
+    assert.equal(declined.calls.sent.length, 1);
+    // The real terminal: none (a path that isn't a tty, or none at all) is null; only `allow` typed is a yes.
+    assert.equal(await ttyConfirm(["x"], { ttyPath: "/nonexistent/tty" }), null);
+    assert.equal(await ttyConfirm(["x"], { ttyPath: "/dev/null" }), null);
+    const typed = async (text) => typedConfirm({ input: Readable.from([text]), output: new PassThrough(), lines: ["card"] });
+    assert.equal(await typed("allow\n"), true);
+    assert.equal(await typed("  allow \n"), true);
+    for (const text of ["y\n", "yes\n", "allow all\n", ""]) assert.equal(await typed(text), false, JSON.stringify(text));
+    assert.equal(await typedConfirm({ input: new PassThrough(), output: new PassThrough(), lines: [], timeoutMs: 20 }), false, "the timeout is a no");
+  });
+
   it("refuses allow without --user-approved before reading or sending anything (NEEDS_USER_APPROVAL)", async () => {
     const { cli, calls } = harness({ decision: "allow" }, ["answer", "req-aaaa-111111"]);
     await assert.rejects(cli.answer(), (error) => error.word === "NEEDS_USER_APPROVAL");

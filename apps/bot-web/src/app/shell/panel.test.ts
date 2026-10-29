@@ -14,8 +14,8 @@ describe("the Bot panel (simplify-v04 change 1)", () => {
     expect(storedPanelOpen("garbage")).toBe(false);
   });
 
-  it("exists only on a Bot's routes", () => {
-    for (const path of ["/bots/chief", "/bots/chief/chats/t~1", "/bots/chief/memory"]) expect(hasBotPanel(selectionFromPath(path))).toBe(true);
+  it("exists only on a Bot's routes and in a room", () => {
+    for (const path of ["/bots/chief", "/bots/chief/chats/t~1", "/bots/chief/memory", "/rooms/offsite"]) expect(hasBotPanel(selectionFromPath(path))).toBe(true);
     for (const path of ["/", "/bots/new", "/welcome", "/settings", "/apps", "/threads/env/thread"]) expect(hasBotPanel(selectionFromPath(path))).toBe(false);
   });
 

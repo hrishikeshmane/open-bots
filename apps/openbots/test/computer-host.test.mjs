@@ -156,6 +156,8 @@ describe("files", () => {
 
 function fakeOpened() {
   const listeners = new Map();
+  /** What the host sent the tabs' CDP sessions (Page.startScreencast, …). */
+  const tabSent = [];
   const on = (event, fn) => listeners.set(event, [...(listeners.get(event) ?? []), fn]);
   const visits = [];
   let current = "https://shop.example/";
@@ -181,6 +183,9 @@ function fakeOpened() {
     ariaSnapshot: async () => '- button "Buy" [ref=e1]',
     waitForLoadState: async () => {},
     screenshot: async () => Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
+    /** The page's fields (fakeField), in one frame: what clearSecretFields reads and empties. */
+    fields: [],
+    frames: () => [{ $$: async () => page.fields.map((field) => ({ evaluate: async (fn) => fn(field), dispose: async () => {} })) }],
   };
   /** The browser-level session: what the host sent, and a way to fire its events. */
   const sessionListeners = new Map();
@@ -195,14 +200,19 @@ function fakeOpened() {
   };
   const context = {
     on,
-    newCDPSession: async () => ({ on() {}, send: async (method) => (method === "Page.getFrameTree" ? { frameTree: { frame: { id: "F" } } } : method === "Target.getTargetInfo" ? { targetInfo: { targetId: "F", type: "page" } } : {}) }),
+    newCDPSession: async () => ({ on() {}, send: async (method) => (tabSent.push(method), method === "Page.getFrameTree" ? { frameTree: { frame: { id: "F" } } } : method === "Target.getTargetInfo" ? { targetInfo: { targetId: "F", type: "page" } } : {}) }),
     browser: () => ({ newBrowserCDPSession: async () => browserSession }),
     addInitScript: async () => {},
     cookies: async () => [{ domain: ".shop.example" }, { domain: "www.news.example.co.uk" }],
     close: async () => {},
     pages: () => [page],
   };
-  return { context, page, browserSession, pid: 2 ** 22 + 12345, emit: (event) => (listeners.get(event) ?? []).forEach((fn) => fn()) };
+  return { context, page, browserSession, tabSent, pid: 2 ** 22 + 12345, emit: (event) => (listeners.get(event) ?? []).forEach((fn) => fn()) };
+}
+
+/** A stand-in input: its attributes, its value, and the events its emptying fired. */
+function fakeField({ type = "text", value = "", tagName = "INPUT", ...attributes }) {
+  return { type, value, tagName, id: attributes.id ?? "", labels: [], events: [], getAttribute: (name) => attributes[name] ?? null, dispatchEvent(event) { this.events.push(event.type); } };
 }
 
 function fakeProvider({ failures = [] } = {}) {
@@ -359,6 +369,28 @@ describe("the host", () => {
     }
   });
 
+  it("keeps the screencast while a frame long-poll waits, past the viewer idle time (review G2 R1)", async () => {
+    const { paths, host, fake } = setup({ host: { idleMs: 10_000, viewerIdleMs: 30 } });
+    try {
+      await host.listen("bot-1");
+      const bot = await client(computerPaths(paths, "bot-1").sock, "bot-1");
+      await bot.call("preview_snapshot");
+      const frames = host.frames("bot-1");
+      // A viewer that waits on a screen that doesn't change: one poll, longer than the idle time.
+      const pending = frames.wait(0, 250);
+      assert.ok(fake.calls.opened.tabSent.includes("Page.startScreencast"));
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      assert.equal(fake.calls.opened.tabSent.includes("Page.stopScreencast"), false, "a waiting poll is a viewer");
+      await pending;
+      // Nobody asks any more: past the idle time the screencast stops.
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      assert.equal(fake.calls.opened.tabSent.includes("Page.stopScreencast"), true);
+      bot.close();
+    } finally {
+      await host.close();
+    }
+  });
+
   it("answers owner_has_control while the owner holds the browser, and 409s input without it", async () => {
     const { paths, host } = setup();
     try {
@@ -377,6 +409,31 @@ describe("the host", () => {
       const steps = host.steps("bot-1");
       assert.ok(steps.some((step) => step.tool === "take_over" && step.by === "owner"));
       assert.ok(steps.some((step) => step.tool === "give_back"));
+      bot.close();
+    } finally {
+      await host.close();
+    }
+  });
+
+  it("empties what the owner typed into secret fields before the Bot gets the browser back (sec-beta P2-7)", async () => {
+    const { paths, host, fake } = setup();
+    try {
+      await host.listen("bot-1");
+      const bot = await client(computerPaths(paths, "bot-1").sock, "bot-1");
+      await host.input("bot-1", { type: "takeControl" });
+      const fields = {
+        password: fakeField({ type: "password", value: "hunter2" }),
+        code: fakeField({ value: "123456", autocomplete: "one-time-code" }),
+        card: fakeField({ value: "4111 1111 1111 1111", name: "cardnumber" }),
+        email: fakeField({ type: "email", value: "me@example.com", name: "email" }),
+        hidden: fakeField({ type: "hidden", value: "csrf-abc", name: "otp" }),
+        note: fakeField({ tagName: "TEXTAREA", type: "textarea", value: "hello" }),
+      };
+      fake.calls.opened.page.fields = Object.values(fields);
+      await host.input("bot-1", { type: "releaseControl" });
+      assert.deepEqual(Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.value])), { password: "", code: "", card: "", email: "me@example.com", hidden: "csrf-abc", note: "hello" });
+      assert.deepEqual(fields.password.events, ["input", "change"], "the page's own state sees it emptied");
+      assert.equal(host.status("bot-1").controller, "agent");
       bot.close();
     } finally {
       await host.close();

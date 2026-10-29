@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { botRoutines, routineTitle, scheduleText } from "@open-bots/bot-kit/routines";
 import { toast } from "~/lib/toast";
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
+import { BellIcon, BrainIcon, MessagesSquareIcon, MonitorIcon, Repeat2Icon, ShieldIcon } from "lucide-react";
 import { useMemo } from "react";
 
 import { defineFeature, type Command, type CommandContext } from "../../app/registry/types";
@@ -12,20 +13,22 @@ import { runRoutineNowChecked } from "../../lib/codexBots";
 import { runCommand } from "../../lib/commands";
 import { useHostModels } from "../connection/launcher";
 import { ChatsSection } from "./ChatsSection";
-import { IdentitySection } from "./IdentitySection";
 import { requestRoutineDialog } from "./intents";
 import { MemorySection } from "./MemorySection";
-import { OverviewSection } from "./OverviewSection";
+import { NeedsYouSection, SafetyFootSection } from "./panelParts";
 import { RoutinesSection } from "./RoutinesSection";
-import { RulesSection } from "./RulesSection";
+import { ScreenSection } from "./ScreenPreview";
+import { BotComputerPage, BotRulesPage, BotUsagePage } from "./settingsPages";
 import { useDetailsBot } from "./useDetailsBot";
 
 /**
- * F3, the Bot details pane (PLAN "F3 Details / profile pane"): identity, Chats (its home chat and
- * side chats, docs/hld/side-chats.md), Computer, Usage this week, Notifications, Routines and Memory, as details sections for a Bot selection (the shell
- * places them: desktop column, tablet drawer, phone sheet with Done; Profile and Chats open, the rest under "More"). Plus two pages under the
- * Bot: `/bots/:slug/memory` (every memory file: search, view, edit) and `/bots/:slug/computer`
- * (the Bot's browser, live). Routines are in the palette for the selected Bot.
+ * F3, the Bot panel and its settings (shell design §5). The panel (the shell places it: desktop
+ * column, tablet sheet, phone sheet) shows what the Bot is doing now and next: Routines. What the
+ * Bot *is* goes behind the gear, in "{Name} settings" (features/bots/BotSettingsPage.tsx): Rules
+ * (headed by the safety line), Computer, Routines, Memory, Chats (docs/hld/side-chats.md) and
+ * Notifications and usage, each today's section. Plus two pages under the Bot: `/bots/:slug/memory`
+ * (every memory file: search, view, edit) and `/bots/:slug/computer` (the Bot's browser, live).
+ * Routines are in the palette for the selected Bot.
  */
 const isBot = (selection: ShellSelection) => selection.kind === "bot";
 const slugOf = (context: CommandContext) => (context.selection.kind === "bot" ? context.selection.slug : "");
@@ -79,15 +82,21 @@ export default defineFeature({
     // A full-screen overlay (fixed, above the frame) inside the shell, so it can jump back to cards.
     createRoute({ getParentRoute: () => shell, path: "/bots/$slug/computer", component: lazyRouteComponent(() => import("./ComputerPage"), "ComputerPage") }),
   ],
+  // The panel (shell design §5): what needs you, the screen, Routines, and the safety foot.
   details: [
-    { id: "details.identity", order: 20, title: "Profile", bare: true, when: isBot, component: IdentitySection },
-    { id: "details.chats", order: 25, title: "Chats", bare: true, when: isBot, component: ChatsSection },
-    { id: "details.overview", order: 30, title: "Usage and notifications", bare: true, when: isBot, component: OverviewSection },
+    { id: "details.needs-you", order: 10, title: "Needs you", bare: true, when: isBot, component: NeedsYouSection },
+    { id: "details.screen", order: 20, title: "Screen", bare: true, when: isBot, component: ScreenSection },
     { id: "details.routines", order: 40, title: "Routines", bare: true, when: isBot, component: RoutinesSection },
-    { id: "details.memory", order: 50, title: "Memory", bare: true, when: isBot, component: MemorySection },
-    // Rules lead the panel's "More" fold (calm-ui §1.8); "Asks first" in Profile counts them and a tap
-    // opens the fold at them (revealDetailsSection); a paused rule opens it by itself (fold.tsx).
-    { id: "details.rules", order: 22, title: "Rules", bare: true, when: isBot, component: RulesSection },
+    { id: "details.safety", order: 900, title: "Safety", bare: true, when: isBot, component: SafetyFootSection },
+  ],
+  // Profile 10 (bots), Apps 30 (connectors) and Files 70 (files) are their features' own.
+  botSettings: [
+    { id: "rules", order: 20, title: "Rules", icon: ShieldIcon, component: BotRulesPage },
+    { id: "computer", order: 40, title: "Computer", icon: MonitorIcon, component: BotComputerPage },
+    { id: "routines", order: 50, title: "Routines", icon: Repeat2Icon, component: RoutinesSection },
+    { id: "memory", order: 60, title: "Memory", icon: BrainIcon, component: MemorySection },
+    { id: "chats", order: 80, title: "Chats", icon: MessagesSquareIcon, component: ChatsSection },
+    { id: "usage", order: 90, title: "Notifications and usage", icon: BellIcon, component: BotUsagePage },
   ],
   commands: [
     {

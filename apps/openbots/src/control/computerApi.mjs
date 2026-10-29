@@ -29,7 +29,7 @@
 // Phone scopes (scopes.mjs): reading is `read`; Take over, its input, downloads and Sign out are `computer` (a
 // phone may sign the Bot in to a site, or out of all of them); On/Off is `admin` (it widens what a
 // Bot can do). 503 when this launcher has no computer host (a sidecar, a test).
-import { Reply } from "./bots.mjs";
+import { Reply, storedBotState } from "./bots.mjs";
 import { GuardError } from "./fsguard.mjs";
 import { botRoot } from "./memory.mjs";
 
@@ -141,11 +141,16 @@ export function checkComputerInput(body) {
 
 const str = (value) => (typeof value === "string" ? value : null);
 
-/** What GET …/computer shows of the host's status and audit: named fields only (never a token). */
-export function computerView(status, steps) {
+/**
+ * What GET …/computer shows of the host's status and audit: named fields only (never a token).
+ * `offSince`: when the owner turned it off (BotState `computer.changedAt`), shown only while it is
+ * off, so the chat can say a browser call failed because of that.
+ */
+export function computerView(status, steps, { offSince = null } = {}) {
   const s = isObject(status) ? status : {};
   return {
     enabled: s.enabled === true,
+    offSince: s.enabled === true ? null : str(offSince),
     running: s.running === true,
     url: str(s.url),
     site: str(s.site),
@@ -224,9 +229,17 @@ export function computerRoutes({ host, ensure, paths, readJson, setEnabled = nul
       throw hostError(error);
     }
   };
+  /** When the Bot's On/Off last changed (BotState `computer.changedAt`), or null (unreadable, or an older state). */
+  const changedAt = (botId) => {
+    try {
+      return str(storedBotState(paths, botId)?.computer?.changedAt);
+    } catch {
+      return null;
+    }
+  };
   const view = async (botId) => {
     const h = needHost();
-    return call(async () => computerView(await h.status(botId), await h.steps(botId, { limit: STEPS })));
+    return call(async () => computerView(await h.status(botId), await h.steps(botId, { limit: STEPS }), { offSince: changedAt(botId) }));
   };
   const enable = async (input) => {
     const run = setEnabled ?? (await import("../computer/enable.mjs")).setComputerEnabled;

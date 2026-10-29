@@ -12,7 +12,7 @@
  *   useBotConnectorCatalog(slug) the Bot's manifest as the chat's ConnectorCatalog (or null)
  *   useBotAudit(slug, limit)    the Bot's connector audit, newest first
  *   useBotAccess(slug)          the Bot's "Can access" line (bot-kit botAccess), or null
- *   revealAppsSection(open)     opens the details pane at its Apps section (a "Can access" tap)
+ *   revealAppsSection(nav, s)   opens Bot settings › Apps (a "Can access" tap)
  *
  * Write (each refreshes what it changed; every action returns { ok, value | error })
  *   saveBotGrants(slug, drafts)  apply a grant end to end (launcher: allowlist, rules bundle,
@@ -259,77 +259,37 @@ export function useBotAccess(slug: string | null): BotAccess | null {
   return useMemo(() => (slug === null || value === null ? null : botAccessFromOverview(value, slug, apps)), [slug, value, apps]);
 }
 
-/**
- * Opens the details pane (sheet on phones) and brings its "Apps" section into view, focused:
- * what tapping a "Can access" line does. Waits up to 2 s for the pane to render it.
- */
-export function revealAppsSection(setDetailsOpen: (open: boolean) => void): void {
-  revealDetailsSection(setDetailsOpen, "connectors.apps");
+/** Bot settings › Apps: what tapping a "Can access" line does. */
+export function revealAppsSection(navigate: OpenBotSettings, slug: string): void {
+  revealDetailsSection(navigate, slug, "connectors.apps");
 }
 
-/** The section a reveal is bringing into view (`revealDetailsSection`), until it holds or gives up. */
-let revealTarget: string | null = null;
-const revealListeners = new Set<(sectionId: string) => void>();
+/** A router `navigate` (TanStack's), as far as opening Bot settings needs it. */
+export type OpenBotSettings = (options: { readonly to: "/bots/$slug/edit"; readonly params: { readonly slug: string }; readonly search: { readonly section: string }; readonly replace?: boolean }) => unknown;
 
-/** Calls `listener` with each section a reveal targets, now (one under way) and later; returns the unsubscribe. */
-export function onDetailsReveal(listener: (sectionId: string) => void): () => void {
-  revealListeners.add(listener);
-  if (revealTarget !== null) listener(revealTarget);
-  return () => revealListeners.delete(listener);
-}
+/** The Bot panel's old section ids (before shell design §5), as Bot settings pages. */
+const SETTINGS_PAGE_OF: Readonly<Record<string, string>> = {
+  "details.identity": "profile",
+  "details.rules": "rules",
+  "connectors.apps": "apps",
+  "details.overview": "usage",
+  "details.routines": "routines",
+  "details.memory": "memory",
+  "files.section": "files",
+  "details.chats": "chats",
+};
+
+/** The Bot settings page a section id names ("details.rules" → "rules"; a page id stays). */
+export const botSettingsPageOf = (sectionId: string): string => SETTINGS_PAGE_OF[sectionId] ?? sectionId;
 
 /**
- * Opens the details pane (sheet on phones) and brings one of its sections (`data-section`, the
- * registered id, e.g. `details.rules`) into view, focused: what a tap on the chat header's safety
- * line does. Waits up to 2 s for the pane to render it.
+ * Opens "{Name} settings" (the route modal over the Bot's chat) at one of its pages: what the panel's
+ * safety foot, its Needs you row and the profile's "Asks first" line do. `sectionId` is a page
+ * ("rules", "apps"…) or a panel section's old id ("details.rules", "connectors.apps"). Already in the
+ * modal, the page replaces the entry (one visit, one history entry; Back closes it).
  */
-export function revealDetailsSection(setDetailsOpen: (open: boolean) => void, sectionId: string): void {
-  // A section under the panel's "More" fold opens it first (DetailsPane): told now, and again when
-  // the pane mounts (a phone's sheet renders after this call), until the reveal is done.
-  revealTarget = sectionId;
-  for (const listener of revealListeners) listener(sectionId);
-  setDetailsOpen(true);
-  const started = performance.now();
-  let steadySince: number | null = null;
-  const reveal = (section: HTMLElement, smooth: boolean) => {
-    section.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" });
-    // Focus for screen readers and the next Tab; a whole section is no control, so no ring.
-    if (!section.hasAttribute("tabindex")) {
-      section.setAttribute("tabindex", "-1");
-      section.style.outline = "none";
-    }
-    section.focus({ preventScroll: true });
-  };
-  /** In view and focused: the reveal held. */
-  const holds = (section: HTMLElement) => {
-    const box = section.getBoundingClientRect();
-    return document.activeElement === section && box.top >= -1 && box.top < window.innerHeight - 48;
-  };
-  let first = true;
-  const tick = () => {
-    // The page went away under the timer (a test's DOM torn down): nothing to reveal.
-    if (typeof document === "undefined") return done();
-    const section = document.querySelector<HTMLElement>(`[data-section="${CSS.escape(sectionId)}"]`);
-    if (section) {
-      // The phone sheet opening sets its own focus and scroll after the first reveal (QA R3-004):
-      // keep revealing (instantly) until it stays in view and focused for a moment.
-      if (first) reveal(section, !window.matchMedia("(prefers-reduced-motion: reduce)").matches && window.innerWidth >= 768);
-      else if (!holds(section)) {
-        reveal(section, false);
-        steadySince = null;
-      }
-      first = false;
-      if (holds(section)) steadySince ??= performance.now();
-      if (steadySince !== null && performance.now() - steadySince > 400) return done();
-    }
-    if (performance.now() - started < 2_500) window.setTimeout(tick, 50);
-    else done();
-  };
-  const done = () => {
-    if (revealTarget === sectionId) revealTarget = null;
-  };
-  // After the pane opens (its sections mount in the next frame).
-  window.requestAnimationFrame(tick);
+export function revealDetailsSection(navigate: OpenBotSettings, slug: string, sectionId: string, options: { readonly replace?: boolean } = {}): void {
+  void navigate({ to: "/bots/$slug/edit", params: { slug }, search: { section: botSettingsPageOf(sectionId) }, ...(options.replace ? { replace: true } : {}) });
 }
 
 // ---- writes --------------------------------------------------------------------------------

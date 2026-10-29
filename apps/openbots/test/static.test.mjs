@@ -6,7 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
-import { guard, inlineScriptHashes, KILL_SWITCH_WORKER, remoteCsp, startStaticServer } from "../src/static.mjs";
+import { guard, inlineScriptHashes, KILL_SWITCH_WORKER, loopbackCsp, remoteCsp, startStaticServer } from "../src/static.mjs";
 import { scratchDir } from "./scratch.mjs";
 
 function request(port, rawPath, method = "GET") {
@@ -159,11 +159,34 @@ describe("static server: Host and remote access (phone-loop §7.5, Fable change 
     assert.match(csp, /frame-ancestors 'none'/);
     assert.match(csp, new RegExp(`connect-src 'self' https://${HOST}:8443 wss://${HOST}:8443 https://${HOST}:9443`.replace(/\./g, "\\.")));
     assert.ok(csp.includes(inlineScriptHashes(root)[0]));
-    // Loopback stays as it was: no remote URLs, no CSP.
+    // The remote policy is exactly remoteCsp's, whatever loopback gets.
+    assert.equal(csp, remoteCsp({ web: `https://${HOST}`, server: `https://${HOST}:8443`, launcher: `https://${HOST}:9443` }, inlineScriptHashes(root)));
+    assert.equal(answer.headers["x-frame-options"], "DENY");
+    // Loopback: no remote URLs, no remote headers, the loopback CSP instead.
     const local = await get(port, "/openbots.json", { host: `127.0.0.1:${port}` });
     assert.equal(JSON.parse(local.body).remote, undefined);
-    assert.equal(local.headers["content-security-policy"], undefined);
+    assert.equal(local.headers["content-security-policy"], loopbackCsp(inlineScriptHashes(root)));
     assert.equal(local.headers["permissions-policy"], undefined);
+    assert.equal(local.headers["strict-transport-security"], undefined);
+  });
+
+  it("the loopback web app (it holds the launcher token) gets a CSP: no framing, no inline script but the theme's hash (P2-1)", async () => {
+    remote = { record, state: "on" };
+    for (const host of [`127.0.0.1:${port}`, `localhost:${port}`]) {
+      for (const target of ["/", "/bots/chief", "/openbots.json", "/sw.js", "/missing.js"]) {
+        const answer = await get(port, target, { host });
+        const csp = String(answer.headers["content-security-policy"] ?? "");
+        assert.match(csp, /(?:^|; )frame-ancestors 'none'(?:;|$)/, `${host}${target}`);
+        assert.equal(answer.headers["x-frame-options"], "DENY", `${host}${target}`);
+        const scriptSrc = csp.split("; ").find((part) => part.startsWith("script-src ")) ?? "";
+        assert.match(scriptSrc, /^script-src 'self' /, `${host}${target}`);
+        assert.ok(!scriptSrc.includes("'unsafe-inline'") && !scriptSrc.includes("'unsafe-eval'"), scriptSrc);
+        assert.ok(scriptSrc.includes(inlineScriptHashes(root)[0]), "the inline theme script still runs");
+        for (const directive of ["object-src 'none'", "base-uri 'none'", "form-action 'none'"]) assert.ok(csp.includes(directive), directive);
+      }
+    }
+    // Not the remote one (that names the remote origins only).
+    assert.ok(!String((await get(port, "/", { host: `127.0.0.1:${port}` })).headers["content-security-policy"]).includes(HOST));
   });
 
   it("hashes the inline theme script for script-src", () => {

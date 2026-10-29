@@ -42,10 +42,11 @@ import type {
 import type { FirstRunBubble } from "../bots/firstRun.ts";
 import { introAttemptOf, isIntroMessage } from "../bots/intro.ts";
 import { EDIT_GRANT_INSTANCE_ID } from "@open-bots/t3-adapter/editGrant";
-import { approvalActions, approvalKindLabel, approvalOutcomeLabel, approvalReason, approvalRequestView, webCallTitle, type ApprovalAction, type ApprovalRequestView } from "./approvals.ts";
+import { runStopCause, stoppedChip, stoppedLabel } from "./stops.ts";
+import { approvalActions, approvalKindLabel, approvalOutcomeLabel, approvalReason, approvalRequestView, fullAccessAsk, shownApprovalTarget, webCallTitle, type ApprovalAction, type ApprovalRequestView } from "./approvals.ts";
 import { classifyConnectorTool, connectorActionLabel, connectorTool, isConnectorItem, type ConnectorApp, type ConnectorCatalog, type ConnectorClass } from "./connectors.ts";
 import { destinationShortLabel, safeText } from "./destination.ts";
-import { computerConfirmSummary, computerNavigateGates, isComputerConfirmApproval } from "./computer.ts";
+import { computerCallWhileOff, computerConfirmSummary, computerNavigateGates, isComputerConfirmApproval } from "./computer.ts";
 import { CODEX_READ_ONLY_SHELL_NOTE, shellCommandWrites } from "./shellWrites.ts";
 import { codexCommandResult, withCodexCall } from "./codexCalls.ts";
 import type { CodexCallResult } from "../control/codexBots.ts";
@@ -80,10 +81,41 @@ export interface BotRowLayout {
   readonly continues: boolean;
 }
 
+/**
+ * The one-emoji acknowledgements a Bot may answer with instead of its "I'll …" sentence (the
+ * persona's acknowledge rule, bots/persona.ts): folded onto the owner's message, never a bubble.
+ */
+export const ACK_EMOJI = ["👍", "✅", "👀"] as const;
+export type AckEmoji = (typeof ACK_EMOJI)[number];
+
+/** A Bot's acknowledgement on the owner's message (DESIGN §6): which emoji, the reply that said it, when. */
+export interface BotReaction {
+  readonly emoji: AckEmoji;
+  /** The reply item that was only the emoji (the chat's Bot wrote it; its name comes from the chat). */
+  readonly by: string;
+  readonly at: string | null;
+}
+
+/** Another Bot named in a "Messages from …" caption: its id (for the face) and display name. */
+export interface PeerSender {
+  readonly id: string;
+  readonly name: string;
+}
+
 export type ChipIcon = "routine" | "routine-created" | "memory" | "notice" | "stopped" | "ok" | "fail" | "switch" | "thread" | "compaction" | "info" | "intro" | "quiet" | "limit";
 
 export type BotFeedRow =
   | { readonly kind: "caption"; readonly key: string; readonly text: string }
+  | {
+      /**
+       * "Messages from A and B" (DESIGN §7): before a run of messages other Bots sent into this
+       * chat (peer rows, with the handoff rows between them), the senders in order of first
+       * appearance (`peerCaptionParts` words it).
+       */
+      readonly kind: "peers";
+      readonly key: string;
+      readonly senders: ReadonlyArray<PeerSender>;
+    }
   | ({
       /**
        * OpenBot's scripted first run (bots/firstRun.ts): OpenBots' own words, never the model's.
@@ -95,13 +127,14 @@ export type BotFeedRow =
     } & BotRowLayout)
   | ({
       /**
-       * An offer OpenBots makes in a Bot's home chat (bots/primary.ts: the primary Bot's Look ahead):
+       * An offer OpenBots makes in a Bot's home chat (bots/primary.ts: the primary Bot's Look ahead;
+       * bots/starter.ts: a template Bot's paused starter routine):
        * its own words and an existing card, never a model turn. The deriver never makes one; the
        * chat puts it after the thread's rows.
        */
       readonly kind: "offer";
       readonly key: string;
-      readonly offer: "look-ahead";
+      readonly offer: "look-ahead" | "starter";
     } & BotRowLayout)
   | {
       readonly kind: "user";
@@ -128,6 +161,11 @@ export type BotFeedRow =
        * yet, or an old one): `text` is CHANNEL_PLACEHOLDER's quiet line, never the frame.
        */
       readonly placeholder?: true;
+      /**
+       * The Bot acknowledged this message with one emoji as its turn's first output (DESIGN §6):
+       * a pill on the bubble, and that reply is not a row of its own.
+       */
+      readonly reaction?: BotReaction;
     }
   | ({
       readonly kind: "worked";
@@ -161,6 +199,11 @@ export type BotFeedRow =
       readonly attachments: ReadonlyArray<ChatAttachmentView>;
       /** When the reply came (ISO), for its hover time; every part of a reply has it. */
       readonly at?: string | null;
+      /**
+       * The Bots of the "Messages from …" caption just above this turn: the reply colours whole-word
+       * mentions of these names (and only these), with their face (DESIGN §7).
+       */
+      readonly mentions?: ReadonlyArray<PeerSender>;
     } & BotRowLayout)
   | ({ readonly kind: "plan"; readonly key: string; readonly itemId: string; readonly markdown: string; readonly streaming: boolean } & BotRowLayout)
   | ({
@@ -300,6 +343,8 @@ export type BotFeedRow =
        * `approvalReason`: untrusted, capped, plain), never on a connector's or the browser's card.
        */
       readonly reason?: string | null;
+      /** A full-access chat that still asks (T3 #22546): why, in plain words, and the provider's own reason; absent otherwise. */
+      readonly fullAccess?: { readonly why: string; readonly reason: string | null } | null;
       readonly meta: string | null;
       readonly app: ConnectorApp | null;
       readonly toolName: string | null;
@@ -539,6 +584,12 @@ export interface FeedOptions {
    */
   readonly computerPendingSummary?: string | null;
   /**
+   * When the Bot's computer was turned off (`GET …/computer` `offSince`), null while it is on: a
+   * browser call that failed since reads "Tried to use its computer, which is off" (computer.ts
+   * computerCallWhileOff), never a bare failed step.
+   */
+  readonly computerOffSince?: string | null;
+  /**
    * A Codex Bot's calls as the launcher read them from the rollout (`POST /v1/codex-bots/call-result`),
    * by native call id: every file of a patch (cards and steps), how a command T3 never heard back
    * about ended (codexCalls.ts).
@@ -688,7 +739,7 @@ function shallowEqual(left: Record<string, unknown>, right: Record<string, unkno
     if (a === b) continue;
     if (key === "header" && a && b && typeof a === "object" && typeof b === "object" && (a as { at: unknown }).at === (b as { at: unknown }).at) continue;
     if (key === "steps" && Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((step, index) => step === b[index])) continue;
-    if ((key === "actions" || key === "request") && a && b && typeof a === "object" && typeof b === "object" && JSON.stringify(a) === JSON.stringify(b)) continue;
+    if ((key === "actions" || key === "request" || key === "reaction" || key === "senders" || key === "mentions") && a && b && typeof a === "object" && typeof b === "object" && JSON.stringify(a) === JSON.stringify(b)) continue;
     return false;
   }
   return true;
@@ -765,7 +816,8 @@ export function deriveWorkedFor(
   }
   // Under a second reads as "<1s" (T3's "1ms" is precise but odd in a chat).
   const time = durationMs === null ? null : durationMs < 1_000 ? "<1s" : formatDuration(durationMs);
-  if (run.status === "interrupted") return { label: time ? `You stopped after ${time}` : "You stopped it", durationMs };
+  // Who stopped it, in plain words (T3 #24299): you, OpenBots, an agent or the provider.
+  if (run.status === "interrupted") return { label: stoppedLabel(runStopCause(runItems), time), durationMs };
   return { label: time ? `Worked for ${time}` : "Worked", durationMs };
 }
 
@@ -880,10 +932,11 @@ export function createBotFeedDeriver() {
       if (foldedApprovals.has(item.id)) return null;
       const navigateGate = navigateGates.get(item.id) ?? null;
       const result = item.kind === "command" && item.nativeId !== null ? codexCommandResult(codexCalls?.get(item.nativeId)) : null;
-      const outcome = item.kind === "approval" ? outcomeOf(item.requestId) : `${declined.get(item.id) ?? ""}${navigateGate === null ? "" : ` ${navigateGate}`}${result === null ? "" : ` ${result}`}`;
+      const computerOff = computerCallWhileOff(item, options.computerOffSince);
+      const outcome = item.kind === "approval" ? outcomeOf(item.requestId) : `${declined.get(item.id) ?? ""}${navigateGate === null ? "" : ` ${navigateGate}`}${result === null ? "" : ` ${result}`}${computerOff ? " off" : ""}`;
       const cached = stepCache.get(item);
       if (cached && cached.outcome === outcome) return cached.step;
-      let value = stepFor(item, { requestOutcome: outcomeOf, declined: declined.get(item.id) ?? null, connectorCatalog: options.connectorCatalog ?? null, navigateGate, result });
+      let value = stepFor(item, { requestOutcome: outcomeOf, declined: declined.get(item.id) ?? null, connectorCatalog: options.connectorCatalog ?? null, navigateGate, result, computerOff });
       const answered = answeredAt.get(item.id);
       const end = epochOf(item.completedAt);
       if (value !== null && value.durationMs !== null && answered !== undefined && end !== null) {
@@ -1107,6 +1160,8 @@ export function createBotFeedDeriver() {
         detailIsCommand: shown?.isCommand === true,
         // A connector's card names its action and its main field; its prompt stays in View full request.
         reason: isConnector || connector !== null || viaQuestion ? null : approvalReason(approval.prompt, shown?.text ?? null, toolName),
+        // Not on a connector's card: OpenBots writes those ask rules itself, so "remove the rule" would mislead.
+        fullAccess: isConnector || connector !== null || viaQuestion ? null : fullAccessAsk(approval, shown?.text ?? null),
         meta: connector ? (input && typeof input.channel === "string" ? `To ${input.channel}` : null) : null,
         app: connector?.app ?? null,
         toolName,
@@ -1729,7 +1784,7 @@ export function createBotFeedDeriver() {
             kind: "chip",
             key: `chip:${item.id}`,
             icon: "stopped",
-            text: "Stopped",
+            text: stoppedChip(runStopCause(item.runId === null ? [item] : (itemsByRun.get(item.runId) ?? [item]))),
             strong: null,
             detail: formatClock(item.startedAt ?? item.updatedAt, options.locale, options.timeZone),
             tone: "default",
@@ -1761,6 +1816,40 @@ export function createBotFeedDeriver() {
         default:
           pushStep(item);
       }
+    }
+    foldAcknowledgements(pre, items);
+
+    // The newest run failed and the server said why only in the chat's `lastError` (no error item):
+    // a card in plain words, never silence (review g3 note 1: a folded 👍 left nothing after it).
+    // The same mapping as an error item's card; the raw text itself is never shown.
+    const latestRun = chat.runs.reduce<(typeof chat.runs)[number] | null>((latest, run) => (latest === null || run.ordinal >= latest.ordinal ? run : latest), null);
+    const lastError = chat.activity.lastError?.trim() ?? "";
+    if (latestRun !== null && latestRun.status === "failed" && lastError !== "" && !chat.activity.working && !failedCards.has(latestRun.id) && !foldedQuiet.has(latestRun.id) && !errorReplies.has(latestRun.id)) {
+      const instanceId = latestRun.instanceId ?? chat.model.instanceId;
+      const cause = explainRunFailure({ instanceId, failureClass: null, message: lastError, at: latestRun.completedAt }, options.runBlocker ?? null, options.botsInstanceId ?? "");
+      const unavailable = cause === null && modelUnavailable(lastError);
+      const signIn = cause === null && !unavailable && signedOutMessage(lastError);
+      const row: DistributiveOmit<BotRowOf, "header" | "continues"> = {
+        kind: "error",
+        key: `error:run:${latestRun.id}`,
+        runId: latestRun.id,
+        title: cause ? cause.title : unavailable ? "This model isn't available on your account" : signIn ? "Sign in again" : "Something went wrong",
+        message: cause
+          ? cause.message
+          : unavailable
+            ? "It couldn't reply on this model: your provider doesn't offer it here. Pick another one."
+            : signIn
+              ? `Sign in to ${options.signInTo ?? "your provider"} again, then try again.`
+              : "The Bot stopped before it finished.",
+        failureClass: "unknown",
+        resetAt: null,
+        canRetry: !unavailable && !signIn && cause === null && introAttemptOf(chat.threadId, latestRun.userMessageId) === null,
+        details: null,
+        cause: unavailable ? "model-unavailable" : null,
+        model: latestRun.model ?? chat.model.model ?? null,
+      };
+      const last = pre.findLastIndex((entry) => entry.runId === latestRun.id);
+      pre.splice(last < 0 ? pre.length : last + 1, 0, { bot: true, runId: latestRun.id, at: latestRun.completedAt, row });
     }
 
     // Pending requests whose item has not arrived yet: after their tool call, else at the end of their run.
@@ -1973,6 +2062,8 @@ export function createBotFeedDeriver() {
       });
     }
 
+    placePeerCaptions(out);
+
     // The single live slot.
     const localSending = (options.localMessages ?? []).some((local) => local.status === "sending" && !echoed.has(local.messageId));
     if (chat.activity.working || localSending) {
@@ -2016,7 +2107,7 @@ export function createBotFeedDeriver() {
     };
     for (const [index, entry] of out.entries()) {
       const row = entry.row;
-      const centered = row.kind === "chip" || row.kind === "caption" || row.kind === "pending";
+      const centered = row.kind === "chip" || row.kind === "caption" || row.kind === "peers" || row.kind === "pending";
       const epoch = epochOf(entry.at);
       if (epoch !== null && !(entry.bot && previousWasBot)) {
         const day = dayKey(epoch, options.timeZone);
@@ -2054,6 +2145,80 @@ export function createBotFeedDeriver() {
     previousByKey = nextByKey;
     return stable;
   };
+}
+
+const PEER_RUN: ReadonlySet<BotFeedRow["kind"]> = new Set(["peer", "handoff", "handoff-answer"]);
+
+/**
+ * Before each run of messages from other Bots (consecutive peer, handoff and handoff-answer rows
+ * with at least one peer), a "Messages from …" caption naming the peers in order of first
+ * appearance; it sits right above the run's first peer bubble (never between the Bot's words and
+ * its own handoff card). The Bot's replies after the run, up to your next message, get those
+ * names as `mentions` (DESIGN §7). The handoff rows themselves stay as they are.
+ */
+function placePeerCaptions(out: Array<{ readonly bot: boolean; readonly runId: string | null; readonly at: string | null; readonly row: BotFeedRow | DistributiveOmit<BotRowOf, "header" | "continues"> }>): void {
+  for (let start = 0; start < out.length; start += 1) {
+    if (!PEER_RUN.has(out[start]!.row.kind)) continue;
+    let end = start;
+    let firstPeer = -1;
+    const senders: Array<PeerSender> = [];
+    for (; end < out.length && PEER_RUN.has(out[end]!.row.kind); end += 1) {
+      const row = out[end]!.row;
+      if (row.kind !== "peer") continue;
+      if (firstPeer < 0) firstPeer = end;
+      if (!senders.some((sender) => sender.id === row.from)) senders.push({ id: row.from, name: row.fromName });
+    }
+    if (firstPeer < 0) {
+      start = end - 1;
+      continue;
+    }
+    const peer = out[firstPeer]!;
+    out.splice(firstPeer, 0, { bot: false, runId: null, at: peer.at, row: { kind: "peers", key: `peers:${peer.row.key}`, senders } });
+    end += 1;
+    for (let next = end; next < out.length; next += 1) {
+      const entry = out[next]!;
+      if (entry.row.kind === "user" || PEER_RUN.has(entry.row.kind)) break;
+      if (entry.row.kind === "assistant") out[next] = { ...entry, row: { ...entry.row, mentions: senders } };
+    }
+    start = end - 1;
+  }
+}
+
+const ACKS: ReadonlySet<string> = new Set(ACK_EMOJI);
+
+/**
+ * A Bot's lone 👍 (✅, 👀) that is its turn's first output after the owner's message is the
+ * acknowledge rule's one-emoji form (bots/persona.ts, DESIGN §6): it becomes `reaction` on that
+ * message instead of a bubble. Anywhere else (after a tool call, after words, with words of its
+ * own, after someone else's message) it stays a message. Thinking isn't output. While it streams
+ * with nothing after it, it shows nowhere: more words may follow, and a pill that turned into a
+ * bubble would jump.
+ */
+function foldAcknowledgements(pre: Array<Pre>, items: ReadonlyArray<ChatItem>): void {
+  const byId = new Map(items.map((item, index) => [item.id, { item, index }]));
+  for (let index = 0; index < pre.length; index += 1) {
+    const owner = pre[index]!;
+    if ("step" in owner || owner.row.kind !== "user" || owner.row.sender !== null || owner.row.local !== null || owner.row.placeholder === true || owner.runId === null) continue;
+    const runId = owner.runId;
+    let next = index + 1;
+    for (; next < pre.length; next += 1) {
+      const entry = pre[next]!;
+      if (!("step" in entry) && entry.row.kind === "user") break;
+      if (entry.runId !== runId) continue;
+      if ("step" in entry && byId.get(entry.step.itemId)?.item.kind === "reasoning") continue;
+      break;
+    }
+    const first = pre[next];
+    if (first === undefined || "step" in first || first.runId !== runId || first.row.kind !== "assistant") continue;
+    const found = byId.get(first.row.itemId);
+    if (found === undefined || found.item.kind !== "assistant" || first.row.key !== `assistant:${found.item.id}`) continue;
+    const emoji = found.item.text.trim();
+    if (!ACKS.has(emoji)) continue;
+    pre.splice(next, 1);
+    if (first.row.streaming && !items.slice(found.index + 1).some((other) => other.runId === runId)) continue;
+    const row = owner.row;
+    pre[index] = { bot: false, runId, at: owner.at, row: { ...row, reaction: { emoji: emoji as AckEmoji, by: found.item.id, at: found.item.startedAt ?? found.item.updatedAt } } };
+  }
 }
 
 const capitalize = (text: string) => (text ? text[0]!.toUpperCase() + text.slice(1) : text);
@@ -2094,7 +2259,9 @@ function approvalOutcomeDetail(connector: ReturnType<typeof connectorTool>, link
     const first = tool.paths[0] ?? tool.fileName;
     return `Edit ${baseName(first)}${tool.paths.length > 1 ? ` +${tool.paths.length - 1}` : ""}`;
   }
-  const shown = approvalDetail({ prompt }, link);
+  const found = approvalDetail({ prompt }, link);
+  // Credentials masked, as the card showed it (research 29 #11).
+  const shown = found ? { ...found, text: shownApprovalTarget(found.text).text } : null;
   return shown ? (shown.isCommand ? `Run ${shown.text}` : shown.text) : null;
 }
 

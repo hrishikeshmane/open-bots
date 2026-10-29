@@ -30,7 +30,7 @@
 // (TEST-NET-3) is seen by the sampler, a page loading a font from a made-up external host fails the
 // page check, and a lookup of a made-up name fails with the masked resolver dirs empty (and, with a
 // resolver off loopback in resolv.conf, its query is seen on the dummy route). Then usage prices: New
-// Bot, Edit, Import and a Bot's panel ask for no usage summary (no GitHub), Usage asks once, and a
+// Bot, Edit, Import, a Bot's panel and its settings' usage page ask for no usage summary (no GitHub), Usage asks once, and a
 // minute later neither asks again while prices can't be fetched.
 //
 //   node scripts/qa/server-offline-e2e.ts [--idle-s 330] [--port 4971] [--control-port 4972] [--proxy-port 4973] [--web-port 4974] [--keep]
@@ -405,14 +405,15 @@ try {
     { goto: `${web}/bots/import` },
     { sleep: 3000 },
     { goto: `${web}/bots/${slug}` },
-    { waitFor: "[data-testid=bot-pill]" },
+    { waitFor: "[data-testid=chat-header]" },
     { sleep: 2000 },
-    // The visible pill (the phone header's is in the DOM too, hidden at 1440); the second pass finds the panel open.
-    { eval: "(() => { const pill = [...document.querySelectorAll('[data-testid=bot-pill]')].find((element) => element.getClientRects().length > 0); if (pill && pill.getAttribute('aria-pressed') !== 'true') pill.click(); return null; })()" },
-    { waitFor: "[data-testid=details-pane]" },
-    { waitFor: "[data-testid=details-more-toggle]" },
-    { eval: "(() => { const toggle = document.querySelector('[data-testid=details-more]'); if (toggle && !toggle.hasAttribute('data-open')) document.querySelector('[data-testid=details-more-toggle]').click(); return null; })()" },
-    { waitFor: "[data-testid=details-usage]" },
+    // The visible toggle (the phone header's may be in the DOM too, hidden at 1440); the second pass finds the panel open.
+    { eval: "(() => { const toggle = [...document.querySelectorAll('[aria-label=\"Toggle details\"]')].find((element) => element.getClientRects().length > 0); if (toggle && !document.querySelector('[data-testid=details-pane] [data-testid=details-safety]')) toggle.click(); return null; })()" },
+    { waitFor: "[data-testid=details-pane] [data-testid=details-safety]" },
+    { sleep: 3000 },
+    // Its usage moved to "{Name} settings" › Notifications and usage (G2): that page asks for no summary either.
+    { goto: `${web}/bots/${slug}/edit?section=usage` },
+    { waitFor: "[data-testid=bot-settings][data-section=usage] [data-testid=details-usage]" },
     { sleep: 3000 },
   ];
   // Usage is the plan card under Claude in Settings › Providers (the account menu has none since 2026-10-20).
@@ -424,11 +425,11 @@ try {
   const priced = await run(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", priceSteps, "--timeout", "60000", "--record-requests"], { env, timeoutMs: 300_000 });
   const priceReport = parseReport(priced.stdout);
   const marks = (priceReport?.evals ?? []).filter((value): value is number => typeof value === "number");
-  check("the price pages ran: New Bot, Edit, Import, a Bot's panel with More open, Usage twice", !priceReport?.error && marks.length === 5, { error: priceReport?.error ?? priced.stderr.slice(-400), evals: priceReport?.evals });
+  check("the price pages ran: New Bot, Edit, Import, a Bot's panel, its settings' usage page, Usage twice", !priceReport?.error && marks.length === 5, { error: priceReport?.error ?? priced.stderr.slice(-400), evals: priceReport?.evals });
   const github = (from: number, to: number) => proxyLog.filter((entry) => /github/i.test(entry.what) && Date.parse(entry.at) >= from && Date.parse(entry.at) < to);
   if (marks.length === 5) {
     const [start, paged, used, waited, again] = marks as [number, number, number, number, number];
-    check("New Bot, Edit, Import and the Bot panel ask the server for no usage summary: no price fetch from GitHub", github(start, paged).length === 0, github(start, paged));
+    check("New Bot, Edit, Import, the Bot panel and its settings' usage page ask the server for no usage summary: no price fetch from GitHub", github(start, paged).length === 0, github(start, paged));
     check("control: opening Usage asks once, and the server tries GitHub for prices (refused here)", github(paged, used).length > 0, proxyLog);
     check("a minute later (past the server's retry floor), Usage and those pages again: no retry while prices can't be fetched", github(waited, again + 1_000).length === 0, github(waited, again + 1_000));
   }

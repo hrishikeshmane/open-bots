@@ -148,15 +148,29 @@ export function RuleRow(props: { readonly rule: SavedRule; readonly onRevoke: ()
   );
 }
 
+/**
+ * What about a Bot's rules needs you, in words for the panel's Needs you row ("A rule is paused"),
+ * else null: a paused rule, or a store that answers nothing.
+ */
+export function rulesAttention(rules: ReturnType<typeof useBotRules>): string | null {
+  if (rules.status === "off" || rules.status === "loading") return null;
+  if (rules.status === "error" || rules.view?.status === "broken") return "The rules can't be read";
+  const paused = (rules.view?.rules ?? []).filter((rule) => Boolean(rule.suspended)).length;
+  return paused === 0 ? null : paused === 1 ? "A rule is paused" : `${paused} rules are paused`;
+}
+
+/** The panel's report of the rules (DetailsAttentionContext), for its Needs you row. */
+export function RulesAttention(props: { readonly slug: string }) {
+  useDetailsAttention("details.rules", rulesAttention(useBotRules(props.slug)));
+  return null;
+}
+
 export function RulesSection(props: DetailsSectionProps) {
   const state = useSelectedBot(props.selection);
   const slug = state.status === "ready" ? state.bot.slug : null;
   const rules = useBotRules(slug);
   const [nowMs] = useState(() => Date.now());
   const list = rules.view?.rules ?? [];
-  // Under More: a paused rule, or a store that answers nothing, needs you (the fold opens and says so).
-  const needsYou = state.status === "ready" && rules.status !== "off" && (rules.status === "error" || rules.view?.status === "broken" || list.some((rule) => Boolean(rule.suspended)));
-  useDetailsAttention("details.rules", needsYou ? "Rules" : null);
   if (state.status !== "ready" || rules.status === "off") return null;
   // Quiet at rest: no rules, nothing to say ("Asks first" above already says it asks every time).
   if (rules.status !== "error" && rules.view?.status !== "broken" && list.length === 0) return null;

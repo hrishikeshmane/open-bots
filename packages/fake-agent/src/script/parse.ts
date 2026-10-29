@@ -589,9 +589,9 @@ export function parseScript(value: unknown, name: string): Script {
 /** `{{…}}` anywhere in a step; the engine fills `[\w.-]+` names only. */
 const PLACEHOLDER = /\{\{([^{}]*)\}\}/g;
 
-/** `input`, `decision`, `secret.status`, `from` (a delivered handoff's sender) and `answers.<id>` for every question field in the script. */
+/** `input`, `decision`, `secret.status`, `from` (a delivered handoff's sender), `intro.apps` (the intro's apps line answered, select.ts) and `answers.<id>` for every question field in the script. */
 function knownVariables(ops: Ops): ReadonlySet<string> {
-  const known = new Set(["input", "decision", "secret.status", "from"]);
+  const known = new Set(["input", "decision", "secret.status", "from", "intro.apps"]);
   const visit = (list: Ops | undefined): void => {
     for (const op of list ?? []) {
       if (op.op === "question") {

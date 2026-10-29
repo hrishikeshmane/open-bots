@@ -8,6 +8,7 @@ import {
   moveSection,
   normalizeSectionName,
   PHONE_PIN_LIMIT,
+  railRows,
   showsSectionHeadings,
   stepRoster,
   toRosterRow,
@@ -234,7 +235,9 @@ describe("status line and word", () => {
     for (const input of ["[".repeat(200_000), "<a ".repeat(100_000), "[a](".repeat(50_000), "![x](".repeat(50_000), "<".repeat(200_000), "_a".repeat(100_000)]) {
       const started = performance.now();
       summarizeMessage(input);
-      expect(performance.now() - started, input.slice(0, 8)).toBeLessThan(50);
+      // A backtracking regex took 45 s here; 500 ms still catches that by 90x and holds on a busy
+      // machine (50 ms flaked at 55 ms while builders ran).
+      expect(performance.now() - started, input.slice(0, 8)).toBeLessThan(500);
     }
     // Links and tags still read as before.
     expect(summarizeMessage("See <b>this</b> [the doc](https://x.com) and ![img](a.png)")).toBe("See this the doc and img");
@@ -572,5 +575,21 @@ describe("waiting on you (a reply that hands back: research 28 §5 item 1)", () 
     expect(replied("Shall I send it?", { status: "failed", lastError: "boom" }).waitingOnYou).toBe(false);
     expect(replied("[SILENT] nothing new, let me know if you need more").waitingOnYou).toBe(false);
     expect(toRosterRow(bot("ana", { thread: null })).waitingOnYou).toBe(false);
+  });
+});
+
+describe("railRows", () => {
+  it("puts the pins first in pin order, then the rest in the roster's order", () => {
+    const view = buildRosterView(
+      [
+        bot("alpha", { section: "Work" }),
+        bot("bravo", { pinned: true, section: "Work" }),
+        bot("charlie"),
+        bot("delta", { pinned: true }),
+      ],
+      { sectionOrder: ["Work"], pinOrder: ["delta", "bravo"] },
+    );
+    expect(view.order.map((row) => row.slug)).toEqual(["bravo", "alpha", "delta", "charlie"]);
+    expect(railRows(view).map((row) => row.slug)).toEqual(["delta", "bravo", "alpha", "charlie"]);
   });
 });

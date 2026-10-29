@@ -15,13 +15,14 @@
 //   ran a routine by hand; a little memory; a room of three with a few messages; Connect apps on the
 //   fake Executor (Gmail and Calendar signed in, Slack not).
 // Shots, each at 1440x900 and 390x844, dark and light: home, chat, chat-approval, handoff,
-// composer-focus, connect-apps, bot-panel, bot-edit, settings, channels, room, new-bot. A shot whose marker
+// composer-focus, connect-apps, bot-panel, bot-edit, bot-settings, settings, channels, room, new-bot. A shot whose marker
 // never shows is still taken once the app shell is up ("degraded" in the manifest); one that
 // can't be taken is "failed". Nothing aborts the run.
 //   DIR/manifest.json  every shot (status, what it waited for, errors) and the seeding steps
 //   DIR/counts.json    per shot, the visible elements counted as quiet-e2e.ts counts them
 //
 //   node scripts/qa/calm-shots.ts --out DIR [--t3-port 4615 --control-port 4616 --web-port 5015] [--keep]
+//     [--widths 1440,1180,900,390] [--surfaces home,chat,bot-panel]   (default: 1440 and 390, every surface)
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -46,8 +47,13 @@ const { values } = parseArgs({
     "control-port": { type: "string", default: "4616" },
     "web-port": { type: "string", default: "5015" },
     keep: { type: "boolean", default: false },
+    widths: { type: "string", default: "1440,390" },
+    surfaces: { type: "string" },
   },
 });
+const widths = values.widths!.split(",").map((width) => Number(width.trim()));
+if (widths.some((width) => !Number.isInteger(width) || width < 320)) throw new Error(`--widths: whole pixel widths, comma-separated (got ${values.widths})`);
+const only = values.surfaces ? new Set(values.surfaces.split(",").map((name) => name.trim())) : null;
 if (!values.out) throw new Error("--out <dir> is required");
 const ports = { t3: values["t3-port"]!, control: values["control-port"]!, web: values["web-port"]! };
 for (const port of Object.values(ports)) {
@@ -352,7 +358,9 @@ try {
   await desk.goto(link);
   await desk.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
   await sleep(3000);
-  const phone = await chrome!.newPage({ width: 390, height: 844, dark: true });
+  // One page per width (a phone's height under 768); the first is the paired desktop page.
+  const pages: Array<readonly [Page, number]> = [];
+  for (const width of widths) pages.push([width === 1440 ? desk : await chrome!.newPage({ width, height: width < 768 ? 844 : 900, dark: true }), width] as const);
 
   // Paths and ports as a default install shows them, so a before and an after run read the same.
   const swaps: ReadonlyArray<readonly [string, string]> = [
@@ -425,9 +433,9 @@ try {
       ready: () => CHAT_READY,
       prepare: async (page, width, notes) => {
         const target = width < 768 ? ["[data-testid=details-drawer]"] : ["[data-testid=details-pane]"];
-        const clicked = await clickFirst(page, width < 768 ? ["[data-testid=bot-pill]", '[aria-label="Toggle details"]'] : ['[aria-label="Toggle details"]', "[data-testid=bot-pill]"]);
+        const clicked = await clickFirst(page, ['[aria-label="Toggle details"]']);
         if (!clicked) {
-          notes.push("no Bot panel toggle (bot-pill / Toggle details)");
+          notes.push("no Bot panel toggle (Toggle details)");
           return false;
         }
         const open = await firstOf(page, target, 15_000);
@@ -437,14 +445,16 @@ try {
       },
     },
     { name: "bot-edit", path: homes[INBOX] ? `/bots/${INBOX}/edit` : null, ready: () => ["[data-testid=save-bot]", "[data-testid=edit-more]", "[data-testid=main-pane]"] },
+    // "{Name} settings" › Rules (shell design §5): the modal over the chat, its nav and the safety line.
+    { name: "bot-settings", path: homes[CHIEF] ? `/bots/${CHIEF}/edit?section=rules` : null, ready: () => ["[data-testid=bot-settings-safety]", "[data-testid=bot-settings]", "[data-testid=main-pane]"] },
     { name: "settings", path: "/settings#general", ready: () => ["[data-testid=settings]", "[data-testid=main-pane]"] },
     { name: "channels", path: "/settings#channels", ready: () => ["[data-testid=settings][data-section=channels]", "[data-testid=settings]", "[data-testid=main-pane]"] },
     { name: "room", path: roomSlug ? `/rooms/${roomSlug}` : null, ready: () => ["[data-testid=room-feed]", "[data-testid=room-view]", "[data-testid=main-pane]"] },
     { name: "new-bot", path: "/bots/new", ready: () => ["[data-testid=template-tiles]", "[data-testid=main-pane]"] },
   ];
 
-  for (const [page, width] of [[desk, 1440], [phone, 390]] as const) {
-    for (const surface of SURFACES) {
+  for (const [page, width] of pages) {
+    for (const surface of SURFACES.filter((entry) => only === null || only.has(entry.name))) {
       const notes: Array<string> = [];
       const record = (theme: string, status: Shot["status"], extra: Partial<Shot> = {}) =>
         shots.push({ surface: surface.name, width, theme, file: `${surface.name}-${width}-${theme}.png`, status, notes: [...notes], ...extra });

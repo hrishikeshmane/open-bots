@@ -6,7 +6,7 @@
 // the user's 3773/3774 are never touched) with THIS checkout's fake agent as the model (no model
 // call: a dev launcher points the chat titles' model, which a draft runs on, at the fake instance,
 // and its `describe` script answers the describe prompt). In one paired session:
-//   1. New Bot: twelve template rows under a search and category chips; a search and a chip filter
+//   1. New Bot: fourteen template rows under a search and category chips; a search and a chip filter
 //      them; "Describe the Bot you want" is the last row;
 //   2. Describe: more than 20,000 characters can't be sent; a description → one draft turn → the
 //      import preview with "This is a draft from your description…", the drafted name, a note for the
@@ -207,12 +207,12 @@ try {
   check("browser run finished", report.error === undefined, report.error);
 
   const all = got("a.rows") as Array<string> | undefined;
-  check("New Bot: twelve template rows", all?.length === 12, all);
+  check("New Bot: fourteen template rows", all?.length === 14, all);
   check("…under a search and the chips All and six categories", got("a.search") === true && JSON.stringify(got("a.chips")) === JSON.stringify(["All", "Work", "Sales & support", "Marketing", "Hiring", "Learning", "Personal"]), got("a.chips"));
   check("…and Describe the Bot you want is the last row", got("a.last") === "template-describe", got("a.last"));
   check("…in words without Grok, T3, thread or seat", got("a.copy") === true);
   check("searching 'trip' leaves the travel planner", JSON.stringify(got("a.searched")) === JSON.stringify(["travel-planner"]), got("a.searched"));
-  check("Escape clears the search", got("a.cleared") === 12, got("a.cleared"));
+  check("Escape clears the search", got("a.cleared") === 14, got("a.cleared"));
   check("the Sales & support chip leaves its two", JSON.stringify(got("a.chipped")) === JSON.stringify(["sales-follow-ups", "support-drafts"]), got("a.chipped"));
   check("no match offers Describe", got("a.none") === true);
   check("the Describe row opens Describe", got("b.path") === true);

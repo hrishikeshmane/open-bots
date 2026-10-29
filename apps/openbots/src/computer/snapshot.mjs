@@ -76,6 +76,46 @@ export async function snapshot(page, { includeImage = false, shotsDir = null, ca
   return result;
 }
 
+/** An input's or textarea's DOM facts, in the page (the shape gates.mjs `secretField` reads). */
+const fieldFactsOf = (field) => {
+  const label = field.getAttribute?.("aria-label") || (field.labels && field.labels[0] ? field.labels[0].textContent : "") || "";
+  return { type: field.type ?? "", autocomplete: field.getAttribute?.("autocomplete") ?? "", name: field.getAttribute?.("name") ?? "", id: field.id ?? "", label: String(label).slice(0, 120), placeholder: field.getAttribute?.("placeholder") ?? "", tag: field.tagName, filled: typeof field.value === "string" && field.value !== "" };
+};
+
+/** Empties a field the way typing would, so the page's own state (a framework's) sees it too. */
+const emptyField = (field) => {
+  field.value = "";
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  field.dispatchEvent(new Event("change", { bubbles: true }));
+};
+
+/**
+ * Empties every filled secret field (`isSecret`: gates.mjs `secretField`) in every frame of
+ * `page`, open shadow roots included (Playwright's CSS pierces them): after Take over the Bot
+ * never reads what the owner typed into a password, code or card field. Returns how many it
+ * emptied; a frame that goes away meanwhile is skipped.
+ */
+export async function clearSecretFields(page, isSecret) {
+  let cleared = 0;
+  for (const frame of page.frames()) {
+    const handles = await frame.$$("input, textarea").catch(() => []);
+    for (const handle of handles) {
+      try {
+        const facts = await handle.evaluate(fieldFactsOf);
+        if (facts?.filled && String(facts.type).toLowerCase() !== "hidden" && isSecret(facts)) {
+          await handle.evaluate(emptyField);
+          cleared += 1;
+        }
+      } catch {
+        // detached meanwhile
+      } finally {
+        await handle.dispose().catch(() => {});
+      }
+    }
+  }
+  return cleared;
+}
+
 /** `{ width, height }` of a baseline or progressive JPEG (its first SOF marker), or null. */
 export function jpegSize(buffer) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 4 || buffer[0] !== 0xff || buffer[1] !== 0xd8) return null;

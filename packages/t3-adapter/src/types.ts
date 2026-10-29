@@ -24,8 +24,9 @@ export interface KeyValueStorage {
 
 /**
  * One cross-chat message match (T3 `orchestration.searchThreads`, which scans the finished user and
- * assistant messages of active threads in active projects): at most ONE per thread, the person's
- * messages before the agent's, then the newest.
+ * assistant messages of active threads in active projects): at most ONE per thread, ranked by T3
+ * (#24343: whole words first, then the person's messages, how often the chat uses the words, the
+ * newest).
  */
 export interface MessageSearchMatch {
   readonly threadId: ThreadId;
@@ -36,6 +37,15 @@ export interface MessageSearchMatch {
   readonly snippet: string;
   /** When the message was written (ISO), when T3 knows. */
   readonly messageCreatedAt: string | null;
+  /** The message the snippet is from (a feed row's `messageId`); null from servers before #24343. */
+  readonly messageId: string | null;
+  /**
+   * How well it matches: 1 whole words, 0.8 a word start, 0.3 inside words, plus 0.25 when the words
+   * are written together as typed, else 0.1 when near. Null from older servers.
+   */
+  readonly quality: number | null;
+  /** How many of the chat's newest messages match as well; null from older servers. */
+  readonly hits: number | null;
 }
 
 /** `t3.search.messagesAtom`: "idle" for a query too short (or long) to send, else the request's state. */
@@ -321,6 +331,11 @@ export interface ThreadPreview {
    * (`pendingRequestId`): the roster says "Wants to use Notes", not T3's kind "command".
    */
   readonly pending?: ThreadPendingPreview | null;
+  /**
+   * The thread's latest run when the launcher stopped it for a Codex failure T3 couldn't read
+   * (codexTurnFailure.ts): the shell says "interrupted", the roster says what failed.
+   */
+  readonly codexRunFailure?: { readonly runId: string; readonly message: string } | null;
 }
 
 /** A pending request and the call it is about (policy `pendingApprovalTarget`). */
@@ -830,6 +845,14 @@ export interface ChatPendingApproval {
   readonly live: boolean;
   /** The provider session that asked (live requests only; null otherwise): a Claude edit grant is that session's alone. */
   readonly providerSessionId?: string | null;
+  /** The provider's own reason for asking (Claude's decision reason), when it gave one other than the prompt; untrusted text. */
+  readonly reason?: string | null;
+  /**
+   * Why a full-access chat still asks (T3 #22546): "ask_rule" (an ask rule in the agent's settings
+   * matched), "provider_check" (the agent's own safety check), or another value T3 adds; null when
+   * the chat isn't on full access.
+   */
+  readonly fullAccessOverride?: string | null;
 }
 
 export interface ChatPendingQuestion {

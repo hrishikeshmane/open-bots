@@ -1,5 +1,5 @@
 // Adapted from T3 Code apps/web/src/components/settings/ProviderInstanceCard.tsx (its "list" row)
-// and settings/providerStatus.ts (PROVIDER_STATUS_STYLES) @ 88d104a35f. See ../../SYNC.md.
+// and settings/providerStatus.ts (PROVIDER_STATUS_STYLES) @ 9e09926d97. See ../../SYNC.md.
 // The row's markup and classes are upstream's: the provider icon, the name, the status dot and the
 // "headline · detail" line. The instance editor, the enable switch, version advisories and accent
 // colours are dropped; `action` sits where the switch was, and `children` open under the row.
@@ -14,6 +14,10 @@ export const PROVIDER_STATUS_STYLES = {
   },
   error: {
     dot: "bg-destructive",
+  },
+  // A check that hasn't run yet: a grey dot and no detail, as upstream's sign-in-not-checked state.
+  neutral: {
+    dot: "bg-muted-foreground",
   },
   ready: {
     dot: "bg-success",

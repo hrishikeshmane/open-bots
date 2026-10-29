@@ -12,20 +12,26 @@
 - Point at one of your messages (or long-press it on a phone) to quote, copy, react or **Send
   again**; on your last one, **Edit as a new message**. Nothing is taken back: both add a new
   message.
-- The Bot's name sits in a small pill at the top of the chat. Tap it (or press **Ctrl+\\**) for the
-  Bot's panel: its profile and chats, then **More** for rules, usage, routines, memory, files and
-  apps.
-- The pill's shield means the Bot asks first. When something lets a Bot act without asking (a saved
-  rule, **Allow edits this session**, a paused app), the pill says so in words until you revoke it.
-  Tap it to see what.
-- Short notices show top-right, under the pill (on a phone, across the top). Some have an action,
-  like **Undo**. They close by themselves.
+- The Bot's name sits at the top left of its chat. Its **⌄** is the chat menu: the home chat, the
+  newest side chats, **New chat** and **All chats…**.
+- The panel button at the top right (or **Ctrl+\\**) opens the Bot's panel: what needs you, the
+  Bot's screen ("Computer is off" until you turn it on), and its routines. Its gear opens **{Name} settings**:
+  Profile, Rules, Apps, Computer, Routines, Memory, Files, Chats, and Notifications and usage.
+- The panel's last line says how the Bot acts: "Asks first", or in words what lets it act without
+  asking (a saved rule, **Allow edits this session**, a paused app) until you revoke it. Tap it to
+  see what.
+- Short notices show top-right (on a phone, across the top). Some have an action, like **Undo**.
+  They close by themselves.
 - Each Bot keeps what it learns in plain files: `MEMORY.md` (its notes) and `USER.md` (about you).
-  **Memory** in the Bot's panel (under **More**) shows them, with search and edit.
+  **Memory** in the Bot's settings shows them, with search and edit.
+
+<img src="../showcase/bot-panel-1440-dark.png" width="620" alt="Chief of Staff's chat with its panel open on the right: a row saying Morning brief failed, its screen (Computer is off), its routines, and Asks first at the foot; the sidebar is a rail of Bot faces">
+
+<img src="../showcase/bot-settings-1440-dark.png" width="620" alt="Chief of Staff settings over the chat: Profile, Rules, Apps, Computer, Routines, Memory, Files, Chats, and Notifications and usage down the side, open at Profile">
 
 ## Approvals
 
-<img src="../showcase/approval-card-1440-dark.png" width="620" alt="Docked above the composer: Change files? with the exact file, Deny and Allow once, a ⋯ menu, and View full request">
+<img src="../showcase/approval-card-1440-dark.png" width="620" alt="Docked on the composer: Change files? with the exact file, Deny and Allow once, a ⋯ menu, and View full request">
 
 When a Bot wants to change something, a card docks above the composer with exactly what it will
 do (**View full request** shows all of it). It stays there until you answer; with more than one
@@ -54,14 +60,15 @@ waiting it says `1/N`, and the composer still works, so you can tell the Bot to 
   a tap first, and **View full request** shows everything the call would send.
 - **Without a card:** read-only work (listing files, reading its own folder, reading your granted
   apps). Every command shows in the work log ("Worked for 12s ›").
-- **Saved rules:** see and revoke them in **Settings › Safety**, or in the Bot's own Rules section.
+- **Saved rules:** see and revoke them in **Settings › Safety**, or in the Bot's settings › Rules.
 - How rules are matched, and what never qualifies: [Safety](safety.md#the-rules-bots-run-under).
 
 ## Side chats
 
-Besides its home chat, a Bot can have more chats: **New chat** (the **+** next to **Chats** in the
-Bot's panel). A side chat has the same persona, memory, apps and rules, but doesn't see the home
-chat. Rename, archive or delete side chats there; the home chat can't be archived or deleted.
+Besides its home chat, a Bot can have more chats: **New chat** in the chat menu (the **⌄** by the
+Bot's name). A side chat has the same persona, memory, apps and rules, but doesn't see the home
+chat. Rename, archive or delete side chats in **All chats…** (the Bot's settings › Chats); the
+home chat can't be archived or deleted.
 Deleting a chat removes its messages; what the Bot saved to memory or files stays.
 
 A routine can run in a fresh chat each time, so it doesn't fill the home chat
@@ -74,7 +81,7 @@ A routine can run in a fresh chat each time, so it doesn't fill the home chat
   takes them.
 - **Out:** a Bot saves files in its `out/` folder and links them in its reply. They show as file
   cards with **Preview** and **Download**.
-- The Bot's **Files** page (and the Files section in the Bot's panel) lists both, newest first,
+- The Bot's **Files** page (and **Files** in the Bot's settings) lists both, newest first,
   with previews for images, PDF, text, Markdown and CSV. Everything else downloads.
 - A Bot may keep 200 MB and 300 files in `inbox/`.
 - Codex Bots write text files only ([Codex Bots](codex-bots.md)).
@@ -84,7 +91,8 @@ A routine can run in a fresh chat each time, so it doesn't fill the home chat
 - **Ctrl+K** (⌘K on a Mac) opens the command palette: jump to a Bot, run a command, or search
   messages across every Bot's chats. Put a query in quotes ("invoice") to list only messages.
 - **Ctrl+F** (⌘F on a Mac) finds text in the open chat, older messages included.
-- On a phone, use the search field on the home screen.
+- **Search** at the top of the sidebar finds Bots and messages as you type. On a phone, use the
+  search field on the home screen.
 - **?** lists every keyboard shortcut.
 
 ## Share a Bot

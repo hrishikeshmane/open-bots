@@ -369,3 +369,23 @@ export function auditRow(entry: ConnectorAuditEntry, index = 0): AuditRow {
     durationMs: typeof entry.durationMs === "number" ? entry.durationMs : null,
   };
 }
+
+/**
+ * The apps a Bot uses that need the owner now (shell design §2, the owner row's amber line): granted
+ * to an installed Bot and not connected, or signed out. In catalog order.
+ */
+export function appsNeedingYou(apps: ReadonlyArray<CatalogApp> | null, overview: ConnectorsOverview | null): ReadonlyArray<CatalogApp> {
+  const granted = new Set((overview?.bots ?? []).filter((bot) => bot.installed).flatMap((bot) => bot.allowlist?.apps.map((app) => app.slug) ?? []));
+  return (apps ?? []).filter((app) => granted.has(app.slug) && (app.state !== "connected" || app.status === "signed_out"));
+}
+
+/**
+ * The owner row's amber line for those apps, or null with none: "Gmail is signed out", "Gmail needs
+ * you", "Gmail and Notion need you", "3 apps need you".
+ */
+export function appsNeedingYouLine(apps: ReadonlyArray<Pick<CatalogApp, "name" | "status">>): string | null {
+  if (apps.length === 0) return null;
+  if (apps.length === 1) return apps[0]!.status === "signed_out" ? `${apps[0]!.name} is signed out` : `${apps[0]!.name} needs you`;
+  if (apps.length === 2) return `${apps[0]!.name} and ${apps[1]!.name} need you`;
+  return `${apps.length} apps need you`;
+}

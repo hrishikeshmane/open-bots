@@ -204,18 +204,32 @@ export function managedCommand(paths, config, { runtime, storage = "file" } = {}
   };
 }
 
-/** Starts the sidecar unless it runs; resolves its status once Executor answers (or the timeout). */
-export async function startSidecar(paths, config, { probe, runtime, timeoutMs = 120_000 } = {}) {
+/** The runtime the last start ran (its sidecar config), or null: a restart for new origins reuses it. */
+function lastRuntime(files) {
+  try {
+    const runtime = JSON.parse(fs.readFileSync(files.configFile, "utf8")).runtime;
+    return typeof runtime?.binary === "string" && fs.existsSync(runtime.binary) ? runtime : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Starts the sidecar unless it runs; resolves its status once Executor answers (or the timeout).
+ * Without `runtime` (a restart with new allowed origins) it runs the one the last start ran.
+ */
+export async function startSidecar(paths, config, { probe, runtime: given, timeoutMs = 120_000 } = {}) {
   const files = runFiles(paths);
   const running = livePid(files);
   if (running !== null) return { started: false, ...sidecarStatus(paths, config) };
+  const runtime = given ?? lastRuntime(files);
   for (const dir of [files.runDir, path.dirname(files.logFile), config.dataDir]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const keys = managedKeyStorage(paths, config);
   if (keys.storage === null) throw new Error(`the managed Executor cannot start: ${keys.problem}`);
   const spec = managedCommand(paths, config, { runtime, storage: keys.storage });
   // A state file a sidecar that gave up left behind (sidecarStatus `gaveUp`) goes with this new try.
   fs.rmSync(files.stateFile, { force: true });
-  const sidecarConfig = { name: "executor", cwd: files.dir, logFile: files.logFile, pidFile: files.pidFile, stateFile: files.stateFile, ...spec };
+  const sidecarConfig = { name: "executor", cwd: files.dir, logFile: files.logFile, pidFile: files.pidFile, stateFile: files.stateFile, ...spec, runtime: { dir: runtime.dir ?? null, binary: runtime.binary, compat: runtime.compat ?? null } };
   fs.writeFileSync(files.configFile, `${JSON.stringify(sidecarConfig, null, 2)}\n`, { mode: 0o600 });
   const out = fs.openSync(files.logFile, "a", 0o600);
   const child = spawn(process.execPath, [path.join(APP_DIR, "src", "sidecar.mjs"), files.configFile], { detached: true, stdio: ["ignore", out, out], env: cleanEnv() });

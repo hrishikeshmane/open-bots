@@ -7,7 +7,7 @@
  */
 import type { ChatItem } from "@open-bots/t3-adapter/types";
 
-import { formatClock } from "./format.ts";
+import { epochOf, formatClock } from "./format.ts";
 
 export interface ComputerStep {
   readonly id: string;
@@ -201,6 +201,24 @@ export function computerStepText(tool: string, input: Readonly<Record<string, un
     default:
       return null;
   }
+}
+
+/** A browser call that failed because its Bot's computer was off: the step row's words. */
+export const COMPUTER_OFF_STEP = "Tried to use its computer, which is off";
+
+/**
+ * Whether a chat item is a browser call that failed after its Bot's computer was turned off
+ * (`offSince`: the launcher's `GET …/computer` `offSince`, null while it is on). Such a call fails
+ * one of two ways, and T3 keeps neither text (only that it failed): some Claude versions keep a
+ * running session's server, which answers "The computer is off for this Bot."; others (2.1.282,
+ * 2.1.312) disconnect it, and the call answers "No such tool available". A call from before Off is not this.
+ */
+export function computerCallWhileOff(item: ChatItem, offSince: string | null | undefined): boolean {
+  if (item.kind !== "tool" || computerToolOfItem(item) === null) return false;
+  if (item.status !== "failed" && !item.outputFailed) return false;
+  const off = epochOf(offSince);
+  const started = epochOf(item.startedAt ?? item.updatedAt);
+  return off !== null && started !== null && started >= off;
 }
 
 /** The thread's browser steps, oldest first (at most `limit`, the latest). */

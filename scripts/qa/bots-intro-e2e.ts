@@ -37,6 +37,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { INTRO_MARKER, INTRO_TITLE, introIds, isIntroMessage } from "../../packages/bot-kit/src/bots/intro.ts";
+import { appsHostProblem } from "../../packages/bot-kit/src/connectors/appsSetup.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 
@@ -334,7 +335,7 @@ try {
   check("Skip intro: BotState.intro is skipped", (got("b.state") as { status?: string } | null)?.status === "skipped", got("b.state"));
 
   const c = String(got("c.slug") ?? "");
-  check("New Bot lists the catalog's twelve templates", got("c.rows") === 12, got("c.rows"));
+  check("New Bot lists the catalog's fourteen templates", got("c.rows") === 14, got("c.rows"));
   check("one tap on a template that suggests apps: its chat opens, no Connect apps detour", got("c.path") === `/bots/${c}` && got("c.search") === "", [got("c.path"), got("c.search")]);
   check("…on the intro's reply and card", got("c.reply") === true && got("c.card") === true);
   check("template Bot: no intro chip or bubble, nothing of the intro", got("c.chips") === 0 && got("c.bubbles") === 0 && got("c.hidden") === true, [got("c.chips"), got("c.bubbles"), got("c.hidden")]);
@@ -362,7 +363,15 @@ try {
     check(`${label}: T3 has exactly one user message, the intro`, users.length === 1 && isIntroMessage(users[0]!.text), users.map((message) => message.text.slice(0, 40)));
     check(`${label}: its message id is the fixed one`, users[0]?.id === introIds(threadId).messageId, users[0]?.id);
     if (template) {
-      check(`${label}: the intro names its template and its suggested app`, users[0]!.text.includes("from the Inbox Triage template") && users[0]!.text.includes("(Gmail)"), users[0]?.text.slice(0, 400));
+      // Honest per install: Gmail only where Connect apps can list it; where apps can't run, no app at all.
+      const executor = await control.executor();
+      const oldHost = executor.ok && appsHostProblem(executor.value) !== null;
+      const text = users[0]!.text;
+      if (oldHost) {
+        check(`${label}: the intro names its template and, apps can't run here, promises no app`, text.includes("from the Inbox Triage template") && text.includes("Apps can't run on this computer, so promise none") && !text.includes("(Gmail)"), text.slice(0, 900));
+      } else {
+        check(`${label}: the intro names its template and its suggested app (or says it isn't listed here)`, text.includes("from the Inbox Triage template") && (text.includes("(Gmail)") || text.includes("aren't in Connect apps here")), text.slice(0, 900));
+      }
     } else {
       check(`${label}: the intro asks through the question card's wording for its driver`, users[0]!.text.includes("Ask them as a short numbered list") || users[0]!.text.includes("AskUserQuestion"));
     }

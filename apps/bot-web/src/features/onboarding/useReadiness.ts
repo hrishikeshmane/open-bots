@@ -13,7 +13,7 @@ import { launcherInfo, useLauncher } from "../connection/launcher";
 import { launcherCli } from "../connection/ui";
 import { modelOf, useBotCount, useBotDirectory } from "../../lib/bots";
 import { useExecutor } from "../../lib/connectors";
-import { usePlanNotice } from "../../lib/limits";
+import { formatWhen, usePlanNotice } from "../../lib/limits";
 import { useCodexBots } from "../../lib/codexBots";
 import { usePush } from "../../lib/push";
 
@@ -74,6 +74,7 @@ export function useReadiness(): ReturnType<typeof useActiveServer> & {
   const push = usePush();
   const report = readinessReport({
     plan,
+    formatTime: (iso) => formatWhen(iso),
     connection: server.health,
     serverLabel: server.environment ? `${shortHostLabel(server.environment.label)}${host ? ` · ${host}` : ""}` : null,
     serverVersion: server.info?.serverVersion ?? null,

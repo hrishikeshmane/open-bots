@@ -1,18 +1,20 @@
 import type { PlanNotice } from "@open-bots/bot-kit/limits";
+import { serverLinksHomeNotice } from "@open-bots/bot-kit/readiness";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@open-bots/bot-ui/components/empty";
 import { Link } from "@tanstack/react-router";
-import { ChevronRightIcon, GaugeIcon, PlusIcon } from "lucide-react";
+import { ChevronRightIcon, GaugeIcon, PlusIcon, ShieldAlertIcon } from "lucide-react";
 
 import { useBotCount } from "../../lib/bots";
 import { usePlanNotice } from "../../lib/limits";
 import { ConnectionNotice } from "../connection/ConnectionNotice";
 import { StatusGlyph } from "../connection/ui";
 import { setupNextLine } from "../onboarding/readinessText";
-import { useReadiness } from "../onboarding/useReadiness";
+import { launcherInfo, useReadiness } from "../onboarding/useReadiness";
 import { useOpenBotStart } from "../bots/OpenBotStarter";
 import { TemplateTiles } from "../bots/TemplateTiles";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
+import { BrandMark } from "../../app/shell/BrandMark";
 import { homeEmptyCopy } from "./homeCopy";
 
 /**
@@ -35,14 +37,34 @@ function PlanWarning(props: { readonly notice: PlanNotice }) {
 }
 
 /**
+ * The server's links to other machines or guest sharing keep turning back on (3 times in an hour,
+ * readiness `serverLinksHomeNotice`). Once is Diagnostics' and Safety's only (QA alpha.12 P2).
+ */
+function ServerLinksNotice(props: { readonly line: string }) {
+  return (
+    <Link
+      className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-[13px] text-destructive-foreground hover:bg-destructive/10"
+      data-testid="home-server-links"
+      hash="diagnostics"
+      role="status"
+      to="/settings"
+    >
+      <ShieldAlertIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+      <span className="min-w-0">{props.line}</span>
+    </Link>
+  );
+}
+
+/**
  * "/" on desktop and tablet (phones show the roster here instead, AppShell): a quiet empty state
  * on T3's Empty (simplify-v04 change 4, P11), with at most one banner above it, only while
  * something keeps Bots from running (readiness, the connection, the 80% plan warning). No
- * dashboard of plumbing, no ⌘K hint (the search button's tooltip and the `?` sheet have it), and
- * no header bar (calm-ui §1.2: the sidebar already says where you are).
+ * dashboard of plumbing, no ⌘K hint (the `?` sheet has it), and no header bar (calm-ui §1.2: the
+ * sidebar already says where you are). Its empty state carries the 40px brand mark (shell design §1).
  */
 export function HomePage() {
-  const { environment, health, report } = useReadiness();
+  const { environment, health, report, probe } = useReadiness();
+  const linksLine = serverLinksHomeNotice(launcherInfo(probe), Date.now());
   const plan = usePlanNotice(environment?.environmentId ?? null);
   const bots = useBotCount();
   const connected = environment !== null && health.state === "connected";
@@ -68,6 +90,7 @@ export function HomePage() {
               <ChevronRightIcon className="size-3.5 shrink-0 text-faint" />
             </Link>
           ) : null}
+          {connected && linksLine !== null ? <ServerLinksNotice line={linksLine} /> : null}
           {connected ? <PlanWarning notice={plan} /> : null}
         </div>
         {connected && bots === 0 && openBot.due ? (
@@ -88,6 +111,8 @@ export function HomePage() {
         ) : connected ? (
           <Empty data-testid="home-empty">
             <EmptyHeader>
+              {/* The brand's place now that the sidebar has none (shell design §1): here, the tab, the favicon and the account menu's version line. */}
+              <BrandMark className="mb-2 size-10" data-testid="home-brand" />
               <EmptyTitle className="text-strong">{copy.title}</EmptyTitle>
               <EmptyDescription>{copy.description}</EmptyDescription>
             </EmptyHeader>

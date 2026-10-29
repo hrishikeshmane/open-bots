@@ -5,18 +5,22 @@
 // runs codex-bots on the native Codex binary with `model_provider` at a loopback Responses stub.
 // In one Codex Bot's chat:
 //   U. a plain reply (the stub reports usage, as the Responses API does): T3 records the turn's
-//      tokens, and bot-web's details pane shows them (not "no tokens");
+//      tokens, and bot-web's Bot settings › Notifications and usage shows them (not "no tokens");
 //   M. the chat moved to another model T3 lists for codex-bots, which the stub refuses as the
 //      OpenAI API does (404 `model_not_found`): the run fails at once, and bot-web's chat shows the
-//      "This model isn't available" card with its one-click switch, never silence.
+//      "This model isn't available" card, never silence. Codex can't move that chat to another model
+//      (it compacts on the refused one first), so the card offers "Start fresh on <model>";
+//   F. Start fresh: the Bot moves, a new chat opens on that model with the failed message in its
+//      composer (not sent); sending it gets a reply, shown live in that tab.
 // --dump DIR writes T3's projections after each step (unit-test fixtures).
 // --real: the same two turns on REAL Codex (the host's own sign-in, as codex-bots-real.ts), exactly
-// two tiny model calls: U on the smallest model listed, M on --bad-model (the gpt-6-luna
-// observation, PLAN.md); no stub, nothing refused by us.
+// three tiny model calls: U on the smallest model listed, M on --bad-model (the gpt-6-luna
+// observation, PLAN.md), F's reply in the fresh chat; no stub, nothing refused by us.
 //
 //   node scripts/ws.mjs build @open-bots/bot-web                              # the production build (B1)
 //   OPEN_BOTS_WEB_PORT=5241 npm run preview:web &
 //   node scripts/qa/codex-honesty-e2e.ts --web-port 5241 [--t3-port 4841 --control-port 4842] [--shots DIR] [--dump DIR] [--keep]
+//   node scripts/qa/codex-honesty-e2e.ts --real --skip-u --bad-model openai.gpt-9-nope --web-port 5241   # two model calls
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -25,10 +29,13 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
+import { lightestModel } from "../../packages/bot-kit/src/prefs/index.ts";
 import { CODEX_BOTS_INSTANCE_ID } from "../../packages/t3-adapter/src/codexBots.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 // @ts-ignore: plain JS helpers
 import { findNativeCodex, freePort, reapProcessesUnder, startResponsesStub } from "../lib/codexOffline.mjs";
+// @ts-ignore: plain JS helpers
+import { runBrowser } from "../lib/browserRun.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -41,6 +48,9 @@ const { values } = parseArgs({
     keep: { type: "boolean", default: false },
     real: { type: "boolean", default: false },
     "bad-model": { type: "string", default: "openai.gpt-6-luna" },
+    // --real only: no U reply (one model call fewer); M's --bad-model need not be listed, and the
+    // fresh start then offers the lightest model.
+    "skip-u": { type: "boolean", default: false },
   },
 });
 for (const port of [values["web-port"], values["t3-port"], values["control-port"]]) {
@@ -122,13 +132,8 @@ async function browse(label: string, steps: ReadonlyArray<Step>, timeoutMs = 30_
   try {
     const file = path.join(dir, "steps.json");
     fs.writeFileSync(file, JSON.stringify(steps), { mode: 0o600 });
-    let report: Report;
-    try {
-      report = JSON.parse(execFileSync(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--url", "about:blank", "--steps", file, "--timeout", String(timeoutMs)], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })) as Report;
-    } catch (error) {
-      const stdout = (error as { stdout?: string }).stdout;
-      report = stdout ? (JSON.parse(stdout) as Report) : { evals: [], pageErrors: [], error: String(error) };
-    }
+    // Awaited, never execFileSync: the stub model answers from this process (lib/browserRun.mjs).
+    const report = (await runBrowser(["--url", "about:blank", "--steps", file, "--timeout", String(timeoutMs)])) as Report;
     for (const value of report.evals) {
       if (typeof value !== "string" || !value.startsWith('{"name"')) continue;
       const parsed = JSON.parse(value) as { name: string; value: unknown };
@@ -261,53 +266,56 @@ try {
   info("U: the reply runs on", small.slug);
   await withT3Script(t3(), (client) => client.setThreadModel(threadId, { instanceId: CODEX_BOTS_INSTANCE_ID, model: small.slug }));
 
-  // U. one plain reply: T3 records its tokens, the details pane shows them.
+  // U. one plain reply: T3 records its tokens, Bot settings › usage shows them.
+  const skipU = real && values["skip-u"] === true;
+  let u: Awaited<ReturnType<typeof runEnded>> = null;
+  if (!skipU) {
   const before = await runsNow();
   await withT3Script(t3(), (client) => client.send(threadId, real ? "Reply with the single word: hello" : "Say hello."));
-  const u = await runEnded(before);
+  u = await runEnded(before);
   check("U: the reply completed", u?.run.status === "completed", u?.run.status);
   const uRaw = await withT3Script(t3(), (client) => client.threadProjectionJson(threadId));
   dump(`usage-projection${real ? "-real" : ""}`, uRaw);
   const turns = (uRaw as { providerTurns: ReadonlyArray<{ turnTokenUsage?: unknown; tokenUsage?: unknown; status: string }> }).providerTurns;
   info("U: T3's provider turns", turns.map((turn) => ({ status: turn.status, turnTokenUsage: turn.turnTokenUsage, tokenUsage: turn.tokenUsage })));
-  const usage = await browse("U: details pane", [
+  // Usage lives in "{Name} settings" › Notifications and usage since G2 (the panel holds what the
+  // Bot does now): the same `details-usage` row, opened at its page.
+  const usagePage = `${web}/bots/${slug}/edit?section=usage`;
+  const usageRow = "[data-testid=bot-settings][data-section=usage] [data-testid=details-usage]";
+  const usage = await browse("U: Bot settings › usage", [
     ...pairing(),
-    // The desktop Bot panel is closed at rest (simplify-v04 change 1); a stored open opens it.
-    { eval: "localStorage.setItem('openbots:details-open', 'true'), 'noop'" },
-    { goto: `${web}/bots/${slug}` },
-    { waitFor: "[data-testid=details-usage]" },
-    // Usage sits under the panel's More fold (calm-ui §1.8): open it so the row is in view.
-    { eval: `(() => { const more = document.querySelector('[data-testid=details-more]'); if (more && !more.hasAttribute('data-open')) more.querySelector('[data-testid=details-more-toggle]')?.click(); return true; })()` },
+    { goto: usagePage },
+    { waitFor: usageRow },
     { sleep: 400 },
-    until("u.subtitle", `(() => { const t = ${q("[data-testid=details-usage]")}?.textContent ?? ''; return /tokens/.test(t) ? t : false; })()`, 20_000),
-    probe("u.row", `${q("[data-testid=details-usage]")}?.textContent ?? null`),
-    { click: "[data-testid=details-usage]" },
+    until("u.subtitle", `(() => { const t = ${q(usageRow)}?.textContent ?? ''; return /tokens/.test(t) ? t : false; })()`, 20_000),
+    probe("u.row", `${q(usageRow)}?.textContent ?? null`),
+    { click: usageRow },
     { waitFor: "[data-testid=usage-tokens]" },
     { sleep: 500 },
     probe("u.tokens", `${q("[data-testid=usage-tokens]")}?.textContent ?? null`),
     ...shots(`codex-usage${real ? "-real" : ""}`, [
-      // Load the chat again at 390, as a phone opens it: resized from 1440 with the desktop Bot panel
-      // open, headless Chrome's mobile viewport stays as wide as the desktop columns (617px) and the
-      // shell can stay in its desktop layout, so a tap on the pill would toggle the desktop column.
-      { goto: `${web}/bots/${slug}` },
+      // Load the page again at 390, as a phone opens it: resized in place from 1440, headless
+      // Chrome's mobile viewport can stay as wide as the desktop layout.
+      { goto: usagePage },
       { waitFor: "[data-testid=app-shell][data-layout=phone]" },
-      { waitFor: "[data-testid=bot-pill]" },
-      { sleep: 600 },
-      { eval: `(() => { if (document.querySelector('[data-testid=details-drawer] [data-testid=details-usage]')) return 'open'; ${q("[data-testid=bot-pill]")}?.click(); return 'opened'; })()` },
-      { waitFor: "[data-testid=details-drawer] [data-testid=details-usage]" },
-      { eval: `(() => { const more = document.querySelector('[data-testid=details-drawer] [data-testid=details-more]'); if (more && !more.hasAttribute('data-open')) more.querySelector('[data-testid=details-more-toggle]')?.click(); return true; })()` },
+      { waitFor: usageRow },
       { sleep: 700 },
-      { eval: `(() => { if (document.querySelector('[data-testid=usage-tokens]')) return 'shown'; document.querySelector('[data-testid=details-drawer] [data-testid=details-usage]')?.click(); return 'clicked'; })()` },
+      { eval: `(() => { if (document.querySelector('[data-testid=usage-tokens]')) return 'shown'; ${q(usageRow)}?.click(); return 'clicked'; })()` },
       { waitFor: "[data-testid=usage-tokens]" },
     ]),
   ]);
-  check("U: the details pane shows the reply's tokens", typeof usage.get("u.subtitle") === "string" && !/^—/.test(String(usage.get("u.tokens") ?? "—").replace(/^Tokens/, "")), { row: usage.get("u.row"), tokens: usage.get("u.tokens") });
+  check("U: Bot settings › usage shows the reply's tokens", typeof usage.get("u.subtitle") === "string" && !/^—/.test(String(usage.get("u.tokens") ?? "—").replace(/^Tokens/, "")), { row: usage.get("u.row"), tokens: usage.get("u.tokens") });
+  }
+  // The fresh start's model: the one that replied in this chat, else the lightest listed.
+  const freshModel = u?.run.model ?? lightestModel(codex?.models ?? []);
 
   // M. the chat on a model the provider refuses: the run fails at once, the chat says so.
   const bad = real
-    ? (codex?.models.find((model) => model.slug === values["bad-model"])?.slug ?? null)
+    ? skipU
+      ? values["bad-model"]!
+      : (codex?.models.find((model) => model.slug === values["bad-model"])?.slug ?? null)
     : (codex?.models.find((model) => model.slug !== small.slug && model.slug !== "default")?.slug ?? null);
-  check(`M: codex-bots lists ${real ? values["bad-model"] : "another model"}`, bad !== null, codex?.models.map((model) => model.slug));
+  check(skipU ? `M: refuses ${bad} (not listed: the provider can't know it)` : `M: codex-bots lists ${real ? values["bad-model"] : "another model"}`, bad !== null, codex?.models.map((model) => model.slug));
   if (bad === null) throw new Error("no model for M");
   if (!real) refused.add(bad);
   await withT3Script(t3(), (client) => client.setThreadModel(threadId, { instanceId: CODEX_BOTS_INSTANCE_ID, model: bad }));
@@ -326,14 +334,59 @@ try {
     ...pairing(),
     { goto: `${web}/bots/${slug}` },
     { waitFor: "[data-testid=composer]" },
-    until("m.card", `(() => { const b = ${q("[data-testid=model-switch]")}; return b ? b.textContent : false; })()`, 20_000),
+    until("m.card", `(() => { const b = ${q("[data-testid=model-start-fresh]")}; return b ? b.textContent : false; })()`, 20_000),
+    probe("m.switch", `${q("[data-testid=model-switch]")} !== null`),
     probe("m.text", `${q("[data-testid=chat-feed]")}?.innerText?.slice(-1200) ?? null`),
     ...shots(`codex-model-card${real ? "-real" : ""}`),
   ]);
-  check("M: the chat shows the model card with a one-click switch", typeof card.get("m.card") === "string", { button: card.get("m.card"), text: card.get("m.text") });
-  // The switch offers the model that just replied in this chat, never the first listed (the priciest).
-  const ranName = codex?.models.find((model) => model.slug === u?.run.model)?.name ?? u?.run.model ?? null;
-  check("M: the switch offers the model that replied in this chat", ranName !== null && card.get("m.card") === `Switch to ${ranName}`, { button: card.get("m.card"), ran: u?.run.model });
+  check("M: the chat shows the model card with a one-click fresh start", typeof card.get("m.card") === "string", { button: card.get("m.card"), text: card.get("m.text") });
+  // It offers the model that just replied in this chat, never the first listed (the priciest).
+  const ranName = codex?.models.find((model) => model.slug === freshModel)?.name ?? freshModel ?? null;
+  check(`M: the fresh start offers ${u ? "the model that replied in this chat" : "the lightest model"}`, ranName !== null && card.get("m.card") === `Start fresh on ${ranName}`, { button: card.get("m.card"), offered: freshModel });
+  check("M: no switch of this chat is offered (Codex can't change its model)", card.get("m.switch") === false, card.get("m.switch"));
+
+  // F. Start fresh: a new chat on that model, the failed message in its composer, unsent; then sent.
+  const failedText = real ? "Reply with the single word: again" : "Say hello again.";
+  const fresh = await browse(
+    "F: start fresh",
+    [
+      ...pairing(),
+      { goto: `${web}/bots/${slug}` },
+      { waitFor: "[data-testid=model-start-fresh]" },
+      { sleep: 500 },
+      { click: "[data-testid=model-start-fresh]" },
+      until("f.chat", `/^\\/bots\\/${slug}\\/chats\\/.+/.test(location.pathname) ? location.pathname : false`, 20_000),
+      until("f.draft", `(() => { const v = ${q("[data-testid=composer-input]")}?.value; return typeof v === 'string' && v !== '' ? v : false; })()`, 20_000),
+      { sleep: 400 },
+      probe("f.before", `(${q("[data-testid=chat-feed]")}?.innerText ?? '').includes(${JSON.stringify(failedText)})`),
+      { click: "[data-testid=composer-input]" },
+      { press: "Enter" },
+      until("f.sent", `!${q("[data-testid=composer-input]")}?.value`, 10_000),
+      // The reply streams into this tab, no reload (stub: its text; real: the run ending).
+      until("f.live", `(() => { const t = ${q("[data-testid=chat-feed]")}?.innerText ?? ''; return ${real ? "/again/i.test(t.split('Reply with the single word: again').at(-1) ?? '') && !/Working/.test(t)" : "t.includes('Hello from the stub.') && !/Working/.test(t)"} ? t.slice(-300) : false; })()`, real ? 90_000 : 30_000),
+      probe("f.feed", `${q("[data-testid=chat-feed]")}?.innerText?.slice(-300) ?? null`),
+      ...shots(`codex-fresh${real ? "-real" : ""}`),
+    ],
+    90_000,
+  );
+  check("F: Start fresh opens a new chat of the Bot", typeof fresh.get("f.chat") === "string", fresh.get("f.chat"));
+  check("F: its composer holds the failed message, unsent", fresh.get("f.draft") === failedText && fresh.get("f.before") === false, { draft: fresh.get("f.draft"), sentBefore: fresh.get("f.before") });
+  check("F: the composer sent it", fresh.get("f.sent") === true);
+  // The reply, as the server has it: the new chat's run completed on the new model with a reply.
+  const freshThread = decodeURIComponent(String(fresh.get("f.chat") ?? "").split("/").at(-1) ?? "");
+  let freshRun: { status: string; model?: string | null } | undefined;
+  let freshReply: string | null = null;
+  for (const deadline = Date.now() + (real ? 120_000 : 60_000); freshThread !== "" && Date.now() < deadline; ) {
+    const view = await withT3Script(t3(), (client) => client.threadChat(freshThread));
+    freshRun = view.runs.at(-1);
+    freshReply = (view.items.findLast((item) => item.kind === "assistant" && !item.streaming) as { text?: string } | undefined)?.text ?? null;
+    if (freshRun?.status === "completed" && freshReply !== null) break;
+    await sleep(1000);
+  }
+  check("F: sending it gets a reply on the new model", freshRun?.status === "completed" && freshRun.model === freshModel && freshReply !== null && (real ? /again/i.test(freshReply) : freshReply === "Hello from the stub."), { run: freshRun?.status, model: freshRun?.model, reply: freshReply });
+  check("F: the sending tab shows the reply live", typeof fresh.get("f.live") === "string", fresh.get("f.live") || fresh.get("f.feed"));
+  const moved = await control.botState(slug);
+  check("F: the Bot is on that model now", moved.ok && (moved.value as { model?: string }).model === freshModel, moved.ok ? (moved.value as { model?: string }).model : moved);
   if (!real) check("after: only the stub answered (no model call)", stub.modelRequests().length > 0, stub.modelRequests().length);
 } catch (error) {
   check("run", false, error instanceof Error ? (error.stack ?? error.message) : String(error));

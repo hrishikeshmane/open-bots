@@ -21,6 +21,7 @@ import {
   reviewOptIns,
   safetyCheckNeedingLook,
   sandboxState,
+  serverLinksHomeNotice,
   settingsWarnings,
   type ControlProbe,
   type ReadinessCheck,
@@ -290,7 +291,12 @@ describe("readinessReport", () => {
     for (const report of [noSettings, notRegistered]) {
       for (const id of ["bots-instance", "bots-login"]) expect(byId(report, id)?.summary).not.toMatch(/claude-bots|instance|CLAUDE_CONFIG_DIR/);
     }
-    expect(byId(notRegistered, "bots-instance")?.summary).toBe("Your Bots aren't set up on the chat server yet.");
+    expect(byId(notRegistered, "bots-instance")?.summary).toBe("Your Bots aren't set up yet.");
+    // Settings › Providers before setup: no jargon or paths in the row (QA alpha.13, shot 10).
+    for (const report of [noSettings, notRegistered]) {
+      const row = byId(report, "bots-instance")!;
+      expect(`${row.title} ${row.summary} ${row.hint ?? ""}`).not.toMatch(/instance|chat server|~\/|\/\./);
+    }
     expect(byId(withoutControl, "control")).toMatchObject({ status: "warning", action: "pair-control", commands: ["npm run t3 -- pair --web-port 5177"] });
     expect(byId(withoutControl, "sandbox")).toMatchObject({ status: "unknown", blocking: true });
     // Without the launcher the sandbox cannot be verified: not ready, but not "failing" either.
@@ -589,10 +595,10 @@ describe("text generation warning", () => {
   it("titles it by what it is about: a missing instance fails titles, it doesn't move them (FI-09)", () => {
     const titled = (reason: string | null) =>
       settingsWarnings(devInfo({ textGeneration: { instanceId: "claude-bots", model: "claude-haiku-5-5", botsInstance: true, pinned: true, projectOverrides: [], warning: "w", reason: reason as never } })).find((entry) => entry.id === "text-generation")?.title;
-    expect(titled("missing")).toBe("Chat titles fail until the Bots instance is set up");
-    expect(titled("disabled")).toBe("Chat titles still run on the Bots instance, which is off");
-    expect(titled("unresolved")).toBe("Chat titles run on a model this host doesn't have");
-    for (const reason of ["falls-back", "unhardened", "project-overrides", null]) expect(titled(reason), String(reason)).toBe("Chat titles may run outside the Bots instance");
+    expect(titled("missing")).toBe("Chat titles wait until your Bots are set up");
+    expect(titled("disabled")).toBe("Chat titles still run on your Bots' Claude, which is off");
+    expect(titled("unresolved")).toBe("Chat titles run on a model this computer doesn't have");
+    for (const reason of ["falls-back", "unhardened", "project-overrides", null]) expect(titled(reason), String(reason)).toBe("Chat titles may run outside your Bots' Claude");
   });
 });
 
@@ -672,12 +678,75 @@ describe("the server's HOME", () => {
 });
 
 describe("the server's links to other machines and guest sharing", () => {
-  it("is an error line naming what is on, and quiet when both are off (security review of the .3841 bump)", () => {
-    const on = devInfo({ pinnedOff: { on: ["linkedEnvironmentsEnabled", "guestSharingEnabled"], warning: "The server's links … are on." } });
-    expect(settingsWarnings(on).find((entry) => entry.id === "server-links")).toMatchObject({ severity: "error", items: ["linkedEnvironmentsEnabled", "guestSharingEnabled"], detail: "The server's links … are on." });
-    expect(settingsWarnings(devInfo({ pinnedOff: { on: [], warning: null } })).some((entry) => entry.id === "server-links")).toBe(false);
-    expect(normalizeBotsProviderInfo({ pinnedOff: { on: ["guestSharingEnabled", 3], warning: "on" } }).pinnedOff).toEqual({ on: ["guestSharingEnabled"], warning: "on" });
-    expect(normalizeBotsProviderInfo({}).pinnedOff).toEqual({ on: [], warning: null });
+  const pinned = (fields: Record<string, unknown>) => okControl(devInfo({ sandbox: { available: true, missing: [], required: true, reported: true }, pinnedOff: { on: [], warning: null, ...fields } }));
+  const at = (iso: string) => `at ${iso.slice(11, 16)}`;
+
+  it("is a readiness error about the chat server, for every install, not a Claude settings line (QA alpha.12 P2)", () => {
+    const on = readinessReport(input({ control: pinned({ on: ["linkedEnvironmentsEnabled"], warning: "The server's links … are on." }) }));
+    expect(byId(on, "server-links")).toMatchObject({
+      group: "server",
+      status: "error",
+      blocking: false,
+      summary: "Another computer could reach your Bots' tools: OpenBots turns them off within a minute.",
+    });
+    // Bots still run (nothing to block), but Safety and the account menu say so.
+    expect(on.ready).toBe(true);
+    expect(safetyCheckNeedingLook(on)?.id).toBe("server-links");
+    expect(settingsWarnings(devInfo({ pinnedOff: { on: ["linkedEnvironmentsEnabled"], warning: "on" } })).some((entry) => entry.id === "server-links")).toBe(false);
+    // No Claude Bots at all (the fake agent, or Codex only): still there.
+    const noClaude = readinessReport(input({ bots: bots({ configured: false, enabled: false, authenticated: false, authStatus: "unknown" }), providers: [provider("fake", "acpRegistry")], control: pinned({ on: ["guestSharingEnabled"], warning: "on" }) }));
+    expect(byId(noClaude, "server-links")).toMatchObject({ status: "error", summary: "Someone outside could watch your chats: OpenBots turns it off within a minute." });
+  });
+
+  it("says when OpenBots last turned it back off (the last day), and is gone when nothing happened", () => {
+    const after = readinessReport(input({ formatTime: at, control: pinned({ lastTurnedOffAt: "2026-10-29T11:59:00.000Z", lastKeys: ["linkedEnvironmentsEnabled", "guestSharingEnabled"], turnedOffLastHour: 1 }) }));
+    expect(byId(after, "server-links")).toMatchObject({ status: "error", summary: "Another computer could reach your Bots' tools and someone outside could watch your chats: OpenBots turned them off again at 11:59." });
+    expect(byId(after, "server-links")?.hint).toMatch(/server's own settings/);
+    expect(byId(readinessReport(input({ control: pinned({}) })), "server-links")).toBeUndefined();
+    expect(byId(readinessReport(input()), "server-links")).toBeUndefined();
+  });
+
+  it("agrees in number like the launcher's words and names both when both are on (review S1)", () => {
+    const of = (fields: Record<string, unknown>) => byId(readinessReport(input({ formatTime: at, control: pinned(fields) })), "server-links");
+    expect(of({ on: ["linkedEnvironmentsEnabled"], warning: "on" })).toMatchObject({ title: "Links to other machines", summary: "Another computer could reach your Bots' tools: OpenBots turns them off within a minute." });
+    expect(of({ on: ["guestSharingEnabled"], warning: "on" })?.summary).toBe("Someone outside could watch your chats: OpenBots turns it off within a minute.");
+    const both = of({ lastTurnedOffAt: "2026-10-29T11:59:00.000Z", lastKeys: ["linkedEnvironmentsEnabled", "guestSharingEnabled"], turnedOffLastHour: 1 });
+    expect(both).toMatchObject({
+      title: "Links to other machines and guest sharing",
+      summary: "Another computer could reach your Bots' tools and someone outside could watch your chats: OpenBots turned them off again at 11:59.",
+    });
+    expect(both?.hint).toMatch(/^Something turned links to your other machines and guest sharing on in the server's own settings\. Leave them off there; OpenBots keeps them off either way\.$/);
+    const home = devInfo({ pinnedOff: { on: [], warning: null, lastTurnedOffAt: "2026-10-29T11:59:00.000Z", lastKeys: ["linkedEnvironmentsEnabled"], turnedOffLastHour: 3 } });
+    expect(serverLinksHomeNotice(home, 0)).toBe("Links to other machines keep turning back on: OpenBots turned them off 3 times in the last hour.");
+  });
+
+  it("a pin that fails says restart OpenBots, and reaches Home after about 2 minutes on (review S3)", () => {
+    const since = "2026-10-29T12:00:00.000Z";
+    const failing = { on: ["guestSharingEnabled"], warning: "on", pinFailingSince: since };
+    const row = byId(readinessReport(input({ control: pinned(failing) })), "server-links");
+    expect(row).toMatchObject({ status: "error", summary: "Someone outside could watch your chats: OpenBots couldn't turn it off. Restart OpenBots." });
+    expect(row?.hint).toMatch(/Restart OpenBots/);
+    const info = devInfo({ pinnedOff: { lastTurnedOffAt: null, lastKeys: [], turnedOffLastHour: 0, ...failing } });
+    expect(serverLinksHomeNotice(info, Date.parse(since) + 60_000)).toBeNull();
+    expect(serverLinksHomeNotice(info, Date.parse(since) + 2 * 60_000)).toBe("Guest sharing is on and OpenBots couldn't turn it off: restart OpenBots.");
+    const links = devInfo({ pinnedOff: { warning: null, lastTurnedOffAt: null, lastKeys: [], turnedOffLastHour: 0, on: ["linkedEnvironmentsEnabled"], pinFailingSince: since } });
+    expect(serverLinksHomeNotice(links, Date.parse(since) + 3 * 60_000)).toBe("Links to other machines are on and OpenBots couldn't turn them off: restart OpenBots.");
+    // Off again (the setting no longer on): no longer failing words.
+    expect(byId(readinessReport(input({ control: pinned({ pinFailingSince: since }) })), "server-links")).toBeUndefined();
+    expect(normalizeBotsProviderInfo({ pinnedOff: { on: [], pinFailingSince: since } }).pinnedOff?.pinFailingSince).toBe(since);
+  });
+
+  it("reaches Home only when it keeps coming back: 3 times in an hour", () => {
+    const info = (count: number) => devInfo({ pinnedOff: { on: [], warning: null, lastTurnedOffAt: "2026-10-29T11:59:00.000Z", lastKeys: ["guestSharingEnabled"], turnedOffLastHour: count } });
+    expect(serverLinksHomeNotice(info(2), 0)).toBeNull();
+    expect(serverLinksHomeNotice(info(3), 0)).toBe("Guest sharing keeps turning back on: OpenBots turned it off 3 times in the last hour.");
+    expect(serverLinksHomeNotice(null, 0)).toBeNull();
+  });
+
+  it("reads an older launcher's answer as nothing turned off", () => {
+    expect(normalizeBotsProviderInfo({ pinnedOff: { on: ["guestSharingEnabled", 3], warning: "on" } }).pinnedOff).toEqual({ on: ["guestSharingEnabled"], warning: "on", lastTurnedOffAt: null, lastKeys: [], turnedOffLastHour: 0, pinFailingSince: null });
+    expect(normalizeBotsProviderInfo({}).pinnedOff).toEqual({ on: [], warning: null, lastTurnedOffAt: null, lastKeys: [], turnedOffLastHour: 0, pinFailingSince: null });
+    expect(normalizeBotsProviderInfo({ pinnedOff: { on: [], lastTurnedOffAt: "2026-10-29T11:59:00.000Z", lastKeys: ["linkedEnvironmentsEnabled"], turnedOffLastHour: 2 } }).pinnedOff).toMatchObject({ lastTurnedOffAt: "2026-10-29T11:59:00.000Z", lastKeys: ["linkedEnvironmentsEnabled"], turnedOffLastHour: 2 });
   });
 });
 

@@ -15,7 +15,8 @@
  */
 import { agentFoldSummary, quoteOf, REACTIONS, reactionKey, senderAuthor, splitQuote, withoutEnvelopeTags, type BotFeedRow, type Reaction } from "@open-bots/bot-kit/chat";
 import { splitFileTrailers } from "@open-bots/bot-kit/files";
-import { AssistantBody, UserBubble } from "@open-bots/bot-ui/chat/FeedRows";
+import { AssistantBody, BotReactionPill, UserBubble } from "@open-bots/bot-ui/chat/FeedRows";
+import type { MarkdownMention } from "@open-bots/bot-ui/markdown/BotMarkdown";
 import { MessageToolbar, QuoteCard, ReactionPill, ReactionRow, type MessageTime } from "@open-bots/bot-ui/chat/MessageActions";
 import { Drawer, DrawerContent, DrawerHandle, DrawerPopup, DrawerTitle } from "@open-bots/bot-ui/components/drawer";
 import { toast } from "~/lib/toast";
@@ -191,8 +192,18 @@ type UserRow = Extract<BotFeedRow, { kind: "user" }>;
 type AssistantRow = Extract<BotFeedRow, { kind: "assistant" }>;
 
 /** Your message: quote, text, file cards, reaction and actions. */
-export function UserMessage(props: { readonly row: UserRow; readonly environmentId: EnvironmentId; readonly onRetry: (() => void) | undefined; readonly onDelete?: (() => void) | undefined; readonly last: boolean }) {
+export function UserMessage(props: {
+  readonly row: UserRow;
+  readonly environmentId: EnvironmentId;
+  readonly onRetry: (() => void) | undefined;
+  readonly onDelete?: (() => void) | undefined;
+  readonly last: boolean;
+  /** The chat's Bot: its 👍 on this message (`row.reaction`) names it. */
+  readonly botName: string;
+}) {
   const { row } = props;
+  // The Bot's 👍 pops in only when it lands while you watch: a row that mounted with it (history) shows it still.
+  const [mountedBare] = useState(() => row.reaction === undefined);
   const actions = use(MessageActionsContext);
   const files = useUserFiles(row.text);
   const split = splitQuote(files.text);
@@ -249,6 +260,7 @@ export function UserMessage(props: { readonly row: UserRow; readonly environment
         ) : undefined
       }
       attribution={row.channel === undefined ? row.attribution : null}
+      badge={row.reaction ? <BotReactionPill animate={mountedBare} corner={reaction ? "left" : "right"} emoji={row.reaction.emoji} name={props.botName} /> : undefined}
       error={row.error}
       footer={reaction ? <YourReaction align="end" emoji={reaction} reactionKey={key} /> : undefined}
       holdProps={hold}
@@ -292,7 +304,13 @@ export function UserMessage(props: { readonly row: UserRow; readonly environment
 }
 
 /** The Bot's reply: text (folded when long and not the newest), file cards, reaction and actions. */
-export function ReplyMessage(props: { readonly row: AssistantRow; readonly environmentId: EnvironmentId; readonly newest: boolean }) {
+export function ReplyMessage(props: {
+  readonly row: AssistantRow;
+  readonly environmentId: EnvironmentId;
+  readonly newest: boolean;
+  /** The Bots of the "Messages from …" caption above (`row.mentions` with their faces). */
+  readonly mentions?: ReadonlyArray<MarkdownMention> | undefined;
+}) {
   const { row } = props;
   const actions = use(MessageActionsContext);
   // Decided once: the reply you just got stays open; a long older one folds.
@@ -315,7 +333,7 @@ export function ReplyMessage(props: { readonly row: AssistantRow; readonly envir
   return (
     // Bled 10px into the gutter, so the ring a quote's jump draws has room around the text.
     <div {...hold} className="group/message relative -mx-2.5 -my-1.5 rounded-xl px-2.5 py-1.5" data-message-target="">
-      <AssistantBody collapsible={collapsible} streaming={row.streaming} text={row.text} />
+      <AssistantBody collapsible={collapsible} mentions={props.mentions} streaming={row.streaming} text={row.text} />
       <OutFileCards streaming={row.streaming} text={row.text} />
       {reaction ? (
         <div className="mt-1.5">

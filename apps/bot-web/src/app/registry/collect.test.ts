@@ -37,6 +37,21 @@ describe("collectFeatures", () => {
     ).toThrow(RegistryError);
   });
 
+  it("orders Bot settings pages across features and rejects two with one id", () => {
+    const page = (id: string, order: number) => ({ id, order, title: id, icon: Noop, component: Noop });
+    const registry = collectFeatures({
+      "./a/register.ts": { default: defineFeature({ id: "a", botSettings: [page("rules", 20), page("profile", 10)] }) },
+      "./b/register.ts": { default: defineFeature({ id: "b", botSettings: [page("apps", 30)] }) },
+    });
+    expect(registry.botSettings.map((entry) => entry.id)).toEqual(["profile", "rules", "apps"]);
+    expect(() =>
+      collectFeatures({
+        "./a/register.ts": { default: defineFeature({ id: "a", botSettings: [page("rules", 20)] }) },
+        "./b/register.ts": { default: defineFeature({ id: "b", botSettings: [page("rules", 30)] }) },
+      }),
+    ).toThrow(RegistryError);
+  });
+
   it("requires the feature id to match its folder", () => {
     expect(() => collectFeatures({ "./roster/register.ts": { default: defineFeature({ id: "bots" }) } })).toThrow(/folder name "roster"/);
   });

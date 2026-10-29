@@ -411,4 +411,11 @@ describe("the computer's scopes and checks", () => {
     assert.ok(SHOT_NAME.test("toolu_01ABC.jpg"));
     assert.ok(!SHOT_NAME.test("../a.jpg"));
   });
+
+  it("offSince: when it was turned off, only while it is off", () => {
+    const at = "2026-10-29T06:00:00.000Z";
+    assert.equal(computerView({ enabled: false }, [], { offSince: at }).offSince, at);
+    assert.equal(computerView({ enabled: true }, [], { offSince: at }).offSince, null);
+    assert.equal(computerView({ enabled: false }, []).offSince, null);
+  });
 });

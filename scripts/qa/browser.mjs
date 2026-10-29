@@ -22,6 +22,7 @@
 //   reports none, so hover-gated styles and motion never apply
 //   {"cpuThrottle": 4} (Emulation.setCPUThrottlingRate; 1 is off)
 //   {"playbackRate": 0.1} (every CSS transition, animation and Element.animate() at that speed)
+//   {"hover": selector} (the mouse moves to its centre; with --fine-pointer, hover styles apply)
 //   {"touch": true|false} (touch emulation) | {"tap": selector} (a touch tap at its centre; the
 //   finger stays down 60 ms, or "holdMs": 700 for a long press) | {"pen": selector} (a stylus press
 //   there, pointerType "pen", with the same "holdMs")
@@ -345,6 +346,10 @@ async function step(action) {
     await page("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 1, radiusX: 4, radiusY: 4, force: 1 }] });
     await new Promise((resolve) => setTimeout(resolve, action.holdMs ?? 60));
     await page("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } else if (action.hover) {
+    await waitFor(action.hover);
+    const { x, y } = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(action.hover)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await page("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
   } else if (action.pen) {
     // A stylus press at the centre (pointer events with pointerType "pen"), held 60 ms or `holdMs`.
     await waitFor(action.pen);

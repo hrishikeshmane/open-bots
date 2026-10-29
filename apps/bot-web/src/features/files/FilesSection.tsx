@@ -44,15 +44,13 @@ function Files(props: { readonly bot: DetailsBot }) {
   const closeSheet = () => {
     if (shell.mode !== "desktop") shell.setDetailsOpen(false);
   };
-  // Quiet at rest (simplify §0): no files either way, no section; the chat's + and a reply's links make the first.
-  const none = (list: FilesList) => list.status === "ready" && list.files.length === 0;
-  if (none(out.list) && (phone || none(inbox.list))) return null;
+  // A page of Bot settings now (shell design §5), so it says when there is nothing yet instead of going blank.
   return (
     <PaneSection
       data-testid="details-files"
       headerAction={
         <Link
-          className="text-xs text-muted-foreground hover:text-foreground max-md:inline-flex max-md:min-h-11 max-md:items-center"
+          className="text-xs text-muted-foreground hover:text-foreground max-md:-my-2 max-md:inline-flex max-md:min-h-11 max-md:items-center"
           data-testid="files-view-all"
           onClick={closeSheet}
           params={{ slug }}

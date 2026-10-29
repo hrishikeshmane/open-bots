@@ -11,7 +11,7 @@ run OpenBots on their own sign-in. This is not legal advice: read the
 
 **What does it cost?**
 OpenBots is free. Bots spend your plan's limits (or your API or Bedrock bill), and routines add up.
-**Settings › Providers** shows your plan's usage. Each Bot's panel shows its real token counts and
+**Settings › Providers** shows your plan's usage. Each Bot's settings (**Notifications and usage**) show its real token counts and
 an estimated share of your plan window (an estimate, not a bill).
 
 **Does it work when my computer is off or asleep?**
@@ -30,11 +30,13 @@ No. One owner per install. To share a Bot, export it as an `.openbots.json` file
 secrets). Importing one shows a preview first, and it arrives with routines paused and no apps.
 
 **Can Bots talk to each other?**
-Yes. Through [handoffs](handoffs.md), one step at a time, with your OK. Or put 2 to 4 of them in a
+Yes. Through [handoffs](handoffs.md), one step at a time, with your OK. Or put 2 to 6 of them in a
 [room](rooms.md): one conversation where each answers in turn.
 
 **Is there a native phone app, a voice mode, or Slack and Telegram bridges?**
-No. The web app installs on your phone, and pushes come by Web Push or ntfy.
+No native app: the web app installs on your phone, and pushes come by Web Push or ntfy. Voice is
+dictation and read-aloud in the chat. A Bot can answer in a Slack DM or a Telegram chat
+([Channels](channels.md)); approvals still happen in the app.
 
 **Can I use the chat server's own web page?**
 It isn't part of OpenBots, and answering a Bot's approvals there skips OpenBots' checks. See

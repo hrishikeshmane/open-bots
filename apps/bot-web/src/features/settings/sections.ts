@@ -19,6 +19,7 @@ export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]["id"];
 
 /** Anchors inside a section → that section. */
 const ANCHORS: Readonly<Record<string, SettingsSectionId>> = {
+  "your-name": "general",
   "new-bots": "general",
   routines: "general",
   appearance: "general",

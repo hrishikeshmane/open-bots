@@ -10,6 +10,9 @@
 //       agent's: the skill says so), and with REFUSED unless the target is still the one the preview
 //       showed (--expect), exact (nothing stripped, masked or cut) and a command or file edit (an
 //       app's action is allowed in the app, where its card shows every field). Allow is Allow once.
+//       Then the owner types `allow` on this computer's terminal (/dev/tty, `ttyConfirm`): an agent
+//       passing the flag can't approve alone, and with no terminal (a script, an agent's pipe) it is
+//       REFUSED (allow it in the app).
 //       Questions and sign-ins are answered in the app.
 //   routines [--bot <slug>] [--json] | routines run <id>
 //       each Bot's routines (the digest's), and Run now for one of them.
@@ -17,6 +20,9 @@
 //       what the Bot did through connected apps (the hash-chained audit), newest first.
 
 import { createHash } from "node:crypto";
+import * as fs from "node:fs";
+import * as readline from "node:readline";
+import * as tty from "node:tty";
 
 /** The decisions `answer` takes, and what each sends (T3's words). */
 export const ANSWER_DECISIONS = Object.freeze({ allow: "accept", decline: "decline" });
@@ -31,6 +37,61 @@ export function answerRefusal({ decision, userApproved, expect = undefined }) {
     return { word: "USAGE", message: "nothing was sent: allow takes --expect <hash> from `openbots answer <card> --preview`, the target the owner said yes to" };
   }
   return null;
+}
+
+/** How long the terminal waits for the owner's typed `allow`. */
+export const CONFIRM_TIMEOUT_MS = 120_000;
+
+/**
+ * The owner's typed yes: `lines` (the card and its target) and a prompt on `output`, then one line
+ * from `input`. True only for exactly `allow`; false for anything else, end of input or the timeout.
+ */
+export function typedConfirm({ input, output, lines, timeoutMs = CONFIRM_TIMEOUT_MS }) {
+  return new Promise((resolve) => {
+    const rl = readline.createInterface({ input, output, terminal: false });
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      rl.close();
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    output.write(`${lines.join("\n")}\nType allow to allow this card once (anything else sends nothing): `);
+    rl.once("line", (line) => finish(line.trim() === "allow"));
+    rl.once("close", () => finish(false));
+  });
+}
+
+/**
+ * `typedConfirm` on this computer's terminal (`ttyPath`, /dev/tty): what an agent's stdin or argv
+ * can't fake. Null when there is no terminal to ask on (no controlling tty: a script, CI, an agent's
+ * pipe).
+ */
+export async function ttyConfirm(lines, { ttyPath = "/dev/tty", timeoutMs = CONFIRM_TIMEOUT_MS } = {}) {
+  let inFd;
+  let outFd;
+  try {
+    inFd = fs.openSync(ttyPath, "r");
+    outFd = fs.openSync(ttyPath, "w");
+  } catch {
+    if (inFd !== undefined) fs.closeSync(inFd);
+    return null;
+  }
+  if (!tty.isatty(inFd)) {
+    fs.closeSync(inFd);
+    fs.closeSync(outFd);
+    return null;
+  }
+  const input = new tty.ReadStream(inFd);
+  const output = new tty.WriteStream(outFd);
+  try {
+    return await typedConfirm({ input, output, lines, timeoutMs });
+  } finally {
+    input.destroy();
+    output.end();
+  }
 }
 
 /** The hash `--preview` prints and `--expect` passes back: the card and its exact target. */
@@ -85,6 +146,7 @@ const routineLine = (routine, when) => `  ${routine.title} (${routine.id})${rout
 export function createBotsCli(ctx) {
   const { values, positionals, say, die, api, withSession } = ctx;
   const write = ctx.write ?? ((text) => process.stdout.write(text));
+  const confirm = ctx.confirm ?? ttyConfirm;
   const bot = values.bot ?? null;
 
   async function answer() {
@@ -117,6 +179,11 @@ export function createBotsCli(ctx) {
       const refusal = allowRefusal(card);
       if (refusal !== null) die(refusal, "REFUSED");
       if (values.expect !== hash) die(`${card.botName}'s card is not the one the preview showed (its target changed, or the hash is another card's): preview it again`, "REFUSED");
+      // The flag is an agent's word too: the owner types the yes on this computer's terminal.
+      const shown = [`${card.botName}'s card …${card.requestId.slice(-12)} (${card.label})`, ...(card.target ? kit.targetLines(card.target) : [])];
+      const typed = await confirm(shown);
+      if (typed === null) die("nothing was sent: allow asks the owner to type it on this computer's terminal, and there is none here (allow it in the app)", "REFUSED");
+      if (typed !== true) die("nothing was sent: allow wasn't typed", "REFUSED");
     }
     say(`${values.decision === "allow" ? "allowing once" : "declining"}: ${card.botName}'s card …${card.requestId.slice(-12)} (${card.label})`);
     if (card.target) for (const line of kit.targetLines(card.target)) say(line);

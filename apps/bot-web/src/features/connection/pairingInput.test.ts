@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { loopbackUrl } from "../../connection/control";
+import { loopbackUrl, redeemLinkControl } from "../../connection/control";
 import { parsePairingInput } from "./pairingInput";
 
 describe("parsePairingInput", () => {
@@ -16,6 +16,34 @@ describe("parsePairingInput", () => {
     expect(parsed.pairingUrl).toContain("token=KA4TZEYL23NP");
     expect(parsed.pairingUrl).not.toContain("s3cret");
     expect(parsed.pairingUrl).not.toContain("controlToken");
+  });
+
+  it("takes the launcher's one-time ticket (what its links carry now) and strips it", () => {
+    const parsed = parsePairingInput(
+      "http://127.0.0.1:5177/pair?host=http%3A%2F%2F127.0.0.1%3A4773&control=http%3A%2F%2F127.0.0.1%3A4779#token=KA4TZEYL23NP&controlTicket=obt_ticket1",
+      "",
+    );
+    expect(parsed.kind === "link" && parsed.control).toEqual({ url: "http://127.0.0.1:4779", ticket: "obt_ticket1" });
+    expect(parsed.kind === "link" && parsed.pairingUrl).not.toContain("obt_ticket1");
+    expect(parsed.kind === "link" && parsed.pairingUrl).not.toContain("controlTicket");
+    expect(parsed.kind === "link" && parsed.pairingUrl).toContain("token=KA4TZEYL23NP");
+  });
+
+  it("swaps a ticket for the token once, and says to open a fresh link when it is refused", async () => {
+    const calls: Array<[string, string]> = [];
+    const redeem = async (url: string, ticket: string) => {
+      calls.push([url, ticket]);
+      return ticket === "obt_good" ? ({ ok: true, token: "master" } as const) : ({ ok: false, status: 410, error: "x", code: ticket === "obt_used" ? "ticket_used" : "ticket_expired" } as const);
+    };
+    expect(await redeemLinkControl({ url: "http://127.0.0.1:4779", ticket: "obt_good" }, "openbots open", redeem)).toEqual({ ok: true, control: { url: "http://127.0.0.1:4779", token: "master" } });
+    expect(calls).toEqual([["http://127.0.0.1:4779", "obt_good"]]);
+    const used = await redeemLinkControl({ url: "http://127.0.0.1:4779", ticket: "obt_used" }, "openbots open", redeem);
+    expect(used).toEqual({ ok: false, error: expect.stringMatching(/already used.*openbots open/) });
+    const expired = await redeemLinkControl({ url: "http://127.0.0.1:4779", ticket: "obt_old" }, "openbots open", redeem);
+    expect(expired).toEqual({ ok: false, error: expect.stringMatching(/expired.*openbots open/) });
+    // An older link's token needs no swap.
+    expect(await redeemLinkControl({ url: "http://127.0.0.1:4779", token: "t" }, "openbots open", redeem)).toEqual({ ok: true, control: { url: "http://127.0.0.1:4779", token: "t" } });
+    expect(calls).toHaveLength(3);
   });
 
   it("takes the control token from the query too, and strips it there", () => {

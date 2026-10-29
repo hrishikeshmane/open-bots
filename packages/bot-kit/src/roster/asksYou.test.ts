@@ -101,3 +101,37 @@ describe("asksYou: sentences, sign-offs dropped, the last one a direct ask (QA P
     expect(asksYou(undefined)).toBe(false);
   });
 });
+
+// QA 0.6.0-alpha.12 (handoffs-e2e 2r, the tab read "(2)"): a reply that hands a request to another
+// Bot asks you through its handoff card, which the ledger counts while it waits (`handoffs`). Its
+// prose ("Nothing goes out until you say so.") must not count again as a hand-back, and after Send
+// the Bot waits on the other Bot, not on you.
+describe("asksYou: a reply with a handoff block hands its step to the card", () => {
+  const prose = "Lisbon works best.\n\nI'll ask Inbox Concierge to draft the email to Ana. Nothing goes out until you say so.";
+  const block = '```openbots-handoff\n{"to": "inbox-concierge", "task": "Draft an email to Ana.", "reply": true}\n```';
+
+  it("the same prose asks you without the block (control)", () => {
+    expect(asksYou(prose)).toBe(true);
+  });
+
+  it("does not count with the block after it, before it, or cut off by a preview", () => {
+    expect(asksYou(`${prose}\n\n${block}`)).toBe(false);
+    expect(asksYou(`${block}\n\n${prose}`)).toBe(false);
+    expect(asksYou(`${prose}\n\n${block.slice(0, 40)}`)).toBe(false);
+  });
+
+  it("a handoff only shown inside another fence (a code block) is no card: the real hand-back still counts (review R1)", () => {
+    const ask = "Here is what a handoff looks like:";
+    const end = "Want me to send one to Inbox Concierge?";
+    for (const fence of ["````", "~~~"]) {
+      expect(asksYou(`${ask}\n\n${fence}markdown\n${block}\n${fence}\n\n${end}`)).toBe(true);
+    }
+    // A real one beside the quoted one still hands the step to its card.
+    expect(asksYou(`${ask}\n\n~~~\n${block}\n~~~\n\n${block}\n\n${end}`)).toBe(false);
+  });
+
+  it("other fenced blocks still leave the prose's ask", () => {
+    expect(asksYou(`${prose}\n\n\`\`\`json\n{"a": 1}\n\`\`\``)).toBe(true);
+    expect(asksYou(`${prose}\n\n\`\`\`openbots-handoff-notes\n{}\n\`\`\``)).toBe(true);
+  });
+});

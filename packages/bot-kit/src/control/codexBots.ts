@@ -34,6 +34,12 @@ export interface CodexBotsInfo {
   /** The `codex` T3 will run, as the last ensure found it (`wrapper`: not the native binary `$OPEN_BOTS_CODEX_NATIVE` names). */
   readonly codex: { readonly path: string; readonly realpath: string; readonly wrapper: boolean } | null;
   /**
+   * The host's native Codex setting (`OPEN_BOTS_CODEX_NATIVE`) gone stale, e.g. a version manager
+   * removed the version it names: `found` (OpenBots uses the newest one it could find; `note` says
+   * which) or not (`note` names the setting to fix). Null or absent while it runs or is unset.
+   */
+  readonly native?: CodexNativeSetting | null;
+  /**
    * The offline suite's last pass vs the installed Codex binary (launcher codexVerify.mjs):
    * `verified`, `changed` (an update since) or `unverified` (never passed here). Only `verified`
    * allows "Allow this session" on a Codex Bot's command.
@@ -65,6 +71,17 @@ export interface CodexBotsInfo {
     readonly lastReadAt: string | null;
     readonly lastUnread: { readonly at: string; readonly kind: string; readonly reason: string } | null;
   };
+}
+
+/** A stale native-binary setting, as the launcher resolved it (codexVerify.mjs codexNativeResolution). */
+export interface CodexNativeSetting {
+  readonly setting: string;
+  readonly found: boolean;
+  /** The version found, and the one the setting names (or its path), when known. */
+  readonly version: string | null;
+  readonly configured: string | null;
+  /** "Codex: using 0.166.0 (the configured 0.165.0 is gone)", or what to fix. */
+  readonly note: string;
 }
 
 /** What accepting a codex-bots approval would do (the adapter's gate refuses all but sandboxed / allowed). */
@@ -102,6 +119,17 @@ export function normalizeCodexBotsInfo(raw: unknown): CodexBotsInfo {
       .map((entry) => ({ name: entry.name, value: entry.value })),
     devWithCodex: typeof value.devWithCodex === "boolean" ? value.devWithCodex : null,
     codex: codex === null ? null : { path: str(codex.path), realpath: str(codex.realpath), wrapper: codex.wrapper === true },
+    native: (() => {
+      const native = isRecord(value.native) ? value.native : null;
+      if (native === null || typeof native.note !== "string" || native.note === "") return null;
+      return {
+        setting: str(native.setting, "OPEN_BOTS_CODEX_NATIVE"),
+        found: native.found === true,
+        version: typeof native.version === "string" ? native.version : null,
+        configured: typeof native.configured === "string" ? native.configured : null,
+        note: native.note,
+      };
+    })(),
     verified: (() => {
       const verified = isRecord(value.verified) ? value.verified : {};
       const stamp = isRecord(verified.stamp) ? verified.stamp : {};

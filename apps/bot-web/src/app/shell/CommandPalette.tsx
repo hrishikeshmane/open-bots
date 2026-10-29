@@ -18,7 +18,7 @@ import { parsePaletteQuery } from "@open-bots/bot-kit/search";
 import { useMemo, useState } from "react";
 
 import { registry } from "../../features";
-import { filterCommands, matchedGroups, type PaletteGroup, type PaletteItem } from "./paletteFilter";
+import { paletteGroups, type PaletteGroup, type PaletteItem } from "./paletteFilter";
 import type { PaletteSource, Command as RegistryCommand } from "../registry/types";
 import { useShell } from "./ShellContext";
 import { formatChord } from "./shortcuts";
@@ -37,7 +37,7 @@ function usePaletteSourceCommands(
 ): { readonly ranked: ReadonlyArray<RegistryCommand>; readonly matched: ReadonlyArray<RegistryCommand>; readonly statuses: ReadonlyArray<string> } {
   const perSource = registry.paletteSources.map((source) => ({
     source,
-    commands: source.useCommands(source.matchesQuery ? text : ""),
+    commands: source.useCommands(source.matchesQuery ? text : "", { messagesOnly }),
     status: source.useStatus ? source.useStatus(text, { messagesOnly }) : null,
   }));
   const namespace = (source: PaletteSource, command: RegistryCommand): RegistryCommand => {
@@ -113,7 +113,7 @@ function PaletteBody(props: { readonly query: string; readonly setQuery: (query:
   const parsed = useMemo(() => parsePaletteQuery(query), [query]);
   const { ranked, matched, statuses } = usePaletteSourceCommands(query.trim() !== "", parsed.text, parsed.messagesOnly);
   const groups = useMemo(
-    () => [...(parsed.messagesOnly ? [] : filterCommands(ranked, query, shell.commandContext)), ...matchedGroups(matched, shell.commandContext)],
+    () => paletteGroups(ranked, matched, { raw: query, messagesOnly: parsed.messagesOnly }, shell.commandContext),
     [ranked, matched, parsed.messagesOnly, query, shell.commandContext],
   );
   // Enter on a message result opens it (its chat, at the message); on a command it runs it.
@@ -165,22 +165,25 @@ function PaletteBody(props: { readonly query: string; readonly setQuery: (query:
             ))}
           </CommandList>
         )}
-        {groups.length > 0 && statuses.length > 0 ? (
-          <div className="px-3 pt-1 pb-3 text-xs text-muted-foreground" data-testid="palette-status">
-            {statuses.join(" · ")}
-          </div>
-        ) : null}
       </CommandPanel>
       <CommandFooter>
-        <KbdGroup>
-          <Kbd>↑</Kbd>
-          <Kbd>↓</Kbd>
-          <span>Navigate</span>
-        </KbdGroup>
-        <KbdGroup>
-          <Kbd>Enter</Kbd>
-          <span>{opensMessage ? "Open" : "Run"}</span>
-        </KbdGroup>
+        <div className="flex items-center gap-3">
+          <KbdGroup>
+            <Kbd>↑</Kbd>
+            <Kbd>↓</Kbd>
+            <span>Navigate</span>
+          </KbdGroup>
+          <KbdGroup>
+            <Kbd>Enter</Kbd>
+            <span>{opensMessage ? "Open" : "Run"}</span>
+          </KbdGroup>
+        </div>
+        {/* In the footer, so the list keeps its height while message results may still arrive below it (T3 #24343). */}
+        {groups.length > 0 && statuses.length > 0 ? (
+          <span className="min-w-0 truncate text-xs text-muted-foreground" data-testid="palette-status">
+            {statuses.join(" · ")}
+          </span>
+        ) : null}
       </CommandFooter>
     </Command>
   );

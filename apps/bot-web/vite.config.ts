@@ -15,6 +15,9 @@ const here = NodeFS.realpathSync(NodePath.dirname(fileURLToPath(import.meta.url)
 const repoRoot = NodePath.resolve(here, "..", "..");
 const pkg = JSON.parse(NodeFS.readFileSync(NodePath.join(here, "package.json"), "utf8")) as { version: string };
 const pin = JSON.parse(NodeFS.readFileSync(NodePath.join(repoRoot, "t3-pin.json"), "utf8")) as { tag: string };
+// The version About and CREATED_WITH show: `npm run pack -- --version V` builds under V
+// (OPEN_BOTS_WEB_VERSION, scripts/lib/webVersion.mjs), stamped in openbots-build.json.
+const appVersion = process.env.OPEN_BOTS_WEB_VERSION?.trim() || pkg.version;
 const port = Number(process.env.OPEN_BOTS_WEB_PORT ?? 5174);
 const defaultServerUrl = process.env.OPEN_BOTS_DEFAULT_SERVER_URL ?? "http://127.0.0.1:4773";
 // The T3 release this build expects (version-skew warning). QA can pretend another pin to
@@ -106,7 +109,7 @@ function openbotsServiceWorker(): Plugin {
       const placeholder = /(["'`])__OPENBOTS_SW_MANIFEST__\1/;
       if (!placeholder.test(worker.code)) return this.error("the service worker's manifest placeholder is missing");
       worker.code = worker.code.replace(placeholder, `(${JSON.stringify({ buildId, precache })})`);
-      this.emitFile({ type: "asset", fileName: "openbots-build.json", source: `${JSON.stringify({ buildId, precache: precache.length })}\n` });
+      this.emitFile({ type: "asset", fileName: "openbots-build.json", source: `${JSON.stringify({ buildId, precache: precache.length, version: appVersion })}\n` });
     },
   };
 }
@@ -126,7 +129,7 @@ export default defineConfig({
     dedupe: ["react", "react-dom"],
   },
   define: {
-    "import.meta.env.APP_VERSION": JSON.stringify(pkg.version),
+    "import.meta.env.APP_VERSION": JSON.stringify(appVersion),
     "import.meta.env.EXPECTED_T3_VERSION": JSON.stringify(expectedT3Version),
   },
   server: {

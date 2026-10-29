@@ -282,10 +282,30 @@ describe("the user's own Claude temp, and node in the hidden home (RC2-06, RC2-0
         fs.chmodSync(file, mode);
       }
       const paths = controlPaths(host.layout, { home: host.linkHome, env: { OPEN_BOTS_CODEX_NATIVE: trusted, OPEN_BOTS_CLAUDE_NATIVE: loose } });
-      assert.deepEqual(paths.nativeBinaryDirs, [path.dirname(trusted)]);
+      // A version layout: every version's dir, so the next one can't be planted either.
+      const tools = path.dirname(path.dirname(trusted));
+      assert.deepEqual(paths.nativeBinaryDirs, [tools]);
       const rules = managedRules(paths);
-      assert.ok(rules.sandboxDenyWrite.includes(path.dirname(trusted)));
+      assert.ok(rules.sandboxDenyWrite.includes(tools));
       assert.ok(!rules.sandboxDenyWrite.includes(path.dirname(loose)));
+      // The named version gone (an update): still the whole layout, the newest sibling in it.
+      const newer = path.join(tools, "1.1", "codex");
+      fs.mkdirSync(path.dirname(newer));
+      fs.writeFileSync(newer, "\x7fELF stand-in", { mode: 0o755 });
+      fs.rmSync(path.dirname(trusted), { recursive: true });
+      assert.deepEqual(controlPaths(host.layout, { home: host.linkHome, env: { OPEN_BOTS_CODEX_NATIVE: trusted } }).nativeBinaryDirs, [tools]);
+      // A version dir that is a link elsewhere: its target and still the whole layout (review).
+      const elsewhere = path.join(host.realHome, ".store", "codex-1.2");
+      fs.mkdirSync(elsewhere, { recursive: true });
+      fs.writeFileSync(path.join(elsewhere, "codex"), "\x7fELF stand-in", { mode: 0o755 });
+      fs.symlinkSync(elsewhere, path.join(tools, "1.2"));
+      assert.deepEqual(controlPaths(host.layout, { home: host.linkHome, env: { OPEN_BOTS_CODEX_NATIVE: path.join(tools, "1.2", "codex") } }).nativeBinaryDirs, [elsewhere, tools]);
+      // A Claude hint: Claude's installer's versions in the user's home are denied too (its last fallback).
+      const installer = path.join(host.realHome, ".local", "share", "claude", "versions");
+      fs.mkdirSync(installer, { recursive: true });
+      assert.ok(controlPaths(host.layout, { home: host.linkHome, env: { OPEN_BOTS_CLAUDE_NATIVE: path.join(host.realHome, "gone", "claude") } }).nativeBinaryDirs.includes(installer));
+      // A hint whose "version layout" would hold the home is never denied as one.
+      assert.deepEqual(controlPaths(host.layout, { home: host.linkHome, env: { OPEN_BOTS_CODEX_NATIVE: path.join(host.realHome, "9.9", "codex") } }).nativeBinaryDirs, []);
     } finally {
       host.cleanup();
     }

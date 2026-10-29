@@ -92,6 +92,17 @@ export function appsElsewhere(status: ExecutorStatus | null): { readonly kind: "
   return null;
 }
 
+/**
+ * The Bot's Apps row ahead of any app (Bot settings › Apps, the panel): why it has none yet. A
+ * computer that can't run apps says so in the same line Connect apps shows (QA alpha.13, shots
+ * 32 vs 35); else "Connect apps first" while apps aren't set up, and null once they are.
+ */
+export function connectAppsRowLine(status: ExecutorStatus | null): string | null {
+  const elsewhere = appsElsewhere(status);
+  if (elsewhere !== null) return elsewhere.line;
+  return status !== null && !status.configured ? "Connect apps first" : null;
+}
+
 /** `user@host` as typed in "Use another computer" (null: it can be sent; the launcher checks it again). */
 export function remoteHostProblem(raw: string): string | null {
   const value = raw.trim();

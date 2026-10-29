@@ -28,8 +28,11 @@ export interface RouteContext {
  * with the full path (/bots/$slug/memory); do not nest into routes you do not own.
  */
 
-/** Where a sidebar section renders. */
-export type SidebarSlot = "top" | "main" | "footer";
+/**
+ * Where a sidebar section renders. `account`: a row of the account menu (the owner row's popover on
+ * desktop and tablet, the phone's account sheet), between Providers and Appearance.
+ */
+export type SidebarSlot = "top" | "main" | "footer" | "account";
 
 export interface SidebarSection {
   /** Unique across features, e.g. "roster.bots". */
@@ -42,6 +45,8 @@ export interface SidebarSection {
 
 export interface DetailsSectionProps {
   readonly selection: ShellSelection;
+  /** "panel": in the Bot panel (its compact form); unset: a page of Bot settings. */
+  readonly variant?: "panel";
 }
 
 export interface DetailsSection {
@@ -56,6 +61,20 @@ export interface DetailsSection {
   readonly bare?: boolean;
   /** Render only when this returns true for the current selection (default: always). */
   readonly when?: (selection: ShellSelection) => boolean;
+  readonly component: ComponentType<DetailsSectionProps>;
+}
+
+/**
+ * A page of "{Name} settings" (shell design §5), the route modal at `/bots/$slug/edit?section=<id>`
+ * (features/bots/BotSettingsPage.tsx): the left nav lists them in `order`, each renders today's
+ * section component. `id` is the URL's `section` ("profile", "rules", "apps"…).
+ */
+export interface BotSettingsPage {
+  readonly id: string;
+  readonly order: number;
+  /** The nav row and the crumb ("Sales Outbound settings › Rules"). */
+  readonly title: string;
+  readonly icon: ComponentType<{ readonly className?: string }>;
   readonly component: ComponentType<DetailsSectionProps>;
 }
 
@@ -110,8 +129,12 @@ export interface PaletteSource {
    * these sources ("messages only").
    */
   readonly matchesQuery?: boolean;
-  readonly useCommands: (query: string) => ReadonlyArray<Command>;
-  /** A line under the list while the source works or has news ("Searching messages…"), else null. */
+  readonly useCommands: (query: string, options: { readonly messagesOnly: boolean }) => ReadonlyArray<Command>;
+  /**
+   * A line in the palette's footer while the source works or has news ("Searching messages…"),
+   * else null: in the footer, so the list keeps its height while late results arrive (T3 #24343).
+   * With nothing listed it is the empty state instead.
+   */
   readonly useStatus?: (query: string, options: { readonly messagesOnly: boolean }) => string | null;
 }
 
@@ -193,6 +216,8 @@ export interface FeatureDefinition {
   readonly routes?: (context: RouteContext) => ReadonlyArray<AnyRoute>;
   readonly sidebar?: ReadonlyArray<SidebarSection>;
   readonly details?: ReadonlyArray<DetailsSection>;
+  /** Pages of a Bot's settings modal ("{Name} settings"). */
+  readonly botSettings?: ReadonlyArray<BotSettingsPage>;
   readonly commands?: ReadonlyArray<Command>;
   readonly toolbar?: ReadonlyArray<ToolbarItem>;
   readonly paletteSources?: ReadonlyArray<PaletteSource>;

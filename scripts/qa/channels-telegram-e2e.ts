@@ -33,7 +33,7 @@
 //
 //   node scripts/qa/channels-telegram-e2e.ts [--t3-port 4741 --control-port 4742 --web-port 5141] [--shots DIR] [--keep]
 //   --shots: the built app in a headless browser (needs apps/bot-web/dist): the connect sheet's pairing step
-//   at 1440, 700 (a drawer) and 1440 again (the step kept, QA M2 P3-6), and Ana's panel with her Telegram chat (P2-1).
+//   at 1440, 700 (a drawer) and 1440 again (the step kept, QA M2 P3-6), and Ana's settings › Chats with her Telegram chat (P2-1).
 import { execFileSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -211,33 +211,39 @@ async function sheetShots() {
   await page.goto(`${web}/settings#channels`);
 }
 
-/** Ana's panel with her Telegram chat: "Telegram · <time>" and Telegram's mark, in the list and the roster (QA M2 P2-1). */
+/** Base UI's menus open on pointer events, not a bare click(). */
+const press = (page: any, selector: string) =>
+  page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; const o = { bubbles: true, cancelable: true, button: 0, pointerType: 'mouse', isPrimary: true }; for (const [C, t] of [[PointerEvent, 'pointerdown'], [MouseEvent, 'mousedown'], [PointerEvent, 'pointerup'], [MouseEvent, 'mouseup'], [MouseEvent, 'click']]) el.dispatchEvent(new C(t, o)); return true; })()`);
+
+/** Ana's chats with her Telegram chat: "Telegram · <time>" and Telegram's mark, in Bot settings › Chats and the roster (QA M2 P2-1). */
 async function panelShots(chatId: string) {
   const page = await shotsPage();
-  await page.goto(`${web}/bots/ana`);
+  const row = `[data-testid=bot-settings] [data-testid=chat-row][data-thread='${chatId}']`;
+  // Chats live in "Ana settings" › Chats (/bots/ana/edit?section=chats), no longer the panel.
+  await page.goto(`${web}/bots/ana/edit?section=chats`);
   await page.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
-  const row = `[data-testid=chat-row][data-thread='${chatId}']`;
-  const visible = await page.waitFor(row, { timeout: 8_000 }).then(() => true, () => false);
-  // The Bot panel: the Bot's pill opens it (calm-shots does the same).
-  if (!visible) await page.click("[data-testid=bot-pill]").catch(() => page.click('[aria-label="Toggle details"]').catch(() => undefined));
   await page.waitFor(row, { timeout: 15_000 }).catch(async (error: Error) => {
     await snap(page, "panel-missing");
-    process.stdout.write(`panel: ${JSON.stringify(await page.evaluate(`[...document.querySelectorAll('[data-testid=chat-row]')].map((n) => [n.getAttribute('data-thread'), n.innerText.slice(0, 40)])`))}\n`);
+    process.stdout.write(`chats: ${JSON.stringify(await page.evaluate(`[...document.querySelectorAll('[data-testid=chat-row]')].map((n) => [n.getAttribute('data-thread'), n.innerText.slice(0, 40)])`))}\n`);
     throw error;
   });
   const seen = await page.evaluate(`(() => { const row = document.querySelector(${JSON.stringify(row)}); return { text: row?.innerText ?? null, mark: row?.querySelector('[data-surface]')?.getAttribute('data-surface') ?? null, roster: [...document.querySelectorAll('[data-testid=roster-surface]')].map((node) => node.getAttribute('data-surface')) }; })()`);
-  check("shots: Ana's panel names her Telegram chat Telegram, with Telegram's mark (QA M2 P2-1)", /\bTelegram · /u.test(String(seen.text)), seen);
+  check("shots: Ana's settings › Chats names her Telegram chat Telegram, with Telegram's mark (QA M2 P2-1)", /\bTelegram · /u.test(String(seen.text)), seen);
   check("shots: no Slack in the Telegram chat's row; the roster marks Telegram", !/Slack/u.test(String(seen.text)) && seen.mark === "telegram" && seen.roster.includes("telegram"), seen);
-  await snap(page, "ana-panel-telegram-1440-light");
-  // On a phone the panel is a sheet: the Bot's pill opens it.
+  await snap(page, "ana-chats-telegram-1440-light");
+  // On a phone: the header's title menu › All chats… opens the same page.
   await viewport(page, 390, 844);
   await page.goto(`${web}/bots/ana`);
-  await page.waitFor("[data-testid=bot-pill]", { timeout: 30_000 });
+  const title = "[data-testid=chat-phone-header] [data-testid=chat-title]";
+  await page.waitFor(title, { timeout: 30_000 });
   await sleep(600);
-  await page.click("[data-testid=bot-pill]");
+  await press(page, title);
+  const menu = await page.waitFor("[data-testid=title-menu] [data-testid=title-menu-all]", { timeout: 10_000 }).then(() => true, () => false);
+  await sleep(500);
+  if (menu) await press(page, "[data-testid=title-menu-all]");
   const phoneRow = await page.waitFor(row, { timeout: 15_000 }).then(() => true, () => false);
-  check("shots: on a phone the panel opens from the pill and lists the Telegram chat", phoneRow, null);
-  await snap(page, "ana-panel-telegram-390-light");
+  check("shots: on a phone the title menu's All chats… lists the Telegram chat", menu && phoneRow, { menu, phoneRow });
+  await snap(page, "ana-chats-telegram-390-light");
   await viewport(page, 1440);
 }
 

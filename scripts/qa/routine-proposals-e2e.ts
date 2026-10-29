@@ -8,7 +8,8 @@
 //     may have), each card with when, next runs, runs a day, and the exact prompt;
 //   - Create routine makes the routine through the routines path: T3 has it on the server's wall
 //     clock for 7:30 AM New York, the launcher keeps its zone and the card; after a reload the card
-//     says it was created; the details pane says "Weekdays · 7:30 AM", never the server's zone;
+//     says it was created; the panel's Routines row says "Weekdays 7:30 AM" and Bot settings ›
+//     Routines "Weekdays · 7:30 AM", never the server's zone;
 //   - a once reminder three minutes ahead runs once and the launcher pauses it after it ran;
 //   - markup in a proposal stays text; one that runs more than the cap can't be created.
 // Screenshots at 1440x900 and 390x844, dark.
@@ -185,22 +186,27 @@ try {
     cards("after-create"),
     { screenshot: path.join(out, "02-created-1440-dark.png") },
     // A reload: the cards remember what they made (the launcher's routine clock). The Bot panel
-    // (closed at rest, simplify-v04 change 1) opens from a stored open, for its Routines.
-    { eval: "localStorage.setItem('openbots:details-open', 'true'), 'noop'" },
+    // (closed at rest) opens from the header's toggle, for its compact Routines rows.
     { goto: `${web}/bots/${slug}` },
     { waitFor: "[data-testid=proposal-card]" },
     createdCount(2),
     { sleep: 800 },
     cards("after-reload"),
-    json("details", "return [...document.querySelectorAll('[data-testid=routine-row]')].map((row) => row.textContent);"),
-    json("zone-label", "return document.querySelector('[data-testid=routines-zone]')?.textContent ?? null;"),
     json("pwned", "return window.__pwned ?? null;"),
-    // Routines sit under the Bot panel's More fold (calm-ui §1.8): open it for the shot.
-    { eval: "document.querySelectorAll('[data-testid=details-more]:not([data-open]) [data-testid=details-more-toggle]').forEach((toggle) => toggle.click()), 'noop'" },
-    { sleep: 400 },
-    { eval: "document.querySelector('[data-testid=details-routines]')?.scrollIntoView({ block: 'center' }), 'noop'" },
-    { sleep: 500 },
+    { click: "[data-testid=chat-header] [data-testid=details-toggle]" },
+    { waitFor: "[data-testid=details-pane] [data-testid=routine-row]" },
+    waitFor("document.querySelectorAll('[data-testid=details-pane] [data-testid=routine-row]').length >= 2"),
+    { sleep: 600 },
+    json("panel", "return [...document.querySelectorAll('[data-testid=details-pane] [data-testid=routine-row]')].map((row) => row.textContent);"),
     { screenshot: path.join(out, "03-details-1440-dark.png") },
+    // Bot settings › Routines: the full rows and the zone label (only when the install's isn't this browser's).
+    { goto: `${web}/bots/${slug}/edit?section=routines` },
+    { waitFor: "[data-testid=bot-settings] [data-testid=routine-row]" },
+    waitFor("document.querySelectorAll('[data-testid=bot-settings] [data-testid=routine-row]').length >= 2"),
+    { sleep: 600 },
+    json("details", "return [...document.querySelectorAll('[data-testid=bot-settings] [data-testid=routine-row]')].map((row) => row.textContent);"),
+    json("zone-label", "return document.querySelector('[data-testid=bot-settings] [data-testid=routines-zone]')?.textContent ?? null;"),
+    { screenshot: path.join(out, "03b-settings-routines-1440-dark.png") },
     { viewport: [390, 844] },
     { goto: `${web}/bots/${slug}` },
     { waitFor: "[data-testid=proposal-card]" },
@@ -280,7 +286,9 @@ try {
   const again = entry?.source ? await control.claimProposal(entry.source) : null;
   check("another tab can't create the same card again (the launcher answers created)", again !== null && !again.ok && again.code === "created" && again.reason === morning?.id, again);
   const details = (seen.get("details") as Array<string> | undefined) ?? [];
-  check("the details pane says Weekdays · 7:30 AM on the owner's clock, never the server's zone", details.some((text) => text.includes("Weekdays · 7:30 AM")) && !details.some((text) => /\bUTC\b/.test(text)) && seen.get("zone-label") === null, { details, zone: seen.get("zone-label") });
+  check("Bot settings › Routines says Weekdays · 7:30 AM on the owner's clock, never the server's zone", details.some((text) => text.includes("Weekdays · 7:30 AM")) && !details.some((text) => /\bUTC\b/.test(text)) && seen.get("zone-label") === null, { details, zone: seen.get("zone-label") });
+  const panel = (seen.get("panel") as Array<string> | undefined) ?? [];
+  check("the panel's compact row says Weekdays 7:30 AM too, never the server's zone", panel.some((text) => text.includes("Morning brief") && text.includes("Weekdays 7:30 AM")) && !panel.some((text) => /\bUTC\b/.test(text)), panel);
   check("Settings shows the install's time zone", seen.get("settings-zone") === OWNER_ZONE, seen.get("settings-zone"));
 
   // The once reminder: T3 fires it at its time, the launcher pauses it after.

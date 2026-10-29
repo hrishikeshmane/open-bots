@@ -17,7 +17,8 @@
 //      scheduled fire the launcher's limits worker pauses the Bot's enabled routines with T3
 //      setEnabled(false), never the one the owner had paused;
 //   4. in headless Chrome: the quiet chip, the failure card, the plan-limit notice, the pause
-//      chip, the routine rows' markers, the "Paused automatic work" card; screenshots at desktop
+//      chip, the routine rows' markers (the panel's and Bot settings › Routines'), the "Paused
+//      automatic work" card, the day's count (Bot settings); screenshots at desktop
 //      and phone, light and dark; then "Raise to 26 and resume" (today's 2 plus 24, R3-010; T3 enables them again);
 //   5. a routine's command card nobody answers: declined after the dev wait (3 s), the one note
 //      sent into the run, and the routine's outcome names it;
@@ -66,6 +67,14 @@ const openbots = (...args: Array<string>) => execFileSync(process.execPath, [pat
 const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
 /** A command that may fail: its exit code and both outputs (a failure's status word is on stderr). */
 const openbotsTry = (...args: Array<string>) => spawnSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
+/**
+ * The owner at this computer's terminal: the command in a pseudo-terminal of its own (util-linux
+ * `script`), `typed` sent to it as keystrokes. Allow reads its typed yes from /dev/tty (botsCli
+ * `ttyConfirm`), never stdin; the terminal's output (stdout and stderr) comes back as `stdout`.
+ */
+const shellWord = (word: string) => `'${word.replace(/'/g, "'\\''")}'`;
+const openbotsAtTerminal = (typed: string, ...args: Array<string>) =>
+  spawnSync("script", ["-qec", [process.execPath, path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args].map(shellWord).join(" "), "/dev/null"], { encoding: "utf8", env, input: typed, maxBuffer: 16 * 1024 * 1024 });
 // The launcher's cached script session (15 min), read again every 10 (scoped ones are fresh each time).
 let cached: { readonly token: string; readonly at: number } | null = null;
 const t3 = (...scopes: Array<string>) => {
@@ -184,17 +193,23 @@ try {
   const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
   if (!link) throw new Error("no pairing link");
   const web = `http://127.0.0.1:${values["web-port"]}`;
-  const read = `JSON.stringify({
-    rows: [...document.querySelectorAll('[data-testid=routine-row]')].map((row) => [row.querySelector('b')?.textContent, row.dataset.marker, row.querySelector('[data-testid=routine-marker]')?.textContent]),
+  // The panel's compact rows (the name in a span) and Bot settings › Routines' full rows (the name in <b>).
+  const rowsOf = (scope: string) =>
+    `[...document.querySelectorAll('${scope} [data-testid=routine-row]')].map((row) => [(row.querySelector('b') ?? row.querySelector('span.truncate'))?.textContent, row.dataset.marker, row.querySelector('[data-testid=routine-marker]')?.textContent ?? null])`;
+  const read = (scope: string) => `JSON.stringify({
+    rows: ${rowsOf(scope)},
     chips: [...document.querySelectorAll('[data-testid=event-chip]')].map((chip) => [chip.dataset.chip ?? null, chip.textContent.replace(/\\s+/g, ' ').trim()]),
     errors: [...document.querySelectorAll('[data-testid=error-card]')].map((card) => card.textContent.replace(/\\s+/g, ' ').trim()),
     assistant: [...document.querySelectorAll('[data-testid=assistant-message]')].map((row) => row.textContent.trim()),
-    card: document.querySelector('[data-testid=limit-card]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null,
-    usage: document.querySelector('[data-testid=limits-usage]')?.textContent ?? null,
+    card: document.querySelector('${scope} [data-testid=limit-card]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null,
+    usage: document.querySelector('${scope} [data-testid=limits-usage]')?.textContent ?? null,
   })`;
-  const ready = "[data-testid=limit-card]";
-  // Routines sit under the Bot panel's More fold (calm-ui §1.8): open it (desktop pane or phone drawer), then scroll.
-  const toRoutines = { eval: "(async () => { document.querySelectorAll('[data-testid=details-more]:not([data-open]) [data-testid=details-more-toggle]').forEach((toggle) => toggle.click()); await new Promise((resolve) => setTimeout(resolve, 400)); document.querySelector('[data-testid=details-routines]')?.scrollIntoView({ block: 'start' }); return 'noop'; })()" };
+  const PANE = "[data-testid=details-pane]";
+  const DRAWER = "[data-testid=details-drawer]";
+  const SETTINGS = "[data-testid=bot-settings][data-section=routines]";
+  const ready = `${PANE} [data-testid=limit-card]`;
+  // Routines are in the Bot panel itself since G2 (no More fold); the day's count is Bot settings › Routines'.
+  const toRoutines = { eval: "(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); [...document.querySelectorAll('[data-testid=details-routines]')].find((section) => section.checkVisibility())?.scrollIntoView({ block: 'start' }); return 'noop'; })()" };
   // The .dark class too: after a switch to the phone viewport the emulated color scheme alone didn't take.
   const theme = (dark: boolean) => [{ dark }, { eval: `document.documentElement.classList.toggle('dark', ${dark}), 'noop'` }];
   const shots = (name: string) => [{ screenshot: path.join(out, `${name}-light.png`) }, ...theme(true), { sleep: 400 }, { screenshot: path.join(out, `${name}-dark.png`) }, ...theme(false), { sleep: 300 }];
@@ -212,31 +227,42 @@ try {
     { waitFor: "[data-chip=limit]" },
     { sleep: 1_000 },
     toRoutines,
-    { eval: read },
+    { eval: read(PANE) },
     ...shots("desktop"),
     { click: "[data-chip=quiet]" },
     { sleep: 500 },
     { eval: "JSON.stringify({ opened: document.querySelector('[data-chip=quiet]')?.getAttribute('aria-expanded'), steps: document.querySelectorAll('[data-testid=worked-toggle]').length })" },
     { click: "[data-chip=quiet]" },
     // The failed routine's dialog says why, though T3 called the run a success.
-    { click: `[data-testid=routine-row][data-routine-id='${gmail.id}']` },
+    { click: `${PANE} [data-testid=routine-row][data-routine-id='${gmail.id}']` },
     { waitFor: "[data-testid=routine-honest]" },
     { sleep: 400 },
     { eval: "JSON.stringify({ honest: document.querySelector('[data-testid=routine-honest]')?.textContent ?? null })" },
     { screenshot: path.join(out, "desktop-dialog-light.png") },
     { press: "Escape" },
     { sleep: 400 },
+    // Bot settings › Routines: the full rows, the card and the day's count.
+    { goto: `${web}/bots/${slug}/edit?section=routines` },
+    { waitFor: `${SETTINGS} [data-testid=limit-card]` },
+    { waitFor: `${SETTINGS} [data-testid=limits-usage]` },
+    { sleep: 800 },
+    { eval: read(SETTINGS) },
+    ...shots("desktop-settings-routines"),
     { viewport: [390, 844] },
+    // Load the chat again at 390, as a phone opens it (resized in place, headless Chrome can keep the desktop layout).
+    { goto: `${web}/bots/${slug}` },
+    { waitFor: "[data-testid=app-shell][data-layout=phone]" },
+    { waitFor: "[data-chip=limit]" },
     { sleep: 800 },
     ...shots("phone-chat"),
-    { click: "button[aria-label='Honest Bot profile']" },
-    { waitFor: ready },
+    { click: "[data-testid=chat-phone-header] [data-testid=details-toggle]" },
+    { waitFor: `${DRAWER} [data-testid=limit-card]` },
     { sleep: 800 },
     toRoutines,
     { sleep: 300 },
     ...shots("phone-details"),
-    { eval: read },
-    { click: "[data-testid=limit-raise]" },
+    { eval: read(DRAWER) },
+    { click: `${DRAWER} [data-testid=limit-raise]` },
     { sleep: 3_000 },
     { eval: "JSON.stringify({ card: !!document.querySelector('[data-testid=limit-card]'), error: document.querySelector('[data-testid=limit-error]')?.textContent ?? null })" },
   ];
@@ -251,22 +277,27 @@ try {
     fs.rmSync(stepsFile, { force: true });
   }
   check("the browser run finished", !report.error, report.error);
-  const [desktop, opened, dialog, phone, raised] = (report.evals ?? []).filter((value) => value !== "noop").map((value) => JSON.parse(value) as Record<string, unknown>);
-  const rowMarkers = Object.fromEntries(((desktop?.rows as Array<[string, string, string]>) ?? []).map(([title, marker, label]) => [title, `${marker}:${label}`]));
-  check("rows: Morning scan paused by the limit", rowMarkers["Morning scan"]?.startsWith("limit-paused:") === true, rowMarkers);
-  check("rows: Gmail check Failed (T3 said succeeded)", rowMarkers["Gmail check"] === "failed:Failed", rowMarkers);
-  check("rows: Weekly digest hit the plan limit", rowMarkers["Weekly digest"] === "limit:Plan limit", rowMarkers);
-  check("rows: Evening recap stays the owner's Paused", rowMarkers["Evening recap"] === "paused:Paused", rowMarkers);
-  check("rows: Heartbeat paused by the limit", rowMarkers["Heartbeat"]?.startsWith("limit-paused:") === true, rowMarkers);
+  const [desktop, opened, dialog, settings, phone, raised] = (report.evals ?? []).filter((value) => value !== "noop").map((value) => JSON.parse(value) as Record<string, unknown>);
+  const markersOf = (view: Record<string, unknown> | undefined) => Object.fromEntries(((view?.rows as Array<[string, string, string | null]>) ?? []).map(([title, marker, label]) => [title, `${marker}:${label}`]));
+  for (const [where, view] of [["panel rows", desktop], ["Bot settings rows", settings]] as const) {
+    const rowMarkers = markersOf(view);
+    check(`${where}: Morning scan paused by the limit`, rowMarkers["Morning scan"]?.startsWith("limit-paused:") === true, rowMarkers);
+    check(`${where}: Gmail check Failed (T3 said succeeded)`, rowMarkers["Gmail check"] === "failed:Failed", rowMarkers);
+    check(`${where}: Weekly digest hit the plan limit`, rowMarkers["Weekly digest"] === "limit:Plan limit", rowMarkers);
+    check(`${where}: Evening recap stays the owner's Paused`, rowMarkers["Evening recap"] === "paused:Paused", rowMarkers);
+    check(`${where}: Heartbeat paused by the limit`, rowMarkers["Heartbeat"]?.startsWith("limit-paused:") === true, rowMarkers);
+  }
   const chips = (desktop?.chips as Array<[string | null, string]>) ?? [];
   check("chat: a quiet chip, not the NO_REPLY text", chips.some(([tag, text]) => tag === "quiet" && /Morning scan: nothing new/.test(text)) && !((desktop?.assistant as Array<string>) ?? []).some((text) => text.includes("NO_REPLY")), chips);
   check("chat: the plan-limit notice is a neutral chip, never the Bot's answer", chips.some(([tag, text]) => tag === "plan-limit" && text.includes("Hit plan limit · resets 4:10pm")) && !((desktop?.assistant as Array<string>) ?? []).some((text) => text.includes("You've hit your session limit")), chips);
   check("chat: the failure card with its reason", ((desktop?.errors as Array<string>) ?? []).some((text) => text.includes("Gmail check failed") && text.includes("Gmail is disconnected")), desktop?.errors);
   check("chat: the pause chip", chips.some(([tag, text]) => tag === "limit" && text.startsWith("Paused automatic work:") && text.includes("2 runs today")), chips);
-  check("details: the limit card", typeof desktop?.card === "string" && (desktop.card as string).includes("Paused automatic work: 2 runs today") && (desktop.card as string).includes("Raise to 26 and resume"), desktop?.card);
+  check("panel: the limit card", typeof desktop?.card === "string" && (desktop.card as string).includes("Paused automatic work: 2 runs today") && (desktop.card as string).includes("Raise to 26 and resume"), desktop?.card);
+  check("Bot settings › Routines: the same limit card", typeof settings?.card === "string" && settings.card === desktop?.card, settings?.card);
   // The private launcher's own worker did the pausing, so the line has no "not enforced right now".
   const worker = overview.ok ? overview.value.worker.state : "unknown";
-  check(`details: the day's count (the launcher's worker ${worker})`, worker === "running" && desktop?.usage === "2 of 2 automatic runs today", desktop?.usage);
+  check(`Bot settings › Routines: the day's count (the launcher's worker ${worker})`, worker === "running" && settings?.usage === "2 of 2 automatic runs today", settings?.usage);
+  check("panel: no day's count line (it is Bot settings')", desktop?.usage === null, desktop?.usage);
   check("the quiet chip opens the run", opened?.opened === "true", opened);
   check("the failed routine's dialog says why", dialog?.honest === "Failed last time: Gmail is disconnected", dialog);
   check("phone details show the same card", typeof phone?.card === "string", phone?.card);
@@ -362,8 +393,11 @@ try {
   // The owner sees the preview (the exact target, its hash), says yes to THAT, and the send passes the hash back.
   const preview = JSON.parse(openbots("answer", second.requestId, "--preview", "--json")) as { expect: string; allowable: boolean; target: { text: string } | null };
   check("terminal: --preview shows the exact target and its hash, and sends nothing", preview.allowable === true && preview.target?.text === second.target?.text && /^[0-9a-f]{16}$/.test(preview.expect) && digestNow().bots.find((bot) => bot.slug === slug)?.waiting.cards.some((entry) => entry.requestId === second.requestId) === true, preview);
-  const allowed = openbotsTry("answer", second.requestId, "--decision", "allow", "--user-approved", "--expect", preview.expect);
-  check("terminal: allow with --user-approved allows once, after printing its target", allowed.status === 0 && second.target !== null && allowed.stdout.indexOf(second.target.text.split("\n")[0]!) < allowed.stdout.indexOf("allowed once"), { stdout: allowed.stdout, stderr: allowed.stderr });
+  // The agent's flag alone, with no terminal to type on: nothing is sent (the owner types the yes).
+  const untyped = openbotsTry("answer", second.requestId, "--decision", "allow", "--user-approved", "--expect", preview.expect);
+  check("terminal: allow with no terminal to type on sends nothing (REFUSED)", untyped.status === 1 && /\[openbots\] REFUSED: /.test(untyped.stderr) && untyped.stdout === "", untyped.stderr);
+  const allowed = openbotsAtTerminal("allow\n", "answer", second.requestId, "--decision", "allow", "--user-approved", "--expect", preview.expect);
+  check("terminal: allow with --user-approved, typed at the terminal, allows once after printing its target", allowed.status === 0 && second.target !== null && allowed.stdout.indexOf(second.target.text.split("\n")[0]!) < allowed.stdout.indexOf("allowed once"), { stdout: allowed.stdout, stderr: allowed.stderr });
   const accepted = await waitUntil("the allowed card", async () => {
     const chat = await withT3Script(t3(), (client) => client.threadChat(threadId));
     return chat.requests.find((request) => request.id === second.requestId && request.decision === "accept") ?? null;

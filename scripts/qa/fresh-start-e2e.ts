@@ -318,21 +318,22 @@ try {
     { sleep: 1_200 },
     json("new-home", "return { hint: document.querySelector('[data-testid=fresh-start-hint]')?.textContent ?? null, empty: document.querySelector('[data-testid=chat-empty]') !== null, ring: document.querySelector('[data-testid=context-ring]') !== null, path: location.pathname };"),
     { screenshot: path.join(out, "10-new-home-1440-dark.png") },
-    // The Bot panel's Chats: the home chat's menu, the earlier one "Before <day>" with no Delete.
-    { eval: "localStorage.setItem('openbots:details-open', 'true'), 'noop'" },
-    { goto: `${web}/bots/${slug}` },
-    { waitFor: "[data-testid=details-chats]" },
+    // Bot settings › Chats (Chats left the panel, shell design §5): the home chat's menu, the
+    // earlier one "Before <day>" with no Delete.
+    { goto: `${web}/bots/${slug}/edit?section=chats` },
+    { waitFor: "[data-testid=bot-settings][data-section=chats] [data-testid=details-chats]" },
+    waitFor("document.querySelectorAll('[data-testid=bot-settings] [data-testid=details-chats] [data-testid=chat-row]').length >= 2"),
     { sleep: 1_000 },
-    { eval: "document.querySelector('[data-testid=details-chats]')?.scrollIntoView({ block: 'center' }), 'noop'" },
-    json("chats", "return [...document.querySelectorAll('[data-testid=details-chats] [data-testid=chat-row]')].map((row) => ({ home: row.hasAttribute('data-home'), thread: row.getAttribute('data-thread'), text: row.textContent }));"),
-    { click: "[data-testid=home-chat-menu]" },
+    { eval: "document.querySelector('[data-testid=bot-settings] [data-testid=details-chats]')?.scrollIntoView({ block: 'center' }), 'noop'" },
+    json("chats", "return [...document.querySelectorAll('[data-testid=bot-settings] [data-testid=details-chats] [data-testid=chat-row]')].map((row) => ({ home: row.hasAttribute('data-home'), thread: row.getAttribute('data-thread'), text: row.textContent }));"),
+    { click: "[data-testid=bot-settings] [data-testid=home-chat-menu]" },
     { sleep: 500 },
     json("home-menu", "return [...document.querySelectorAll('[role=menuitem]')].map((item) => item.textContent.trim());"),
     { screenshot: path.join(out, "11-chats-home-menu-1440-dark.png") },
     { press: "Escape" },
     ...theme(false),
     { sleep: 400 },
-    { eval: "[...document.querySelectorAll('[data-testid=details-chats] [data-testid=chat-row]')].find((row) => /Before/.test(row.textContent))?.querySelector('[data-testid=chat-menu]')?.click(), 'noop'" },
+    { eval: "[...document.querySelectorAll('[data-testid=bot-settings] [data-testid=details-chats] [data-testid=chat-row]')].find((row) => /Before/.test(row.textContent))?.querySelector('[data-testid=chat-menu]')?.click(), 'noop'" },
     { sleep: 500 },
     json("earlier-menu", "return [...document.querySelectorAll('[role=menuitem]')].map((item) => item.textContent.trim());"),
     { screenshot: path.join(out, "12-chats-earlier-menu-1440-light.png") },
@@ -352,7 +353,7 @@ try {
   check("the old chat is kept, unpinned and renamed Before <day>", oldRow !== undefined && oldRow.pinnedAt === null && /^Before \d{1,2} [A-Z][a-z]{2}$/.test(oldRow.title), oldRow && { title: oldRow.title, pinnedAt: oldRow.pinnedAt });
   check("the new chat is the Bot's, pinned", newRow !== undefined && newRow.projectId === projectId && newRow.pinnedAt !== null, newRow && { project: newRow.projectId, pinnedAt: newRow.pinnedAt });
   const chatsListed = (third.get("chats") as Array<{ home: boolean; thread: string; text: string }> | undefined) ?? [];
-  check("Chats lists the new home and the earlier one", chatsListed.some((row) => row.home && row.thread === newHomeId) && chatsListed.some((row) => row.thread === oldHome && /Before/.test(row.text)), chatsListed);
+  check("Bot settings › Chats lists the new home and the earlier one", chatsListed.some((row) => row.home && row.thread === newHomeId) && chatsListed.some((row) => row.thread === oldHome && /Before/.test(row.text)), chatsListed);
   const homeMenu = (third.get("home-menu") as Array<string> | undefined) ?? [];
   check("the home chat's menu has Tidy up and Start fresh…", homeMenu.includes("Tidy up") && homeMenu.includes("Start fresh…"), homeMenu);
   const earlierMenu = (third.get("earlier-menu") as Array<string> | undefined) ?? [];

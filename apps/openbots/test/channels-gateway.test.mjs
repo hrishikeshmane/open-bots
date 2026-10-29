@@ -76,6 +76,13 @@ function stateRoot(slack, { principal = true, pairing = null, lockDir = null, ..
 }
 
 /** Forks the gateway; collects its IPC messages and output. */
+/** Reload and wait for the gateway to say it re-read its files; a fixed sleep raced it under load. */
+async function reloadGateway(gateway) {
+  const before = gateway.messages.filter((message) => message?.type === "reloaded").length;
+  gateway.child.send({ type: "reload" });
+  await waitFor(() => gateway.messages.filter((message) => message?.type === "reloaded").length > before, "reloaded");
+}
+
 function startGateway(state) {
   const child = fork(GATEWAY, [state.configFile], { stdio: ["ignore", "pipe", "pipe", "ipc"] });
   const messages = [];
@@ -239,8 +246,7 @@ describe("channels gateway: inbound", () => {
     assert.ok(!JSON.stringify(state.journal()).includes("482913"));
     // The workspace is config.json's (re-read on reload): with T0OTHER configured, T0OTHER's code counts.
     writeManaged(state.channelsDir, ["config.json"], `${JSON.stringify({ version: 1, surfaces: { slack: { enabled: true, profile: "locked-down", team: { id: "T0OTHER", name: "Other" } } } })}\n`, { mode: 0o600 });
-    gateway.child.send({ type: "reload" });
-    await sleep(100);
+    await reloadGateway(gateway);
     slack.dm({ user: "U0EVIL", team: "T0OTHER", text: "482913" });
     slack.dm({ user: OWNER, text: "482913" });
     await waitFor(() => state.journal().length === 5, "five lines");
@@ -251,8 +257,7 @@ describe("channels gateway: inbound", () => {
     // installation's, whoever sent it), so a Slack Connect DM from another workspace carries it too. Team only.
     slack.grid({ enterpriseId: "E0ORG", install: false, users: { [OWNER]: "E0ORG" } });
     writeManaged(state.channelsDir, ["config.json"], `${JSON.stringify({ version: 1, surfaces: { slack: { enabled: true, profile: "locked-down", team: { id: "T0ACME", name: "Acme", enterpriseId: "E0ORG", enterpriseInstall: false } } } })}\n`, { mode: 0o600 });
-    gateway.child.send({ type: "reload" });
-    await sleep(100);
+    await reloadGateway(gateway);
     slack.dm({ user: "U0EVIL", team: "T0THEIRS", text: "482913" });
     slack.dm({ user: OWNER, team: "T0HOME", text: "482913" });
     await waitFor(() => state.journal().length === 7, "seven lines");
@@ -261,8 +266,7 @@ describe("channels gateway: inbound", () => {
     // An org-wide install: the organization counts, but the SENDER's (users.info), never the payload's.
     slack.grid({ enterpriseId: "E0ORG", install: true, users: { [OWNER]: "E0ORG", U0EVIL: "E0ELSE" } });
     writeManaged(state.channelsDir, ["config.json"], `${JSON.stringify({ version: 1, surfaces: { slack: { enabled: true, profile: "locked-down", team: { id: "T0ACME", name: "Acme", enterpriseId: "E0ORG", enterpriseInstall: true } } } })}\n`, { mode: 0o600 });
-    gateway.child.send({ type: "reload" });
-    await sleep(100);
+    await reloadGateway(gateway);
     slack.dm({ user: OWNER, team: "T0HOME", text: "482913" });
     slack.dm({ user: "U0EVIL", team: "T0THEIRS", text: "482913" });
     slack.dm({ user: "U0NOBODY", team: "T0THEIRS", text: "482913" });
@@ -321,20 +325,43 @@ describe("channels gateway: inbound", () => {
   });
 
   it("opens a second link on a disconnect warning and closes the old one after its hello: nothing lost", async () => {
-    const slack = await stub();
+    // Slack's own close of the warned link is ~10 s off: with the stub's 400 ms it came first under
+    // load, and "overlap" went to no link at all (the stub drops it; Slack would redeliver). The
+    // old link closing first is the next test's.
+    const slack = await stub({ graceMs: 60_000 });
     const state = stateRoot(slack);
     const gateway = startGateway(state);
     await gateway.running();
-    slack.dm({ user: OWNER, text: "before" });
+    const delivered = [];
+    const dm = (text) => delivered.push(slack.dm({ user: OWNER, text }).delivered);
+    dm("before");
     await waitFor(() => slack.acks.length === 1, "the first ack");
     slack.disconnectWarning();
-    slack.dm({ user: OWNER, text: "during" });
+    dm("during");
     await waitFor(() => slack.opens === 2, "a second connections.open");
-    slack.dm({ user: OWNER, text: "overlap" });
+    dm("overlap");
     await waitFor(() => slack.connections === 1 && slack.opens === 2, "the old link closed");
-    slack.dm({ user: OWNER, text: "after" });
+    dm("after");
+    assert.deepEqual(delivered, [true, true, true, true], "each went out on a live link");
     await waitFor(() => ownerLines(state).length === 4, "four owner lines");
     assert.deepEqual(ownerLines(state).map((line) => line.envelope.text), ["before", "during", "overlap", "after"]);
+    assert.ok(!gateway.messages.some((message) => message.type === "status" && message.state === "reconnecting"));
+    await gateway.stop();
+  });
+
+  it("opens one link, not two, when the old one closes before the replacement's hello", async () => {
+    // Under load the stub's grace ran out before the new link's hello: the close then started a
+    // second connect beside the replacement already opening (two live links, opens 3).
+    const slack = await stub({ graceMs: 0 });
+    const state = stateRoot(slack);
+    const gateway = startGateway(state);
+    await gateway.running();
+    slack.disconnectWarning();
+    await waitFor(() => slack.opens === 2 && slack.connections === 1, "the replacement link");
+    const sent = slack.dm({ user: OWNER, text: "after" });
+    await waitFor(() => slack.acks.some((ack) => ack.envelopeId === sent.envelopeId), "the ack on the new link");
+    assert.equal(slack.opens, 2);
+    assert.equal(slack.connections, 1);
     assert.ok(!gateway.messages.some((message) => message.type === "status" && message.state === "reconnecting"));
     await gateway.stop();
   });

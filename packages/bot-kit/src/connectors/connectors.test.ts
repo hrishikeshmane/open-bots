@@ -6,6 +6,8 @@ import {
   addApp,
   appAttention,
   appsNeedingAttention,
+  appsNeedingYou,
+  appsNeedingYouLine,
   auditRow,
   botsUsingApp,
   classConsequence,
@@ -183,6 +185,24 @@ describe("appsNeedingAttention (C-007)", () => {
     };
     expect(appsNeedingAttention(apps, overview)).toEqual(["Notion", "Slack"]);
     expect(appsNeedingAttention(apps, null)).toEqual([]);
+  });
+});
+
+describe("appsNeedingYou (the owner row's amber line)", () => {
+  const overview: ConnectorsOverview = {
+    bots: [{ botId: "chief", allowlist: { version: 1, apps: [{ slug: "gmail", classes: ["read"] }, { slug: "notion", classes: ["read"] }, { slug: "slack", classes: ["read"] }] }, installed: true, snapshot: "s", installedAt: null, problem: null }],
+  };
+  it("flags the granted apps that don't work or are signed out, never one no Bot uses", () => {
+    const apps = [app("gmail", { name: "Gmail", state: "connected", status: "signed_out" }), app("notion", { name: "Notion", state: "connected" }), app("slack", { name: "Slack", state: "not_connected" }), app("linear", { name: "Linear", state: "unhealthy" })];
+    expect(appsNeedingYou(apps, overview).map((entry) => entry.name)).toEqual(["Gmail", "Slack"]);
+    expect(appsNeedingYou(apps, null)).toEqual([]);
+  });
+  it("says it in one line", () => {
+    expect(appsNeedingYouLine([])).toBeNull();
+    expect(appsNeedingYouLine([{ name: "Gmail", status: "signed_out" }])).toBe("Gmail is signed out");
+    expect(appsNeedingYouLine([{ name: "Gmail" }])).toBe("Gmail needs you");
+    expect(appsNeedingYouLine([{ name: "Gmail" }, { name: "Notion" }])).toBe("Gmail and Notion need you");
+    expect(appsNeedingYouLine([{ name: "Gmail" }, { name: "Notion" }, { name: "Slack" }])).toBe("3 apps need you");
   });
 });
 

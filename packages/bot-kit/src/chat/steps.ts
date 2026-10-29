@@ -5,7 +5,7 @@
 import { realCommand } from "@open-bots/t3-adapter/policy";
 import { UNREPORTED_STATUS, type ChatItem, type ChatItemOf, type ThreadChatView } from "@open-bots/t3-adapter/types";
 
-import { computerShotOf, computerStepText, computerToolOfItem, isComputerConfirmPrompt, type NavigateGate } from "./computer.ts";
+import { COMPUTER_OFF_STEP, computerShotOf, computerStepText, computerToolOfItem, isComputerConfirmPrompt, type NavigateGate } from "./computer.ts";
 import { connectorActionLabel, connectorTool, type ConnectorApp, type ConnectorCatalog } from "./connectors.ts";
 import { bareLabel, baseName, epochOf, firstLine, liveThoughtLine } from "./format.ts";
 import { liveSignInRetry } from "./providerErrors.ts";
@@ -63,6 +63,8 @@ export interface StepOptions {
   readonly navigateGate?: NavigateGate | null;
   /** How a command ended when T3 never said ("Exit code 1" and its output's end, codexCalls.ts): under the command. */
   readonly result?: string | null;
+  /** A browser call that failed because the Bot's computer was off (computer.ts computerCallWhileOff). */
+  readonly computerOff?: boolean;
 }
 
 const LIVE_STATUSES: ReadonlySet<string> = new Set(["pending", "running", "waiting", "idle"]);
@@ -81,7 +83,7 @@ const humanizeType = (type: string) => {
 
 type StepBody = Omit<StepRow, "key" | "itemId" | "durationMs">;
 
-function toolStep(item: ChatItemOf<"tool">, declined: StepOptions["declined"], known?: ConnectorCatalog | null, navigateGate: NavigateGate | null = null): StepBody {
+function toolStep(item: ChatItemOf<"tool">, declined: StepOptions["declined"], known?: ConnectorCatalog | null, navigateGate: NavigateGate | null = null, computerOff = false): StepBody {
   const live = isLiveItem(item);
   const connector = connectorTool(item.toolName, item.toolSource?.key ?? null, known);
   if (connector) {
@@ -108,6 +110,8 @@ function toolStep(item: ChatItemOf<"tool">, declined: StepOptions["declined"], k
   // arguments never expand (typed text may be a password; a confirm carries its token): the address only.
   const browser = computerToolOfItem(item);
   if (browser !== null) {
+    // Off when the Bot tried: say so, not "Checked the browser" failed (the owner turned it off; never red).
+    if (computerOff && !declined) return { icon: "browser", label: COMPUTER_OFF_STEP, mono: null, detail: null, markdown: false, status: "neutral", app: null };
     const input = item.input.kind === "object" ? item.input.value : {};
     const text = computerStepText(browser, input, navigateGate) ?? (browser === "preview_status" ? "Checked the browser" : humanizeType(browser.replace(/^preview_/, "")));
     const shot = computerShotOf(item);
@@ -249,7 +253,7 @@ function stepBody(item: ChatItem, options: StepOptions): StepBody | null {
     }
     case "tool":
       if (item.t3Tool === "request_secret") return null;
-      return { ...base, ...toolStep(item, declined ?? null, options.connectorCatalog, options.navigateGate ?? null) };
+      return { ...base, ...toolStep(item, declined ?? null, options.connectorCatalog, options.navigateGate ?? null, options.computerOff === true) };
     case "subagent":
       return {
         ...base,

@@ -8,6 +8,7 @@ const NOW = Date.parse("2026-10-14T16:00:00.000Z");
 const options = { nowMs: NOW, timeZone: "America/Los_Angeles" };
 const info = (overrides: Partial<ComputerInfo> = {}): ComputerInfo => ({
   enabled: true,
+  offSince: null,
   running: false,
   url: null,
   site: null,
@@ -35,18 +36,25 @@ describe("the Computer row's status", () => {
   });
 
   it("Off until the owner turns it on; never a guess while the launcher doesn't answer", () => {
-    expect(computerStatus(ready({ enabled: false }), chat(), options)).toEqual({ text: "Off", live: false, available: true, on: false });
+    expect(computerStatus(ready({ enabled: false }), chat(), options)).toEqual({ text: "Off", live: false, available: true, on: false, waiting: false });
     expect(computerStatus({ status: "loading" }, null, options).text).toBe("Checking…");
     expect(computerStatus({ status: "error", error: "x", info: null }, null, options).text).toBe("Can't check right now");
   });
 
   it("says what the open browser is doing", () => {
     const open = { running: true, url: "https://portal.northwind.co/login", site: "portal.northwind.co" };
-    expect(computerStatus(ready(open), chat({ approvals: 1 }), options)).toMatchObject({ text: "Paused on portal.northwind.co · needs you", live: true });
+    expect(computerStatus(ready(open), chat({ approvals: 1 }), options)).toMatchObject({ text: "Paused on portal.northwind.co · needs you", live: true, waiting: true });
     expect(computerStatus(ready({ ...open, pending: [{ summary: "s", site: null, method: null, url: null, issuedAt: null }] }), chat(), options).text).toBe("Paused on portal.northwind.co · needs you");
     expect(computerStatus(ready(open), chat({ working: true }), options).text).toBe("Using portal.northwind.co");
     expect(computerStatus(ready({ running: true }), chat(), options).text).toBe("Open · a blank page");
     expect(computerStatus(ready({ ...open, controller: "you" }), chat(), options).text).toBe("You're using portal.northwind.co");
+  });
+
+  it("says it waits on you as a flag, not only in words (the panel's Needs you chip, review G2)", () => {
+    const open = { enabled: true, running: true, site: "portal.northwind.co", url: "https://portal.northwind.co/" };
+    expect(computerStatus(ready(open), chat({ approvals: 1 }), options).waiting).toBe(true);
+    expect(computerStatus(ready(open), chat(), options).waiting).toBe(false);
+    expect(computerStatus(ready({ enabled: false }), chat({ approvals: 1 }), options).waiting).toBe(false);
   });
 
   it("idle since its last step, or just On", () => {

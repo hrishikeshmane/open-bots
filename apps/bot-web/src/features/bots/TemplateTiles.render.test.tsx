@@ -8,11 +8,15 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const state = { defaultModel: null as { instanceId: string; model: string } | null, path: "/bots/new" };
+const state = { defaultModel: null as { instanceId: string; model: string } | null, path: "/bots/new", control: false, plans: [] as unknown[] };
+const MODELS = [
+  { slug: "claude-sonnet-5-5", name: "Sonnet 5.5", isDefault: true },
+  { slug: "claude-haiku-5-5", name: "Haiku 5.5", isDefault: false },
+];
 
 vi.mock("./providers", () => ({
   useBotProviderChoices: () => ({
-    choices: [{ instanceId: "claude-bots", label: "Bots (Claude)", driver: "claudeAgent", ready: false, note: "Not logged in yet.", models: [] }],
+    choices: [{ instanceId: "claude-bots", label: "Bots (Claude)", driver: "claudeAgent", ready: state.defaultModel !== null, note: state.defaultModel === null ? "Not logged in yet." : null, models: state.defaultModel === null ? [] : MODELS }],
     comingLater: [],
     defaultModel: state.defaultModel,
     defaultNote: null,
@@ -25,14 +29,17 @@ vi.mock("./providers", () => ({
 }));
 vi.mock("../../lib/bots", () => ({
   useBotDirectory: () => ({ status: "ready", environmentId: "env", root: "/bots", records: [], taken: [] }),
-  createBot: async () => ({ ok: false, error: "no" }),
+  createBot: async (input: { readonly plan: unknown }) => {
+    state.plans.push(input.plan);
+    return { ok: false, error: "no" };
+  },
   deleteBot: async () => ({ ok: true }),
   knownBotRoots: () => [],
   lastBotRecord: () => null,
   refreshBotDirectory: async () => undefined,
 }));
 vi.mock("../../lib/prefs", () => ({ usePrefs: () => ({ newBotIntro: true }) }));
-vi.mock("../../connection/control", () => ({ launcherControlClient: () => null, useIsPhoneCredential: () => false }));
+vi.mock("../../connection/control", () => ({ launcherControlClient: () => (state.control ? {} : null), useIsPhoneCredential: () => false }));
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
   return {
@@ -97,11 +104,33 @@ describe("New Bot's tiles", () => {
     expect(view.querySelector("[data-testid=no-provider]")).toBeNull();
     // One row per template, each saying what it does; the approval promise said once, not per row.
     const rows = view.querySelectorAll("[data-testid^=template-create-]");
-    expect(rows.length).toBe(12);
+    expect(rows.length).toBe(14);
     expect(view.querySelectorAll("[data-testid=template-does]").length).toBe(rows.length);
     expect([...view.querySelectorAll("[data-testid=template-waits]")].map((node) => node.textContent)).toEqual(["Nothing sends until you approve it."]);
     // Customize waits in each row's "⋯" (the whole row is Create).
     expect(view.querySelectorAll("[data-testid^=template-more-]").length).toBe(rows.length);
+  });
+
+  it("show the model a tap runs on before Create, and create on the one picked there (QA alpha.13 P2)", async () => {
+    state.defaultModel = { instanceId: "claude-bots", model: "claude-sonnet-5-5" };
+    state.path = "/bots/new";
+    state.control = true;
+    state.plans = [];
+    const view = await render();
+    const chip = view.querySelector<HTMLButtonElement>("[data-testid=template-model-chip]");
+    expect(view.querySelector("[data-testid=template-model]")?.textContent).toBe("Runs on Sonnet 5.5");
+    // Above the rows: read before a tap.
+    expect(chip!.compareDocumentPosition(view.querySelector("[data-testid^=template-create-]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(async () => chip!.click());
+    const options = [...document.querySelectorAll<HTMLElement>("[data-testid=template-model-option]")];
+    expect(options.map((option) => option.textContent)).toEqual(["Sonnet 5.5", "Haiku 5.5"]);
+    await act(async () => options[1]!.click());
+    expect(view.querySelector("[data-testid=template-model-chip]")?.getAttribute("data-model")).toBe("claude-haiku-5-5");
+    await act(async () => view.querySelector<HTMLButtonElement>("[data-testid=template-create-chief-of-staff]")!.click());
+    expect(state.plans.length).toBe(1);
+    expect(JSON.stringify(state.plans[0])).toContain("claude-haiku-5-5");
+    expect(JSON.stringify(state.plans[0])).not.toContain("claude-sonnet-5-5");
+    state.control = false;
   });
 
   it("show the first four when compact (Home, setup) and exactly the rows asked for (the catalog's search)", async () => {

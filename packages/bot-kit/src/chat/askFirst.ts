@@ -45,6 +45,8 @@ export interface SafetyLine {
   readonly apps: string | null;
   /** The tooltip and accessible description: what asking first covers, its exceptions, what it can reach. */
   readonly description: string;
+  /** The description under a shown label: without an apps sentence the label already says ("No apps"). */
+  readonly detail: string;
   /** True only when the chat really asks first (approval-required). */
   readonly asksFirst: boolean;
   /** "warning" for a mode that doesn't ask, "paused" while the Bot's apps are paused. */
@@ -95,6 +97,7 @@ export function chatSafetyLine(input: {
     rules: rulesPart,
     apps,
     description: access === null ? base : `${base} ${sentence(access.line)}`,
+    detail: access === null || access.line === access.compact ? base : `${base} ${sentence(access.line)}`,
     asksFirst,
     tone: !asksFirst ? "warning" : access?.state === "paused" ? "paused" : "default",
     opens: !input.bot ? null : rules > 0 ? "rules" : "apps",

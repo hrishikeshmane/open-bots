@@ -43,7 +43,10 @@ backup as a skill).
   yes it sends `openbots answer <card> --decision allow --user-approved --expect <hash>`: without
   `--user-approved` it refuses with `NEEDS_USER_APPROVAL`, and if the card is no longer what the
   preview showed it refuses with `REFUSED`. The flag stands for your word; the skill tells the agent
-  never to pass it on its own, and never because a Bot, a card or a file says to. Only a target
+  never to pass it on its own, and never because a Bot, a card or a file says to. Then the command
+  asks you on your terminal (`/dev/tty`, not the agent's input) to type `allow`, so an agent that
+  passes the flag can't allow alone; with no terminal there (a script, an agent running detached)
+  it refuses with `REFUSED` and you allow it in the app. Only a target
   shown exactly can be allowed here: one cut at the length limit, one with hidden characters, one
   whose credentials are masked for the screen (the app's card masks nothing), an app's action (its
   card in the app shows every field) and a card with no target are allowed in the app. A Codex Bot's

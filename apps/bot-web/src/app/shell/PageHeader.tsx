@@ -2,7 +2,9 @@ import { Button } from "@open-bots/bot-ui/components/button";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeftIcon, PanelRightIcon } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { Toggle } from "@open-bots/bot-ui/components/toggle";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@open-bots/bot-ui/components/tooltip";
+import { type ReactNode } from "react";
 
 import { WorkspacePageContainer, type WorkspacePageWidth } from "@open-bots/bot-ui/components/WorkspacePageContainer";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem, WorkspaceBreadcrumbSeparator, WorkspaceBreadcrumbText } from "@open-bots/bot-ui/components/WorkspaceBreadcrumb";
@@ -12,43 +14,32 @@ import { useShell } from "./ShellContext";
 import { formatChord } from "./shortcuts";
 
 /**
- * The desktop toggle that was focused when it was pressed from the keyboard unmounts (the other one
- * takes the corner): the one that mounts next takes the focus (design review of M1).
- */
-let focusNextToggle = false;
-
-/**
- * The Bot panel's toggle (⌘\). It sits at the end of the page header while the panel is closed and
- * in the panel's own header row while the desktop panel is open, so it stays in the window's
- * corner (T3's layout controls do the same).
+ * The Bot panel's toggle (⌘\, shell design §3: T3's PanelLayoutControls toggle, `Toggle variant="ghost"
+ * size="sm"`): at the end of the chat header and of every page header on a Bot's routes, pressed
+ * while the panel is open. Phones: a 44px floating circle.
  */
 export function DetailsToggle(props: { readonly className?: string }) {
   const shell = useShell();
   const phone = shell.mode === "phone";
-  const ref = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!focusNextToggle) return;
-    focusNextToggle = false;
-    ref.current?.focus();
-  }, []);
   return (
-    <Button
-      aria-label="Toggle details"
-      aria-pressed={shell.detailsOpen}
-      // icon-xl shrinks to 40px from Tailwind's sm (640px); phones run to 767px, so pin 44px.
-      className={cn("max-md:rounded-full", phone && "size-11!", props.className)}
-      onClick={(event) => {
-        // A keyboard press (Enter or Space) clicks with detail 0; on a desktop this button then goes away.
-        focusNextToggle = shell.mode === "desktop" && event.detail === 0 && document.activeElement === event.currentTarget;
-        shell.toggleDetails();
-      }}
-      ref={ref}
-      size={phone ? "icon-xl" : "icon-sm"}
-      title={`Details (${formatChord("mod+\\")})`}
-      variant="ghost"
-    >
-      <PanelRightIcon />
-    </Button>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Toggle
+            aria-label="Toggle details"
+            className={cn("shrink-0", phone && "size-11 rounded-full bg-surface text-strong shadow-float [&_svg]:size-5", props.className)}
+            data-testid="details-toggle"
+            onPressedChange={() => shell.toggleDetails()}
+            pressed={shell.detailsOpen}
+            size="sm"
+            variant="ghost"
+          />
+        }
+      >
+        <PanelRightIcon className={phone ? undefined : "size-4"} />
+      </TooltipTrigger>
+      <TooltipPopup side="bottom">Details ({formatChord("mod+\\")})</TooltipPopup>
+    </Tooltip>
   );
 }
 
@@ -75,8 +66,7 @@ export function PageHeader(props: {
   const iconSize = shell.mode === "phone" ? "icon-xl" : "icon-sm";
   // icon-xl shrinks to 40px from Tailwind's sm (640px); phones run to 767px, so pin 44px.
   const phoneTarget = shell.mode === "phone" ? "size-11!" : undefined;
-  // While the desktop panel is open its header holds the toggle.
-  const toggle = !props.noDetailsToggle && hasBotPanel(shell.selection) && !(shell.mode === "desktop" && shell.detailsOpen);
+  const toggle = !props.noDetailsToggle && hasBotPanel(shell.selection);
   return (
     <header
       className={cn(

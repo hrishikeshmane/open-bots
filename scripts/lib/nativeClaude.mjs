@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { nativeBinaryProblem } from "../../apps/openbots/src/paths.mjs";
+import { claudeNativeNote, claudeNativeResolution } from "../../apps/openbots/src/nativeHints.mjs";
 import { hostSetting } from "./hostSettings.mjs";
 
 /**
@@ -42,8 +42,8 @@ export const realOf = (candidate) => {
   }
 };
 
-const onPath = (name) => {
-  for (const dir of (process.env.PATH ?? "").split(path.delimiter).filter(Boolean)) {
+const onPath = (name, pathValue = process.env.PATH ?? "") => {
+  for (const dir of pathValue.split(path.delimiter).filter(Boolean)) {
     const real = realOf(path.join(dir, name));
     if (real) return real;
   }
@@ -51,19 +51,22 @@ const onPath = (name) => {
 };
 
 /**
- * Native binaries, newest first: `$OPEN_BOTS_CLAUDE_NATIVE` (or host.env's: hostSettings.mjs), then Claude's installer's
- * (~/.local/share/claude/versions/<v>), then the `claude` on PATH unless it is a wrapper.
+ * Native binaries, in order: `$OPEN_BOTS_CLAUDE_NATIVE` (or host.env's: hostSettings.mjs), a hint:
+ * stale (a version manager's update removed it), the newest sibling version, what a wrapper
+ * `claude` on PATH is seen to run, Claude's installer's newest (nativeHints.mjs, said on stderr);
+ * then Claude's installer's (~/.local/share/claude/versions/<v>), newest first, then the `claude`
+ * on PATH unless it is a wrapper.
  */
-export function nativeCandidates() {
-  const home = os.homedir();
+export function nativeCandidates({ env = process.env, home = os.homedir(), say = (line) => process.stderr.write(`${line}\n`) } = {}) {
   const out = [];
-  const named = hostSetting("OPEN_BOTS_CLAUDE_NATIVE");
+  const named = hostSetting("OPEN_BOTS_CLAUDE_NATIVE", env);
   if (typeof named === "string") {
-    const problem = nativeBinaryProblem(named);
-    if (problem === null) out.push(named);
+    const resolution = claudeNativeResolution({ ...env, OPEN_BOTS_CLAUDE_NATIVE: named }, { home, pathValue: env.PATH ?? "" });
     // Say it: a host.env pin to a binary an update removed silently fell back to an older Claude
     // (QA 2026-10-19: 2.1.296 gone, 2.1.282 found, and verify:rooms-offline failed on it).
-    else process.stderr.write(`[openbots] OPEN_BOTS_CLAUDE_NATIVE=${named} can't be used (${problem}); looking for another native Claude\n`);
+    const note = claudeNativeNote(resolution);
+    if (note !== null) say(`[openbots] ${note}`);
+    if (resolution.path !== null) out.push(resolution.path);
   }
   for (const [dir, file] of [[path.join(home, ".local", "share", "claude", "versions"), null]]) {
     let names = [];
@@ -78,9 +81,9 @@ export function nativeCandidates() {
       if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) out.push(candidate);
     }
   }
-  const fromPath = onPath("claude");
+  const fromPath = onPath("claude", env.PATH ?? "");
   if (fromPath && !isWrapper(fromPath)) out.push(fromPath);
-  return out;
+  return [...new Set(out)];
 }
 
 /** `{ path, version }` of the native binary (`flag` or the newest candidate), or `{ error }`. */

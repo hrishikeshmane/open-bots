@@ -30,7 +30,7 @@ function layerAbove(popup: HTMLElement | null): HTMLElement | null {
  * `[data-app-modal]`, because these pages own their shortcuts.
  */
 
-export function AppRouteModal({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+export function AppRouteModal({ label, onClose, onBeforeClose, children }: { label: string; onClose: () => void; onBeforeClose?: () => boolean; children: ReactNode }) {
   const [open, setOpen] = useState(true);
   // Text selection that ends on the backdrop is not a dismissal.
   const backdropPressRef = useRef(false);
@@ -57,6 +57,11 @@ export function AppRouteModal({ label, onClose, children }: { label: string; onC
           } finally {
             forwarding.current = false;
           }
+          return;
+        }
+        // The page may hold the close (unsaved edits: it asks first); the modal stays open meanwhile.
+        if (!nextOpen && onBeforeClose?.() === false) {
+          details.cancel();
           return;
         }
         if (!nextOpen) setOpen(false);

@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { assertIsolated, canonicalPath, dedicatedHomeEnabled, ensureDirs, ensureServerHome, hardenStateTree, IsolationError, resetRefusal, resolveLayout, wrappedNativeBinary } from "../src/paths.mjs";
+import { assertIsolated, canonicalPath, dedicatedHomeEnabled, ensureDirs, ensureServerHome, hardenStateTree, IsolationError, nativeResolveNote, nativeVersionsDir, resetRefusal, resolveLayout, resolveNativeBinary, wrappedNativeBinary } from "../src/paths.mjs";
 
 /** A fake machine: /real/home is the user's home and /link-home is a symlink to it. */
 function fakeHome() {
@@ -333,6 +333,118 @@ describe("wrappedNativeBinary", () => {
       assert.equal(wrappedNativeBinary(path.join(prefix, "bin", "codex"), "codex"), null);
       // No such layout: nothing.
       assert.equal(wrappedNativeBinary(dispatcher, "codex"), null);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("resolveNativeBinary", () => {
+  const scratch = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-resolve-")));
+  const native = (file, mode = 0o755) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o755 });
+    fs.writeFileSync(file, "\x7fELF stand-in", { mode });
+    fs.chmodSync(file, mode);
+    return file;
+  };
+  const codex = { ownName: (name) => name === "codex" };
+
+  it("uses the hint while it runs, as before", () => {
+    const root = scratch();
+    try {
+      const hint = native(path.join(root, "tools", "codex", "0.165.0", "codex"));
+      native(path.join(root, "tools", "codex", "0.166.0", "codex"));
+      const resolved = resolveNativeBinary(hint, codex);
+      assert.deepEqual([resolved.path, resolved.source, resolved.hintProblem], [hint, "hint", null]);
+      assert.equal(nativeResolveNote("Codex", "OPEN_BOTS_CODEX_NATIVE", resolved), null, "nothing to say");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("a stale hint: the newest sibling version, compared as numbers (0.10.0 over 0.9.0)", () => {
+    const root = scratch();
+    try {
+      const tools = path.join(root, "tools", "codex");
+      const hint = path.join(tools, "0.8.0", "codex");
+      native(path.join(tools, "0.9.0", "codex"));
+      const newest = native(path.join(tools, "0.10.0", "codex"));
+      fs.mkdirSync(path.join(tools, "notes"));
+      fs.writeFileSync(path.join(tools, "0.11.0.json"), "{}");
+      const resolved = resolveNativeBinary(hint, codex);
+      assert.deepEqual([resolved.path, resolved.source, resolved.version, resolved.hintVersion, resolved.hintProblem], [newest, "sibling", "0.10.0", "0.8.0", "not found"]);
+      assert.equal(nativeResolveNote("Codex", "OPEN_BOTS_CODEX_NATIVE", resolved), "Codex: using 0.10.0 (the configured 0.8.0 is gone)");
+      // Newer by mtime is not newer: 0.9.0 written last still loses.
+      fs.utimesSync(path.join(tools, "0.9.0", "codex"), new Date(), new Date(Date.now() + 60_000));
+      assert.equal(resolveNativeBinary(hint, codex).path, newest);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("skips a sibling that isn't executable, a script named codex, another name, an open dir", () => {
+    const root = scratch();
+    try {
+      const tools = path.join(root, "tools", "codex");
+      const hint = path.join(tools, "0.1.0", "codex");
+      const good = native(path.join(tools, "0.2.0", "codex"));
+      native(path.join(tools, "0.3.0", "codex"), 0o644);
+      fs.mkdirSync(path.join(tools, "0.4.0"));
+      fs.writeFileSync(path.join(tools, "0.4.0", "codex"), "#!/bin/sh\nexec /elsewhere/codex \"$@\"\n", { mode: 0o755 });
+      native(path.join(tools, "0.5.0", "codex"), 0o777);
+      native(path.join(tools, "0.6.0", "codex"));
+      fs.chmodSync(path.join(tools, "0.6.0"), 0o777);
+      native(path.join(tools, "0.7.0", "codex-launcher"));
+      // A link named codex to a dispatcher, or into a dir others can write: not the provider's own.
+      const dispatcher = native(path.join(root, "manager", "dispatch"));
+      fs.mkdirSync(path.join(tools, "0.8.0"));
+      fs.symlinkSync(dispatcher, path.join(tools, "0.8.0", "codex"));
+      const open = native(path.join(root, "open", "codex"));
+      fs.chmodSync(path.dirname(open), 0o777);
+      fs.mkdirSync(path.join(tools, "0.9.0"));
+      fs.symlinkSync(open, path.join(tools, "0.9.0", "codex"));
+      assert.equal(resolveNativeBinary(hint, codex).path, good);
+      // The tool dir itself open to others: no sibling at all.
+      fs.chmodSync(tools, 0o777);
+      assert.equal(resolveNativeBinary(hint, codex).path, null);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("then the fallbacks, in order, held to the same rules; none: the note names the setting", () => {
+    const root = scratch();
+    try {
+      const hint = path.join(root, "tools", "codex", "0.1.0", "codex");
+      const script = path.join(root, "wrap", "codex");
+      fs.mkdirSync(path.dirname(script), { recursive: true });
+      fs.writeFileSync(script, "#!/bin/sh\n", { mode: 0o755 });
+      const seen = native(path.join(root, "seen", "codex"));
+      const resolved = resolveNativeBinary(hint, { ...codex, fallbacks: [() => null, script, () => seen] });
+      assert.deepEqual([resolved.path, resolved.source], [seen, "fallback"]);
+      const none = resolveNativeBinary(hint, { ...codex, fallbacks: [script, native(path.join(root, "other", "launcher"))] });
+      assert.equal(none.path, null);
+      assert.equal(
+        nativeResolveNote("Codex", "OPEN_BOTS_CODEX_NATIVE", none),
+        `Codex: OPEN_BOTS_CODEX_NATIVE names ${hint}, which is gone, and no other Codex binary was found: point OPEN_BOTS_CODEX_NATIVE at the one installed now`,
+      );
+      // A relative or untrusted hint is passed over the same way, and said.
+      assert.match(nativeResolveNote("Codex", "OPEN_BOTS_CODEX_NATIVE", resolveNativeBinary("codex", { ...codex, fallbacks: [seen] })), /^Codex: using .*seen\/codex \(the configured codex can't be used: not an absolute path\)$/);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("an installer's version-named binaries: the newest sibling file", () => {
+    const root = scratch();
+    try {
+      const versions = path.join(root, "share", "claude", "versions");
+      native(path.join(versions, "2.1.9"));
+      const newest = native(path.join(versions, "2.1.10"));
+      const hint = path.join(versions, "2.1.8");
+      assert.equal(nativeVersionsDir(hint), versions);
+      const resolved = resolveNativeBinary(hint, { ownName: (name) => name === "claude" || /^\d+(\.\d+)+$/.test(name) });
+      assert.deepEqual([resolved.path, resolved.version], [newest, "2.1.10"]);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

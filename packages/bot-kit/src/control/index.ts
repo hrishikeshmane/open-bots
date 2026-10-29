@@ -64,6 +64,18 @@ export interface ControlHealth {
   readonly t3StartedAt?: string | null;
 }
 
+/** The server's links to other machines and guest sharing (`GET /v1/bots-provider` `pinnedOff`). */
+export interface BotsPinnedOff {
+  readonly on: ReadonlyArray<string>;
+  readonly warning: string | null;
+  /** When the launcher last turned one back off while it ran (ISO), in the last day; null: not in the last day. */
+  readonly lastTurnedOffAt: string | null;
+  readonly lastKeys: ReadonlyArray<string>;
+  readonly turnedOffLastHour: number;
+  /** Since when the launcher's pin keeps failing (ISO; the setting may still be on), else null. */
+  readonly pinFailingSince: string | null;
+}
+
 /** The "bots" provider instance's CLAUDE_CONFIG_DIR, as the launcher manages it. */
 export interface BotsProviderInfo {
   readonly instanceId: string;
@@ -179,8 +191,12 @@ export interface BotsProviderInfo {
    * Always set by `normalizeBotsProviderInfo` (an older launcher: allowed, nothing known about T3).
    */
   readonly agentBrowser?: BotsAgentBrowser;
-  /** T3's linked environments and guest sharing, which the launcher keeps off: `on` names any that are on (an older launcher sends none). */
-  readonly pinnedOff?: { readonly on: ReadonlyArray<string>; readonly warning: string | null };
+  /**
+   * T3's linked environments and guest sharing, which the launcher keeps off: `on` names any that are on; when its
+   * supervisor last turned one back off (the last day: `lastTurnedOffAt`, `lastKeys`) and how often in the last hour
+   * (an older launcher sends none of it).
+   */
+  readonly pinnedOff?: BotsPinnedOff;
   /**
    * T3's built-in `codex` and `claudeAgent` instances, which the launcher keeps off and on empty homes
    * of their own (never the user's ~/.codex or ~/.claude). Always set by `normalizeBotsProviderInfo`
@@ -347,6 +363,13 @@ const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 const text = (value: unknown, fallback = ""): string => (typeof value === "string" ? value : fallback);
 
+/** `GET`/`PUT /v1/owner`: the owner's name, null when none is set (or the answer has no string). */
+function ownerResult(result: ControlResult<unknown>): ControlResult<{ readonly name: string | null }> {
+  if (!result.ok) return result;
+  const name = record(result.value).name;
+  return { ok: true, value: { name: typeof name === "string" && name.trim() !== "" ? name : null } };
+}
+
 /** `GET /v1/handoffs` as a `HandoffList` (a malformed record is dropped; anything but "ok" is broken). */
 function handoffList(result: ControlResult<unknown>): ControlResult<HandoffList> {
   if (!result.ok) return result;
@@ -495,7 +518,15 @@ export function normalizeBotsProviderInfo(raw: unknown): BotsProviderInfo {
     })(),
     pinnedOff: (() => {
       const pinned = record(info.pinnedOff);
-      return { on: strings(pinned.on), warning: typeof pinned.warning === "string" && pinned.warning !== "" ? pinned.warning : null };
+      const last = typeof pinned.lastTurnedOffAt === "string" && Number.isFinite(Date.parse(pinned.lastTurnedOffAt)) ? pinned.lastTurnedOffAt : null;
+      return {
+        on: strings(pinned.on),
+        warning: typeof pinned.warning === "string" && pinned.warning !== "" ? pinned.warning : null,
+        lastTurnedOffAt: last,
+        lastKeys: last === null ? [] : strings(pinned.lastKeys),
+        turnedOffLastHour: typeof pinned.turnedOffLastHour === "number" && Number.isInteger(pinned.turnedOffLastHour) && pinned.turnedOffLastHour > 0 ? pinned.turnedOffLastHour : 0,
+        pinFailingSince: typeof pinned.pinFailingSince === "string" && Number.isFinite(Date.parse(pinned.pinFailingSince)) ? pinned.pinFailingSince : null,
+      };
     })(),
     serverHome: (() => {
       const home = record(info.serverHome);
@@ -584,6 +615,8 @@ export interface ExecutorStatus {
    * shows "Use another computer" instead.
    */
   readonly hostProblem?: string | null;
+  /** A managed Executor on OpenBots' own system libraries (an old glibc): the one line to show. */
+  readonly compat?: { readonly glibc: string; readonly line: string } | null;
   /** Turn on apps (`POST /v1/executor/turn-on`), this launcher run; absent on an older launcher. */
   readonly turnOn?: ExecutorTurnOn;
   /**
@@ -1314,6 +1347,15 @@ export function makeControlClient(options: ControlClientOptions) {
         const result = await call<unknown>("POST", "/v1/handoffs/pause", { json: options.stopRuns === true ? { stopRuns: true } : {} });
         return result.ok ? { ok: true, value: normalizeHandoffSettings(record(result.value).settings) } : result;
       },
+    },
+    /**
+     * The owner's name (Settings › General › Your name): one for the install, kept by the launcher
+     * so the phone and the computer agree. null: none set. `set` sends it as typed; the launcher
+     * trims it, makes blank null and refuses one over 60 characters or with a control character.
+     */
+    owner: {
+      get: async (): Promise<ControlResult<{ readonly name: string | null }>> => ownerResult(await call<unknown>("GET", "/v1/owner")),
+      set: async (name: string | null): Promise<ControlResult<{ readonly name: string | null }>> => ownerResult(await call<unknown>("PUT", "/v1/owner", { json: { name } })),
     },
     /** Rooms (docs/hld/handoffs-rooms.md "Rooms phase 1 (v0.5)", R11). */
     rooms: {

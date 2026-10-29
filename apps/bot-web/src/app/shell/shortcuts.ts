@@ -187,6 +187,12 @@ export function formatChord(shortcut: string, mac = isMac()): string {
   return shortcutSteps(shortcut, mac).join(" then ");
 }
 
+/**
+ * A keyboard shortcut shown in text (a description, a hint): hidden on a phone-width or touch-only
+ * screen, where it means nothing (QA alpha.12 design note: "Ctrl+Shift+L" in Settings at 390).
+ */
+export const KEY_HINT_CLASS = "max-sm:hidden pointer-coarse:hidden";
+
 export interface ShortcutBinding<T> {
   readonly value: T;
   readonly chords: ReadonlyArray<Chord>;

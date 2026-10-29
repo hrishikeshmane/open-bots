@@ -1,4 +1,4 @@
-import { appsNeedingAttention } from "@open-bots/bot-kit/connectors";
+import { appsNeedingYou, appsNeedingYouLine } from "@open-bots/bot-kit/connectors";
 import { providerRows, providersLine, safetyCheckNeedingLook } from "@open-bots/bot-kit/readiness";
 import { useTheme, type ThemePreference } from "@open-bots/bot-ui/hooks/useTheme";
 import { cn } from "@open-bots/bot-ui/lib/utils";
@@ -7,23 +7,29 @@ import { useAtomValue } from "@effect/atom-react";
 import { BotIcon, ChevronRightIcon, ClipboardCheckIcon, MonitorIcon, MoonIcon, PlugIcon, Settings2Icon, SunIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { APP_NAME, APP_VERSION } from "../../app/version";
+import { formatChord } from "../../app/shell/shortcuts";
+import { ownerDisplayName, ownerInitials, useOwnerName } from "../../lib/owner";
+
 import { ConnectionNotice } from "../connection/ConnectionNotice";
-import { hostInitials, hostOf, shortHostLabel, useActiveServer } from "../connection/health";
+import { hostInitials, shortHostLabel, useActiveServer } from "../connection/health";
 import { HealthDot } from "../connection/ui";
 import { useReadiness } from "../onboarding/useReadiness";
 import { t3 } from "../../connection/client";
 import { useConnectorCatalog, useConnectorsOverview, useExecutor } from "../../lib/connectors";
 import { useIsPhoneCredential } from "../../connection/control";
 import type { CatalogApp } from "@open-bots/bot-kit/control";
-import { AppMark } from "../connectors/parts";
+import { openConnectApps } from "../connectors/dialogStore";
 
 /**
- * The mockup's `.me` circle: the server's initials, with the connection as a status dot.
+ * The mockup's `.me` circle: your initials (Settings › General › Your name, else the computer's),
+ * with the connection as a status dot.
  * `dot: "problems"` (the desktop account row, simplify-v04 change 4): the dot only while the
  * connection isn't healthy, so a green dot doesn't sit there saying nothing.
  */
 export function HostAvatar(props: { readonly size: "row" | "bar" | "lg"; readonly dot?: "always" | "problems"; readonly className?: string }) {
   const { environment, health } = useActiveServer();
+  const owner = useOwnerName();
   const dot = props.dot !== "problems" || health.state !== "connected";
   return (
     <span
@@ -35,7 +41,7 @@ export function HostAvatar(props: { readonly size: "row" | "bar" | "lg"; readonl
         props.className,
       )}
     >
-      {hostInitials(environment?.label)}
+      {ownerInitials(owner.name) ?? hostInitials(environment?.label)}
       {dot ? (
         <span className="contents" data-testid="health-dot">
           <HealthDot className={cn("absolute end-[-1px] bottom-[-1px] ring-2 ring-canvas", props.size === "row" ? "size-2" : "size-2.5")} state={health.state} />
@@ -130,93 +136,82 @@ function ProvidersRow(props: { readonly onNavigate?: (() => void) | undefined })
   );
 }
 
-/** "Gmail, Calendar · 2 connected", … for the Connect apps row (`~/lib/connectors`). */
-function useConnectAppsDetail(): { readonly detail: string; readonly attention: ReadonlyArray<string>; readonly connected: ReadonlyArray<CatalogApp>; readonly signedOut: ReadonlyArray<string> } {
+/**
+ * Connect apps' state for its rows (`~/lib/connectors`): the menu row's detail ("Gmail is signed
+ * out · 4 connected", "Gmail, Calendar · 2 connected"), and the apps a Bot uses that need you now
+ * with their one line (the owner row's amber line and the plug's name).
+ */
+export function useConnectApps(): { readonly detail: string; readonly needsYou: ReadonlyArray<CatalogApp>; readonly line: string | null } {
   const executor = useExecutor();
   const catalog = useConnectorCatalog();
   const overview = useConnectorsOverview();
   const status = "value" in executor ? executor.value : null;
-  if (executor.status === "no-control") return { detail: "Gmail, Calendar, Notion and more", attention: [], connected: [], signedOut: [] };
-  if (status !== null && !status.configured) return { detail: "Connect apps", attention: [], connected: [], signedOut: [] };
-  if (status !== null && !status.reachable) return { detail: "Apps aren't running", attention: [], connected: [], signedOut: [] };
+  if (executor.status === "no-control") return { detail: "Gmail, Calendar, Notion and more", needsYou: [], line: null };
+  if (status !== null && !status.configured) return { detail: "Connect apps", needsYou: [], line: null };
+  if (status !== null && !status.reachable) return { detail: "Apps aren't running", needsYou: [], line: null };
   const apps = "value" in catalog ? (catalog.value?.apps ?? []) : [];
-  // Apps a Bot is granted that don't work now: flagged like the roster flags Bots that need you (C-007).
-  const attention = appsNeedingAttention(apps, "value" in overview ? (overview.value ?? null) : null);
+  // Apps a Bot is granted that don't work now, or are signed out (apps-v2 §2.3): flagged like the roster flags Bots that need you (C-007).
+  const needsYou = appsNeedingYou(apps, "value" in overview ? (overview.value ?? null) : null);
+  const line = appsNeedingYouLine(needsYou);
   const connected = apps.filter((app) => app.state === "connected" || app.status === "signed_out");
-  // Signed out (apps-v2 §2.3): the amber dot too, and the pill's accessible name says it.
-  const signedOut = apps.filter((app) => app.status === "signed_out").map((app) => app.name);
-  if (attention.length > 0) return { detail: `${attention.join(", ")} ${attention.length === 1 ? "needs" : "need"} attention`, attention, connected, signedOut };
-  if (connected.length === 0) return { detail: apps.length > 0 ? `${apps.length} to connect` : "Gmail, Calendar, Notion and more", attention, connected, signedOut };
+  if (line !== null) return { detail: connected.length > 0 ? `${line} · ${connected.length} connected` : line, needsYou, line };
+  if (connected.length === 0) return { detail: apps.length > 0 ? `${apps.length} to connect` : "Gmail, Calendar, Notion and more", needsYou, line };
   const names = connected.slice(0, 2).map((app) => app.name).join(", ");
-  return { detail: `${names}${connected.length > 2 ? ` +${connected.length - 2}` : ""} · ${connected.length} connected`, attention, connected, signedOut };
+  return { detail: `${names}${connected.length > 2 ? ` +${connected.length - 2}` : ""} · ${connected.length} connected`, needsYou, line };
 }
 
-/**
- * The sidebar footer's "Connect apps" pill (Grok, calm-ui §1.1): always there on the computer, with
- * the connected apps' icons at its end, and an amber count while an app a Bot uses needs attention.
- */
-export function ConnectAppsPill(props: { readonly onOpen: () => void }) {
-  const { detail, attention, connected, signedOut } = useConnectAppsDetail();
-  if (useIsPhoneCredential()) return null;
-  const flagged = new Set([...attention, ...signedOut]);
-  const label = ["Connect apps", connected.length > 0 ? `${connected.length} connected` : null, ...signedOut.map((name) => `${name} is signed out`)].filter(Boolean).join(", ");
-  return (
-    <button
-      aria-label={label}
-      className="press flex h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-control px-3.5 text-[13px] font-medium text-strong hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-      data-attention={flagged.size > 0 || undefined}
-      data-testid="connect-apps"
-      onClick={props.onOpen}
-      title={detail}
-      type="button"
-    >
-      <span className="truncate">Connect apps</span>
-      {connected.length > 0 ? (
-        <span aria-hidden="true" className="flex shrink-0 -space-x-1">
-          {connected.slice(0, 3).map((app) => (
-            <AppMark className="rounded-[5px] ring-2 ring-control" icons={app.icons} key={app.id} size={16} slug={app.slug} />
-          ))}
-        </span>
-      ) : null}
-      {flagged.size > 0 ? (
-        <span className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-warning-foreground" data-testid="connect-apps-attention">
-          <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
-          {flagged.size}
-        </span>
-      ) : null}
-    </button>
-  );
+/** Opens Connect apps on the one app that needs you, or on the grid. */
+export function openConnectAppsFor(needsYou: ReadonlyArray<Pick<CatalogApp, "id">>): void {
+  openConnectApps(needsYou.length === 1 ? { kind: "detail", key: `app:${needsYou[0]!.id}` } : { kind: "grid" });
 }
 
-/** The account sheet's "Connect apps" row: opens /apps. */
+/** The account menu's first row, "Connect apps": opens the dialog (shell design §2), on the app that needs you if one does. */
 export function ConnectAppsRow(props: { readonly onNavigate?: (() => void) | undefined }) {
-  const { detail, attention } = useConnectAppsDetail();
+  const { detail, needsYou } = useConnectApps();
   // Apps are connected on the computer (a phone's token can't).
   if (useIsPhoneCredential()) return null;
   const flag =
-    attention.length > 0 ? (
+    needsYou.length > 0 ? (
       <span className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-warning-foreground" data-testid="connect-apps-attention">
         <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
-        {attention.length}
-        <span className="sr-only"> {attention.length === 1 ? "app needs" : "apps need"} attention</span>
+        {needsYou.length}
+        <span className="sr-only"> {needsYou.length === 1 ? "app needs" : "apps need"} you</span>
       </span>
     ) : null;
   return (
-    <Link className={cn(ROW, "hover:bg-row-hover")} data-testid="connect-apps" onClick={props.onNavigate} to="/apps">
+    <button
+      className={cn(ROW, "hover:bg-row-hover")}
+      data-testid="account-connect-apps"
+      onClick={() => {
+        props.onNavigate?.();
+        openConnectAppsFor(needsYou);
+      }}
+      type="button"
+    >
       <span className="ico">
         <PlugIcon className="size-3.5 max-md:size-4" />
       </span>
       <RowText detail={detail} title="Connect apps" />
-      {flag}
+      {flag ?? <ChevronRightIcon className="size-3 text-faint" />}
+    </button>
+  );
+}
+
+/** A link row of the account menu (another feature's, e.g. Hidden Bots): icon, title, detail, chevron. */
+export function AccountMenuLink(props: { readonly icon: ReactNode; readonly title: ReactNode; readonly detail: ReactNode; readonly to: string; readonly testId?: string }) {
+  return (
+    <Link className={cn(ROW, "hover:bg-row-hover")} data-testid={props.testId} to={props.to}>
+      <span className="ico [&_svg]:size-3.5 max-md:[&_svg]:size-4">{props.icon}</span>
+      <RowText detail={props.detail} title={props.title} />
       <ChevronRightIcon className="size-3 text-faint" />
     </Link>
   );
 }
 
 /**
- * The account sheet's content (mockup `.acct-inner`): who and where, then Connect apps, Providers
- * (one line; the plan card is Settings › Providers'), `extraRows` (other features' footer rows on
- * phones, e.g. Hidden Bots), Appearance, Readiness and Settings.
+ * The account menu's content (mockup `.acct-inner`, shell design §2), top to bottom: who and
+ * where, Connect apps, Providers (one line; the plan card is Settings › Providers'), `extraRows`
+ * (other features' account rows: Hidden Bots), Appearance, Readiness, Settings, and the version.
  */
 export function AccountPanel(props: {
   readonly onNavigate?: (() => void) | undefined;
@@ -224,18 +219,18 @@ export function AccountPanel(props: {
   readonly className?: string | undefined;
 }) {
   const { environment, health } = useActiveServer();
-  const host = hostOf(environment?.httpBaseUrl);
+  const owner = useOwnerName();
   return (
     <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-4 max-md:gap-5.5", props.className)} data-testid="account-panel">
       <div className="flex min-w-0 items-center gap-3" data-slot="account-identity">
         <HostAvatar size="lg" />
         <div className="min-w-0">
-          <b className="block truncate text-[15px] font-semibold text-strong max-md:text-[18px]" data-testid="account-host" title={environment?.label}>
-            {environment ? shortHostLabel(environment.label) : "No server"}
+          <b className="block truncate text-[15px] font-semibold text-strong max-md:text-[18px]" data-testid="account-name" title={environment?.label}>
+            {environment ? ownerDisplayName(owner.name, environment.label) : "No server"}
           </b>
-          <span className="block truncate text-[12.5px] text-muted-foreground max-md:text-[14px]">
-            {/* No server version here: plumbing (Settings › About has it; simplify-v04 change 2). */}
-            {environment ? `${host ?? ""}${health.state === "connected" ? "" : ` · ${health.label}`}` : "Pair this browser with a server"}
+          <span className="block truncate text-[12.5px] text-muted-foreground max-md:text-[14px]" data-testid="account-host">
+            {/* The computer and the connection; its version is the menu's last line. */}
+            {environment ? `${shortHostLabel(environment.label)} · ${health.state === "connected" ? "connected" : health.label.toLowerCase()}` : "Pair this browser with a server"}
           </span>
         </div>
       </div>
@@ -257,9 +252,13 @@ export function AccountPanel(props: {
             <Settings2Icon className="size-3.5 max-md:size-4" />
           </span>
           <RowText detail="Default model, notifications, sandbox, servers" title="Settings" />
-          <ChevronRightIcon className="size-3 text-faint" />
+          <span className="text-[11.5px] text-faint tabular-nums">{formatChord("mod+,")}</span>
         </Link>
       </div>
+      {/* The brand's one place in the sidebar's menus (shell design §1). */}
+      <p className="-mt-2 px-0.5 text-[11.5px] text-faint max-md:-mt-3 max-md:text-[12.5px]" data-testid="account-version">
+        {APP_NAME} {APP_VERSION}
+      </p>
     </div>
   );
 }

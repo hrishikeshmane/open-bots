@@ -435,7 +435,9 @@ are disabled in dev (Codex would also run thread-title generation).
 - Served by the supervisor (`src/control/server.mjs`, a few lines in `supervisor.mjs`) on
   127.0.0.1:4779, so it lives exactly as long as the server. Plain `node:http`, no dependencies.
 - **Token delivery: the pairing link.** `openbots pair` appends `control=<url>` to the query and
-  `controlToken=<token>` to the fragment, next to T3's `token`; the fragment never reaches a
+  `controlTicket=<one-time 60 s ticket>` to the fragment (never the token itself: the link sits in a
+  browser opener's argv; bot-web swaps the ticket for the token, `control/tickets.mjs`; before
+  P1-2 it carried `controlToken=<token>`), next to T3's `token`; the fragment never reaches a
   server, and bot-web strips both secrets from the address bar. The token is minted at the first
   `start` and **persisted** (`<state>/control/token`, 0600), not re-minted per start: all
   worktrees share one server and restart it often, and a per-start token would silently cut every
@@ -1714,6 +1716,20 @@ credential caches or runs another T3 build says so in the launcher's environment
   is a wrapper. The launcher then treats `codex` as a wrapper: it pins the verified binary
   (`codex-verified.json`, §11i) to that native file and re-renders `config.toml` after its sandbox
   trial.
+- **The `*_NATIVE` settings are hints** (2026-10-29: twice in a day a version manager's update
+  deleted the version dir host.env named, which turned Codex Bots' session approvals off and failed
+  the verify scripts until a person edited the file). paths.mjs `resolveNativeBinary`: the hint
+  while it is a trusted executable; else the same file name in the newest sibling version dir of
+  the hinted path (`<tools>/<version>/<name>`, or an installer's `<versions>/<version>`; versions
+  compared as numbers, never by mtime); else what the wrapper on PATH is seen to run; else the
+  provider's own installer location. Every fallback must be named as the provider's own, a
+  trusted executable, no `#!` script, in a dir (and its parent) no one else can write. The
+  launcher (codexVerify.mjs `codexNativeResolution`), the write-denies (config.mjs: the hint's
+  whole version layout) and the verify scripts (nativeHints.mjs) resolve the same way.
+  `openbots status` and readiness say "Codex: using 0.166.0 (the configured 0.165.0 is gone)"
+  (readiness `codex-native` and the Codex approvals row: a warning; an error naming the setting
+  when nothing was found). The Codex stamp follows the binary used: a fallback version is "not
+  verified yet" until its suite passes, as on a first install. OpenBots never writes host.env.
 - **`OPEN_BOTS_DENY_MCP`** (comma-separated server names): MCP servers the host is known to slip into
   every agent session (a wrapper's user-scope seed, a server in `~/.mcp.json`). Denied by name on top
   of the allowlist (§11a) and written as a disabled placeholder into codex-bots' `config.toml`.
@@ -1730,7 +1746,8 @@ credential caches or runs another T3 build says so in the launcher's environment
   bot-web's Set up compares and replaces only the fixed managed names, so they stay as the
   instance's own variables there.
 - The verify scripts that need a native binary take `--codex`/`--claude`, then `OPEN_BOTS_CODEX_NATIVE`
-  / `OPEN_BOTS_CLAUDE_NATIVE`, then PATH (a `claude` that is a launcher script or binary not named
+  / `OPEN_BOTS_CLAUDE_NATIVE` resolved as hints (above: stale, the newest sibling version, what the
+  wrapper runs, Claude's installer; said on stderr), then PATH (a `claude` that is a launcher script or binary not named
   as Claude's own is skipped) and Claude's own installer location (`~/.local/share/claude/versions`).
 
 ### 12. Bot details pane (F3): usage, memory, routines, computer
@@ -2571,3 +2588,19 @@ until the user agrees.
    Codex turn completes, mark an approved command with no `processId` that never got
    `item/completed` as ended (unknown result), and log notifications dropped by the schema check."
    With it, OpenBots drops its `unreported` view status (t3-adapter `itemEndedUnreported`).
+10. **Know Codex's `modelNotFound` error info** (fix-codex-modelnotfound; Codex 0.165, openai/codex
+   #56445). Codex 0.165 makes a model it can't use a terminal error and reports it as
+   `codexErrorInfo: "modelNotFound"` on both the `error` and the `turn/completed` notification. The
+   `CodexErrorInfo` unions in `effect-codex-app-server`'s generated schema (`V2ErrorNotification__…`,
+   `V2TurnCompletedNotification__…` and the other copies; pins v0.1.1-nightly.20261019.3348 and
+   v0.1.4-nightly.20261028.3841 alike) have no such value, and `client.ts` drops a notification that
+   fails to decode (`Effect.ignore`), so `CodexAdapterV2` never runs `finalizeCodexTurn`: the run
+   reads "Working" for good, and no error item is recorded (on 0.164 the same refusal is one failed
+   error item). Draft: "Regenerate the Codex app-server schema for 0.165 (`modelNotFound` in every
+   `CodexErrorInfo` union), and decode `codexErrorInfo` leniently (an unknown string kept as the
+   code, e.g. `Schema.String` beside the literals) so the next new value can't drop a turn's end;
+   log a notification the schema refuses instead of ignoring it." Meanwhile the launcher reads the
+   turn's end from the rollout (`control/codexTurnFailures.mjs`: a `task_complete` with
+   `codex_error_info: "model_not_found"` for a codex-bots run T3 still has running) and stops the
+   run with a reason the adapter reads back as the failed run with T3's error item
+   (`t3-adapter/src/codexTurnFailure.ts`). With the fix both go, and codex-honesty-e2e M stays green.

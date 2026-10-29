@@ -14,6 +14,8 @@ describe("chatSafetyLine (simplify-v04 change 3)", () => {
     expect(line.tone).toBe("default");
     expect(line.opens).toBe("apps");
     expect(line.description).toBe("Asks before it changes or sends anything. No apps.");
+    // Under the label (Bot settings › Rules) "No apps" is said once (QA alpha.13, shot 37).
+    expect(line.detail).toBe("Asks before it changes or sends anything.");
   });
 
   it("names the apps, and their scope in the description", () => {
@@ -22,6 +24,7 @@ describe("chatSafetyLine (simplify-v04 change 3)", () => {
     expect(line.label).toBe(`Asks first · ${access.compact}`);
     expect(line.label.startsWith(ASKS_FIRST)).toBe(true);
     expect(line.description).toContain(access.line);
+    expect(line.detail).toBe(line.description);
   });
 
   it("keeps 'Asks first' while the apps are unknown, and while they are paused", () => {

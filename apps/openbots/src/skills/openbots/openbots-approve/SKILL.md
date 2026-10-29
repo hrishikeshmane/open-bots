@@ -38,8 +38,10 @@ decide.
    when, and the preview's `target.text` exactly. Ask: allow once, or decline?
 4. On their yes for that text:
    `openbots answer <requestId> --decision allow --user-approved --expect <expect>`
-   with the preview's `expect`. If the card changed since the preview the
-   command refuses (`REFUSED`): preview again and ask again.
+   with the preview's `expect`. It then asks the person to type `allow` in
+   their own terminal; tell them so. Never type it, pipe it or script it
+   for them. If the card changed since the preview the command refuses
+   (`REFUSED`): preview again and ask again.
    On a no, or when they want it gone:
    `openbots answer <requestId> --decision decline` (no flag needed).
 5. Say what happened in one line ("declined Ana's card ...").
@@ -51,8 +53,9 @@ The command prints a status word on stderr, then the next step:
 - `NO_SUCH_CARD`: it was answered already, or the id is wrong. Re-read.
 - `AMBIGUOUS_CARD`: give more of the id.
 - `REFUSED`: a question or sign-in, a card whose target can't be shown
-  exactly here (an app's action, cut, altered, none), or one that changed since
-  the preview. Allowing it happens in the app.
+  exactly here (an app's action, cut, altered, none), one that changed since
+  the preview, or allow with no terminal to type `allow` on, or not typed.
+  Allowing it happens in the app.
 - `USAGE`: allow without `--expect`: run the preview first.
 - Anything else: tell the person the next step it printed.
 

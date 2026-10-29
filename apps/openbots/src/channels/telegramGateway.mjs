@@ -169,7 +169,10 @@ export async function telegramGatewayMain(config, { makeApi = createTelegramApi,
 
   process.on("message", (message) => {
     if (message?.type === "stop") shutdown("stop message");
-    else if (message?.type === "reload") reload();
+    else if (message?.type === "reload") {
+      reload();
+      process.send?.({ type: "reloaded" });
+    }
     else if (message?.type === "send") enqueueSend(message.item);
     // The host's redact-telegram.json (a deleted Bot's messages): applied here, the journal's one writer.
     else if (message?.type === "redact") {

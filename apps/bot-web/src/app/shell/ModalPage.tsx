@@ -4,7 +4,7 @@ import { WorkspacePageContainer } from "@open-bots/bot-ui/components/WorkspacePa
 import { useRouter } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
-import { closeAppModal } from "./appModal";
+import { closeAppModal, modalMayClose } from "./appModal";
 import { useShell } from "./ShellContext";
 
 /**
@@ -35,7 +35,7 @@ export function ModalPage(props: {
   const phone = useShell().mode === "phone";
   const { className, ...container } = props.container ?? {};
   return (
-    <AppRouteModal label={props.label} onClose={() => closeAppModal(router)}>
+    <AppRouteModal label={props.label} onBeforeClose={modalMayClose} onClose={() => closeAppModal(router)}>
       <div className="relative flex min-h-0 flex-1">
         {phone ? null : (
           <nav aria-label={`${props.label} sections`} className="flex w-60 shrink-0 flex-col overflow-y-auto border-e border-border-soft bg-sidebar p-2 text-sidebar-foreground surface-grain">

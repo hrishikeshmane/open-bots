@@ -108,6 +108,28 @@ export function decisionAnnouncement(rows: ReadonlyArray<DockedRow>): string | n
 }
 
 /**
+ * The dock's "Also waiting" line (research 29 WP4, arena A: T3 deleted the peeking stack, #25401):
+ * what waits behind the card in front, the next one by name ("Edit notes/today.md", "A handoff and
+ * 2 more"), or null when nothing does. `rest` is the labels in the order the dock shows them.
+ */
+export function alsoWaitingText(rest: ReadonlyArray<string>): string | null {
+  const [next, ...more] = rest;
+  if (next === undefined) return null;
+  return more.length === 0 ? next : `${next} and ${more.length} more`;
+}
+
+/**
+ * The dock's live region (review WP4 r1): the card in front with the place it shows ("Change files
+ * (2 of 3)"), and a card that just came behind it by name, since no peek shows it ("… Also waiting:
+ * Offsite venue"). Empty when nothing waits.
+ */
+export function dockAnnouncement(front: { readonly label: string; readonly position: { readonly index: number; readonly count: number } } | null, arrived: string | null): string {
+  if (front === null) return "";
+  const head = `Waiting on you: ${front.label}${front.position.count > 1 ? ` (${dockPositionLabel(front.position)})` : ""}`;
+  return arrived === null ? head : `${head}. Also waiting: ${arrived}`;
+}
+
+/**
  * A docked decision's place among those waiting, in the order they came ("1 of 2"): the same card
  * keeps its number whichever is in front, and it never reads as a count of the card's own
  * questions ("2 questions · 1/2", QA v0.4 B6).

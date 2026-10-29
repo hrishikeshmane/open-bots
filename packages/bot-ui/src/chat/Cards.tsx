@@ -6,7 +6,9 @@
 import {
   assessDestination,
   shortDigest,
+  shownApprovalTarget,
   buildAnswers,
+  FULL_ACCESS_QUESTION,
   isQuestionAnswered,
   optionIndexForKey,
   optionLetter,
@@ -42,8 +44,12 @@ import {
 } from "lucide-react";
 import { memo, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
+import { CheckboxMark } from "../components/checkbox";
+import { InlineButton } from "../components/button";
 import { Input } from "../components/input";
+import { Kbd } from "../components/kbd";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/menu";
+import { Popover, PopoverPopup, PopoverTrigger } from "../components/popover";
 import { useCardMemory } from "../lib/cardMemory";
 import { cn } from "../lib/utils";
 import { BotMarkdown } from "../markdown/BotMarkdown";
@@ -51,6 +57,9 @@ import { appIcon, AppChip } from "./AppTile";
 import { ChatCard, ChatCardBody, ChatCardButton, ChatCardFooter, ChatCardHeader, ChatCardMeta } from "./ChatCard";
 import { DraftDestinationPanel } from "./Destination";
 import { DiffText, DraftEditFields, EditedLine, editedInputText, useDraftEdit } from "./DraftEditor";
+
+/** What a card shows of a target or a rule's scope: credentials masked (bot-kit `shownApprovalTarget`); the rule saved is the exact text. */
+export const maskedText = (text: string): string => shownApprovalTarget(text).text;
 
 /** A command the card runs; resolves to an error message, or null on success. */
 export type CardCommand<A extends unknown[] = []> = (...args: A) => Promise<string | null>;
@@ -367,14 +376,14 @@ export function AlwaysAllowItem(props: { readonly offer: AlwaysAllowOffer; reado
   const { offer } = props;
   return (
     <MenuItem
-      aria-description={`Saves a rule for exactly: ${offer.exact}`}
+      aria-description={`Saves a rule for exactly: ${maskedText(offer.exact)}`}
       className="items-start"
       data-decision="always"
       data-testid={props.testId}
       disabled={props.disabled}
       onClick={props.onSelect}
       onKeyDown={refuseEnter}
-      title={`Saves a rule for exactly: ${offer.exact}`}
+      title={`Saves a rule for exactly: ${maskedText(offer.exact)}`}
     >
       <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-3.5 text-warning" />
       <span className="grid min-w-0 gap-0.5">
@@ -382,7 +391,7 @@ export function AlwaysAllowItem(props: { readonly offer: AlwaysAllowOffer; reado
           {offer.label ?? "Always allow"}
         </span>
         <span className="text-xs whitespace-normal text-muted-foreground" data-testid="approval-always-exact">
-          Saves a rule for exactly <span className="font-mono break-all text-foreground">{offer.exact}</span>, and nothing else.
+          Saves a rule for exactly <span className="font-mono break-all text-foreground">{maskedText(offer.exact)}</span>, and nothing else.
           {offer.note ? <> {offer.note}</> : null}
         </span>
       </span>
@@ -395,7 +404,7 @@ function AlwaysAllowLine(props: { readonly offer: AlwaysAllowOffer }) {
   const { offer } = props;
   return (
     <p className="px-3.5 pb-3 text-xs text-muted-foreground" data-testid="approval-always-exact">
-      {offer.button?.label ?? "Always allow"} saves a rule for exactly <span className="font-mono break-all text-foreground">{offer.exact}</span>, and nothing else.
+      {offer.button?.label ?? "Always allow"} saves a rule for exactly <span className="font-mono break-all text-foreground">{maskedText(offer.exact)}</span>, and nothing else.
       {offer.note ? <> {offer.note}</> : null}
     </p>
   );
@@ -415,7 +424,7 @@ export function NextTimeOffer(props: { readonly offer: AlwaysAllowOffer; readonl
       <p className={cn("flex items-start gap-1.5 text-xs text-muted-foreground max-md:text-[13px]", frame)} data-testid="next-time-saved" role="status">
         <CheckIcon aria-hidden="true" className="mt-px size-3.5 shrink-0 text-success" />
         <span>
-          Rule saved: next time, exactly <span className="font-mono break-all text-foreground">{offer.exact}</span> is allowed without asking.
+          Rule saved: next time, exactly <span className="font-mono break-all text-foreground">{maskedText(offer.exact)}</span> is allowed without asking.
         </span>
       </p>
     );
@@ -429,14 +438,14 @@ export function NextTimeOffer(props: { readonly offer: AlwaysAllowOffer; readonl
           data-testid="next-time-allow"
           disabled={busy !== null || props.disabled === true}
           onClick={() => void run("always", offer.onAlwaysAllow)}
-          title={props.disabledReason ?? `Saves a rule for exactly: ${offer.exact}`}
+          title={props.disabledReason ?? `Saves a rule for exactly: ${maskedText(offer.exact)}`}
           tone="secondary"
         >
           {busy === "always" ? "Allow next time…" : "Allow next time"}
         </ChatCardButton>
       </div>
       <p className="text-xs text-muted-foreground max-md:text-[13px]" data-testid="approval-always-exact">
-        Saves a rule for exactly <span className="font-mono break-all text-foreground">{offer.exact}</span>, and nothing else: the next time the Bot asks for it, it's allowed. Nothing runs now.
+        Saves a rule for exactly <span className="font-mono break-all text-foreground">{maskedText(offer.exact)}</span>, and nothing else: the next time the Bot asks for it, it's allowed. Nothing runs now.
         {offer.note ? <> {offer.note}</> : null}
       </p>
       {error ? (
@@ -466,6 +475,31 @@ export function ApprovalReason(props: { readonly reason: string; readonly classN
   );
 }
 
+/**
+ * A full-access chat that still asks (T3 #22546, TimelinePendingApprovalRow.tsx @ 9e09926d97): the
+ * provider's own reason, muted, and "Why am I being asked this?" with the plain answer in a
+ * popover (hover or tap). The words come from bot-kit `fullAccessAsk`.
+ */
+export function FullAccessWhy(props: { readonly fullAccess: { readonly why: string; readonly reason: string | null }; readonly className?: string }) {
+  return (
+    <span className={cn("flex min-w-0 flex-col items-start gap-0.5 text-xs text-muted-foreground max-md:text-[13px]", props.className)} data-testid="approval-full-access">
+      {props.fullAccess.reason ? (
+        <span className="select-text [overflow-wrap:anywhere]" data-testid="approval-full-access-reason" dir="auto">
+          {props.fullAccess.reason}
+        </span>
+      ) : null}
+      <Popover>
+        <PopoverTrigger className="max-md:min-h-11" data-testid="approval-full-access-why" openOnHover render={<InlineButton tone="muted" />}>
+          {FULL_ACCESS_QUESTION}
+        </PopoverTrigger>
+        <PopoverPopup aria-label={FULL_ACCESS_QUESTION} className="max-w-[min(22rem,calc(100vw-2rem))] whitespace-normal" side="top" tooltipStyle>
+          <span data-testid="approval-full-access-answer">{props.fullAccess.why}</span>
+        </PopoverPopup>
+      </Popover>
+    </span>
+  );
+}
+
 /** Allow once / Always allow / Deny (Always allow never shows for connector tools). */
 export const ApprovalCard = memo(function ApprovalCard(props: {
   readonly row: ApprovalRow;
@@ -489,22 +523,32 @@ export const ApprovalCard = memo(function ApprovalCard(props: {
   // Nothing is allowed unseen: while the arguments are only a preview, only Deny works.
   const unseen = row.needsFullInput;
   const label = (action: ApprovalAction) => (busy === action.decision ? `${action.label}…` : action.label);
+  const shown = row.detail ? shownApprovalTarget(row.detail) : null;
   return (
     <ChatCard aria-labelledby={titleId} data-request-id={row.approval.requestId} data-testid="approval-card">
       <ChatCardHeader end={row.app ? <AppChip app={row.app} /> : null} icon={<Icon />} subtitle={row.subtitle} title={row.title} titleId={titleId} />
-      {row.detail || row.meta || row.reason ? (
+      {row.detail || row.meta || row.reason || row.fullAccess ? (
         <ChatCardBody>
           {row.meta ? <ChatCardMeta>{row.meta}</ChatCardMeta> : null}
-          {row.detail ? (
+          {/* Whole and selectable, never cut: it scrolls after ~8 lines (T3 #26255); credentials masked. */}
+          {shown ? (
             row.detailIsCommand ? (
-              <pre className="overflow-x-auto rounded-lg bg-control px-2.5 py-2 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap break-words">{row.detail}</pre>
+              <pre className="max-h-40 overflow-auto rounded-lg bg-control px-2.5 py-2 font-mono text-xs leading-5 whitespace-pre-wrap wrap-anywhere select-text [scrollbar-width:thin]" data-testid="approval-target" tabIndex={0}>
+                {shown.text}
+              </pre>
             ) : (
-              <p className="line-clamp-[8] whitespace-pre-line" dir="auto">
-                {row.detail}
+              <p className="max-h-40 overflow-auto whitespace-pre-line [overflow-wrap:anywhere] [scrollbar-width:thin]" data-testid="approval-target" dir="auto" tabIndex={0}>
+                {shown.text}
               </p>
             )
           ) : null}
+          {shown !== null && shown.hidden > 0 ? (
+            <p className="mt-1 text-xs text-muted-foreground" data-testid="approval-hidden">
+              {shown.hidden === 1 ? "A key in it is hidden here." : `${shown.hidden} keys in it are hidden here.`} View full request shows the exact text.
+            </p>
+          ) : null}
           {row.reason ? <ApprovalReason className="mt-1.5" reason={row.reason} /> : null}
+          {row.fullAccess ? <FullAccessWhy className="mt-1.5" fullAccess={row.fullAccess} /> : null}
         </ChatCardBody>
       ) : null}
       {row.note ? (
@@ -579,7 +623,7 @@ export const ApprovalCard = memo(function ApprovalCard(props: {
             disabled={busy !== null || unseen || !row.approval.live}
             onClick={() => void run("always", props.alwaysAllow!.onAlwaysAllow)}
             onKeyDown={refuseEnter}
-            title={`Saves a rule for exactly: ${props.alwaysAllow.exact}`}
+            title={`Saves a rule for exactly: ${maskedText(props.alwaysAllow.exact)}`}
             tone="secondary"
           >
             {`${props.alwaysAllow.button?.label ?? "Always allow"}${busy === "always" ? "…" : ""}`}
@@ -710,7 +754,27 @@ export function useQuestionForm(props: { readonly row: QuestionRow; readonly onA
 }
 
 /**
- * The questions' fields: lettered options (A, B, C…), free text when allowed. `onPicked`: a
+ * A radio's look for a row that is itself the button (T3 ComposerPendingUserInputPanel.tsx
+ * `OptionRadio` @ 9e09926d97: ui/radio-group's Radio only checks inside a RadioGroup, whose arrow
+ * keys would pick options and trip the one-tap answer).
+ */
+function OptionRadio({ checked }: { readonly checked: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-full border border-input bg-background not-dark:bg-clip-padding sm:size-4 dark:bg-input/32",
+        checked ? "shadow-none" : "shadow-xs/5",
+      )}
+      data-checked={checked || undefined}
+    >
+      {checked ? <span className="absolute -inset-px flex items-center justify-center rounded-full bg-primary before:size-2 before:rounded-full before:bg-primary-foreground sm:before:size-1.5" /> : null}
+    </span>
+  );
+}
+
+/**
+ * The questions' fields: options with a radio or a checkbox and their key (A, B, C…), free text when allowed. `onPicked`: a
  * single-choice option was tapped (the dock answers a one-question, one-choice card at once,
  * as T3's panel advances on a tap).
  */
@@ -733,15 +797,17 @@ export function QuestionFields(props: { readonly form: ReturnType<typeof useQues
               </legend>
             )}
             {question.options.length > 0 ? (
-              <div aria-label={question.question} className="grid gap-1" id={groupId} role={question.multiSelect ? "group" : "radiogroup"}>
+              <div aria-label={question.question} className="-ms-2 grid" id={groupId} role={question.multiSelect ? "group" : "radiogroup"}>
                 {question.options.map((option, index) => {
                   const selected = draft?.selected.includes(option.value) === true;
                   return (
                     <button
                       aria-checked={selected}
+                      // T3 #23255: a radio (pick one) or checkbox (pick many) first, the key last, unpicked rows dimmed.
                       className={cn(
-                        "group/option flex min-h-9 items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-start transition-colors max-md:min-h-11",
-                        selected ? "border-strong/40 bg-control text-strong" : "border-border-soft hover:bg-row-hover",
+                        "group/option flex w-full items-start gap-2.5 rounded-md py-1.5 ps-2 pe-1 text-start transition-colors duration-150 outline-none focus-visible:ring-1 focus-visible:ring-primary/25 focus-visible:ring-inset max-md:min-h-11 max-md:items-center",
+                        selected ? "text-foreground" : "text-foreground/70 hover:bg-row-hover",
+                        disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
                       )}
                       data-testid="question-option"
                       key={option.value}
@@ -752,26 +818,26 @@ export function QuestionFields(props: { readonly form: ReturnType<typeof useQues
                       role={question.multiSelect ? "checkbox" : "radio"}
                       type="button"
                     >
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          "grid size-5 shrink-0 place-items-center border font-mono text-[11px] font-medium",
-                          question.multiSelect ? "rounded-[5px]" : "rounded-md",
-                          selected ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground",
-                        )}
-                      >
-                        {question.multiSelect && selected ? <CheckIcon className="size-3" strokeWidth={2.5} /> : optionLetter(index)}
+                      {/* The h-5 slots match the label's first line, so the mark and the key sit on it. */}
+                      <span className="pointer-events-none flex h-5 shrink-0 items-center max-md:h-auto" data-testid="question-mark">
+                        {question.multiSelect ? <CheckboxMark checked={selected} /> : <OptionRadio checked={selected} />}
                       </span>
-                      <span className="min-w-0">
-                        <span className="block text-[13.5px] font-medium max-md:text-[15px]" dir="auto">
+                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <span className="text-[13.5px] font-medium max-md:text-[15px]" dir="auto">
                           {option.label}
                         </span>
                         {option.description && option.description !== option.label ? (
-                          <span className="block text-xs text-muted-foreground max-md:text-[13px]" dir="auto">
+                          <span className="text-xs text-muted-foreground max-md:text-[13px]" dir="auto">
                             {option.description}
                           </span>
                         ) : null}
                       </span>
+                      {/* Our keys are letters (A, B, C…: digits are the composer's). No keyboard on a phone, so no key. */}
+                      {index < 26 ? (
+                        <span aria-hidden="true" className="flex h-5 w-7 shrink-0 items-center justify-center max-md:hidden sm:w-6">
+                          <Kbd data-testid="question-key">{optionLetter(index)}</Kbd>
+                        </span>
+                      ) : null}
                     </button>
                   );
                 })}
@@ -817,7 +883,7 @@ export const QuestionCard = memo(function QuestionCard(props: {
       <ChatCardBody className="grid gap-4">
         <QuestionFields form={form} />
       </ChatCardBody>
-      <ChatCardFooter end={props.row.answerable ? (single && single.options.length > 0 ? `Press ${optionLetter(0)}–${optionLetter(single.options.length - 1)} to pick` : null) : "Answer it in the chat that asked"}>
+      <ChatCardFooter end={props.row.answerable ? null : "Answer it in the chat that asked"}>
         <ChatCardButton data-testid="question-submit" disabled={disabled || answers === null} onClick={() => form.submit()} tone="primary">
           {busy === "answer" ? "Sending…" : "Answer"}
         </ChatCardButton>

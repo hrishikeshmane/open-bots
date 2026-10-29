@@ -1,14 +1,11 @@
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Drawer, DrawerContent, DrawerHandle, DrawerPopup, DrawerTitle } from "@open-bots/bot-ui/components/drawer";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { Link } from "@tanstack/react-router";
-import { SearchIcon, UserRoundIcon } from "lucide-react";
+import { UserRoundIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { useActiveEnvironment } from "../../connection/hooks";
 import { registry } from "../../features";
-import { BrandMark } from "./BrandMark";
-import { formatChord } from "./shortcuts";
 import type { LayoutMode } from "./layout";
 import { useShell } from "./ShellContext";
 
@@ -93,50 +90,29 @@ export function SheetDone(props: { readonly mode: LayoutMode; readonly onDone: (
   );
 }
 
-/** Brand row (desktop/tablet) or home bar (phone) at the top of the roster. */
+/**
+ * The phone home bar at the top of the roster. Desktop and tablet have none: the sidebar's Search
+ * field with its "+" (features/search, a top section) is their header, and the brand lives on the
+ * tab, the favicon, the empty Home and the account menu's version line (shell design §1).
+ */
 export function SidebarHeader() {
-  const { mode, openPalette } = useShell();
+  const { mode } = useShell();
   const unpaired = useActiveEnvironment() === null;
   const start = registry.toolbar.start;
   const end = registry.toolbar.end;
-  const search = (
-    <ToolbarButton label="Search and commands" mode={mode} onClick={openPalette} title={`Search and commands (${formatChord("mod+k")})`}>
-      <SearchIcon />
-    </ToolbarButton>
-  );
-  if (mode === "phone") {
-    return (
-      <div className="flex h-13 shrink-0 items-center gap-2.5 px-4" data-testid="home-bar">
-        {start.length > 0 ? start.map((item) => <item.component key={item.id} mode={mode} />) : <AccountButton mode={mode} />}
-        {/* Before pairing, "+" leads nowhere: the home's first-run screen has the one action. Search
-            is the home's own field ("Search Bots and messages"), so no second icon here (simplify-v04
-            change 4). */}
-        {unpaired ? null : (
-          <div className="ms-auto flex items-center gap-2.5">
-            {end.map((item) => (
-              <item.component key={item.id} mode={mode} />
-            ))}
-          </div>
-        )}
-      </div>
-    );
-  }
+  if (mode !== "phone") return null;
   return (
-    <div className="flex h-9 shrink-0 items-center gap-2 ps-2.5 pe-0.5" data-testid="brand-row">
-      {start.map((item) => (
-        <item.component key={item.id} mode={mode} />
-      ))}
-      <Link className="flex min-w-0 items-center gap-2" to="/">
-        <BrandMark className="size-5" />
-        <span className="truncate text-sm font-semibold tracking-tight text-strong">OpenBots</span>
-      </Link>
-      {/* Search, then New (Grok's order): two round buttons and nothing else. */}
-      <div className="ms-auto flex items-center gap-1.5">
-        {search}
-        {end.map((item) => (
-          <item.component key={item.id} mode={mode} />
-        ))}
-      </div>
+    <div className="flex h-13 shrink-0 items-center gap-2.5 px-4" data-testid="home-bar">
+      {start.length > 0 ? start.map((item) => <item.component key={item.id} mode={mode} />) : <AccountButton mode={mode} />}
+      {/* One row (shell design §8): your avatar | the Search field | "+". Before pairing, they
+          lead nowhere: the home's first-run screen has the one action. */}
+      {unpaired ? null : (
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-2.5">
+          {end.map((item) => (
+            <item.component key={item.id} mode={mode} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

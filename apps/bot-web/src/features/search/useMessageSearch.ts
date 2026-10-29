@@ -2,9 +2,11 @@
  * Message search across every Bot's chats (the adapter's `t3.search.messagesAtom`, T3's own
  * cross-chat search), debounced, with each match's Bot from the directory (bot-kit
  * `messageResults`). Chats that are no Bot's show only with Settings › Advanced "Show other chats".
+ * While a query that refines (or widens) the last one is out, the last results stay (bot-kit
+ * `visibleResults`, T3 #24343): rows don't blink out and back on every keystroke.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { messageResults, type MessageResult, type SearchBot } from "@open-bots/bot-kit/search";
+import { messageResults, visibleResults, type MessageResult, type SearchBot, type SettledResults } from "@open-bots/bot-kit/search";
 import { messageSearchQuery, type EnvironmentId } from "@open-bots/t3-adapter";
 import { useEffect, useMemo, useState } from "react";
 
@@ -23,7 +25,7 @@ export interface MessageSearch {
   readonly environmentId: EnvironmentId | null;
   /** "idle": nothing to send yet (under 2 characters); "loading" includes the debounce. */
   readonly status: "idle" | "loading" | "ready" | "error";
-  /** The query the results are for. */
+  /** The query the results are for (the last one while a refining query is out). */
   readonly query: string;
   readonly results: ReadonlyArray<MessageResult<SearchBotEntry>>;
   readonly error: string | null;
@@ -59,11 +61,16 @@ export function useMessageSearch(text: string): MessageSearch {
   const otherChats = usePrefs().roster.showRawT3Projects;
   const results = useMemo(() => messageResults(state.matches, bots, projects ?? [], { otherChats, query: settled }), [state.matches, bots, projects, otherChats, settled]);
   const sendable = environmentId !== null && messageSearchQuery(trimmed) !== null;
+  const ready = sendable && settled === trimmed && state.status === "ready" ? { query: state.query, results } : null;
+  // Kept from earlier renders (React's pattern for information from previous renders).
+  const [previous, setPrevious] = useState<SettledResults<MessageResult<SearchBotEntry>> | null>(null);
+  if (ready !== null && (previous?.query !== ready.query || previous.results !== ready.results)) setPrevious(ready);
+  const visible = sendable && state.status !== "error" ? visibleResults(trimmed, ready, previous) : null;
   return {
     environmentId,
     status: !sendable ? "idle" : settled !== trimmed ? "loading" : state.status,
-    query: state.query,
-    results: sendable && settled === trimmed ? results : EMPTY,
+    query: visible?.query ?? state.query,
+    results: visible === null || visible.results.length === 0 ? EMPTY : visible.results,
     error: state.error,
   };
 }

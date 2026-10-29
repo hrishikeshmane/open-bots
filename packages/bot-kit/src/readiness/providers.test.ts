@@ -46,7 +46,7 @@ describe("providerRows", () => {
   it("offers Sign in, Set up or Re-check: the one action that moves it on", () => {
     expect(rows([check("bots-instance", "ok"), check("bots-login", "error", { action: "refresh-bots" })]).claude).toMatchObject({ dot: "error", headline: "Not signed in", action: "sign-in", needsYou: true });
     expect(rows([check("bots-instance", "todo", { action: "ensure-bots" }), check("bots-login", "off")]).claude).toMatchObject({ headline: "Not set up", action: "ensure-bots", needsYou: true });
-    expect(rows([check("bots-instance", "ok"), check("bots-login", "unknown", { action: "refresh-bots" })]).claude).toMatchObject({ dot: "warning", action: "refresh-bots" });
+    expect(rows([check("bots-instance", "ok"), check("bots-login", "unknown", { action: "refresh-bots" })]).claude).toMatchObject({ dot: "neutral", action: "refresh-bots" });
     expect(rows([check("bots-instance", "pending"), check("bots-login", "pending")]).claude).toMatchObject({ headline: "Checking…", action: null });
     // Codex is optional: Not set up is quiet and never opens by itself.
     const codex = rows([check("codex-bots-instance", "todo", { action: "ensure-codex-bots" }), check("codex-bots-login", "off")]).codex;

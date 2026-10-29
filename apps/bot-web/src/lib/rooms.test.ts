@@ -1,7 +1,7 @@
 import type { RoomView } from "@open-bots/bot-kit/control";
 import { describe, expect, it } from "vite-plus/test";
 
-import { roomSendLine, roomsListDelay } from "./rooms";
+import { roomSendLine, roomsListDelay, roomWaitLine } from "./rooms";
 
 const room = (working: RoomView["working"]) => ({ working }) as RoomView;
 const busy = room({ slug: "writer", round: 1, since: null, needsYou: false });
@@ -27,15 +27,19 @@ describe("the composer's footer before a send (research 25 §6.5)", () => {
   const nameOf = (slug: string) => members.find((member) => member.slug === slug)?.name ?? slug;
 
   it("says who it goes to and about what today comes to with it", () => {
-    expect(roomSendLine(team, "@everyone what's blocking launch?", { nameOf })).toBe("Goes to all 5 · about 95k of 1M today");
-    expect(roomSendLine(team, "@Writer @Editor draft it", { nameOf })).toBe("Goes to Writer and Editor · about 38k of 1M today");
-    expect(roomSendLine({ ...team, budget: { ...team.budget, spent: 41_000 } }, "hi", { nameOf })).toBe("Goes to Chief of Staff · about 60k of 1M today");
+    expect(roomSendLine(team, "@everyone what's blocking launch?", { nameOf })).toBe("Goes to all 5 · about 95k of 1M tokens today");
+    expect(roomSendLine(team, "@Writer @Editor draft it", { nameOf })).toBe("Goes to Writer and Editor · about 38k of 1M tokens today");
+    expect(roomSendLine({ ...team, budget: { ...team.budget, spent: 41_000 } }, "hi", { nameOf })).toBe("Goes to Chief of Staff · about 60k of 1M tokens today");
   });
 
   it("nothing typed: who it goes to only; a Reply goes to the Bot it quotes unless someone is mentioned", () => {
     expect(roomSendLine(team, "", { nameOf })).toBe("Goes to Chief of Staff");
     expect(roomSendLine(team, "", { nameOf, replyTo: "writer" })).toBe("Goes to Writer");
-    expect(roomSendLine(team, "Shorter, please.", { nameOf, replyTo: "writer" })).toBe("Goes to Writer · about 19k of 1M today");
-    expect(roomSendLine(team, "@Editor you check it", { nameOf, replyTo: "writer" })).toBe("Goes to Editor · about 19k of 1M today");
+    expect(roomSendLine(team, "Shorter, please.", { nameOf, replyTo: "writer" })).toBe("Goes to Writer · about 19k of 1M tokens today");
+    expect(roomSendLine(team, "@Editor you check it", { nameOf, replyTo: "writer" })).toBe("Goes to Editor · about 19k of 1M tokens today");
+  });
+
+  it("while a member works, says plainly that a message waits for it (QA alpha.13, shot 54)", () => {
+    expect(roomWaitLine({ budget: { ...team.budget, spent: 20_000 } }, "Chief of Staff")).toBe("Sends after Chief of Staff finishes · 20k of 1M tokens today");
   });
 });

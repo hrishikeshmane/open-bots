@@ -94,6 +94,15 @@ export function maskSecrets(text: string): { readonly text: string; readonly mas
   return { text: out, masked: count };
 }
 
+/**
+ * Credentials only (tokens and `name = value`), masked as `maskSecrets` does; paths stay: an
+ * approval card's target (research 29 #11), where `cat ~/.ssh/id_rsa` must read as it is.
+ */
+export function maskCredentials(text: string): { readonly text: string; readonly masked: number } {
+  const { text: out, count } = replaceAll(text, ofKinds(["token", "assignment"]), (rule) => `[hidden: ${rule.label}]`);
+  return { text: out, masked: count };
+}
+
 /** Every credential (tokens and `name = value`; not paths) replaced by `replacement`: logs, errors, status lines. */
 export function redactSecrets(text: string, replacement = "[redacted]"): string {
   return replaceAll(String(text ?? ""), ofKinds(["token", "assignment"]), () => replacement).text;

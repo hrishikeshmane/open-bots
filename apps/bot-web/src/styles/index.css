@@ -27,8 +27,8 @@
   }
 }
 
-/* The decisions dock under reduced motion (review r1 SHOULD 7): T3's copied banner stack slides its
-   cards in and out (translate-y, grid rows); here they only fade. A wrapper rule, the copy stays verbatim. */
+/* The decisions dock under reduced motion (review r1 SHOULD 7): its card and "Also waiting" line
+   only fade, never slide; a wrapper rule over the copied banner parts, which stay verbatim. */
 @media (prefers-reduced-motion: reduce) {
   [data-testid="decision-dock"] * {
     translate: none !important;

@@ -9,6 +9,7 @@
  */
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
 
+import { latestRunCodexFailure } from "./codexTurnFailure.ts";
 import { isoOrNull } from "./time.ts";
 import type { ModelRef, ThreadPreview } from "./types.ts";
 
@@ -155,8 +156,10 @@ const PREVIEW_MAX = 2_000;
  * the chat shows it in the queue, so a preview never reads it as said (QA-025).
  */
 export function toThreadPreview(
-  projection: Pick<OrchestrationV2ThreadProjection, "messages"> & Partial<Pick<OrchestrationV2ThreadProjection, "runs">>,
+  projection: Pick<OrchestrationV2ThreadProjection, "messages"> & Partial<Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems">>,
 ): ThreadPreview | null {
+  // The shell row says only "interrupted" for a Codex run the launcher stopped as failed (codexTurnFailure.ts).
+  const codexRunFailure = projection.runs && projection.turnItems ? latestRunCodexFailure({ runs: projection.runs, turnItems: projection.turnItems }) : null;
   const unsent = new Set((projection.runs ?? []).filter((run) => run.status === "queued").map((run) => run.userMessageId));
   for (let index = projection.messages.length - 1; index >= 0; index -= 1) {
     const message = projection.messages[index]!;
@@ -168,6 +171,7 @@ export function toThreadPreview(
       at: isoOrNull(message.updatedAt),
       fromUser: message.role === "user" && message.createdBy === "user",
       streaming: message.streaming,
+      ...(codexRunFailure === null ? {} : { codexRunFailure }),
     };
   }
   return null;
@@ -176,5 +180,5 @@ export function toThreadPreview(
 /** True when two previews read the same (so atoms can keep their last value). */
 export function samePreview(a: ThreadPreview | null, b: ThreadPreview | null): boolean {
   if (a === null || b === null) return a === b;
-  return a.messageId === b.messageId && a.role === b.role && a.text === b.text && a.at === b.at && a.fromUser === b.fromUser && a.streaming === b.streaming;
+  return a.messageId === b.messageId && a.role === b.role && a.text === b.text && a.at === b.at && a.fromUser === b.fromUser && a.streaming === b.streaming && (a.codexRunFailure?.runId ?? null) === (b.codexRunFailure?.runId ?? null);
 }

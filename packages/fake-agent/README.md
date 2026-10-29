@@ -96,7 +96,7 @@ entry's `CONNECTORS_CLAUDE_SETTINGS`), calls the tool once and reports the serve
 output (`failed` when it errors or nothing answers). QA uses it to reach the real connectors
 adapter and the fake Executor through a fake turn (`src/bot-mcp.ts`; scripts/qa/edited-draft-e2e.ts).
 
-**Variables.** `{{input}}`, `{{decision}}` (`accept`, `decline` or `cancel`), `{{answers.<field>}}` and `{{secret.status}}` (`saved`, `declined`, `cancelled`, `timed_out` or `unavailable`). They are filled in as each step runs. Any other `{{…}}`, a misspelling such as `{{answer.venue}}` or a field id no question defines, fails when the script loads and names the step. `/script` then replies with the error instead of running.
+**Variables.** `{{input}}`, `{{decision}}` (`accept`, `decline` or `cancel`), `{{answers.<field>}}`, `{{secret.status}}` (`saved`, `declined`, `cancelled`, `timed_out` or `unavailable`), and `{{intro.apps}}` in the `intro` script (the creation intro's apps line answered as it was asked: the apps given, the ones Connect apps lists, or none where apps can't run). They are filled in as each step runs. Any other `{{…}}`, a misspelling such as `{{answer.venue}}` or a field id no question defines, fails when the script loads and names the step. `/script` then replies with the error instead of running.
 
 **Connector names** follow docs/build/CONNECTORS.md: server `connectors`, tool `<app>_<tool>` (`gmail_users_messages_send`, `slack_chat_post_message`, `calendar_events_list`). T3 shows them as `connectors.<tool>`. Claude would show `mcp__connectors__<tool>`.
 
@@ -110,6 +110,7 @@ adapter and the fake Executor through a fake turn (`src/bot-mcp.ts`; scripts/qa/
 | Script | Shows | Verified turn items (qa runs) |
 | --- | --- | --- |
 | `demo` | The mockup story: a briefing with ✓ lines, then a Gmail send (draft card), "Sent.", a routine-created tool, a Slack post approval and a 12 s "Comparing offsite venues" step | reasoning, todo_list, dynamic_tool ×5 (`connectors.calendar_events_list`, `…gmail_users_messages_list`, `…gmail_users_messages_send`, `t3-code.schedule_task`, `…slack_chat_post_message`), approval_request ×2 linked, assistant_message (`accept`, `decline`) |
+| `ack` | The acknowledge rule's one-emoji form: a lone 👍 as the turn's first output, a command, then the report (the chat folds the 👍 into a reaction on your message) | assistant_message, command_execution, assistant_message (`default`) |
 | `inbox-draft` | Draft card only: read the thread, then send or discard | dynamic_tool, approval_request linked to `connectors.gmail_users_messages_send` (`send`, `discard`) |
 | `inbox-draft-external` | Risky draft: an email to two other companies with Cc and Bcc (External badges, first send) | approval_request linked to `connectors.gmail_users_messages_send` (`send`, `discard`) |
 | `slack-draft` | Draft card for a Slack post to `#team-ops` (the destination panel; known after one send) | dynamic_tool ×2, approval_request linked to `connectors.slack_chat_post_message` (`post`, `discard`) |

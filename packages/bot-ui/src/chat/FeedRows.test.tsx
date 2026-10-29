@@ -1,0 +1,83 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import * as fs from "node:fs";
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vite-plus/test";
+
+import { BotMarkdown } from "../markdown/BotMarkdown";
+import { BotReactionPill, PeerCaption, UserBubble } from "./FeedRows";
+import { PeerBubble } from "./HandoffCard";
+
+const theme = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../styles/theme.css"), "utf8");
+
+describe("the Bot's reaction pill (DESIGN §6)", () => {
+  it("sits inside your bubble, names the Bot, and is no button", () => {
+    const html = renderToStaticMarkup(<UserBubble badge={<BotReactionPill emoji="👀" name="Sales Outbound" />} text="Look at the list." />);
+    expect(html).toMatch(/<span aria-label="Sales Outbound reacted 👀"[^>]*role="img"[^>]*>👀<\/span><\/div>/u);
+    expect(html).not.toContain("<button");
+    // Nothing reserved under the bubble: it lands without moving anything (it hangs into the next row's margin).
+    expect(html).toMatch(/class="flex w-full items-start justify-end gap-2"/u);
+    expect(html).not.toMatch(/\bmb-3\b/u);
+    expect(html).toMatch(/class="absolute -bottom-3 [^"]*right-2\.5[^"]*" data-corner="right"/u);
+    // Beside your own reaction (under the right corner) it takes the left one.
+    expect(renderToStaticMarkup(<BotReactionPill corner="left" emoji="👍" name="Sales Outbound" />)).toMatch(/left-2\.5[^"]*" data-corner="left"/u);
+  });
+
+  it("pops from --motion-pop-from over --duration-release on --ease-out, and only fades under reduced motion", () => {
+    const rule = /@utility reaction-pop \{([\s\S]*?)\n\}/u.exec(theme)?.[1] ?? "";
+    expect(rule).toContain("transition-property: opacity, scale;");
+    expect(rule).toContain("transition-duration: var(--duration-release);");
+    expect(rule).toContain("transition-timing-function: var(--ease-out);");
+    expect(rule).toMatch(/@starting-style \{\s*opacity: 0;\s*scale: var\(--motion-pop-from\);/u);
+    expect(rule).toMatch(/prefers-reduced-motion: reduce\) \{\s*transition-property: opacity;/u);
+  });
+});
+
+describe("\"Messages from …\" (DESIGN §7)", () => {
+  const bot = (name: string, color: string | null = "#2f9e44") => ({ name, color, shape: "squircle" });
+  const caption = (names: ReadonlyArray<string>) => renderToStaticMarkup(<PeerCaption senders={names.map((name) => bot(name))} />);
+  const words = (html: string) => html.replace(/<svg[\s\S]*?<\/svg>/gu, "").replace(/<[^>]+>/gu, "");
+
+  it("words one, two, three and four or more senders, each named with a 14px face in the strong text", () => {
+    expect(words(caption(["Account Manager"]))).toBe("Messages from Account Manager");
+    expect(words(caption(["Account Manager", "Chief"]))).toBe("Messages from Account Manager and Chief");
+    expect(words(caption(["Account Manager", "Chief", "Ops"]))).toBe("Messages from Account Manager, Chief and Ops");
+    const four = caption(["Account Manager", "Chief", "Ops", "Legal"]);
+    expect(words(four)).toBe("Messages from Account Manager, Chief and 2 others");
+    expect(four.match(/data-sender=""/gu)).toHaveLength(2);
+    expect(four.match(/<svg[^>]*height="14"/gu)).toHaveLength(2);
+    expect(four).toMatch(/class="inline-flex items-center gap-1 align-bottom font-medium text-strong" data-sender=""/u);
+  });
+
+  it("is a separator in the day caption's style, labelled with every sender, and draws no hairline", () => {
+    const html = caption(["Account Manager", "Chief"]);
+    expect(html).toMatch(/^<div aria-label="Messages from Account Manager and Chief" class="self-center text-center text-xs text-faint[^"]*" data-testid="peer-caption" role="separator">/u);
+    expect(html).not.toMatch(/border|h-px|<hr/u);
+  });
+
+  it("the peer bubble's sender name takes that Bot's colour; without one it stays the strong text", () => {
+    const peer = (color: string | null) => renderToStaticMarkup(<PeerBubble at={null} consent="Allowed by you · 3:14 PM" context={null} files={[]} from={bot("Chief", color)} label="handed this over" role="handoff" task="Flag the priority accounts." />);
+    expect(peer("#2f9e44")).toMatch(/class="[^"]*text-bot" data-testid="peer-name" style="--bot:#2f9e44"/u);
+    expect(peer(null)).toMatch(/class="[^"]*text-strong" data-testid="peer-name"/u);
+    // Kept (arena E): the label, the consent line and the task itself.
+    expect(peer(null)).toContain("handed this over");
+    expect(peer(null)).toContain("Allowed by you · 3:14 PM");
+    expect(peer(null)).toContain("Flag the priority accounts.");
+  });
+
+  it("the reply below colours mentions of the caption's names only, with a face, never inside code", () => {
+    const html = renderToStaticMarkup(
+      <BotMarkdown mentions={[bot("Account Manager", "#2f9e44"), bot("Chief", null)]} text={"Account Manager sent the threads; Chief flagged two. Ops said nothing.\n\n`Chief` stays code.\n\n```\nAccount Manager\n```"} />,
+    );
+    expect(html.match(/data-mention=""/gu)).toHaveLength(2);
+    expect(html).toMatch(/<span class="font-medium whitespace-nowrap text-bot" data-mention="" data-mention-name="Account Manager" style="--bot:#2f9e44"><span data-mention-face=""><svg[^>]*height="14"[\s\S]*?<\/svg><\/span>Account Manager<\/span>/u);
+    expect(html).toMatch(/<span class="font-medium whitespace-nowrap text-strong" data-mention="" data-mention-name="Chief"><span data-mention-face=""><svg[\s\S]*?<\/svg><\/span>Chief<\/span>/u);
+    expect(html).toMatch(/<code[^>]*>Chief<\/code>/u);
+    expect(html).not.toContain('data-mention-name="Ops"');
+    // Without names nothing is marked.
+    expect(renderToStaticMarkup(<BotMarkdown text="Chief flagged two." />)).not.toContain("data-mention");
+  });
+});

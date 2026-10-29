@@ -130,14 +130,18 @@ describe("stillRelevant", () => {
 
 describe("ruleSentCandidate (a saved rule's send in a routine)", () => {
   it("is one keyed candidate per request, with a short plain detail, and composes as '<Bot> used a saved rule'", () => {
-    const send = ruleSentCandidate({ type: "rule-sent", botId: "ops", requestId: "req-9", at: iso(0), detail: "Post to #team-ops" }, NOW)!;
-    expect(send).toEqual({ kind: "rule-sent", key: "rule:req-9", threadId: null, at: NOW, detail: "Post to #team-ops" });
+    const send = ruleSentCandidate({ type: "rule-sent", botId: "ops", requestId: "req-9", at: iso(0), detail: "Sent a message" }, NOW)!;
+    expect(send).toEqual({ kind: "rule-sent", key: "rule:req-9", threadId: null, at: NOW, detail: "Sent a message" });
     expect(stillRelevant(send, null)).toBe(true);
     expect(ruleSentCandidate({ type: "rule-sent", botId: "", requestId: "req-9" }, NOW)).toBeNull();
     expect(ruleSentCandidate({ type: "paused", botId: "ops", requestId: "req-9" }, NOW)).toBeNull();
     expect(ruleSentCandidate({ type: "rule-sent", botId: "ops", requestId: "r", detail: "x".repeat(500) }, NOW)!.detail).toHaveLength(120);
     const item = { slug: "ops", name: "Ops", event: send };
-    expect(composePush([item], { privacy: "summary", clickOrigin: null })).toMatchObject({ title: "Ops used a saved rule", message: "Post to #team-ops in a routine", tags: ["outbox_tray"] });
+    expect(composePush([item], { privacy: "summary", clickOrigin: null })).toMatchObject({ title: "Ops used a saved rule", message: "Sent a message in a routine", tags: ["outbox_tray"] });
+    // compose.ts's contract: a raw command, recipient or host never leaves the machine, whatever the event says.
+    for (const raw of ["Run rm -rf ~/notes", "Send to sam@acme.example", "Post to #team-ops", "Fetch from docs.example.com"]) {
+      expect(composePush([{ ...item, event: { ...send, detail: raw } }], { privacy: "summary", clickOrigin: null }).message).toBe("In a routine");
+    }
     expect(composePush([{ ...item, event: { ...send, detail: null } }], { privacy: "title-only", clickOrigin: null })).toMatchObject({ title: null, message: "Ops used a saved rule" });
   });
 });

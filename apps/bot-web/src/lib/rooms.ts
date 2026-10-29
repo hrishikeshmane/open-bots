@@ -335,7 +335,7 @@ export function shortTokens(count: number): string {
  * The composer's footer before a send (research 25 §6.5): who the message goes to, from its
  * mentions, `@everyone` or a Reply's Bot (else the lead), and once there is text, about what today
  * comes to with it: today's spend plus one turn (`perTurn`, today's median) for each Bot it wakes.
- * "Goes to all 5 · about 95k of 1M today", "Goes to Writer and Editor · about 61k of 1M today".
+ * "Goes to all 5 · about 95k of 1M tokens today", "Goes to Writer and Editor · about 61k of 1M tokens today".
  */
 export function roomSendLine(room: Pick<RoomView, "members" | "budget">, text: string, options: { readonly replyTo?: string | null | undefined; readonly nameOf: (slug: string) => string }): string {
   const wakes = roomWakes(text, room.members.map((member) => ({ slug: member.slug, mentionName: member.mentionName, lead: member.role === "lead" })), { replyTo: options.replyTo ?? null });
@@ -345,5 +345,10 @@ export function roomSendLine(room: Pick<RoomView, "members" | "budget">, text: s
   const who = wakes.everyone ? `all ${slugs.length}` : names.length <= 1 ? (names[0] ?? "the lead") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   if (text.trim() === "") return `Goes to ${who}`;
   const about = room.budget.spent + slugs.length * room.budget.perTurn;
-  return `Goes to ${who} · about ${shortTokens(about)} of ${shortTokens(room.budget.limit)} today`;
+  return `Goes to ${who} · about ${shortTokens(about)} of ${shortTokens(room.budget.limit)} tokens today`;
+}
+
+/** While a member works, a message waits its turn: "Sends after Chief of Staff finishes · 20k of 1M tokens today". */
+export function roomWaitLine(room: Pick<RoomView, "budget">, workingName: string): string {
+  return `Sends after ${workingName} finishes · ${shortTokens(room.budget.spent)} of ${shortTokens(room.budget.limit)} tokens today`;
 }

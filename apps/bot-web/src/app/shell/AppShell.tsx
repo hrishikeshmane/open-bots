@@ -1,21 +1,25 @@
 import { DiffPanelShell } from "@open-bots/bot-ui/components/DiffPanelShell";
 import { Drawer, DrawerContent, DrawerHandle, DrawerPopup, DrawerTitle } from "@open-bots/bot-ui/components/drawer";
 import { RightPanelSheet } from "@open-bots/bot-ui/components/RightPanelSheet";
+import { Button } from "@open-bots/bot-ui/components/button";
 import { SheetTitle } from "@open-bots/bot-ui/components/sheet";
-import { CatchBoundary, ErrorComponent, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
+import { cn } from "@open-bots/bot-ui/lib/utils";
+import { SettingsIcon, XIcon } from "lucide-react";
+import { CatchBoundary, ErrorComponent, Link, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { registry } from "../../features";
+import { useBotRecord } from "../../lib/bots";
 import { readCssDuration } from "../../lib/cssTime";
+import { useRoom } from "../../lib/rooms";
 import type { CommandContext } from "../registry/types";
 import { appModalOf, pathnameOf, startModalReturnTracking, type AppModalRoute, type PageRef } from "./appModal";
 import { BackgroundChatContext } from "./BackgroundChat";
 import { CommandPalette } from "./CommandPalette";
 import { DetailsPane } from "./DetailsPane";
-import { useLayoutMode } from "./layout";
-import { DetailsToggle } from "./PageHeader";
+import { sidebarForm, sidebarRoomKey, toggleSidebarForm, useLayoutMode, useSidebarRoom, type SidebarOverride } from "./layout";
 import { hasBotPanel, panelOpen, showsDetailsColumn, storedPanelOpen } from "./panel";
-import { selectionFromPath } from "./selection";
+import { selectionFromPath, type ShellSelection } from "./selection";
 import { ShellContext, type ShellState } from "./ShellContext";
 import { SheetDone } from "./Toolbar";
 import { Sidebar } from "./Sidebar";
@@ -78,13 +82,17 @@ function writeFlag(key: string, value: boolean): void {
 }
 
 /**
- * The app frame from docs/hld/mockup.html, quiet at rest (simplify-v04 change 1, T3's P1):
- *   desktop  [roster 264px | main], plus the Bot panel [details 280px] on a Bot's routes once
- *            opened (T3's DiffPanelShell: while it is open its header row holds the toggle)
- *   tablet   [roster | main], the Bot panel as T3's RightPanelSheet
+ * The app frame, quiet at rest (simplify-v04 change 1, T3's P1; shell design §4's width table):
+ *   desktop  [sidebar 264px or the rail 64px | main], plus the Bot panel [details 280px] on a Bot's
+ *            routes once opened (T3's DiffPanelShell: while it is open its header row holds the
+ *            toggle). From 1180px the sidebar is open, and the rail while the panel is open;
+ *            980-1179px the rail.
+ *   tablet   [rail | main], the Bot panel as T3's RightPanelSheet (768-979px)
  *   phone    one screen at a time: "/" is the roster, other routes are full
  *            screen with a back button; the Bot panel opens as a bottom sheet.
- * Off a Bot's route there is no panel and no toggle (`./panel`).
+ * ⌘B switches open ↔ rail (layout.ts `toggleSidebarForm`). No motion on the width: the columns
+ * change in one frame (T3's panel default is 0 ms). Off a Bot's route there is no panel and no
+ * toggle (`./panel`).
  */
 export function AppShell() {
   const mode = useLayoutMode();
@@ -98,6 +106,8 @@ export function AppShell() {
   const selection = useMemo(() => selectionFromPath(pathname), [pathname]);
   const [desktopDetails, setDesktopDetails] = useState(() => storedPanelOpen(readStored(DETAILS_KEY)));
   const [sidebarPreference, setSidebarPreference] = useState(() => readStored(SIDEBAR_KEY) !== "false");
+  const [sidebarOverride, setSidebarOverride] = useState<SidebarOverride | null>(null);
+  const room = useSidebarRoom();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
@@ -107,6 +117,7 @@ export function AppShell() {
   // Done or a tap on the dim.
   const keyboardInput = useRef(false);
   const [drawerInstant, setDrawerInstant] = useState(false);
+  const [columnFade, setColumnFade] = useState(false);
   useEffect(() => {
     const onKey = () => {
       keyboardInput.current = true;
@@ -134,6 +145,8 @@ export function AppShell() {
       // No panel off a Bot's route, nor under the Settings modal: ⌘\ and the rest do nothing there.
       if (!botPanel || modalOpen) return;
       if (mode === "desktop") {
+        // A click fades the column's content in (150 ms); ⌘\ and other keys show it at once (shell design §5).
+        setColumnFade(open && !keyboardInput.current);
         setDesktopDetails(open);
         writeFlag(DETAILS_KEY, open);
       } else {
@@ -145,14 +158,24 @@ export function AppShell() {
   );
   const toggleDetails = useCallback(() => setDetailsOpen(!detailsOpen), [detailsOpen, setDetailsOpen]);
   const openPalette = useCallback(() => setPaletteOpen(true), []);
-  const sidebarOpen = mode === "phone" || sidebarPreference;
+  // The panel-open signal the sidebar's form reads: the Bot panel showing as a column.
+  const panelColumn = showsDetailsColumn({ mode, selection, stored: desktopDetails });
+  const formInput = { mode, room, panelColumn, preference: sidebarPreference, override: sidebarOverride };
+  const form = sidebarForm(formInput);
+  // A ⌘B made in another room (another width class, the panel opened or closed) no longer applies.
+  const roomKey = sidebarRoomKey(formInput);
+  useEffect(() => {
+    setSidebarOverride((override) => (override === null || override.room === roomKey ? override : null));
+  }, [roomKey]);
+  const sidebarOpen = form !== "rail";
   const toggleSidebar = useCallback(() => {
-    if (mode === "phone") return;
-    setSidebarPreference((open) => {
-      writeFlag(SIDEBAR_KEY, !open);
-      return !open;
-    });
-  }, [mode]);
+    const next = toggleSidebarForm({ mode, room, panelColumn, preference: sidebarPreference, override: sidebarOverride });
+    if (next.preference !== sidebarPreference) {
+      writeFlag(SIDEBAR_KEY, next.preference);
+      setSidebarPreference(next.preference);
+    }
+    setSidebarOverride(next.override);
+  }, [mode, room, panelColumn, sidebarPreference, sidebarOverride]);
 
   const commandContext = useMemo<CommandContext>(
     () => ({
@@ -176,6 +199,7 @@ export function AppShell() {
       modalOpen,
       detailsOpen,
       sidebarOpen,
+      sidebarForm: form,
       paletteOpen,
       setPaletteOpen,
       openPalette,
@@ -184,19 +208,18 @@ export function AppShell() {
       toggleSidebar,
       commandContext,
     }),
-    [mode, selection, pathname, modalOpen, detailsOpen, sidebarOpen, paletteOpen, openPalette, toggleDetails, setDetailsOpen, toggleSidebar, commandContext],
+    [mode, selection, pathname, modalOpen, detailsOpen, sidebarOpen, form, paletteOpen, openPalette, toggleDetails, setDetailsOpen, toggleSidebar, commandContext],
   );
 
   const isHome = pathname === "/";
-  const showSidebar = mode === "phone" ? isHome : sidebarOpen;
+  // The sidebar is never fully hidden on desktop and tablet: open or the rail (shell design §4).
+  const showSidebar = mode === "phone" ? isHome : true;
   const showMain = mode !== "phone" || !isHome;
   const showDetailsColumn = showsDetailsColumn({ mode, selection, stored: desktopDetails });
   const columns =
     mode === "phone"
       ? "minmax(0,1fr)"
-      : [showSidebar ? "var(--roster-width)" : null, "minmax(0,1fr)", showDetailsColumn ? "var(--details-width)" : null]
-          .filter(Boolean)
-          .join(" ");
+      : [form === "rail" ? "var(--rail-width)" : "var(--roster-width)", "minmax(0,1fr)", showDetailsColumn ? "var(--details-width)" : null].filter(Boolean).join(" ");
 
   return (
     <ShellContext value={state}>
@@ -210,7 +233,7 @@ export function AppShell() {
         style={{ gridTemplateColumns: columns }}
       >
         {showSidebar ? (
-          <aside className="min-h-0 border-e border-border-soft max-md:border-e-0">
+          <aside className="min-h-0 border-e border-border-soft max-md:border-e-0" data-sidebar-form={form}>
             <Sidebar />
           </aside>
         ) : null}
@@ -242,29 +265,38 @@ export function AppShell() {
               header={
                 <>
                   <span />
-                  <DetailsToggle className="-me-1" />
+                  <span className="-me-1 flex items-center gap-0.5">
+                    <PanelSettingsGear selection={selection} />
+                    <Button aria-label="Close" className="text-muted-foreground" data-testid="details-close" onClick={() => setDetailsOpen(false)} size="icon-xs" variant="ghost">
+                      <XIcon />
+                    </Button>
+                  </span>
                 </>
               }
               mode="sidebar"
             >
-              <div className="min-h-0 flex-1">
+              <div className={cn("min-h-0 flex-1", columnFade && "enter-fade [--duration-enter:var(--duration-color)]")} data-fade={columnFade || undefined}>
                 <DetailsPane />
               </div>
             </DiffPanelShell>
           </aside>
         ) : null}
       </div>
-      {mode === "tablet" ? <TabletPanel instant={drawerInstant} onClose={() => setDetailsOpen(false)} open={detailsOpen} /> : null}
+      {mode === "tablet" ? <TabletPanel instant={drawerInstant} onClose={() => setDetailsOpen(false)} open={detailsOpen} selection={selection} /> : null}
       {mode === "phone" ? (
         <Drawer onOpenChange={setDetailsOpen} open={detailsOpen} swipeDirection="down">
-          <DrawerPopup className="h-[92dvh]" data-testid="details-drawer" side="bottom">
+          {/* Auto height up to 92dvh (shell design §8): {Name}, the gear and Done, then the pane. */}
+          <DrawerPopup className="max-h-[92dvh]" data-testid="details-drawer" side="bottom">
             <DrawerHandle />
-            <DrawerTitle className="sr-only">Details</DrawerTitle>
-            <SheetDone className="absolute end-3.5 top-3.5 z-10" mode={mode} onDone={() => setDetailsOpen(false)} />
-            {/* The pane scrolls below the floating Done (14 px + 44 px tall, under the 13 px handle).
-                A margin, not padding: the strip above it stays a grab zone for every pointer (Base
-                UI ignores mouse and pen drags that start inside the content). */}
-            <DrawerContent className="mt-[46px]">
+            {/* The header row is a grab zone for every pointer (Base UI ignores mouse and pen drags that start inside the content). */}
+            <div className="flex items-center gap-2 px-4 pt-1.5 pb-1">
+              <DrawerTitle className="min-w-0 flex-1 truncate text-base font-semibold text-strong">
+                <PanelTitle selection={selection} />
+              </DrawerTitle>
+              <PanelSettingsGear phone selection={selection} />
+              <SheetDone mode={mode} onDone={() => setDetailsOpen(false)} />
+            </div>
+            <DrawerContent>
               <DetailsPane />
             </DrawerContent>
           </DrawerPopup>
@@ -280,13 +312,52 @@ export function AppShell() {
   );
 }
 
+/** The panel's gear: "{Name} settings" (a Bot) or "{Room} settings" (a room), a route modal over the page. */
+function PanelSettingsGear(props: { readonly selection: ShellSelection; readonly phone?: boolean; readonly quietFocus?: boolean }) {
+  const { selection } = props;
+  if (selection.kind !== "bot" && selection.kind !== "room") return null;
+  const label = selection.kind === "bot" ? "Bot settings" : "Room settings";
+  const link = selection.kind === "bot" ? <Link params={{ slug: selection.slug }} to="/bots/$slug/edit" /> : <Link params={{ slug: selection.slug }} to="/rooms/$slug/settings" />;
+  return (
+    <Button
+      aria-label={label}
+      // The sheet focuses it on open: its ring only after a key (a pointer opened it), never at once.
+      className={cn("text-muted-foreground", props.phone && "size-11 rounded-full", props.quietFocus && "focus-visible:ring-0 focus-visible:ring-offset-0")}
+      data-quiet-focus={props.quietFocus || undefined} data-testid="details-settings" render={link} size={props.phone ? "icon-xl" : "icon-xs"} title={label} variant="ghost">
+      <SettingsIcon />
+    </Button>
+  );
+}
+
+/** The phone sheet's title: the Bot's (or room's) name. */
+function PanelTitle(props: { readonly selection: ShellSelection }) {
+  if (props.selection.kind === "room") return <RoomTitle slug={props.selection.slug} />;
+  if (props.selection.kind === "bot") return <BotTitle slug={props.selection.slug} />;
+  return <>Details</>;
+}
+function BotTitle(props: { readonly slug: string }) {
+  return <>{useBotRecord(props.slug).record?.spec?.name ?? props.slug}</>;
+}
+function RoomTitle(props: { readonly slug: string }) {
+  return <>{useRoom(props.slug).room?.name ?? "Room"}</>;
+}
+
 /**
  * The tablet's Bot panel: T3's RightPanelSheet with T3's panel frame inside, Done in its header.
  * Opened from the keyboard (⌘\) or under reduced motion it appears at once (T3 passes 0 while its
  * panel motion is off). The pane mounts only while the sheet is open or leaving (T3's
  * usePanelPresence), so a closed panel reads nothing.
  */
-function TabletPanel(props: { readonly open: boolean; readonly instant: boolean; readonly onClose: () => void }) {
+function TabletPanel(props: { readonly open: boolean; readonly instant: boolean; readonly onClose: () => void; readonly selection: ShellSelection }) {
+  // The sheet's first control takes the focus on open without a ring; a key pressed in the open sheet
+  // shows it (keyboard users see where they are as soon as they move).
+  const [keyed, setKeyed] = useState(false);
+  useEffect(() => {
+    if (!props.open) return setKeyed(false);
+    const onKey = () => setKeyed(true);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [props.open]);
   // In with --duration-panel, out with --duration-panel-exit (motion plan 006); T3's sheet takes one at a time.
   const durationMs = props.instant || window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : props.open ? readCssDuration("--duration-panel", 300) : readCssDuration("--duration-panel-exit", 220);
   const [present, setPresent] = useState(props.open);
@@ -307,8 +378,11 @@ function TabletPanel(props: { readonly open: boolean; readonly instant: boolean;
             header={
               <>
                 <SheetTitle className="sr-only">Details</SheetTitle>
-                {/* 44px under a finger (a touch tablet), the pill's own size under a mouse. */}
-                <SheetDone className="ms-auto pointer-coarse:h-11 pointer-coarse:px-4" mode="tablet" onDone={props.onClose} />
+                <span className="ms-auto flex items-center gap-1">
+                  <PanelSettingsGear quietFocus={!keyed} selection={props.selection} />
+                  {/* 44px under a finger (a touch tablet), the pill's own size under a mouse. */}
+                  <SheetDone className="pointer-coarse:h-11 pointer-coarse:px-4" mode="tablet" onDone={props.onClose} />
+                </span>
               </>
             }
             mode="sheet"

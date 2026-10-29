@@ -21,6 +21,7 @@ vi.mock("../../lib/handoffs", () => ({
     return null;
   },
   ledgerAttribution: () => ({ readable: true, delivered: new Set() }),
+  useAwaitedHandoff: () => {},
 }));
 vi.mock("../../lib/bots", () => ({ useBotDirectory: () => ({ records: [] }) }));
 let phone = false;

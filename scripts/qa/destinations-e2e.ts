@@ -2,7 +2,8 @@
 // Visible scoping in a real (headless) browser with the fake provider and the fake Executor
 // (PLAN "v1 scope after research 16", item 3). A QA Bot granted Gmail (read, write, send) and
 // Slack (read, post):
-//   - "Can access" in the chat header ("Asks first · <compact>"), the details identity and the roster tooltip;
+//   - "Can access": the Bot panel's foot ("Asks first · <compact>"), Bot settings › Rules (the full
+//     line) and the roster tooltip;
 //   - the Grok "CFO" case: a post to the big public C07EXEC01 that the Bot calls #exec-team: the
 //     id first, the Bot's name flagged, public, private-sounding, audience and first send, and
 //     Send waits for a tap on the destination;
@@ -309,40 +310,56 @@ try {
   const granted = await control.applyGrants(slug, { version: 1, apps: [{ slug: "gmail", classes: ["read", "write", "outbound"] }, { slug: "slack", classes: ["read", "outbound"] }] });
   check("grant: Gmail read+write+outbound, Slack read+outbound", granted.ok, granted.ok ? granted.value.tools : granted.error);
 
-  // 1. Can access: chat header, details identity, roster tooltip.
+  // 1. Can access: the Bot panel's foot, Bot settings' full line, the roster tooltip. Since G2 the
+  // header has no safety line: "Asks first · <compact>" is the panel's foot (`details-safety`), and
+  // the full "Can access: …" is Bot settings › Rules (the foot opens it).
+  const foot = "[data-testid=details-pane] [data-testid=details-safety]";
+  const phoneFoot = "[data-testid=details-drawer] [data-testid=details-safety]";
   const access = browse([
-    until(q("[data-testid=chat-access]")),
-    { eval: text("[data-testid=chat-access]") },
-    // The Bot panel is closed at rest (simplify-v04 change 1): the chat pill opens it for the identity line.
-    { click: "[data-testid=bot-pill]" },
-    until(q("[data-testid=details-access]")),
-    { eval: text("[data-testid=details-access]") },
+    // The roster first: while the panel is open the sidebar is the rail (shell design §4).
     until(`${q(`[data-testid=roster-row][data-slug="${slug}"] a`)}?.title`),
     { eval: `${q(`[data-testid=roster-row][data-slug="${slug}"] a`)}.title` },
-    ...photo("can-access"),
+    until(q("[data-testid=chat-header] [data-testid=details-toggle]")),
+    { click: "[data-testid=chat-header] [data-testid=details-toggle]" },
+    until(`(${q(foot)}?.textContent ?? '').includes('Slack')`),
+    { eval: text(foot) },
+    ...photo("can-access", { phone: false }),
+    { click: foot },
+    until(q("[data-testid=bot-settings][data-section=rules] [data-testid=bot-settings-safety]")),
+    { sleep: 500 },
+    { eval: `(${q("[data-testid=bot-settings-safety]")}?.textContent ?? 'missing')` },
+    ...(values.shots ? [{ screenshot: path.join(values.shots, "can-access-settings-rules-1440x900-light.png") }] : []),
+    // The phone: the chat loaded again at 390 (resized in place, headless Chrome can keep the desktop layout).
     { viewport: PHONE },
-    { sleep: 900 },
-    // The safety line rides in the chat pill beside the name (calm-ui §1.3), its own control, not the name's.
-    { eval: `(() => { const access = ${q("[data-testid=chat-access]")}; return (access?.closest('[data-testid=chat-pill]') && !access.closest('[data-testid=bot-pill]') ? 'row ' : 'not-row ') + (access?.textContent ?? 'missing'); })()` },
-    // Its 44px target is the control's coarse-pointer extension (::after), so measure under touch.
+    { goto: `${web}/bots/${slug}` },
+    until(q("[data-testid=app-shell][data-layout=phone] [data-testid=chat-phone-header] [data-testid=details-toggle]")),
     { touch: true },
-    { eval: `(() => { const access = ${q("[data-testid=chat-access]")}; return String(Math.round(Math.max(access.getBoundingClientRect().height, parseFloat(getComputedStyle(access, '::after').minHeight) || 0))); })()` },
-    // Tap "Gmail · Slack" itself (QA R3-004): the sheet opens at Apps, focused, in view.
-    { click: "[data-testid=chat-access]" },
-    { sleep: 1800 },
-    { eval: `String(document.activeElement?.closest('[data-section]')?.dataset.section ?? document.activeElement?.dataset.section ?? 'none')` },
-    { eval: `(() => { const box = ${q('[data-section="connectors.apps"]')}.getBoundingClientRect(); return String(box.top >= 0 && box.top < innerHeight - 48) + ' ' + Math.round(box.top); })()` },
-    ...(values.shots ? [{ screenshot: path.join(values.shots, "can-access-phone-sheet-apps-390x844-light.png") }] : []),
+    { sleep: 900 },
+    { click: "[data-testid=chat-phone-header] [data-testid=details-toggle]" },
+    until(`(${q(phoneFoot)}?.textContent ?? '').includes('Slack')`),
+    { sleep: 600 },
+    // The foot is its own control in the panel's sheet, a 44px target, and opens the Bot's Rules.
+    { eval: `(() => { const foot = ${q(phoneFoot)}; return (foot.tagName === 'BUTTON' ? 'control ' : 'not-control ') + foot.textContent; })()` },
+    { eval: `String(Math.round(${q(phoneFoot)}.getBoundingClientRect().height))` },
+    ...(values.shots ? [{ screenshot: path.join(values.shots, "can-access-phone-panel-390x844-light.png") }] : []),
+    { click: phoneFoot },
+    until(q("[data-testid=bot-settings][data-section=rules] [data-testid=bot-settings-safety]")),
+    { sleep: 900 },
+    { eval: `(() => { const box = ${q("[data-testid=bot-settings-safety]")}.getBoundingClientRect(); return String(box.top >= 0 && box.bottom <= innerHeight) + ' ' + Math.round(box.top); })()` },
+    { eval: `(${q("[data-testid=bot-settings-safety]")}?.textContent ?? 'missing')` },
+    ...(values.shots ? [{ screenshot: path.join(values.shots, "can-access-phone-settings-rules-390x844-light.png") }] : []),
   ]);
-  const [header, details, tooltip, pill, pillHeight, focused, inView] = evalsOf(access, "access");
-  check("chat header: the compact form, after Asks first", header === "Asks first · Gmail · Slack", header);
-  check("details identity: the full line", details === "Can access: Gmail (reads freely; asks before changing or sending) · Slack (reads freely; asks before posting)", details);
+  const [tooltip, footText, settingsSafety, phoneControl, footHeight, rulesInView, phoneSafety] = evalsOf(access, "access");
+  const FULL = "Can access: Gmail (reads freely; asks before changing or sending) · Slack (reads freely; asks before posting)";
+  check("panel foot: the compact form, after Asks first", footText === "Asks first · Gmail · Slack", footText);
+  check("Bot settings › Rules: the full line", (settingsSafety ?? "").includes("Asks first · Gmail · Slack") && (settingsSafety ?? "").includes(FULL), settingsSafety);
   // calm-ui §1.1: the row's tooltip is name · (state) · (tag) · time · the line.
-  check("roster tooltip: name and the line", (tooltip ?? "").startsWith("Chief of Staff · ") && (tooltip ?? "").endsWith(" · Can access: Gmail (reads freely; asks before changing or sending) · Slack (reads freely; asks before posting)"), tooltip);
-  check("phone: the safety line is its own control in the Bot pill", pill === "row Asks first · Gmail · Slack", pill);
-  check("phone: it's a 44px tap target", Number(pillHeight) >= 44, pillHeight);
-  check("phone: tapping Can access lands on the Apps section, focused", focused === "connectors.apps", focused);
-  check("phone: …and in view, not at the sheet's top", inView.startsWith("true"), inView);
+  check("roster tooltip: name and the line", (tooltip ?? "").startsWith("Chief of Staff · ") && (tooltip ?? "").endsWith(` · ${FULL}`), tooltip);
+  check("phone: the safety line is its own control at the panel's foot", phoneControl === "control Asks first · Gmail · Slack", phoneControl);
+  check("phone: it's a 44px tap target", Number(footHeight) >= 44, footHeight);
+  check("phone: tapping it lands on Bot settings › Rules, its line in view", (rulesInView ?? "").startsWith("true"), rulesInView);
+  // Profile is the edit form on a computer at any width (the identity's line is a phone token's): the full line is Rules'.
+  check("phone: Bot settings › Rules has the full line", (phoneSafety ?? "").includes(FULL), phoneSafety);
   check("no page errors (Can access)", access.pageErrors.length === 0 && !access.error, access.error ?? access.pageErrors);
 
   // 2. The CFO case.

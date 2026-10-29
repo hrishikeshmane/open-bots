@@ -7,6 +7,7 @@
  *   plan                 BotDraft, validateDraft, planNewBot, planDuplicate, planEdit, newBotState, withPlacement, withIntro, withVoice
  *   firstRun             OpenBot's scripted first run: firstRunBubbles, answerOwnerName/answerBotName/skipFirstRun, withOwnerName
  *   primary              the primary Bot (the roster's star): primaryBotSlug, withPrimary, the Look ahead offer and its ledger
+ *   starter              the starter routine offer: starterOffer (a template Bot's paused suggestEnable routine), STARTER_OFFER_COPY
  *   intro                the creation intro turn: introMessage, isIntroMessage/introBody (the chat's chip), introIds
  *   routines             planRoutines, toT3Schedule, exportRoutines, describeSchedule
  *   bundle               buildExport, parseImport, planImport, shareFileKind (.openbots.json; .openbot.json still imports)
@@ -40,4 +41,5 @@ export * from "./refresh.ts";
 export * from "./routines.ts";
 export * from "./sessions.ts";
 export * from "./signature.ts";
+export * from "./starter.ts";
 export * from "./templates.ts";

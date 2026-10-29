@@ -1,8 +1,8 @@
 // The browser host for real: a Bot's headless shell in its bwrap box behind its proxy, driven
-// over the Bot's socket the way the `computer` MCP server drives it. Fixture sites are served on
-// private ports 4531/4532 and reached through the proxy's test allow (a dev launcher with
-// OPEN_BOTS_COMPUTER_TEST_ALLOW only); three.test on 4651. Skipped, saying why, where the sandbox tools or the
-// headless shell are missing.
+// over the Bot's socket the way the `computer` MCP server drives it. Fixture sites (one.test,
+// two.test, three.test) are served on free loopback ports and reached through the proxy's test
+// allow (a dev launcher with OPEN_BOTS_COMPUTER_TEST_ALLOW only), so runs can overlap. Skipped,
+// saying why, where the sandbox tools or the headless shell are missing.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -78,6 +78,14 @@ function fixtureServer(host) {
   });
 }
 
+/** Listens on a free loopback port. */
+function listen(server) {
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+}
+
 /** A socket client like mcp.mjs: hello, then id'd requests. */
 async function connect(sock, botId) {
   const socket = net.connect(sock);
@@ -126,14 +134,14 @@ describe("the browser box", { skip, timeout: 60_000 }, () => {
   before(async () => {
     one = fixtureServer("one.test");
     two = fixtureServer("two.test");
-    await new Promise((resolve) => one.listen(4531, "127.0.0.1", resolve));
-    await new Promise((resolve) => two.listen(4532, "127.0.0.1", resolve));
+    await listen(one);
+    await listen(two);
     three = http.createServer((req, res) => {
       threeHits.push(`${req.method} ${req.url}`);
       res.writeHead(200, { "content-type": "text/html" });
       res.end("<!doctype html><title>Three</title><p>three</p>");
     });
-    await new Promise((resolve) => three.listen(4651, "127.0.0.1", resolve));
+    await listen(three);
     host = createComputerHost({
       paths,
       isEnabled: (botId) => enabled.has(botId),
@@ -142,22 +150,31 @@ describe("the browser box", { skip, timeout: 60_000 }, () => {
       env: { OPEN_BOTS_COMPUTER_TEST_ALLOW: "1" },
       // The test process is the client here, not the computer's MCP server (computer-host.test.mjs checks that check).
       verifyPeers: false,
+      // A click's download or navigation must start inside the settle window to be in its answer:
+      // 250 ms is short on a loaded machine.
+      settleMs: 1000,
       testAllow: [
-        { host: "one.test", port: 80, to: "127.0.0.1:4531" },
-        { host: "two.test", port: 80, to: "127.0.0.1:4532" },
-        { host: "three.test", port: 80, to: "127.0.0.1:4651" },
+        { host: "one.test", port: 80, to: `127.0.0.1:${one.address().port}` },
+        { host: "two.test", port: 80, to: `127.0.0.1:${two.address().port}` },
+        { host: "three.test", port: 80, to: `127.0.0.1:${three.address().port}` },
       ],
     });
     await host.start();
-  });
+  }, { timeout: 60_000 });
+  // Hooks don't inherit the suite's timeout (a listen that never settled hung `npm run check` for
+  // an hour), and the fixture servers close even when an assert here fails, or the file never exits.
   after(async () => {
-    const pid = host?.boxPid("bot-2");
-    await host?.close();
-    if (pid) assert.throws(() => process.kill(pid, 0), "the box is gone after close");
-    one?.close();
-    two?.close();
-    three?.close();
-  });
+    try {
+      const pid = host?.boxPid("bot-2");
+      await host?.close();
+      if (pid) assert.throws(() => process.kill(pid, 0), "the box is gone after close");
+    } finally {
+      for (const server of [one, two, three]) {
+        server?.closeAllConnections();
+        server?.close();
+      }
+    }
+  }, { timeout: 60_000 });
 
   it("opens a page after the owner allows it, reads it, clicks, and gates a second site", async () => {
     const cp = computerPaths(paths, "bot-1");
@@ -297,6 +314,34 @@ describe("the browser box", { skip, timeout: 60_000 }, () => {
     }
   });
 
+  it("after Take over the Bot never reads what the owner typed into a password field (sec-beta P2-7)", async () => {
+    const bot = await connect(computerPaths(paths, "bot-1").sock, "bot-1");
+    try {
+      assert.equal((await bot.call("preview_navigate", { url: "http://one.test/" })).ok, true);
+      await host.input("bot-1", { type: "takeControl" });
+      const tab = async (times) => {
+        for (let i = 0; i < times; i += 1) {
+          await host.input("bot-1", { type: "key", action: "down", key: "Tab", code: "Tab", keyCode: 9 });
+          await host.input("bot-1", { type: "key", action: "up", key: "Tab", code: "Tab" });
+        }
+      };
+      // The fixture's focus order: Press me, Go to two, Query, Send it, Password.
+      await tab(3);
+      await host.input("bot-1", { type: "text", text: "kept-query" });
+      await tab(2);
+      await host.input("bot-1", { type: "text", text: "hunter2" });
+      await host.input("bot-1", { type: "releaseControl" });
+      const snap = await bot.call("preview_snapshot", {});
+      assert.equal(snap.ok, true, JSON.stringify(snap));
+      assert.match(snap.result.text, /kept-query/, "an ordinary field keeps what the owner typed");
+      assert.doesNotMatch(snap.result.text, /hunter2/);
+      const typed = await bot.call("preview_snapshot", { includeImage: false });
+      assert.doesNotMatch(JSON.stringify(typed), /hunter2/);
+    } finally {
+      bot.close();
+    }
+  });
+
   it("the owner takes over before the Bot's first page and opens an address themselves", async () => {
     enabled.add("bot-3");
     try {
@@ -305,7 +350,7 @@ describe("the browser box", { skip, timeout: 60_000 }, () => {
       assert.equal(host.status("bot-3").url, "about:blank");
       await host.input("bot-3", { type: "navigate", url: "http://one.test/" });
       assert.equal(host.status("bot-3").url, "http://one.test/", "no gate: the owner's own browsing");
-      await assert.rejects(host.input("bot-3", { type: "navigate", url: "http://127.0.0.1:4531/" }), (error) => error.code === "refused" && error.status === 409);
+      await assert.rejects(host.input("bot-3", { type: "navigate", url: `http://127.0.0.1:${one.address().port}/` }), (error) => error.code === "refused" && error.status === 409);
       await host.input("bot-3", { type: "reload" });
       assert.deepEqual(host.gates.grantsOf("bot-3"), []);
       await host.input("bot-3", { type: "releaseControl" });
@@ -328,6 +373,7 @@ describe("the browser box", { skip, timeout: 60_000 }, () => {
       const sendRef = /button "Send it" \[ref=(e\d+)\]/.exec(form.result.text)?.[1];
       const sent = await bot.call("preview_click", { locator: `aria-ref=${sendRef}` }, ctx);
       assert.equal(sent.result?.needs_approval, undefined, JSON.stringify(sent));
+      for (let i = 0; i < 100 && host.status("bot-2").url !== "http://two.test/post"; i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
       assert.equal(host.status("bot-2").url, "http://two.test/post", "a same-site form went under the rule");
       const asked = await bot.call("preview_navigate", { url: "http://one.test/" }, ctx);
       assert.ok(asked.result.needs_approval, "control: a site without a rule asks");
@@ -483,7 +529,7 @@ describe("the browser box", { skip, timeout: 60_000 }, () => {
   it("refuses this computer, its network and other schemes, with no card", async () => {
     const bot = await connect(computerPaths(paths, "bot-2").sock, "bot-2");
     try {
-      for (const url of ["http://127.0.0.1:4531/", "http://169.254.169.254/latest/meta-data/", "http://10.0.0.1/", "http://localhost:4531/", "file:///etc/passwd", "javascript:alert(1)"]) {
+      for (const url of [`http://127.0.0.1:${one.address().port}/`, "http://169.254.169.254/latest/meta-data/", "http://10.0.0.1/", `http://localhost:${one.address().port}/`, "file:///etc/passwd", "javascript:alert(1)"]) {
         const answer = await bot.call("preview_navigate", { url });
         assert.equal(answer.ok, false, url);
         assert.equal(answer.error.code, "refused", url);

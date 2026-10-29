@@ -153,7 +153,7 @@ function TemplateGallery() {
         <OwnRow description="Name, persona and model; nothing else." icon={<PlusIcon />} testId="template-blank" title="Start blank" titleHint="Start blank (B)" to="/bots/new/blank" />
         {/* The quiet way into New room besides ⌘K (v0.5 QA design note): where you go to make
             something, and only once there are Bots enough for one. Nothing on the resting screens. */}
-        {visibleBots >= MIN_ROOM_BOTS ? <OwnRow description="Two to four of your Bots in one conversation." icon={<UsersIcon />} testId="template-new-room" title="New room" to="/rooms/new" /> : null}
+        {visibleBots >= MIN_ROOM_BOTS ? <OwnRow description="Two to six of your Bots in one conversation." icon={<UsersIcon />} testId="template-new-room" title="New room" to="/rooms/new" /> : null}
         <OwnRow description="Say what it should do; you check the draft before it's created." icon={<SparklesIcon />} testId="template-describe" title="Describe the Bot you want" titleHint="Describe the Bot you want (D)" to="/bots/new/describe" />
       </SettingsSection>
     </div>

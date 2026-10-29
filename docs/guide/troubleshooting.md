@@ -1,6 +1,7 @@
 # Troubleshooting
 
-Start with `openbots status` and `openbots logs`. Still stuck? Open an issue on this repository.
+Start with `openbots status` and `openbots logs`. Still stuck? Open an issue on this repository:
+[Report a bug](../beta.md#report-a-bug) says what to include.
 
 ## Status words
 
@@ -73,6 +74,30 @@ report.
 
 ## Common problems
 
+**npm says "404 Not Found" for `openbots`.**
+The npm package isn't published yet. Install from the release file instead:
+`npx --yes --package=./openbots-<version>.tgz openbots`, run in the file's folder ([Install](../../README.md#install)).
+
+**`node` stops with "GLIBC_2.28 not found" (or 2.27).**
+Your Linux is older than the nodejs.org build supports. Use the `linux-x64-glibc-217` build of the
+same Node version from unofficial-builds.nodejs.org ([Get Node](install.md#get-node)).
+
+**Apps on an older Linux (glibc older than 2.35) don't start.**
+They run with OpenBots' own system libraries ([Older Linux](install.md#older-linux-glibc-older-than-228)).
+`openbots executor status` says whether Executor answers, and its log
+(`~/.openbots/executor/logs/executor.log`) says why it stopped. "didn't start with OpenBots' system
+libraries" or "app runtime didn't start": the patched copy failed its trial and nothing was
+installed; run `openbots executor start` to try again, and send the message with a bug report. A
+download that failed (no network to deb.debian.org or PyPI): set `OPEN_BOTS_GLIBC_DIR` and
+`OPEN_BOTS_PATCHELF` as for the server. "Connected apps need a newer system": this computer is musl,
+an architecture other than x64 or arm64, or has `OPEN_BOTS_EXECUTOR_COMPAT=0` set.
+
+**Setup says the Bots' temp folder "is too long for the sandbox's sockets".**
+Your home folder's path is long (the message says by how much; a link in it counts as the real
+path). Pick a state folder you own whose full path is 64 characters or less, run
+`OPEN_BOTS_HOME=<that folder> openbots setup`, and keep `OPEN_BOTS_HOME` set for every `openbots`
+command (put the `export` in your shell's rc file).
+
 **Set up (or Settings › Advanced › Bots runtime › Sandbox) says "Bash sandbox": Bot sessions refuse to start.**
 `bwrap` or `socat` is missing. Install them (`sudo apt install bubblewrap socat` or
 `sudo dnf install bubblewrap socat`), or without root follow
@@ -111,8 +136,8 @@ Run `npm run verify:codex-bots-offline` in the checkout (about a minute, no mode
 again after every Codex update.
 
 **A Bot's routines are paused.**
-Routines from templates and imports start paused; resume them in the Bot's panel (under
-**More**, **Routines**). If the Bot hit its daily cap on automatic work, its Routines section offers **Raise to N and resume**.
+Routines from templates and imports start paused; resume them in the Bot's panel
+(**Routines**). If the Bot hit its daily cap on automatic work, its Routines section offers **Raise to N and resume**.
 
 **`openbots: command not found`.**
 Add `export PATH="$HOME/.local/bin:$PATH"` to your shell's rc file and open a new shell.

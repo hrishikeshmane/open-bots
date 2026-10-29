@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   attachmentRoute,
+  MODEL_IMAGE_ACCEPT,
   fileKindLabel,
   fileLocation,
   fileTrailer,
@@ -54,7 +55,7 @@ describe("which attachment goes where", () => {
   const file = (name: string, type: string, size = 2_000) => ({ name, type, size });
 
   it("sends an image the model takes as an image", () => {
-    expect(attachmentRoute(file("a.png", "image/png"), bot)).toEqual({ kind: "image" });
+    expect(attachmentRoute(file("a.png", "image/png"), bot)).toEqual({ kind: "image", mimeType: "image/png" });
   });
 
   it("puts an image the model can't take, or a large one, in the inbox with a thumbnail", () => {
@@ -75,12 +76,33 @@ describe("which attachment goes where", () => {
     expect(attachmentRoute(file("empty.txt", "text/plain", 0), bot)).toEqual({ kind: "refused", reason: "empty.txt is empty." });
   });
 
+  it("sends only T3's image types as images, by name when the browser gave no type (T3 classifyComposerAttachmentFile)", () => {
+    expect(attachmentRoute(file("drag.PNG", ""), bot)).toEqual({ kind: "image", mimeType: "image/png" });
+    expect(attachmentRoute(file("photo.jpg", "application/octet-stream"), bot)).toEqual({ kind: "image", mimeType: "image/jpeg" });
+    expect(attachmentRoute(file("a.webp", "image/webp; charset=binary"), bot)).toEqual({ kind: "image", mimeType: "image/webp" });
+    // An SVG, HEIC or BMP is a file, never an image the provider would refuse.
+    for (const [name, type] of [["logo.svg", "image/svg+xml"], ["IMG_1.heic", "image/heic"], ["scan.bmp", "image/bmp"], ["raw.dng", "image/x-adobe-dng"]] as const) {
+      expect(attachmentRoute(file(name, type), bot), name).toEqual({ kind: "inbox", thumbnail: null });
+    }
+    expect(MODEL_IMAGE_ACCEPT.split(",").toSorted()).toEqual([...T3_SUPPORTED_IMAGE_MIME_TYPES].toSorted());
+  });
+
+  it("takes a PDF into the Bot's inbox (T3 #21358 allows PDFs) and refuses what T3 refuses", () => {
+    expect(attachmentRoute(file("Q3 report.pdf", "application/pdf", 24 * MB), bot)).toEqual({ kind: "inbox", thumbnail: null });
+    expect(attachmentRoute(file("Q3 report.pdf", "", 3 * MB), bot)).toEqual({ kind: "inbox", thumbnail: null });
+    expect(attachmentRoute(file("big.pdf", "application/pdf", 26 * MB), bot)).toEqual({ kind: "refused", reason: "big.pdf is over 25 MB." });
+    // Empty: T3 refuses it too ("is empty or could not be read"), an image as well.
+    expect(attachmentRoute(file("blank.pdf", "application/pdf", 0), bot)).toEqual({ kind: "refused", reason: "blank.pdf is empty." });
+    expect(attachmentRoute(file("blank.png", "image/png", 0), bot)).toEqual({ kind: "refused", reason: "blank.png is empty." });
+  });
+
   it("outside a Bot's chat takes images only", () => {
     const raw = { canAttachImages: true, canUpload: false, imageBytesHeld: 0 };
-    expect(attachmentRoute(file("a.png", "image/png"), raw)).toEqual({ kind: "image" });
+    expect(attachmentRoute(file("a.png", "image/png"), raw)).toEqual({ kind: "image", mimeType: "image/png" });
     expect(attachmentRoute(file("a.png", "image/png", 11 * MB), raw)).toEqual({ kind: "refused", reason: "a.png is over 10 MB." });
     expect(attachmentRoute(file("a.png", "image/png", 5 * MB), { ...raw, imageBytesHeld: 76 * MB })).toEqual({ kind: "refused", reason: "Images can total 80 MB a message." });
     expect(attachmentRoute(file("clip.mp4", "video/mp4"), raw)).toEqual({ kind: "refused", reason: "Only images can be attached here." });
+    expect(attachmentRoute(file("logo.svg", "image/svg+xml"), raw)).toEqual({ kind: "refused", reason: "logo.svg can't be attached here: attach GIF, JPEG, PNG or WebP images." });
   });
 });
 

@@ -1,37 +1,42 @@
 // @vitest-environment jsdom
 /**
- * The Bot panel's fold (calm-ui §1.8): Profile and Chats open, every other section under one
- * "More", closed at rest but mounted. A section that needs you opens it and is named on its line;
- * `revealDetailsSection` (lib/connectors) opens it at the section it targets.
+ * The Bot panel (shell design §5): its registered sections in order, each in its panel form
+ * (`variant="panel"`), no "More" fold; what a section reports as needing you reaches the panel's
+ * Needs you row (DetailsAttentionState), and leaves it when the section stops saying so.
  */
-import { act, createElement, useState } from "react";
+import { act, createElement, useContext, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { useDetailsAttention } from "../../features/details/fold";
+import { DetailsAttentionState, needsYouLine, useDetailsAttention } from "../../features/details/fold";
 
-let raise: ((on: boolean) => void) | null = null;
-function Rules() {
-  const [needs, setNeeds] = useState(false);
-  raise = setNeeds;
-  useDetailsAttention("details.rules", needs ? "Rules" : null);
-  return createElement("div", { "data-testid": "details-rules" }, "rule rows");
+let raise: ((label: string | null) => void) | null = null;
+const variants: Array<string | undefined> = [];
+function Routines(props: { readonly variant?: string }) {
+  const [label, setLabel] = useState<string | null>(null);
+  raise = setLabel;
+  variants.push(props.variant);
+  useDetailsAttention("details.routines", label);
+  return createElement("div", { "data-testid": "details-routines" }, "rows");
 }
-const section = (id: string, title: string, component: () => unknown) => ({ id, order: 0, title, bare: true, component });
+function NeedsYou() {
+  const line = needsYouLine(useContext(DetailsAttentionState));
+  return line === null ? null : createElement("p", { "data-testid": "details-needs-you", "data-section": line.id }, line.text);
+}
+const section = (id: string, title: string, component: unknown) => ({ id, order: 0, title, bare: true, component });
 vi.mock("../../features", () => ({
   registry: {
     details: [
-      section("details.identity", "Profile", () => createElement("div", { "data-testid": "details-identity" })),
-      section("details.chats", "Chats", () => createElement("div", { "data-testid": "details-chats" })),
-      section("details.rules", "Rules", Rules),
-      section("details.routines", "Routines", () => createElement("div", { "data-testid": "details-routines" })),
+      section("details.needs-you", "Needs you", NeedsYou),
+      section("details.screen", "Screen", () => createElement("div", { "data-testid": "details-screen" })),
+      section("details.routines", "Routines", Routines),
+      section("details.safety", "Safety", () => createElement("p", { "data-testid": "details-safety" }, "Asks first")),
     ],
   },
 }));
 vi.mock("./ShellContext", () => ({ useShell: () => ({ selection: { kind: "bot", slug: "inbox" } }) }));
 
 const { DetailsPane } = await import("./DetailsPane");
-const { revealDetailsSection } = await import("../../lib/connectors");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
@@ -52,42 +57,28 @@ afterEach(() => {
 });
 
 const q = (selector: string) => host.querySelector<HTMLElement>(selector);
-const more = () => q("[data-testid=details-more]")!;
-const hidden = (element: HTMLElement | null) => element === null || element.closest("[hidden]") !== null;
 
-describe("the Bot panel's More fold", () => {
-  it("keeps Profile and Chats open and folds the rest, closed but mounted", () => {
-    expect(hidden(q("[data-testid=details-identity]"))).toBe(false);
-    expect(hidden(q("[data-testid=details-chats]"))).toBe(false);
-    expect(more().hasAttribute("data-open")).toBe(false);
-    expect(q("[data-testid=details-rules]")).not.toBeNull();
-    expect(hidden(q("[data-testid=details-rules]"))).toBe(true);
-    expect(hidden(q("[data-testid=details-routines]"))).toBe(true);
-    // One mark per section: the section itself, hidden with the fold until it opens.
-    expect(host.querySelectorAll('[data-section="details.rules"]')).toHaveLength(1);
+describe("the Bot panel", () => {
+  it("shows Needs you, Screen, Routines and the safety foot in order, in their panel form, with no fold", () => {
+    expect(q("[data-testid=details-more]")).toBeNull();
+    expect([...host.querySelectorAll("section[data-section]")].map((node) => node.getAttribute("data-section"))).toEqual(["details.needs-you", "details.screen", "details.routines", "details.safety"]);
+    expect(variants.at(-1)).toBe("panel");
+    // Nothing needs you: the row isn't there.
+    expect(q("[data-testid=details-needs-you]")).toBeNull();
   });
 
-  it("opens when a section under it comes to need you, and names it once closed again", () => {
-    act(() => raise!(true));
-    expect(more().hasAttribute("data-open")).toBe(true);
-    expect(more().getAttribute("data-attention")).toBe("true");
-    expect(hidden(q("[data-testid=details-rules]"))).toBe(false);
-    act(() => q("[data-testid=details-more-toggle]")!.click());
-    expect(more().hasAttribute("data-open")).toBe(false);
-    expect(q("[data-testid=details-more-attention]")?.textContent).toBe("Rules need you");
-    act(() => raise!(false));
-    expect(q("[data-testid=details-more-attention]")).toBeNull();
-    expect(more().hasAttribute("data-attention")).toBe(false);
+  it("puts what a section reports into the Needs you row, and takes it out again", () => {
+    act(() => raise!("A routine needs you"));
+    expect(q("[data-testid=details-needs-you]")?.textContent).toBe("A routine needs you");
+    act(() => raise!(null));
+    expect(q("[data-testid=details-needs-you]")).toBeNull();
   });
+});
 
-  it("opens at a section revealDetailsSection targets, and not for one outside it", () => {
-    act(() => revealDetailsSection(() => undefined, "details.chats"));
-    expect(more().hasAttribute("data-open")).toBe(false);
-    act(() => revealDetailsSection(() => undefined, "details.rules"));
-    expect(more().hasAttribute("data-open")).toBe(true);
-    const target = host.querySelectorAll<HTMLElement>('[data-section="details.rules"]');
-    expect(target).toHaveLength(1);
-    expect(target[0]!.getAttribute("aria-label")).toBe("Rules");
-    expect(hidden(target[0]!)).toBe(false);
+describe("needsYouLine", () => {
+  it("says apps first, then rules, then routines, and how many more", () => {
+    expect(needsYouLine({})).toBeNull();
+    expect(needsYouLine({ "details.routines": "A routine needs you", "connectors.apps": "Gmail isn't connected", "details.rules": "A rule is paused" })).toEqual({ id: "connectors.apps", text: "Gmail isn't connected", more: 2 });
+    expect(needsYouLine({ "details.routines": "A routine needs you" })).toEqual({ id: "details.routines", text: "A routine needs you", more: 0 });
   });
 });

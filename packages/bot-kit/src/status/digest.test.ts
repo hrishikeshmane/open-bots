@@ -134,3 +134,25 @@ describe("the digest's needs-you is needsYou's (review round 2)", () => {
     expect(buildDigest({ now: NOW, bots: [bot({ heldMessages: 1 })] }).totals.waiting).toBe(1);
   });
 });
+
+describe("a last run on an unavailable model (fix-codex-modelnotfound follow-up 4)", () => {
+  it("reads failed: model not available", () => {
+    const failed = chat({ status: "failed", lastError: "The model `gpt-6.1-sol` does not exist or you do not have access to it." });
+    expect(buildDigest({ now: NOW, bots: [bot({ chats: [failed] })] }).bots[0]!.lastRun).toMatchObject({ outcome: "failed", line: "Model not available" });
+    expect(buildDigest({ now: NOW, bots: [bot({ chats: [chat({ status: "failed", lastError: "Disk full" })] })] }).bots[0]!.lastRun).toMatchObject({ outcome: "failed", line: "Disk full" });
+  });
+});
+
+describe("status --bots lines are masked like card targets (sec-beta P3)", () => {
+  // Built at runtime, as secrets.test.ts does, so the scanners never see a token-shaped literal.
+  const token = ["ghp_", "abcdefghijklmnopqrstuvwxyz0123"].join("");
+  it("masks a credential and drops control characters in the last run's line and the asks-you line", () => {
+    const ran = buildDigest({ now: NOW, bots: [bot({ chats: [chat({ lastMessage: { role: "assistant", text: `Pushed with ${token}\u001b[2J done` } })] })] });
+    expect(ran.bots[0]!.lastRun?.line).not.toContain(token);
+    expect(ran.bots[0]!.lastRun?.line).not.toContain("\u001b");
+    const asks = buildDigest({ now: NOW, bots: [bot({ chats: [chat({ lastMessage: { role: "assistant", text: `Shall I use ${token} for it?` } })] })] });
+    expect(asks.bots[0]!.waiting.asksYou?.line).toBeDefined();
+    expect(asks.bots[0]!.waiting.asksYou?.line).not.toContain(token);
+    expect(digestText(asks, { timeZone: "UTC", locale: "en-US" })).not.toContain(token);
+  });
+});

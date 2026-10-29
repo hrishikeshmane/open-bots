@@ -29,9 +29,9 @@ import {
   writeShim,
 } from "../src/install.mjs";
 import { STATE_MARKER, hasStateMarker } from "../src/paths.mjs";
-import { purgeRefusal, runUninstall, uninstallPlan } from "../src/uninstall.mjs";
+import { defaultCacheDir, purgeRefusal, runUninstall, uninstallPlan } from "../src/uninstall.mjs";
 import { fetchRelease, runUpdate, supervisorVersion } from "../src/update.mjs";
-import { handOffArgs, newerVersion, osRelease, probeSettled, sandboxPackagesCommand } from "../src/setup.mjs";
+import { handOffArgs, newerVersion, osRelease, probeSettled, sandboxPackagesCommand, setupSummary } from "../src/setup.mjs";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-install-test-"));
 after(() => {
@@ -412,8 +412,12 @@ describe("uninstall.mjs", () => {
     assert.equal(declined, false);
     assert.match(said.join("\n"), /are kept\. `openbots uninstall --purge` removes them too\.[\s\S]*Left as it is\./);
     const events = [];
-    await runUninstall({ layout, plan, say: () => {}, confirm: async () => true, stop: async () => events.push("stop"), removeService: async () => events.push("service") });
+    const done = [];
+    await runUninstall({ layout, plan, say: (line) => done.push(line), confirm: async () => true, stop: async () => events.push("stop"), removeService: async () => events.push("service") });
     assert.deepEqual(events, ["stop", "service"]);
+    // The command is gone, so the last lines say what stayed and how to remove it later.
+    assert.ok(done.includes(`Still on this computer: ${layout.root} (your Bots, chats, sign-ins, logs and the chat server)${fs.existsSync(defaultCacheDir()) ? ` and the download cache ${defaultCacheDir()}` : ""}. Nothing of OpenBots runs.`), done.join("\n"));
+    assert.equal(done.at(-1), "To remove those too: npx --yes --package=<the release .tgz> openbots uninstall --purge");
     assert.equal(fs.existsSync(file), false);
     assert.equal(fs.existsSync(appPaths(layout).appRoot), false);
     assert.ok(fs.existsSync(appPaths(layout).installFile), "the data stays");
@@ -488,6 +492,15 @@ describe("setup.mjs helpers", () => {
     assert.deepEqual(sandboxPackagesCommand({ ID: "ubuntu", ID_LIKE: "debian" }, has(["apt-get"])), ["sudo", "apt-get", "install", "-y", "bubblewrap", "socat"]);
     assert.deepEqual(sandboxPackagesCommand({ ID: "amzn", VERSION_ID: "2023" }, has(["dnf", "yum"])).slice(0, 2), ["sudo", "dnf"]);
     assert.equal(sandboxPackagesCommand({ ID: "plan9" }, has([])), null);
+  });
+
+  it("says it was all set up only when nothing is left under Next", () => {
+    assert.equal(setupSummary({ seconds: 9, check: false, changes: [], nexts: [] }), "Done in 9 s. Nothing changed: it was all set up already.");
+    const red = setupSummary({ seconds: 9, check: false, changes: [], nexts: ["the sandbox: …", "sign the Bots in: …"] });
+    assert.equal(red, "Done in 9 s. Nothing changed. 2 things still need you (Next, below).");
+    assert.doesNotMatch(red, /all set up/);
+    assert.equal(setupSummary({ seconds: 75, check: false, changes: ["the command"], nexts: ["x"] }), "Done in 1 min 15 s. Changed: the command. One thing still needs you (Next, below).");
+    assert.equal(setupSummary({ seconds: 3, check: true, changes: [], nexts: [] }), "Done in 3 s. Checked only: nothing changed.");
   });
 
   it("compares versions and reads os-release", () => {

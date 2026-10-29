@@ -11,11 +11,15 @@
  * Handoffs come from the launcher's ledger (every Bot's open records, one read): a handoff or answer waiting for
  * the owner's tap makes its Bot's row need you, and so does a card waiting in a handoff's own chat (the
  * shell's pending request); a Bot waiting for another's answer says so.
+ *
+ * A Bot that stops working reads as working for 2 s more (bot-kit `holdWorking`, T3 #24760), so a
+ * chained run doesn't flicker its row or the announcer; the memory is module-wide, so every
+ * roster on screen (and a remount) holds the same deadline.
  */
 import { cardWaitsIn } from "@open-bots/bot-kit/bots";
 import { signInName } from "@open-bots/bot-kit/chat";
 import { rosterHandoffs } from "@open-bots/bot-kit/handoffs";
-import { buildRosterView, displayName, PHONE_PIN_LIMIT, type RosterRow, type RosterView } from "@open-bots/bot-kit/roster";
+import { buildRosterView, displayName, holdWorking, PHONE_PIN_LIMIT, withHeldRows, type RosterRow, type RosterView, type WorkingGraceMemory } from "@open-bots/bot-kit/roster";
 import { BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, type EnvironmentId } from "@open-bots/t3-adapter";
 import { useMemo, useSyncExternalStore } from "react";
 
@@ -80,7 +84,41 @@ export function useRoster(options: { readonly previews?: boolean } = {}): Roster
     // previewVersion: a preview arrived.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [directory.records, open, cardChats, environmentId, roster.sectionOrder, roster.pinOrder, withPreviews, withPreviews ? previewVersion : 0, channelPreviews, runBlocker, codexRunBlocker, signInNames]);
-  return useMemo(() => ({ status, error, environmentId, view }), [status, error, environmentId, view]);
+  const graceTick = useSyncExternalStore(subscribeGrace, graceVersion, graceVersion);
+  const shown = useMemo(() => {
+    void graceTick;
+    return heldView(view);
+  }, [view, graceTick]);
+  return useMemo(() => ({ status, error, environmentId, view: shown }), [status, error, environmentId, shown]);
+}
+
+// ---- the Working grace -----------------------------------------------------------------------
+
+let grace: WorkingGraceMemory | null = null;
+let graceTimer: ReturnType<typeof setTimeout> | undefined;
+let graceTicks = 0;
+const graceListeners = new Set<() => void>();
+const graceVersion = () => graceTicks;
+function subscribeGrace(listener: () => void) {
+  graceListeners.add(listener);
+  return () => graceListeners.delete(listener);
+}
+
+/** The view with Bots that stopped working in the last 2 s still on Working; wakes the rosters when one lets go. */
+function heldView(view: RosterView): RosterView {
+  const now = Date.now();
+  const held = holdWorking(grace, view.order, now);
+  grace = held.memory;
+  clearTimeout(graceTimer);
+  graceTimer = undefined;
+  if (held.nextDeadline !== null) {
+    graceTimer = setTimeout(() => {
+      graceTimer = undefined;
+      graceTicks += 1;
+      for (const listener of graceListeners) listener();
+    }, Math.max(0, held.nextDeadline - now));
+  }
+  return withHeldRows(view, held.rows);
 }
 
 // ---- the latest roster, for commands ---------------------------------------------------------

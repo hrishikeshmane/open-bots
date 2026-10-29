@@ -51,11 +51,13 @@ import {
   withPrimary,
   type BotRecord,
   type EditPlan,
+  type IntroAppsHere,
   type IntroGrant,
   type NewBotPlan,
   type PlanContext,
 } from "@open-bots/bot-kit/bots";
 import { rememberDestinations } from "@open-bots/bot-kit/chat";
+import { appsListedHere } from "@open-bots/bot-kit/connectors";
 import type { BotsModels, BotTranscriptsRemoval, ControlClient } from "@open-bots/bot-kit/control";
 import { BOT_SPEC_FILE, decodeBotState, integrityOf, type BotFirstRun, type BotIntro, type BotOfferMark, type BotState } from "@open-bots/bot-kit/domain";
 import { modelUnavailableHere } from "@open-bots/bot-kit/prefs";
@@ -705,6 +707,19 @@ export function makeLifecycle(deps: LifecycleDeps) {
     return saved.ok ? { ok: true, value: undefined } : saved;
   }
 
+  /**
+   * What Connect apps can offer here, read from the same launcher answers Connect apps draws
+   * (`/v1/executor`, its feed and its apps; bot-kit `appsListedHere`), so the intro names only
+   * apps the owner can find there and, where apps can't run, none. Null when unknown.
+   */
+  async function readAppsHere(control: ControlClient): Promise<IntroAppsHere | null> {
+    const status = await control.executor();
+    if (!status.ok) return null;
+    const on = status.value.configured === true && status.value.reachable;
+    const [available, catalog] = on ? await Promise.all([control.availableApps(), control.executorCatalog()]) : [null, null];
+    return appsListedHere({ status: status.value, entries: available?.ok ? available.value.entries : null, apps: catalog?.ok ? catalog.value.apps : null });
+  }
+
   /** One intro at a time per Bot in this tab (re-renders and a second call share it). */
   const introsInFlight = new Map<string, Promise<ActionResult<IntroOutcome>>>();
 
@@ -751,13 +766,14 @@ export function makeLifecycle(deps: LifecycleDeps) {
     // What the launcher granted it now (none yet is a 404); unknown when the read fails.
     const apps = await control.connectors(record.slug);
     const granted: ReadonlyArray<IntroGrant> | null = apps.ok ? (apps.value.allowlist?.apps ?? []) : apps.status === 404 ? [] : null;
+    const appsHere = input.driver === "codex" ? null : await readAppsHere(control);
     // 1, or past an attempt T3 refused before (it refuses that command id for good).
     const attempt = introFirstAttempt(record.state.intro);
     const ids = introIds(thread.id, attempt);
     const sent = await deps.sendMessage({
       environmentId,
       threadId: thread.id,
-      text: introMessage({ spec: record.spec, template: introTemplateOf(record.state), driver: input.driver, granted }),
+      text: introMessage({ spec: record.spec, template: introTemplateOf(record.state), driver: input.driver, granted, appsHere }),
       commandId: ids.commandId,
       messageId: ids.messageId,
       dispatchMode: "start",
@@ -811,11 +827,12 @@ export function makeLifecycle(deps: LifecycleDeps) {
     if (!Number.isInteger(input.attempt) || input.attempt < 2) return failed("Only an intro that was cut off can be restarted.");
     const apps = await control.connectors(record.slug);
     const granted: ReadonlyArray<IntroGrant> | null = apps.ok ? (apps.value.allowlist?.apps ?? []) : apps.status === 404 ? [] : null;
+    const appsHere = input.driver === "codex" ? null : await readAppsHere(control);
     const ids = introIds(thread.id, input.attempt);
     const sent = await deps.sendMessage({
       environmentId,
       threadId: thread.id,
-      text: introMessage({ spec: record.spec, template: introTemplateOf(record.state), driver: input.driver, granted, restart: true }),
+      text: introMessage({ spec: record.spec, template: introTemplateOf(record.state), driver: input.driver, granted, appsHere, restart: true }),
       commandId: ids.commandId,
       messageId: ids.messageId,
       dispatchMode: "start",

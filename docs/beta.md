@@ -1,0 +1,137 @@
+# The OpenBots private beta
+
+OpenBots is a web app for one person: a few AI teammates (Bots) that run on your own computer.
+Each has its own job, memory and apps, and it asks before it writes, sends or deletes anything.
+
+Thanks for testing it. This page is everything you need: what to expect, how to install, what
+leaves your computer, and how to tell us what broke.
+
+## Who it's for
+
+People who already use Claude Code (or Codex) in a terminal and want Bots that keep working on
+their own computer: a morning plan, inbox triage, research, a weekly report. You'll need a Linux
+x64 machine you can leave on (a desktop, a home server or a cloud desktop), and you should be fine
+with a rough edge or two: this is a beta.
+
+## What works today
+
+- Chat with your Bots in a browser, on your computer or from a Mac over SSH (`openbots connect`).
+- Every write, send or delete waits for your tap, on a card that shows exactly what it will do.
+  Bot commands run in a sandbox that can only write in the Bot's own folder.
+- Memory in plain files you can read and edit; files in and out of each Bot's folder.
+- Routines on a schedule, with a week view, catch-up and a daily cap on automatic work.
+- Handoffs between Bots, and rooms of 2 to 6 Bots in one conversation.
+- 12 templates, sharing a Bot as a file, search, voice dictation and read-aloud.
+- Connected apps (Gmail, Notion, Linear and many more) on newer Linux systems.
+- Your phone over [Tailscale](https://tailscale.com/), with pushes.
+
+## What doesn't work yet
+
+Honest list. If one of these blocks you, say so: it helps us decide what comes next.
+
+- **Linux x64 only, for now.** No Mac or Windows install; a Mac can only connect to a Linux machine
+  (`openbots-connect.mjs`). Why: on Linux each Bot's approved commands run in a sandbox with its
+  own home, so they can't read yours. On macOS there's no such home yet, so a command you approve
+  could read your home folder: your keychains, browser profiles and cookies, and other Bots'
+  folders. Until that's fixed, don't run OpenBots as the host on a Mac.
+- **No npm package yet.** The npm registry doesn't have OpenBots; you install from a release file, and
+  updates are a new file too (below).
+- **Claude replies arrive whole**, not word by word, until the chat server we build on streams them.
+- **Connected apps on an older Linux** (glibc older than 2.35, such as Amazon Linux 2) run with
+  OpenBots' own system libraries; musl systems (Alpine) can't run them. Google and Microsoft apps also
+  need a sign-in key you make once (a card walks you through it).
+- **The phone needs Tailscale** on the computer and the phone. There's no public link.
+- **Rooms take Claude Bots only.** Codex Bots offer only Allow once or Deny on their cards.
+- **Routines** can't be triggered by a webhook from outside, and there's no cron syntax.
+- **Signing in with an AWS SSO profile is untested.** API keys, Claude plans and plain Bedrock
+  profiles work.
+- A chat can't be rewound: **Send again** sends a new message, and **Edit** sends your edit as a new one.
+- Search lists one match per chat in ⌘K (open the chat and press ⌘F for the rest).
+- Reactions are kept in the browser you made them in.
+
+## Install
+
+You need Linux x64, Node 24.13.1 or newer ([how to get Node](guide/install.md#get-node)) and
+[Claude Code](https://code.claude.com/) with a plan that includes it (or an Anthropic API key, or
+Amazon Bedrock).
+
+You'll get a release file, `openbots-<version>.tgz`, and its sha256. In the folder you saved it to:
+
+```sh
+sha256sum openbots-<version>.tgz                   # must match the sha256 you were given
+npx --yes --package=./openbots-<version>.tgz openbots
+```
+
+Setup asks a few questions, each with a safe default, and takes about a minute. It ends by opening
+OpenBots in your browser, signed in (over SSH it prints a link instead: open it from your laptop
+with `openbots connect`, [From your laptop](guide/install.md#from-your-laptop)). The first Bot,
+OpenBot, says hi. Details and every option: [Install in detail](guide/install.md).
+
+If something goes wrong, `openbots setup` again is always safe: it repairs what's off and leaves
+the rest. [Troubleshooting](guide/troubleshooting.md) has the usual fixes.
+
+### Update
+
+When a new release comes, you'll get its file and sha256 again:
+
+```sh
+openbots update ./openbots-<new version>.tgz --sha256 <its sha256>
+```
+
+It checks the file, installs it beside the running version, asks before it restarts, and goes back
+to the previous version by itself if the new one doesn't come up. Your Bots and chats carry over.
+
+## Your data
+
+**Stays on your computer:** everything OpenBots keeps, all in `~/.openbots/`, readable only by
+you: Bot folders and memory, chats, routines, approvals and their history, app grants, the Bots'
+own sign-ins, and logs. Bots sign in on their own: your `~/.claude` and `~/.codex` are never used.
+OpenBots has no telemetry and no account with us: we see nothing unless you send it.
+
+**Goes to your model provider** (Anthropic, Amazon Bedrock or OpenAI, under your own plan and
+their terms): what a Bot works with in a turn. That's your messages and the files you attach, the
+Bot's persona and memory files, the output of the commands it runs, the pages it reads and what
+your connected apps return to it.
+
+**Goes elsewhere only when you use it:** web pages a Bot opens (it asks before a new site), calls
+to the apps you connected, and pushes to your phone if you turn them on. The full list:
+[Safety and your data](guide/safety.md#what-leaves-your-computer).
+
+## Send feedback
+
+Anything confusing, missing or nice: open the repository's issues and pick **Feedback or idea**.
+Plain words are perfect; a screenshot helps.
+
+## Report a bug
+
+Open an issue and pick **Bug report**. It asks for:
+
+- your system (for example "Ubuntu 24.04, x64") and how you installed (release file or checkout);
+- `openbots --version`;
+- what `openbots status` prints;
+- the steps, what you expected and what happened instead (the exact error words help most);
+- a screenshot, if it shows the problem.
+
+`openbots status` and `openbots logs` are made to be pasted: they print your home folder as `~`,
+hide this computer's name and your Tailscale address, and remove tokens and pairing links. Read what
+you paste anyway, and **never paste a token, an API key, a pairing link or a password**. Screenshots
+aren't redacted: the sidebar shows your computer's name, and chats show your own words, so crop
+what you'd rather keep private. Don't paste `openbots status --json`: it keeps exact paths for
+scripts.
+
+## Uninstall
+
+```sh
+openbots uninstall
+```
+
+It lists what it removes and asks once. It stops OpenBots and removes its service, the `openbots`
+command and the installed versions, and says what stays: `~/.openbots` (your Bots, chats and
+sign-ins) and the download cache `~/.cache/openbots`, about 500 MB together. Nothing of OpenBots
+keeps running.
+
+To remove everything, use `openbots uninstall --purge` instead. Already uninstalled? The release
+file still does it: `npx --yes --package=./openbots-<version>.tgz openbots uninstall --purge`.
+
+If you connected apps, also revoke OpenBots' access in each service's own settings: deleting the
+files doesn't sign it out there. More: [Remove OpenBots completely](guide/install.md#remove-openbots-completely).

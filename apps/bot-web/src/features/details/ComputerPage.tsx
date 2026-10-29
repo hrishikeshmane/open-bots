@@ -23,20 +23,22 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 
 import { t3 } from "../../connection/client";
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
-import { connectLauncherStream, useLauncherComputer } from "../../connection/launcherComputer";
-import { useDeviceSelf } from "../../lib/devices";
+import { useLauncherComputer } from "../../connection/launcherComputer";
 import { notifyRulesChanged, useBotRules } from "../../lib/savedRules";
 import { toast } from "../../lib/toast";
 import { ComputerAddress } from "./ComputerAddress";
 import { ComputerDownloads, type SaveAnswer } from "./ComputerDownloads";
 import { ComputerSites, SignOutConfirm, type AllowedSite } from "./ComputerSites";
 import { ComputerTabs } from "./ComputerTabs";
+import { useComputerCanOperate } from "./canOperate";
+import { screenHub } from "./screen";
 import { useJumpToCard } from "./RoutinesSection";
 import { useDetailsBot, type DetailsBot } from "./useDetailsBot";
 import { browserZone, useMinuteNow } from "./ui";
 
-/** The help line (docs/hld/computer-use.md "What the owner gets"), word for word. */
-export const COMPUTER_HELP = "Runs on this computer, apart from your own browser and your other Bots.";
+import { COMPUTER_HELP } from "./computerStatus";
+
+export { COMPUTER_HELP };
 
 const modifiersOf = (event: { readonly altKey: boolean; readonly ctrlKey: boolean; readonly metaKey: boolean; readonly shiftKey: boolean }) =>
   (event.altKey ? 1 : 0) | (event.ctrlKey ? 2 : 0) | (event.metaKey ? 4 : 0) | (event.shiftKey ? 8 : 0);
@@ -52,7 +54,10 @@ interface StreamState {
 
 const IDLE_STREAM: StreamState = { connected: false, viewport: null, control: null, painted: false };
 
-/** Streams the Bot's browser from the launcher while it is open and the canvas is mounted. */
+/**
+ * Streams the Bot's browser while it is open and the canvas is mounted: every frame, through the
+ * one stream per Bot it shares with the panel's Screen (./screen, screenHub.ts).
+ */
 function useLauncherStream(botId: string, open: boolean, canOperate: boolean, canvas: HTMLCanvasElement | null) {
   const [state, setState] = useState<StreamState>(IDLE_STREAM);
   const client = useRef<ComputerStreamClient | null>(null);
@@ -61,21 +66,15 @@ function useLauncherStream(botId: string, open: boolean, canOperate: boolean, ca
     const control = launcherControlClient();
     if (!open || canvas === null || control === null) return;
     const painter = t3.computer.framePainter(canvas, () => setState((current) => (current.painted ? current : { ...current, painted: true })));
-    const stream = connectLauncherStream(
-      control,
-      botId,
-      {
-        onFrame: (jpeg) => painter.paint(jpeg),
-        onViewport: (viewport) => setState((current) => ({ ...current, viewport })),
-        onControl: (next) => setState((current) => ({ ...current, control: next })),
-        onConnectedChange: (connected) => setState((current) => ({ ...current, connected })),
-        onUnauthorized: () => undefined,
-      },
-      { canOperate },
-    );
+    const { stream, unsubscribe } = screenHub.subscribe(control, botId, canOperate, {
+      onFrame: (jpeg) => painter.paint(jpeg),
+      onViewport: (viewport) => setState((current) => ({ ...current, viewport })),
+      onControl: (next) => setState((current) => ({ ...current, control: next })),
+      onConnectedChange: (connected) => setState((current) => ({ ...current, connected })),
+    });
     client.current = stream;
     return () => {
-      stream.stop();
+      unsubscribe();
       painter.stop();
       client.current = null;
     };
@@ -107,10 +106,9 @@ function Computer(props: { readonly bot: DetailsBot }) {
   const info = computer.status === "ready" || computer.status === "error" ? computer.info : null;
   const chat = useAtomValue(t3.thread.chatOutlineAtom(bot.environmentId, threadId));
   const phone = useIsPhoneCredential();
-  const self = useDeviceSelf();
-  // A phone takes over with the `computer` scope (one paired before it came has to pair again);
-  // On/Off widens what a Bot can do, so it stays on the computer.
-  const canOperate = !phone || (self?.status === "ok" && self.value.scopes.includes("computer"));
+  // A phone takes over with the `computer` scope (canOperate.ts); On/Off widens what a Bot can do,
+  // so it stays on the computer.
+  const canOperate = useComputerCanOperate();
   const open = info?.enabled === true && info.running;
   const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
   const { state, client } = useLauncherStream(bot.slug, open, canOperate, canvas);

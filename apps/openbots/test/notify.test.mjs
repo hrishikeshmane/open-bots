@@ -822,13 +822,13 @@ describe("push pipeline", () => {
     try {
       const { pipeline, sent } = pipelineFor(machine);
       pipeline.handleItem({ kind: "snapshot", projects: [project(machine, "chief-of-staff"), project(machine, "quiet-one")], threads: [thread("chief-of-staff"), thread("quiet-one")] });
-      const send = { type: "rule-sent", botId: "chief-of-staff", requestId: "req-9", at: iso(0), detail: "Post to #team-ops" };
+      const send = { type: "rule-sent", botId: "chief-of-staff", requestId: "req-9", at: iso(0), detail: "Sent a message" };
       pipeline.handleRuleEvent(send);
       pipeline.handleRuleEvent(send);
       pipeline.handleRuleEvent({ ...send, botId: "quiet-one", requestId: "req-10" });
       pipeline.handleRuleEvent({ ...send, type: "other", requestId: "req-11" });
       await pipeline.flush();
-      assert.deepEqual(sent, [{ title: "Chief of Staff used a saved rule", message: "Post to #team-ops in a routine", priority: 4, tags: ["outbox_tray"], click: "http://127.0.0.1:5174/bots/chief-of-staff" }]);
+      assert.deepEqual(sent, [{ title: "Chief of Staff used a saved rule", message: "Sent a message in a routine", priority: 4, tags: ["outbox_tray"], click: "http://127.0.0.1:5174/bots/chief-of-staff" }]);
       pipeline.handleRuleEvent(send);
       await pipeline.flush();
       assert.equal(sent.length, 1, "one push per request");
@@ -1159,8 +1159,8 @@ describe("notifier (supervisor side)", () => {
       emit({ botId: "chief-of-staff", key: "model:task-1:claude-opus-4-1", type: "model-paused", at: "2026-10-14T12:00:30Z", routineId: "task-1", model: "claude-opus-4-1", text: "A routine of chief-of-staff is paused: claude-opus-4-1 isn't available on this computer." });
       assert.deepEqual(workers[0].messages.at(-1), { type: "limit-event", event: { botId: "chief-of-staff", key: "model:task-1:claude-opus-4-1", type: "model-paused", at: "2026-10-14T12:00:30Z", model: "claude-opus-4-1" } });
       // A saved rule's send in a routine goes to the worker too, with only what a push may say.
-      for (const listener of ruleListeners) listener({ type: "rule-sent", botId: "chief-of-staff", ruleId: "r_0000000000000001", threadId: "thread-1", requestId: "req-9", at: "2026-10-14T12:01:00Z", detail: "Post to #team-ops" });
-      assert.deepEqual(workers[0].messages.at(-1), { type: "rule-event", event: { botId: "chief-of-staff", type: "rule-sent", requestId: "req-9", at: "2026-10-14T12:01:00Z", detail: "Post to #team-ops" } });
+      for (const listener of ruleListeners) listener({ type: "rule-sent", botId: "chief-of-staff", ruleId: "r_0000000000000001", threadId: "thread-1", requestId: "req-9", at: "2026-10-14T12:01:00Z", detail: "Sent a message" });
+      assert.deepEqual(workers[0].messages.at(-1), { type: "rule-event", event: { botId: "chief-of-staff", type: "rule-sent", requestId: "req-9", at: "2026-10-14T12:01:00Z", detail: "Sent a message" } });
       notifier.stop();
       assert.equal(listeners.size, 0, "stop unsubscribes");
       assert.equal(ruleListeners.size, 0, "stop unsubscribes the rules events too");

@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
+import { createBotFolder } from "../src/control/bots.mjs";
 import { T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS } from "../src/control/botsSettings.mjs";
 import { codexVerifyStatus, nativeCodexBinary, writeCodexVerifyStamp } from "../src/control/codexVerify.mjs";
 import {
@@ -17,9 +18,13 @@ import {
   CODEX_LAUNCH_ARGS,
   codexBotsInfo,
   codexReadDenies,
+  CODEX_FOLDER_CONFIG_HEADER,
   ensureCodexBotsConfig,
+  isManagedFolderConfig,
   managedCodexConfig,
   renderCodexBotsConfig,
+  renderFolderConfig,
+  scanCodexFolders,
   T3_CODEX_APPROVED_TOOLS,
   T3_CODEX_DISABLED_TOOLS,
   T3_CODEX_ENABLED_TOOLS,
@@ -276,6 +281,89 @@ describe("codexReadDenies on missing paths", () => {
   });
 });
 
+describe("other Bots' folders, browser profiles and shell history (P2-6)", () => {
+  const folderConfig = (folder) => path.join(folder, ".codex", "config.toml");
+  const deniesIn = (text) => lines(text).filter((line) => line.endsWith('= "deny"')).map((line) => JSON.parse(line.split(" = ")[0]));
+
+  it("denies a browser profile dir and a shell history file to every command, under both homes, existing paths only", () => {
+    const m = fakeMachine();
+    const real = (...rel) => path.join(m.realHome, ...rel);
+    fs.mkdirSync(real(".mozilla", "firefox"), { recursive: true });
+    fs.mkdirSync(real(".config", "google-chrome", "Default"), { recursive: true });
+    fs.writeFileSync(real(".bash_history"), "export TOKEN=x\n");
+    fs.mkdirSync(real(".local", "share", "fish"), { recursive: true });
+    fs.mkdirSync(path.join(m.paths.serverHome, ".config", "chromium"), { recursive: true });
+    ensure(m);
+    const denies = deniesIn(configText(m));
+    for (const expected of [real(".mozilla"), real(".config", "google-chrome"), real(".bash_history"), real(".local", "share", "fish"), path.join(fs.realpathSync(m.paths.serverHome), ".config", "chromium")]) {
+      assert.ok(denies.includes(expected), expected);
+    }
+    // Missing ones are not named (bwrap would make them files on the host).
+    assert.ok(!denies.includes(real(".zsh_history")) && !fs.existsSync(real(".zsh_history")));
+  });
+
+  it("gives each Bot folder a .codex/config.toml denying the other Bots' folders, never its own, and keeps it current", () => {
+    const m = fakeMachine();
+    const projects = fs.realpathSync(m.layout.projectsDir);
+    const alpha = path.join(projects, "alpha");
+    const beta = path.join(projects, "beta");
+    fs.writeFileSync(path.join(beta, "AGENTS.md"), "BETA-PERSONA\n");
+    const info = ensure(m);
+    // The launcher's own .codex/ is no plant: neither Bot is blocked.
+    assert.deepEqual(info.codexConfigInFolder, []);
+    assert.deepEqual(scanCodexFolders([alpha, beta]), []);
+    const alphaDenies = deniesIn(fs.readFileSync(folderConfig(alpha), "utf8"));
+    assert.ok(alphaDenies.includes(beta), "another Bot's folder is denied");
+    assert.ok(!alphaDenies.some((entry) => entry === alpha || alpha.startsWith(`${entry}/`)), "the Bot's own folder stays readable");
+    assert.ok(deniesIn(fs.readFileSync(folderConfig(beta), "utf8")).includes(alpha));
+    assert.ok(isManagedFolderConfig(alpha) && isManagedFolderConfig(beta));
+    // Codex merges it into the same profile the instance selects.
+    assert.ok(lines(fs.readFileSync(folderConfig(alpha), "utf8")).includes(`[permissions.openbots.filesystem]`));
+    // A Bot made since is denied from the next ensure.
+    fs.mkdirSync(path.join(projects, "gamma"));
+    ensure(m);
+    assert.ok(deniesIn(fs.readFileSync(folderConfig(alpha), "utf8")).includes(path.join(projects, "gamma")));
+    assert.ok(!deniesIn(fs.readFileSync(folderConfig(path.join(projects, "gamma")), "utf8")).includes(path.join(projects, "gamma")));
+  });
+
+  it("never names a symlink or a placeholder, and treats anything else in .codex/ as a plant it leaves alone", () => {
+    const m = fakeMachine();
+    const projects = fs.realpathSync(m.layout.projectsDir);
+    const alpha = path.join(projects, "alpha");
+    fs.symlinkSync(m.realHome, path.join(projects, "homelink"));
+    fs.writeFileSync(path.join(projects, "gone"), "");
+    fs.chmodSync(path.join(projects, "gone"), 0o444);
+    ensure(m);
+    const denies = deniesIn(fs.readFileSync(folderConfig(alpha), "utf8"));
+    assert.ok(!denies.includes(path.join(projects, "homelink")) && !denies.includes(path.join(projects, "gone")) && !denies.includes(m.realHome));
+    // A line of anyone else's (here: a deny outside the Bots folder) makes it a plant: reported, not rewritten.
+    const planted = `${fs.readFileSync(folderConfig(alpha), "utf8")}${JSON.stringify(path.join(m.realHome, ".x"))} = "deny"\n`;
+    fs.writeFileSync(folderConfig(alpha), planted);
+    const info = ensure(m);
+    assert.deepEqual(info.codexConfigInFolder, [{ folder: alpha, names: [".codex"] }]);
+    assert.equal(fs.readFileSync(folderConfig(alpha), "utf8"), planted);
+    // So is a second file next to it.
+    fs.writeFileSync(folderConfig(alpha), renderFolderConfig([path.join(projects, "beta")]));
+    assert.equal(isManagedFolderConfig(alpha), true);
+    fs.writeFileSync(path.join(alpha, ".codex", "hooks.json"), "{}");
+    assert.equal(isManagedFolderConfig(alpha), false);
+  });
+
+  it("a placeholder a loaded session left at a deleted Bot's name never takes the name", () => {
+    const m = fakeMachine();
+    const zeta = path.join(m.layout.projectsDir, "zeta");
+    fs.writeFileSync(zeta, "");
+    fs.chmodSync(zeta, 0o444);
+    assert.equal(createBotFolder(m.paths, "zeta").created, true);
+    assert.ok(fs.lstatSync(zeta).isDirectory());
+  });
+
+  it("connectors-mcp's host check knows the managed config's header", () => {
+    const source = fs.readFileSync(new URL("../../../packages/connectors-mcp/src/host-check.ts", import.meta.url), "utf8");
+    assert.ok(source.includes(JSON.stringify(CODEX_FOLDER_CONFIG_HEADER)));
+  });
+});
+
 describe("renderCodexBotsConfig", () => {
   it("puts kept top-level keys before the first table", () => {
     const managed = managedCodexConfig({ denies: ["/x/.ssh"], zdotdir: "/z" });
@@ -347,6 +435,31 @@ describe("the temp dirs (real-Claude QA RC2-06, FOUNDATION §11j)", () => {
     assert.equal(fs.statSync(paths.codexTmpDir).mode & 0o777, 0o700);
     assert.deepEqual(codexProviderEnvironment(paths, { env: { PATH: "/usr/bin:/bin" } }).find((entry) => entry.name === "TMPDIR"), { name: "TMPDIR", value: fs.realpathSync(paths.codexTmpDir) }, "resolved (verify:bots-offline (a))");
     assert.ok(!codexReadDenies(paths).entries.some((entry) => entry === fs.realpathSync(paths.codexTmpDir)));
+  });
+
+  it("reports a stale $OPEN_BOTS_CODEX_NATIVE: the Codex found in its place, else the setting to fix (never host.env written)", () => {
+    const m = fakeMachine();
+    const prefix = path.join(m.root, ".tools");
+    const elf = (file) => {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, "\x7fELF stand-in", { mode: 0o755 });
+      return file;
+    };
+    fs.mkdirSync(path.join(prefix, "bin"), { recursive: true });
+    fs.symlinkSync(elf(path.join(prefix, "tools", "manager", "1.0", "dispatch")), path.join(prefix, "bin", "codex"));
+    const found = elf(path.join(prefix, "tools", "codex", "0.166.0", "codex"));
+    const env = { PATH: `${path.join(prefix, "bin")}:/usr/bin:/bin`, OPEN_BOTS_CODEX_NATIVE: path.join(prefix, "tools", "codex", "0.165.0", "codex") };
+    ensureCodexBotsConfig(m.paths, { env, trial: false });
+    const info = codexBotsInfo(m.paths, { env });
+    assert.equal(info.codex.native, found);
+    assert.deepEqual(info.native, { setting: "OPEN_BOTS_CODEX_NATIVE", found: true, version: "0.166.0", configured: "0.165.0", note: "Codex: using 0.166.0 (the configured 0.165.0 is gone)" });
+    assert.equal(info.verified.state, "unverified");
+    fs.rmSync(path.join(prefix, "tools", "codex"), { recursive: true });
+    const none = codexBotsInfo(m.paths, { env }).native;
+    assert.equal(none.found, false);
+    assert.match(none.note, /OPEN_BOTS_CODEX_NATIVE names .*0\.165\.0\/codex, which is gone/);
+    // Unset, or a setting that runs: nothing to say.
+    assert.equal(codexBotsInfo(m.paths, { env: { PATH: env.PATH } }).native, null);
   });
 
   it("says whether a dev launcher runs with --with-codex (Set up registers codex-bots off when not)", () => {
@@ -450,7 +563,8 @@ describe("resolveCodex", () => {
       const env = { OPEN_BOTS_CODEX_NATIVE: native };
       assert.equal(resolveCodex(path.join(prefix, "bin"), { env }).native, native);
       assert.equal(nativeCodexBinary(dispatched, { env }), native);
-      assert.equal(nativeCodexBinary(dispatched, { env: { OPEN_BOTS_CODEX_NATIVE: "relative/codex" } }), null, "a refused name is not replaced by what is seen");
+      // A name that can't be used is a hint gone stale: what the wrapper is seen to run takes its place.
+      assert.equal(nativeCodexBinary(dispatched, { env: { OPEN_BOTS_CODEX_NATIVE: "relative/codex" } }), path.join(prefix, "tools", "codex", "1.0.3", "codex"));
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

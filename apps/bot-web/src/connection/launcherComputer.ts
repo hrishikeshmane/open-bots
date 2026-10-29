@@ -42,6 +42,8 @@ export interface LauncherStreamOptions {
   readonly visibility?: Visibility;
   /** Waits (tests pass a fast one). */
   readonly sleep?: (ms: number) => Promise<void>;
+  /** How long to wait after each frame before asking for the next (ms; the panel's screen: 500, at most 2 a second). Read per frame. */
+  readonly frameInterval?: () => number;
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -132,6 +134,8 @@ export function connectLauncherStream(client: ComputerControl, botId: string, ha
           handlers.onViewport(viewport);
         }
         handlers.onFrame(frame.jpeg.buffer.slice(frame.jpeg.byteOffset, frame.jpeg.byteOffset + frame.jpeg.byteLength) as ArrayBuffer);
+        const wait = options.frameInterval?.() ?? 0;
+        if (wait > 0) await sleep(wait);
         continue;
       }
       setConnected(false);
@@ -267,4 +271,41 @@ export function useComputerPendingSummary(botId: string | null, active: boolean)
     };
   }, [control, botId, active]);
   return summary;
+}
+
+/**
+ * When the Bot's computer was turned off, for one ask: null at once (a new failure never reads "off"
+ * on an earlier answer), then `offSince` only when the launcher says it is off now; on now, or no
+ * answer, stays null (review S2: a stale `offSince` after Off → On marked a real failure "off").
+ */
+export async function askComputerOffSince(client: Pick<ControlClient, "computer">, botId: string, set: (offSince: string | null) => void, live: () => boolean = () => true): Promise<void> {
+  set(null);
+  const result = await client.computer.status(botId);
+  if (!live()) return;
+  set(result.ok && !result.value.enabled ? result.value.offSince : null);
+}
+
+/**
+ * When the Bot's computer was turned off (`askComputerOffSince`), asked while the chat has failed
+ * browser calls (`failedCalls`, their count: each new one asks again), so such a call reads "Tried
+ * to use its computer, which is off" (bot-kit computerCallWhileOff).
+ */
+export function useComputerOffSince(botId: string | null, failedCalls: number): string | null {
+  const control = useLauncherControl();
+  const [offSince, setOffSince] = useState<string | null>(null);
+  useEffect(() => {
+    const client = launcherControlClient(control);
+    if (failedCalls === 0 || client === null || botId === null) {
+      setOffSince(null);
+      return;
+    }
+    let live = true;
+    void askComputerOffSince(client, botId, setOffSince, () => live).catch(() => {
+      if (live) setOffSince(null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [control, botId, failedCalls]);
+  return offSince;
 }

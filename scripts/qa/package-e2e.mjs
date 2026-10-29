@@ -269,7 +269,7 @@ if (only.has("lifecycle") && openbots) {
       return error.message;
     }
   })();
-  check("pair --json is one line connect accepts, on this install's ports", pairJson.status === 0 && pairJson.stdout.trim().split("\n").length === 1 && typeof pairing === "object" && pairing.ports.web === webPort && pairing.ports.server === serverPort && pairing.ports.control === controlPort && pairing.controlToken !== null, typeof pairing === "string" ? pairing : pairJson.stderr.trim());
+  check("pair --json is one line connect accepts, on this install's ports", pairJson.status === 0 && pairJson.stdout.trim().split("\n").length === 1 && typeof pairing === "object" && pairing.ports.web === webPort && pairing.ports.server === serverPort && pairing.ports.control === controlPort && pairing.controlTicket !== null, typeof pairing === "string" ? pairing : pairJson.stderr.trim());
   const status = openbots(["status", "--json"]);
   const parsed = (() => {
     try {

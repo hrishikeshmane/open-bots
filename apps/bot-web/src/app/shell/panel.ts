@@ -1,13 +1,14 @@
 /**
- * The Bot panel (the details column, the tablet sheet, the phone's Bot sheet): closed by default
- * and only on a Bot's routes (docs/design/simplify-v04.md change 1, T3's P1 "two regions at rest").
- * Pages without a Bot (Home, New Bot, Get ready, Settings) have neither the panel nor its toggle.
+ * The panel (the details column, the tablet sheet, the phone's sheet): closed by default and only on
+ * a Bot's routes and in a room (docs/design/simplify-v04.md change 1, T3's P1 "two regions at
+ * rest"; shell design §5: a room's panel holds its Members). Pages without one (Home, New Bot, Get
+ * ready, Settings, a raw chat) have neither the panel nor its toggle.
  */
 import type { LayoutMode } from "./layout";
 import type { ShellSelection } from "./selection";
 
-/** Whether this route has a Bot panel at all. */
-export const hasBotPanel = (selection: ShellSelection): boolean => selection.kind === "bot";
+/** Whether this route has a panel at all: a Bot's routes and a room. */
+export const hasBotPanel = (selection: ShellSelection): boolean => selection.kind === "bot" || selection.kind === "room";
 
 /**
  * The desktop column's stored choice: open only if the user opened it (and never closed it since);

@@ -4,9 +4,9 @@ import { defineFeature } from "../../app/registry/types";
 import { AccountFooterRow, AccountPage, AccountSheetButton } from "./AccountEntry";
 
 /**
- * Account: the sidebar footer's row (your avatar with the account menu, and the "Connect apps"
- * pill, calm-ui §1.1), the phone home bar's account avatar with the account sheet, and /account.
- * Footer order: 100-119 stay free for Hidden Bots (Bot lifecycle), then the account row last.
+ * Account: the sidebar's owner row (your initials and name with the account menu, and the plug that
+ * opens Connect apps; shell design §2), the phone home bar's account avatar with the account sheet,
+ * and /account. Other features add account-menu rows with the sidebar's `account` slot (Hidden Bots).
  */
 export default defineFeature({
   id: "account",

@@ -4,7 +4,7 @@ import type { MessageSearchMatch, ProjectId, ThreadId } from "@open-bots/t3-adap
 
 import { channelFrame } from "../channels/frame.ts";
 import { handoffEnvelope } from "../handoffs/index.ts";
-import { envelopeSnippet, findOccurrences, handoffBlockSnippet, highlightSegments, locateMatchRow, matchTime, messageResults, parsePaletteQuery, plainSnippet } from "./index.ts";
+import { envelopeSnippet, findOccurrences, handoffBlockSnippet, highlightSegments, locateMatchRow, matchTime, messageResults, parsePaletteQuery, plainSnippet, snippetWindow } from "./index.ts";
 
 const match = (threadId: string, projectId: string, extra: Partial<MessageSearchMatch> = {}): MessageSearchMatch => ({
   threadId: threadId as ThreadId,
@@ -12,6 +12,9 @@ const match = (threadId: string, projectId: string, extra: Partial<MessageSearch
   source: "user",
   snippet: "the quarterly report",
   messageCreatedAt: "2026-10-16T08:00:00.000Z",
+  messageId: `m-${threadId}`,
+  quality: 1,
+  hits: 1,
   ...extra,
 });
 
@@ -47,7 +50,9 @@ describe("message results", () => {
       ["t-chief", "chief", true],
       ["t-side", "chief", false],
     ]);
-    expect(results[0]).toMatchObject({ source: "assistant", snippet: "the quarterly report", at: "2026-10-16T08:00:00.000Z", projectTitle: null });
+    expect(results[0]).toMatchObject({ source: "assistant", snippet: "the quarterly report", at: "2026-10-16T08:00:00.000Z", projectTitle: null, messageId: "m-t-inbox", quality: 1 });
+    // An older server's match: no id or quality, still a result.
+    expect(messageResults([match("t-chief", "p-chief", { messageId: null, quality: null, hits: null })], bots, projects, { otherChats: false })[0]).toMatchObject({ messageId: null, quality: null });
     const all = messageResults(matches, bots, projects, { otherChats: true });
     expect(all.find((result) => result.key === "t-raw")).toMatchObject({ bot: null, home: false, projectTitle: "scratch repo" });
   });
@@ -126,6 +131,25 @@ describe("the row a match is", () => {
     expect(locateMatchRow(rows.filter((row) => row.kind !== "assistant"), { source: "assistant", snippet: "quarterly report summary" })).toBe("u2");
     expect(locateMatchRow(rows, { source: "user", snippet: "not in any message" })).toBeNull();
     expect(locateMatchRow(rows, { source: "user", snippet: "…" })).toBeNull();
+  });
+
+  it("is the row of the match's message when T3 names it (T3 #24343), even where the text alone finds another", () => {
+    const withIds = [
+      { kind: "user", key: "u1", messageId: "m1", text: "Read the [zephyr plan](https://example.com/z) first." },
+      { kind: "assistant", key: "a1:pre", messageId: "m2", text: "Looking." },
+      { kind: "assistant", key: "a1", messageId: "m2", text: "The zephyr plan is ready." },
+      { kind: "user", key: "u2", messageId: "m3", text: "Read the zephyr plan first." },
+    ];
+    // T3 cuts the snippet from the message as it reads (the link as its text): by text it is u2, by id u1.
+    expect(locateMatchRow(withIds, { source: "user", snippet: "Read the zephyr plan first." })).toBe("u2");
+    expect(locateMatchRow(withIds, { source: "user", snippet: "Read the zephyr plan first.", messageId: "m1" })).toBe("u1");
+    // A reply shown as several rows: the one holding the snippet, else its first.
+    expect(locateMatchRow(withIds, { source: "assistant", snippet: "zephyr plan is ready", messageId: "m2" })).toBe("a1");
+    expect(locateMatchRow(withIds, { source: "assistant", snippet: "…", messageId: "m2" })).toBe("a1:pre");
+    // An id no loaded row has: further back, so not found yet (the chat pages on), never the newer look-alike.
+    expect(locateMatchRow(withIds, { source: "user", snippet: "Read the zephyr plan first.", messageId: "m-old" })).toBeNull();
+    // Rows without ids: by text, as before.
+    expect(locateMatchRow(rows, { source: "user", snippet: "…the quarterly report…", messageId: "m-old" })).toBe("u2");
   });
 });
 
@@ -278,5 +302,20 @@ describe("a sender's handoff block in its own chat's snippet (v0.4 backlog)", ()
     expect(handoffBlockSnippet("the quarterly report", nameOf)).toBeNull();
     expect(handoffBlockSnippet("```ts const a = 1 ``` and more", nameOf)).toBeNull();
     expect(handoffBlockSnippet('…a code block ``` then text', nameOf)).toBeNull();
+  });
+});
+
+describe("snippetWindow (a one-line hit shows its match)", () => {
+  it("starts a long snippet a few words before its first match, at a word, with an ellipsis", () => {
+    const text = '/script {"steps":[{"say":"The zephyrine report is ready: three vendors, one pick."}]}';
+    const shown = snippetWindow(text, "zephyrine", 12);
+    expect(shown.startsWith("…")).toBe(true);
+    expect(shown).toContain("zephyrine report");
+    expect(shown.indexOf("zephyrine")).toBeLessThanOrEqual(14);
+  });
+  it("leaves a snippet whose match is already near the start, or that has none, alone", () => {
+    expect(snippetWindow("The zephyrine report", "zephyrine", 12)).toBe("The zephyrine report");
+    expect(snippetWindow("nothing to see here at all, really nothing", "zzz", 12)).toBe("nothing to see here at all, really nothing");
+    expect(snippetWindow("…already cut before the long zephyrine", "zephyrine", 12)).toBe("…the long zephyrine");
   });
 });

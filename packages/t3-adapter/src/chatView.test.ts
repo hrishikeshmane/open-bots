@@ -400,6 +400,19 @@ describe("requests T3 left pending on a run that ended (RC-05)", () => {
     ]);
   });
 
+  it("carries the provider's reason and why a full-access chat still asks (T3 #22546)", () => {
+    // The approval's turn item comes after its runtime request: the point where both are there.
+    const both = projectionAt((chat) => chat.pending.approvals.length > 0 && chat.items.some((item) => item.kind === "approval" && item.requestId === chat.pending.approvals[0]!.requestId));
+    const requestId = toThreadChatView(both).pending.approvals[0]!.requestId;
+    expect(toThreadChatView(both).pending.approvals[0]).toMatchObject({ reason: null, fullAccessOverride: null });
+    const asked = (extra: Record<string, unknown>): OrchestrationV2ThreadProjection => ({
+      ...both,
+      turnItems: both.turnItems.map((item) => (item.type === "approval_request" && item.requestId === requestId ? { ...item, ...extra } : item)) as never,
+    });
+    expect(toThreadChatView(asked({ reason: "Matched an ask rule: Bash(rm:*)", fullAccessOverride: "ask_rule" })).pending.approvals[0]).toMatchObject({ reason: "Matched an ask rule: Bash(rm:*)", fullAccessOverride: "ask_rule" });
+    expect(toThreadChatView(asked({ fullAccessOverride: "provider_check" })).pending.approvals[0]).toMatchObject({ reason: null, fullAccessOverride: "provider_check" });
+  });
+
   it("is what the interrupt command answers cancel: the live approvals of the run it stops", () => {
     const chat = toThreadChatView(waiting);
     const [approval] = chat.pending.approvals;

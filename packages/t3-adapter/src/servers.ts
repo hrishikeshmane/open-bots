@@ -148,21 +148,26 @@ export function makeServers(rt: T3Runtime) {
 export type Servers = ReturnType<typeof makeServers>;
 
 /** Fragment/query parameters our pairing links carry next to T3's `token` (see the launcher's `pair`). */
-export const CONTROL_LINK_PARAMS = { url: "control", token: "controlToken" } as const;
+/**
+ * `ticket`: the launcher's one-time, 60-second ticket the web app swaps for its token (what the
+ * launcher's links carry). `token`: the token itself, which older links and QA sidecars carried.
+ */
+export const CONTROL_LINK_PARAMS = { url: "control", token: "controlToken", ticket: "controlTicket" } as const;
 
 /**
  * Removes every secret from a pairing link before it goes back into the
  * address bar or history: T3's one-time `token` and our launcher control
- * token. Non-secret parameters (`host`, `control`) stay.
+ * ticket or token. Non-secret parameters (`host`, `control`) stay.
  */
 export function stripPairingSecretsFromUrl(url: URL): URL {
   const next = stripPairingTokenFromUrl(url);
   const hash = new URLSearchParams(next.hash.startsWith("#") ? next.hash.slice(1) : next.hash);
-  if (hash.has(CONTROL_LINK_PARAMS.token)) {
-    hash.delete(CONTROL_LINK_PARAMS.token);
+  const secrets = [CONTROL_LINK_PARAMS.token, CONTROL_LINK_PARAMS.ticket];
+  if (secrets.some((key) => hash.has(key))) {
+    for (const key of secrets) hash.delete(key);
     next.hash = hash.toString();
   }
-  next.searchParams.delete(CONTROL_LINK_PARAMS.token);
+  for (const key of secrets) next.searchParams.delete(key);
   return next;
 }
 

@@ -316,6 +316,111 @@ export function wrappedNativeBinary(file, name, { home = os.homedir() } = {}) {
   return native === null || native === real ? null : native;
 }
 
+const VERSION_NAME = /^\d+(?:\.\d+)+$/;
+
+/** Whether `dir` is owned by the user or root and writable by no one else. */
+function trustedDir(dir, uid = process.getuid?.()) {
+  try {
+    const stat = fs.statSync(dir);
+    return stat.isDirectory() && (uid === undefined || stat.uid === uid || stat.uid === 0) && (stat.mode & 0o022) === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** The version a binary's path names: a version-named file (an installer's `<version>`) or its version dir, else null. */
+export function nativeVersionLabel(file) {
+  if (typeof file !== "string") return null;
+  const base = path.basename(file);
+  if (VERSION_NAME.test(base)) return base;
+  const dir = path.basename(path.dirname(file));
+  return VERSION_NAME.test(dir) ? dir : null;
+}
+
+/**
+ * Where a version manager keeps every version of `file`'s tool, or null: `<tools>/<version>/<name>`
+ * gives `<tools>`, an installer's version-named `<versions>/<version>` gives `<versions>`.
+ */
+export function nativeVersionsDir(file) {
+  if (typeof file !== "string" || !path.isAbsolute(file)) return null;
+  if (VERSION_NAME.test(path.basename(file))) return path.dirname(file);
+  return VERSION_NAME.test(path.basename(path.dirname(file))) ? path.dirname(path.dirname(file)) : null;
+}
+
+/**
+ * `file` as a native binary of the provider's own (`ownName(basename)`, of the link and of what it
+ * points at), resolved: a trusted regular file (nativeBinaryProblem), executable, no `#!` script,
+ * in a dir (and that dir's parent) writable by no one else; else null.
+ */
+function usableNative(file, ownName) {
+  if (typeof file !== "string" || !ownName(path.basename(file))) return null;
+  if (!trustedDir(path.dirname(file)) || !trustedDir(path.dirname(path.dirname(file)))) return null;
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+  } catch {
+    return null;
+  }
+  const real = trustedNative(file);
+  // A link is judged by what it points at too: named as the provider's own, in a dir no one else can write.
+  return real !== null && ownName(path.basename(real)) && trustedDir(path.dirname(real)) ? real : null;
+}
+
+/**
+ * The native binary to use when the host names one (`$OPEN_BOTS_CODEX_NATIVE`,
+ * `$OPEN_BOTS_CLAUDE_NATIVE`): a hint, never the only truth, since a version manager deletes the
+ * old version's dir on every update. In order:
+ *   1. `hint`, while it is a trusted executable (nativeBinaryProblem);
+ *   2. the same name in the newest sibling version (`<tools>/<version>/<name>`, or an
+ *      installer's `<versions>/<version>`), versions compared numerically;
+ *   3. `fallbacks`, in order (what a wrapper on PATH is seen to run, the provider's installer).
+ * 2 and 3 take only a file `ownName` accepts, executable, no `#!` script, in a dir no one else
+ * can write. Returns `{ path, source, hint, hintProblem, version, hintVersion }`: `path` null
+ * when nothing was found, `source` "hint" | "sibling" | "fallback" | null.
+ */
+export function resolveNativeBinary(hint, { ownName, fallbacks = [] } = {}) {
+  const named = typeof hint === "string" ? hint.trim() : "";
+  let hintProblem = named === "" ? "not set" : nativeBinaryProblem(named);
+  if (hintProblem === null) {
+    try {
+      fs.accessSync(named, fs.constants.X_OK);
+    } catch {
+      hintProblem = "not executable";
+    }
+  }
+  const result = (file, source) => ({ path: file, source, hint: named || null, hintProblem, version: nativeVersionLabel(file), hintVersion: nativeVersionLabel(named) });
+  if (hintProblem === null) return result(fs.realpathSync(named), "hint");
+  const versionsDir = named === "" ? null : nativeVersionsDir(named);
+  if (versionsDir !== null && trustedDir(versionsDir)) {
+    const byName = VERSION_NAME.test(path.basename(named));
+    let entries = [];
+    try {
+      entries = fs.readdirSync(versionsDir).filter((entry) => VERSION_NAME.test(entry)).sort(newerFirst);
+    } catch {}
+    for (const entry of entries) {
+      const found = usableNative(byName ? path.join(versionsDir, entry) : path.join(versionsDir, entry, path.basename(named)), ownName);
+      if (found !== null) return result(found, "sibling");
+    }
+  }
+  for (const candidate of fallbacks) {
+    const found = usableNative(typeof candidate === "function" ? candidate() : candidate, ownName);
+    if (found !== null) return result(found, "fallback");
+  }
+  return result(null, null);
+}
+
+/**
+ * What to say about a resolved hint (resolveNativeBinary), or null when the hint itself is used
+ * (or unset): "Codex: using 0.166.0 (the configured 0.165.0 is gone)", or, with nothing found,
+ * the setting to fix.
+ */
+export function nativeResolveNote(label, setting, resolved) {
+  if (resolved === null || resolved.hint === null || resolved.source === "hint") return null;
+  const configured = resolved.hintVersion ?? resolved.hint;
+  const why = resolved.hintProblem === "not found" ? "is gone" : `can't be used: ${resolved.hintProblem}`;
+  if (resolved.path !== null) return `${label}: using ${resolved.version ?? resolved.path} (the configured ${configured} ${why})`;
+  return `${label}: ${setting} names ${resolved.hint}, which ${resolved.hintProblem === "not found" ? "is gone" : `is ${resolved.hintProblem}`}, and no other ${label} binary was found: point ${setting} at the one installed now`;
+}
+
 /**
  * The user's live T3 installs, relative to $HOME (or absolute): `~/.t3`, plus every entry of
  * `$OPEN_BOTS_LIVE_T3_DIRS` (another T3 build's state dir, e.g. `.local/state/t3code-nightly`).

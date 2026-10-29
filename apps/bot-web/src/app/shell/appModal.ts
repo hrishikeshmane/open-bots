@@ -85,6 +85,25 @@ export function closeAppModal(router: AnyRouter): void {
   else void router.navigate({ href: step.href, replace: true });
 }
 
+/**
+ * What may hold a close of the open modal (Esc, the X, the backdrop) before it starts to close: a
+ * page with unsaved edits asks first (features/bots/UnsavedGuard). Returns false to hold it.
+ */
+let closeGuard: (() => boolean) | null = null;
+
+/** Sets the open modal's close guard (null: none); returns the unset. */
+export function setModalCloseGuard(guard: () => boolean): () => void {
+  closeGuard = guard;
+  return () => {
+    if (closeGuard === guard) closeGuard = null;
+  };
+}
+
+/** Whether the open modal may close now (its guard, if any, says so). */
+export function modalMayClose(): boolean {
+  return closeGuard?.() ?? true;
+}
+
 /** Tests only. */
 export function resetModalReturn(): void {
   modalReturn = null;

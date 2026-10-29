@@ -34,6 +34,15 @@ describe("fuzzy search", () => {
     expect(rank("plan", ["Meal Planner", "Explanation", "Plan", "Planner", "p l a n"])).toEqual(["Plan", "Planner", "Meal Planner", "Explanation", "p l a n"]);
   });
 
+  it("ranks a whole word over a prefix and a word start, and those over mid-word (T3 #24032)", () => {
+    expect(rank("auth", ["OAuth apps", "Authors", "Sign in auth", "Auth codes"])).toEqual(["Auth codes", "Sign in auth", "Authors", "OAuth apps"]);
+    expect(wordScore("auth", "use auth now")!).toBeGreaterThan(wordScore("auth", "authority")!);
+    expect(wordScore("auth", "authority")!).toBeGreaterThan(wordScore("auth", "re-authorise")!);
+    expect(wordScore("auth", "re-authorise")!).toBeGreaterThan(wordScore("auth", "oauth")!);
+    // A whole word later in the field still counts as one ("auth" twice: the whole one wins).
+    expect(wordScore("auth", "oauth and auth")).toBe(wordScore("auth", "use auth"));
+  });
+
   it("needs every word to match some field and prefers the title", () => {
     expect(fuzzyScore("stop all", ["Stop all running Bots", "interrupt"])).not.toBeNull();
     expect(fuzzyScore("stop nothing", ["Stop all running Bots"])).toBeNull();

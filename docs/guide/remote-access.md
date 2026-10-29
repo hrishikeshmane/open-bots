@@ -11,7 +11,7 @@ computer. To use it from your phone you need three things, each covered below:
 There is no native phone app.
 
 <p>
-  <img src="../showcase/phone-home-390-dark.png" width="260" alt="OpenBots on a phone: pinned Bots as large faces, two with a badge that needs you, and Expense Manager's last reply below">
+  <img src="../showcase/phone-home-390-dark.png" width="260" alt="OpenBots on a phone: your initials, Search and + along the top, pinned Bots as large faces, two with a badge that needs you, and Expense Manager's last reply below">
   <img src="../showcase/offline-390-dark.png" width="260" alt="The installed app on a phone while OpenBots is stopped: OpenBots isn't running on this computer; start it with openbots start; this is the copy of the app saved here">
 </p>
 
@@ -99,7 +99,7 @@ could be changing at the same moment. On Linux a phone has all of it.
 
 Cloudflare Tunnel or a public reverse proxy aren't supported: they end TLS outside your machines.
 On a work laptop where Tailscale isn't allowed, use an SSH tunnel to `127.0.0.1` instead:
-`npx openbots connect you@your-server` sets it up and pairs your laptop's browser
+`node openbots-connect.mjs you@your-server` (the one file that came with the release) sets it up and pairs your laptop's browser
 ([From your laptop](install.md#from-your-laptop)). A phone has no such path yet: its SSH app drops
 the tunnel whenever it sleeps.
 

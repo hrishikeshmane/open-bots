@@ -12,7 +12,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { nativeBinaryProblem, wrappedNativeBinary } from "../paths.mjs";
+import { nativeBinaryProblem, nativeResolveNote, resolveNativeBinary, wrappedNativeBinary } from "../paths.mjs";
 import { providerExtraEnvironment, SYSTEM_PATH_DIRS } from "./sandbox.mjs";
 
 export const CODEX_VERIFY_FILE = "codex-verified.json";
@@ -21,28 +21,41 @@ export const CODEX_VERIFY_FILE = "codex-verified.json";
 export const codexNativeNamed = (env = process.env) => typeof env?.OPEN_BOTS_CODEX_NATIVE === "string" && env.OPEN_BOTS_CODEX_NATIVE.trim() !== "";
 
 /**
- * `$OPEN_BOTS_CODEX_NATIVE` resolved: the native binary a wrapper around `codex` runs, else null
- * (unset, or not a binary we trust: paths.mjs nativeBinaryProblem).
+ * `$OPEN_BOTS_CODEX_NATIVE` resolved (paths.mjs resolveNativeBinary), or null while unset: the
+ * named binary while it runs, else the newest sibling version of it, else what the wrapper `codex`
+ * on PATH (`pathFile`) is seen to run. A version manager deletes the old version's dir on every
+ * update, so the setting is a hint, never the only truth; OpenBots never rewrites it.
  */
-export function codexNativeOverride(env = process.env) {
+export function codexNativeResolution(env = process.env, { pathFile = null, home = os.homedir() } = {}) {
   if (!codexNativeNamed(env)) return null;
-  const value = env.OPEN_BOTS_CODEX_NATIVE.trim();
-  if (nativeBinaryProblem(value) !== null) return null;
-  return fs.realpathSync(value);
+  return resolveNativeBinary(env.OPEN_BOTS_CODEX_NATIVE, {
+    ownName: (name) => name === "codex",
+    // Never the `codex` on PATH itself: a host names the native binary because that one is a wrapper.
+    fallbacks: [() => (typeof pathFile === "string" ? wrappedNativeBinary(pathFile, "codex", { home }) : null)],
+  });
 }
+
+/** The native binary codexNativeResolution found, else null (unset, or nothing usable). */
+export function codexNativeOverride(env = process.env, options = {}) {
+  return codexNativeResolution(env, options)?.path ?? null;
+}
+
+/** What status and readiness say about `$OPEN_BOTS_CODEX_NATIVE` (paths.mjs nativeResolveNote), or null. */
+export const codexNativeNote = (resolution) => nativeResolveNote("Codex", "OPEN_BOTS_CODEX_NATIVE", resolution);
 
 /**
  * The native Codex binary behind `codex` (resolveCodex's answer): its own file, or for a wrapper
- * the binary `$OPEN_BOTS_CODEX_NATIVE` names, else the one the wrapper is seen to run (paths.mjs
- * wrappedNativeBinary, looked up again each time so a wrapper's Codex update is followed). Null
- * when it can't be told.
+ * the binary `$OPEN_BOTS_CODEX_NATIVE` resolves to (codexNativeResolution), else the one the
+ * wrapper is seen to run (paths.mjs wrappedNativeBinary), looked up again each time so a
+ * wrapper's Codex update is followed. Null when it can't be told.
  */
 export function nativeCodexBinary(codex, { env = process.env } = {}) {
   if (codex === null || codex === undefined || typeof codex.realpath !== "string") return null;
   if (codex.wrapper !== true) return codex.realpath;
-  if (codexNativeNamed(env)) return codexNativeOverride(env);
   // With the `$HOME` it was resolved with (the instance's), else this process's.
-  return typeof codex.path === "string" ? wrappedNativeBinary(codex.path, "codex", typeof codex.home === "string" ? { home: codex.home } : {}) : null;
+  const options = { pathFile: typeof codex.path === "string" ? codex.path : null, ...(typeof codex.home === "string" ? { home: codex.home } : {}) };
+  if (codexNativeNamed(env)) return codexNativeOverride(env, options);
+  return options.pathFile !== null ? wrappedNativeBinary(options.pathFile, "codex", options) : null;
 }
 
 /** What identifies a binary without reading it: path, inode, size, mtime. Null when it can't be stat'ed. */
@@ -145,6 +158,16 @@ export function seedCodexVerifyStamp(fromControlDir, toControlDir, binary) {
   return { seeded: true, reason: null };
 }
 
+/** Whether `stamp` is for the binary `identity` names: the same file, or the same bytes. */
+function stampNames(stamp, identity) {
+  if (stamp.path === identity.path && stamp.ino === identity.ino && stamp.size === identity.size && stamp.mtimeMs === identity.mtimeMs) return true;
+  try {
+    return binarySha256(identity) === stamp.sha256;
+  } catch {
+    return false;
+  }
+}
+
 /** The first version number in a `--version` line: "codex-cli 0.162.1" → "0.162.1", "0.162.1.656 (stable)" → "0.162.1.656". */
 export const versionNumber = (text) => /\d+(?:\.\d+)+/.exec(String(text ?? ""))?.[0] ?? null;
 
@@ -202,19 +225,24 @@ function cachedVersionLine(file, options, now) {
 export function codexVerifyStatus(controlDir, codex, { env = process.env, home = os.homedir(), run = spawnSync, now = Date.now() } = {}) {
   const stamp = readCodexVerifyStamp(controlDir);
   const native = nativeCodexBinary(codex, { env });
+  const resolution = codex?.wrapper === true ? codexNativeResolution(env, { pathFile: typeof codex.path === "string" ? codex.path : null, ...(typeof codex.home === "string" ? { home: codex.home } : {}) }) : null;
   const identity = native === null ? null : binaryIdentity(native);
   const summary = stamp === null ? null : { path: stamp.path, codexVersion: stamp.codexVersion ?? null, passedAt: stamp.passedAt ?? null };
   if (identity === null && codex?.wrapper === true && !codexNativeNamed(env)) {
     return { state: "unverified", binary: null, stamp: summary, reason: `${codex.path} is a wrapper whose Codex binary OpenBots can't see: set $OPEN_BOTS_CODEX_NATIVE to the binary it runs` };
   }
   if (identity === null && codexNativeNamed(env)) {
-    // A Codex update can remove the old version's folder the variable still names.
+    // A Codex update removed the old version's folder the variable names, and no other was found.
     const named = env.OPEN_BOTS_CODEX_NATIVE.trim();
-    return { state: "unverified", binary: null, stamp: summary, reason: `$OPEN_BOTS_CODEX_NATIVE names ${named}, which is ${nativeBinaryProblem(named) ?? "not usable"}: point it at the binary the wrapper runs now` };
+    return { state: "unverified", binary: null, stamp: summary, reason: (resolution && codexNativeNote(resolution)) ?? `OPEN_BOTS_CODEX_NATIVE names ${named}, which is ${nativeBinaryProblem(named) ?? "not usable"}: point it at the binary the wrapper runs now` };
   }
   if (identity === null) return { state: "unverified", binary: native, stamp: summary, reason: "the installed Codex binary could not be found" };
   if (stamp === null) return { state: "unverified", binary: native, stamp: null, reason: "npm run verify:codex-bots-offline has not passed on this machine yet" };
   const changed = (reason) => ({ state: "changed", binary: native, stamp: summary, reason });
+  // Found in place of a stale `$OPEN_BOTS_CODEX_NATIVE`: a version the suite hasn't passed on is
+  // "not verified yet", exactly as a first install, until its stamp names it.
+  const found = resolution !== null && resolution.source !== "hint" && !stampNames(stamp, identity);
+  const notYet = () => ({ state: "unverified", binary: native, stamp: summary, reason: `${codexNativeNote(resolution)}; that Codex is not verified yet: npm run verify:codex-bots-offline last passed on ${stamp.codexVersion ?? stamp.path}` });
   if (codex.wrapper === true) {
     // `$OPEN_BOTS_CODEX_NATIVE` is a fixed path, and a detected one is the newest installed; a
     // wrapper that updates (or pins) Codex runs another binary while that one still matches its stamp. So what the wrapper runs must be the named
@@ -226,17 +254,11 @@ export function codexVerifyStatus(controlDir, codex, { env = process.env, home =
     }
     const why = `the wrapper runs Codex ${versionNumber(wrapperLine)}`;
     if (!wrapperRunsVersion(wrapperLine, nativeLine)) return changed(`${why}, not ${native} (${versionNumber(nativeLine)}): set $OPEN_BOTS_CODEX_NATIVE to the binary it runs`);
+    if (found) return notYet();
     if (typeof stamp.codexVersion === "string" && versionNumber(nativeLine) !== versionNumber(stamp.codexVersion)) return changed(`${why}; npm run verify:codex-bots-offline last passed on ${stamp.codexVersion}`);
     if (typeof stamp.wrapperVersion === "string" && versionNumber(wrapperLine) !== versionNumber(stamp.wrapperVersion)) return changed(`${why}; npm run verify:codex-bots-offline last passed through ${versionNumber(stamp.wrapperVersion)}`);
   }
-  const same = stamp.path === identity.path && stamp.ino === identity.ino && stamp.size === identity.size && stamp.mtimeMs === identity.mtimeMs;
-  if (same) return { state: "verified", binary: native, stamp: summary, reason: null };
-  let sha = null;
-  try {
-    sha = binarySha256(identity);
-  } catch {
-    sha = null;
-  }
-  if (sha === stamp.sha256) return { state: "verified", binary: native, stamp: summary, reason: null };
+  if (found) return notYet();
+  if (stampNames(stamp, identity)) return { state: "verified", binary: native, stamp: summary, reason: null };
   return changed(`Codex changed since npm run verify:codex-bots-offline last passed (on ${stamp.codexVersion ?? stamp.path})`);
 }

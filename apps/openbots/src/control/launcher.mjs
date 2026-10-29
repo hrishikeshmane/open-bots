@@ -54,19 +54,46 @@ export function prepareControl(layout, { port, webPort, t3Version, t3Url, withCl
   return { port, paths, t3Version, dev: layout.dev, launcherVersion: launcherVersion() };
 }
 
+/** The link parameter that carries a pairing ticket (tickets.mjs), next to T3's `token`. */
+export const CONTROL_TICKET_PARAM = "controlTicket";
+
 /**
- * `pair`: the control API's URL (query) and token (fragment, never sent to a
- * server) for the pairing link, and CORS for that link's bot-web origin.
+ * `pair`/`open`: the control API's URL (query) and a one-time, 60-second ticket (fragment, never
+ * sent to a server) for the pairing link, and CORS for that link's bot-web origin. The link never
+ * carries the master token: it rides in a browser's argv (`xdg-open <link>`), which any local user
+ * can read. The ticket is minted by the control API on `port` (it holds tickets in memory), over
+ * the bearer; the caller checked first that `port` is this install's (verifyPairTargets).
  * Empty strings when the launcher has not started yet (no token).
  * `addOrigins: false` (`pair --no-origins`) leaves the shared origins.json alone: for a link to a
  * control-API sidecar that allows its own bot-web in memory (scripts/qa/control-sidecar.mjs).
  */
-export function pairingControlParams(layout, { port, webPort, addOrigins = true }) {
+export async function pairingControlParams(layout, { port, webPort, addOrigins = true, fetch: doFetch = globalThis.fetch }) {
   const paths = controlPaths(layout);
   const token = fs.existsSync(paths.controlDir) ? readControlToken(paths.controlDir) : null;
   if (!token) return { query: "", fragment: "" };
   if (addOrigins) addAllowedOrigins(paths.controlDir, webOrigins(webPort));
-  return { query: `&control=${encodeURIComponent(controlUrl(port))}`, fragment: `&controlToken=${token}` };
+  const ticket = await mintControlTicket(port, token, { fetch: doFetch });
+  return { query: `&control=${encodeURIComponent(controlUrl(port))}`, fragment: `&${CONTROL_TICKET_PARAM}=${ticket}` };
+}
+
+/** `POST /v1/pairing/tickets` on this install's control API: the ticket, or a throw saying why not. */
+export async function mintControlTicket(port, token, { fetch: doFetch = globalThis.fetch } = {}) {
+  let response;
+  try {
+    response = await doFetch(`${controlUrl(port)}/v1/pairing/tickets`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: "{}",
+      signal: AbortSignal.timeout(10_000),
+      redirect: "error",
+    });
+  } catch (error) {
+    throw new Error(`the launcher API at ${controlUrl(port)} did not answer for a pairing ticket (${error?.message ?? error})`);
+  }
+  const body = await response.json().catch(() => null);
+  if (response.status === 404) throw new Error(`the launcher API at ${controlUrl(port)} is from before pairing tickets: restart OpenBots (\`openbots restart\`) to update it`);
+  if (!response.ok || typeof body?.ticket !== "string") throw new Error(`the launcher API at ${controlUrl(port)} did not mint a pairing ticket (HTTP ${response.status}${body?.error ? `: ${body.error}` : ""})`);
+  return body.ticket;
 }
 
 /** The web port the launcher last started with (it allows that bot-web on every start), or null. */

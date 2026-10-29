@@ -9,13 +9,28 @@ import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
 import { defineFeature, type CommandContext } from "../../app/registry/types";
 import { isPhoneCredential } from "../../connection/control";
 import { stopRoom } from "../../lib/rooms";
+import { RoomMembersSection, RoomSafetySection } from "./RoomPanel";
 import { RoomsSection } from "./RoomsSection";
 
 const inRoom = ({ selection }: CommandContext) => selection.kind === "room";
 
 export default defineFeature({
   id: "rooms",
-  routes: ({ shell }) => [createRoute({ getParentRoute: () => shell, path: "/rooms/new", component: lazyRouteComponent(() => import("./NewRoomPage"), "NewRoomPage") })],
+  routes: ({ shell }) => [
+    createRoute({ getParentRoute: () => shell, path: "/rooms/new", component: lazyRouteComponent(() => import("./NewRoomPage"), "NewRoomPage") }),
+    // "{Room} settings": the panel's gear, a modal over the room (shell design §5).
+    createRoute({
+      getParentRoute: () => shell,
+      path: "/rooms/$slug/settings",
+      component: lazyRouteComponent(() => import("./RoomPanel"), "RoomSettingsPage"),
+      staticData: { modal: { behind: (params) => ({ path: "/rooms/$slug", params: { slug: params.slug ?? "" } }) } },
+    }),
+  ],
+  // A room's panel: its Members, then the safety foot.
+  details: [
+    { id: "rooms.members", order: 30, title: "Members", bare: true, when: (selection) => selection.kind === "room", component: RoomMembersSection },
+    { id: "rooms.safety", order: 900, title: "Safety", bare: true, when: (selection) => selection.kind === "room", component: RoomSafetySection },
+  ],
   sidebar: [{ id: "rooms.list", order: 110, slot: "main", component: RoomsSection }],
   commands: [
     {

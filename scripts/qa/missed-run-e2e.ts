@@ -127,8 +127,8 @@ try {
   const theme = (dark: boolean) => [{ dark }, { eval: `document.documentElement.classList.toggle('dark', ${dark}), 'noop'` }];
   const shots = (name: string) => [{ screenshot: path.join(out, `${name}-light.png`) }, ...theme(true), { sleep: 400 }, { screenshot: path.join(out, `${name}-dark.png`) }, ...theme(false), { sleep: 300 }];
   const read = "JSON.stringify({ marker: document.querySelector('[data-testid=routine-row]')?.dataset.marker ?? null, label: document.querySelector('[data-testid=routine-marker]')?.textContent ?? null, line: document.querySelector('[data-testid=routine-missed]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null })";
-  // Routines sit under the Bot panel's More fold (calm-ui §1.8): open it (desktop pane or phone drawer), then scroll.
-  const toRoutines = { eval: "(async () => { document.querySelectorAll('[data-testid=details-more]:not([data-open]) [data-testid=details-more-toggle]').forEach((toggle) => toggle.click()); await new Promise((resolve) => setTimeout(resolve, 400)); document.querySelector('[data-testid=details-routines]')?.scrollIntoView({ block: 'start' }); return 'noop'; })()" };
+  // Routines are in the Bot panel itself since G2 (no More fold): bring them into view.
+  const toRoutines = { eval: "(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); [...document.querySelectorAll('[data-testid=details-routines]')].find((section) => section.checkVisibility())?.scrollIntoView({ block: 'start' }); return 'noop'; })()" };
   const steps = [
     { goto: link },
     { waitFor: "[data-testid=app-shell]" },
@@ -142,13 +142,17 @@ try {
     { eval: read },
     ...shots("desktop"),
     { viewport: [390, 844] },
+    // Load the chat again at 390, as a phone opens it (resized in place with the desktop panel open,
+    // headless Chrome can keep the desktop layout), then the header's toggle opens the panel's sheet.
+    { goto: `http://127.0.0.1:${values["web-port"]}/bots/${slug}` },
+    { waitFor: "[data-testid=app-shell][data-layout=phone]" },
     { sleep: 600 },
-    { click: "button[aria-label='Missed Bot profile']" },
-    { waitFor: "[data-testid=routine-missed]" },
+    { click: "[data-testid=chat-phone-header] [data-testid=details-toggle]" },
+    { waitFor: "[data-testid=details-drawer] [data-testid=routine-missed]" },
     { sleep: 600 },
     toRoutines,
     ...shots("phone-details"),
-    { click: "[data-testid=routine-run-now]" },
+    { click: "[data-testid=details-drawer] [data-testid=routine-run-now]" },
     { sleep: 5_000 },
     { eval: read },
   ];

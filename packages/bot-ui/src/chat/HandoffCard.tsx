@@ -8,7 +8,7 @@
  */
 import { ArrowRightIcon, CornerDownRightIcon, EllipsisIcon, FileIcon, TriangleAlertIcon, WaypointsIcon } from "lucide-react";
 import { peerRuns, peerText } from "@open-bots/bot-kit/handoffs";
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { BotAvatar } from "../avatar/BotAvatar";
 import { PeerMarkChip, PeerMarkdown } from "../markdown/PeerMarkdown";
@@ -376,7 +376,14 @@ export function PeerBubble(props: {
           <span className="hidden max-md:inline-flex">
             <BotAvatar color={props.from.color} label={props.from.name} shape={props.from.shape} size={18} />
           </span>
-          <span className="min-w-0 truncate text-[13.5px] font-semibold text-strong" title={props.from.name}>
+          {/* The sender's name in its own colour (DESIGN §7), as the caption above and the reply below name it. */}
+          <span
+            // No colour of its own: the chat's --bot would be another Bot's, so the plain strong text.
+            className={cn("min-w-0 truncate text-[13.5px] font-semibold", props.from.color ? "text-bot" : "text-strong")}
+            data-testid="peer-name"
+            style={props.from.color ? ({ "--bot": props.from.color } as CSSProperties) : undefined}
+            title={props.from.name}
+          >
             {props.from.name}
           </span>
           <span className="shrink-0 text-xs text-muted-foreground" data-testid="peer-label">

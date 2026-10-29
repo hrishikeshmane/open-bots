@@ -27,7 +27,7 @@ import * as path from "node:path";
 import { foldName } from "../paths.mjs";
 import { removeBotShellEnv } from "./botFolderSettings.mjs";
 import { BOT_SLUG, MAX_BOT_STATE_BYTES, validateBotState } from "./botState.mjs";
-import { ensureRoot, GuardError, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
+import { ensureRoot, GuardError, isPlaceholder, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
 import { planBotTranscripts, removeBotTranscripts, storedThreadIds, summarizeTranscripts } from "./transcripts.mjs";
 
 export { MAX_BOT_STATE_BYTES };
@@ -388,7 +388,7 @@ function storedPlacementOf(raw) {
     const stored = JSON.parse(raw.toString("utf8"));
     const section = stored?.placement?.section;
     const provider = stored?.providerInstanceId;
-    const computer = typeof stored?.computer?.enabled === "boolean" ? { enabled: stored.computer.enabled } : null;
+    const computer = typeof stored?.computer?.enabled === "boolean" ? { enabled: stored.computer.enabled, ...(typeof stored.computer.changedAt === "string" ? { changedAt: stored.computer.changedAt } : {}) } : null;
     return { section: typeof section === "string" ? section : null, provider: typeof provider === "string" ? provider : null, computer };
   } catch {
     return { section: null, provider: null, computer: null };
@@ -397,10 +397,14 @@ function storedPlacementOf(raw) {
 
 /** `value` with the stored `computer` (or none), in its place. */
 function withStoredComputer(value, computer) {
-  const sameAsStored = computer === null ? !Object.hasOwn(value, "computer") : value.computer?.enabled === computer.enabled && Object.keys(value.computer).length === 1;
+  const sent = value.computer;
+  const sameAsStored =
+    computer === null
+      ? !Object.hasOwn(value, "computer")
+      : sent?.enabled === computer.enabled && sent.changedAt === computer.changedAt && Object.keys(sent).length === Object.keys(computer).length;
   if (sameAsStored) return value;
   const { computer: _sent, ...rest } = value;
-  return computer === null ? rest : { ...rest, computer: { enabled: computer.enabled } };
+  return computer === null ? rest : { ...rest, computer: { ...computer } };
 }
 
 /**
@@ -418,7 +422,10 @@ export function setBotComputer(paths, botId, enabled) {
   } catch {
     throw new GuardError(409, "the Bot's stored state is not valid JSON");
   }
-  const next = { ...state, computer: { enabled }, updatedAt: new Date().toISOString() };
+  const now = new Date().toISOString();
+  // changedAt: when it last switched (the chat's "which is off" reads it); kept when the value stays.
+  const same = state.computer?.enabled === enabled && typeof state.computer?.changedAt === "string";
+  const next = { ...state, computer: { enabled, changedAt: same ? state.computer.changedAt : now }, updatedAt: now };
   validateBotState(next);
   writeManaged(paths.botsStateDir, [botId, STATE_FILE], `${JSON.stringify(next)}\n`);
   return next;
@@ -482,6 +489,10 @@ export function createBotFolder(paths, botId) {
   }
   const root = projectsRoot(paths, { create: true });
   const folder = path.join(root, botId);
+  // A deleted Bot's name stays denied in a Codex session loaded before the delete (each Bot
+  // folder's .codex/config.toml, codexBotsConfig.mjs folderReadDenies), and its bwrap leaves an
+  // empty 0444 file at a missing deny target: that file is no Bot, so it never takes the name.
+  if (isPlaceholder(folder)) fs.rmSync(folder, { force: true });
   try {
     fs.mkdirSync(folder, { mode: 0o755 });
   } catch (error) {

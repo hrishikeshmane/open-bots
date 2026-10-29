@@ -114,4 +114,36 @@ describe("the model-unavailable card", () => {
     expect(button(card.element, "model-retry")).not.toBeNull();
     await card.unmount();
   });
+
+  // Codex runs its own compaction on the chat's previous model before a turn, so a chat whose model
+  // was refused can't move to another one (review of fix-codex-modelnotfound): a fresh chat instead.
+  it("on Codex, starts fresh on the model that worked instead of switching, and never offers Try again", async () => {
+    const codexNames: Record<string, string> = { "gpt-6.1-sol": "GPT-6.1-Sol", "gpt-5.5": "GPT-5.5" };
+    const codexRow = { ...row, model: "gpt-6.1-sol", details: "The model `gpt-6.1-sol` does not exist or you do not have access to it." };
+    const onSwitch = vi.fn(async () => null);
+    const onStartFresh = vi.fn(async () => null);
+    const action: ModelSwitchAction = { current: "gpt-6.1-sol", nameOf: (slug) => codexNames[slug] ?? slug, target: { slug: "gpt-5.5", name: "GPT-5.5", proven: true }, onSwitch, onStartFresh, botSlug: null, botModel: "gpt-6.1-sol", botName: "Honest Codex" };
+    const element = document.createElement("div");
+    document.body.append(element);
+    const root = createRoot(element);
+    const show = (next: ModelSwitchAction) => act(async () => root.render(createElement(ModelUnavailableCard, { action: next, onRetry: () => {}, row: codexRow })));
+    await show(action);
+    expect(element.textContent).toContain("Honest Codex couldn't reply on GPT-6.1-Sol: your provider doesn't offer it on this account. GPT-5.5 has worked here. This chat can't change models, so start a fresh one.");
+    expect(button(element, "model-start-fresh")?.textContent).toBe("Start fresh on GPT-5.5");
+    expect(button(element, "model-switch")).toBeNull();
+    await act(async () => button(element, "model-start-fresh")!.click());
+    expect(onStartFresh).toHaveBeenCalledWith("gpt-5.5");
+    expect(onSwitch).not.toHaveBeenCalled();
+    // Moved elsewhere already (the edit page): still a fresh chat on that model, never Try again here.
+    await show({ ...action, current: "gpt-5.5", botModel: "gpt-5.5" });
+    expect(element.textContent).toContain("Honest Codex couldn't reply on GPT-6.1-Sol, and this chat can't change models: start a fresh one on GPT-5.5.");
+    expect(button(element, "model-start-fresh")?.textContent).toBe("Start fresh on GPT-5.5");
+    expect(button(element, "model-retry")).toBeNull();
+    // A fresh start that failed says why, and stays offered.
+    onStartFresh.mockResolvedValueOnce("Couldn't start a chat: offline" as never);
+    await act(async () => button(element, "model-start-fresh")!.click());
+    expect(element.textContent).toContain("Couldn't start a chat: offline");
+    expect(button(element, "model-start-fresh")).not.toBeNull();
+    await act(async () => root.unmount());
+  });
 });

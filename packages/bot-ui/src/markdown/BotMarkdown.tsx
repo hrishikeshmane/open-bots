@@ -5,10 +5,11 @@ import {
   shouldPreserveAssistantLineBreaks,
 } from "@open-bots/t3-adapter/shared/markdownPipeline";
 import { CheckIcon, CircleIcon, ImageIcon } from "lucide-react";
-import { createContext, Fragment, memo, use, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, Fragment, memo, use, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import type { PluggableList } from "unified";
 
+import { BotAvatar } from "../avatar/BotAvatar";
 import { cn } from "../lib/utils";
 import { markdownBlocks } from "./blocks";
 import { CodeBlock } from "./CodeBlock";
@@ -16,6 +17,7 @@ import { codeBlockFromPre, type HastNode, hastText, rehypeChecklists } from "./h
 import { extractFenceLanguage } from "./highlight";
 import { createIncrementalMarkdownPlugin } from "./incremental";
 import { rehypeTextDirection } from "./markdownTextDirection";
+import { MENTION_PROPERTY, rehypeMentions } from "./mentions";
 
 /**
  * An agent-chosen remote image loads only when you ask: fetching it on render would tell that
@@ -64,18 +66,32 @@ export interface BotMarkdownProps {
    * (T3's own rule, `shouldPreserveAssistantLineBreaks`, then decides).
    */
   readonly softBreaks?: boolean | undefined;
+  /**
+   * The Bots of the "Messages from …" caption above this reply (DESIGN §7): whole-word mentions of
+   * their names (and only theirs) take their colour and face, in text only, never in code or a link.
+   */
+  readonly mentions?: ReadonlyArray<MarkdownMention> | undefined;
+}
+
+/** A Bot a reply may name: its name, colour and face shape. */
+export interface MarkdownMention {
+  readonly name: string;
+  readonly color?: string | null | undefined;
+  readonly shape?: string | null | undefined;
 }
 
 interface RenderState {
   readonly streaming: boolean;
   readonly muted: boolean;
+  readonly mentions: ReadonlyArray<MarkdownMention>;
 }
 
-const RenderStateContext = createContext<RenderState>({ streaming: false, muted: false });
+const RenderStateContext = createContext<RenderState>({ streaming: false, muted: false, mentions: [] });
 
 // T3's chat pipeline (GFM, GitHub alerts, sanitizing) plus our checklist rows, then T3's block
 // direction (#22777): each top-level block reads in the direction of most of its words.
 const REHYPE_PLUGINS = [...CHAT_MARKDOWN_REHYPE_PLUGINS, rehypeChecklists, rehypeTextDirection];
+const NO_MENTIONS: ReadonlyArray<MarkdownMention> = [];
 const CODE_FENCE = /(?:^|\n) {0,3}(?:`{3}|~{3})/;
 const HTTP_URL = /^https?:\/\//i;
 /** Links that open (in a new tab): the web and mail. Anything else is a path, and stays text. */
@@ -126,6 +142,21 @@ const COMPONENTS = {
   h4: ({ node: _node, ...props }) => <h4 {...props} className={HEADING} />,
   h5: ({ node: _node, ...props }) => <h5 {...props} className={HEADING} />,
   h6: ({ node: _node, ...props }) => <h6 {...props} className={HEADING} />,
+  span: function Span({ node, children, ...props }) {
+    const { mentions } = use(RenderStateContext);
+    const index = node?.properties?.[MENTION_PROPERTY];
+    const mention = typeof index === "number" ? mentions[index] : undefined;
+    if (mention === undefined) return <span {...props}>{children}</span>;
+    return (
+      <span className={cn("font-medium whitespace-nowrap", mention.color ? "text-bot" : "text-strong")} data-mention="" data-mention-name={mention.name} style={mention.color ? ({ "--bot": mention.color } as CSSProperties) : undefined}>
+        {/* The face, on a name's first mention in the reply only (BotMarkdown hides the rest after layout). */}
+        <span data-mention-face="">
+          <BotAvatar className="me-1 inline-block align-[-2px]" color={mention.color} shape={mention.shape} size={14} />
+        </span>
+        {children}
+      </span>
+    );
+  },
   strong: function Strong({ node: _node, ...props }) {
     const { muted } = use(RenderStateContext);
     return <strong {...props} className={muted ? "font-semibold" : "font-semibold text-strong"} />;
@@ -281,9 +312,9 @@ const COMPONENTS = {
  * One markdown document through the pipeline, as it is. BotMarkdown renders each of a text's
  * blocks (blocks.ts) with it, memoized, so a streaming reply re-parses only its last block.
  */
-export const BotMarkdownDocument = memo(function BotMarkdownDocument(props: { readonly text: string; readonly remarkPlugins: PluggableList }) {
+export const BotMarkdownDocument = memo(function BotMarkdownDocument(props: { readonly text: string; readonly remarkPlugins: PluggableList; readonly rehypePlugins?: PluggableList | undefined }) {
   return (
-    <ReactMarkdown remarkPlugins={props.remarkPlugins} rehypePlugins={REHYPE_PLUGINS} skipHtml={false} components={COMPONENTS}>
+    <ReactMarkdown remarkPlugins={props.remarkPlugins} rehypePlugins={props.rehypePlugins ?? REHYPE_PLUGINS} skipHtml={false} components={COMPONENTS}>
       {props.text}
     </ReactMarkdown>
   );
@@ -302,6 +333,7 @@ export const BotMarkdown = memo(function BotMarkdown({
   className,
   variant = "body",
   softBreaks = true,
+  mentions,
 }: BotMarkdownProps) {
   const lineBreaks = softBreaks || shouldPreserveAssistantLineBreaks(text);
   const blocks = useMemo(() => markdownBlocks(text), [text]);
@@ -310,7 +342,24 @@ export const BotMarkdown = memo(function BotMarkdown({
   // One incremental parser per mounted renderer, for the last block: it caches that text's prefix.
   const lastPlugins = useMemo(() => (incremental ? [...plugins, createIncrementalMarkdownPlugin()] : plugins), [incremental, plugins]);
   const muted = variant === "muted";
-  const state = useMemo(() => ({ streaming, muted }), [muted, streaming]);
+  const named = mentions !== undefined && mentions.length > 0 ? mentions : NO_MENTIONS;
+  const namesKey = named.map((mention) => mention.name).join("\n");
+  // After T3's sanitizing: the spans are ours, and a reply's own HTML can't make one.
+  const rehypePlugins = useMemo(() => (namesKey === "" ? REHYPE_PLUGINS : [...REHYPE_PLUGINS, rehypeMentions(namesKey.split("\n"))]), [namesKey]);
+  const state = useMemo(() => ({ streaming, muted, mentions: named }), [muted, streaming, named]);
+  // A face on each name's first mention in the reply; later ones keep only the colour. The blocks
+  // render (and skip rendering) one by one, so the reply's order is only known in the DOM.
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (namesKey === "" || root.current === null) return;
+    const seen = new Set<string>();
+    for (const mention of root.current.querySelectorAll<HTMLElement>("[data-mention]")) {
+      const name = mention.dataset.mentionName ?? "";
+      const face = mention.querySelector<HTMLElement>("[data-mention-face]");
+      if (face) face.hidden = seen.has(name);
+      seen.add(name);
+    }
+  });
   // Blocks already written when this mounts (back in a chat mid-reply, a reload) must not fade
   // again: the fade switches on one commit after mount, once their style is computed. Only a
   // renderer that mounts streaming pays for that one extra render.
@@ -341,11 +390,12 @@ export const BotMarkdown = memo(function BotMarkdown({
       )}
       data-streaming={streaming && settled && !shape.merged ? "" : undefined}
       data-testid="bot-markdown"
+      ref={root}
     >
       <RenderStateContext value={state}>
         {blocks.map((block, index) => (
           // Keyed by position: the block that grows (the last one) keeps its elements, so nothing fades twice.
-          <BotMarkdownDocument key={index} remarkPlugins={index === blocks.length - 1 ? lastPlugins : plugins} text={block} />
+          <BotMarkdownDocument key={index} rehypePlugins={rehypePlugins} remarkPlugins={index === blocks.length - 1 ? lastPlugins : plugins} text={block} />
         ))}
       </RenderStateContext>
     </div>

@@ -61,7 +61,7 @@ import { BanIcon, EyeIcon, FileUpIcon, InfoIcon, OctagonAlertIcon, ShieldCheckIc
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
-import { formatChord } from "../../app/shell/shortcuts";
+import { formatChord, KEY_HINT_CLASS } from "../../app/shell/shortcuts";
 import { CREATED_WITH } from "../../app/version";
 import { launcherControlClient } from "../../connection/control";
 import { PHONE_HIT, PHONE_INPUT, PHONE_SELECT, PHONE_TAP } from "../connection/ui";
@@ -208,7 +208,14 @@ function ImportInput(props: { readonly onLoad: (text: string, source: string) =>
         <input accept={IMPORT_ACCEPT} className="hidden" data-testid="import-file" onChange={(event) => void readFile(event.currentTarget.files?.[0])} ref={fileRef} type="file" />
         {tooLarge ? <p className="text-[13px] text-destructive-foreground">That file is larger than 4 MiB.</p> : null}
       </div>
-      <Field hint={`Or paste the JSON (${formatChord("mod+v")} anywhere on this page works too).`} label="Paste">
+      <Field
+        hint={
+          <>
+            Or paste the JSON<span className={KEY_HINT_CLASS}> ({formatChord("mod+v")} anywhere on this page works too)</span>.
+          </>
+        }
+        label="Paste"
+      >
         {(id) => (
           <Textarea
             // The Textarea's own size (16px on phones) keeps iOS from zooming in; a smaller one here won (B2).

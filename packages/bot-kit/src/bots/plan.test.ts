@@ -47,9 +47,9 @@ const blank = (overrides: Partial<BotDraft> = {}): BotDraft => ({
 });
 
 describe("templates", () => {
-  it("are the catalog's twelve, the four starters first, each a valid BotSpec that lints clean", () => {
+  it("are the catalog's fourteen, the four starters first, each a valid BotSpec that lints clean", () => {
     expect(BOT_TEMPLATES.map((template) => template.id).slice(0, 4)).toEqual(["chief-of-staff", "inbox-triage", "expense-manager", "research-analyst"]);
-    expect(BOT_TEMPLATES).toHaveLength(12);
+    expect(BOT_TEMPLATES).toHaveLength(14);
     for (const template of BOT_TEMPLATES) {
       const plan = planNewBot({ draft: draftFromTemplate(template, { model, avatar: template.avatar }), template, context: context() });
       expect(plan.slug).toBe(template.id);
@@ -463,6 +463,10 @@ describe("persona files", () => {
       // Right after the approvals bullet, and not an ask (Codex's rules say not to ask in chat).
       expect(agents.indexOf(line)).toBeGreaterThan(agents.indexOf("- You ask before you act."));
       expect(agents).toMatch(/it doesn't ask permission\./);
+      // The rule's one-emoji form (the feed folds a lone 👍 into a reaction on the owner's message).
+      expect(agents).toContain(
+        "When the owner gives a go-ahead or an instruction you will simply carry out, you may answer with 👍 alone instead of the sentence, then do it and report.",
+      );
     }
   });
 });

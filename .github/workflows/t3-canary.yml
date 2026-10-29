@@ -13,6 +13,10 @@ on:
         description: "main or tag"
         default: tag
 
+# Least privilege: the jobs only read the repo (sec-beta P3).
+permissions:
+  contents: read
+
 jobs:
   canary:
     runs-on: ubuntu-latest

@@ -4,7 +4,7 @@
  * the message with the chat's find bar on the query (chat/find/intent.ts).
  */
 import { withoutQuoteMarks } from "@open-bots/bot-kit/chat";
-import { envelopeSnippet, handoffBlockSnippet, highlightSegments, matchTime, plainSnippet, type MessageResult } from "@open-bots/bot-kit/search";
+import { envelopeSnippet, handoffBlockSnippet, highlightSegments, matchTime, plainSnippet, snippetWindow, type MessageResult } from "@open-bots/bot-kit/search";
 import { envelopeRecord } from "@open-bots/bot-kit/handoffs";
 import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
@@ -20,10 +20,13 @@ import { useSearchBots, type SearchBotEntry } from "./useMessageSearch";
  * The snippet as plain text (a quote-reply's quote marks off its lines, then its Markdown taken
  * out: bot-kit `plainSnippet`), with every occurrence of the query marked.
  */
-export function Snippet(props: { readonly text: string; readonly query: string }) {
+export function Snippet(props: { readonly text: string; readonly query: string; readonly lead?: number }) {
+  const plain = plainSnippet(withoutQuoteMarks(props.text), props.query);
+  // One line (the sidebar's hits): start near the match so it shows (bot-kit `snippetWindow`).
+  const shown = props.lead === undefined ? plain : snippetWindow(plain, props.query, props.lead);
   return (
     <>
-      {highlightSegments(plainSnippet(withoutQuoteMarks(props.text), props.query), props.query).map((segment, index) =>
+      {highlightSegments(shown, props.query).map((segment, index) =>
         segment.match ? (
           <mark className="rounded-[3px] bg-warning/25 px-px text-strong" key={index}>
             {segment.text}
@@ -88,9 +91,9 @@ export function ResultAvatar(props: { readonly result: MessageResult<SearchBotEn
 
 export const resultTime = (result: MessageResult<SearchBotEntry>, nowMs: number): string | null => matchTime(result.at, nowMs);
 
-/** Opens the result's chat on its message. */
+/** Opens the result's chat on its message (by its id, else by the snippet: bot-kit `locateMatchRow`). */
 export function openMessageResult(navigate: (to: string) => void, environmentId: EnvironmentId | null, result: MessageResult<SearchBotEntry>, query: string): void {
-  requestChatFind({ threadId: result.threadId, query, target: { source: result.source, snippet: result.snippet } });
+  requestChatFind({ threadId: result.threadId, query, target: { source: result.source, snippet: result.snippet, messageId: result.messageId } });
   const path = messageResultPath(environmentId, result);
   if (path !== null) navigate(path);
 }

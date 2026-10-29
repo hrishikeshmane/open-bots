@@ -95,7 +95,7 @@ What it does, reusing T3's shape with our pairing primitives:
    exactly as the manual path today; a busy local port is refused with "stop what holds :5174 or
    pass --local-ports" (rewrite support later). 3773/3774 are refused on both sides, as everywhere.
 3. **Open the browser** at the rebuilt local link
-   `http://127.0.0.1:5174/pair?host=…&control=…#token=…&controlToken=…`; bot-web's `/pair` strips
+   `http://127.0.0.1:5174/pair?host=…&control=…#token=…&controlTicket=…` (a one-time 60 s ticket for the launcher token, never the token: the link sits in the opener's argv); bot-web's `/pair` strips
    the secrets and saves the tokens per environment, as on the server. `--web-port <W>` in step 1
    registered the Mac's origin — with same-numbers it's already allowed.
 4. **Stay up:** foreground like `ssh -N`; on a drop, reconnect with backoff (1 s, 3 s, 10 s, 30 s

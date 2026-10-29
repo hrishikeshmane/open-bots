@@ -77,6 +77,8 @@ export const MAX_ADDRESS_LENGTH = 2048;
 export interface ComputerInfo {
   /** The owner's On/Off for this Bot. */
   readonly enabled: boolean;
+  /** When the owner turned it off (ISO), while it is off; null while on, or from a launcher that doesn't say. */
+  readonly offSince: string | null;
   /** Its browser is open (it starts when the Bot first opens a page, and stops when idle). */
   readonly running: boolean;
   readonly url: string | null;
@@ -121,6 +123,7 @@ export function normalizeComputerInfo(raw: unknown): ComputerInfo {
   const body = record(raw);
   return {
     enabled: body.enabled === true,
+    offSince: body.enabled === true ? null : str(body.offSince),
     running: body.running === true,
     url: str(body.url),
     site: str(body.site),

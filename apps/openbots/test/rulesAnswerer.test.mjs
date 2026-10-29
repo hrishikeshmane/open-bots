@@ -447,7 +447,7 @@ describe("destination cards (step 4): one known destination of one send tool, sh
     try {
       // A routine's run, nobody connected: answered by the rule, pushed.
       assert.deepEqual(await answerOnce("req-1"), [["thread-1", "req-1", "accept"]]);
-      assert.deepEqual(events.map((event) => [event.type, event.botId, event.ruleId, event.requestId, event.detail]), [["rule-sent", "scout", rule.id, "req-1", "Send to sam@acme.example"]]);
+      assert.deepEqual(events.map((event) => [event.type, event.botId, event.ruleId, event.requestId, event.detail]), [["rule-sent", "scout", rule.id, "req-1", "Sent a message"]]);
       // In a chat (no routine): answered, not pushed. Another address: the card asks.
       assert.deepEqual(await answerOnce("req-2", { routine: null }), [["thread-1", "req-2", "accept"]]);
       assert.equal(events.length, 1);
@@ -481,7 +481,7 @@ describe("destination cards (step 4): one known destination of one send tool, sh
     };
     try {
       assert.deepEqual(await fetchOnce("req-1"), [["thread-1", "req-1", "accept"]]);
-      assert.deepEqual(events.map((event) => [event.type, event.ruleId, event.requestId, event.detail]), [["rule-sent", rule.id, "req-1", "Fetch from docs.example.com"]]);
+      assert.deepEqual(events.map((event) => [event.type, event.ruleId, event.requestId, event.detail]), [["rule-sent", rule.id, "req-1", "Fetched a web page"]]);
       assert.deepEqual(await fetchOnce("req-2", { routine: null }), [["thread-1", "req-2", "accept"]]);
       assert.equal(events.length, 1, "a chat's fetch is not pushed");
       const audit = readRuleAudit(m.paths, "scout").entries.filter((entry) => entry.event === "used");

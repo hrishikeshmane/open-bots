@@ -3,7 +3,7 @@
  * own scripted bubbles before the thread's rows, never model output and never a model turn. Each
  * bubble comes after the one before is answered or ~600 ms after it (FIRST_RUN_PACE_MS), with the
  * feed's own entrance motion (rowMotion.ts). The answers go where they belong: the owner's name
- * into USER.md, the Bot's new name through the edit save (`renameBot`), the progress into
+ * into USER.md (and Your name, when none is set), the Bot's new name through the edit save (`renameBot`), the progress into
  * BotState.firstRun, so a reload resumes and a finished script never plays again. The composer
  * stays live: the owner's first message ends the script (`skip`) and is the first real turn.
  */
@@ -24,6 +24,7 @@ import { useShell } from "../../app/shell/ShellContext";
 import { launcherControlClient } from "../../connection/control";
 import { renameBot, restartSessionsForEdit, storeFirstRun } from "../../lib/bots";
 import { useConnectorCatalog, useExecutor } from "../../lib/connectors";
+import { saveOwnerName } from "../../lib/owner";
 import { connectCard } from "../connectors/AppCard";
 import { useAppCards } from "../connectors/appsModel";
 import { openConnectApps } from "../connectors/dialogStore";
@@ -110,6 +111,8 @@ export function useFirstRun(input: { readonly record: BotRecord | null; readonly
           setLocal(null);
           return saved.error;
         }
+        // It is Settings › General › Your name too, unless one is set: the owner row shows it, not the computer's.
+        void control.owner.get().then((current) => (current.ok && current.value.name === null ? saveOwnerName(name) : undefined));
         return null;
       }
       const next = answerBotName(now, text, new Date().toISOString());

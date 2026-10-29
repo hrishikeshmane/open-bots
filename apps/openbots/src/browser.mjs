@@ -21,7 +21,9 @@ export function browserLauncher({ platform = process.platform, env = process.env
 
 /**
  * Opens `url` with `command` (browserLauncher's): resolves true once it started, false when it
- * could not. The URL rides only in the child's argv, never in a shell string or any output.
+ * could not. The URL rides only in the child's argv, never in a shell string or any output; an argv
+ * is readable by every local user (/proc/<pid>/cmdline), so a link opened here carries only
+ * one-time, short-lived secrets (a pairing code, a 60-second launcher ticket: control/tickets.mjs).
  */
 export function openInBrowser(url, command, { spawnImpl = spawn, env = process.env } = {}) {
   return new Promise((resolve) => {

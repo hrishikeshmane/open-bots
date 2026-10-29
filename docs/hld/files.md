@@ -7,7 +7,14 @@ Status: built on `feat/files`, 2026-10-16. One page; the code says the rest.
   T3's per-turn cap, `PROVIDER_SEND_TURN_MAX_ATTACHMENTS`, is 100). It lands in the Bot folder's
   `inbox/`, the message names it (`[file] inbox/report.pdf · PDF · 240 KB`, one line per file), and
   the bubble shows a file card. Images still go to the model as images when its provider takes
-  them (10 MB each, 80 MB a message: T3's limits). Over 20: a quiet toast, the first 20 kept.
+  them and they are one of T3's image types (GIF, JPEG, PNG, WebP; by name when the browser gives no
+  type), within 10 MB each and 80 MB a message (T3's limits); an SVG, HEIC or BMP is a file. Empty
+  files are refused, as T3 refuses them. Over 20: a quiet toast, the first 20 kept.
+- **PDF (research 29 WP10, T3 #21358):** T3 now sends a PDF *attachment* to Claude as a document,
+  but only through its staged-upload route, and over Claude's budget it keeps the file path-only, a
+  path in T3's state that a Bot's sandbox can't read. A Bot's PDF stays an `inbox/` file instead:
+  the Bot reads it from its own folder (Claude's Read takes PDFs page by page), it works on every
+  provider, and it stays in the Library. Outside a Bot's chat the picker offers T3's image types only.
 - **Video (research 25 §5 #10):** mp4, mov and webm go to `inbox/` only, like any file: T3's upload
   takes images alone (`UploadChatAttachment` is the image schema; its `file` attachments are
   path-only), so there is no other path. The cap stays 25 MB: the route reads the whole body into

@@ -12,7 +12,7 @@ import { ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
 import { useEffect } from "react";
 
 import { ModalPage } from "../../app/shell/ModalPage";
-import { formatChord } from "../../app/shell/shortcuts";
+import { formatChord, KEY_HINT_CLASS } from "../../app/shell/shortcuts";
 import { APP_NAME, APP_VERSION, EXPECTED_T3_VERSION } from "../../app/version";
 import { t3 } from "../../connection/client";
 import { runtimeConfig } from "../../connection/runtimeConfig";
@@ -37,6 +37,7 @@ import { PushSettings } from "./PushSettings";
 import { RoutineZoneSection } from "./RoutineZone";
 import { RulesSettings } from "./RulesSettings";
 import { HandoffSettings } from "./HandoffSettings";
+import { OwnerNameSection } from "./OwnerName";
 import { Row, Section, SwitchRow, useTargeted } from "./rows";
 import { SETTINGS_SECTIONS, settingsSectionOf, type SettingsSectionId } from "./sections";
 import { AppsRuntimePanel, SignInKeysPanel } from "../connectors/AppsRuntime";
@@ -165,6 +166,7 @@ export function SettingsPage() {
           <ConnectionNotice />
           {section === "general" ? (
             <>
+              <OwnerNameSection />
               <Section id="new-bots" title="New Bots">
                 <DefaultModelRow botsVerified={botsStatus.authenticated && botsStatus.enabled} prefs={prefs} proven={proven} providers={info?.providers ? restrictBotsModels(info.providers, BOTS_PROVIDER_INSTANCE_ID, bots?.models) : null} />
                 <SwitchRow
@@ -177,7 +179,15 @@ export function SettingsPage() {
               </Section>
               <RoutineZoneSection />
               <Section id="appearance" title="Appearance">
-                <Row control={<AppearanceControl />} description={`Light, dark or system · ${formatChord("mod+shift+l")}`} title="Theme" />
+                <Row
+                  control={<AppearanceControl />}
+                  description={
+                    <>
+                      Light, dark or system<span className={KEY_HINT_CLASS} data-key-hint=""> · {formatChord("mod+shift+l")}</span>
+                    </>
+                  }
+                  title="Theme"
+                />
                 <SwitchRow
                   checked={prefs.chat.tintedBubbles}
                   description="Your messages take the Bot's color."
@@ -202,7 +212,7 @@ export function SettingsPage() {
           {section === "safety" ? (
             <>
               {/* The one sentence that replaces the locked runtime-mode row (simplify-v04 §1.5), and the sandbox when it isn't green (§6 row 12). */}
-              <SettingsGroup className="flex items-start gap-3 px-3 py-3 sm:px-4" data-testid="safety-line">
+              <SettingsGroup className="flex items-start gap-3 px-3 py-3 sm:px-4" data-testid="safety-line" divided={false}>
                 <ShieldCheckIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                 <p className="text-sm text-foreground">Bots ask before they act, except where a rule below lets one go ahead.</p>
               </SettingsGroup>
@@ -313,7 +323,7 @@ export function SettingsPage() {
                 }
                 title="Versions"
               />
-              <Row description={<>Every command is in the palette ({formatChord("mod+k")}); ? lists the keys.</>} title="Keyboard" />
+              <Row className={KEY_HINT_CLASS} description={<>Every command is in the palette ({formatChord("mod+k")}); ? lists the keys.</>} testId="settings-keyboard" title="Keyboard" />
             </Section>
           ) : null}
     </ModalPage>

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { redactLog, redactLogLine, serverLogLine, serverLogText, threadFreeLine } from "../src/logRedact.mjs";
+import { redactLog, redactLogLine, redactShared, serverLogLine, serverLogText, threadFreeLine } from "../src/logRedact.mjs";
 
 describe("openbots logs redacts T3's start banner (fresh-install QA FI-14)", () => {
   // The shape of T3's banner in <state>/logs/t3.log (values made up).
@@ -36,6 +36,19 @@ describe("openbots logs redacts T3's start banner (fresh-install QA FI-14)", () 
     assert.equal(redactLogLine("pairing code: QWERTY12"), "pairing code: [redacted]");
     assert.equal(redactLogLine("credential=xyz"), "credential=xyz", "not after a ? # or &");
     assert.equal(redactLogLine("?code=xyz&state=1"), "?code=[redacted]&state=1");
+  });
+
+  it("covers JSON and logged fields, URL-encoded links, cookies and device tokens (sec-beta P3)", () => {
+    assert.equal(redactLogLine('{"controlToken":"c0ffee1234","url":"http://x"}'), '{"controlToken":"[redacted]","url":"http://x"}');
+    assert.equal(redactLogLine('{ "pairingToken" : "a\\"b", "ok": true }'), '{ "pairingToken" : "[redacted]", "ok": true }');
+    assert.equal(redactLogLine("  controlToken: 'c0ffee1234',"), "  controlToken: '[redacted]',");
+    assert.equal(redactLogLine("next=%2Fpair%23token%3Dabc123%26controlToken%3Ddef456%26x%3D1"), "next=%2Fpair%23token%3D[redacted]%26controlToken%3D[redacted]%26x%3D1");
+    assert.equal(redactLogLine("open: /pair#token=abc&controlTicket=t1ck3t"), "open: /pair#token=[redacted]&controlTicket=[redacted]");
+    assert.equal(redactLogLine("GET / cookie: sid=s3cr3t; theme=dark"), "GET / cookie: [redacted]");
+    assert.equal(redactLogLine("Set-Cookie: sid=s3cr3t; HttpOnly"), "Set-Cookie: [redacted]");
+    assert.equal(redactLogLine(`device obd_dev_0123456789abcdef.${"A".repeat(43)} claimed`), "device obd_[redacted] claimed");
+    assert.equal(redactLogLine('{"name":"Ana","count":3}'), '{"name":"Ana","count":3}', "other fields stay");
+    assert.equal(redactLogLine("  code: 'ENOENT',"), "  code: 'ENOENT',", "an error's code stays");
   });
 });
 
@@ -136,5 +149,24 @@ describe("openbots logs never says the server's word thread (QA v0.5 bug 11)", (
     assert.equal(threadFreeLine(`    runId: 'run:thread:${id}:ordinal:3',`), null);
     assert.match(redactLog(log), /providerThreadId/);
     assert.doesNotMatch(serverLogText("[04:37:00.000] INFO: ready"), /left out/);
+  });
+});
+
+describe("redactShared: what a tester pastes into a public bug report", () => {
+  const opts = { homes: ["/home/ana", "/local/home/ana"], hostnames: ["dev-box-7f3a.corp.example.com"] };
+
+  it("turns the home folder (both spellings) into ~ and another user's into /home/<user>", () => {
+    const out = redactShared("state /local/home/ana/.openbots (in it)\nstate /home/ana/.openbots; server data /home/bo/t3\n/Users/cy/x and /home/anabel/y", opts);
+    assert.equal(out, "state ~/.openbots (in it)\nstate ~/.openbots; server data /home/<user>/t3\n/Users/<user>/x and /home/<user>/y");
+  });
+
+  it("hides this computer's name, short or full, and any tailnet name", () => {
+    const out = redactShared("host dev-box-7f3a.corp.example.com (dev-box-7f3a) remote access: on, https://box.tail1234.ts.net\nmy-dev-box-7f3a-2 stays", opts);
+    assert.equal(out, "host <this computer> (<this computer>) remote access: on, https://<tailnet name>\nmy-dev-box-7f3a-2 stays");
+  });
+
+  it("still redacts secrets, and leaves ordinary words and short or local names alone", () => {
+    assert.match(redactShared("open: http://127.0.0.1:5394/pair#token=ABCDEF123456&controlToken=xyz", opts), /#token=\[redacted\]&controlToken=\[redacted\]$/);
+    assert.equal(redactShared("server at http://127.0.0.1:4993 on localhost, box", { homes: ["/"], hostnames: ["localhost", "box"] }), "server at http://127.0.0.1:4993 on localhost, box");
   });
 });
