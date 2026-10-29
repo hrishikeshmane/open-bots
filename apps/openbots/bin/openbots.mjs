@@ -808,6 +808,7 @@ async function verifyPairTargets() {
         die(`the launcher API at ${controlUrl(ctlPort)} did not prove it holds this install's token (HTTP ${proof.status}): another OpenBots install, another program, or this install's launcher from before that check (\`openbots restart\` updates it). A link would hand the token to it. This install's launcher API is on :${recordedPorts?.control ?? "?"}.`, "NOT_THIS_INSTALL");
       }
       say(`this install's launcher API (supervisor ${supervisorPid}) predates the token challenge; checked by the process that holds its port instead. \`openbots restart\` updates it.`);
+      controlPredatesTickets = true;
     }
     if (control.supported && !control.ok) die(`${control.reason}: not this install's launcher API, and a link would hand it this install's token.`, "NOT_THIS_INSTALL");
   }
@@ -830,12 +831,18 @@ async function verifyPairTargets() {
   return env;
 }
 
+/** Set by verifyPairTargets when the launcher API was proved only by the process holding its port. */
+let controlPredatesTickets = false;
+
 /**
  * A fresh one-time pairing (verifyPairTargets ran first): its code, and the link that carries it,
  * the control API's URL and a one-time 60-second ticket for its token (the secrets only in the
  * fragment; never the token itself: a link rides in a browser's argv).
  */
 async function mintPairingLink() {
+  // A launcher API from before the challenge predates pairing tickets too: asking it for one would
+  // send it the token (FI-03: nothing goes to a listener that hasn't proved itself), so stop here.
+  if (controlPredatesTickets) die("this install's launcher API predates pairing tickets, so a link can't carry one: `openbots restart` updates it, then pair again", "SERVER_UNHEALTHY");
   const token = mintPairing();
   const control = await pairingControlParams(layout, { port: ctlPort, webPort, addOrigins: !values["no-origins"] }).catch((error) => die(error.message, "SERVER_UNHEALTHY"));
   return { token, link: `${webUrl}/pair?host=${encodeURIComponent(t3Url)}${control.query}#token=${token}${control.fragment}` };

@@ -250,6 +250,7 @@ const handlers = {
     record("control", request);
     // "legacy": a launcher from before the challenge (its bearer gate answers 401).
     if (spec.control === "legacy") { response.writeHead(401, { "content-type": "application/json" }); return response.end(JSON.stringify({ error: "missing or wrong bearer token" })); }
+    if (spec.control === "prove" && request.method === "POST" && request.url === "/v1/pairing/tickets") return json(response, { ticket: "t".repeat(43) });
     if (spec.control === "prove") return json(response, { proof: challengeProof(spec.token, { port: request.socket.localPort, nonce: new URL(request.url, "http://127.0.0.1").searchParams.get("nonce") }) });
     json(response, { ok: true, api: 1, proof: "not-a-proof" });
   },
