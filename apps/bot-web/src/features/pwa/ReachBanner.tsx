@@ -7,13 +7,13 @@
  * answer: cards stay unanswerable until the computer is back, and nothing is queued.
  */
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { useRouterState } from "@tanstack/react-router";
 import { CloudOffIcon, HourglassIcon, WifiOffIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useActiveServer, useOnline } from "../connection/health";
 import { CodeText, launcherCli } from "../connection/ui";
 import { appSavedHere, reachCopy, reachState, readLastOpen, useAppReach, type LastOpen } from "../../lib/reach";
+import { useShell } from "../../app/shell/ShellContext";
 
 const CHAT_ROUTE = /^\/(bots\/[a-z0-9][a-z0-9-]*|threads\/[^/]+\/[^/]+)\/?$/;
 const isLoopback = (hostname: string) => hostname === "127.0.0.1" || hostname === "localhost" || hostname === "[::1]";
@@ -55,7 +55,8 @@ function useBannerSpace() {
 
 export function ReachBanner() {
   const bannerRef = useBannerSpace();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page the shell shows (a chat stays one under the Settings modal).
+  const pathname = useShell().pathname;
   const onChat = CHAT_ROUTE.test(pathname);
   const { health } = useActiveServer();
   const online = useOnline();

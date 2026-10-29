@@ -1,16 +1,18 @@
 /**
- * The Settings sections as navigation. Desktop and tablet: the sidebar shows them in place of
- * the roster on /settings (the `settings` sidebar slot), as T3's AppSidebarLayout swaps in its
- * SettingsSidebarNav. Ours follows that nav's rows (icon, label, the current one filled) but is
- * written here: T3's imports its `ui/sidebar` kit, settings search and scope stores, none of which
- * we copy. Phones: the same list as a row of chips at the top of the page.
+ * The Settings sections as navigation. Desktop and tablet: the modal's left column (ModalPage's
+ * frame), as T3's settings modal puts its SettingsSidebarNav.
+ * Ours follows that nav's rows (icon, label, the current one filled) but is written here: T3's
+ * imports its `ui/sidebar` kit, settings search and scope stores, none of which we copy. No Back:
+ * the modal's close (and Esc) leads back. Phones: the same list as a row of chips at the top of
+ * the page. Every section link replaces the entry, so one visit is one history entry and Back
+ * closes the modal.
  */
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
-import { ArrowLeftIcon, BellIcon, BotIcon, InfoIcon, MessagesSquareIcon, Settings2Icon, ShieldIcon, SmartphoneIcon, WrenchIcon, type LucideIcon } from "lucide-react";
+import { BellIcon, BotIcon, InfoIcon, MessagesSquareIcon, Settings2Icon, ShieldIcon, SmartphoneIcon, WrenchIcon, type LucideIcon } from "lucide-react";
 
-import { SETTINGS_SECTIONS, settingsSectionOf, type SettingsSectionId } from "./sections";
+import { SETTINGS_SECTIONS, type SettingsSectionId } from "./sections";
 
 const ICONS: Readonly<Record<SettingsSectionId, LucideIcon>> = {
   general: Settings2Icon,
@@ -23,14 +25,10 @@ const ICONS: Readonly<Record<SettingsSectionId, LucideIcon>> = {
   about: InfoIcon,
 };
 
-export function SettingsSidebarNav() {
-  const current = settingsSectionOf(useLocation({ select: (location) => location.hash }));
+export function SettingsModalNav(props: { readonly current: SettingsSectionId }) {
+  const { current } = props;
   return (
     <div className="grid gap-0.5" data-testid="settings-nav">
-      <Link className="mb-2 flex h-8 items-center gap-2 rounded-lg px-2.5 text-sm text-muted-foreground hover:bg-row-hover hover:text-foreground" data-testid="settings-nav-back" to="/">
-        <ArrowLeftIcon className="size-4" />
-        Back
-      </Link>
       {SETTINGS_SECTIONS.map((section) => {
         const Icon = ICONS[section.id];
         const active = section.id === current;
@@ -44,8 +42,9 @@ export function SettingsSidebarNav() {
             data-section={section.id}
             data-testid="settings-nav-item"
             activeOptions={{ includeHash: true }}
-          hash={section.id}
+            hash={section.id}
             key={section.id}
+            replace
             to="/settings"
           >
             <Icon className={cn("size-4 shrink-0", active ? "text-strong" : "text-muted-foreground")} />
@@ -84,6 +83,7 @@ export function SectionChips(props: { readonly current: SettingsSectionId }) {
           activeOptions={{ includeHash: true }}
           hash={section.id}
           key={section.id}
+          replace
           to="/settings"
         >
           {section.title}

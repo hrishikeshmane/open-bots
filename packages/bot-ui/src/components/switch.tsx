@@ -1,7 +1,5 @@
-// Copied from T3 Code apps/web/src/components/ui/switch.tsx @ 88d104a35f by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/switch.tsx @ 9e09926d97 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
-"use client";
-
 import { Switch as SwitchPrimitive } from "@base-ui/react/switch";
 
 import { cn } from "../lib/utils";
@@ -24,9 +22,7 @@ function Switch({
       data-size={size}
       data-slot="switch"
       data-mixed={mixed ? "" : undefined}
-      // Base UI copies every key we pass, even `undefined`, over its own
-      // aria-checked. Only pass the attribute when mixed so the real state
-      // survives for screen readers.
+      // Base UI overwrites aria-checked even with undefined; pass it only for mixed state.
       {...(mixed ? { "aria-checked": "mixed" as const } : {})}
       {...props}
     >

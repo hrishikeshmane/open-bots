@@ -30,6 +30,7 @@ import type { RunBlocker } from "@open-bots/bot-kit/readiness";
 import {
   BOTS_PROVIDER_INSTANCE_ID,
   CODEX_BOTS_INSTANCE_ID,
+  redirectPlan,
   sendFailure,
   type SendFailure,
   type ApprovalDecision,
@@ -59,7 +60,7 @@ import { claimLeftOpen, leftOpenKey } from "./leftOpen";
 import { launcherClaims, useAwayDeclined, useThreadRules } from "~/lib/savedRules";
 import { dropDraftEdit, handOverDraftEdit } from "~/lib/connectors";
 
-import { claimForUserEverywhere } from "./approvalClaims";
+import { claimForUserEverywhere, heldByGrant } from "./approvalClaims";
 import { useCodexCalls } from "./useCodexCalls";
 import { useCodexApprovalGate } from "./useCodexApprovalGate";
 import { useEditGrant } from "./useEditGrant";
@@ -86,6 +87,29 @@ interface FailedSend {
   readonly dispatch: "start" | "steer" | "queue";
   readonly failure: SendFailure;
 }
+
+/** What "Deny and send" needs from the view (research 29 WP7). */
+export interface RedirectOptions extends SendOptions {
+  /** The composer holds new words since the send: then nothing more is denied and nothing is sent (T3 #21503). */
+  readonly draftChanged?: () => boolean;
+  /** The dock's draft cards: denied ones read "Asked for changes", like Edit's. */
+  readonly drafts?: ReadonlySet<string>;
+}
+
+/** Why a redirect sent nothing (the composer keeps the words). */
+export const REDIRECT_NOT_SENT = {
+  changed: "Your message changed, so it wasn't sent.",
+  denyFailed: "Couldn't deny it, so your message wasn't sent.",
+  answering: "That card is already being answered, so your message wasn't sent.",
+  newCard: "Another card came in, so your message wasn't sent. Send again to deny it too.",
+  newQuestion: "A question came in, so your message wasn't sent. Answer it, then send again.",
+} as const;
+
+/**
+ * Providers whose redirect queues the message after the Deny instead of steering it in: none.
+ * The fallback for a provider whose steer would race its decline (real-run QA, research 29 WP7).
+ */
+export const REDIRECT_QUEUES_ON: ReadonlySet<string> = new Set();
 
 const newId = () => randomUUID();
 /** A card's quiet error when its edit could not be handed over: nothing was allowed. */
@@ -548,6 +572,78 @@ export function useChat(
     [respond, send, latestChat],
   );
 
+  /**
+   * "Deny and send" (T3 #21503, research 29 WP7): the owner, present, typed while only approvals
+   * hold the turn. Every card `redirectPlan` names is declined through `respond` (the user's claim,
+   * the adapter's gates, the saved rules' after-answer), one at a time, then the message steers into
+   * the waiting turn. It only ever denies: never a card an edit grant would allow or has claimed
+   * (then the message queues instead: the turn still waits on that card), never a question or a
+   * secret request (those keep the queue). It stops, sending nothing more, when a Deny fails, the
+   * draft changed, or a new card came in meanwhile. The launcher's away decliner (routines and
+   * channel chats nobody watches, control/awayDecline.mjs) is a separate path.
+   */
+  const redirect = useCallback(
+    async (text: string, options: RedirectOptions = {}): Promise<boolean> => {
+      const { draftChanged, drafts, alternate: _alternate, ...sendOptions } = options;
+      if (!text.trim() && !sendOptions.images?.length) return false;
+      const current = latestChat();
+      // A question waits too: a typed line is no answer to it, so the message queues behind it.
+      if (current === null || current.pending.questions.length > 0) return send(text, { ...sendOptions, dispatch: "queue" });
+      const plan = redirectPlan(current, t3.thread.editGrants.peek(appAtomRegistry, environmentId, threadId), attendedRun);
+      // A grant in this tab or another already claimed it: it is being allowed, not ours to deny.
+      const deny = plan.deny.filter((card) => !heldByGrant(environmentId, card.requestId));
+      let held = plan.held || deny.length < plan.deny.length;
+      if (deny.length === 0) return send(text, { ...sendOptions, dispatch: "queue" });
+      const before = new Set(current.pending.approvals.map((approval) => approval.requestId));
+      const questionsBefore = new Set(current.pending.questions.map((question) => question.requestId));
+      const draftIds = deny.flatMap((card) => (drafts?.has(card.requestId) === true ? [card.requestId] : []));
+      const markDrafts = (on: boolean) => {
+        if (draftIds.length === 0) return;
+        setEditedRequests((existing) => {
+          const next = new Set(existing);
+          for (const id of draftIds) if (on) next.add(id);
+          else next.delete(id);
+          return next;
+        });
+      };
+      const notSent = (title: string) => {
+        markDrafts(false);
+        toast({ type: "error", title });
+        return false;
+      };
+      markDrafts(true);
+      for (const [index, card] of deny.entries()) {
+        // Not before the first Deny: the field's clearing may not be on screen yet in this tick.
+        if (index > 0 && draftChanged?.() === true) return notSent(REDIRECT_NOT_SENT.changed);
+        // A grant (any tab) claimed it while an earlier card was denied: it is being allowed, so leave it.
+        if (index > 0 && heldByGrant(environmentId, card.requestId)) {
+          held = true;
+          continue;
+        }
+        const failure = await respond(card.requestId, "decline", { toolName: null, connector: drafts?.has(card.requestId) === true });
+        if (failure !== null) return notSent(/already being answered/iu.test(failure) ? REDIRECT_NOT_SENT.answering : REDIRECT_NOT_SENT.denyFailed);
+      }
+      if (draftChanged?.() === true) return notSent(REDIRECT_NOT_SENT.changed);
+      const after = latestChat();
+      // A steer now would cut a card nobody has seen yet off unanswered.
+      if (after?.pending.approvals.some((approval) => approval.live && !before.has(approval.requestId)) === true) return notSent(REDIRECT_NOT_SENT.newCard);
+      // So would a question the resumed turn asked meanwhile (an AskUserQuestion after the Deny).
+      if (after?.pending.questions.some((question) => question.live && !questionsBefore.has(question.requestId)) === true) return notSent(REDIRECT_NOT_SENT.newQuestion);
+      const steer = !held && after?.capabilities.steer === true && !REDIRECT_QUEUES_ON.has(after.model.instanceId);
+      const dispatch = after?.activity.working !== true ? "start" : steer ? "steer" : "queue";
+      // A denied draft: the message is its edit note (bot-kit draftEditMessageId), so every device
+      // and every reload reads "Asked for changes", not a discard. The first draft when several.
+      const editOf = draftIds[0];
+      const sent = await send(text, { ...sendOptions, dispatch, ...(editOf === undefined ? {} : { editOf }) });
+      if (!sent) markDrafts(false);
+      return sent;
+    },
+    [environmentId, threadId, latestChat, send, respond, attendedRun],
+  );
+
+  // The dock's approvals a send would deny now (the composer's "Deny and redirect" hint); 0: none.
+  const redirectable = useMemo(() => redirectPlan(chat, editGrant.grant, attendedRun).deny.length, [chat, editGrant.grant, attendedRun]);
+
   const answer = useCallback(
     async (requestId: string, answers: ChatAnswers) => {
       const result = await runCommand(t3.thread.answerQuestion, { environmentId, threadId, requestId, answers });
@@ -576,6 +672,16 @@ export function useChat(
     const result = await runCommand(t3.thread.loadEarlier, { environmentId, threadId });
     return result.ok ? result.value.outcome : "error";
   }, [environmentId, threadId]);
+
+  /** A collapsed work group's steps ("N more steps", #26240): null once loaded, else why not. */
+  const loadWork = useCallback(
+    async (anchorId: string) => {
+      const result = await runCommand(t3.thread.loadEarlier, { environmentId, threadId, workAnchorId: anchorId });
+      if (!result.ok) return result.error;
+      return result.value.outcome === "error" ? (result.value.message ?? "Couldn't load them") : null;
+    },
+    [environmentId, threadId],
+  );
 
   const resumeQueue = useCallback(() => void runCommand(t3.thread.resumeQueue, { environmentId, threadId }), [environmentId, threadId]);
   const cancelQueued = useCallback((runId: string) => void runCommand(t3.thread.cancelQueued, { environmentId, threadId, runId }), [environmentId, threadId]);
@@ -677,10 +783,13 @@ export function useChat(
     respond,
     respondEdited,
     editDraft,
+    redirect,
+    redirectable,
     answer,
     dismiss,
     answerSecret,
     loadEarlier,
+    loadWork,
     resumeQueue,
     cancelQueued,
     steerQueued,

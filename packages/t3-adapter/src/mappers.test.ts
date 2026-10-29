@@ -6,7 +6,7 @@ import { botsInstanceUpsert, codexInstanceUpsert, hasBotsProviderInstance } from
 import { botsInstanceEnvironment, botsProviderInstanceConfig, botsProviderStatus, cheapestClaudeModel } from "./botsInstance.ts";
 import { toRoutineSchedule, toRoutineView, toUpsertInput } from "./routines.ts";
 import { toT3ProviderInstance, toT3RuntimeMode } from "./modes.ts";
-import { isoOrNull, shellRequestEndedWithRun, toShellItemView, toShellView, toThreadSummary } from "./shell.ts";
+import { isoOrNull, olderChatPages, OLDER_CHATS_MAX_PAGES, shellRequestEndedWithRun, toOlderChatsView, toShellItemView, toShellView, toThreadSummary } from "./shell.ts";
 import { TERMINAL_RUN_STATUSES, toThreadView } from "./threadView.ts";
 import { RUNTIME_MODES } from "./types.ts";
 
@@ -38,6 +38,25 @@ const threadShell = {
   autoSettleDisabledAt: at("2026-10-14T08:00:02Z"),
   deletedAt: null,
 } as never;
+
+describe("a Bot's older settled chats (research 29 R6, T3 #24723)", () => {
+  const row = (id: string, projectId: string) => ({ ...(threadShell as object), id, projectId, pinnedAt: null, settledAt: at("2026-10-01T00:00:00Z") }) as never;
+
+  it("reads one page per 25 the shell left out, at most 8", () => {
+    expect([0, 1, 25, 26, 30, 200, 900].map(olderChatPages)).toEqual([0, 1, 1, 2, 2, 8, OLDER_CHATS_MAX_PAGES]);
+  });
+
+  it("keeps the project's own rows once each, and says how the pages stand", () => {
+    const pages = { reads: [{ snapshotSequence: 1, threads: [row("a", "p1"), row("x", "p2")] }, { snapshotSequence: 1, threads: [row("a", "p1"), row("b", "p1")] }], status: "ready" as const };
+    const view = toOlderChatsView(5, pages as never, "p1");
+    expect(view).toMatchObject({ status: "ready", count: 5 });
+    expect(view.threads.map((thread) => thread.id)).toEqual(["a", "b"]);
+    expect(toOlderChatsView(5, { reads: [], status: "pending" }, "p1")).toMatchObject({ status: "loading", threads: [] });
+    expect(toOlderChatsView(5, { reads: [], status: "failed" }, "p1").status).toBe("error");
+    // Nothing left out: idle, nothing read.
+    expect(toOlderChatsView(0, pages as never, "p1")).toEqual({ status: "idle", count: 0, threads: [] });
+  });
+});
 
 describe("shell mapping", () => {
   it("copies a thread shell into a plain ThreadSummary with ISO timestamps", () => {

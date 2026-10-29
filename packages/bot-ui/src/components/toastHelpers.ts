@@ -1,7 +1,5 @@
-// Copied from T3 Code apps/web/src/components/ui/toastHelpers.ts @ 88d104a35f by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/toastHelpers.ts @ 9e09926d97 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
-"use client";
-
 import type { ToastManagerAddOptions } from "@base-ui/react/toast";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
@@ -17,14 +15,6 @@ export type StackedThreadToastOptions = {
   actionVariant?: ThreadToastData["actionVariant"];
   data?: Omit<ThreadToastData, "actionLayout">;
 };
-
-/**
- * Defined `actionProps` that hide a previous toast CTA on `toastManager.update`.
- * Passing `actionProps: undefined` is a no-op because updates omit undefined keys.
- */
-export const hiddenToastActionProps = {
-  children: null,
-} as const satisfies Pick<ComponentPropsWithoutRef<"button">, "children">;
 
 export function stackedThreadToast(
   options: StackedThreadToastOptions,

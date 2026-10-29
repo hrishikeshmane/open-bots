@@ -2,12 +2,14 @@ import { DiffPanelShell } from "@open-bots/bot-ui/components/DiffPanelShell";
 import { Drawer, DrawerContent, DrawerHandle, DrawerPopup, DrawerTitle } from "@open-bots/bot-ui/components/drawer";
 import { RightPanelSheet } from "@open-bots/bot-ui/components/RightPanelSheet";
 import { SheetTitle } from "@open-bots/bot-ui/components/sheet";
-import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CatchBoundary, ErrorComponent, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { registry } from "../../features";
 import { readCssDuration } from "../../lib/cssTime";
 import type { CommandContext } from "../registry/types";
+import { appModalOf, pathnameOf, startModalReturnTracking, type AppModalRoute, type PageRef } from "./appModal";
+import { BackgroundChatContext } from "./BackgroundChat";
 import { CommandPalette } from "./CommandPalette";
 import { DetailsPane } from "./DetailsPane";
 import { useLayoutMode } from "./layout";
@@ -19,6 +21,42 @@ import { SheetDone } from "./Toolbar";
 import { Sidebar } from "./Sidebar";
 import { useGlobalShortcuts } from "./useGlobalShortcuts";
 import { VersionSkewBanner } from "./VersionSkewBanner";
+
+/** The page in the main pane: the leaf route's full path ("/bots/$slug"), its params and pathname. */
+export interface ShownPage {
+  readonly path: string;
+  readonly params: Readonly<Record<string, string>>;
+  readonly pathname: string;
+}
+
+const pageKey = (page: ShownPage) => `${page.path}\u0000${JSON.stringify(page.params)}`;
+const shownOf = (page: PageRef): ShownPage => ({ ...page, pathname: pathnameOf(page) });
+
+/**
+ * Which page the main pane shows (T3's `_chat` layout): the current one, or under a route modal
+ * (`staticData.modal`, ./appModal) the one that opened it, kept as it was. A modal opened cold (a
+ * deep link, a reload) shows its own `behind` page (Settings: Home), where closing lands.
+ */
+export function useShownPage(): { readonly modalOpen: boolean; readonly shown: ShownPage } {
+  const router = useRouter();
+  // Read matches, not location, so the path agrees with the params (T3 `_chat.tsx`). Only a route
+  // with a path names a page: a not-found ends on the root or the shell, never a host's path.
+  const currentKey = useRouterState({
+    select: (state) => {
+      const leaf = state.matches.at(-1);
+      if (leaf === undefined) return JSON.stringify({ path: "/", params: {}, pathname: "/", routeId: "" });
+      const routed = !state.matches.some((match) => match.globalNotFound) && (router.routesById[leaf.routeId]?.options as { path?: string } | undefined)?.path !== undefined;
+      return JSON.stringify({ path: routed ? leaf.fullPath : "", params: leaf.params, pathname: routed ? leaf.pathname : state.location.pathname, routeId: routed ? leaf.routeId : "" });
+    },
+  });
+  const current = useMemo(() => JSON.parse(currentKey) as ShownPage & { readonly routeId: string }, [currentKey]);
+  const modal = appModalOf(router.routesById[current.routeId]?.options as { staticData?: { modal?: AppModalRoute } } | undefined);
+  const modalOpen = modal !== null;
+  const page: ShownPage = useMemo(() => ({ path: current.path, params: current.params, pathname: current.pathname }), [current]);
+  const [background, setBackground] = useState<ShownPage>(() => (modal !== null ? shownOf(modal.behind(current.params)) : page));
+  if (!modalOpen && pageKey(background) !== pageKey(page)) setBackground(page);
+  return { modalOpen, shown: modalOpen ? background : page };
+}
 
 const DETAILS_KEY = "openbots:details-open";
 const SIDEBAR_KEY = "openbots:sidebar-open";
@@ -51,7 +89,12 @@ function writeFlag(key: string, value: boolean): void {
 export function AppShell() {
   const mode = useLayoutMode();
   const navigate = useNavigate();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const router = useRouter();
+  useEffect(() => startModalReturnTracking(router), [router]);
+  // Under the Settings modal the frame keeps the page that opened it: its selection, panel and chat.
+  const { modalOpen, shown } = useShownPage();
+  const pathname = shown.pathname;
+  const host = registry.mainHosts.find((entry) => entry.path === shown.path) ?? null;
   const selection = useMemo(() => selectionFromPath(pathname), [pathname]);
   const [desktopDetails, setDesktopDetails] = useState(() => storedPanelOpen(readStored(DETAILS_KEY)));
   const [sidebarPreference, setSidebarPreference] = useState(() => readStored(SIDEBAR_KEY) !== "false");
@@ -84,12 +127,12 @@ export function AppShell() {
   const detailsOpen = panelOpen({ mode, selection, stored: desktopDetails, sheet: drawerOpen });
   // Leaving a Bot's routes closes its sheet (the desktop column keeps its stored choice).
   useEffect(() => {
-    if (!botPanel) setDrawerOpen(false);
-  }, [botPanel]);
+    if (!botPanel || modalOpen) setDrawerOpen(false);
+  }, [botPanel, modalOpen]);
   const setDetailsOpen = useCallback(
     (open: boolean) => {
-      // No panel off a Bot's route: ⌘\ and the rest do nothing there.
-      if (!botPanel) return;
+      // No panel off a Bot's route, nor under the Settings modal: ⌘\ and the rest do nothing there.
+      if (!botPanel || modalOpen) return;
       if (mode === "desktop") {
         setDesktopDetails(open);
         writeFlag(DETAILS_KEY, open);
@@ -98,7 +141,7 @@ export function AppShell() {
         setDrawerOpen(open);
       }
     },
-    [mode, botPanel],
+    [mode, botPanel, modalOpen],
   );
   const toggleDetails = useCallback(() => setDetailsOpen(!detailsOpen), [detailsOpen, setDetailsOpen]);
   const openPalette = useCallback(() => setPaletteOpen(true), []);
@@ -129,6 +172,8 @@ export function AppShell() {
     () => ({
       mode,
       selection,
+      pathname,
+      modalOpen,
       detailsOpen,
       sidebarOpen,
       paletteOpen,
@@ -139,7 +184,7 @@ export function AppShell() {
       toggleSidebar,
       commandContext,
     }),
-    [mode, selection, detailsOpen, sidebarOpen, paletteOpen, openPalette, toggleDetails, setDetailsOpen, toggleSidebar, commandContext],
+    [mode, selection, pathname, modalOpen, detailsOpen, sidebarOpen, paletteOpen, openPalette, toggleDetails, setDetailsOpen, toggleSidebar, commandContext],
   );
 
   const isHome = pathname === "/";
@@ -159,6 +204,8 @@ export function AppShell() {
         // overflow-x-clip: nothing in the app widens the page past the viewport (QA MVP: a docked card at 390).
         className="grid h-dvh overflow-x-clip bg-canvas surface-grain"
         data-layout={mode}
+        // Behind the Settings modal: still on screen, dimmed by its backdrop, out of reach.
+        inert={modalOpen}
         data-testid="app-shell"
         style={{ gridTemplateColumns: columns }}
       >
@@ -170,7 +217,19 @@ export function AppShell() {
         {showMain ? (
           <main className="flex min-h-0 min-w-0 flex-col" data-testid="main-pane">
             <VersionSkewBanner />
-            <Outlet />
+            {host !== null ? (
+              // A hosted page (registry `mainHosts`): the same element whatever the route, so a chat
+              // stays mounted under the modal. The Outlet's Suspense and error boundary, here.
+              <BackgroundChatContext value={modalOpen}>
+                <CatchBoundary errorComponent={ErrorComponent} getResetKey={() => pageKey(shown)}>
+                  <Suspense fallback={null}>
+                    <host.component params={shown.params} />
+                  </Suspense>
+                </CatchBoundary>
+              </BackgroundChatContext>
+            ) : modalOpen ? null : (
+              <Outlet />
+            )}
           </main>
         ) : null}
         {showDetailsColumn ? (
@@ -211,6 +270,8 @@ export function AppShell() {
           </DrawerPopup>
         </Drawer>
       ) : null}
+      {/* The Settings modal (its route renders AppRouteModal), over the frame above. */}
+      {modalOpen ? <Outlet /> : null}
       <CommandPalette />
       {registry.overlays.map((overlay) => (
         <overlay.component key={overlay.id} />

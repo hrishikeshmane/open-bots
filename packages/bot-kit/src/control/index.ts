@@ -179,6 +179,8 @@ export interface BotsProviderInfo {
    * Always set by `normalizeBotsProviderInfo` (an older launcher: allowed, nothing known about T3).
    */
   readonly agentBrowser?: BotsAgentBrowser;
+  /** T3's linked environments and guest sharing, which the launcher keeps off: `on` names any that are on (an older launcher sends none). */
+  readonly pinnedOff?: { readonly on: ReadonlyArray<string>; readonly warning: string | null };
   /**
    * T3's built-in `codex` and `claudeAgent` instances, which the launcher keeps off and on empty homes
    * of their own (never the user's ~/.codex or ~/.claude). Always set by `normalizeBotsProviderInfo`
@@ -490,6 +492,10 @@ export function normalizeBotsProviderInfo(raw: unknown): BotsProviderInfo {
         projectOverrides: strings(browser.projectOverrides),
         warning: typeof browser.warning === "string" && browser.warning !== "" ? browser.warning : null,
       };
+    })(),
+    pinnedOff: (() => {
+      const pinned = record(info.pinnedOff);
+      return { on: strings(pinned.on), warning: typeof pinned.warning === "string" && pinned.warning !== "" ? pinned.warning : null };
     })(),
     serverHome: (() => {
       const home = record(info.serverHome);

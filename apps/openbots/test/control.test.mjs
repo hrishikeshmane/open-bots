@@ -291,7 +291,6 @@ describe("control API", () => {
         "t3_thread_launch",
         "create_threads",
         "schedule_task",
-        "update_scheduled_task",
         "delete_scheduled_task",
         "t3_thread_send_attachments",
         "device_open",
@@ -306,7 +305,7 @@ describe("control API", () => {
         assert.ok(deny.includes(`mcp__t3-code__${tool}`) && !ask.includes(`mcp__t3-code__${tool}`), tool);
       }
       // T3's server reads the host paths these name (past every read deny): denied, never asked.
-      for (const tool of ["preview_upload", "html_preview", "html_render"]) {
+      for (const tool of ["preview_act", "html_preview", "html_render"]) {
         assert.ok(deny.includes(`mcp__t3-code__${tool}`) && !ask.includes(`mcp__t3-code__${tool}`), tool);
       }
       // T3's own state: the whole home write-denied, the state DB and settings read-denied, attachments readable.

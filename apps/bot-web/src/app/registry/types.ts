@@ -28,11 +28,8 @@ export interface RouteContext {
  * with the full path (/bots/$slug/memory); do not nest into routes you do not own.
  */
 
-/**
- * Where a sidebar section renders. `settings` replaces `top` and `main` on /settings (desktop and
- * tablet), as T3's AppSidebarLayout swaps its sidebar for the settings nav.
- */
-export type SidebarSlot = "top" | "main" | "footer" | "settings";
+/** Where a sidebar section renders. */
+export type SidebarSlot = "top" | "main" | "footer";
 
 export interface SidebarSection {
   /** Unique across features, e.g. "roster.bots". */
@@ -156,6 +153,11 @@ export interface Command {
    */
   readonly palette?: boolean;
   readonly when?: (context: CommandContext) => boolean;
+  /**
+   * true: the shortcut also fires while the Settings modal is open (`[data-app-modal]`). Every
+   * other shortcut stands down there, so a command added later can't act on the chat behind it.
+   */
+  readonly inModal?: boolean;
   readonly run: (context: CommandContext) => void | Promise<void>;
 }
 
@@ -169,6 +171,22 @@ export interface Overlay {
   readonly component: ComponentType;
 }
 
+export interface MainHostProps {
+  /** The route's params (`/bots/$slug` → `{ slug }`), from the URL, or the page's behind the modal. */
+  readonly params: Readonly<Record<string, string>>;
+}
+
+/**
+ * A page the shell renders itself in the main pane, in place of the route's Outlet, so it stays
+ * mounted under the Settings modal (T3's `_chat` layout renders ThreadRouteView the same way). Its
+ * route keeps the path, params and chunk preload but renders nothing (`component: hostedPage(...)`).
+ * `path` is the route's full path, e.g. "/bots/$slug".
+ */
+export interface MainHost {
+  readonly path: string;
+  readonly component: ComponentType<MainHostProps>;
+}
+
 export interface FeatureDefinition {
   /** Unique feature id; matches its folder name under src/features/. */
   readonly id: string;
@@ -179,6 +197,7 @@ export interface FeatureDefinition {
   readonly toolbar?: ReadonlyArray<ToolbarItem>;
   readonly paletteSources?: ReadonlyArray<PaletteSource>;
   readonly overlays?: ReadonlyArray<Overlay>;
+  readonly mainHosts?: ReadonlyArray<MainHost>;
 }
 
 export function defineFeature<const Feature extends FeatureDefinition>(feature: Feature): Feature {

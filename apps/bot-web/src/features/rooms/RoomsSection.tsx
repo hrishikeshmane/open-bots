@@ -4,7 +4,7 @@
  */
 import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 
 import { useShell } from "../../app/shell/ShellContext";
 import { useBotDirectory } from "../../lib/bots";
@@ -23,7 +23,8 @@ export function RoomsSection() {
   const directory = useBotDirectory();
   // Each row keeps up with its members' seats, as a chat does (T3's live shell).
   useRoomsLive(directory.environmentId, rooms);
-  const path = useRouterState({ select: (state) => state.location.pathname });
+  // The page the shell shows (the room behind a Settings modal keeps its row lit).
+  const path = useShell().pathname;
   // The phone home's rows are the Bots' phone rows (46 px faces, 16 px names), not the sidebar's.
   const phone = useShell().mode === "phone";
   if (rooms.length === 0) return null;

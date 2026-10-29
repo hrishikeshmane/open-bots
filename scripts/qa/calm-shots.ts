@@ -15,7 +15,7 @@
 //   ran a routine by hand; a little memory; a room of three with a few messages; Connect apps on the
 //   fake Executor (Gmail and Calendar signed in, Slack not).
 // Shots, each at 1440x900 and 390x844, dark and light: home, chat, chat-approval, handoff,
-// composer-focus, connect-apps, bot-panel, bot-edit, settings, room, new-bot. A shot whose marker
+// composer-focus, connect-apps, bot-panel, bot-edit, settings, channels, room, new-bot. A shot whose marker
 // never shows is still taken once the app shell is up ("degraded" in the manifest); one that
 // can't be taken is "failed". Nothing aborts the run.
 //   DIR/manifest.json  every shot (status, what it waited for, errors) and the seeding steps
@@ -438,6 +438,7 @@ try {
     },
     { name: "bot-edit", path: homes[INBOX] ? `/bots/${INBOX}/edit` : null, ready: () => ["[data-testid=save-bot]", "[data-testid=edit-more]", "[data-testid=main-pane]"] },
     { name: "settings", path: "/settings#general", ready: () => ["[data-testid=settings]", "[data-testid=main-pane]"] },
+    { name: "channels", path: "/settings#channels", ready: () => ["[data-testid=settings][data-section=channels]", "[data-testid=settings]", "[data-testid=main-pane]"] },
     { name: "room", path: roomSlug ? `/rooms/${roomSlug}` : null, ready: () => ["[data-testid=room-feed]", "[data-testid=room-view]", "[data-testid=main-pane]"] },
     { name: "new-bot", path: "/bots/new", ready: () => ["[data-testid=template-tiles]", "[data-testid=main-pane]"] },
   ];

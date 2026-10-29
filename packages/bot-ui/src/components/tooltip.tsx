@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/components/ui/tooltip.tsx @ 88d104a35f by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/tooltip.tsx @ 9e09926d97 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 import {
@@ -21,8 +21,7 @@ const TooltipProvider = TooltipPrimitive.Provider;
 
 type TooltipActionsRef = RefObject<TooltipPrimitive.Root.Actions | null>;
 
-// Context values are frozen to the compiler, so consumers update the hovered
-// tooltip through these calls rather than by writing to a shared ref.
+// The compiler freezes context values; update hovered tooltips through calls instead of shared ref writes.
 function createTooltipHoverTracker() {
   let hovered: { trigger: HTMLElement; actionsRef: TooltipActionsRef } | null = null;
   return {
@@ -67,6 +66,7 @@ function Tooltip<Payload>(props: TooltipPrimitive.Root.Props<Payload>) {
   const tracker = use(TooltipScrollContext);
   const localActionsRef = useRef<TooltipPrimitive.Root.Actions | null>(null);
   const actionsRef = props.actionsRef ?? localActionsRef;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases this tooltip from the scroll tracker on unmount
   useEffect(() => () => tracker?.release(actionsRef), [actionsRef, tracker]);
 
   if (!tracker) return <TooltipPrimitive.Root {...props} />;

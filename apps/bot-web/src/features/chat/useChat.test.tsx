@@ -4,7 +4,7 @@
  * commit as transitions, so a run that started a frame ago may not be rendered yet (perf nits).
  */
 import { RegistryContext } from "@effect/atom-react";
-import type { BotFeedRow } from "@open-bots/bot-kit/chat";
+import { draftEditKey, draftEditKeyOfMessageId, type BotFeedRow } from "@open-bots/bot-kit/chat";
 import type { ThreadChatView } from "@open-bots/t3-adapter";
 import { Atom } from "effect/reactivity";
 import { act, createElement } from "react";
@@ -305,5 +305,154 @@ describe("useChat commands", () => {
     expect(runCommand).toHaveBeenCalledWith(commands.interrupt, expect.objectContaining({ runId: "run-1" }));
     await act(async () => void (await controller!.editDraft("request-1", "gmail_send", "Shorter, please")));
     expect(runCommand).toHaveBeenCalledWith(commands.send, expect.objectContaining({ dispatchMode: "queue", text: "Shorter, please" }));
+  });
+
+  // "Deny and send" (research 29 WP7, T3 #21503): the owner typed while only approvals wait.
+  describe("redirect", () => {
+    const card = (requestId: string, over: Record<string, unknown> = {}) => ({ requestId, requestKind: "command", createdAt: "2026-10-15T00:00:01.000Z", prompt: null, appName: null, options: null, nativeId: null, providerTurnId: null, runId: "run-1", live: true, providerSessionId: "session-1", ...over });
+    const waitingOn = (cards: ReadonlyArray<ReturnType<typeof card>>, over: Partial<ThreadChatView> = {}): ThreadChatView => ({ ...working("run-1"), pending: { approvals: cards as never, questions: [] }, ...over });
+    const setChat = (view: ThreadChatView) => appAtomRegistry.set(chatAtom.current as never, view);
+    const calls = () => runCommand.mock.calls.map(([command, input]) => [command, input as Record<string, unknown>] as const);
+    const declines = () => calls().filter(([command]) => command === commands.respondToApproval).map(([, input]) => [input.requestId, input.decision]);
+    const sends = () => calls().filter(([command]) => command === commands.send).map(([, input]) => input.dispatchMode);
+
+    it("denies every live card in order, then steers the message into the waiting turn", async () => {
+      setChat(waitingOn([card("r1"), card("r2", { requestKind: "file-change" }), card("gone", { live: false })]));
+      let sent: boolean | null = null;
+      await act(async () => void (sent = await controller!.redirect("No, list the files instead", { drafts: new Set(["r2"]) })));
+      expect(declines()).toEqual([["r1", "decline"], ["r2", "decline"]]);
+      // Never an Allow, and the card that can't be answered is left alone.
+      expect(calls().some(([command, input]) => command === commands.respondToApproval && input.decision !== "decline")).toBe(false);
+      expect(sends()).toEqual(["steer"]);
+      expect(runCommand.mock.calls.at(-1)?.[1]).toEqual(expect.objectContaining({ text: "No, list the files instead" }));
+      expect(sent).toBe(true);
+    });
+
+    it("a Deny that fails sends nothing and tries no other card", async () => {
+      setChat(waitingOn([card("r1"), card("r2")]));
+      runCommand.mockResolvedValueOnce({ ok: false, error: "Offline" } as never);
+      let sent: boolean | null = null;
+      await act(async () => void (sent = await controller!.redirect("Stop that")));
+      expect(declines()).toEqual([["r1", "decline"]]);
+      expect(sends()).toEqual([]);
+      expect(sent).toBe(false);
+      expect(toast).toHaveBeenCalledWith({ type: "error", title: "Couldn't deny it, so your message wasn't sent." });
+    });
+
+    it("a card already being answered (a click on it) sends nothing and says so", async () => {
+      setChat(waitingOn([card("r1")]));
+      runCommand.mockResolvedValueOnce({ ok: false, error: "This card is already being answered" } as never);
+      await act(async () => void (await controller!.redirect("Stop that")));
+      expect(sends()).toEqual([]);
+      expect(toast).toHaveBeenCalledWith({ type: "error", title: "That card is already being answered, so your message wasn't sent." });
+    });
+
+    it("the draft changed while the Deny was on its way: nothing more is denied and nothing is sent", async () => {
+      setChat(waitingOn([card("r1"), card("r2")]));
+      let typed = false;
+      runCommand.mockImplementationOnce(async () => {
+        typed = true;
+        return { ok: true as const, value: undefined };
+      });
+      let sent: boolean | null = null;
+      await act(async () => void (sent = await controller!.redirect("Stop that", { draftChanged: () => typed })));
+      expect(declines()).toEqual([["r1", "decline"]]);
+      expect(sends()).toEqual([]);
+      expect(sent).toBe(false);
+      expect(toast).toHaveBeenCalledWith({ type: "error", title: "Your message changed, so it wasn't sent." });
+    });
+
+    it("the field's clearing not yet on screen when the send starts is no change", async () => {
+      setChat(waitingOn([card("r1")]));
+      // The field still shows the words until the first Deny is on its way (a render later).
+      let answered = false;
+      runCommand.mockImplementationOnce(async () => {
+        answered = true;
+        return { ok: true as const, value: undefined };
+      });
+      await act(async () => void (await controller!.redirect("Stop that", { draftChanged: () => !answered })));
+      expect(declines()).toEqual([["r1", "decline"]]);
+      expect(sends()).toEqual(["steer"]);
+    });
+
+    it("a new card that came in meanwhile is never cut off by a steer", async () => {
+      setChat(waitingOn([card("r1")]));
+      runCommand.mockImplementationOnce(async () => {
+        setChat(waitingOn([card("r9")]));
+        return { ok: true as const, value: undefined };
+      });
+      await act(async () => void (await controller!.redirect("Stop that")));
+      expect(declines()).toEqual([["r1", "decline"]]);
+      expect(sends()).toEqual([]);
+      expect(toast).toHaveBeenCalledWith({ type: "error", title: "Another card came in, so your message wasn't sent. Send again to deny it too." });
+    });
+
+    it("a question the resumed turn asked during the Deny is never cut off by a steer (review R1)", async () => {
+      setChat(waitingOn([card("r1")]));
+      runCommand.mockImplementationOnce(async () => {
+        setChat(waitingOn([], { pending: { approvals: [], questions: [{ requestId: "q9", createdAt: "", questions: [], dismissible: false, nativeId: null, runId: "run-1", live: true }] } }));
+        return { ok: true as const, value: undefined };
+      });
+      let sent: boolean | null = null;
+      await act(async () => void (sent = await controller!.redirect("Stop that")));
+      expect(declines()).toEqual([["r1", "decline"]]);
+      expect(sends()).toEqual([]);
+      expect(sent).toBe(false);
+      expect(toast).toHaveBeenCalledWith({ type: "error", title: "A question came in, so your message wasn't sent. Answer it, then send again." });
+    });
+
+    it("a denied draft's message is its edit note, so every device reads Asked for changes (review R2)", async () => {
+      setChat(waitingOn([card("r1"), card("d1", { requestKind: "mcp-elicitation" }), card("d2", { requestKind: "mcp-elicitation" })]));
+      await act(async () => void (await controller!.redirect("Shorter, and to Ana only", { drafts: new Set(["d1", "d2"]) })));
+      expect(declines()).toEqual([["r1", "decline"], ["d1", "decline"], ["d2", "decline"]]);
+      const input = calls().find(([command]) => command === commands.send)![1];
+      expect(draftEditKeyOfMessageId(input.messageId as string)).toBe(draftEditKey("d1"));
+      // No draft among the denied: a plain message id.
+      runCommand.mockClear();
+      setChat(waitingOn([card("r2")]));
+      await act(async () => void (await controller!.redirect("Stop that")));
+      expect(draftEditKeyOfMessageId(calls().find(([command]) => command === commands.send)![1].messageId as string)).toBeNull();
+    });
+
+    it("a card a grant claims while an earlier one is denied is left to it, and the message queues", async () => {
+      setChat(waitingOn([card("r1"), card("r2", { requestKind: "file-change" })]));
+      runCommand.mockImplementationOnce(async () => {
+        localStorage.setItem("openbots.approvalClaim.env-1:r2", `${Date.now()} grant`);
+        return { ok: true as const, value: undefined };
+      });
+      await act(async () => void (await controller!.redirect("Skip the shell step")));
+      expect(declines()).toEqual([["r1", "decline"]]);
+      expect(sends()).toEqual(["queue"]);
+    });
+
+    it("a question in the dock keeps the queue: nothing is denied", async () => {
+      setChat(waitingOn([card("r1")], { pending: { approvals: [card("r1")] as never, questions: [{ requestId: "q1", createdAt: "", questions: [], dismissible: false, nativeId: null, runId: "run-1", live: true }] } }));
+      await act(async () => void (await controller!.redirect("Use the blue one")));
+      expect(declines()).toEqual([]);
+      expect(sends()).toEqual(["queue"]);
+    });
+
+    it("leaves a card an edit grant claimed (here or in another tab) and queues behind it", async () => {
+      setChat(waitingOn([card("r1"), card("r2", { requestKind: "file-change" })]));
+      localStorage.setItem("openbots.approvalClaim.env-1:r2", `${Date.now()} grant`);
+      await act(async () => void (await controller!.redirect("Skip the shell step")));
+      expect(declines()).toEqual([["r1", "decline"]]);
+      expect(sends()).toEqual(["queue"]);
+    });
+
+    it("a steer T3 refuses after the Deny goes to the queue (the existing fallback)", async () => {
+      setChat(waitingOn([card("r1")]));
+      runCommand.mockResolvedValueOnce({ ok: true as const, value: undefined }).mockResolvedValueOnce({ ok: false, error: "The run is not ready to be steered", cause: { _tag: "OrchestrationV2DispatchCommandError" } } as never);
+      let sent: boolean | null = null;
+      await act(async () => void (sent = await controller!.redirect("Stop that")));
+      expect(sends()).toEqual(["steer", "queue"]);
+      expect(sent).toBe(true);
+    });
+
+    it("counts what a send would deny for the composer's hint", async () => {
+      setChat(waitingOn([card("r1"), card("gone", { live: false })]));
+      for (const frame of frames.splice(0)) await act(async () => frame(performance.now()));
+      expect(controller!.redirectable).toBe(1);
+    });
   });
 });

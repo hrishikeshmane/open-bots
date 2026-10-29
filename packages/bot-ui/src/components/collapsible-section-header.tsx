@@ -1,12 +1,11 @@
-// Copied from T3 Code apps/web/src/components/ui/collapsible-section-header.tsx @ 88d104a35f by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/collapsible-section-header.tsx @ 9e09926d97 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import type { ComponentProps, ReactNode } from "react";
 import { ChevronDownIcon } from "lucide-react";
 import { cn } from "../lib/utils";
 
 const tones = {
-  muted: { label: "text-sidebar-muted-foreground/60", line: "bg-sidebar-border/60" },
-  info: { label: "text-blue-600 dark:text-blue-400", line: "bg-blue-500/20 dark:bg-blue-400/15" },
+  muted: { label: "text-sidebar-muted-foreground", line: "bg-sidebar-border/50" },
   emphasized: { label: "text-sidebar-foreground/80", line: "bg-sidebar-foreground/25" },
   accent: { label: "text-primary", line: "bg-primary/50" },
 } as const;
@@ -36,11 +35,15 @@ export function CollapsibleSectionHeader({
       )}
     >
       <span className="shrink-0">{children}</span>
-      <span aria-hidden className={cn("h-px min-w-2 flex-1", tones[tone].line)} />
+      <span
+        aria-hidden
+        // A header with a trailing count drops its rule so it doesn't read as a leader.
+        className={cn("h-px min-w-2 flex-1", tones[tone].line, accessory && "invisible")}
+      />
       {accessory}
       <ChevronDownIcon
         aria-hidden
-        className={cn("size-3 shrink-0 transition-transform", !expanded && "rotate-180")}
+        className={cn("size-3 shrink-0 transition-transform", !expanded && "-rotate-90")}
       />
     </button>
   );

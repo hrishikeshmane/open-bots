@@ -19,7 +19,7 @@ function fakeDom(options: { readonly dark: boolean; readonly canvas?: { readonly
   const classes = new Set<string>(options.dark ? ["dark"] : []);
   const restyles: Array<string> = [];
   const frames: Array<() => void> = [];
-  const metas = [{ content: "#fcfcfc" }, { content: "#0a0a0a" }];
+  const metas = [{ content: "#fcfcfc" }, { content: "#000000" }];
   const root = {
     classList: {
       contains: (name: string) => classes.has(name),
@@ -49,7 +49,7 @@ function fakeDom(options: { readonly dark: boolean; readonly canvas?: { readonly
   };
 }
 
-const CANVAS = { light: "#fcfcfc", dark: "#0a0a0a" };
+const CANVAS = { light: "#fcfcfc", dark: "#000000" };
 
 describe("applyTheme", () => {
   afterEach(() => {
@@ -88,7 +88,7 @@ describe("applyTheme", () => {
   it("points every theme-color meta at the new canvas", () => {
     const dom = fakeDom({ dark: false, canvas: CANVAS });
     applyTheme("dark", { suppressTransitions: true });
-    expect(dom.metas()).toEqual(["#0a0a0a", "#0a0a0a"]);
+    expect(dom.metas()).toEqual(["#000000", "#000000"]);
     applyTheme("light", { suppressTransitions: true });
     expect(dom.metas()).toEqual(["#fcfcfc", "#fcfcfc"]);
   });
@@ -96,7 +96,7 @@ describe("applyTheme", () => {
   it("leaves the metas alone when the canvas token is missing", () => {
     const dom = fakeDom({ dark: false });
     applyTheme("dark");
-    expect(dom.metas()).toEqual(["#fcfcfc", "#0a0a0a"]);
+    expect(dom.metas()).toEqual(["#fcfcfc", "#000000"]);
   });
 });
 

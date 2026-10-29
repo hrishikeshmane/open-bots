@@ -12,6 +12,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { assessDestination, knownDestinationCheck, rememberDestinations } from "./destination.ts";
 import { feedDisclosureReducer, INITIAL_DISCLOSURE } from "./disclosure.ts";
+import { foldSummary } from "./sender.ts";
 import { draftEditKey, draftEditKeyOfMessageId, draftEditMessageId } from "./drafts.ts";
 import { CODEX_GATE_CHECKING, createBotFeedDeriver, deriveWorkedFor, draftDeliveries, FILE_CONTENT_NOTE, foldsWithTurn, waitingMs, type BotFeedRow, type FeedOptions } from "./feed.ts";
 import { derivePendingLabel, derivePendingStatus, stepFor } from "./steps.ts";
@@ -44,6 +45,42 @@ function stepWhere(stream: unknown[], predicate: (chat: ThreadChatView) => boole
   if (!found) throw new Error("no replay step matches");
   return found;
 }
+
+/**
+ * A long chat as T3 sends it since #26240: a finished run's work group of over 150 steps arrives as
+ * its first step, tagged `deferredWork` (the server's deferWorkHistoryRows), the rest left out.
+ * This rewrites a recording into that wire form: its first finished work item stands for `count`.
+ */
+function deferFirstWorkItem(stream: unknown[], count: number): { readonly stream: unknown[]; readonly itemId: string } {
+  const copy = JSON.parse(JSON.stringify(stream)) as Array<{ event?: { payload?: Record<string, unknown> } }>;
+  const work = new Set(["command_execution", "reasoning", "file_change", "file_search", "web_search", "dynamic_tool"]);
+  const first = copy.find((entry) => work.has(String(entry.event?.payload?.type)) && entry.event?.payload?.status === "completed")?.event?.payload;
+  if (!first) throw new Error("no finished work item in the recording");
+  const itemId = String(first.id);
+  for (const entry of copy) {
+    if (entry.event?.payload?.id === itemId) entry.event.payload.deferredWork = { cursor: "work-cursor-1", itemCount: count, lastOrdinal: 9_999 };
+  }
+  return { stream: copy, itemId };
+}
+
+describe.skipIf(!hasFake)("feed: a long chat's collapsed work group (#26240, R7)", () => {
+  it("shows the group's first step with \"N more steps\" and counts every step in the fold", () => {
+    const plain = replayThreadChat(fake("tools.default"))!;
+    const { stream, itemId } = deferFirstWorkItem(fake("tools.default"), 212);
+    const chat = replayThreadChat(stream)!;
+    // The adapter maps the wire tag: 211 more after the anchor, loaded by the row's own id.
+    expect(chat.items.find((item) => item.id === itemId)?.deferredWork).toEqual({ more: 211, anchorId: itemId });
+    expect(chat.items.filter((item) => item.deferredWork !== undefined)).toHaveLength(1);
+    const rows = derive(chat, openAll(chat));
+    const anchor = only(rows, "steps").flatMap((row) => row.steps).find((step) => step.itemId === itemId);
+    expect(anchor?.deferred).toEqual({ more: 211, anchorId: itemId });
+    // "Worked for" counts the steps T3 left out, so the fold still says how much ran.
+    const before = only(derive(plain), "worked")[0]!.stepCount;
+    expect(only(derive(chat), "worked")[0]!.stepCount).toBe(before + 211);
+    // Once loaded, the group's items arrive whole and nothing is deferred.
+    expect(only(derive(plain, openAll(plain)), "steps").flatMap((row) => row.steps).some((step) => step.deferred !== undefined)).toBe(false);
+  });
+});
 
 describe("feed: recorded approvals (adapter fixture)", () => {
   const chat = replayThreadChat(approvals.stream)!;
@@ -1028,6 +1065,24 @@ describe("feed: Tidy up", () => {
   it("keeps another agent's /compact a bubble, with who sent it", () => {
     const rows = derive(withText("/compact", { createdBy: "agent" } as never));
     expect(only(rows, "user").some((row) => row.text === "/compact" && row.attribution === "Sent by another agent")).toBe(true);
+  });
+
+  it("shows the server's own /compact of a quiet chat as one quiet chip (#24334)", () => {
+    const idle = derive(withText("/compact", { createdBy: "agent", creationSource: "server", idleCompaction: "beforeCacheExpires" } as never));
+    expect(only(idle, "user")).toHaveLength(only(derive(chat), "user").length - 1);
+    expect(only(idle, "user").map((row) => row.text)).not.toContain("/compact");
+    expect(only(idle, "chip").find((row) => row.tag === "idle-tidy-up")).toMatchObject({ icon: "compaction", text: "Tidied up this chat while it was quiet" });
+    expect(only(idle, "chip").some((row) => row.tag === "tidy-up")).toBe(false);
+    const onReturn = derive(withText("/compact", { createdBy: "agent", creationSource: "server", idleCompaction: "onReturn" } as never));
+    expect(only(onReturn, "chip").find((row) => row.tag === "idle-tidy-up")?.text).toBe("Tidied up this chat before your message");
+  });
+
+  it("marks another agent's and the server's messages with their sender, so no sheet or quote says \"You\" (research 29 WP12)", () => {
+    const agent = only(derive(withText("<handoff-5b1e09aa from=\"Chief\">\nA handoff from Chief.", { createdBy: "agent" } as never)), "user")[0]!;
+    expect(agent).toMatchObject({ attribution: "Sent by another agent", sender: "agent" });
+    expect(foldSummary(agent.text)).toBe("A handoff from Chief.");
+    expect(only(derive(withText("Scheduled", { creationSource: "server" } as never)), "user")[0]).toMatchObject({ attribution: "Sent by the server", sender: "server" });
+    expect(only(derive(withText("Mine")), "user")[0]).toMatchObject({ attribution: null, sender: null });
   });
 
   it("shows no bubble for a Tidy up on its way", () => {

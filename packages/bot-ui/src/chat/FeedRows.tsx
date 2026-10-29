@@ -26,6 +26,7 @@ import {
   ListIcon,
   type LucideIcon,
   MessageSquareReplyIcon,
+  MessagesSquareIcon,
   MinimizeIcon,
   MoonIcon,
   PencilLineIcon,
@@ -40,14 +41,17 @@ import {
   XIcon,
 } from "lucide-react";
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 
 import { Spinner } from "../components/spinner";
 import { cn } from "../lib/utils";
+import { textDirection } from "../lib/textDirection";
 import { observeVisibleAnimation } from "../lib/visibleAnimation";
 import { BotMarkdown } from "../markdown/BotMarkdown";
 import { AppTile } from "./AppTile";
 import { BotAvatar } from "./BotAvatar";
 import { EXPAND_EVENT } from "./events";
+import { FoldedMessageHeader } from "./FoldedMessageHeader";
 import { WorkLogButton, WorkLogDetails, WorkLogList, WorkLogRow } from "./WorkLog";
 
 export interface BotIdentity {
@@ -174,19 +178,77 @@ export const UserBubble = memo(function UserBubble(props: {
   readonly footer?: ReactNode | undefined;
   /** On the bubble: the phone's long-press handlers. */
   readonly holdProps?: HTMLAttributes<HTMLDivElement> | undefined;
+  /**
+   * Another agent's message nobody's ledger names (research 29 arena E, T3 #23135): one line,
+   * "Another agent sent a message", its words on a tap. Replaces the attribution line.
+   */
+  readonly folded?: { readonly label: string; readonly summary: string; readonly prefix: string } | undefined;
 }) {
   // A long paste shows its start, with Show more (QA-033): never a feed-long bubble.
   const preview = useMemo(() => clampMessage(props.text), [props.text]);
   const [expanded, setExpanded] = useState(false);
   const bodyId = useId();
+  const foldId = useId();
+  const [open, setOpen] = useState(false);
+  const fold = useRef<HTMLDivElement>(null);
+  const folded = props.folded !== undefined;
+  // Find opens the fold before it measures the match: synchronously, so the range has a real box.
+  useEffect(() => {
+    const element = fold.current;
+    if (!folded || element === null) return;
+    const reveal = () => flushSync(() => setOpen(true));
+    element.addEventListener(EXPAND_EVENT, reveal);
+    return () => element.removeEventListener(EXPAND_EVENT, reveal);
+  }, [folded]);
+  const body = (
+    <>
+      {props.quote ? <div className="-mx-1.5 mb-1.5 whitespace-normal" data-find-skip="">{props.quote}</div> : null}
+      {preview === null || expanded ? props.text : `${preview}…`}
+      {preview !== null ? (
+        <button
+          aria-controls={bodyId}
+          aria-expanded={expanded}
+          className="mt-1 flex items-center text-[13px] font-medium whitespace-normal text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-[14px]"
+          data-testid="user-message-more"
+          onClick={() => setExpanded((value) => !value)}
+          type="button"
+        >
+          {expanded ? "Show less" : "Show more"}
+        </button>
+      ) : null}
+    </>
+  );
   return (
     <div className="group/message flex flex-col items-end gap-1" data-local={props.local ?? undefined} data-testid="user-message">
-      {props.attribution || props.steered ? (
-        <span className="text-[11.5px] text-faint max-md:text-[12.5px]">{[props.attribution, props.steered ? "Steered" : null].filter(Boolean).join(" · ")}</span>
+      {(props.attribution && !folded) || props.steered ? (
+        <span className="text-[11.5px] text-faint max-md:text-[12.5px]">{[folded ? null : props.attribution, props.steered ? "Steered" : null].filter(Boolean).join(" · ")}</span>
       ) : null}
       {props.attachments}
       {/* Only files (their cards are `attachments`): no empty bubble. */}
-      {props.text === "" && props.attachments && !props.quote ? null : (
+      {props.text === "" && props.attachments && !props.quote && !folded ? null : props.folded ? (
+      <div className="flex w-full items-start justify-end gap-2">
+      {props.aside}
+      <div
+        {...props.holdProps}
+        className={cn("min-w-0 max-w-[72%] rounded-2xl bg-user-bubble text-strong max-md:max-w-[82%]", open && "w-full")}
+        data-message-target=""
+      >
+        <FoldedMessageHeader controls={foldId} expanded={open} holdProps={props.holdProps as HTMLAttributes<HTMLButtonElement> | undefined} icon={MessagesSquareIcon} label={props.folded.label} onToggle={() => setOpen((value) => !value)} prefix={props.folded.prefix} summary={props.folded.summary} />
+        {/* Mounted while closed, so the chat's find reads it (and opens it on a match). */}
+        <div
+          className="px-3.5 pb-2.5 text-sm leading-[1.6] break-words whitespace-pre-wrap max-md:text-base"
+          data-find-text=""
+          data-folded={open ? undefined : ""}
+          dir={textDirection(props.text) ?? "auto"}
+          hidden={!open}
+          id={foldId}
+          ref={fold}
+        >
+          <div id={bodyId}>{body}</div>
+        </div>
+      </div>
+      </div>
+      ) : (
       <div className="flex w-full items-start justify-end gap-2">
       {props.aside}
       <div
@@ -195,28 +257,16 @@ export const UserBubble = memo(function UserBubble(props: {
           "max-w-[72%] rounded-2xl bg-user-bubble px-3.5 py-2.5 text-sm leading-[1.6] break-words whitespace-pre-wrap text-strong max-md:max-w-[82%] max-md:text-base",
           props.local === "sending" && "opacity-75",
         )}
-        // The text reads in its own direction (an Arabic message right-to-left, B7).
-        dir="auto"
+        // The text reads in the direction of most of its words (an Arabic message right-to-left,
+        // even one opening with an English term: T3 #22777; B7).
+        dir={textDirection(props.text) ?? "auto"}
         // The chat's find searches it (its Show more button is skipped).
         data-find-text=""
         // A quote card's jump rings it (bot-web lib/cards scrollToMessage).
         data-message-target=""
         id={bodyId}
       >
-        {props.quote ? <div className="-mx-1.5 mb-1.5 whitespace-normal" data-find-skip="">{props.quote}</div> : null}
-        {preview === null || expanded ? props.text : `${preview}…`}
-        {preview !== null ? (
-          <button
-            aria-controls={bodyId}
-            aria-expanded={expanded}
-            className="mt-1 flex items-center text-[13px] font-medium whitespace-normal text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-[14px]"
-            data-testid="user-message-more"
-            onClick={() => setExpanded((value) => !value)}
-            type="button"
-          >
-            {expanded ? "Show less" : "Show more"}
-          </button>
-        ) : null}
+        {body}
       </div>
       </div>
       )}
@@ -326,7 +376,7 @@ export const EventChip = memo(function EventChip(props: {
             "size-3 text-faint transition-transform motion-reduce:transition-none group-hover/chip:text-muted-foreground group-data-[input=keyboard]/chip:transition-none",
             props.expanded && "rotate-90",
           )}
-          strokeWidth={2}
+          strokeWidth={2.25}
         />
       </button>
     );
@@ -398,7 +448,7 @@ export const WorkedToggle = memo(function WorkedToggle(props: {
                 "size-3 shrink-0 text-faint transition-transform motion-reduce:transition-none group-hover/timeline-row:text-muted-foreground group-data-[input=keyboard]/timeline-row:transition-none",
                 props.expanded && "rotate-90",
               )}
-              strokeWidth={2}
+              strokeWidth={2.25}
             />
           </>
         }
@@ -436,6 +486,8 @@ export const StepList = memo(function StepList(props: {
   readonly summary?: string | null | undefined;
   /** A browser step's screenshot (`step.shot`), drawn under its line: the app fetches it (null: none). */
   readonly renderShot?: ((shot: string) => ReactNode) | undefined;
+  /** Loads a collapsed group's steps (`step.deferred`): null when it worked, else what went wrong. */
+  readonly onLoadMore?: ((anchorId: string) => Promise<string | null>) | undefined;
 }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const grouped = props.summary !== null && props.summary !== undefined && props.steps.length >= 2;
@@ -462,7 +514,7 @@ export const StepList = memo(function StepList(props: {
             icon={<ListIcon aria-hidden="true" className="size-3.5 text-faint" strokeWidth={1.75} />}
             label={<span className="text-[13px] text-muted-foreground max-md:text-[14px]">{props.summary}</span>}
             onClick={() => setGroupOpen((value) => !value)}
-            trailing={<ChevronRightIcon aria-hidden="true" className={cn("size-3 shrink-0 text-faint transition-transform motion-reduce:transition-none", groupOpen && "rotate-90")} strokeWidth={2} />}
+            trailing={<ChevronRightIcon aria-hidden="true" className={cn("size-3 shrink-0 text-faint transition-transform motion-reduce:transition-none", groupOpen && "rotate-90")} strokeWidth={2.25} />}
           />
         ) : null}
         {/* A failed step never folds: a closed group still shows it (simplify §6 row 7). */}
@@ -470,7 +522,8 @@ export const StepList = memo(function StepList(props: {
           const Icon = STEP_ICONS[step.icon] ?? WrenchIcon;
           const expanded = open.has(step.key);
           const hasDetail = step.detail !== null && step.detail.trim().length > 0;
-          return (
+          const more = step.deferred && props.onLoadMore ? <MoreStepsRow anchorId={step.deferred.anchorId} count={step.deferred.more} key={`${step.key}:more`} onLoad={props.onLoadMore} /> : null;
+          return [
             <WorkLogRow
               aria-expanded={hasDetail ? expanded : undefined}
               data-status={step.status}
@@ -518,13 +571,43 @@ export const StepList = memo(function StepList(props: {
                   )}
                 </WorkLogDetails>
               ) : null}
-            </WorkLogRow>
-          );
+            </WorkLogRow>,
+            more,
+          ];
         })}
       </WorkLogList>
     </div>
   );
 });
+
+/**
+ * "212 more steps" under a big finished group's first step (T3 sends such a group as its first
+ * step, #26240): a tap loads the rest in place; a failure says so and can be tapped again.
+ */
+function MoreStepsRow(props: { readonly anchorId: string; readonly count: number; readonly onLoad: (anchorId: string) => Promise<string | null> }) {
+  const [state, setState] = useState<{ readonly loading: boolean; readonly error: string | null }>({ loading: false, error: null });
+  const steps = `${props.count.toLocaleString()} more ${props.count === 1 ? "step" : "steps"}`;
+  const load = () => {
+    if (state.loading) return;
+    setState({ loading: true, error: null });
+    void props.onLoad(props.anchorId).then(
+      // Loaded: the row stays "Loading…" until the steps replace it (no flash of the count).
+      (error) => setState({ loading: error === null, error }),
+      () => setState({ loading: false, error: "Couldn't load them" }),
+    );
+  };
+  return (
+    <WorkLogButton
+      aria-busy={state.loading || undefined}
+      data-state={state.loading ? "loading" : state.error ? "error" : "idle"}
+      data-testid="more-steps"
+      icon={<ListIcon aria-hidden="true" className="size-3.5 text-faint" strokeWidth={1.75} />}
+      label={<span className="text-[13px] text-muted-foreground max-md:text-[14px]">{state.loading ? `Loading ${steps}…` : state.error ? `Couldn't load ${steps} · Try again` : steps}</span>}
+      onClick={load}
+      trailing={state.loading ? <Spinner className="size-3.5 shrink-0 text-faint" /> : <ChevronRightIcon aria-hidden="true" className="size-3 shrink-0 text-faint" strokeWidth={2} />}
+    />
+  );
+}
 
 /** "0.7s", "12s", "1m 4s" for a finished step. */
 function formatStepDuration(ms: number): string {
@@ -579,7 +662,7 @@ export const PendingRow = memo(function PendingRow(props: {
       {props.progress ? <span className="ms-1.5 text-faint tabular-nums">{props.progress}</span> : null}
       {elapsed !== null ? <time className="ms-1.5 text-xs text-faint tabular-nums">{formatTimer(elapsed)}</time> : null}
       {canToggle ? (
-        <ChevronRightIcon aria-hidden="true" className={cn("ms-0.5 inline size-3 text-faint transition-transform motion-reduce:transition-none group-data-[input=keyboard]/pending:transition-none", props.expanded && "rotate-90")} strokeWidth={2} />
+        <ChevronRightIcon aria-hidden="true" className={cn("ms-0.5 inline size-3 text-faint transition-transform motion-reduce:transition-none group-data-[input=keyboard]/pending:transition-none", props.expanded && "rotate-90")} strokeWidth={2.25} />
       ) : null}
     </>
   );
@@ -632,7 +715,7 @@ export const OutcomeLine = memo(function OutcomeLine(props: {
             : CircleXIcon;
   return (
     <div className="flex min-w-0 items-center gap-2 text-[13px] max-md:text-[14px]" data-testid="outcome-line">
-      <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", positive ? "text-success" : "text-faint")} data-outcome-icon="" strokeWidth={2} />
+      <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", positive ? "text-success" : "text-faint")} data-outcome-icon="" strokeWidth={2.25} />
       {props.app ? <AppTile app={props.app} /> : null}
       {/* The label never shrinks: beside a long preview it stays on one line ("You answered") and the
           preview truncates to the rest, even to nothing (fresh-install QA FI-13; a shrink weight still

@@ -2,10 +2,11 @@ import { chatIdOfSegment, type BotChat } from "@open-bots/bot-kit/bots";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import type { EnvironmentId, ThreadId } from "@open-bots/t3-adapter";
-import { Link, Navigate, useParams } from "@tanstack/react-router";
+import { Link, Navigate } from "@tanstack/react-router";
 import { FileWarningIcon, Trash2Icon, WrenchIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { useInBackground } from "../../app/shell/BackgroundChat";
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { refreshBotChatArchive, useBotChats, useBotRecord } from "../../lib/bots";
 import { useRooms } from "../../lib/rooms";
@@ -40,8 +41,8 @@ function ChatLoading() {
 }
 
 /** `/bots/:slug`: the Bot's home thread. */
-export function BotChatPage() {
-  const { slug } = useParams({ strict: false }) as { slug: string };
+export function BotChatPage(props: { readonly slug: string }) {
+  const { slug } = props;
   const resolution = useBotBySlug(slug);
   if (resolution.status === "ready" && resolution.bot.homeThread) {
     return (
@@ -119,8 +120,10 @@ export function BotChatPage() {
  * `/bots/:slug/chats/:threadId`: one of the Bot's side chats (docs/hld/side-chats.md), only a
  * thread of the Bot's own project (archived ones included); its home chat's id opens the home chat.
  */
-export function BotSideChatPage() {
-  const { slug, threadId: segment } = useParams({ strict: false }) as { slug: string; threadId: string };
+export function BotSideChatPage(props: { readonly slug: string; readonly threadId: string }) {
+  const { slug, threadId: segment } = props;
+  // Under the Settings modal a redirect would navigate away from it (T3: `background ? null : redirect`).
+  const background = useInBackground();
   // The URL spells the server's ids cleanly (bot-kit chatPathSegment); an old link's raw id reads too.
   const threadId = chatIdOfSegment(segment);
   const resolution = useBotBySlug(slug);
@@ -132,8 +135,8 @@ export function BotSideChatPage() {
   // Ready, but not one of its chats (deleted, another Bot's), or no launcher token to tell.
   const settled = resolution.status === "ready" ? (record === null || chats.loaded) : resolution.status !== "loading";
   const lookup = useSideChatHold({ threadId, found, settled, holds: resolution.status === "ready" && record !== null, environmentId: chats.environmentId });
-  if (seatRoom !== null) return <Navigate params={{ slug: seatRoom.slug }} replace to="/rooms/$slug" />;
-  if (resolution.status === "ready" && resolution.bot.homeThread?.id === threadId) return <Navigate params={{ slug }} replace to="/bots/$slug" />;
+  if (seatRoom !== null) return background ? null : <Navigate params={{ slug: seatRoom.slug }} replace to="/rooms/$slug" />;
+  if (resolution.status === "ready" && resolution.bot.homeThread?.id === threadId) return background ? null : <Navigate params={{ slug }} replace to="/bots/$slug" />;
   const chat = lookup.kind === "chat" ? lookup.chat : null;
   if (resolution.status === "ready" && chat !== null) {
     return (
@@ -234,10 +237,11 @@ export function ThreadChatPage(props: { readonly environmentId: string; readonly
   const environmentId = props.environmentId as EnvironmentId;
   const threadId = props.threadId as ThreadId;
   const identity = useThreadIdentity(environmentId, threadId);
+  const background = useInBackground();
   // A room seat's chat is its room's (rooms phase 1): its cards are answered there, Allow once and Deny only.
   const seatRoom = useRooms().rooms.find((room) => room.members.some((member) => member.threadId === threadId)) ?? null;
-  if (seatRoom !== null) return <Navigate params={{ slug: seatRoom.slug }} replace to="/rooms/$slug" />;
-  if (identity.isBot && identity.slug !== null) return <Navigate params={{ slug: identity.slug, threadId }} replace to="/bots/$slug/chats/$threadId" />;
+  if (seatRoom !== null) return background ? null : <Navigate params={{ slug: seatRoom.slug }} replace to="/rooms/$slug" />;
+  if (identity.isBot && identity.slug !== null) return background ? null : <Navigate params={{ slug: identity.slug, threadId }} replace to="/bots/$slug/chats/$threadId" />;
   if (identity.found === false) {
     return (
       <>

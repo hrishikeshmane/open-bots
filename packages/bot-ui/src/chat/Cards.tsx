@@ -932,7 +932,7 @@ export const ErrorCard = memo(function ErrorCard(props: {
               type="button"
             >
               {open ? "Hide details" : "Details"}
-              <ChevronRightIcon aria-hidden="true" className={cn("size-3 transition-transform motion-reduce:transition-none", open && "rotate-90")} strokeWidth={2} />
+              <ChevronRightIcon aria-hidden="true" className={cn("size-3 transition-transform motion-reduce:transition-none", open && "rotate-90")} strokeWidth={2.25} />
             </button>
             {open ? (
               <p className="mt-1 font-mono text-xs break-words whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]" data-testid="error-details" dir="auto" id={detailsId}>

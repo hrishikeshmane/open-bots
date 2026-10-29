@@ -137,7 +137,7 @@ try {
     { waitFor: "[data-testid=provider-claude]" },
     { sleep: 1500 },
     {
-      eval: `JSON.stringify({ providers: true, nav: [...document.querySelectorAll('[data-testid=sidebar] [data-testid=settings-nav-item]')].map((e) => e.dataset.section), rows: [...document.querySelectorAll('[data-testid^=provider-][data-status]')].map((e) => e.dataset.testid + ': ' + (e.querySelector('[data-slot=provider-headline]')?.textContent ?? '')), text: document.querySelector('[data-testid=settings]')?.innerText ?? '' })`,
+      eval: `JSON.stringify({ providers: true, nav: [...document.querySelectorAll('[data-app-modal] [data-testid=settings-nav-item]')].map((e) => e.dataset.section), rows: [...document.querySelectorAll('[data-testid^=provider-][data-status]')].map((e) => e.dataset.testid + ': ' + (e.querySelector('[data-slot=provider-headline]')?.textContent ?? '')), text: document.querySelector('[data-testid=settings]')?.innerText ?? '' })`,
     },
     { goto: `${web}/settings#diagnostics` },
     { waitFor: "[data-testid=readiness]" },
@@ -176,7 +176,7 @@ try {
       : []),
     ...everywhere("settings-providers", () => [{ goto: `${web}/settings#providers` }, { waitFor: "[data-testid=provider-claude]" }, { sleep: values.providers ? 3000 : 0 }]),
     {
-      eval: `JSON.stringify({ shots: true, dialog: !!document.querySelector('[role=dialog], [role=alertdialog]'), cards: document.querySelectorAll('[data-testid=settings] [data-testid=plan-card]').length, lines: [...document.querySelectorAll('[data-testid^=provider-][data-testid$=-usage]')].map((e) => e.dataset.testid + ': ' + e.innerText), rows: [...document.querySelectorAll('[data-testid^=provider-][data-status]')].map((e) => e.dataset.testid + ': ' + (e.querySelector('[data-slot=provider-headline]')?.textContent ?? '')) })`,
+      eval: `JSON.stringify({ shots: true, dialog: !!document.querySelector('[role=dialog]:not([data-app-modal]), [role=alertdialog]'), cards: document.querySelectorAll('[data-testid=settings] [data-testid=plan-card]').length, lines: [...document.querySelectorAll('[data-testid^=provider-][data-testid$=-usage]')].map((e) => e.dataset.testid + ': ' + e.innerText), rows: [...document.querySelectorAll('[data-testid^=provider-][data-status]')].map((e) => e.dataset.testid + ': ' + (e.querySelector('[data-slot=provider-headline]')?.textContent ?? '')) })`,
     },
     ...everywhere("settings-advanced", () => [{ goto: `${web}/settings#apps` }, { waitFor: "[data-testid=settings]" }]),
     ...everywhere("account-menu", accountMenu),
@@ -206,7 +206,7 @@ try {
   const google = find("google");
   check("the Google sign-in key card shows how in place (no link to a guide)", Number(google?.steps ?? 0) > 0 && google?.guide === 0 && google?.lines === 0, google);
   const shots = find("shots");
-  check("no dialog over the Providers shots", shots?.dialog === false, shots);
+  check("no dialog over the Providers shots (Settings itself is the modal)", shots?.dialog === false, shots);
   if (values.providers) {
     const lines = (shots?.lines as Array<string> | undefined) ?? [];
     const rows = (shots?.rows as Array<string> | undefined) ?? [];

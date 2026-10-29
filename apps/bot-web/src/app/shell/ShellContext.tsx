@@ -7,6 +7,13 @@ import { NO_SELECTION, type ShellSelection } from "./selection";
 export interface ShellState extends ShellControls {
   readonly mode: LayoutMode;
   readonly selection: ShellSelection;
+  /**
+   * The pathname of the page the shell shows: the router's, or under a route modal the page behind
+   * it (which stays as it was). "Which page am I on" reads this, never the router's pathname.
+   */
+  readonly pathname: string;
+  /** The Settings modal is open over the frame (which keeps the page that opened it). */
+  readonly modalOpen: boolean;
   readonly detailsOpen: boolean;
   readonly sidebarOpen: boolean;
   readonly paletteOpen: boolean;
@@ -19,6 +26,8 @@ const noop = () => {};
 export const ShellContext = createContext<ShellState>({
   mode: "desktop",
   selection: NO_SELECTION,
+  pathname: "/",
+  modalOpen: false,
   detailsOpen: false,
   sidebarOpen: true,
   paletteOpen: false,

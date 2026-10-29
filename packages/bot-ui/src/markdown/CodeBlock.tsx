@@ -13,6 +13,7 @@ import {
   getLoadedSyntaxHighlighter,
   getSyntaxHighlighterPromise,
   highlightCacheKey,
+  highlightCodeToHast,
   readHighlightedHtml,
   resolveDiffThemeName,
   shikiLanguage,
@@ -62,7 +63,7 @@ function useDocumentTheme(): "light" | "dark" {
 
 /**
  * The shared highlighter once it can color `language`; null until then, if
- * Shiki fails, or when `language` is null (nothing to load).
+ * the highlighter fails, or when `language` is null (nothing to load).
  */
 function useHighlighter(language: string | null): DiffsHighlighter | null {
   const [loaded, setLoaded] = useState<{ language: string; highlighter: DiffsHighlighter } | null>(
@@ -80,7 +81,7 @@ function useHighlighter(language: string | null): DiffsHighlighter | null {
       (next) => {
         if (!cancelled) setLoaded({ language, highlighter: next });
       },
-      // Shiki could not start at all: the plain block stays.
+      // The highlighter could not start at all: the plain block stays.
       () => {},
     );
     return () => {
@@ -90,8 +91,8 @@ function useHighlighter(language: string | null): DiffsHighlighter | null {
   return highlighter;
 }
 
-// Shared geometry for the plain fallback and Shiki's <pre>, so swapping one for
-// the other moves nothing. Shiki paints its theme background inline; the block
+// Shared geometry for the plain fallback and the highlighted <pre>, so swapping one for
+// the other moves nothing. The highlighter paints its theme background inline; the block
 // surface shows through instead.
 const BODY_CLASS_NAME =
   "overflow-x-auto font-mono text-[12.5px] leading-[1.6] [&_pre]:m-0 [&_pre]:w-max [&_pre]:min-w-full [&_pre]:whitespace-pre [&_pre]:bg-transparent! [&_pre]:px-3 [&_pre]:pt-0.5 [&_pre]:pb-3 [&_pre]:font-mono [&_pre]:outline-none [&_code]:font-mono";
@@ -123,6 +124,8 @@ function HighlightedCode({
         : null,
     [highlighter, preserveLines, language, themeName],
   );
+  // Frees the stream tokenizer when it is replaced or the block unmounts.
+  useEffect(() => () => incremental?.dispose(), [incremental]);
   const highlighted = useMemo(() => {
     if (highlighter === null || cachedHtml !== undefined) return null;
     try {
@@ -131,7 +134,7 @@ function HighlightedCode({
     } catch {
       // An unknown or broken grammar renders as plain text.
       return preserveLines
-        ? highlighter.codeToHast(code, { lang: "text", theme: themeName })
+        ? highlightCodeToHast(highlighter, code, "text", themeName)
         : highlighter.codeToHtml(code, { lang: "text", theme: themeName });
     }
   }, [cachedHtml, code, highlighter, incremental, language, preserveLines, themeName]);
@@ -164,7 +167,7 @@ function HighlightedCode({
 
 /**
  * A fenced code block: a language label and a copy button over the code,
- * highlighted by Shiki (loaded on first use) and plain until it is ready.
+ * highlighted (the highlighter loads on first use) and plain until it is ready.
  * Long lines scroll sideways instead of wrapping.
  */
 export const CodeBlock = memo(function CodeBlock({

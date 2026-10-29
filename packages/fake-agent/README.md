@@ -127,7 +127,9 @@ adapter and the fake Executor through a fake turn (`src/bot-mcp.ts`; scripts/qa/
 | `slow` | Pending row and Stop: a 30 s step | reasoning, run_interrupt_request and _result, run `interrupted` (`stop`, which presses Stop after 3 s) |
 | `fail` | A failed connector call, then a failed turn | dynamic_tool `failed`, error (`provider_error`), run `failed` |
 | `routine` | The "Created routine" chip source | dynamic_tool `t3-code.schedule_task` (presentation only) |
+| `long-work` | A run of 160 quick file reads, then one reply: over the server's 150-step inline limit, so a cold load defers the rest behind "159 more steps" (scripts/qa/long-chat-e2e.ts) | dynamic_tool `Read` ×160, assistant_message |
 | `markdown` | A long reply with a heading, a list, a table and a code fence | assistant_message, streamed paragraph by paragraph |
+| `markdown-wide` | A table with long cells and a long link, an Arabic paragraph opening with an English term, inline code and a quote (research 29 WP5) | assistant_message |
 | `quiet` | A routine that finds nothing: the reply is exactly `NO_REPLY` (bot-web folds the run into a quiet chip) | reasoning, dynamic_tool `Read`, assistant_message |
 | `routine-failure` | `[ROUTINE_FAILURE] Gmail is disconnected` on the first line (a failure card; the routine reads Failed) | reasoning, assistant_message |
 | `plan-limit` | Claude's limit notice as the reply, "You've hit your session limit · resets 4:10pm" (a neutral notice, never the answer) | assistant_message |

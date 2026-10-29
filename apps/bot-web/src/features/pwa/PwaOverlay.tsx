@@ -12,19 +12,19 @@ import { repliesAskYou } from "@open-bots/bot-kit/roster";
 import type { ThreadSummary } from "@open-bots/t3-adapter";
 import { toastManager } from "@open-bots/bot-ui/components/toast";
 import { useEffect, useMemo } from "react";
-import { useRouter, useRouterState } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 
 import { launcherControlClient } from "../../connection/control";
-import { useShell } from "../../app/shell/ShellContext";
 import { useShellState } from "../../connection/hooks";
 import { useBotDirectory } from "../../lib/bots";
 import { useOpenHandoffs } from "../../lib/handoffs";
-import { botChatOfPath, usePresenceReporter } from "../../lib/presence";
+import { usePresenceReporter } from "../../lib/presence";
 import { applyUpdate, onWorkerOpen, startServiceWorker, useServiceWorkerState, useUpdateReady } from "../../lib/pwa";
 import { syncDevicePush } from "../../lib/webpush";
 import { useChannels } from "../channels/store";
 import { cachedPreview, usePreviewVersion } from "../roster/previews";
 import { applyBadge, botsNeedingYou } from "./badge";
+import { useWatchedChat } from "./watchedChat";
 
 const NO_THREADS: ReadonlyArray<ThreadSummary> = [];
 
@@ -33,10 +33,8 @@ export function PwaOverlay() {
   const updateReady = useUpdateReady();
   const worker = useServiceWorkerState();
   const directory = useBotDirectory();
-  const { selection } = useShell();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
-  // The Bot's chat itself (its home chat or a side chat; not its memory or edit pages): what the launcher counts as watching.
-  const chatPath = selection.kind === "bot" ? botChatOfPath(pathname, selection.slug) : null;
+  // The chat on screen, under the Settings modal too (./watchedChat): what the launcher counts as watching.
+  const chatPath = useWatchedChat();
   usePresenceReporter(chatPath?.slug ?? null, chatPath?.threadId ?? null);
 
   useEffect(() => {

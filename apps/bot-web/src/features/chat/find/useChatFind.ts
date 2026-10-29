@@ -14,6 +14,7 @@ import type { FeedHandle } from "../Feed";
 import { clearMatches, findInFeed, paintMatches, revealMatch, type FeedMatch } from "./domFind";
 import { decideFind, sameMatch as same, type MatchId, type Paging } from "./findDecision";
 import { registerChatForFind, takeChatFind, useChatFindRequest } from "./intent";
+import { useInBackground } from "../../../app/shell/BackgroundChat";
 
 export { FIND_PAGE_BUDGET } from "./findDecision";
 const SCAN_DEBOUNCE_MS = 120;
@@ -74,7 +75,9 @@ export function useChatFind(options: {
   const [scanTick, setScanTick] = useState(0);
   const loading = useRef(false);
 
-  useEffect(() => registerChatForFind(), []);
+  // Under the Settings modal ⌘F is the browser's again (and the find command isn't offered).
+  const background = useInBackground();
+  useEffect(() => (background ? undefined : registerChatForFind()), [background]);
 
   // ⌘F, or a search result for this chat.
   const request = useChatFindRequest(threadId);

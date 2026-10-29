@@ -4,8 +4,11 @@
  * scrolls instead), so the composer and the newest queued message always stay in reach. A routine's
  * fire queued behind the work (T3 queues scheduled prompts) reads as that routine, not as a
  * message you wrote, and offers no Steer now (it would push the routine's prompt into the run).
+ * Another agent's queued message reads as theirs ("Another agent · <its first line>", never a raw
+ * `<handoff-…>` envelope: bot-kit foldSummary) and offers no Steer now either: it would push
+ * someone else's words into your run (research 29 arena E).
  */
-import { withoutQuote } from "@open-bots/bot-kit/chat";
+import { foldSummary, messageSender, senderAuthor, withoutQuote } from "@open-bots/bot-kit/chat";
 import { stripBudgetLine } from "@open-bots/bot-kit/limits";
 import { routineTitle } from "@open-bots/bot-kit/routines";
 import { Button } from "@open-bots/bot-ui/components/button";
@@ -94,37 +97,46 @@ export function QueueTray(props: {
           ref={list}
           role="list"
         >
-          {messages.slice(view.hidden).map((message, index) => (
-            <div
-              className={cn("flex min-w-0 items-center gap-2", view.hidden + index >= view.enterFrom && !arrivedWith.has(message.runId) && "in-data-[chat-ready]:enter-rise")}
-              data-routine={message.scheduledTaskId ? "true" : undefined}
-              key={message.runId}
-              role="listitem"
-            >
-              {props.explained && !message.scheduledTaskId ? null : <span className="shrink-0 rounded-md bg-control px-1.5 py-px text-[11.5px] font-medium text-muted-foreground">Queued</span>}
-              {message.scheduledTaskId ? (
-                <span className="flex min-w-0 flex-1 items-center gap-1.5 text-foreground" title={message.text}>
-                  <Repeat2Icon aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
-                  <span className="truncate">
-                    <span className="font-medium">{routineTitle(props.routineTitles?.get(message.scheduledTaskId) ?? "A routine")}</span>
-                    <span className="text-muted-foreground"> · runs next, after the current reply</span>
+          {messages.slice(view.hidden).map((message, index) => {
+            const sender = message.scheduledTaskId ? null : messageSender(message);
+            return (
+              <div
+                className={cn("flex min-w-0 items-center gap-2", view.hidden + index >= view.enterFrom && !arrivedWith.has(message.runId) && "in-data-[chat-ready]:enter-rise")}
+                data-routine={message.scheduledTaskId ? "true" : undefined}
+                data-sender={sender ?? undefined}
+                key={message.runId}
+                role="listitem"
+              >
+                {props.explained && !message.scheduledTaskId ? null : <span className="shrink-0 rounded-md bg-control px-1.5 py-px text-[11.5px] font-medium text-muted-foreground">Queued</span>}
+                {message.scheduledTaskId ? (
+                  <span className="flex min-w-0 flex-1 items-center gap-1.5 text-foreground" title={message.text}>
+                    <Repeat2Icon aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
+                    <span className="truncate">
+                      <span className="font-medium">{routineTitle(props.routineTitles?.get(message.scheduledTaskId) ?? "A routine")}</span>
+                      <span className="text-muted-foreground"> · runs next, after the current reply</span>
+                    </span>
                   </span>
-                </span>
-              ) : (
-                <span className="min-w-0 flex-1 truncate text-foreground" title={withoutQuote(stripBudgetLine(message.text))}>
-                  {withoutQuote(stripBudgetLine(message.text))}
-                </span>
-              )}
-              {canPromoteToSteer && props.steerBlocked !== true && !message.scheduledTaskId ? (
-                <Button className="max-md:h-11" onClick={() => props.onSteer(message.runId)} size="xs" variant="ghost">
-                  Steer now
+                ) : sender !== null ? (
+                  <span className="min-w-0 flex-1 truncate text-foreground" title={foldSummary(message.text)}>
+                    <span className="font-medium">{senderAuthor(sender)}</span>
+                    <span className="text-muted-foreground"> · {foldSummary(message.text)}</span>
+                  </span>
+                ) : (
+                  <span className="min-w-0 flex-1 truncate text-foreground" title={withoutQuote(stripBudgetLine(message.text))}>
+                    {withoutQuote(stripBudgetLine(message.text))}
+                  </span>
+                )}
+                {canPromoteToSteer && props.steerBlocked !== true && !message.scheduledTaskId && sender === null ? (
+                  <Button className="max-md:h-11" onClick={() => props.onSteer(message.runId)} size="xs" variant="ghost">
+                    Steer now
+                  </Button>
+                ) : null}
+                <Button aria-label="Cancel queued message" className="max-md:size-11" onClick={() => props.onCancel(message.runId)} size="icon-xs" variant="ghost-muted">
+                  <XIcon />
                 </Button>
-              ) : null}
-              <Button aria-label="Cancel queued message" className="max-md:size-11" onClick={() => props.onCancel(message.runId)} size="icon-xs" variant="ghost-muted">
-                <XIcon />
-              </Button>
-            </div>
-          ))}
+              </div>
+            );
+          })}
         </div>
       ) : null}
     </div>

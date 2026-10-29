@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { claimForGrant, claimForUser, resetApprovalClaims } from "./approvalClaims";
+import { claimForGrant, claimForUser, heldByGrant, resetApprovalClaims } from "./approvalClaims";
 
 /** A localStorage stand-in shared by "tabs" (each tab has its own in-memory claims: reset between them). */
 function memoryStorage() {
@@ -54,5 +54,18 @@ describe("approval claims across tabs (RC3-08: a session edit grant answers each
   it("works without storage (this tab still answers once)", () => {
     expect(claimForGrant("env", "r1", 1_000, null)).toBe(true);
     expect(claimForGrant("env", "r1", 1_001, null)).toBe(false);
+  });
+
+  it("heldByGrant (Deny and send): true for a fresh grant claim here or in another tab, never for a user's or a stale one", () => {
+    const storage = memoryStorage();
+    expect(heldByGrant("env", "r1", 1_000, storage)).toBe(false);
+    claimForGrant("env", "r1", 1_000, storage);
+    expect(heldByGrant("env", "r1", 1_001, storage)).toBe(true);
+    resetApprovalClaims();
+    expect(heldByGrant("env", "r1", 1_002, storage)).toBe(true);
+    expect(heldByGrant("env", "r1", 1_000 + 2 * 60_000, storage)).toBe(false);
+    claimForUser("env", "r2", 2_000, storage);
+    resetApprovalClaims();
+    expect(heldByGrant("env", "r2", 2_001, storage)).toBe(false);
   });
 });

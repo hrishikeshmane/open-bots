@@ -15,8 +15,8 @@ import { TokenStore } from "@t3tools/client-runtime/authorization";
 import {
   ConnectionTransientError,
   CredentialStore,
-  GitHubRoutingPermissions,
-  makeGitHubRoutingPermissions,
+  PullRequestRoutingPermissions,
+  makePullRequestRoutingPermissions,
   ProfileStore,
 } from "@t3tools/client-runtime/connection";
 import {
@@ -117,25 +117,25 @@ function targetError(
 
 /** The in-memory orchestration cache (see the module comment). */
 const memoryEnvironmentCache = Persistence.EnvironmentCacheStore.of({
-  loadShell: () => Effect.succeedNone,
-  saveShell: () => Effect.void,
-  loadThread: () => Effect.succeedNone,
-  saveThread: () => Effect.void,
-  removeThread: () => Effect.void,
-  loadServerConfig: () => Effect.succeedNone,
-  saveServerConfig: () => Effect.void,
-  loadVcsRefs: () => Effect.succeedNone,
-  saveVcsRefs: () => Effect.void,
-  removeVcsRefs: () => Effect.void,
-  clearVcsRefs: () => Effect.void,
-  clear: () => Effect.void,
+  loadShell: Effect.fn("Persistence.EnvironmentCacheStore.loadShell")(() => Effect.succeedNone),
+  saveShell: Effect.fn("Persistence.EnvironmentCacheStore.saveShell")(() => Effect.void),
+  loadThread: Effect.fn("Persistence.EnvironmentCacheStore.loadThread")(() => Effect.succeedNone),
+  saveThread: Effect.fn("Persistence.EnvironmentCacheStore.saveThread")(() => Effect.void),
+  removeThread: Effect.fn("Persistence.EnvironmentCacheStore.removeThread")(() => Effect.void),
+  loadServerConfig: Effect.fn("Persistence.EnvironmentCacheStore.loadServerConfig")(() => Effect.succeedNone),
+  saveServerConfig: Effect.fn("Persistence.EnvironmentCacheStore.saveServerConfig")(() => Effect.void),
+  loadVcsRefs: Effect.fn("Persistence.EnvironmentCacheStore.loadVcsRefs")(() => Effect.succeedNone),
+  saveVcsRefs: Effect.fn("Persistence.EnvironmentCacheStore.saveVcsRefs")(() => Effect.void),
+  removeVcsRefs: Effect.fn("Persistence.EnvironmentCacheStore.removeVcsRefs")(() => Effect.void),
+  clearVcsRefs: Effect.fn("Persistence.EnvironmentCacheStore.clearVcsRefs")(() => Effect.void),
+  clear: Effect.fn("Persistence.EnvironmentCacheStore.clear")(() => Effect.void),
 });
 
 export const layerWithStorage = (storage: KeyValueStorage) =>
   Layer.effectContext(
     Effect.gen(function* () {
       const catalog = yield* makeCatalogStore(storage);
-      const githubRoutingPermissions = yield* makeGitHubRoutingPermissions({
+      const githubRoutingPermissions = yield* makePullRequestRoutingPermissions({
         read: catalog.read.pipe(Effect.map((document) => document.githubRoutingPermissions ?? [])),
         write: (githubRoutingPermissions) => catalog.update((document) => ({ ...document, githubRoutingPermissions })),
       });
@@ -150,22 +150,26 @@ export const layerWithStorage = (storage: KeyValueStorage) =>
         ),
       });
       const registrationStore = Persistence.ConnectionRegistrationStore.of({
-        register: (registration, routes) =>
+        register: Effect.fn("Persistence.ConnectionRegistrationStore.register")((registration, routes) =>
           catalog
             .update((document) => registerConnectionInCatalog(document, registration, routes))
             .pipe(Effect.mapError((error) => targetError("register-connection", error))),
-        setRoutes: (environmentId, routes) =>
+        ),
+        setRoutes: Effect.fn("Persistence.ConnectionRegistrationStore.setRoutes")((environmentId, routes) =>
           catalog
             .update((document) => setRoutesInCatalog(document, environmentId, routes))
             .pipe(Effect.mapError((error) => targetError("set-connection-routes", error))),
-        remove: (environmentId) =>
+        ),
+        remove: Effect.fn("Persistence.ConnectionRegistrationStore.remove")((environmentId) =>
           catalog
             .update((document) => removeConnectionFromCatalog(document, environmentId))
             .pipe(Effect.mapError((error) => targetError("remove-connection", error))),
-        setEnabled: (environmentId, enabled) =>
+        ),
+        setEnabled: Effect.fn("Persistence.ConnectionRegistrationStore.setEnabled")((environmentId, enabled) =>
           catalog
             .update((document) => setConnectionEnabledInCatalog(document, environmentId, enabled))
             .pipe(Effect.mapError((error) => targetError("set-connection-enabled", error))),
+        ),
       });
       const profileStore = ProfileStore.make({
         get: (connectionId) =>
@@ -218,7 +222,7 @@ export const layerWithStorage = (storage: KeyValueStorage) =>
           })),
       });
       return Context.make(Persistence.ConnectionTargetStore, targetStore).pipe(
-        Context.add(GitHubRoutingPermissions, githubRoutingPermissions),
+        Context.add(PullRequestRoutingPermissions, githubRoutingPermissions),
         Context.add(Persistence.ConnectionRegistrationStore, registrationStore),
         Context.add(ProfileStore.ConnectionProfileStore, profileStore),
         Context.add(CredentialStore.ConnectionCredentialStore, credentialStore),

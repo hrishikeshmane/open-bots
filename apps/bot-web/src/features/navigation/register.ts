@@ -9,6 +9,7 @@ export default defineFeature({
       title: "Open command palette",
       group: "Navigation",
       shortcut: "mod+k",
+      inModal: true,
       run: ({ shell }) => shell.openPalette(),
     },
     {

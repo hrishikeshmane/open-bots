@@ -44,7 +44,7 @@ import { ADMITTED_SIGNALS, auditSessions, configuredOptInServers, discoverConfig
 import { dropInvalidPreservedSettings, VALIDATED_KEYS } from "./settingsShape.mjs";
 import { AGENT_RULE_NAME, discoverHostAgents, discoverHostSkills, discoverNestedBotSkills, hostMemoryExcludes, SKILL_OVERRIDE_VALUES } from "./hostContext.mjs";
 import { botsPath, botsPathReadAllowed, botsPathWriteDenied, botsProviderEnvironment, botsSandboxSupport, sandboxToolsBin } from "./sandbox.mjs";
-import { agentBrowserStatus, builtInInstanceHomes, builtInInstancesStatus, readT3Settings, textGenerationStatus } from "../t3Settings.mjs";
+import { agentBrowserStatus, builtInInstanceHomes, builtInInstancesStatus, pinnedSettingsStatus, readT3Settings, textGenerationStatus } from "../t3Settings.mjs";
 import { claudeComputerRules, computerRoot, ensureComputerRoot, NO_COMPUTER_RULES } from "../computer/enable.mjs";
 import { claudeToolRule, COMPUTER_SERVER, CONFIRM } from "../computer/tools.mjs";
 
@@ -254,27 +254,21 @@ export const CLAUDE_SHARED_DATA_FILES = Object.freeze(["history.jsonl", ".claude
 export const AGENT_TOOL_DENY = Object.freeze(["Agent", "Workflow"]);
 
 /**
- * T3's preview browser tools, by bare name (every `preview_*` tool but `preview_upload`, listed
- * with the host-path tools, and `t3_preview_*`): denied in the MVP (T3_DENIED_TOOLS, §11e).
+ * T3's preview browser tools, by bare name (every `preview_*` tool but `preview_act`, listed
+ * with the host-path tools for its `upload` action, and `t3_preview_*`): denied in the MVP
+ * (T3_DENIED_TOOLS, §11e).
  */
 export const T3_BROWSER_TOOLS = Object.freeze([
   "preview_open",
   "preview_navigate",
-  "preview_click",
   "preview_dialog",
-  "preview_drag",
   "preview_evaluate",
-  "preview_hover",
-  "preview_press",
   "preview_recording_start",
   "preview_recording_stop",
   "preview_resize",
-  "preview_scroll",
-  "preview_select",
   "preview_set_appearance",
   "preview_snapshot",
   "preview_status",
-  "preview_type",
   "preview_wait_for",
   "t3_preview_list",
   "t3_preview_close",
@@ -301,39 +295,45 @@ export const T3_DENIED_TOOLS = [
   "t3_thread_launch",
   "create_threads",
   "schedule_task",
-  "update_scheduled_task",
   "delete_scheduled_task",
   "list_scheduled_tasks",
   "run_scheduled_task_now",
   "delegate_task",
-  "t3_thread_fork",
   "t3_worktree_handoff",
   "task_status",
   "task_cancel",
   "orchestrator_capabilities",
+  // Holds this thread in Working while a background task runs (Claude only). Harmless on its own
+  // (it names task ids, starts and stops nothing), but a Bot's turn state is the launcher's to keep,
+  // and it is no use without delegate_task and the task tools, which are denied.
+  "t3_background_wait",
+  // Linked environments (the user's other machines): list them, link one through a card, forget one.
+  // A Bot must never reach or link another machine; the list shows the user's machines. The allowed
+  // t3_environment_read also takes an `environmentId` and reads a LINKED machine (its label,
+  // version, platform, writing instructions): the launcher keeps linkedEnvironmentsEnabled off
+  // (t3Settings.mjs PINNED_OFF_SETTINGS), so this server has no links for it to follow.
+  "t3_environment_links",
+  "t3_environment_link",
+  "t3_environment_unlink",
   // Sends to any thread (optional threadId), with its upload pair.
   "t3_thread_send_attachments",
   "t3_attachment_prepare_upload",
   "t3_attachment_discard",
-  // Approval cards (its own or another thread's): answering them would defeat Supervised; reading
-  // them shows what every other Bot is waiting for.
-  "t3_pending_request_respond",
-  "t3_pending_request_list",
-  "t3_pending_request_read",
+  // Pending questions (its own or another thread's; list, read, respond in one tool): answering
+  // another Bot's would steer its chat, and reading them shows what every other Bot is waiting for.
+  "t3_pending_request",
   // Its thread's provider, model or runtime mode (e.g. the user's ~/.claude instance), and preferences.
   "t3_thread_configure",
-  "t3_thread_configuration",
   "t3_environment_preferences_update",
+  // Fork a thread, merge one back into another, or read its transfers: other chats' context.
+  "t3_thread_transfer",
   // Reads of other threads and projects: every Bot's chat and folder layout, in one environment.
   "t3_thread_list",
   "t3_thread_read",
   "t3_thread_search",
   "t3_thread_wait",
-  "t3_thread_transfers",
   "t3_project_list",
   "t3_project_read",
-  "t3_queue_list",
-  "t3_queue_read",
   "t3_worktree_status",
   "t3_worktree_list",
   // Changes to other projects, threads and queues: the user's, through bot-web (they asked before RC-07).
@@ -344,12 +344,9 @@ export const T3_DENIED_TOOLS = [
   "t3_thread_update",
   "t3_thread_organize",
   "t3_thread_interrupt",
-  "t3_thread_merge_back",
-  "t3_queue_cancel",
-  "t3_queue_edit",
-  "t3_queue_promote_to_steer",
-  "t3_queue_reorder",
   "t3_workflow_stop",
+  // Any thread's queued messages: list and read, and edit, cancel, reorder or steer with one.
+  "t3_queue",
   // Pull requests (a Bot folder is never a git checkout).
   "link_pull_request",
   "unlink_pull_request",
@@ -359,12 +356,13 @@ export const T3_DENIED_TOOLS = [
   "write_pull_request_guides",
   "read_pull_request_guide",
   // T3's SERVER reads host files these name, unsandboxed, past every read deny (security review of
-  // fix/host-secrets-titles): `preview_upload` hands any absolute paths to a page (one approved card
+  // fix/host-secrets-titles): `preview_act`'s `upload` (formerly `preview_upload`; it also clicks,
+  // types, drags and scrolls in a tab) hands any absolute paths to a page (one approved card
   // could push ~/.aws/credentials, ~/.codex/auth.json or the Executor key into a site), and
   // `html_preview`/`html_render` inline every absolute image path in the page (any image or SVG the
   // user can read, wherever it is; html_preview returns its screenshot and console to the model, and
   // a rendered page may send what it inlined to a remote host).
-  "preview_upload",
+  "preview_act",
   "html_preview",
   "html_render",
   // T3's preview browser (the Bot's "computer"): a tab an agent opens runs in the profile the last
@@ -395,7 +393,8 @@ export const T3_ASK_TOOLS = [].map(t3);
 
 /**
  * The only T3 tool that runs with no card (T3 pre-approves its own tools and no rule names it):
- * `t3_environment_read`, this server's identity and preferences, read-only; it is also the probe
+ * `t3_environment_read`, this server's identity and preferences, read-only (with an
+ * `environmentId` it reads a linked machine, and the launcher keeps links off: PINNED_OFF_SETTINGS); it is also the probe
  * `verify:bots-permissions` (c) puts on ask for its one real turn. `request_secret` is denied: the
  * secretRef it returns is only taken by schedule_task, which Bots can't call.
  */
@@ -1637,6 +1636,8 @@ export function botsProviderInfo(paths, { env = process.env } = {}) {
      * §11e), plus T3's own `enableAgentBrowserAccess` as its settings.json has it (`agentBrowserStatus`).
      */
     agentBrowser: { allowed: false, ...agentBrowserStatus(t3Settings) },
+    /** T3's linked environments and guest sharing, which the launcher keeps off (`pinnedSettingsStatus`): `on` lists any that are on. */
+    pinnedOff: pinnedSettingsStatus(t3Settings),
     /**
      * T3's built-in `codex` and `claudeAgent` instances (`builtInInstancesStatus`): the launcher keeps
      * them off, each on an empty home of its own, so nothing in OpenBots' T3 runs on the user's own

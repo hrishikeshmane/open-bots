@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/components/WorkspacePageContainer.tsx @ 88d104a35f by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/WorkspacePageContainer.tsx @ 9e09926d97 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import type { ComponentPropsWithoutRef } from "react";
 

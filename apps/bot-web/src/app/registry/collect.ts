@@ -8,6 +8,7 @@ import type {
   SidebarSection,
   SidebarSlot,
   ToolbarItem,
+  MainHost,
 } from "./types";
 
 export interface Registry {
@@ -18,6 +19,7 @@ export interface Registry {
   readonly toolbar: Readonly<Record<ToolbarItem["area"], ReadonlyArray<ToolbarItem>>>;
   readonly paletteSources: ReadonlyArray<PaletteSource>;
   readonly overlays: ReadonlyArray<Overlay>;
+  readonly mainHosts: ReadonlyArray<MainHost>;
 }
 
 export class RegistryError extends Error {
@@ -71,6 +73,8 @@ export function collectFeatures(
   assertUnique("toolbar item", toolbar.map((item) => item.id));
   assertUnique("palette source", paletteSources.map((source) => source.id));
   assertUnique("overlay", overlays.map((overlay) => overlay.id));
+  const mainHosts = features.flatMap((feature) => feature.mainHosts ?? []);
+  assertUnique("main host path", mainHosts.map((host) => host.path));
   // Two commands on one key would race; the first registered would win silently.
   // A sequence ("g h") also clashes with a shortcut that is its prefix ("g", "g h j").
   const chords = new Map<string, string>();
@@ -95,12 +99,13 @@ export function collectFeatures(
   const area = (name: ToolbarItem["area"]) => toolbar.filter((item) => item.area === name).toSorted(byOrder);
   return {
     features,
-    sidebar: { top: slot("top"), main: slot("main"), footer: slot("footer"), settings: slot("settings") },
+    sidebar: { top: slot("top"), main: slot("main"), footer: slot("footer") },
     details: details.toSorted(byOrder),
     commands,
     toolbar: { start: area("start"), end: area("end") },
     paletteSources,
     overlays,
+    mainHosts,
   };
 }
 

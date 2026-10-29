@@ -11,6 +11,7 @@ import type { ThreadChatView } from "@open-bots/t3-adapter/types";
 import { useRouterState } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
+import { useInBackground } from "../../app/shell/BackgroundChat";
 import { scrollToLinkedMessage } from "../../lib/cards";
 import { isChatPath, messageIdFromHash, withoutMessageHash } from "../../lib/messageLink";
 import type { FeedHandle } from "./Feed";
@@ -35,7 +36,9 @@ export function useMessageLink(input: {
   const { chat, rows, feed } = input;
   const ownSlug = input.own?.slug ?? null;
   const ownThread = input.own?.threadId ?? null;
-  const ownHash = () => (ownSlug === null || isChatPath(window.location.pathname, { slug: ownSlug, threadId: ownThread }) ? messageIdFromHash(window.location.hash) : null);
+  // Under the Settings modal the address is /settings#<section>: never this chat's link.
+  const background = useInBackground();
+  const ownHash = () => (background ? null : ownSlug === null || isChatPath(window.location.pathname, { slug: ownSlug, threadId: ownThread }) ? messageIdFromHash(window.location.hash) : null);
   // The router's hash: a link opened in place (the Library, a pasted address) changes it too.
   const routerHash = useRouterState({ select: (state) => state.location.hash });
   const [target, setTarget] = useState<string | null>(ownHash);
@@ -61,7 +64,7 @@ export function useMessageLink(input: {
     };
     // ownHash reads only the slug and thread.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routerHash, ownSlug, ownThread]);
+  }, [routerHash, ownSlug, ownThread, background]);
   const live = chat !== null && chat.sync.status === "live";
   const hasMore = chat?.history.hasMore === true;
   const loading = chat?.history.loading === true;

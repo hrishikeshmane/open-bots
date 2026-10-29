@@ -10,7 +10,7 @@ hosts, other ports, other state dirs, paired browsers, and a full removal.
 | --- | --- |
 | **Computer** | Linux x64, tested on Amazon Linux 2 and newer. There's no Mac or Windows install yet: from a Mac, [connect](#from-your-laptop) to a Linux machine. |
 | **Apps** (optional) | Connected apps need glibc 2.35 or newer. An older system says so (Amazon Linux 2 has 2.26). |
-| **Node** | Node 24.13.1 or newer (`npx` comes with it); from a checkout, git too. The chat server brings its own runtime. |
+| **Node** | Node 24.13.1 or newer (`npx` comes with it). The chat server brings its own runtime. From a checkout: Node 26.12.1 and git. |
 | **Claude** | [Claude Code](https://code.claude.com/) installed (`claude` on your `PATH`), and any Claude plan that includes Claude Code (for example Pro or Max), an Anthropic API key, or Amazon Bedrock. |
 | **Codex** (optional) | For Codex Bots: the Codex CLI (`codex` on your `PATH`) and a ChatGPT plan that includes Codex. |
 | **Usage** | Bots and their routines use your plan's usage, like your own sessions do. Bots sign in on their own; your `~/.claude` and `~/.codex` are never used. |

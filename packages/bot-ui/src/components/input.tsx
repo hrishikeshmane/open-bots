@@ -1,7 +1,5 @@
-// Copied from T3 Code apps/web/src/components/ui/input.tsx @ 88d104a35f by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/input.tsx @ 9e09926d97 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
-"use client";
-
 import { Input as InputPrimitive } from "@base-ui/react/input";
 import type * as React from "react";
 

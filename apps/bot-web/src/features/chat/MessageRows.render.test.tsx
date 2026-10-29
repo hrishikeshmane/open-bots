@@ -33,6 +33,7 @@ const user = (id: string, text: string, at = "2026-10-16T14:14:00.000Z"): BotFee
   at,
   steered: false,
   attribution: null,
+  sender: null,
   local: null,
   error: null,
 });
@@ -58,6 +59,7 @@ describe("message actions", () => {
     dismiss: noop,
     answerSecret: noop,
     toggleRun: () => {},
+    loadWork: async () => null,
     retryLocal: () => {},
     discardLocal: () => {},
     sentAt: null,
@@ -171,12 +173,71 @@ describe("message actions", () => {
 
   it("offers Send again and Edit only on your own messages without images", async () => {
     const withImage = { ...user("1", "Look at this"), attachments: [{ id: "a", type: "image", name: "x.png", mimeType: "image/png", sizeBytes: 1 }] } as BotFeedRow;
-    const fromAgent = { ...user("2", "From elsewhere"), attribution: "Sent by another agent" } as BotFeedRow;
+    const fromAgent = { ...user("2", "From elsewhere"), attribution: "Sent by another agent", sender: "agent" } as BotFeedRow;
     await render([withImage, fromAgent, user("3", "Mine")]);
     expect(within("user:1").querySelector("[data-testid=message-send-again]")).toBeNull();
     expect(within("user:2").querySelector("[data-testid=message-send-again]")).toBeNull();
     expect(within("user:3").querySelector("[data-testid=message-send-again]")).not.toBeNull();
     expect(within("user:3").querySelector("[data-testid=message-edit]")).not.toBeNull();
+  });
+
+  it("quotes another agent's or the server's message under their name, never as yours (research 29 WP12)", async () => {
+    const fromAgent = { ...user("2", '<handoff-5b1e09aa from="Chief">\nFrom elsewhere\n<task-5b1e09aa>Draft it</task-5b1e09aa>'), attribution: "Sent by another agent", sender: "agent" } as BotFeedRow;
+    const fromServer = { ...user("4", "Scheduled"), attribution: "Sent by the server", sender: "server" } as BotFeedRow;
+    await render([user("1", "Mine"), fromAgent, fromServer]);
+    for (const [key, author] of [["user:1", "You"], ["user:2", "Another agent"], ["user:4", "The server"]] as const) {
+      calls.quote.mockClear();
+      await click(within(key).querySelector("[data-testid=message-quote]"));
+      expect(calls.quote).toHaveBeenCalledWith(expect.objectContaining({ author }));
+    }
+    // Another agent's whole message, never its envelope's tags (review r1 #2: not just the first line).
+    calls.quote.mockClear();
+    await click(within("user:2").querySelector("[data-testid=message-quote]"));
+    expect(calls.quote).toHaveBeenCalledWith(expect.objectContaining({ text: "From elsewhere Draft it" }));
+    const writes: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void writes.push(text) } });
+    await click(within("user:2").querySelector("[data-testid=message-copy]"));
+    expect(writes).toEqual(["From elsewhere\nDraft it"]);
+  });
+
+  it("folds another agent's message to one line; its words (never its tags) show on a tap (review r1 #3)", async () => {
+    const envelope = '<handoff-5b1e09aa from="Chief">\nA handoff from Chief.\n<task-5b1e09aa>Draft the reply to Dana</task-5b1e09aa>\n</handoff-5b1e09aa>';
+    const fromAgent = { ...user("2", envelope), attribution: "Sent by another agent", sender: "agent" } as BotFeedRow;
+    const fromServer = { ...user("4", "Scheduled"), attribution: "Sent by the server", sender: "server" } as BotFeedRow;
+    await render([user("1", "Mine"), fromAgent, fromServer]);
+    const row = within("user:2");
+    expect(row.textContent).not.toContain("<handoff-");
+    const header = row.querySelector<HTMLButtonElement>("[data-testid=folded-message-header]")!;
+    expect(header.textContent).toBe("Sent by another agent: Another agent sent a message");
+    expect(header.querySelector(".sr-only")?.textContent).toBe("Sent by another agent: ");
+    expect(header.getAttribute("aria-expanded")).toBe("false");
+    const body = row.querySelector<HTMLElement>(`#${CSS.escape(header.getAttribute("aria-controls")!)}`)!;
+    expect(body.hidden).toBe(true);
+    // The fold says who sent it: no second "Sent by another agent" line above the bubble.
+    expect([...row.querySelectorAll("span")].filter((span) => span.textContent === "Sent by another agent")).toHaveLength(0);
+    await click(header);
+    expect(header.getAttribute("aria-expanded")).toBe("true");
+    expect(body.hidden).toBe(false);
+    expect(body.textContent).toContain("A handoff from Chief.\nDraft the reply to Dana");
+    expect(row.textContent).not.toContain("<handoff-");
+    await click(header);
+    expect(body.hidden).toBe(true);
+    // Find opens it at once (flushSync), so the match it scrolls to has a real box.
+    act(() => {
+      row.querySelector("[data-folded]")!.dispatchEvent(new CustomEvent("openbots:expand"));
+    });
+    expect(body.hidden).toBe(false);
+    // Yours and the server's stay open bubbles; a peer bubble never folds (simplify-v04 #8).
+    expect(within("user:1").querySelector("[data-testid=folded-message-header]")).toBeNull();
+    expect(within("user:4").querySelector("[data-testid=folded-message-header]")).toBeNull();
+  });
+
+  it("folds a long message from another agent behind Show more once it is open", async () => {
+    const long = Array.from({ length: 60 }, (_, index) => `Line ${index + 1} of the notes`).join("\n");
+    await render([{ ...user("2", long), attribution: "Sent by another agent", sender: "agent" } as BotFeedRow]);
+    const row = within("user:2");
+    await click(row.querySelector("[data-testid=folded-message-header]"));
+    expect(row.querySelector("[data-testid=user-message-more]")?.textContent).toBe("Show more");
   });
 
   it("offers no Send again or Edit while the chat can't send", async () => {

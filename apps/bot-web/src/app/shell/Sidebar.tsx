@@ -1,5 +1,4 @@
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { useLocation } from "@tanstack/react-router";
 
 import { registry } from "../../features";
 import { useShell } from "./ShellContext";
@@ -12,13 +11,11 @@ import { SidebarHeader } from "./Toolbar";
  *   top     under the brand row (e.g. "new Bot")
  *   main    the scrolling list (roster sections, T3 threads…)
  *   footer  pinned to the bottom (connection, account, settings)
- *   settings  on /settings, in place of top and main (desktop/tablet: the settings nav)
+ * Settings opens as a modal over it (its nav is the modal's), so the roster never swaps out.
  */
 export function Sidebar() {
   const { mode } = useShell();
   const phone = mode === "phone";
-  const onSettings = useLocation({ select: (location) => location.pathname === "/settings" });
-  const swapped = onSettings && !phone && registry.sidebar.settings.length > 0;
   return (
     <nav
       aria-label="Roster"
@@ -29,13 +26,11 @@ export function Sidebar() {
       data-testid="sidebar"
     >
       <SidebarHeader />
-      {swapped
-        ? null
-        : registry.sidebar.top.map((section) => (
-            <section.component key={section.id} />
-          ))}
+      {registry.sidebar.top.map((section) => (
+        <section.component key={section.id} />
+      ))}
       <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", phone ? "mt-2 px-2" : "mt-3")}>
-        {(swapped ? registry.sidebar.settings : registry.sidebar.main).map((section) => (
+        {registry.sidebar.main.map((section) => (
           <section.component key={section.id} />
         ))}
       </div>

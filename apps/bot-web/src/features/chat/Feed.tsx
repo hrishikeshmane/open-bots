@@ -142,7 +142,7 @@ function WaitingLine(props: { readonly createdAt: string | null | undefined; rea
   );
 }
 
-export type RowController = Pick<ChatController, "respond" | "respondEdited" | "answer" | "dismiss" | "answerSecret" | "toggleRun" | "retryLocal" | "discardLocal" | "retryFullInput" | "stop" | "alwaysAllow">;
+export type RowController = Pick<ChatController, "respond" | "respondEdited" | "answer" | "dismiss" | "answerSecret" | "toggleRun" | "loadWork" | "retryLocal" | "discardLocal" | "retryFullInput" | "stop" | "alwaysAllow">;
 type FullFetch = ChatController["fullFetch"];
 export const NO_FETCH: FullFetch = new Map();
 
@@ -266,8 +266,12 @@ function stepSummary(steps: Extract<BotFeedRow, { kind: "steps" }>["steps"]): st
 export function foldSummary(steps: Extract<BotFeedRow, { kind: "worked" }>["steps"]): string | null {
   const work = steps.filter((step) => step.icon !== "thought");
   if (work.length === 0) return null;
-  if (work.length === 1) return [work[0]!.app?.label, work[0]!.label, work[0]!.mono].filter(Boolean).join(" ");
-  return stepSummary(work);
+  const said = work.length === 1 ? [work[0]!.app?.label, work[0]!.label, work[0]!.mono].filter(Boolean).join(" ") : stepSummary(work);
+  // A long chat's collapsed group (#26240) shows only its first step until loaded: say the rest.
+  const more = work.reduce((sum, step) => sum + (step.deferred?.more ?? 0), 0);
+  if (more === 0) return said;
+  const rest = `${more.toLocaleString()} more ${more === 1 ? "step" : "steps"}`;
+  return said ? `${said} and ${rest}` : rest;
 }
 
 export const FeedRowView = memo(function FeedRowView(props: {
@@ -325,6 +329,7 @@ export const FeedRowView = memo(function FeedRowView(props: {
           id={row.runId ? `steps-${row.runId}` : undefined}
           // A browser step's screenshot, from the Bot's computer (only a Bot's chat has one).
           renderShot={props.actions.botSlug ? (shot) => <ComputerShot botSlug={props.actions.botSlug!} name={shot} /> : undefined}
+          onLoadMore={controller.loadWork}
           steps={row.steps}
           summary={row.inFold ? null : stepSummary(row.steps)}
         />,
@@ -518,10 +523,10 @@ export function Feed(props: {
       return true;
     });
   }, [sourceRows, apps]);
-  const { respond, respondEdited, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, sentAt, sentHere, fullFetch, retryFullInput, stop, alwaysAllow, ruleOffers } = controller;
+  const { respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, sentAt, sentHere, fullFetch, retryFullInput, stop, alwaysAllow, ruleOffers } = controller;
   const handlers = useMemo(
-    () => ({ respond, respondEdited, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow }),
-    [respond, respondEdited, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow],
+    () => ({ respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow }),
+    [respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow],
   );
   const approvalInputs = useMemo(() => [fullFetch, ruleOffers] as const, [fullFetch, ruleOffers]);
   // One element per row object (rowElements.ts): a streamed update makes only the changed row's.

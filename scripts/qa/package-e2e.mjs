@@ -105,6 +105,8 @@ if (only.has("sums")) {
   const carriedPin = fs.readFileSync(path.join(pkg, "t3-pin.json"), "utf8");
   check("the server is pinned exactly: the repo's t3-pin.json, in SHA256SUMS, and no npm dependency", carriedPin === fs.readFileSync(path.join(repoRoot, "t3-pin.json"), "utf8") && lines.some((line) => line.endsWith("  t3-pin.json")) && manifest.dependencies === undefined, repoPin.tag);
   check("no server bytes in the package", !lines.some((line) => /node_modules|\.tar\.gz$|(^|\s)t3$/.test(line)), `${lines.length} files`);
+  // The public release names its licence and the third-party notices its web app carries (T3 Code's copies, Ionic, Inter).
+  check("the package carries LICENSE and NOTICES.md (src/notices/, in SHA256SUMS)", ["LICENSE", "NOTICES.md"].every((name) => lines.some((line) => line.endsWith(`  src/notices/${name}`)) && fs.readFileSync(path.join(pkg, "src", "notices", name), "utf8") === fs.readFileSync(path.join(repoRoot, name), "utf8")));
   check("no fake agent, tests or source maps in the package", !lines.some((line) => /fake-agent|\/test\/|\.map$|\.ts$/.test(line)));
   const { PREBUILT_SANDBOX_TOOLS } = await import(new URL(`file://${path.join(pkg, "src", "prebuiltTools.mjs")}`).href);
   const carried = Object.entries(PREBUILT_SANDBOX_TOOLS.x64.tools).every(([name, pin]) => lines.includes(`${pin.sha256}  sandbox-tools/linux-x64/${name}`));

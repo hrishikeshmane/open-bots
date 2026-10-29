@@ -156,7 +156,11 @@ function settingsState() {
     groupRows,
     folds: folds.map((fold) => fold.getAttribute("data-testid")),
     nav: [...document.querySelectorAll("[data-testid=settings-nav-item]")].filter(vis).map((item) => item.getAttribute("data-section")),
-    sidebarNav: vis(document.querySelector("[data-testid=sidebar] [data-testid=settings-nav]")),
+    // Settings is a modal over the app (research 29 WP6): its nav is the modal's left column, the
+    // roster stays where it was behind it, and there is no Back.
+    modalNav: vis(document.querySelector("[data-app-modal] [data-testid=settings-nav]")),
+    modal: vis(document.querySelector("[data-app-modal]")),
+    back: [...(document.querySelector("[data-app-modal]")?.querySelectorAll("a, button") ?? [])].some((element) => /^\s*back\s*$/i.test(element.textContent ?? "") || element.getAttribute("aria-label") === "Back"),
     roster: vis(document.querySelector("[data-testid=sidebar] [data-testid=roster]")),
     theme: [...(page?.querySelectorAll("[data-testid=appearance-control]") ?? [])].length,
     readiness: [...(page?.querySelectorAll("[data-testid=fold-diagnostics], [data-testid=settings-readiness], [data-testid=readiness]") ?? [])].length,
@@ -847,13 +851,13 @@ try {
   );
   check("S6: …the one the rule sent says so: 'Allowed by your rule (Chief of Staff → Inbox Triage)'", inboxPeers.some((peer) => (peer.consent ?? "").startsWith("Allowed by your rule (Chief of Staff → Inbox Triage)")), inboxPeers.map((peer) => peer.consent));
 
-  // ---- M5 part B: the setup wizard, New Bot in one tap, Settings in seven sections ------------------
+  // ---- M5 part B: the setup wizard, New Bot in one tap, Settings in eight sections ------------------
   const sstate = (label: string) => json(label, `return (${settingsState.toString()})();`);
   const wstate = (label: string) => json(label, `return (${wizardState.toString()})();`);
   const countIn = (label: string, root: string | null, full = false) => json(label, `return (${countAtoms.toString()})(${JSON.stringify(root)}, ${full});`);
-  const SECTION_IDS = ["general", "providers", "notifications", "phone", "safety", "advanced", "about"];
+  const SECTION_IDS = ["general", "providers", "notifications", "channels", "phone", "safety", "advanced", "about"];
   const sectionSteps = (width: number) =>
-    SECTION_IDS.flatMap((id) => [{ goto: `${web}/settings#${id}` }, { waitFor: "[data-testid=settings]" }, ...dark, { sleep: 1_200 }, sstate(`settings-${id}-${width}`), countIn(`count:settings-${id}-${width}`, "[data-testid=main-pane]", true), ...shots(`m5b-settings-${id}-${width}`)]);
+    SECTION_IDS.flatMap((id) => [{ goto: `${web}/settings#${id}` }, { waitFor: "[data-testid=settings]" }, ...dark, { sleep: 1_200 }, sstate(`settings-${id}-${width}`), countIn(`count:settings-${id}-${width}`, "[data-app-modal]", true), ...shots(`m5b-settings-${id}-${width}`)]);
   const m5b = browse("m5b", [
     // 7. Setup: the wizard (here the sandbox is red, so it shows), or straight to a Bot when nothing blocks.
     { goto: `${web}/welcome` },
@@ -930,7 +934,7 @@ try {
     waitUntil("location.pathname === '/' && !document.querySelector('[data-testid=roster-row][data-slug=research-analyst-2]') && !!document.querySelector('[data-testid=roster-row][data-slug=research-analyst]')", 40_000),
     { sleep: 800 },
     json("undone", "return { path: location.pathname, rows: [...document.querySelectorAll('[data-testid=roster-row]')].map((r) => r.getAttribute('data-slug')) };"),
-    // 9. Settings: seven sections at 1440 and 390 (Providers since 2026-10-20).
+    // 9. Settings: eight sections at 1440 and 390 (Providers since 2026-10-20).
     ...sectionSteps(1440),
     { viewport: [390, 844] },
     ...sectionSteps(390),
@@ -998,8 +1002,8 @@ try {
   say(`settings rows per section (1440/390): ${rowsTable}`);
   fs.writeFileSync(path.join(out, "settings-rows.json"), JSON.stringify(Object.fromEntries(SECTION_IDS.map((id, index) => [id, { 1440: sections1440[index], 390: sections390[index] }])), null, 2));
   check("9: each section opens by its #hash", sections1440.every((entry, index) => entry?.section === SECTION_IDS[index]), sections1440.map((entry) => entry?.section));
-  check("9: at 1440 the sidebar lists the seven sections in place of the roster", sections1440.every((entry) => entry?.sidebarNav === true && entry.roster === false && entry.nav.length === SECTION_IDS.length), sections1440.map((entry) => entry && { nav: entry.nav, roster: entry.roster }));
-  check("9: at 390 the seven sections are chips", sections390.every((entry) => entry?.nav.length === SECTION_IDS.length), sections390.map((entry) => entry?.nav));
+  check("9: at 1440 Settings is a modal whose left column lists the sections, over the roster, with no Back", sections1440.every((entry) => entry?.modal === true && entry.modalNav === true && entry.back === false && entry.nav.length === SECTION_IDS.length), sections1440.map((entry) => entry && { modal: entry.modal, nav: entry.nav, back: entry.back }));
+  check("9: at 390 Settings is full screen with the sections as chips, no Back", sections390.every((entry) => entry?.modal === true && entry.modalNav === false && entry.back === false && entry.nav.length === SECTION_IDS.length), sections390.map((entry) => entry && { nav: entry.nav, back: entry.back }));
   check("9: at most 10 rows per section before a fold (1440 and 390)", [...sections1440, ...sections390].every((entry) => entry !== null && entry.rows <= 10), rowsTable);
   check("9: the theme appears once in Settings (General), readiness once (Advanced › Diagnostics)", sections1440.reduce((sum, entry) => sum + (entry?.theme ?? 0), 0) === 1 && sections1440[0]?.theme === 1 && sections1440.reduce((sum, entry) => sum + (entry?.readiness ?? 0), 0) === 1 && (sections1440[SECTION_IDS.indexOf("advanced")]?.readiness ?? 0) === 1, sections1440.map((entry) => entry && { theme: entry.theme, readiness: entry.readiness }));
   check("9: no shortcut list and no locked runtime row", sections1440.every((entry) => entry !== null && !entry.shortcuts && !entry.runtimeRow));

@@ -30,8 +30,10 @@ import {
   WsRpcGroup,
 } from "@t3tools/contracts";
 import * as Data from "effect/Data";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { RpcClient, RpcSerialization } from "effect/rpc";
@@ -168,6 +170,19 @@ function projectsIn(document: unknown): Array<{ id: string; workspaceRoot: strin
   return found;
 }
 
+/**
+ * `thread.settle` for one thread (QA: settled side chats, scripts/qa/settled-chats-e2e.ts);
+ * `settledAtMs` back-dates it, else the server settles it now.
+ */
+export function settleThreadCommand(threadId: string, settledAtMs?: number) {
+  return {
+    type: "thread.settle",
+    commandId: CommandId.make(newId()),
+    threadId: ThreadId.make(threadId),
+    ...(settledAtMs === undefined ? {} : { settledAt: DateTime.makeUnsafe(settledAtMs) }),
+  } as const;
+}
+
 const SEND_MODES = {
   start: { type: "start_immediately" },
   queue: { type: "queue_after_active" },
@@ -200,6 +215,15 @@ function makeClient(options: ScriptOptions) {
       rpc["orchestration.dispatchCommand"](command).pipe(Effect.asVoid, Effect.mapError(scriptError));
     const projection = (threadId: string) =>
       rpc["orchestration.getThreadProjection"]({ threadId: ThreadId.make(threadId) }).pipe(Effect.mapError(scriptError));
+    // T3 removed `scheduledTasks.list` (#26238): the live list's first value is the current one.
+    const scheduledTasks = rpc["scheduledTasks.subscribe"]({}).pipe(
+      Stream.runHead,
+      Effect.mapError(scriptError),
+      Effect.flatMap(Option.match({
+        onNone: () => Effect.fail(new T3ScriptError({ message: "the server closed its routine list without one" })),
+        onSome: Effect.succeed,
+      })),
+    );
     const upsertInstance = (instanceId: string, instance: ProviderInstanceInput) =>
       rpc["server.updateSettings"]({
         patch: {},
@@ -213,8 +237,7 @@ function makeClient(options: ScriptOptions) {
     return {
       listProjects,
       /** The project registered for this folder, else a new one (folder created if missing). */
-      ensureProject: (input: { readonly workspaceRoot: string; readonly title: string }) =>
-        Effect.gen(function* () {
+      ensureProject: Effect.fn("ensureProject")(function* (input: { readonly workspaceRoot: string; readonly title: string }) {
           const existing = (yield* listProjects).find((project) => project.workspaceRoot === input.workspaceRoot);
           if (existing) return ProjectId.make(existing.id);
           const projectId = ProjectId.make(newId());
@@ -232,15 +255,14 @@ function makeClient(options: ScriptOptions) {
        * Creates a thread (one RPC); with `text` its first message starts a run. Defaults to
        * Supervised. Without `text` nothing runs until `send`.
        */
-      launchThread: (input: {
+      launchThread: Effect.fn("launchThread")(function* (input: {
         readonly projectId: string;
         readonly title: string;
         readonly model: ModelRef;
         readonly runtimeMode?: RuntimeModeName;
         readonly text?: string;
         readonly threadId?: string;
-      }) =>
-        Effect.gen(function* () {
+      }) {
           const runtimeMode = yield* Effect.try({ try: () => toT3RuntimeMode(input.runtimeMode ?? RUNTIME_MODES.supervised), catch: scriptError });
           const threadId = ThreadId.make(input.threadId ?? newId());
           yield* rpc["orchestration.launchThread"]({
@@ -260,6 +282,26 @@ function makeClient(options: ScriptOptions) {
       pinThread: (threadId: string) => dispatch({ type: "thread.pin", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId) }),
       /** Unpins one (Start fresh: the earlier home chat stays, unpinned). */
       unpinThread: (threadId: string) => dispatch({ type: "thread.unpin", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId) }),
+      /** Settles a thread (`thread.settle`), at `settledAtMs` if given (QA). */
+      settleThread: (threadId: string, settledAtMs?: number) => dispatch(settleThreadCommand(threadId, settledAtMs)),
+      /**
+       * The shell as a client that opts in to `shellOlderSettled` sees it (bot-web's runtime does):
+       * the thread ids its first snapshot holds and its `olderSettled` cut and per-project counts.
+       */
+      olderSettledShell: rpc["orchestration.subscribeShell"]({ omitOlderSettled: true }).pipe(
+        Stream.filter((item) => item.kind === "snapshot"),
+        Stream.take(1),
+        Stream.runCollect,
+        Effect.map((items) => {
+          const first = [...items][0] as { snapshot?: { threads: ReadonlyArray<{ id: unknown; deletedAt?: unknown }>; olderSettled?: { before: string; counts: ReadonlyArray<{ projectId: unknown; count: number }> } } } | undefined;
+          const olderSettled = first?.snapshot?.olderSettled;
+          return {
+            threadIds: (first?.snapshot?.threads ?? []).filter((thread) => !thread.deletedAt).map((thread) => String(thread.id)),
+            olderSettled: olderSettled === undefined ? null : { before: olderSettled.before, counts: olderSettled.counts.map((entry) => ({ projectId: String(entry.projectId), count: entry.count })) },
+          };
+        }),
+        Effect.mapError(scriptError),
+      ),
       /** A home chat never settles away on its own (`thread.auto-settle.set`). */
       setAutoSettle: (threadId: string, enabled: boolean) => dispatch({ type: "thread.auto-settle.set", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), enabled }),
       /** Renames a thread (`thread.metadata.update`): Start fresh's "Before 21 Oct". */
@@ -268,8 +310,7 @@ function makeClient(options: ScriptOptions) {
        * Creates an empty thread with this id (`thread.create`, no message, no title generation),
        * Supervised, like bot-web's home chat (t3.bots.createWorkspace). Start fresh's new home.
        */
-      createThread: (input: { readonly threadId: string; readonly projectId: string; readonly title: string; readonly model: ModelRef }) =>
-        Effect.gen(function* () {
+      createThread: Effect.fn("createThread")(function* (input: { readonly threadId: string; readonly projectId: string; readonly title: string; readonly model: ModelRef }) {
           const runtimeMode = yield* Effect.try({ try: () => toT3RuntimeMode(RUNTIME_MODES.supervised), catch: scriptError });
           yield* dispatch({
             type: "thread.create",
@@ -289,8 +330,7 @@ function makeClient(options: ScriptOptions) {
         }),
       /** Moves one routine to another thread (routineMapping `withThread`: everything else as stored). */
       setRoutineThread: (id: string, threadId: string) =>
-        rpc["scheduledTasks.list"]({}).pipe(
-          Effect.mapError(scriptError),
+        scheduledTasks.pipe(
           Effect.flatMap(({ tasks }) => {
             const task = tasks.find((candidate) => candidate.id === id);
             if (task === undefined) return Effect.fail(new T3ScriptError({ message: `no routine ${id}` }));
@@ -315,12 +355,11 @@ function makeClient(options: ScriptOptions) {
        * active run. Fixed `commandId`/`messageId` replay a command T3 already accepted (QA of
        * idempotent sends such as the creation intro).
        */
-      send: (
+      send: Effect.fn("send")(function* (
         threadId: string,
         text: string,
         { mode = "start", commandId, messageId: fixedMessageId }: { readonly mode?: "start" | "queue" | "steer"; readonly commandId?: string; readonly messageId?: string } = {},
-      ) =>
-        Effect.gen(function* () {
+      ) {
           const run = mode === "steer" ? (yield* projection(threadId)).runs.at(-1) : undefined;
           if (mode === "steer" && !run) return yield* new T3ScriptError({ message: "nothing to steer: the chat has nothing running" });
           const dispatchMode = mode === "steer" && run ? { type: "steer_active" as const, targetRunId: run.id } : SEND_MODES[mode === "steer" ? "start" : mode];
@@ -426,11 +465,10 @@ function makeClient(options: ScriptOptions) {
        */
       respond: gatedRespond({
         chat: (threadId) => projection(threadId).pipe(Effect.map((current) => toThreadChatView(current))),
-        folder: (threadId) =>
-          Effect.gen(function* () {
-            const projectId = (encodeProjection(yield* projection(threadId)) as { readonly thread?: { readonly projectId?: unknown } }).thread?.projectId;
-            return (yield* listProjects).find((project) => project.id === projectId)?.workspaceRoot ?? null;
-          }),
+        folder: Effect.fn("folder")(function* (threadId: string) {
+          const projectId = (encodeProjection(yield* projection(threadId)) as { readonly thread?: { readonly projectId?: unknown } }).thread?.projectId;
+          return (yield* listProjects).find((project) => project.id === projectId)?.workspaceRoot ?? null;
+        }),
         send: (threadId, requestId, decision) =>
           dispatch({
             type: "runtime-request.respond",
@@ -532,8 +570,7 @@ function makeClient(options: ScriptOptions) {
        * window's cursor back, at most `maxPages` pages of up to 20 user turns); ids it didn't reach
        * are absent. The handoff worker's backstop before it counts a run it never saw in view.
        */
-      olderUserMessages: (threadId: string, messageIds: ReadonlyArray<string>, maxPages = 5) =>
-        Effect.gen(function* () {
+      olderUserMessages: Effect.fn("olderUserMessages")(function* (threadId: string, messageIds: ReadonlyArray<string>, maxPages = 5) {
           const wanted = new Set(messageIds);
           const path = `/api/orchestration/threads/${encodeURIComponent(threadId)}`;
           const snapshot = (yield* http("GET", `${path}/bounded`)) as { projection?: { messages?: ReadonlyArray<unknown>; turnItems?: ReadonlyArray<unknown> }; historyCursor?: string | null; hasMoreHistory?: boolean };
@@ -599,7 +636,7 @@ function makeClient(options: ScriptOptions) {
       closePreview: (threadId: string, tabId?: string) =>
         rpc["preview.close"]({ threadId: ThreadId.make(threadId), ...(tabId === undefined ? {} : { tabId }) }).pipe(Effect.asVoid, Effect.mapError(scriptError)),
       /** Every routine (scheduled task) on the server, as ids and owners (QA cleanup checks). */
-      listRoutines: rpc["scheduledTasks.list"]({}).pipe(
+      listRoutines: scheduledTasks.pipe(
         Effect.map((result) => result.tasks.map((task) => ({ id: task.id, title: task.title, projectId: task.projectId, threadId: task.threadId, enabled: task.enabled }))),
         Effect.mapError(scriptError),
       ),
@@ -625,8 +662,8 @@ function makeClient(options: ScriptOptions) {
         rpc["server.refreshProviders"]({ instanceId: ProviderInstanceId.make(instanceId) }).pipe(Effect.asVoid, Effect.mapError(scriptError)),
       /** One provider instance as T3's settings hold it (null: none), e.g. its `environment`. */
       providerInstanceSettings: (instanceId: string) =>
-        rpc["server.getSettings"]({}).pipe(
-          Effect.map((settings) => settings.providerInstances[ProviderInstanceId.make(instanceId)] ?? null),
+        rpc["server.getConfig"]({}).pipe(
+          Effect.map(({ settings }) => settings.providerInstances[ProviderInstanceId.make(instanceId)] ?? null),
           Effect.mapError(scriptError),
         ),
       /** Needs `providers:manage` (and `orchestration:operate`). */
@@ -653,7 +690,7 @@ function makeClient(options: ScriptOptions) {
           providerInstanceMutation: { operation: "remove", instanceId: ProviderInstanceId.make(instanceId) },
         }).pipe(Effect.asVoid, Effect.mapError(scriptError)),
       /** Every scheduled task (routine) on the server, as RoutineViews. */
-      listScheduledTasks: rpc["scheduledTasks.list"]({}).pipe(
+      listScheduledTasks: scheduledTasks.pipe(
         Effect.map(({ tasks }): ReadonlyArray<RoutineView> => tasks.map(toRoutineView)),
         Effect.mapError(scriptError),
       ),
@@ -686,7 +723,7 @@ function makeClient(options: ScriptOptions) {
           Effect.mapError(scriptError),
         ),
       /** Every routine's webhook endpoint (the launcher's event worker posts to it on loopback). */
-      listRoutineWebhooks: rpc["scheduledTasks.list"]({}).pipe(
+      listRoutineWebhooks: scheduledTasks.pipe(
         Effect.map(({ tasks }): ReadonlyArray<RoutineWebhookView> => tasks.map(toRoutineWebhook)),
         Effect.mapError(scriptError),
       ),

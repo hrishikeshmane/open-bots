@@ -2,7 +2,7 @@ import type { ChatQuestion } from "@open-bots/t3-adapter/types";
 import { describe, expect, it } from "vite-plus/test";
 
 import { approvalActions, approvalOutcomeLabel, approvalRequestView } from "./approvals.ts";
-import { composerKeyAction, composerPlaceholder, resolveDispatch, shortBotName } from "./composer.ts";
+import { composerKeyAction, composerPlaceholder, draftChangedSince, REDIRECT_PHONE_HINT, REDIRECT_SEND_LABEL, redirectPlaceholder, resolveDispatch, shortBotName } from "./composer.ts";
 import { classifyConnectorTool, connectorActionLabel, connectorTool, parseToolName } from "./connectors.ts";
 import { displayRecipient, presentOutboundDraft } from "./drafts.ts";
 import { clampMessage, dayCaption, dayKey, formatClock, formatDuration, formatWorkingTimer, isoAt, liveThoughtLine, MESSAGE_CLAMP_CHARS, previousDayKey } from "./format.ts";
@@ -162,7 +162,7 @@ describe("questions", () => {
 });
 
 describe("composer keys", () => {
-  const key = (k: string, extra: Partial<{ shiftKey: boolean; mod: boolean; altKey: boolean; isComposing: boolean }> = {}) => ({
+  const key = (k: string, extra: Partial<{ shiftKey: boolean; mod: boolean; altKey: boolean; isComposing: boolean; repeat: boolean }> = {}) => ({
     key: k,
     shiftKey: false,
     altKey: false,
@@ -182,6 +182,29 @@ describe("composer keys", () => {
     expect(composerKeyAction(key("Escape"), idle)).toBe("blur");
     expect(composerKeyAction(key("ArrowUp"), { empty: true, running: false, caretAtStart: true })).toBe("recall");
     expect(composerKeyAction(key("ArrowUp"), { empty: false, running: false, caretAtStart: true })).toBeNull();
+  });
+
+  it("keeps Return for a new line while the on-screen keyboard is up (T3 #21763)", () => {
+    const keyboard = { ...idle, softKeyboardOpen: true };
+    expect(composerKeyAction(key("Enter"), keyboard)).toBe("newline");
+    expect(composerKeyAction(key("Enter"), { ...keyboard, running: true })).toBe("newline");
+    expect(composerKeyAction(key("Enter", { shiftKey: true }), keyboard)).toBe("newline");
+    // A paired keyboard's ⌘/Ctrl+Enter still sends (the other way while a run is active).
+    expect(composerKeyAction(key("Enter", { mod: true }), keyboard)).toBe("send-alternate");
+    expect(composerKeyAction(key("Enter", { isComposing: true }), keyboard)).toBeNull();
+    // Closed (a narrow desktop window, a hardware keyboard): Enter sends as before.
+    expect(composerKeyAction(key("Enter"), { ...idle, softKeyboardOpen: false })).toBe("send");
+  });
+
+  it("never sends on the Enter that commits IME text (Safari: keyCode 229 with isComposing false)", () => {
+    expect(composerKeyAction({ ...key("Enter"), keyCode: 229 }, idle)).toBeNull();
+    expect(composerKeyAction({ ...key("Enter", { mod: true }), keyCode: 229 }, idle)).toBeNull();
+    expect(composerKeyAction({ ...key("Enter"), keyCode: 13 }, idle)).toBe("send");
+  });
+
+  it("never sends again on a held key's auto-repeat", () => {
+    expect(composerKeyAction(key("Enter", { repeat: true }), idle)).toBeNull();
+    expect(composerKeyAction(key("Enter", { mod: true, repeat: true }), idle)).toBeNull();
   });
 
   it("steers or queues while a run is active", () => {
@@ -349,5 +372,23 @@ describe("composer hint with a long Bot name (QA-040)", () => {
     expect(shortBotName("ab😀cdefgh", 4)).toBe("ab😀…");
     expect(shortBotName("Ana, Bot", 5)).toBe("Ana…");
     expect(composerPlaceholder(long, "start")).toBe(`Message ${shortBotName(long, 48)}`);
+  });
+});
+
+describe("Deny and send while approvals wait (research 29 WP7)", () => {
+  it("names the Bot, cut like the other hints with one ellipsis, and never says thread or uses a dash", () => {
+    expect(redirectPlaceholder("Scout")).toBe("Deny and redirect Scout…");
+    expect(redirectPlaceholder("Chief of Staff", 12)).toBe("Deny and redirect Chief of St…");
+    expect(redirectPlaceholder("qa1-Aleksandra Wiśniewska-Kowalczyk Christopher Alexander Montgomery III")).toMatch(/^Deny and redirect .{47}…$/u);
+    for (const copy of [redirectPlaceholder("Scout"), REDIRECT_SEND_LABEL]) expect(copy).not.toMatch(/thread|T3|—|–/u);
+    expect(REDIRECT_SEND_LABEL).toBe("Deny and send");
+    expect(REDIRECT_PHONE_HINT).not.toMatch(/thread|T3|—|–/u);
+  });
+
+  it("the draft changed only when the field holds something but the sent text (equality, never a substring)", () => {
+    expect(draftChangedSince("", "Stop that and list them")).toBe(false);
+    expect(draftChangedSince("  Stop that and list them ", "Stop that and list them")).toBe(false);
+    expect(draftChangedSince("and", "Stop that and list them")).toBe(true);
+    expect(draftChangedSince("Actually, wait", "Stop that")).toBe(true);
   });
 });

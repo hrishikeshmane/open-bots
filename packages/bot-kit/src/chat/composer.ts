@@ -2,8 +2,11 @@
  * Composer rules, keyboard first (super users). Pure: the UI passes key facts in and gets one
  * action back, so web and future surfaces share the bindings.
  *
- *   Enter            send (while a run is active: steer if the provider can, else queue)
- *   ⌘/Ctrl+Enter     send the other way (queue instead of steer, or steer instead of queue)
+ *   Enter            send (while a run is active: steer if the provider can, else queue);
+ *                    a newline while a phone's on-screen keyboard is up (T3 #21763: Return there
+ *                    has no Shift, so it must make the line; the send arrow sends)
+ *   ⌘/Ctrl+Enter     send the other way (queue instead of steer, or steer instead of queue);
+ *                    with the on-screen keyboard up, a paired keyboard's ⌘/Ctrl+Enter still sends
  *   Shift+Enter      newline
  *   ⌘/Ctrl+.         stop the run
  *   Esc              blur the composer
@@ -31,15 +34,32 @@ export interface ComposerKey {
   readonly mod: boolean;
   /** IME composition in progress: never act on Enter then. */
   readonly isComposing: boolean;
+  /** A held key's auto-repeat: never send again (T3's `repeat` guard). */
+  readonly repeat?: boolean;
+  /**
+   * 229: the key went to an IME. Safari fires the Enter that commits Japanese or Chinese text with
+   * `isComposing` false and this code (T3 composer-logic keeps the same guard).
+   */
+  readonly keyCode?: number;
 }
 
 export type ComposerKeyAction = "send" | "send-alternate" | "newline" | "stop" | "blur" | "recall" | null;
 
-export function composerKeyAction(event: ComposerKey, state: { readonly empty: boolean; readonly running: boolean; readonly caretAtStart: boolean }): ComposerKeyAction {
-  if (event.isComposing) return null;
+export function composerKeyAction(
+  event: ComposerKey,
+  state: {
+    readonly empty: boolean;
+    readonly running: boolean;
+    readonly caretAtStart: boolean;
+    /** The on-screen keyboard is up (bot-ui `useSoftwareKeyboardOpen`; T3's `isSoftwareKeyboardOpen`). */
+    readonly softKeyboardOpen?: boolean;
+  },
+): ComposerKeyAction {
+  if (event.isComposing || event.keyCode === 229 || event.repeat) return null;
   if (event.key === "Enter") {
     if (event.shiftKey || event.altKey) return "newline";
-    return event.mod ? "send-alternate" : "send";
+    if (event.mod) return "send-alternate";
+    return state.softKeyboardOpen ? "newline" : "send";
   }
   if (event.key === "." && event.mod && state.running) return "stop";
   if (event.key === "Escape") return "blur";
@@ -74,3 +94,19 @@ export function composerPlaceholder(botName: string, dispatch: ComposerDispatch,
   if (dispatch === "queue") return `Queue a follow-up for ${name}…`;
   return `Message ${name}`;
 }
+
+/**
+ * While only approvals hold the turn, Enter denies them and steers the message in (T3 #21503,
+ * research 29 WP7): the composer's hint and its send button say so. ⌘↵ still queues.
+ */
+export const redirectPlaceholder = (botName: string, maxName = 48): string => `Deny and redirect ${shortBotName(botName, maxName)}…`.replace(/…{2,}$/u, "…");
+export const REDIRECT_SEND_LABEL = "Deny and send";
+/** The phone's visible cue while a send would deny (it has no keyboard hint and no ⌘↵). */
+export const REDIRECT_PHONE_HINT = "Sending denies the waiting request";
+
+/**
+ * Whether the composer holds new words since a redirect's send: anything in the field but the sent
+ * text itself (its clearing may not be on screen yet). Equality, not a substring: "and" typed anew
+ * is new words even though the sent message contains it.
+ */
+export const draftChangedSince = (field: string, sent: string): boolean => field.trim() !== "" && field.trim() !== sent.trim();

@@ -13,6 +13,7 @@ import { useCallback, useMemo } from "react";
 
 import { useHandoffsOf } from "../../lib/handoffs";
 import { requestChatFind } from "../chat/find/intent";
+import { messageResultPath } from "./resultPath";
 import { useSearchBots, type SearchBotEntry } from "./useMessageSearch";
 
 /**
@@ -87,9 +88,9 @@ export function ResultAvatar(props: { readonly result: MessageResult<SearchBotEn
 
 export const resultTime = (result: MessageResult<SearchBotEntry>, nowMs: number): string | null => matchTime(result.at, nowMs);
 
-/** Opens the result's chat (the Bot's home chat, else the thread) on its message. */
+/** Opens the result's chat on its message. */
 export function openMessageResult(navigate: (to: string) => void, environmentId: EnvironmentId | null, result: MessageResult<SearchBotEntry>, query: string): void {
   requestChatFind({ threadId: result.threadId, query, target: { source: result.source, snippet: result.snippet } });
-  if (result.bot !== null && result.home) navigate(`/bots/${encodeURIComponent(result.bot.slug)}`);
-  else if (environmentId !== null) navigate(`/threads/${encodeURIComponent(environmentId)}/${encodeURIComponent(result.threadId)}`);
+  const path = messageResultPath(environmentId, result);
+  if (path !== null) navigate(path);
 }

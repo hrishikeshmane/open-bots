@@ -9,7 +9,6 @@
  * (which models this host has comes from it); it goes once the Bot moves.
  */
 import { toast } from "~/lib/toast";
-import { useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
 import { useServerInfo } from "../../connection/hooks";
@@ -17,9 +16,11 @@ import { launcherControlClient } from "../../connection/control";
 import { botSendProblem, sendIntro, useBotRecord, type BotRecord } from "../../lib/bots";
 import { launcherInfo, useLauncher } from "../connection/launcher";
 import { chatSlugOf } from "./introRoute";
+import { useShell } from "../../app/shell/ShellContext";
 
 export function IntroSender() {
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page the shell shows: a home chat under the Settings modal is still open.
+  const pathname = useShell().pathname;
   const slug = chatSlugOf(pathname);
   return slug === null ? null : <BotIntro key={slug} slug={slug} />;
 }

@@ -39,7 +39,7 @@ export {
 } from "./servers.ts";
 export { EMPTY_SHELL } from "./shell.ts";
 export { TERMINAL_RUN_STATUSES, type ThreadItemView, type ThreadQuestionView, type ThreadView } from "./threadView.ts";
-export { botRuntimeModeRefusal, checkApprovalDecision, checkCodexApproval, checkQuestionAnswers, type ApprovalResponseInput, type EditCheck } from "./thread.ts";
+export { botRuntimeModeRefusal, checkApprovalDecision, checkCodexApproval, checkQuestionAnswers, redirectPlan, type ApprovalResponseInput, type EditCheck, type RedirectPlan } from "./thread.ts";
 export { EDIT_GRANT_INSTANCE_ID, EditGrants, editGrantCandidate, editGrantEnded, editGrantKey, editGrantStart, type EditGrant } from "./editGrant.ts";
 export {
   CODEX_BOTS_INSTANCE_ID,

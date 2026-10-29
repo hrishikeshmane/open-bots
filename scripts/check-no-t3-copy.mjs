@@ -80,6 +80,8 @@ export const NAMES = [
   /\bt3code-[\w-]+/g,
   // T3's own theme id inside a CSS selector of a verbatim copy (bot-ui chat/ComposerBanner.tsx).
   /data-theme-id=t3-chat/g,
+  // T3's readable light syntax theme's id, registered with @pierre/diffs (bot-ui lib/readableSyntaxTheme.ts, a verbatim copy): never shown.
+  /\bt3-light\b/g,
 ];
 
 /** JSX attributes no user reads (ids, classes, routes, test hooks): their values are code. */

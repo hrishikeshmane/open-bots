@@ -1,14 +1,16 @@
 /**
- * Mounted once (the voice feature's overlay): a route change or a hidden tab stops all voice, so a
- * reply never keeps reading on another page and dictation never listens behind your back.
+ * Mounted once (the voice feature's overlay): a page change or a hidden tab stops all voice, so a
+ * reply never keeps reading on another page and dictation never listens behind your back. A route
+ * modal (Settings) over the chat is no page change: the chat is still there.
  */
-import { useRouterState } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { stopAllVoice } from "./stopSignal";
+import { useShell } from "../../app/shell/ShellContext";
 
 export function VoiceStopper() {
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // The page the shell shows: opening Settings over a chat keeps the chat (and its voice); leaving it stops.
+  const pathname = useShell().pathname;
   const [shown, setShown] = useState(pathname);
   useEffect(() => {
     if (pathname === shown) return;

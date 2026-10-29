@@ -4,13 +4,13 @@
  * the attention inputs bot-kit derives avatar states from.
  */
 import type { EnvironmentShellState } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, OrchestrationProjectShell, OrchestrationV2ShellStreamItem, OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import type { EnvironmentId, OrchestrationProjectShell, OrchestrationV2ShellStreamItem, OrchestrationV2ThreadFamily, OrchestrationV2ThreadShell, ProjectId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import type { T3Runtime } from "./runtime.ts";
 import { isoOrNull } from "./time.ts";
-import type { ArchivedShellView, AttentionInput, ModelRef, ProjectSummary, ShellItemView, ShellView, ThreadSummary } from "./types.ts";
+import type { ArchivedShellView, AttentionInput, ModelRef, OlderChatsView, ProjectSummary, ShellItemView, ShellView, ThreadSummary } from "./types.ts";
 
 export { isoOrNull } from "./time.ts";
 
@@ -213,6 +213,29 @@ export function toShellItemView(item: OrchestrationV2ShellStreamItem): ShellItem
 
 const NO_SHELL = Atom.make<ShellView>(EMPTY_SHELL);
 const NO_ARCHIVE = Atom.make<ArchivedShellView>({ status: "idle", threads: [] });
+const NO_OLDER: OlderChatsView = { status: "idle", count: 0, threads: [] };
+const NO_OLDER_ATOM = Atom.make<OlderChatsView>(NO_OLDER);
+
+/** T3 reads older settled threads 25 to a page; a Bot's chats past 8 pages (200) stay unread. */
+export const OLDER_CHATS_PAGE_SIZE = 25;
+export const OLDER_CHATS_MAX_PAGES = 8;
+
+/** How many pages to read for a project the shell left `count` settled threads of. */
+export function olderChatPages(count: number): number {
+  return Math.min(OLDER_CHATS_MAX_PAGES, Math.ceil(Math.max(0, count) / OLDER_CHATS_PAGE_SIZE));
+}
+
+/** One project's older settled threads from client-runtime's pages (`pagesAtom`), as plain summaries. */
+export function toOlderChatsView(
+  count: number,
+  pages: { readonly reads: ReadonlyArray<OrchestrationV2ThreadFamily>; readonly status: "ready" | "pending" | "failed" },
+  projectId: string,
+): OlderChatsView {
+  if (count <= 0) return NO_OLDER;
+  const rows = pages.reads.flatMap((page) => page.threads).filter((thread) => thread.projectId === projectId);
+  const threads = threadList(rows.filter((thread, index) => rows.findIndex((other) => other.id === thread.id) === index));
+  return { status: pages.status === "ready" ? "ready" : pages.status === "failed" ? "error" : "loading", count, threads };
+}
 
 export function makeShell(rt: T3Runtime) {
   const { shell, orchestration } = rt.core;
@@ -231,11 +254,24 @@ export function makeShell(rt: T3Runtime) {
       return { status: result._tag === "Failure" ? "error" : "loading", threads: [] };
     }).pipe(Atom.withLabel(`t3-adapter:shell:archived:${environmentId}`)),
   );
+  const { olderSettled } = rt.core;
+  const olderFamily = Atom.family((key: string) => {
+    const [environmentId, projectId] = JSON.parse(key) as [EnvironmentId, ProjectId];
+    return Atom.make((get): OlderChatsView => {
+      const older = get(olderSettled.olderSettledAtom(environmentId));
+      const count = older?.counts.get(projectId) ?? 0;
+      if (count === 0) return NO_OLDER;
+      return toOlderChatsView(count, get(olderSettled.pagesAtom({ environmentId, projectIds: [projectId] }, olderChatPages(count))), projectId);
+    }).pipe(Atom.withLabel(`t3-adapter:shell:older:${key}`));
+  });
   return {
     /** Projects and threads of a server; EMPTY_SHELL for `null`. */
     atom: (environmentId: EnvironmentId | null) => (environmentId === null ? NO_SHELL : family(environmentId)),
     /** The server's archived threads, read once (refresh `archivedQuery` after an archive or unarchive); idle for `null`. */
     archivedAtom: (environmentId: EnvironmentId | null) => (environmentId === null ? NO_ARCHIVE : archivedFamily(environmentId)),
+    /** One project's settled threads older than the shell's cut, read only when the shell counts some; idle for `null`. */
+    olderChatsAtom: (environmentId: EnvironmentId | null, projectId: string | null) =>
+      environmentId === null || projectId === null ? NO_OLDER_ATOM : olderFamily(JSON.stringify([environmentId, projectId])),
     archivedQuery,
   };
 }

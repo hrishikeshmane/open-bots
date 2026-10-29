@@ -3,13 +3,14 @@ import { createRoute } from "@tanstack/react-router";
 
 import { defineFeature } from "../../app/registry/types";
 import { SettingsPage } from "./SettingsPage";
-import { SettingsSidebarNav } from "./SettingsNav";
 
 export default defineFeature({
   id: "settings",
-  routes: ({ shell }) => [createRoute({ getParentRoute: () => shell, path: "/settings", component: SettingsPage })],
-  // On /settings the sidebar lists the sections in place of the roster (simplify-v04 change 9).
-  sidebar: [{ id: "settings.nav", order: 100, slot: "settings", component: SettingsSidebarNav }],
+  // A large modal over the page that opened it (T3 #24847): its nav is the modal's left column.
+  // Opened cold (a deep link), Home is behind it.
+  routes: ({ shell }) => [
+    createRoute({ getParentRoute: () => shell, path: "/settings", component: SettingsPage, staticData: { modal: { behind: () => ({ path: "/", params: {} }) } } }),
+  ],
   commands: [
     { id: "settings.open", title: "Open settings", group: "Navigation", shortcut: "mod+,", run: ({ navigate }) => navigate("/settings") },
     {
@@ -17,6 +18,7 @@ export default defineFeature({
       title: "Toggle light / dark",
       group: "Appearance",
       shortcut: "mod+shift+l",
+      inModal: true,
       keywords: ["theme", "dark mode", "appearance"],
       run: () => setThemePreference(resolveTheme(readThemePreference()) === "dark" ? "light" : "dark"),
     },

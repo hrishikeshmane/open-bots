@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { EDIT_GRANT_INSTANCE_ID, EditGrants, editGrantCandidate, editGrantEnded, editGrantKey, editGrantStart, type EditGrant } from "./editGrant.ts";
+import { redirectPlan } from "./thread.ts";
 import type { ChatItem, ChatPendingApproval } from "./types.ts";
 
 const common = { type: "file_change", title: null, runId: "run-1", providerTurnId: null, parentItemId: null, position: 1, visibility: "local", startedAt: "2026-10-16T11:00:00Z", completedAt: null, updatedAt: "2026-10-16T11:00:00Z" };
@@ -156,5 +157,50 @@ describe("a grant never outlives a restart, and never answers in a handoff run (
     expect(editGrantStart({ decision: "acceptForSession", requestId: "r1", chat })).toMatch(/handoff/);
     expect(editGrantStart({ decision: "acceptForSession", requestId: "r1", attended: false, chat })).toMatch(/handoff/);
     expect(editGrantCandidate(grantOf(), chatOf([fileChange("call-r2")], [approval("r2")]), approval("r2"))).toMatch(/handoff/);
+  });
+});
+
+// "Deny and send" (T3 #21503, research 29 WP7): what a send while approvals wait denies first.
+describe("redirectPlan: a send while approvals wait denies only what nobody else will allow", () => {
+  const owner = () => true;
+  const ids = (plan: ReturnType<typeof redirectPlan>) => plan.deny.map((card) => card.requestId);
+
+  it("a connector draft and two approvals: all three, in the dock's order, and the message steers", () => {
+    const draft = approval("d1", { requestKind: "mcp-elicitation", nativeId: null, providerSessionId: "session-1" });
+    const chat = chatOf([command("call-c1"), fileChange("call-f1")], [draft, approval("c1", { requestKind: "command" }), approval("f1")]);
+    const plan = redirectPlan(chat, null, owner);
+    expect(ids(plan)).toEqual(["d1", "c1", "f1"]);
+    expect(plan.deny.map((card) => card.requestKind)).toEqual(["mcp-elicitation", "command", "file-change"]);
+    expect(plan.held).toBe(false);
+  });
+
+  it("skips a card whose session is gone (it can't be answered) and holds nothing for it", () => {
+    const plan = redirectPlan(chatOf([command("call-c1")], [approval("c1", { requestKind: "command", live: false }), approval("c2", { requestKind: "command" })]), null, owner);
+    expect(ids(plan)).toEqual(["c2"]);
+    expect(plan.held).toBe(false);
+  });
+
+  it("never denies a file change the live edit grant would allow: it is held, so the message queues", () => {
+    const chat = chatOf([fileChange("call-r2"), command("call-c1")], [approval("r2"), approval("c1", { requestKind: "command" })]);
+    const plan = redirectPlan(chat, grantOf(), owner);
+    expect(ids(plan)).toEqual(["c1"]);
+    expect(plan.held).toBe(true);
+    // Only the grant's card: nothing else waits, nothing is denied.
+    expect(redirectPlan(chatOf([fileChange("call-r2")], [approval("r2")]), grantOf(), owner)).toEqual({ deny: [], held: true });
+  });
+
+  it("a grant that ended (session restarted or gone) allows nothing, so its old cards are denied like any other", () => {
+    const card = approval("r2");
+    expect(redirectPlan(chatOf([fileChange("call-r2")], [card], { session: { id: "session-2", status: "running", createdAt: SESSION_START } }), grantOf(), owner)).toEqual({ deny: [{ requestId: "r2", requestKind: "file-change" }], held: false });
+    expect(redirectPlan(chatOf([fileChange("call-r2")], [card], { session: { id: "session-1", status: "stopped", createdAt: SESSION_START } }), grantOf(), owner).held).toBe(false);
+  });
+
+  it("a handoff run's file change is the owner's to answer: the grant doesn't take it, so it is denied", () => {
+    expect(ids(redirectPlan(chatOf([fileChange("call-r2")], [approval("r2")]), grantOf(), () => false))).toEqual(["r2"]);
+  });
+
+  it("an ended run leaves nothing pending, and an unloaded chat plans nothing", () => {
+    expect(redirectPlan(chatOf([], []), grantOf(), owner)).toEqual({ deny: [], held: false });
+    expect(redirectPlan(null, grantOf(), owner)).toEqual({ deny: [], held: false });
   });
 });

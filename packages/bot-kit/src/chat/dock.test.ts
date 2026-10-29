@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ApprovalAction } from "./approvals.ts";
-import { alwaysAllowLabel, decisionAnnouncement, decisionLabel, splitApprovalActions, splitDecisions, waitsOnYou } from "./dock.ts";
+import { alwaysAllowLabel, decisionAnnouncement, decisionLabel, redirectsSend, splitApprovalActions, splitDecisions, waitsOnYou, type DockedRow } from "./dock.ts";
 import type { BotFeedRow } from "./feed.ts";
 
 const row = (value: Record<string, unknown>) => value as unknown as BotFeedRow;
@@ -32,6 +32,27 @@ describe("the decisions dock", () => {
   it("keeps the feed's identity when nothing waits", () => {
     const rows = [row({ kind: "user", key: "u1" })];
     expect(splitDecisions(rows, never).feed).toBe(rows);
+  });
+});
+
+describe("Deny and send (research 29 WP7): when Enter denies the waiting cards", () => {
+  const docked = (...rows: ReadonlyArray<Record<string, unknown>>) => rows.map(row) as unknown as ReadonlyArray<DockedRow>;
+  const card = (requestId: string, kind = "approval") => ({ kind, key: `request:${requestId}`, approval: { requestId, live: true }, ended: null });
+  const at = { running: true, editing: false, denies: 2 };
+
+  it("approvals and drafts only, on a running turn: it redirects, and names the drafts", () => {
+    const decision = redirectsSend(docked(card("a"), card("d", "draft")), at);
+    expect(decision.redirect).toBe(true);
+    expect([...decision.drafts]).toEqual(["d"]);
+  });
+
+  it("a question or a secret request keeps the queue; so do Edit, a turn that isn't running, and nothing to deny", () => {
+    expect(redirectsSend(docked(card("a"), { kind: "question", key: "q" }), at).redirect).toBe(false);
+    expect(redirectsSend(docked(card("a"), { kind: "secret", key: "s" }), at).redirect).toBe(false);
+    expect(redirectsSend(docked(card("a")), { ...at, editing: true }).redirect).toBe(false);
+    expect(redirectsSend(docked(card("a")), { ...at, running: false }).redirect).toBe(false);
+    // Only a card the edit grant is allowing waits: nothing to deny, the message queues as before.
+    expect(redirectsSend(docked(card("a")), { ...at, denies: 0 }).redirect).toBe(false);
   });
 });
 

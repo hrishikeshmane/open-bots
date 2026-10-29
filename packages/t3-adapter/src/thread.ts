@@ -115,6 +115,41 @@ export function approvalsStopLeavesOpen(chat: Pick<ThreadChatView, "pending" | "
   return chat.pending.approvals.filter((approval) => approval.live && approval.runId === run).map((approval) => approval.requestId);
 }
 
+/** What "Deny and send" denies before it steers the message in (`redirectPlan`). */
+export interface RedirectPlan {
+  /** The cards it declines, in the dock's order: live approvals no edit grant would allow. */
+  readonly deny: ReadonlyArray<{ readonly requestId: string; readonly requestKind: string }>;
+  /** A live card was left for the edit grant: the turn stays held by it, so the message queues instead of steering. */
+  readonly held: boolean;
+}
+
+/**
+ * The owner typed while approvals wait (T3 #21503 "decline and redirect", hand-ported): which
+ * cards a send denies before it steers the message into the waiting turn. Only live approvals
+ * (a card whose session is gone can't be answered: skipped, as upstream does), never one the
+ * thread's edit grant would allow by itself (the same `editGrantCandidate` `autoAllowEdit` checks:
+ * its claim lands a moment after the card renders, so the predicate, not the claim, keeps it from
+ * a Deny). Such a card sets `held`. It only ever denies; questions and secret requests are the
+ * caller's to keep on the queue path. Exported for tests and bot-web's composer.
+ */
+export function redirectPlan(
+  chat: (Pick<ThreadChatView, "pending" | "items" | "model"> & { readonly providerSession?: ThreadChatView["providerSession"] }) | null,
+  grant: EditGrant | null,
+  attended: (runId: string | null) => boolean = () => false,
+): RedirectPlan {
+  if (chat === null) return { deny: [], held: false };
+  let held = false;
+  const deny = chat.pending.approvals.flatMap((approval) => {
+    if (!approval.live) return [];
+    if (grant !== null && typeof editGrantCandidate(grant, chat, approval, { attended: attended(approval.runId ?? null) }) !== "string") {
+      held = true;
+      return [];
+    }
+    return [{ requestId: approval.requestId, requestKind: approval.requestKind }];
+  });
+  return { deny, held };
+}
+
 /**
  * Why `closeLeftOpen` may not cancel `requestId`, or null: only a request the thread's own state
  * says T3 left open on a run that already ended (`requests[].leftOpen`). Never one of a run that
@@ -705,12 +740,15 @@ export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions =
     ),
     answerSecret,
 
-    /** Loads the previous page of history: "loaded" | "noop" (nothing older) | "busy" | "error". */
+    /**
+     * Loads the previous page of history: "loaded" | "noop" (nothing older) | "busy" | "error". With
+     * `workAnchorId` (a ChatItem's `deferredWork.anchorId`) it loads that collapsed work group instead.
+     */
     loadEarlier: wrapCommand(
       threads.loadEarlierHistory,
-      (input: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId }) => ({
+      (input: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId; readonly workAnchorId?: string | undefined }) => ({
         environmentId: input.environmentId,
-        input: { threadId: input.threadId },
+        input: { threadId: input.threadId, ...(input.workAnchorId === undefined ? {} : { workAnchorId: input.workAnchorId }) },
       }),
       (result) => ({ outcome: result._tag, message: result._tag === "error" ? result.message : null }),
     ),

@@ -4,7 +4,9 @@
  * While a run is active the send steers (or queues) and Stop sits beside it.
  *
  * Keys (bot-kit composerKeyAction): ↵ send · ⇧↵ newline · ⌘↵ the other dispatch · ⌘. stop ·
- * Esc blur · ↑ in an empty composer recalls your last message.
+ * Esc blur · ↑ in an empty composer recalls your last message. On a phone with the keyboard up
+ * (bot-ui useSoftwareKeyboardOpen, T3 #21763): ↵ new line, the send arrow or ⌘↵ sends, and a send
+ * that starts a run folds the keyboard so the reply shows (a steer or queue keeps it up).
  *
  * Attach (button, paste, drop; the same rules for all three, bot-kit files `attachmentRoute`):
  * images go to the model as images when its provider takes them; in a Bot's chat any other file
@@ -17,18 +19,20 @@
  * listens the field is read-only (T3's voiceInputFreezesEditor), Send is hidden, and Cancel, the
  * status line and Done take the controls' row (T3 mobile's layout). Dictation only writes the draft.
  */
-import { composerKeyAction, composerPlaceholder, dispatchLabel, lastSentText, resolveDispatch, splitQuote, withQuote } from "@open-bots/bot-kit/chat";
+import { composerKeyAction, composerPlaceholder, dispatchLabel, lastSentText, REDIRECT_PHONE_HINT, REDIRECT_SEND_LABEL, redirectPlaceholder, resolveDispatch, splitQuote, withQuote } from "@open-bots/bot-kit/chat";
 import { attachmentRoute, formatFileSize, MAX_FILES_PER_MESSAGE, withFileTrailers, withinFileCap, type FileEntry } from "@open-bots/bot-kit/files";
-import { ComposerControl, ComposerControlChevron, ComposerControlIcon } from "@open-bots/bot-ui/chat/ComposerControl";
+import { ComposerControl, ComposerControlIcon } from "@open-bots/bot-ui/chat/ComposerControl";
 import { ComposerSendButton, ComposerStopButton, StopGlyph } from "@open-bots/bot-ui/chat/ComposerPrimaryActions";
 import { ComposerSurface } from "@open-bots/bot-ui/chat/ComposerSurface";
 import { QuoteCard } from "@open-bots/bot-ui/chat/MessageActions";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
+import { useSoftwareKeyboardOpen } from "@open-bots/bot-ui/hooks/useSoftwareKeyboardOpen";
 import { Kbd } from "@open-bots/bot-ui/components/kbd";
 import { Menu, MenuGroup, MenuGroupLabel, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@open-bots/bot-ui/components/tooltip";
+import { textDirection } from "@open-bots/bot-ui/lib/textDirection";
 import { cn, isMacPlatform } from "@open-bots/bot-ui/lib/utils";
-import { FileIcon, FileVideoIcon, PlayIcon, PlusIcon, ShieldAlertIcon, ShieldCheckIcon, SparklesIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, FileIcon, FileVideoIcon, PlayIcon, PlusIcon, ShieldAlertIcon, ShieldCheckIcon, SparklesIcon, XIcon } from "lucide-react";
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import type { UploadOutcome } from "../../lib/files";
@@ -81,6 +85,14 @@ const readDataUrl = (file: File) =>
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(file);
   });
+
+/**
+ * The chips' chevron as T3's ComposerControlChevron drew it at "xs" (.3348). T3 dropped it
+ * (#25869); research 29 WP1 decides whether ours go too.
+ */
+function ControlChevron() {
+  return <ChevronDownIcon aria-hidden="true" className="size-3 shrink-0 text-current opacity-50" data-composer-control-chevron strokeWidth={2.25} />;
+}
 
 function IconButton(props: { readonly label: string; readonly className?: string | undefined; readonly children?: ReactNode } & React.ComponentProps<"button">) {
   const { label, className, children, ...rest } = props;
@@ -230,6 +242,11 @@ export const Composer = memo(forwardRef<
     readonly onRuntimeMode?: ((mode: string) => void) | undefined;
     /** Replaces the placeholder and the dispatch hint (e.g. while editing a draft). */
     readonly placeholder?: string | undefined;
+    /**
+     * Only approvals hold the turn: Enter denies them and steers the message in (research 29 WP7).
+     * The hint, the send button's label and its steer glyph say so; ⌘↵ still queues.
+     */
+    readonly redirecting?: boolean | undefined;
     /** Shown above the input (editing a draft, queued messages). */
     readonly above?: ReactNode | undefined;
     /**
@@ -275,6 +292,15 @@ export const Composer = memo(forwardRef<
   const [sending, setSending] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const files = useRef<HTMLInputElement>(null);
+  const softKeyboardOpen = useSoftwareKeyboardOpen();
+  // T3's composerBlurFrameRef: the keyboard folds a frame after a send that starts a run.
+  const blurFrame = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (blurFrame.current !== null) cancelAnimationFrame(blurFrame.current);
+    },
+    [],
+  );
   const mod = isMacPlatform(typeof navigator === "undefined" ? "" : navigator.platform) ? "⌘" : "Ctrl+";
 
   useImperativeHandle(ref, () => ({ focus: () => field.current?.focus(), setText: (value) => setText(value), getText: () => field.current?.value ?? "" }), []);
@@ -320,6 +346,8 @@ export const Composer = memo(forwardRef<
   }, [text, props.phone]);
 
   const dispatch = resolveDispatch({ running: props.running, alternate: false, canSteer: props.canSteer });
+  // A redirect only while a run waits on its approvals; the other dispatch (⌘↵) stays the queue.
+  const redirecting = props.redirecting === true && props.running;
   const alternate = resolveDispatch({ running: props.running, alternate: true, canSteer: props.canSteer });
   // Dictation writes the draft at the caret (and puts the caret after what it added); nothing
   // sends while it listens.
@@ -351,6 +379,13 @@ export const Composer = memo(forwardRef<
   const send = useCallback(
     async (useAlternate: boolean) => {
       if (!canSend) return;
+      if (softKeyboardOpen && resolveDispatch({ running: props.running, alternate: useAlternate, canSteer: props.canSteer }) === "start") {
+        if (blurFrame.current !== null) cancelAnimationFrame(blurFrame.current);
+        blurFrame.current = requestAnimationFrame(() => {
+          blurFrame.current = null;
+          field.current?.blur();
+        });
+      }
       const attached = images;
       setSending(true);
       setImageError(null);
@@ -393,12 +428,14 @@ export const Composer = memo(forwardRef<
       if (!ok && !props.running) return;
       if (!ok) {
         // A steer or queue that failed: give the text back (with its file lines: the files are in
-        // the inbox), without the quote, which stays above the field.
-        setText(quoted ? value.slice(withQuote("", quoted.text).length).replace(/^\n+/u, "") : value);
+        // the inbox), without the quote, which stays above the field. Words typed while it was on
+        // its way (a redirect stops when the draft changes) stay, below the given-back text.
+        const given = quoted ? value.slice(withQuote("", quoted.text).length).replace(/^\n+/u, "") : value;
+        setText((current) => (current.trim() === "" ? given : `${given}\n${current}`));
         setImages(attached);
       }
     },
-    [canSend, text, images, docs, props],
+    [canSend, softKeyboardOpen, text, images, docs, props],
   );
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -434,8 +471,8 @@ export const Composer = memo(forwardRef<
       }
     }
     const action = composerKeyAction(
-      { key: event.key, shiftKey: event.shiftKey, altKey: event.altKey, mod: event.metaKey || event.ctrlKey, isComposing: event.nativeEvent.isComposing },
-      { empty: element.value.length === 0, running: props.running, caretAtStart: element.selectionStart === 0 && element.selectionEnd === 0 },
+      { key: event.key, shiftKey: event.shiftKey, altKey: event.altKey, mod: event.metaKey || event.ctrlKey, isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode, repeat: event.repeat },
+      { empty: element.value.length === 0, running: props.running, caretAtStart: element.selectionStart === 0 && element.selectionEnd === 0, softKeyboardOpen },
     );
     switch (action) {
       case "send":
@@ -502,10 +539,11 @@ export const Composer = memo(forwardRef<
   // a shortened name already ends in one ("Steer Chief of St…", never "St……").
   const placeholder = props.disabled
     ? (props.disabledReason ?? "Offline")
-    : (props.placeholder ?? composerPlaceholder(props.botName, dispatch, props.phone ? 12 : 48).replace(/…{2,}$/u, "…"));
+    : (props.placeholder ?? (redirecting ? redirectPlaceholder(props.botName, props.phone ? 12 : 48) : composerPlaceholder(props.botName, dispatch, props.phone ? 12 : 48).replace(/…{2,}$/u, "…")));
   const showStop = props.running;
+  const sendLabel = redirecting ? REDIRECT_SEND_LABEL : dispatchLabel(dispatch);
   const sendTitle = props.running
-    ? `${dispatchLabel(dispatch)} (↵) · ${dispatchLabel(alternate)} (${mod}↵)`
+    ? `${sendLabel} (↵) · ${dispatchLabel(alternate)} (${mod}↵)`
     : "Send (↵)";
 
   const fileInput = (
@@ -574,12 +612,12 @@ export const Composer = memo(forwardRef<
         props.phone ? "min-h-6 py-0.5 text-base leading-6" : "min-h-6 text-sm leading-6 pointer-coarse:text-base",
       )}
       data-testid="composer-input"
-      // Typed text runs in its own direction (Arabic right-to-left, B7).
-      dir="auto"
+      // Typed text runs in the direction of most of its words (Arabic right-to-left even when it
+      // opens with an English term, T3 #22777; B7); no letters yet: the browser's own guess.
+      dir={textDirection(text) ?? "auto"}
       disabled={props.disabled}
       readOnly={dictating}
       aria-busy={dictating || undefined}
-      enterKeyHint={props.phone ? "send" : undefined}
       onChange={(event) => {
         setText(event.currentTarget.value);
         setCaret(event.currentTarget.selectionStart ?? event.currentTarget.value.length);
@@ -646,13 +684,13 @@ export const Composer = memo(forwardRef<
 
   const sendButton = (
     <ComposerSendButton
-      aria-label={dispatchLabel(dispatch)}
+      aria-label={sendLabel}
       busy={sending}
       className={COARSE_HIT}
-      data-dispatch={dispatch}
+      data-dispatch={redirecting ? "redirect" : dispatch}
       data-testid="composer-send"
       disabled={!canSend}
-      mode={dispatch === "start" ? "send" : dispatch}
+      mode={redirecting ? "steer" : dispatch === "start" ? "send" : dispatch}
       onClick={() => void send(false)}
       title={sendTitle}
     />
@@ -693,7 +731,7 @@ export const Composer = memo(forwardRef<
                 >
                   <ComposerControlIcon icon={SparklesIcon} size="xs" />
                   {props.model?.label}
-                  {(props.model?.choices.length ?? 0) > 1 ? <ComposerControlChevron size="xs" /> : null}
+                  {(props.model?.choices.length ?? 0) > 1 ? <ControlChevron /> : null}
                 </ComposerControl>
               }
             />
@@ -726,7 +764,7 @@ export const Composer = memo(forwardRef<
     <span className="ms-auto flex items-center gap-1">
       {props.running && text.trim() && !props.placeholder && !props.phone ? (
         <span className="me-1 hidden text-2xs text-faint lg:inline">
-          ↵ {dispatchLabel(dispatch).toLowerCase()} · {mod}↵ {dispatchLabel(alternate).toLowerCase()}
+          ↵ {sendLabel.toLowerCase()} · {mod}↵ {dispatchLabel(alternate).toLowerCase()}
         </span>
       ) : null}
       {props.beforeSend}
@@ -760,6 +798,14 @@ export const Composer = memo(forwardRef<
   const focusField = (event: React.MouseEvent) => {
     if (event.target === event.currentTarget) field.current?.focus();
   };
+  // A phone has no keyboard hint and no ⌘↵: once words are typed (the placeholder is gone), one quiet
+  // line says a send denies the waiting cards, so a card that lands mid-typing is never denied unseen.
+  const redirectHint =
+    redirecting && props.phone && (text.trim() !== "" || images.length > 0 || docs.length > 0) ? (
+      <div className="px-2.5 pt-0.5 pb-1 text-xs text-muted-foreground" data-testid="composer-redirect-hint">
+        {REDIRECT_PHONE_HINT}
+      </div>
+    ) : null;
   // Under the composer, the room's "Goes to …" (props.footer): one quiet line, outside the surface.
   const footerLine = props.footer ? (
     <div className="px-3 text-center text-xs text-muted-foreground" data-testid="composer-footer">
@@ -782,6 +828,7 @@ export const Composer = memo(forwardRef<
                 <div className="relative p-1.5" data-dictation={dictation.state.phase} data-model={props.model?.label} data-testid="composer" {...dropProps} onClick={focusField}>
                   {mentionList}
                   {dictateError}
+                  {redirectHint}
                   {quoteCard !== null || thumbnails !== null ? (
                     <div className="px-2 pt-1 pb-2">
                       {quoteCard}
@@ -859,7 +906,7 @@ export const Composer = memo(forwardRef<
                   <ComposerControl aria-label={`Approvals: ${modeLabel}`} className="text-muted-foreground hover:text-foreground" data-testid="mode-chip" size="xs">
                     <ComposerControlIcon icon={ModeIcon} size="xs" />
                     {modeLabel}
-                    <ComposerControlChevron size="xs" />
+                    <ControlChevron />
                   </ComposerControl>
                 }
               />

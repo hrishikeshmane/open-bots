@@ -56,6 +56,7 @@ describe("Feed rendering", () => {
     dismiss: noop,
     answerSecret: noop,
     toggleRun: () => {},
+    loadWork: async () => null,
     retryLocal: () => {},
     discardLocal: () => {},
     sentAt: null,
@@ -131,7 +132,7 @@ describe("Feed rendering", () => {
 });
 
 describe("the owner's own sends (QA pass 2, B7: the chat follows them down)", () => {
-  const user = (key: string, extra: Partial<Extract<BotFeedRow, { kind: "user" }>> = {}): BotFeedRow => ({ kind: "user", key, messageId: key, text: "hi", attachments: [], at: "2026-10-16T20:59:50.000Z", steered: false, attribution: null, local: null, error: null, ...extra });
+  const user = (key: string, extra: Partial<Extract<BotFeedRow, { kind: "user" }>> = {}): BotFeedRow => ({ kind: "user", key, messageId: key, text: "hi", attachments: [], at: "2026-10-16T20:59:50.000Z", steered: false, attribution: null, sender: null, local: null, error: null, ...extra });
   it("is a message still sending from here, or a steer this tab sent; never one typed elsewhere, a failed send or another agent's", () => {
     const rows = [
       user("user:sending", { local: "sending" }),

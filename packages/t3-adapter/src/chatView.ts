@@ -22,6 +22,7 @@ import { deriveThreadQueueWorkflowState } from "@t3tools/client-runtime/state/th
 import { turnItemIsWorkspacePreparation } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { commandProgramName } from "@t3tools/client-runtime/work-log/command-label";
 import {
+  idleCompactionOf,
   orchestrationV2RunWorkStartedAt,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ThreadProjection,
@@ -157,6 +158,26 @@ function notificationSource(value: unknown): string {
   return value && typeof value === "object" && "kind" in value && typeof value.kind === "string" ? value.kind : "background_task";
 }
 
+/** The `/compact` T3 sent on its own to a quiet chat (#21682, #24334), and why; absent for anyone's own. */
+function idleCompactionField(item: Extract<Item, { type: "user_message" }>, record: Record<string, unknown>): { readonly idleCompaction?: string } {
+  const why = idleCompactionOf({
+    role: "user",
+    text: item.text,
+    attachments: item.attachments,
+    createdBy: record.createdBy as never,
+    creationSource: record.creationSource as never,
+    idleCompaction: item.idleCompaction,
+  });
+  return why === undefined ? {} : { idleCompaction: why };
+}
+
+/** A collapsed work group's anchor (#26240): how many steps it hides, and the row id that loads them. */
+function deferredWorkOf(row: Row): { readonly deferredWork?: { readonly more: number; readonly anchorId: string } } {
+  const deferred = row.item.deferredWork;
+  if (deferred === undefined || deferred.itemCount <= 1) return {};
+  return { deferredWork: { more: deferred.itemCount - 1, anchorId: row.sourceItemId } };
+}
+
 /** One projected row to our ChatItem. Pure; unknown item types map to `kind: "unknown"`. */
 export function toChatItem(row: Row): ChatItem {
   const item = row.item as Item;
@@ -176,6 +197,7 @@ export function toChatItem(row: Row): ChatItem {
     startedAt: isoOrNull(item.startedAt),
     completedAt: isoOrNull(item.completedAt),
     updatedAt: isoOrNull(item.updatedAt),
+    ...deferredWorkOf(row),
   };
   switch (item.type) {
     case "user_message":
@@ -190,6 +212,7 @@ export function toChatItem(row: Row): ChatItem {
         creationSource: str(record.creationSource),
         scheduledTaskId: item.scheduledTaskId ?? null,
         senderThreadId: item.senderThreadId ?? null,
+        ...idleCompactionField(item, record),
       };
     case "assistant_message":
       return { ...common, kind: "assistant", messageId: item.messageId, text: item.text, streaming: item.streaming, attachments: attachments(item.attachments) };
@@ -264,7 +287,8 @@ export function toChatItem(row: Row): ChatItem {
         kind: "tool",
         toolName: item.toolName,
         t3Tool: resolveT3McpToolId(item.toolName),
-        t3ToolLabel: serverCopy(resolveT3McpToolDefinition(item.toolName)?.displayName ?? null),
+        // An action tool (preview_act, t3_queue…) labels each call by its action (#25423).
+        t3ToolLabel: serverCopy(resolveT3McpToolDefinition(item.toolName, item.input)?.displayName ?? null),
         toolSource: source ? { key: String(source.key), name: String(source.name), kind: String(source.kind) } : null,
         input: toToolInput(item.input),
         outputFailed: output?.isError === true || item.status === "failed",

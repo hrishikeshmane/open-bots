@@ -294,8 +294,7 @@ type Released = { readonly released: boolean; readonly active: boolean };
  * a later message on the thread attaches a fresh one. A thread with a running
  * turn is interrupted first (`stopActive`, for our own threads) or left alone.
  */
-const releaseThreadOn = (t3: ScriptClient, threadId: string, options: { readonly stopActive: boolean }) =>
-  Effect.gen(function* () {
+const releaseThreadOn = Effect.fn("releaseThreadOn")(function* (t3: ScriptClient, threadId: string, options: { readonly stopActive: boolean }) {
     let view = yield* t3.thread(threadId);
     if (view.running) {
       if (!options.stopActive) return { released: false, active: true } satisfies Released;
@@ -307,7 +306,7 @@ const releaseThreadOn = (t3: ScriptClient, threadId: string, options: { readonly
     }
     yield* t3.detachSessions(threadId);
     return { released: true, active: false } satisfies Released;
-  }).pipe(Effect.timeout("20 seconds"));
+  }, Effect.timeout("20 seconds"));
 
 /** `releaseThreadOn` with this run's socket, or a fresh one if that socket is gone. */
 const releaseThread = (t3: ScriptClient, threadId: string, options: { readonly stopActive: boolean }): Effect.Effect<Released> =>
@@ -326,8 +325,7 @@ const releaseThread = (t3: ScriptClient, threadId: string, options: { readonly s
  * Threads with a running turn are skipped unless `stopActive` (only for an
  * instance this invocation owns and is about to remove).
  */
-const releaseInstanceThreads = (t3: ScriptClient, projectId: string, instance: string, stopActive: boolean) =>
-  Effect.gen(function* () {
+const releaseInstanceThreads = Effect.fn("releaseInstanceThreads")(function* (t3: ScriptClient, projectId: string, instance: string, stopActive: boolean) {
     const threads = (yield* t3.listThreads).filter(
       (thread) => thread.projectId === projectId && thread.providerInstanceId === instance,
     );
@@ -368,8 +366,7 @@ class CaseError extends Data.TaggedError("CaseError")<{ readonly message: string
 const inline = (steps: ReadonlyArray<Record<string, unknown>>) => `/script ${JSON.stringify({ steps })}`;
 
 /** Sends `text` and waits for the turn it starts to settle; fails if it never does. */
-const sendAndSettle = (t3: ScriptClient, threadId: string, text: string, timeoutMs = 20_000) =>
-  Effect.gen(function* () {
+const sendAndSettle = Effect.fn("sendAndSettle")(function* (t3: ScriptClient, threadId: string, text: string, timeoutMs = 20_000) {
     const before = (yield* t3.thread(threadId)).userMessages;
     yield* t3.send(threadId, text);
     for (let waited = 0; waited < timeoutMs; waited += 250) {
@@ -415,8 +412,7 @@ const runCase = (t3: ScriptClient, projectId: string, name: CaseName) => {
   const threads: Array<string> = [];
   /** Replies that must still be in their thread when the case ends (ids colliding across threads move items). */
   const expected: Array<{ readonly threadId: string; readonly marker: string; readonly label: string }> = [];
-  const launch = (title: string) =>
-    Effect.gen(function* () {
+  const launch = Effect.fn("launch")(function* (title: string) {
       const threadId = NodeCrypto.randomUUID();
       threads.push(threadId);
       yield* t3.launchThread({

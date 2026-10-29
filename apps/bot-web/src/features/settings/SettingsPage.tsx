@@ -4,7 +4,6 @@ import { safetyCheckNeedingLook } from "@open-bots/bot-kit/readiness";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { FoldedSettingsSection } from "@open-bots/bot-ui/components/FoldedSettingsSection";
 import { SettingsGroup } from "@open-bots/bot-ui/components/SettingsGroup";
-import { WorkspacePageContainer } from "@open-bots/bot-ui/components/WorkspacePageContainer";
 import { Select, SelectGroup, SelectGroupLabel, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@open-bots/bot-ui/components/select";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { botProviderRefusal, BOTS_PROVIDER_INSTANCE_ID, type ModelRef, type ProviderView } from "@open-bots/t3-adapter";
@@ -12,9 +11,8 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
 import { useEffect } from "react";
 
-import { PageHeader } from "../../app/shell/PageHeader";
+import { ModalPage } from "../../app/shell/ModalPage";
 import { formatChord } from "../../app/shell/shortcuts";
-import { useShell } from "../../app/shell/ShellContext";
 import { APP_NAME, APP_VERSION, EXPECTED_T3_VERSION } from "../../app/version";
 import { t3 } from "../../connection/client";
 import { runtimeConfig } from "../../connection/runtimeConfig";
@@ -43,7 +41,7 @@ import { Row, Section, SwitchRow, useTargeted } from "./rows";
 import { SETTINGS_SECTIONS, settingsSectionOf, type SettingsSectionId } from "./sections";
 import { AppsRuntimePanel, SignInKeysPanel } from "../connectors/AppsRuntime";
 import { Diagnostics } from "../onboarding/ReadinessChecklist";
-import { SectionChips } from "./SettingsNav";
+import { SectionChips, SettingsModalNav } from "./SettingsNav";
 
 
 const modelKey = (ref: ModelRef) => `${ref.instanceId}\u0000${ref.model}`;
@@ -127,13 +125,13 @@ function DefaultModelRow(props: { readonly providers: ReadonlyArray<ProviderView
   );
 }
 
+/** `/settings`: a route modal over the page that opened it (app/shell/appModal, ModalPage). */
 export function SettingsPage() {
   const prefs = usePrefs();
   const { environment, info } = useActiveServer();
   const probe = useLauncher();
   const bots = launcherInfo(probe);
   const { report } = useReadiness();
-  const { mode } = useShell();
   const hash = useLocation({ select: (location) => location.hash.replace(/^#/, "") });
   const section: SettingsSectionId = settingsSectionOf(hash);
   const title = SETTINGS_SECTIONS.find((entry) => entry.id === section)?.title ?? "Settings";
@@ -156,13 +154,14 @@ export function SettingsPage() {
   }, [hash, section]);
 
   return (
-    <>
-      <PageHeader noDetailsToggle parent={mode === "phone" ? undefined : "Settings"} title={title} />
-      {/* T3's settings page: a scrolling column, its readable container, sections 32px apart. */}
-      <div className="topbar-scroll-fade min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <WorkspacePageContainer className="gap-8" data-section={section} data-testid="settings">
-          {/* Phones have no sidebar: the sections as a row of chips (desktop and tablet: the sidebar's nav). */}
-          {mode === "phone" ? <SectionChips current={section} /> : null}
+    // T3's settings modal: the sections in the frame's left column (phones: chips), the section's page.
+    <ModalPage
+      chips={<SectionChips current={section} />}
+      container={{ "data-section": section, "data-testid": "settings" }}
+      label="Settings"
+      nav={<SettingsModalNav current={section} />}
+      section={title}
+    >
           <ConnectionNotice />
           {section === "general" ? (
             <>
@@ -214,6 +213,7 @@ export function SettingsPage() {
                   data-status={safety.status}
                   data-testid="safety-warning"
                   hash={safety.id === "sandbox" ? "sandbox" : "diagnostics"}
+                  replace
                   to="/settings"
                 >
                   <ShieldAlertIcon className="mt-0.5 size-4 shrink-0" />
@@ -316,8 +316,6 @@ export function SettingsPage() {
               <Row description={<>Every command is in the palette ({formatChord("mod+k")}); ? lists the keys.</>} title="Keyboard" />
             </Section>
           ) : null}
-        </WorkspacePageContainer>
-      </div>
-    </>
+    </ModalPage>
   );
 }

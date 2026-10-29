@@ -33,7 +33,8 @@ export function HeldList(props: { readonly messages: ChannelHeld["messages"]; re
                   {`${fileTypeWord(file.type)} · ${file.name}`}
                 </span>
               ))}
-              {time ? <span className="text-[11.5px] text-faint tabular-nums max-md:text-[12.5px]">{time}</span> : null}
+              {/* Muted, not faint: faint is under 4.5:1 on the light bubble (theme.contrast.test.ts). */}
+              {time ? <span className="text-[11.5px] text-muted-foreground tabular-nums max-md:text-[12.5px]">{time}</span> : null}
             </li>
           );
         })}

@@ -207,6 +207,11 @@ export function codexVerifyStatus(controlDir, codex, { env = process.env, home =
   if (identity === null && codex?.wrapper === true && !codexNativeNamed(env)) {
     return { state: "unverified", binary: null, stamp: summary, reason: `${codex.path} is a wrapper whose Codex binary OpenBots can't see: set $OPEN_BOTS_CODEX_NATIVE to the binary it runs` };
   }
+  if (identity === null && codexNativeNamed(env)) {
+    // A Codex update can remove the old version's folder the variable still names.
+    const named = env.OPEN_BOTS_CODEX_NATIVE.trim();
+    return { state: "unverified", binary: null, stamp: summary, reason: `$OPEN_BOTS_CODEX_NATIVE names ${named}, which is ${nativeBinaryProblem(named) ?? "not usable"}: point it at the binary the wrapper runs now` };
+  }
   if (identity === null) return { state: "unverified", binary: native, stamp: summary, reason: "the installed Codex binary could not be found" };
   if (stamp === null) return { state: "unverified", binary: native, stamp: null, reason: "npm run verify:codex-bots-offline has not passed on this machine yet" };
   const changed = (reason) => ({ state: "changed", binary: native, stamp: summary, reason });

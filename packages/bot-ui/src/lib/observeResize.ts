@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/lib/observeResize.ts @ 88d104a35f by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/lib/observeResize.ts @ 9e09926d97 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import { flushSync } from "react-dom";
 
@@ -57,12 +57,7 @@ function deliver(entries: readonly ResizeObserverEntry[]) {
   });
 }
 
-/**
- * Its callbacks run after layout and before paint, but React commits state set
- * there after the paint, so layout derived from an observed size would land one
- * frame late. Every resize delivered in a frame runs inside one flushSync, so
- * all size-derived state commits in a single render before that paint.
- */
+/** Flushes callbacks together before paint; ordinary React updates would leave a stale frame. */
 export function observeResize(
   elements: Element | readonly Element[],
   callback: ResizeCallback,

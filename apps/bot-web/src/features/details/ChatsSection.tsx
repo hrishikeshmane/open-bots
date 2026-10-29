@@ -27,7 +27,7 @@ import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { toast } from "~/lib/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftRightIcon, ChevronRightIcon, HistoryIcon, HouseIcon, MessageCircleIcon, Minimize2Icon, MoreHorizontalIcon, PencilIcon, PlusIcon, Repeat2Icon, RotateCcwIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -388,7 +388,8 @@ export function ChatsSection(props: DetailsSectionProps) {
   const shell = useShell();
   const { mode, setDetailsOpen } = shell;
   const navigate = useNavigate();
-  const pathname = useRouterState({ select: (router) => router.location.pathname });
+  // The page the shell shows: the side chat behind a Settings modal keeps its row lit.
+  const pathname = shell.pathname;
   const nowMs = useMinuteNow();
   const [all, setAll] = useState(false);
   const [showArchived, setShowArchived] = useState(false);

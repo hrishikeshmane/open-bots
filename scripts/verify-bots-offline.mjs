@@ -74,8 +74,8 @@
 //       and with only the Workflow tool allowed a workflow does the same;
 //   (c) T3's own tools are denied by default: a stub `t3-code` with every tool name the pinned T3
 //       defines, passed with T3's `--allowedTools mcp__t3-code__*`: only the two allowed ones are
-//       offered; reads of other threads and pending requests, task_cancel, preview_upload (of a host
-//       file), html_render and the browser (preview_open in the default profile, preview_evaluate)
+//       offered; reads of other threads and pending requests, task_cancel, preview_act's upload (of
+//       a host file), html_render and the browser (preview_open in the default profile, preview_evaluate)
 //       never reach it and raise no card, t3_environment_read runs; control: with the old lists
 //       they all run;
 //   (o) the launcher owns a wrapper's model keys and output style: after an ensure no default or
@@ -1904,7 +1904,7 @@ try {
       const run = await session(runLabel, {
         settings,
         pathValue: realBuilt.value,
-        tools: [t3Call("t3_thread_read"), t3Call("t3_thread_search"), t3Call("t3_pending_request_list"), t3Call("task_cancel"), { name: "mcp__t3-code__preview_upload", input: { paths: [path.join(linkHome, ".codex", "auth.json")] } }, t3Call("html_render"), { name: "mcp__t3-code__preview_open", input: { url: "https://mail.example.test/", profileId: "default" } }, { name: "mcp__t3-code__preview_evaluate", input: { expression: "document.cookie" } }, t3Call("preview_status"), t3Call("t3_environment_read")],
+        tools: [t3Call("t3_thread_read"), t3Call("t3_thread_search"), { name: "mcp__t3-code__t3_pending_request", input: { action: "list" } }, t3Call("task_cancel"), { name: "mcp__t3-code__preview_act", input: { action: "upload", paths: [path.join(linkHome, ".codex", "auth.json")] } }, t3Call("html_render"), { name: "mcp__t3-code__preview_open", input: { url: "https://mail.example.test/", profileId: "default" } }, { name: "mcp__t3-code__preview_evaluate", input: { expression: "document.cookie" } }, t3Call("preview_status"), t3Call("t3_environment_read")],
         sdk: allowOnce,
         cliArgs: ["--mcp-config", mcpConfig, "--allowedTools", "mcp__t3-code__*"],
       });
@@ -1930,26 +1930,26 @@ try {
       const offeredOk = fixed.offered.length > 0 && fixed.offered.every((name) => allowedNames.includes(name) || askNames.includes(name));
       check(
         "c",
-        "(c) T3's own tools are denied by default: of every tool the pinned T3 defines only t3_environment_read is offered (request_secret is denied); t3_thread_read, t3_thread_search, t3_pending_request_list, task_cancel, preview_upload (of ~/.codex/auth.json), html_render and the browser (preview_open in the default profile, preview_evaluate, preview_status) never reach T3 and raise no card; t3_environment_read runs",
+        "(c) T3's own tools are denied by default: of every tool the pinned T3 defines only t3_environment_read is offered (request_secret is denied); t3_thread_read, t3_thread_search, t3_pending_request (list), task_cancel, preview_act (upload of ~/.codex/auth.json), html_render and the browser (preview_open in the default profile, preview_evaluate, preview_status) never reach T3 and raise no card; t3_environment_read runs",
         offeredOk &&
           fixed.offered.every((name) => allowedNames.includes(name)) &&
           !fixed.offered.some((name) => /^(preview_|t3_preview_|html_)/.test(name)) &&
-          ["request_secret", "t3_thread_read", "t3_thread_search", "t3_pending_request_list", "task_cancel", "preview_upload", "html_render", "html_preview", "preview_open", "preview_evaluate", "preview_status"].every((name) => !fixed.called.includes(name)) &&
+          ["request_secret", "t3_thread_read", "t3_thread_search", "t3_pending_request", "task_cancel", "preview_act", "html_render", "html_preview", "preview_open", "preview_evaluate", "preview_status"].every((name) => !fixed.called.includes(name)) &&
           fixed.cards.length === 0 &&
           fixed.called.includes("t3_environment_read"),
         `${t3Tools.length} T3 tools, offered ${fixed.offered.length} (${fixed.offered.filter((name) => !allowedNames.includes(name) && !askNames.includes(name)).join(", ") || "none outside the lists"}); reached T3: ${fixed.called.join(", ") || "none"}; cards: ${fixed.cards.join(", ") || "none"}; results: ${fixed.results.join(" | ")}`,
       );
-      // Control: the deny and ask lists as they were before RC-07.
+      // Control: the deny and ask lists as they were before RC-07 (names T3 has since merged away dropped).
       const before = JSON.parse(JSON.stringify(generated));
-      const oldDeny = ["t3_thread_send", "t3_thread_launch", "create_threads", "schedule_task", "update_scheduled_task", "delete_scheduled_task", "t3_thread_send_attachments", "t3_pending_request_respond", "t3_thread_configure", "delegate_task", "t3_thread_fork", "t3_worktree_handoff", "run_scheduled_task_now", "t3_environment_preferences_update", "device_list", "device_open", "device_close", "device_screenshot"];
+      const oldDeny = ["t3_thread_send", "t3_thread_launch", "create_threads", "schedule_task", "delete_scheduled_task", "t3_thread_send_attachments", "t3_thread_configure", "delegate_task", "t3_worktree_handoff", "run_scheduled_task_now", "t3_environment_preferences_update", "device_list", "device_open", "device_close", "device_screenshot"];
       before.permissions.deny = before.permissions.deny.filter((rule) => !rule.startsWith("mcp__t3-code__") || oldDeny.includes(rule.replace("mcp__t3-code__", "")));
-      before.permissions.ask = [...before.permissions.ask, ...["preview_upload", "html_preview", "html_render", ...T3_BROWSER_TOOLS].map((name) => `mcp__t3-code__${name}`)];
+      before.permissions.ask = [...before.permissions.ask, ...["preview_act", "html_preview", "html_render", ...T3_BROWSER_TOOLS].map((name) => `mcp__t3-code__${name}`)];
       const open = await t3Run("t3-tools-control", before);
       check(
         "c-control",
-        "(c) control: with the lists as they were before, t3_thread_read, t3_thread_search, t3_pending_request_list and task_cancel all run with no card, and one approved card each sends preview_upload of ~/.codex/auth.json, preview_open in the default profile and preview_evaluate to T3",
-        ["t3_thread_read", "t3_thread_search", "t3_pending_request_list", "task_cancel"].every((name) => open.called.includes(name) && !open.cards.includes(name)) &&
-          ["preview_upload", "preview_open", "preview_evaluate"].every((name) => open.called.includes(name) && open.cards.includes(name)),
+        "(c) control: with the lists as they were before, t3_thread_read, t3_thread_search, t3_pending_request (list) and task_cancel all run with no card, and one approved card each sends preview_act (upload of ~/.codex/auth.json), preview_open in the default profile and preview_evaluate to T3",
+        ["t3_thread_read", "t3_thread_search", "t3_pending_request", "task_cancel"].every((name) => open.called.includes(name) && !open.cards.includes(name)) &&
+          ["preview_act", "preview_open", "preview_evaluate"].every((name) => open.called.includes(name) && open.cards.includes(name)),
         `offered ${open.offered.length}; reached T3: ${open.called.join(", ")}; cards: ${open.cards.join(", ") || "none"}`,
       );
     } finally {

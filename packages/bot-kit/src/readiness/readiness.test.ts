@@ -671,6 +671,16 @@ describe("the server's HOME", () => {
   });
 });
 
+describe("the server's links to other machines and guest sharing", () => {
+  it("is an error line naming what is on, and quiet when both are off (security review of the .3841 bump)", () => {
+    const on = devInfo({ pinnedOff: { on: ["linkedEnvironmentsEnabled", "guestSharingEnabled"], warning: "The server's links … are on." } });
+    expect(settingsWarnings(on).find((entry) => entry.id === "server-links")).toMatchObject({ severity: "error", items: ["linkedEnvironmentsEnabled", "guestSharingEnabled"], detail: "The server's links … are on." });
+    expect(settingsWarnings(devInfo({ pinnedOff: { on: [], warning: null } })).some((entry) => entry.id === "server-links")).toBe(false);
+    expect(normalizeBotsProviderInfo({ pinnedOff: { on: ["guestSharingEnabled", 3], warning: "on" } }).pinnedOff).toEqual({ on: ["guestSharingEnabled"], warning: "on" });
+    expect(normalizeBotsProviderInfo({}).pinnedOff).toEqual({ on: [], warning: null });
+  });
+});
+
 describe("agent browser warning", () => {
   it("is an info line when T3 still lets agents use its browser, and quiet when it does not", () => {
     const on = devInfo({ agentBrowser: { allowed: false, t3Enabled: true, projectOverrides: [], warning: "T3 lets agents drive its preview browser" } });

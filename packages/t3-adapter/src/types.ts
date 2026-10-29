@@ -288,6 +288,17 @@ export interface ArchivedShellView {
 }
 
 /**
+ * One project's settled threads older than the shell's cut (`t3.shell.olderChatsAtom`): the shell
+ * keeps only the newest 25 settled threads of the whole server (T3 #24723), so a Bot's older side
+ * chats are read here, in pages, only when the shell counts some. `count`: how many the shell left out.
+ */
+export interface OlderChatsView {
+  readonly status: "idle" | "loading" | "ready" | "error";
+  readonly count: number;
+  readonly threads: ReadonlyArray<ThreadSummary>;
+}
+
+/**
  * A thread's newest visible message, for roster previews (`t3.thread.previewsAtom`). T3's shell
  * rows never carry message text (`latestVisibleMessage` is always null there: thread detail owns
  * bodies), so previews come from the thread subscription.
@@ -633,6 +644,11 @@ interface ChatItemCommon {
   readonly startedAt: string | null;
   readonly completedAt: string | null;
   readonly updatedAt: string | null;
+  /**
+   * T3 sent a big finished work group as its first step only (#26240: over 150 steps in one run):
+   * `more` steps follow it, loaded with `thread.loadEarlier({ workAnchorId: anchorId })`. Absent otherwise.
+   */
+  readonly deferredWork?: { readonly more: number; readonly anchorId: string };
 }
 
 /**
@@ -653,6 +669,8 @@ export type ChatItem = ChatItemCommon &
         /** Set when a routine (T3 scheduled task) sent the message. */
         readonly scheduledTaskId: string | null;
         readonly senderThreadId: string | null;
+        /** The server's own `/compact` of a quiet chat: why (`beforeCacheExpires` | `onReturn` today). Absent otherwise. */
+        readonly idleCompaction?: string;
       }
     | {
         readonly kind: "assistant";

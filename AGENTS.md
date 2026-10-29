@@ -97,7 +97,10 @@ depend on T3's workspace packages with `workspace:*` (only `t3-adapter` may depe
 
 ## Commands
 
-All from the repo root. They need only Node 24 (pnpm 11.10.0 comes via corepack).
+All from the repo root. A checkout needs Node 26.12.1, T3's development Node (pnpm 12.14.0 comes via
+corepack; Node 26 ships without it: `npm install -g corepack`). With mise: `mise install node@26.12.1`, then
+`mise exec node@26.12.1 -- npm run …` (don't change the global default). The installed package
+(`npx openbots`) still needs only Node 24.13.1 (`setup.mjs` `MIN_NODE`): the server archive brings its own runtime.
 
 | Command | What it does |
 | --- | --- |
@@ -406,7 +409,7 @@ project roots. Code: `apps/openbots/src/control/`; typed client: `@open-bots/bot
 | Endpoint | What |
 | --- | --- |
 | `GET /v1/health` | `{ ok, api: 1, launcher, t3Version, dev, t3StartedAt }` (`t3StartedAt`: when the supervisor last started T3, ISO, or null) |
-| `GET /v1/bots-provider` | the bots `CLAUDE_CONFIG_DIR`, whether settings and a login exist, the login command, `mcpServers` (allowed, denied, `configuredElsewhere`, `widening`, `unsafeNames`, `unexpected`: servers a Bot session got anyway), `problems`, `droppedSettings` (permanent), `unvalidatedSettingsKeys` (nothing shows these yet; F4 will), `sandbox` (`available`, `missing`, `binaries`, `toolsBin`), `providerEnvironment` (the instance's managed variables: `PATH`, with the dedicated `$HOME` the AWS and `$OPEN_BOTS_HOME_POINTERS` pointers, the `$OPEN_BOTS_PROVIDER_ENV` variables, the Bots' `TMPDIR`/`CLAUDE_CODE_TMPDIR`), `devWithClaude` (a dev launcher's `--with-claude`, null in prod: false and Set up registers claude-bots off), `tempIsolation` (`{ cap, notDenied }`: past `cap` Bots' temp dirs some stay open to other Bots, a readiness error), `hostContext` (counts of excluded memory globs and hidden host skills), `textGeneration` (where T3 writes thread titles and git texts, from its settings.json: `instanceId`, `model`, `pinned`, `projectOverrides`, `warning` when it is not a bots instance, and its `reason`, which readiness titles it by), `models` (`{ restricted, available, hostHaiku }`: the model slugs that resolve on this host, from the bots settings' `modelOverrides`; pickers offer only these; `hostHaiku`: the host's own default Haiku, which titles run on), `agentBrowser` (`{ allowed: false, t3Enabled, projectOverrides, warning }`: Bots get no browser in the MVP, and T3's own `enableAgentBrowserAccess` as its settings.json has it), `builtInInstances` (`{ instances: [{ instanceId, enabled, configured, isolated }], projectOverrides, warning }`: T3's built-in `codex` and `claudeAgent`, which the launcher keeps off on empty homes of their own; `warning` once one is back on), `serverHome` (`{ path, dedicated }`: the `$HOME` T3 and every Bot session run with) |
+| `GET /v1/bots-provider` | the bots `CLAUDE_CONFIG_DIR`, whether settings and a login exist, the login command, `mcpServers` (allowed, denied, `configuredElsewhere`, `widening`, `unsafeNames`, `unexpected`: servers a Bot session got anyway), `problems`, `droppedSettings` (permanent), `unvalidatedSettingsKeys` (nothing shows these yet; F4 will), `sandbox` (`available`, `missing`, `binaries`, `toolsBin`), `providerEnvironment` (the instance's managed variables: `PATH`, with the dedicated `$HOME` the AWS and `$OPEN_BOTS_HOME_POINTERS` pointers, the `$OPEN_BOTS_PROVIDER_ENV` variables, the Bots' `TMPDIR`/`CLAUDE_CODE_TMPDIR`), `devWithClaude` (a dev launcher's `--with-claude`, null in prod: false and Set up registers claude-bots off), `tempIsolation` (`{ cap, notDenied }`: past `cap` Bots' temp dirs some stay open to other Bots, a readiness error), `hostContext` (counts of excluded memory globs and hidden host skills), `textGeneration` (where T3 writes thread titles and git texts, from its settings.json: `instanceId`, `model`, `pinned`, `projectOverrides`, `warning` when it is not a bots instance, and its `reason`, which readiness titles it by), `models` (`{ restricted, available, hostHaiku }`: the model slugs that resolve on this host, from the bots settings' `modelOverrides`; pickers offer only these; `hostHaiku`: the host's own default Haiku, which titles run on), `agentBrowser` (`{ allowed: false, t3Enabled, projectOverrides, warning }`: Bots get no browser in the MVP, and T3's own `enableAgentBrowserAccess` as its settings.json has it), `pinnedOff` (`{ on, warning }`: T3's `linkedEnvironmentsEnabled` and `guestSharingEnabled`, which every start writes off and the supervisor writes back off within a minute when T3's settings page turns one on (t3Settings.mjs `PINNED_OFF_SETTINGS`, `pinSettingsOff`); readiness `server-links` is an error while one is on), `builtInInstances` (`{ instances: [{ instanceId, enabled, configured, isolated }], projectOverrides, warning }`: T3's built-in `codex` and `claudeAgent`, which the launcher keeps off on empty homes of their own; `warning` once one is back on), `serverHome` (`{ path, dedicated }`: the `$HOME` T3 and every Bot session run with) |
 | `POST /v1/bots-provider/ensure` | create that dir and (re)write its `settings.json` (idempotent); then the AGENTS.md refresh, above |
 | `GET /v1/codex-bots` | the `codex-bots` instance (docs/hld/codex-bots.md): its `CODEX_HOME`, whether `config.toml` and an `auth.json` exist (never read), the login command, managed `launchArgs` and `providerEnvironment`, the `codex` found (`wrapper`), the sandbox trial, `readDenies`, `codexConfigInFolder` (Bot folders holding `.codex/`, `.agents/`, `AGENTS.override.md` or `.git`), kept and dropped config keys, `problems`, and `approvalChecks` (rollout lookups that found or missed the call) |
 | `POST /v1/codex-bots/ensure` | create `CODEX_HOME` and (re)write its `config.toml` (idempotent; runs before the instance is registered, and again after Bot folder changes); then the AGENTS.md refresh, above |
@@ -565,7 +568,7 @@ browser profile (their sign-ins) and reaches every loopback port (FOUNDATION.md 
 row says "Not available yet" (`GET /v1/bots-provider` `agentBrowser.allowed: false`). And
 `npm test` fails when a T3 bump adds one (`test/t3Tools.test.mjs`): classify it there (deny unless a
 Bot needs it; always deny one whose arguments T3's server resolves as host paths, like
-`preview_upload` and `html_preview`/`html_render`: T3 reads them outside the sandbox and every
+`preview_act` (its `upload` action) and `html_preview`/`html_render`: T3 reads them outside the sandbox and every
 read deny). The settings' `env` turns background tasks, workflows and background MCP tasks off
 (`MANAGED_ENV`: a background `sleep && echo` gave a Bot a turn of its own, RC-01), and every
 `ensure` drops a wrapper's `model`/`fallbackModel` and sets `outputStyle: "default"` (the Bedrock
@@ -733,9 +736,8 @@ export default defineFeature({
   `/bots/:slug` a Bot, `/rooms/:slug` a Room, `/threads/:environmentId/:threadId` a raw T3 thread.
   `useShell().selection` gives `{ kind: "bot" | "room" | "thread" | "none", … }`.
 - **Sidebar sections**: `slot` `top` (under the header), `main` (the scrolling roster),
-  `footer` (desktop/tablet bottom; on phones they move into the account sheet), `settings` (on
-  /settings it replaces `top` and `main` on desktop/tablet: the settings feature's six-section nav,
-  T3's AppSidebarLayout swap; phones get chips on the page). `order` 0-99 is
+  `footer` (desktop/tablet bottom; on phones they move into the account sheet). The roster never
+  swaps out: Settings is a modal with its own nav (below). `order` 0-99 is
   reserved for core; features use 100+. Use `SidebarSectionHeading` (hidden on phones, like the
   mockup); the roster shows its headings only once the user made a section (bot-kit roster
   `showsSectionHeadings`). Footer rows must be ≥44px on phones (`max-md:min-h-11`). Footer order (mockup):
@@ -787,7 +789,29 @@ export default defineFeature({
 - **Overlays** (`overlays`): components mounted once in the shell outside every pane, for
   dialogs that commands open and small live stores commands read (the roster's shortcut sheet,
   Stop all confirmation, `currentRoster()`). Render nothing until needed.
-- **Shell controls** for components and commands: `useShell()` → `mode`, `selection`,
+- **Route modals** (research 29 WP6, T3 #24847): a route opens as a large modal over the page that
+  opened it when it says `staticData: { modal: { behind } }` (`app/shell/appModal.ts`; no path list).
+  `behind(params)` names the page behind it when it is opened cold (Settings: `{ path: "/" }`; a Bot's
+  settings: `{ path: "/bots/$slug", params }`), which is also where closing lands then. Its component
+  renders `app/shell/ModalPage` (bot-ui `AppRouteModal`, adapted from T3, `[data-app-modal]`): the
+  sections' nav in the left column, the crumb header ("Settings › General") with the close; phones
+  full screen with the modal's name, a 44px close and the chips, no Back. Esc, the X, the backdrop and
+  Back land on the opener (a history step, no new entry). Section links `replace`. Esc closes only the
+  top layer (a palette opened over the modal closes first, even while still entering).
+  The shell keeps the page behind: **`mainHosts`** (registry) are pages the shell renders itself in
+  the main pane, in place of the Outlet, so they stay mounted under the modal (Home, the Bot chats,
+  side chats, rooms, raw chats); their routes keep path and params with
+  `component: hostedPage(preload)` (`app/shell/mainHost.ts`) and the host gets `params` as props
+  (never `useParams`). Under the modal the frame is `inert`, the selection and panel are the page
+  behind's, and `useInBackground()` (`app/shell/BackgroundChat.ts`) is true: a hosted page's window
+  keys (⌘. Stop, ⌘F's registration), message links and `<Navigate>` redirects stand down. **"Which
+  page am I on" reads `useShell().pathname`** (the shown page: the chat behind a modal), never the
+  router's location (active rows, the voice stopper, presence's watched chat `features/pwa/watchedChat`,
+  the reach banner, the intro sender); `app/shell/shownPathname.test.ts` fails on a new router read
+  until it is listed with its reason. Other pages unmount (an empty main pane behind the modal).
+  Global shortcuts fire there only with **`inModal: true`** (the palette, the theme, the `?` sheet):
+  an allowlist, so a new command stays off the page behind it by default.
+- **Shell controls** for components and commands: `useShell()` → `mode`, `selection`, `pathname` (the shown page's), `modalOpen`,
   `openPalette`, `toggleDetails`/`setDetailsOpen`, `toggleSidebar`.
 - **The chat** (`features/chat/`) owns `/bots/:slug` (the Bot's pinned home thread; the Bot is
   the project whose folder is named by the slug, identity from its `bot.json`) and renders the
@@ -839,8 +863,23 @@ export default defineFeature({
     just came to the front can't be answered for `DOCK_SETTLE_MS` (400 ms: a double tap never answers
     the next one unseen); a tap on the peek brings the next card forward; tall cards scroll within the
     room the dock measures (header to composer, the visual viewport). Unlike T3, the composer stays
-    usable while a card waits: a message then queues (a steer would close the card unanswered), and
-    the dock says "Sent. It reads this after you answer." A finished turn folds behind "Worked for" on
+    usable while a card waits. **Deny and send** (research 29 WP7, T3 #21503): while a running turn
+    waits only on approvals and drafts, the composer says "Deny and redirect <Bot>…" and its send
+    button "Deny and send" (bot-kit `redirectPlaceholder`, `REDIRECT_SEND_LABEL`, `redirectsSend`);
+    Enter runs useChat `redirect()`: it declines each card the adapter's `redirectPlan` names (live
+    cards minus any the edit grant would allow, `editGrantCandidate`, or a grant has claimed,
+    approvalClaims `heldByGrant`) through `respond` (the user's claim, the adapter's gates, the codex
+    gate unchanged, rules' `afterUserAnswer`), one at a time, then steers the message in (queues when
+    a grant still holds a card; `REDIRECT_QUEUES_ON` is the per-provider fallback, empty). It only
+    ever denies; a failed Deny, a draft changed meanwhile ("Your message changed, so it wasn't sent.")
+    or a new card or question sends nothing (cards already denied stay denied) and the composer
+    keeps the words; a denied draft's message carries its edit id (`editOf`, "Asked for changes" on
+    every device). On a phone, once words are typed, `composer-redirect-hint` says "Sending denies the
+    waiting request" (no ⌘↵ there: Deny-only by design). A question or a secret request in
+    the dock, Edit, and ⌘↵ keep the old path: the message queues (a steer would close the card
+    unanswered) and the dock says "Sent. It reads this after you answer." This is the owner, present,
+    choosing to say no; the launcher's away decliner (below, "Declined while you were away") is the
+    separate path for cards nobody is there to answer. A finished turn folds behind "Worked for" on
     T3's WorkLog row (bot-kit `foldsWithTurn`: "Allowed once", your answers, memory updates and the
     server's restart note fold; a failed step, a deny, anything a rule or grant allowed, routines and
     provenance never do), and consecutive steps sit behind T3's summary line (adapter
@@ -1435,7 +1474,9 @@ evidence: FOUNDATION.md §14.
   never the rules answerer's. Report:
   `routineRunOutcomes` `declinedAway` ("Declined while you were away: run `rm -rf build` (command)") in the
   routine row's marker title; the channel reply's line, kinds only (`awayDeclinesOf` handed to the host by the
-  supervisor, so channels/ still reaches no rules module). Tests: launcher `awayDecline`, `channels-host`.
+  supervisor, so channels/ still reaches no rules module). Tests: launcher `awayDecline`, `channels-host`. Not the
+  composer's "Deny and send" (bot-web `redirect()`, the owner on screen answering for themselves): the two never share
+  a claim or a path.
 - **QA**: `node scripts/qa/control-sidecar.mjs --port 4796 --web-port N --limits-worker
   --limits-only <botId> [--limits-interval 5000]` runs this checkout's worker for one Bot only (a
   lock keeps a second worker off a state); `node scripts/qa/honest-routines-e2e.ts [--t3-port 4911
@@ -1665,6 +1706,13 @@ evidence: FOUNDATION.md §14.
   `useOneTapCreate`; also on the empty Home and in the wizard's step 3); Customize opens the short
   form (`BotForm fold`: the rest under More options). Nothing navigates to `/bots/<slug>/apps` after
   a create. Edit's Hide/Duplicate/Export/Delete are the header's "⋯" (`edit-more`).
+- **Settings modal (research 29 WP6)**: `node scripts/qa/settings-modal-e2e.ts --out DIR [--t3-port 4645
+  --control-port 4646 --web-port 5045] [--keep]` on the built app and a private stack (one Bot, fake
+  agent; about 3 min): at 1440 and 390, ⌘, over a chat with a draft, the chat's composer the same DOM node
+  through Esc, the X, the backdrop and Back (draft, scroll, no extra history entry), Esc closing an open
+  Select first, no Back, the phone's 44px close and chips, a cold `/settings#channels` closing to `/`, and
+  every section and anchor deep link; shots in both themes. Unit: `appModal.test.ts`; render (jsdom):
+  `AppShell.render.test.tsx` (a mount counter on a hosted chat), `AppRouteModal.render.test.tsx`.
 - **Quiet at rest (v0.4 M1)**: `node scripts/qa/quiet-e2e.ts [--t3-port 4931 --control-port 4932
   --web-port 5331] --out DIR [--before]` on a private throwaway stack (three Bots: a handoff and an
   approval waiting, one idle): the Bot panel closed by default and only on Bot routes, nothing unbuilt
@@ -1673,7 +1721,7 @@ evidence: FOUNDATION.md §14.
   (`--before` on the old build writes `counts-before.json`; the next run compares). Shots at 1440 and
   390 (and 1024), dark and light; ~7 min. Since M5 part B it also checks the setup wizard (a red
   sandbox on Connect, no Re-check), the tiles, one tap into a chat, the short form, and Settings'
-  six sections (≤10 rows before a fold, the sidebar nav, theme and readiness once, Safety's line and
+  six sections (≤10 rows before a fold, the modal's nav and no Back, theme and readiness once, Safety's line and
   sandbox) with shots and counts (`counts-m5b.json`; `--m5b-before` on the old build writes
   `counts-m5b-before.json`, compared in `counts-m5b.md`); ~13 min.
 - **Decisions dock and turn folds (v0.4 M5 part A)**: `node scripts/qa/dock-e2e.ts [--t3-port 4961
@@ -1749,7 +1797,7 @@ evidence: FOUNDATION.md §14.
   `data-instance`: the instance a tap creates on), `template-create-<id>`, `template-customize-<id>`,
   `template-blank`, the form's `more-options-toggle`, `avatar-button`, `bot-model` (has `data-instance`),
   Edit's `edit-more` (`toggle-hidden`, `open-duplicate`, `open-export`, `open-delete` inside), Settings
-  `settings` (has `data-section`), `settings-nav-item` (has `data-section`), `fold-<id>` (has `data-open`),
+  `settings` (has `data-section`), `settings-nav` (the modal's left column), `settings-chips` (phones), `app-modal-close`, `settings-nav-item` (has `data-section`), `fold-<id>` (has `data-open`),
   `safety-line`, `safety-warning` (has `data-check`), `account-row`, `account-popover`, `account-sheet`,
   `plan-card`, `connection-notice`, `server-list`, `settings`, `roster`, `roster-section` (has
   `data-section`), `roster-row` and `roster-pin` (have `data-slug`, `data-status`), `roster-list`,

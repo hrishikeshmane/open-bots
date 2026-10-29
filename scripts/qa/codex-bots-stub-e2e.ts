@@ -394,14 +394,21 @@ try {
   check("A: the sandboxed command ran after Allow once (its output reached the model)", /Process exited with code 0/.test(a1Out) && /About you|Name/.test(a1Out), a1Out.slice(0, 200));
   info("A: run", endA.runs.at(-1)?.status);
 
-  // ---- B: write_stdin to an escalated process (accepted raw, as T3's own UI could) -------------
+  // ---- B: an escalated tty (write_stdin to it only after T3's own UI accepted it raw) ---------
   phase = "step B";
   const runsB = await send("STEP-B: talk to a tty");
   const b1 = await nextPending(seen);
   if (b1 === null) throw new Error("B: no approval for the escalated tty");
   check("B1: the escalated tty's nativeId is the stub's call_id", b1.pending.nativeId === "call_b1", { nativeId: b1.pending.nativeId });
   check("B1: the adapter refuses it too", (await injectedAccept(b1.chat, b1.pending.requestId)) === CODEX_OUTSIDE_SANDBOX);
-  await withT3Script(t3(), (client) => client.respond(threadId, b1.pending.requestId, "accept"));
+  // Since the script client's respond is gated too (approvalGate.ts gatedRespond), a terminal
+  // can't accept it raw either: only T3's own web UI could, so B2 comes only when something else did.
+  const b1Refused = await withT3Script({ ...t3(), codexApprovalCheck: gateCheck }, (client) => client.respond(threadId, b1.pending.requestId, "accept")).then(
+    () => null,
+    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  );
+  check("B1: the script client refuses it too", b1Refused === CODEX_OUTSIDE_SANDBOX, b1Refused);
+  await withT3Script(t3(), (client) => client.respond(threadId, b1.pending.requestId, "decline"));
   const b2 = await nextPending(seen);
   if (b2 === null) info("B2: no write_stdin approval came (Codex asks only for an escalated process with a tty)", null);
   else {

@@ -42,6 +42,18 @@ export function splitDecisions(rows: ReadonlyArray<BotFeedRow>, handoffWaits: Pa
 }
 
 /**
+ * Whether Enter is "Deny and send" (research 29 WP7, T3 #21503): a run waits only on approvals or
+ * drafts, and a send would deny at least one (`denies`: the adapter's `redirectPlan` count). A
+ * question or a secret request in the dock keeps the queue (a typed line is no answer, and a secret
+ * is never declined for you); so does Edit on a draft. The draft cards, for "Asked for changes".
+ */
+export function redirectsSend(dock: ReadonlyArray<DockedRow>, input: { readonly running: boolean; readonly editing: boolean; readonly denies: number }): { readonly redirect: boolean; readonly drafts: ReadonlySet<string> } {
+  const drafts = new Set(dock.flatMap((row) => (row.kind === "draft" ? [row.approval.requestId] : [])));
+  const holdsAnswer = dock.some((row) => row.kind === "question" || row.kind === "secret");
+  return { redirect: input.running && !input.editing && !holdsAnswer && input.denies > 0, drafts };
+}
+
+/**
  * An approval's buttons as the dock shows them (T3's ComposerPendingApprovalActions): Deny and
  * Allow once stay visible, in that order; everything else ("Allow edits this session") goes into
  * "⋯". Deny is never in "⋯" (simplify §6 row 2).

@@ -17,7 +17,7 @@ export const t3Root = path.join(repoRoot, "vendor", "t3code");
 /** Directories in this repo whose children are mounted into T3's pnpm workspace. */
 export const OVERLAY_PARENTS = ["apps", "packages"];
 /** The pnpm version T3 pins in its package.json `packageManager`. */
-export const PNPM_SPEC = "pnpm@11.10.0";
+export const PNPM_SPEC = "pnpm@12.14.0";
 
 /** The environment for processes we start; the scrub list lives in apps/openbots/src/env.mjs. */
 export function sanitizedEnv(extra = {}) {
@@ -101,7 +101,7 @@ export const PNPM_ENV = {
   COREPACK_ENABLE_AUTO_PIN: "0",
   // Keep pnpm from nagging about updates on every run.
   npm_config_update_notifier: "false",
-  // pnpm 11 defaults to `verify-deps-before-run=install`: because we restore
+  // pnpm 11 and 12 default to `verify-deps-before-run=install`: because we restore
   // T3's lockfile after every install (it has no importers for our packages),
   // every `pnpm run` would otherwise start an unfiltered install that pulls
   // Electron and Expo and rewrites the lockfile. `npm run setup` owns installs.

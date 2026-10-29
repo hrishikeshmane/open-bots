@@ -120,3 +120,47 @@ describe("BotMarkdown links", () => {
     expect(html).toContain('href="#here"');
   });
 });
+
+describe("BotMarkdown tables (T3 #26449)", () => {
+  it("fit the lane: full width, word-boundary wrap, cells capped at 24rem; only wider content scrolls", () => {
+    const html = render("| Venue | Notes |\n| --- | --- |\n| Palácio Chiado | A long note about the terrace, the capacity for eight people and the November rates |\n");
+    const table = /<table[^>]*class="([^"]*)"/.exec(html)?.[1] ?? "";
+    expect(table.split(" ")).toEqual(expect.arrayContaining(["w-full", "[overflow-wrap:normal]", "[word-break:normal]"]));
+    expect(table).not.toMatch(/\bw-max\b|min-w-full/);
+    for (const cell of html.match(/<t[hd][^>]*class="[^"]*"/g) ?? []) expect(cell).toMatch(/max-w-\[24rem\].*\[overflow-wrap:break-word\]/);
+    expect(html).toMatch(/<div class="[^"]*overflow-x-auto[^"]*" data-testid="markdown-table">/);
+  });
+});
+
+describe("BotMarkdown direction (T3 #22777)", () => {
+  it("gives each block the direction of most of its words, and isolates inline code", () => {
+    const html = render("StrictMode: يعيد الـ render مرتين في التطوير\n\nPlain English after it.\n\n- أولا\n- ثانيا\n\nاستخدم `useEffect` هنا\n\n```ts\n// احسب المجموع\n```\n");
+    const blocks = [...html.matchAll(/<(p|ul|div)\b([^>]*)>/g)].map((match) => [match[1], /dir="(\w+)"/.exec(match[2]!)?.[1] ?? null]);
+    expect(blocks.filter(([tag]) => tag !== "div")).toEqual([["p", "rtl"], ["p", "ltr"], ["ul", "rtl"], ["p", "rtl"]]);
+    // Lines inside a list follow it; no element guesses with dir="auto" any more.
+    expect(html).not.toContain('dir="auto"');
+    expect(html).toMatch(/<code[^>]*dir="ltr"[^>]*>useEffect<\/code>/);
+    // A code block keeps its own left-to-right frame.
+    expect(html).not.toMatch(/data-testid="code-block"[^>]*dir=/);
+  });
+
+  it("leaves a block without letters to its surroundings", () => {
+    expect(render("42 — 7 ✓")).not.toMatch(/<p[^>]*dir=/);
+  });
+});
+
+describe("BotMarkdown quotes (T3 #24036)", () => {
+  it("keep the text's colour with a 35% rule", () => {
+    const quote = /<blockquote[^>]*class="([^"]*)"/.exec(render("> Keep receipts by month."))?.[1] ?? "";
+    expect(quote).toContain("border-[color-mix(in_srgb,currentColor_35%,transparent)]");
+    expect(quote).not.toContain("text-muted-foreground");
+  });
+});
+
+describe("BotMarkdown link labels (T3 #26449)", () => {
+  it("let a long word break after any letter and keep a short one whole", () => {
+    const html = render("See https://example.com/booking-link and [#9514](https://example.com/9514).");
+    expect(html).toContain("h<wbr/>t<wbr/>t<wbr/>p<wbr/>s");
+    expect(html).toContain(">#9514</a>");
+  });
+});

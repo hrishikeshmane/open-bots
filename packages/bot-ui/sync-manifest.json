@@ -4,20 +4,22 @@
     {
       "upstream": "components/chat/ComposerBanner.tsx",
       "local": "src/chat/ComposerBanner.tsx",
-      "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "mode": "adapted",
+      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "note": "held at 88d104a35f until WP4 (research 29 R12): upstream removed Peek/placement and the 1/N stack the docks are built on; the docks move to ComposerBanner.Attachment, then this returns to copy"
     },
     {
       "upstream": "components/chat/ComposerBannerStack.tsx",
       "local": "src/chat/ComposerBannerStack.tsx",
-      "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "mode": "adapted",
+      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "note": "held at 88d104a35f until WP4 (research 29 R12): upstream removed Peek/placement and the 1/N stack the docks are built on; the docks move to ComposerBanner.Attachment, then this returns to copy"
     },
     {
       "upstream": "components/chat/ComposerControl.tsx",
       "local": "src/chat/ComposerControl.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/chat/ComposerPrimaryActions.tsx",
@@ -30,7 +32,28 @@
       "upstream": "components/chat/ComposerSurface.tsx",
       "local": "src/chat/ComposerSurface.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
+    },
+    {
+      "upstream": "components/chat/ContextWindowMeter.tsx",
+      "local": "src/chat/ContextWindowMeter.tsx",
+      "mode": "adapted",
+      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "note": "the ring, popover, bar and button as upstream; our plain ContextWindowView (the adapter's port of lib/contextWindow.ts), the formatters merged in, \"Chat context\" and \"Tidy up\" (OpenBots' words), `lines` and `footer` slots (what loads each turn; Start fresh…), test ids; composerFloatingLayerProps dropped"
+    },
+    {
+      "upstream": "lib/contextWindow.ts",
+      "local": "src/chat/ContextWindowMeter.tsx",
+      "mode": "adapted",
+      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "note": "formatContextWindowTokens merged into ContextWindowMeter.tsx (the snapshot math is the adapter's contextWindow.ts)"
+    },
+    {
+      "upstream": "components/chat/TimelineUserMessageRow.tsx",
+      "local": "src/chat/FoldedMessageHeader.tsx",
+      "mode": "adapted",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+      "note": "FoldedMessageHeader only (#23135, post-pin): the button, icon, label, summary and chevron as upstream; aria-controls, an sr-only prefix, a space in the name, a test id and a 44px phone target added; data-scroll-anchor-ignore dropped. UserBubble folded mode (FeedRows.tsx) uses it for another agent's unledgered message"
     },
     {
       "upstream": "components/files/BrowserDocumentFrame.tsx",
@@ -47,11 +70,11 @@
       "note": "props only: src/failed/theme/onOpen replace the asset-URL hooks and ChatFileAttachment"
     },
     {
-      "upstream": "components/chat/ComposerPendingApprovalPanel.tsx",
+      "upstream": "components/chat/TimelinePendingApprovalRow.tsx",
       "local": "src/chat/PendingApproval.tsx",
       "mode": "adapted",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
-      "note": "with ComposerPendingApprovalActions.tsx; our approval rows and labels (bot-kit), Deny and Allow once visible, Always allow in the menu with its scope"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+      "note": "docked presentation kept (research 29 arena A): upstream deleted ComposerPendingApprovalPanel.tsx (#26255) and shows approvals on timeline rows; with ComposerPendingApprovalActions.tsx, our approval rows and labels (bot-kit), Deny and Allow once visible, Always allow in the menu with its scope"
     },
     {
       "upstream": "components/chat/ComposerPendingApprovalActions.tsx",
@@ -71,103 +94,110 @@
       "upstream": "components/chat/WorkLog.tsx",
       "local": "src/chat/WorkLog.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/alert-dialog.tsx",
       "local": "src/components/alert-dialog.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/alert.tsx",
       "local": "src/components/alert.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/anchoredCopyToast.ts",
       "local": "src/components/anchoredCopyToast.ts",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/AnimatedHeight.tsx",
       "local": "src/components/AnimatedHeight.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
+    },
+    {
+      "upstream": "components/AppRouteModal.tsx",
+      "local": "src/components/AppRouteModal.tsx",
+      "mode": "adapted",
+      "commit": "29f33af7d7e81ced8d0c3098ea0fe0ff1895d6a7",
+      "note": "post-pin (T3 #24847; not at 88d104a35f, so `sync-ui check` says REMOVED upstream until the bump): onClose is a prop instead of useCloseAppModal (sidebar/mainAppLocation), env() safe areas instead of pt-safe/pb-safe, the full-screen phone layout switches at md (our phone, < 768px) instead of sm, no scale under reduced motion, Esc ignored while another layer (the palette, a dialog) is open above it, a className and test id on AppRouteModalClose"
     },
     {
       "upstream": "components/ui/autocomplete.tsx",
       "local": "src/components/autocomplete.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/badge.tsx",
       "local": "src/components/badge.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/button.tsx",
       "local": "src/components/button.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/checkbox.tsx",
       "local": "src/components/checkbox.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/collapsible-section-header.tsx",
       "local": "src/components/collapsible-section-header.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/collapsible.tsx",
       "local": "src/components/collapsible.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/combobox.tsx",
       "local": "src/components/combobox.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/command.tsx",
       "local": "src/components/command.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/dialog-styles.ts",
       "local": "src/components/dialog-styles.ts",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/dialog.tsx",
       "local": "src/components/dialog.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/DiffPanelShell.tsx",
       "local": "src/components/DiffPanelShell.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/empty.tsx",
       "local": "src/components/empty.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/settings/FoldedSettingsSection.tsx",
@@ -180,74 +210,74 @@
       "upstream": "components/ui/group.tsx",
       "local": "src/components/group.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/Icons.tsx",
       "local": "src/components/Icons.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/input-group.tsx",
       "local": "src/components/input-group.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/input.tsx",
       "local": "src/components/input.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/kbd.tsx",
       "local": "src/components/kbd.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/label.tsx",
       "local": "src/components/label.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/menu.tsx",
       "local": "src/components/menu.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/middle-truncate.tsx",
       "local": "src/components/middle-truncate.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/number-field.tsx",
       "local": "src/components/number-field.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/popover.tsx",
       "local": "src/components/popover.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/preview-card.tsx",
       "local": "src/components/preview-card.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/settings/ProviderInstanceCard.tsx",
       "local": "src/components/ProviderRow.tsx",
       "mode": "adapted",
       "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
-      "note": "the list row only (mode \"list\": the provider icon, name, status dot and \"headline \u00b7 detail\" line, classes as upstream); the instance editor, switch, version advisories, accent colours and settings writes dropped; an action and an expandable body take the switch's place"
+      "note": "the list row only (mode \"list\": the provider icon, name, status dot and \"headline · detail\" line, classes as upstream); the instance editor, switch, version advisories, accent colours and settings writes dropped; an action and an expandable body take the switch's place"
     },
     {
       "upstream": "components/settings/providerStatus.ts",
@@ -260,43 +290,43 @@
       "upstream": "components/ui/qr-code.tsx",
       "local": "src/components/qr-code.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/radio-group.tsx",
       "local": "src/components/radio-group.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/RightPanelSheet.tsx",
       "local": "src/components/RightPanelSheet.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/scroll-area.tsx",
       "local": "src/components/scroll-area.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/select.tsx",
       "local": "src/components/select.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/separator.tsx",
       "local": "src/components/separator.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/settings/SettingsGroup.tsx",
       "local": "src/components/SettingsGroup.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/settings/settingsLayout.tsx",
@@ -309,37 +339,37 @@
       "upstream": "components/ui/sheet.tsx",
       "local": "src/components/sheet.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/skeleton.tsx",
       "local": "src/components/skeleton.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/spinner.tsx",
       "local": "src/components/spinner.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/switch.tsx",
       "local": "src/components/switch.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/table.tsx",
       "local": "src/components/table.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/textarea.tsx",
       "local": "src/components/textarea.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/toast.logic.ts",
@@ -359,55 +389,69 @@
       "upstream": "components/ui/toastHelpers.ts",
       "local": "src/components/toastHelpers.ts",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/toggle-group.tsx",
       "local": "src/components/toggle-group.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/toggle.tsx",
       "local": "src/components/toggle.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/ui/tooltip.tsx",
       "local": "src/components/tooltip.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
+    },
+    {
+      "upstream": "components/settings/ScheduledTasksSettings.tsx",
+      "local": "src/components/WebhookDeliveriesDialog.tsx",
+      "mode": "adapted",
+      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "note": "WebhookDeliveriesDialog, DeliveryBlock, DELIVERY_OUTCOME_LABELS and deliveryOutcomeVariant only, markup and classes as upstream; the environment queries and every word are props (T3's words the defaults); the rest of the file (the task list and editor) not taken"
     },
     {
       "upstream": "components/ui/wizard.tsx",
       "local": "src/components/wizard.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/WorkspaceBreadcrumb.tsx",
       "local": "src/components/WorkspaceBreadcrumb.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/WorkspacePageContainer.tsx",
       "local": "src/components/WorkspacePageContainer.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "hooks/useCopyToClipboard.ts",
       "local": "src/hooks/useCopyToClipboard.ts",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
+    },
+    {
+      "upstream": "hooks/useSoftwareKeyboardOpen.ts",
+      "local": "src/hooks/useSoftwareKeyboardOpen.ts",
+      "mode": "copy",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+      "note": "post-pin (#21763): placed by hand with the transform header; sync-ui add takes only pinned files"
     },
     {
       "upstream": "hooks/useStableCallback.ts",
       "local": "src/hooks/useStableCallback.ts",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "env.ts",
@@ -420,13 +464,33 @@
       "upstream": "lib/observeResize.ts",
       "local": "src/lib/observeResize.ts",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
+    },
+    {
+      "upstream": "lib/readableSyntaxTheme.ts",
+      "local": "src/lib/readableSyntaxTheme.ts",
+      "mode": "copy",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "components/Sidebar.motion.ts",
       "local": "src/lib/Sidebar.motion.ts",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
+    },
+    {
+      "upstream": "lib/softwareKeyboard.ts",
+      "local": "src/lib/softwareKeyboard.ts",
+      "mode": "copy",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+      "note": "post-pin (#21763), placed by hand; includes Ionic keyboard assist, MIT, Copyright (c) 2015-present Drifty Co. (notice kept in the file)"
+    },
+    {
+      "upstream": "textDirection.ts",
+      "local": "src/lib/textDirection.ts",
+      "mode": "copy",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+      "note": "post-pin (#22777), placed by hand: the composer, user bubbles and markdown blocks read right to left by majority"
     },
     {
       "upstream": "lib/utils.ts",
@@ -439,60 +503,46 @@
       "upstream": "lib/visibleAnimation.ts",
       "local": "src/lib/visibleAnimation.ts",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "lib/windowControlsOverlay.ts",
       "local": "src/lib/windowControlsOverlay.ts",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "lib/syntaxHighlighting.ts",
       "local": "src/markdown/highlight.ts",
       "mode": "adapted",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
-      "note": "with lib/incrementalHighlighting.ts; lazy @pierre/diffs import, resolveDiffThemeName inlined, highlight cache from ChatMarkdown.tsx"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+      "note": "with lib/incrementalHighlighting.ts; lazy @pierre/diffs and readableSyntaxTheme imports (renderTokenLines kept from it), DIFF_THEME_NAMES and resolveDiffThemeName inlined, loaded-highlighter map for a remount's first frame, highlight cache from ChatMarkdown.tsx"
     },
     {
       "upstream": "lib/incrementalHighlighting.ts",
       "local": "src/markdown/highlight.ts",
       "mode": "adapted",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
       "note": "merged into highlight.ts (see lib/syntaxHighlighting.ts)"
     },
     {
       "upstream": "components/chat/HighlightedCodeLines.tsx",
       "local": "src/markdown/HighlightedCodeLines.tsx",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
       "upstream": "markdown-incremental.ts",
       "local": "src/markdown/incremental.ts",
       "mode": "copy",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a"
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
-      "upstream": "components/chat/ContextWindowMeter.tsx",
-      "local": "src/chat/ContextWindowMeter.tsx",
-      "mode": "adapted",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
-      "note": "the ring, popover, bar and button as upstream; our plain ContextWindowView (the adapter's port of lib/contextWindow.ts), the formatters merged in, \"Chat context\" and \"Tidy up\" (OpenBots' words), `lines` and `footer` slots (what loads each turn; Start fresh\u2026), test ids; composerFloatingLayerProps dropped"
-    },
-    {
-      "upstream": "lib/contextWindow.ts",
-      "local": "src/chat/ContextWindowMeter.tsx",
-      "mode": "adapted",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
-      "note": "formatContextWindowTokens merged into ContextWindowMeter.tsx (the snapshot math is the adapter's contextWindow.ts)"
-    },
-    {
-      "upstream": "components/settings/ScheduledTasksSettings.tsx",
-      "local": "src/components/WebhookDeliveriesDialog.tsx",
-      "mode": "adapted",
-      "commit": "88d104a35f700fdd55c635db616ad60aae6dc98a",
-      "note": "WebhookDeliveriesDialog, DeliveryBlock, DELIVERY_OUTCOME_LABELS and deliveryOutcomeVariant only, markup and classes as upstream; the environment queries and every word are props (T3's words the defaults); the rest of the file (the task list and editor) not taken"
+      "upstream": "components/chat/markdownTextDirection.ts",
+      "local": "src/markdown/markdownTextDirection.ts",
+      "mode": "copy",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+      "note": "post-pin (#22777), placed by hand: the rehype plugin in BotMarkdown"
     }
   ]
 }

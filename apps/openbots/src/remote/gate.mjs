@@ -54,6 +54,12 @@ export const GATE_ROUTES = Object.freeze([
   { method: "GET", path: "/.well-known/t3/environment", open: true, literal: "packages/client-runtime/src/environment/descriptor.ts" },
   { method: "POST", path: "/oauth/token", open: true, rate: true, literal: "packages/client-runtime/src/authorization/remote.ts" },
   { method: "POST", path: "/api/auth/websocket-ticket", literal: "packages/client-runtime/src/authorization/remote.ts" },
+  // The ticket with an audience (`/api/auth/websocket-ticket/:use`, `use` one of AuthWebSocketTicketUse
+  // in packages/contracts/src/auth.ts); the bare path above stays for servers that predate it (the
+  // client falls back on a 404). A media ticket is only good for the device hub's socket, which the
+  // gate never upgrades (only `/ws`).
+  { method: "POST", path: "/api/auth/websocket-ticket/rpc", literal: "packages/contracts/src/environmentHttp.ts" },
+  { method: "POST", path: "/api/auth/websocket-ticket/media", literal: "packages/contracts/src/environmentHttp.ts" },
   { method: "GET", path: "/api/auth/session", literal: "packages/client-runtime/src/authorization/remote.ts" },
   { method: "GET", path: "/ws", open: true, upgrade: true, literal: "packages/client-runtime/src/authorization/remote.ts" },
   { method: "GET", path: "/api/orchestration/shell", literal: "packages/contracts/src/environmentHttp.ts" },

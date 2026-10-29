@@ -22,7 +22,7 @@ import {
   updateProject,
   updateThreadMetadata,
 } from "@t3tools/client-runtime/operations";
-import { request } from "@t3tools/client-runtime/rpc";
+import { request, subscribe } from "@t3tools/client-runtime/rpc";
 import {
   createAtomCommandScheduler,
   createEnvironmentCommand,
@@ -44,6 +44,8 @@ import {
 } from "@t3tools/contracts";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 
 import {
@@ -168,6 +170,19 @@ export function codexInstanceUpsert(
 
 export class BotWorkspaceError extends Data.TaggedError("BotWorkspaceError")<{ readonly message: string }> {}
 
+/**
+ * The server's scheduled tasks, once. T3 removed `scheduledTasks.list` (#26238); the live
+ * subscription's first value is the current list, so take it and close the stream.
+ */
+const scheduledTasksOnce = subscribe(WS_METHODS.scheduledTasksSubscribe, {}).pipe(
+  Stream.runHead,
+  Effect.timeoutOption("15 seconds"),
+  Effect.flatMap((head) => Effect.fromOption(Option.flatten(head))),
+  Effect.catchTag("NoSuchElementError", () =>
+    Effect.fail(new BotWorkspaceError({ message: "The server did not list its routines in time." })),
+  ),
+);
+
 export interface BotsOptions {
   /** The provider instance Bots must run on (default claude-bots). */
   readonly instanceId?: string;
@@ -190,9 +205,8 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
   const createWorkspace = createEnvironmentCommand(atomRuntime, {
     label: "t3-adapter:bots:create-workspace",
     scheduler,
-    concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
-    execute: (input: CreateBotWorkspaceInput) =>
-      Effect.gen(function* () {
+    concurrency: { mode: "serial", key: ({ environmentId }: { readonly environmentId: EnvironmentId }) => environmentId },
+    execute: Effect.fn("execute")(function* (input: CreateBotWorkspaceInput) {
         const refused = refusal(input.model.instanceId);
         if (refused !== null) return yield* new BotWorkspaceError({ message: refused });
         const projectId = ProjectId.make(newId());
@@ -250,8 +264,7 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
       mode: "serial",
       key: ({ environmentId }: { readonly environmentId: EnvironmentId; readonly input: EnsureInput }) => environmentId,
     },
-    execute: (input: EnsureInput, registry, environmentId) =>
-      Effect.gen(function* () {
+    execute: Effect.fn("execute")(function* (input: EnsureInput, registry, environmentId) {
         const instanceId = input.instanceId ?? botsInstanceId;
         // A list our launcher never sends: no upsert at all (Set up shows why).
         const refused = launcherEnvironmentRefusal(input.environment ?? []);
@@ -281,8 +294,7 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
       mode: "serial",
       key: ({ environmentId }: { readonly environmentId: EnvironmentId; readonly input: EnsureCodexInput }) => environmentId,
     },
-    execute: (input: EnsureCodexInput, registry, environmentId) =>
-      Effect.gen(function* () {
+    execute: Effect.fn("execute")(function* (input: EnsureCodexInput, registry, environmentId) {
         const refused = launcherEnvironmentRefusal(input.environment);
         if (refused !== null) return yield* new BotWorkspaceError({ message: refused });
         const upsert = codexInstanceUpsert(registry.get(server.settingsValueAtom(environmentId)), input);
@@ -305,8 +317,7 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
     label: "t3-adapter:bots:restart-idle-session",
     scheduler,
     concurrency: { mode: "serial", key: ({ input }: { readonly environmentId: EnvironmentId; readonly input: { readonly threadId: string } }) => input.threadId },
-    execute: (input: { readonly threadId: string }) =>
-      Effect.gen(function* () {
+    execute: Effect.fn("execute")(function* (input: { readonly threadId: string }) {
         const threadId = ThreadId.make(input.threadId);
         const projection = yield* request(ORCHESTRATION_V2_WS_METHODS.getThreadProjection, { threadId });
         const plan = sessionRestartPlan(projection);
@@ -335,8 +346,7 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
     label: "t3-adapter:bots:create-chat",
     scheduler,
     concurrency: { mode: "serial", key: ({ input }: { readonly environmentId: EnvironmentId; readonly input: { readonly projectId: string } }) => input.projectId },
-    execute: (input: { readonly projectId: string; readonly title: string; readonly model: ModelRef; readonly threadId?: string }) =>
-      Effect.gen(function* () {
+    execute: Effect.fn("execute")(function* (input: { readonly projectId: string; readonly title: string; readonly model: ModelRef; readonly threadId?: string }) {
         const refused = refusal(input.model.instanceId);
         if (refused !== null) return yield* new BotWorkspaceError({ message: refused });
         const threadId = ThreadId.make(input.threadId ?? newId());
@@ -417,8 +427,7 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
     label: "t3-adapter:bots:update",
     scheduler,
     concurrency: { mode: "serial", key: ({ input }: { readonly environmentId: EnvironmentId; readonly input: UpdateBotInput }) => input.projectId },
-    execute: (input: UpdateBotInput) =>
-      Effect.gen(function* () {
+    execute: Effect.fn("execute")(function* (input: UpdateBotInput) {
         const refused = input.model ? refusal(input.model.instanceId) : null;
         if (refused !== null) return yield* new BotWorkspaceError({ message: refused });
         // The owner writes the persona here (the agent can't: those files are write-denied to it).
@@ -457,7 +466,7 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
   const storedTask = createEnvironmentCommand(atomRuntime, {
     label: "t3-adapter:bots:stored-task",
     execute: (input: { readonly id: string }) =>
-      request(WS_METHODS.scheduledTasksList, {}).pipe(
+      scheduledTasksOnce.pipe(
         Effect.flatMap(({ tasks }) => {
           const task = tasks.find((candidate) => candidate.id === input.id);
           return task ? Effect.succeed(task) : Effect.fail(new BotWorkspaceError({ message: `The routine ${input.id} no longer exists.` }));
@@ -469,7 +478,7 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
   const projectRoutineIds = createEnvironmentCommand(atomRuntime, {
     label: "t3-adapter:bots:project-routines",
     execute: (input: { readonly projectId: string }) =>
-      request(WS_METHODS.scheduledTasksList, {}).pipe(
+      scheduledTasksOnce.pipe(
         Effect.map(({ tasks }) => tasks.filter((task) => task.projectId === input.projectId).map((task) => task.id as string)),
       ),
   });

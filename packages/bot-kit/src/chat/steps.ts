@@ -48,6 +48,8 @@ export interface StepRow {
   readonly shot?: string | null;
   /** An edit's files (as the item names them), each counted in the work summary ("changed 2 files", CP-06); absent otherwise. */
   readonly files?: ReadonlyArray<string>;
+  /** The first step of a big finished group the server sent alone (#26240): "N more steps" loads the rest. */
+  readonly deferred?: { readonly more: number; readonly anchorId: string };
 }
 
 export interface StepOptions {
@@ -178,7 +180,7 @@ export function stepFor(item: ChatItem, options: StepOptions = {}): StepRow | nu
   if (body === null) return null;
   // A no (or a Stop while it asked) is the user's choice, never a failure: never red.
   const status = options.declined ? "neutral" : body.status;
-  return { key: `step:${item.id}`, itemId: item.id, ...body, status, durationMs: timed ? durationOf(item) : null };
+  return { key: `step:${item.id}`, itemId: item.id, ...body, status, durationMs: timed ? durationOf(item) : null, ...(item.deferredWork ? { deferred: item.deferredWork } : {}) };
 }
 
 function stepBody(item: ChatItem, options: StepOptions): StepBody | null {

@@ -399,6 +399,7 @@ function feedProps(row: DraftRow, drafts: DraftDestinationContext, respond: (...
       dismiss: noop,
       answerSecret: noop,
       toggleRun: () => {},
+      loadWork: async () => null,
       retryLocal: () => {},
       discardLocal: () => {},
       sentAt: null,

@@ -5,7 +5,7 @@
  */
 import { useAtomValue } from "@effect/atom-react";
 import { handoffChatLinks, introCutOff } from "@open-bots/bot-kit/bots";
-import { chatSafetyLine, decisionAnnouncement, draftDeliveries, TIDY_UP_COMMAND, knownDestinationCheck, quotedMessageKey, shortBotName, splitDecisions, splitQuote, type BotFeedRow } from "@open-bots/bot-kit/chat";
+import { chatSafetyLine, decisionAnnouncement, draftChangedSince, draftDeliveries, TIDY_UP_COMMAND, knownDestinationCheck, quotedMessageKey, redirectsSend, shortBotName, splitDecisions, splitQuote, type BotFeedRow } from "@open-bots/bot-kit/chat";
 import { splitFileTrailers } from "@open-bots/bot-kit/files";
 import { grantAccount } from "@open-bots/bot-kit/connectors";
 import { RECOMMENDED_BOT_MODEL, modelUnavailableHere, modelsRanInChat, restrictBotsModels, switchTargetModel } from "@open-bots/bot-kit/prefs";
@@ -20,6 +20,7 @@ import { Link } from "@tanstack/react-router";
 import { ArchiveRestoreIcon, ChevronLeftIcon, ChevronRightIcon, PencilIcon, ShieldAlertIcon, ShieldCheckIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 
+import { useInBackground } from "../../app/shell/BackgroundChat";
 import { formatChord } from "../../app/shell/shortcuts";
 import { useShell } from "../../app/shell/ShellContext";
 import { toast } from "~/lib/toast";
@@ -238,9 +239,12 @@ export function ChatView(props: {
     if (loaded) setReady(true);
   }, [loaded]);
 
-  // ⌘. stops the run from anywhere in the chat (AGENTS.md reserves it for chat).
+  // ⌘. stops the run from anywhere in the chat (AGENTS.md reserves it for chat); not from the
+  // Settings modal over it (T3's background thread: its shortcuts stand down).
   const stop = controller.stop;
+  const background = useInBackground();
   useEffect(() => {
+    if (background) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "." && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && running) {
         event.preventDefault();
@@ -249,7 +253,7 @@ export function ChatView(props: {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [running, stop]);
+  }, [running, stop, background]);
 
   // A handoff or an answer waiting on the owner's tap needs you too; its card is in the home chat.
   const handoffTaps = props.isBot && slugOfBot !== null && sideChat === null ? handoffTapsOwedIn(handoffLedger.records, slugOfBot) : 0;
@@ -336,7 +340,7 @@ export function ChatView(props: {
   // OpenBot's first run ends when the owner writes to it (set once the script's hook is below).
   const endFirstRun = useRef<() => void>(() => undefined);
   // The composer is memoized: its callbacks and `above` keep their identity across streamed frames.
-  const { editDraft, send, setModel, setRuntimeMode, cancelQueued, resumeQueue, steerQueued, routineTitles, editGrant, revokeEditGrant, rulesSuspendedByDeny, revokeRule, resumeRule } = controller;
+  const { editDraft, redirect, send, setModel, setRuntimeMode, cancelQueued, resumeQueue, steerQueued, routineTitles, editGrant, revokeEditGrant, rulesSuspendedByDeny, revokeRule, resumeRule } = controller;
   const onSend = useCallback(
     async (text: string, options: { readonly alternate: boolean; readonly images: ReadonlyArray<{ name: string; mimeType: string; sizeBytes: number; dataUrl: string }> }) => {
       if (modelBlocked) return false;
@@ -350,17 +354,22 @@ export function ChatView(props: {
       // Once per view: a second message sent before the server shows the first is never the first.
       const first = side !== null && !side.hadMessages && !titleTried.current;
       if (first) titleTried.current = true;
-      // While a card waits, a message queues: a steer would restart the turn and close the card with
-      // nobody's answer. So the Bot reads it once the card is answered (a "no" typed here is no Deny).
-      const waiting = waitingCards.current > 0 && runningRef.current;
-      const sent = await send(text, waiting ? { ...options, dispatch: "queue" } : options);
+      // Only approvals hold the turn: Enter denies them and steers the message in ("Deny and send",
+      // research 29 WP7); ⌘↵ queues it behind them as before. A draft changed meanwhile sends nothing.
+      const redirecting = redirectingRef.current && runningRef.current && !options.alternate;
+      // Otherwise, while a card waits, a message queues: a steer would restart the turn and close the
+      // card with nobody's answer. So the Bot reads it once the card is answered (a "no" typed here is no Deny).
+      const waiting = !redirecting && waitingCards.current > 0 && runningRef.current;
+      const sent = redirecting
+        ? await redirect(text, { ...options, drafts: dockDrafts.current, draftChanged: () => draftChangedSince(composer.current?.getText() ?? "", text) })
+        : await send(text, waiting ? { ...options, dispatch: "queue" } : options);
       if (sent) endFirstRun.current();
       if (sent && waiting) setSentWhileWaiting(true);
       if (first && sent && slugOfBot !== null) void titleChatFromFirstMessage(slugOfBot, { threadId, ...side, text });
       if (first && !sent) titleTried.current = false;
       return sent;
     },
-    [editDraft, send, editing, modelBlocked, slugOfBot, threadId],
+    [editDraft, redirect, send, editing, modelBlocked, slugOfBot, threadId],
   );
   const onStop = useCallback(() => void stop(), [stop]);
   // A Bot's chat takes any file into its inbox/ (docs/hld/files.md), with this browser paired to the launcher.
@@ -593,6 +602,16 @@ export function ChatView(props: {
     waitingCards.current = blocking;
     if (blocking === 0) setSentWhileWaiting(false);
   }, [blocking]);
+  // "Deny and send" (research 29 WP7): only approvals and drafts wait, and a send would deny at least
+  // one. A question or a secret request in the dock keeps the queue (and its note); so does Edit.
+  const redirectDecision = useMemo(() => redirectsSend(decisions.dock, { running, editing: editing !== null, denies: controller.redirectable }), [decisions.dock, running, editing, controller.redirectable]);
+  const redirecting = redirectDecision.redirect;
+  const redirectingRef = useRef(false);
+  const dockDrafts = useRef<ReadonlySet<string>>(new Set());
+  useLayoutEffect(() => {
+    redirectingRef.current = redirecting;
+    dockDrafts.current = redirectDecision.drafts;
+  }, [redirecting, redirectDecision.drafts]);
   // An archived side chat can't take messages (the server refuses them): Unarchive first.
   const archived = sideChat?.archived === true;
   const [unarchiving, setUnarchiving] = useState<string | null>(null);
@@ -948,6 +967,7 @@ export function ChatView(props: {
             onStop={onStop}
             phone={phone}
             placeholder={editing ? `Tell ${shortBotName(bot.name, phone ? 10 : 40)} what to change…` : undefined}
+            redirecting={redirecting}
             ref={composer}
             running={running}
             runtimeLocked={props.isBot}

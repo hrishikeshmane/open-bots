@@ -15,7 +15,7 @@ describe("T3's own MCP tools for Bots (RC-07: denied by default)", () => {
 
   it("reads the pinned T3's tool list", () => {
     assert.deepEqual(pinned.unresolved, []);
-    assert.ok(pinned.names.length >= 80, `${pinned.names.length} tools`);
+    assert.ok(pinned.names.length >= 65, `${pinned.names.length} tools`);
     for (const name of ["t3_thread_read", "t3_thread_send", "request_secret", "html_render", "preview_open"]) assert.ok(pinned.names.includes(name), name);
   });
 
@@ -37,13 +37,16 @@ describe("T3's own MCP tools for Bots (RC-07: denied by default)", () => {
     assert.deepEqual(bare(T3_ASK_TOOLS), []);
     // Every preview tool the pinned T3 defines, whatever it is called next.
     const browser = pinned.names.filter((name) => /^(preview_|t3_preview_)/.test(name));
-    assert.ok(browser.length >= 20, browser.join(", "));
+    assert.ok(browser.length >= 14, browser.join(", "));
     for (const name of [...browser, ...T3_BROWSER_TOOLS]) assert.ok(bare(T3_DENIED_TOOLS).includes(name), name);
-    for (const name of ["t3_thread_read", "t3_thread_search", "t3_thread_list", "t3_project_list", "t3_project_read", "t3_pending_request_list", "t3_pending_request_read", "task_cancel", "write_pull_request_guides", "link_pull_request", "t3_attachment_discard"]) {
+    for (const name of ["t3_thread_read", "t3_thread_search", "t3_thread_list", "t3_project_list", "t3_project_read", "t3_pending_request", "t3_queue", "t3_thread_transfer", "task_cancel", "write_pull_request_guides", "link_pull_request", "t3_attachment_discard"]) {
       assert.ok(bare(T3_DENIED_TOOLS).includes(name), name);
     }
+    // Linked environments (the user's other machines) and the background-work hold: denied too.
+    for (const name of ["t3_environment_link", "t3_environment_links", "t3_environment_unlink", "t3_background_wait"]) assert.ok(bare(T3_DENIED_TOOLS).includes(name), name);
     // T3's server reads the host files these name, past the read denies (security review): denied outright.
-    for (const name of ["preview_upload", "html_preview", "html_render"]) assert.ok(bare(T3_DENIED_TOOLS).includes(name) && !bare(T3_ASK_TOOLS).includes(name), name);
+    // preview_act carries the old preview_upload as its `upload` action.
+    for (const name of ["preview_act", "html_preview", "html_render"]) assert.ok(bare(T3_DENIED_TOOLS).includes(name) && !bare(T3_ASK_TOOLS).includes(name), name);
   });
 
   it("writes them into the bots settings: denies, asks, and no allow rule for any t3-code tool", () => {

@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/lib/windowControlsOverlay.ts @ 88d104a35f by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/lib/windowControlsOverlay.ts @ 9e09926d97 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import { useSyncExternalStore } from "react";
 
@@ -9,8 +9,7 @@ import { isMacPlatform, isWindowsPlatform } from "./utils";
 const WCO_CLASS_NAME = "wco";
 const ELECTRON_CLASS_NAME = "electron";
 const ELECTRON_WINDOWS_CLASS_NAME = "electron-windows";
-// The workspace topbar the desktop app centers the traffic lights in. macOS has
-// no overlay API to measure, and the lights stay inside it at any zoom level.
+// macOS has no overlay API; traffic lights stay inside this topbar at every zoom level.
 const MACOS_TITLEBAR_HEIGHT = 52;
 
 interface WindowControlsOverlayLike {
@@ -38,7 +37,6 @@ export function windowControlsOverlayHeight(): number {
   return overlay?.visible ? overlay.getTitlebarAreaRect().height : 0;
 }
 
-/** Calls `listener` when the native caption strip appears, disappears, or changes size. */
 export function onWindowControlsOverlayGeometryChange(listener: () => void): () => void {
   const overlay = getWindowControlsOverlay();
   if (!overlay) {

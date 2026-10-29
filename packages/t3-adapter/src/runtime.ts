@@ -24,6 +24,7 @@ import { createEnvironmentShellAtoms, ShellSnapshotLoader } from "@t3tools/clien
 import {
   BoundedThreadSnapshotLoader,
   createEnvironmentThreadStateAtoms,
+  createOlderSettledThreadAtoms,
   createThreadEnvironmentAtoms,
   ThreadHistoryController,
 } from "@t3tools/client-runtime/state/threads";
@@ -82,7 +83,7 @@ function hostLayer(host: T3Host) {
           thumbprint: Effect.fail(
             new ManagedRelay.ManagedRelayDpopKeyLoadError({ keyStore: "indexed-db", cause: "Remote connect is disabled in OpenBots" }),
           ),
-          createProof: (input) =>
+          createProof: Effect.fn("ManagedRelay.ManagedRelayDpopSigner.createProof")((input) =>
             Effect.fail(
               new ManagedRelay.ManagedRelayDpopProofCreationError({
                 method: input.method,
@@ -90,6 +91,7 @@ function hostLayer(host: T3Host) {
                 cause: "Remote connect is disabled in OpenBots",
               }),
             ),
+          ),
         }),
       ),
     ),
@@ -147,9 +149,9 @@ function hostLayer(host: T3Host) {
         Context.add(
           ClientCapabilities.SshEnvironmentGateway,
           ClientCapabilities.SshEnvironmentGateway.of({
-            provision: () => Effect.fail(unsupported("SSH environments are not available in OpenBots.")),
-            prepare: () => Effect.fail(unsupported("SSH environments are not available in OpenBots.")),
-            disconnect: () => Effect.void,
+            provision: Effect.fn("ClientCapabilities.SshEnvironmentGateway.provision")(() => Effect.fail(unsupported("SSH environments are not available in OpenBots."))),
+            prepare: Effect.fn("ClientCapabilities.SshEnvironmentGateway.prepare")(() => Effect.fail(unsupported("SSH environments are not available in OpenBots."))),
+            disconnect: Effect.fn("ClientCapabilities.SshEnvironmentGateway.disconnect")(() => Effect.void),
           }),
         ),
       ),
@@ -164,7 +166,7 @@ function hostLayer(host: T3Host) {
 
   const layerEnvironmentOwnedDataCleanup = Layer.succeed(
     Persistence.EnvironmentOwnedDataCleanup,
-    Persistence.EnvironmentOwnedDataCleanup.of({ clear: () => Effect.void }),
+    Persistence.EnvironmentOwnedDataCleanup.of({ clear: Effect.fn("Persistence.EnvironmentOwnedDataCleanup.clear")(() => Effect.void) }),
   );
 
   /**
@@ -233,6 +235,8 @@ export function makeT3Runtime(host: T3Host) {
   const atomRuntime = Atom.runtime(hostLayer(host));
   const catalog = createEnvironmentCatalogAtoms(atomRuntime);
   const shell = createEnvironmentShellAtoms(atomRuntime);
+  // The shell keeps only the newest settled chats (#24723): these read the older ones in pages.
+  const olderSettled = createOlderSettledThreadAtoms(atomRuntime, shell.stateAtom);
   const session = createEnvironmentSessionAtoms(atomRuntime);
   const server = createServerEnvironmentAtoms(atomRuntime, {
     initialConfigValueAtom: session.initialConfigValueAtom,
@@ -247,7 +251,7 @@ export function makeT3Runtime(host: T3Host) {
   const threadState = createEnvironmentThreadStateAtoms(atomRuntime);
   /** Orchestration queries (cross-chat message search), for search.ts. */
   const orchestration = createOrchestrationEnvironmentAtoms(atomRuntime);
-  return { core: { atomRuntime, catalog, shell, session, server, threads, threadState, orchestration } } as const;
+  return { core: { atomRuntime, catalog, shell, olderSettled, session, server, threads, threadState, orchestration } } as const;
 }
 
 export type T3Runtime = ReturnType<typeof makeT3Runtime>;

@@ -1,0 +1,24 @@
+{
+  "title": "Markdown: a wide table, right-to-left blocks, inline code and a quote",
+  "description": "For research 29's markdown polish: a table with long cells and a long link that must fit a 390px lane (T3 #26449), an Arabic paragraph that opens with an English term (#22777), inline code to double-click (#26639) and a quote (#24036).",
+  "chunkMs": 25,
+  "steps": [
+    {
+      "say": "## Venues compared\n\n| Venue | Seats | Price | Notes |\n| --- | --- | --- | --- |\n| Palácio Chiado | 40 | $18.4k | Terrace for the welcome dinner, walking distance from the hotel, AV included |\n| Porto Riverside Lofts | 35 | $15.2k | Needs a second room for breakouts; the quote expires Friday |\n| https://example.com/a-very-long-booking-link-for-the-remote-option | 0 | $0 | Two half-days online |\n\nStrictMode: يعيد الـ render مرتين في التطوير، لذلك لا تقلق من السجلات المكررة.\n\nRun `migration-gate.check` before you book.\n\n> Keep the receipts by month; finance asks for them in December."
+    }
+  ],
+  "qa": [
+    {
+      "name": "default",
+      "expect": {
+        "items": [
+          "assistant_message"
+        ],
+        "text": [
+          "## Venues compared",
+          "migration-gate.check"
+        ]
+      }
+    }
+  ]
+}

@@ -17,6 +17,8 @@ import {
   textGenerationFallback,
   textGenerationStatus,
   withManagedEnvironment,
+  pinnedSettingsStatus,
+  pinSettingsOff,
 } from "../src/t3Settings.mjs";
 import { botsModelsInfo } from "../src/control/botsSettings.mjs";
 
@@ -48,7 +50,7 @@ describe("the T3 settings the launcher writes", () => {
     assert.equal(user.providerInstances.codex.enabled, true);
     // A missing or odd file starts from nothing but the launcher's keys.
     for (const empty of [undefined, null, [], "x"]) {
-      assert.deepEqual(launcherT3Settings(empty, { builtInHomes: homes }), { providerInstances: offBuiltIns, textGenerationModelSelection: { ...BOTS_TEXT_GENERATION }, enableAgentBrowserAccess: false, enableProviderUpdateChecks: false });
+      assert.deepEqual(launcherT3Settings(empty, { builtInHomes: homes }), { providerInstances: offBuiltIns, textGenerationModelSelection: { ...BOTS_TEXT_GENERATION }, enableAgentBrowserAccess: false, enableProviderUpdateChecks: false, linkedEnvironmentsEnabled: false, guestSharingEnabled: false });
     }
   });
 
@@ -497,5 +499,46 @@ describe("bot-web's Set up and a launcher start write the same instance (the poi
     assert.match(kit.codexBotsInstanceProblem(before, "/s/codex-bots", list) ?? "", /managed environment/);
     const started = launcherT3Settings({ providerInstances: { "codex-bots": before } }, { codexEnvironment: list, env }).providerInstances["codex-bots"];
     assert.equal(kit.codexBotsInstanceProblem(started, "/s/codex-bots", list), null);
+  });
+});
+
+describe("linked environments and guest sharing stay off (security review of the .3841 bump)", () => {
+  const both = { linkedEnvironmentsEnabled: true, guestSharingEnabled: true, theme: "dark" };
+
+  it("every start writes both off, dev and prod", () => {
+    for (const dev of [null, { withClaude: false, fakeAgent }]) {
+      const next = launcherT3Settings(both, { dev, builtInHomes: homes });
+      assert.equal(next.linkedEnvironmentsEnabled, false);
+      assert.equal(next.guestSharingEnabled, false);
+      assert.equal(next.theme, "dark");
+    }
+  });
+
+  it("while it runs, a file that turned them on is written back off, the rest and the mode kept; a readiness line says so", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pinned-"));
+    try {
+      const file = path.join(dir, "settings.json");
+      fs.writeFileSync(file, JSON.stringify(both), { mode: 0o600 });
+      const status = pinnedSettingsStatus(JSON.parse(fs.readFileSync(file, "utf8")));
+      assert.deepEqual(status.on, ["linkedEnvironmentsEnabled", "guestSharingEnabled"]);
+      assert.match(status.warning, /links to your other machines and guest sharing are on/);
+      assert.deepEqual(pinSettingsOff(file), ["linkedEnvironmentsEnabled", "guestSharingEnabled"]);
+      assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { linkedEnvironmentsEnabled: false, guestSharingEnabled: false, theme: "dark" });
+      assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+      assert.deepEqual(pinnedSettingsStatus(JSON.parse(fs.readFileSync(file, "utf8"))), { on: [], warning: null });
+      // Nothing on: nothing written.
+      const before = fs.statSync(file).mtimeMs;
+      assert.deepEqual(pinSettingsOff(file), []);
+      assert.equal(fs.statSync(file).mtimeMs, before);
+      // A link or a missing file is left alone.
+      fs.writeFileSync(path.join(dir, "real.json"), JSON.stringify(both));
+      fs.symlinkSync(path.join(dir, "real.json"), path.join(dir, "link.json"));
+      assert.deepEqual(pinSettingsOff(path.join(dir, "link.json")), []);
+      assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "real.json"), "utf8")).guestSharingEnabled, true);
+      assert.deepEqual(pinSettingsOff(path.join(dir, "missing.json")), []);
+      assert.deepEqual(pinnedSettingsStatus(null), { on: [], warning: null });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

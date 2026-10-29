@@ -13,7 +13,8 @@
  * and Codex adapters roll back), so Send again and Edit always add a new message; nothing is
  * taken back.
  */
-import { quoteOf, REACTIONS, reactionKey, splitQuote, type BotFeedRow, type Reaction } from "@open-bots/bot-kit/chat";
+import { agentFoldSummary, quoteOf, REACTIONS, reactionKey, senderAuthor, splitQuote, withoutEnvelopeTags, type BotFeedRow, type Reaction } from "@open-bots/bot-kit/chat";
+import { splitFileTrailers } from "@open-bots/bot-kit/files";
 import { AssistantBody, UserBubble } from "@open-bots/bot-ui/chat/FeedRows";
 import { MessageToolbar, QuoteCard, ReactionPill, ReactionRow, type MessageTime } from "@open-bots/bot-ui/chat/MessageActions";
 import { Drawer, DrawerContent, DrawerHandle, DrawerPopup, DrawerTitle } from "@open-bots/bot-ui/components/drawer";
@@ -205,9 +206,19 @@ export function UserMessage(props: { readonly row: UserRow; readonly environment
   const sendAgain = repeatable ? row.text : null;
   const edit = repeatable && props.last ? { text: splitQuote(row.text).text, quote: split.quote } : null;
   const link = settled && actions?.linkTo ? actions.linkTo(row.messageId) : null;
+  // Another agent's or the server's words on your side are never "You" in the sheet or a quote.
+  const author = senderAuthor(row.sender);
+  // Another agent's message is read, copied and quoted as its words, never its envelope's tags.
+  const shown = row.sender === "agent" ? withoutEnvelopeTags(split.text) : split.text;
+  // Another agent's message nobody's ledger names folds to one line (arena E, T3 #23135); a peer
+  // bubble (a handoff the ledger knows) is a different row and never folds (simplify-v04 #8).
+  const folded =
+    row.sender === "agent"
+      ? { label: "Another agent", summary: agentFoldSummary(shown, row.attachments.length + splitFileTrailers(row.text).files.length), prefix: "Sent by another agent: " }
+      : undefined;
   const sheetTarget = (): SheetTarget | null =>
     actions && settled
-      ? { rowKey: row.key, author: "You", time, reactionKey: key, copyText: split.text, quoteText: quoteOf(split.text), sendAgain, edit, link }
+      ? { rowKey: row.key, author, time, reactionKey: key, copyText: shown, quoteText: quoteOf(shown), sendAgain, edit, link }
       : null;
   const hold = useHold(row.key, sheetTarget);
   const strip = row.attachments.length > 0 ? <AttachmentStrip attachments={row.attachments} environmentId={props.environmentId} /> : null;
@@ -217,10 +228,10 @@ export function UserMessage(props: { readonly row: UserRow; readonly environment
         actions && !actions.phone && settled ? (
           <MessageToolbar
             className="mt-1 shrink-0"
-            onCopy={() => copyText(split.text)}
+            onCopy={() => copyText(shown)}
             onCopyLink={link !== null ? () => void copyMessageLink(link) : undefined}
             onEdit={edit ? () => actions.onEdit(edit) : undefined}
-            onQuote={() => actions.onQuote({ text: quoteOf(split.text, selectionIn(row.key)), author: "You" })}
+            onQuote={() => actions.onQuote({ text: quoteOf(shown, selectionIn(row.key)), author })}
             onReact={(emoji) => toggleMessageReaction(key, emoji as Reaction)}
             onSendAgain={sendAgain !== null ? () => actions.onSendAgain(sendAgain) : undefined}
             reaction={reaction}
@@ -259,8 +270,9 @@ export function UserMessage(props: { readonly row: UserRow; readonly environment
           />
         ) : undefined
       }
+      folded={folded}
       steered={row.steered}
-      text={split.text}
+      text={shown}
     />
   );
   // Written in Slack or Telegram (the launcher's map, never the text): the bubble's own attribution line, findable.

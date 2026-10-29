@@ -21,7 +21,7 @@ import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { toast } from "~/lib/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId, ThreadId } from "@open-bots/t3-adapter";
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronLeftIcon, CircleStopIcon, EllipsisIcon, GaugeIcon, PlayIcon, Trash2Icon, UsersIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -350,8 +350,8 @@ interface RoomQuote {
   readonly slug: string | null;
 }
 
-export function RoomChatPage() {
-  const { slug } = useParams({ strict: false }) as { slug: string };
+export function RoomChatPage(props: { readonly slug: string }) {
+  const { slug } = props;
   const page = useRoom(slug);
   const environmentId = (useActiveEnvironment()?.environmentId ?? null) as EnvironmentId | null;
   const shell = useShell();

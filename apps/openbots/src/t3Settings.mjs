@@ -223,7 +223,42 @@ export function launcherT3Settings(settings, { dev = null, models = null, builtI
   // version from registry.npmjs.org (ModelManifest.ts, provider-core maintenanceResolver.ts).
   // OpenBots pins its provider CLIs' behaviour and says nothing leaves the computer by itself.
   next.enableProviderUpdateChecks = false;
+  // T3's linked environments and guest sharing (betas since .3841): off, always (security review
+  // of the bump). `t3_environment_read`, the one T3 tool Bots keep, takes an `environmentId` and
+  // forwards to a linked machine; guest links let someone outside watch and steer a chat.
+  for (const key of PINNED_OFF_SETTINGS) next[key] = false;
   return next;
+}
+
+/** T3 settings the launcher keeps off (start, and `pinSettingsOff` while it runs). */
+export const PINNED_OFF_SETTINGS = Object.freeze(["linkedEnvironmentsEnabled", "guestSharingEnabled"]);
+
+const PINNED_LABELS = Object.freeze({ linkedEnvironmentsEnabled: "links to your other machines", guestSharingEnabled: "guest sharing" });
+
+/** Which pinned-off settings a settings.json turns on (`null`: no file), with `warning` naming them. */
+export function pinnedSettingsStatus(settings) {
+  const on = isRecord(settings) ? PINNED_OFF_SETTINGS.filter((key) => settings[key] === true) : [];
+  const warning = on.length === 0 ? null : `The server's ${on.map((key) => PINNED_LABELS[key]).join(" and ")} ${on.length === 1 ? "is" : "are"} on. OpenBots keeps ${on.length === 1 ? "it" : "them"} off: a Bot could reach another machine or someone outside could see a chat. The launcher turns ${on.length === 1 ? "it" : "them"} off again within a minute; restart it if this stays.`;
+  return { on, warning };
+}
+
+/**
+ * While the launcher runs: when T3's settings.json turns a pinned setting on (T3's own settings
+ * page can), write the file back with it off (T3 watches the file and reloads). Everything else in
+ * the file stays as T3 wrote it; the rewrite is atomic and keeps the file's mode; a link, a FIFO or a
+ * file that doesn't parse is left alone. Returns the keys it turned off.
+ */
+export function pinSettingsOff(file) {
+  const settings = readT3Settings(file);
+  const { on } = pinnedSettingsStatus(settings);
+  if (on.length === 0) return [];
+  const next = { ...settings };
+  for (const key of on) next[key] = false;
+  const mode = fs.statSync(file).mode & 0o777;
+  const temp = path.join(path.dirname(file), `.settings.json.openbots-${process.pid}.tmp`);
+  fs.writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`, { mode });
+  fs.renameSync(temp, file);
+  return on;
 }
 
 /**

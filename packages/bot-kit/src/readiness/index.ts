@@ -958,6 +958,18 @@ export function settingsWarnings(info: BotsProviderInfo): ReadonlyArray<Readines
       permanent: false,
     });
   }
+  // Linked machines and guest links let a Bot reach another computer or someone outside see a chat.
+  const pinned = info.pinnedOff ?? null;
+  if (pinned !== null && pinned.on.length > 0) {
+    out.push({
+      id: "server-links",
+      severity: "error",
+      title: "The server lets chats reach other machines or guests",
+      detail: pinned.warning ?? "OpenBots keeps the server's links to other machines and guest sharing off.",
+      items: [...pinned.on],
+      permanent: false,
+    });
+  }
   const browserWarning = info.agentBrowser?.warning ?? null;
   if (browserWarning !== null) {
     out.push({

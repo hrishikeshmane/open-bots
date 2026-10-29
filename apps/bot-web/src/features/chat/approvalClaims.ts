@@ -66,6 +66,21 @@ export function claimForUser(environmentId: string, requestId: string, nowMs: nu
   }
 }
 
+/**
+ * A grant (this tab's or another's) claimed the card in the last two minutes: it is answering it,
+ * so "Deny and send" leaves it alone. Read only; a user claim is not a grant's.
+ */
+export function heldByGrant(environmentId: string, requestId: string, nowMs: number = Date.now(), storage: ClaimStorage | null = browserStorage()): boolean {
+  const key = `${environmentId}:${requestId}`;
+  if (claimed.get(key) === "grant") return true;
+  try {
+    const value = storage?.getItem(`${CLAIM_PREFIX}${key}`) ?? null;
+    return fresh(value, nowMs) && value!.endsWith(" grant");
+  } catch {
+    return false;
+  }
+}
+
 /** Tests only: forget this tab's claims. */
 export function resetApprovalClaims(): void {
   claimed.clear();

@@ -12,7 +12,6 @@ export {
   VoiceInputController,
   VOICE_RECORDING_LIMIT_SECONDS,
   voiceInputBlocksSubmission,
-  voiceInputFreezesEditor,
   VoiceTranscriptionError,
   throwIfVoiceTranscriptionAborted,
   type VoiceDraftSnapshot,
@@ -26,3 +25,13 @@ export {
   type VoiceTranscriptionErrorCode,
   type VoiceTranscriptionOptions,
 } from "@t3tools/client-runtime/voice-input";
+
+import { voiceInputBlocksSubmission, type VoiceInputState } from "@t3tools/client-runtime/voice-input";
+
+/**
+ * The field is read-only while dictation is busy. T3 dropped this alias (it was
+ * `voiceInputBlocksSubmission` at .3348); we keep the name bot-web reads.
+ */
+export function voiceInputFreezesEditor(state: VoiceInputState): boolean {
+  return voiceInputBlocksSubmission(state);
+}

@@ -1,32 +1,45 @@
 // Adapted from T3 Code apps/web/src/lib/syntaxHighlighting.ts and
-// lib/incrementalHighlighting.ts (see ../../SYNC.md). Changes: @pierre/diffs is
-// imported lazily so Shiki stays out of the main bundle, `resolveDiffThemeName`
-// is inlined from lib/diffRendering.ts, and the highlighted-HTML cache and
-// fence-language helpers come from components/ChatMarkdown.tsx.
+// lib/incrementalHighlighting.ts (see ../../SYNC.md). Changes: @pierre/diffs and
+// ../lib/readableSyntaxTheme are imported lazily so the highlighter stays out of
+// the main bundle (renderTokenLines is kept from that import), `DIFF_THEME_NAMES`
+// and `resolveDiffThemeName` are inlined from lib/diffRendering.ts, resolved
+// highlighters are kept for a remount's first frame, and the highlighted-HTML
+// cache and fence-language helpers come from components/ChatMarkdown.tsx.
 import type {
   DiffsHighlighter,
+  DiffsThemeNames,
   HighlighterTypes,
+  renderTokenLines as RenderTokenLines,
   SupportedLanguages,
+  ThemedToken,
+  TokensResult,
 } from "@pierre/diffs";
 
+// The light name is READABLE_LIGHT_THEME_NAME from ../lib/readableSyntaxTheme,
+// written out so this module does not load @pierre/diffs eagerly.
 const DIFF_THEME_NAMES = {
-  light: "pierre-light",
+  light: "t3-light",
   dark: "pierre-dark",
 } as const;
 
 export type DiffThemeName = (typeof DIFF_THEME_NAMES)[keyof typeof DIFF_THEME_NAMES];
 
 export function resolveDiffThemeName(theme: "light" | "dark"): DiffThemeName {
-  return theme === "dark" ? DIFF_THEME_NAMES.dark : DIFF_THEME_NAMES.light;
+  return DIFF_THEME_NAMES[theme];
 }
 
 /**
- * Always highlight with the Oniguruma WASM engine — the JS regex engine can
- * backtrack catastrophically and hang the tokenizing thread. The shared
- * highlighter is a first-caller-wins singleton, so every creation site must
- * pass this value.
+ * Highlights' hand-written WASM lexers tokenize large files 10-40x faster than
+ * Shiki and never backtrack like Shiki's JS regex engine. Only one highlighter
+ * type can be active per thread, so every creation site must pass this value.
  */
-export const PREFERRED_HIGHLIGHTER: HighlighterTypes = "shiki-wasm";
+export const PREFERRED_HIGHLIGHTER: HighlighterTypes = "highlights";
+
+// Set by the lazy import before any highlighter resolves, so every caller that
+// holds a highlighter can render its tokens.
+let renderTokenLines: typeof RenderTokenLines = () => {
+  throw new Error("@pierre/diffs is not loaded yet");
+};
 
 const highlighterPromiseCache = new Map<string, Promise<DiffsHighlighter>>();
 // Resolved highlighters by requested language, so a remounted block renders
@@ -37,21 +50,21 @@ export function getSyntaxHighlighterPromise(language: string): Promise<DiffsHigh
   const cached = highlighterPromiseCache.get(language);
   if (cached) return cached;
 
-  const promise = import("@pierre/diffs")
-    .then(({ getSharedHighlighter }) =>
-      getSharedHighlighter({
-        themes: [resolveDiffThemeName("dark"), resolveDiffThemeName("light")],
+  const promise = Promise.all([import("@pierre/diffs"), import("../lib/readableSyntaxTheme")])
+    .then(([diffs]) => {
+      renderTokenLines = diffs.renderTokenLines;
+      return diffs.getSharedHighlighter({
+        // Both palettes, so switching appearance never needs a new highlighter.
+        themes: Object.values(DIFF_THEME_NAMES),
         langs: [language as SupportedLanguages],
         preferredHighlighter: PREFERRED_HIGHLIGHTER,
-      }),
-    )
+      });
+    })
     .catch((error: unknown) => {
       if (language === "text") {
         highlighterPromiseCache.delete(language);
-        // "text" itself failed — Shiki cannot initialize at all, surface the error
         throw error;
       }
-      // Language not supported by Shiki — fall back to "text"
       return getSyntaxHighlighterPromise("text");
     })
     .then((highlighter) => {
@@ -74,84 +87,112 @@ export function extractFenceLanguage(className: string | undefined): string | nu
   return className?.match(CODE_FENCE_LANGUAGE_REGEX)?.[1] ?? null;
 }
 
-/** The Shiki language id for a fence language ("text" when absent). */
+/** The highlighter's language id for a fence language ("text" when absent). */
 export function shikiLanguage(language: string | null | undefined): string {
   const id = language?.trim().toLowerCase() || "text";
   // Shiki doesn't bundle a gitignore grammar; ini is a close match (#685)
   return id === "gitignore" ? "ini" : id;
 }
 
-type HighlightedRoot = ReturnType<DiffsHighlighter["codeToHast"]>;
-
-function codeChildren(root: HighlightedRoot) {
-  const pre = root.children.find((node) => node.type === "element" && node.tagName === "pre");
-  if (pre?.type !== "element") throw new Error("Missing highlighted pre element");
-  const code = pre.children.find((node) => node.type === "element" && node.tagName === "code");
-  if (code?.type !== "element") throw new Error("Missing highlighted code element");
-  return code.children;
+function highlightedDocument(
+  result: TokensResult,
+  lines = renderTokenLines(result.tokens, {}),
+): { type: "root"; children: ReturnType<typeof renderTokenLines> } {
+  return {
+    type: "root" as const,
+    children: [
+      {
+        type: "element" as const,
+        tagName: "pre",
+        properties: {
+          class: "diffs",
+          style:
+            result.rootStyle === false
+              ? undefined
+              : (result.rootStyle ??
+                [
+                  result.fg != null ? `color:${result.fg}` : "",
+                  result.bg != null ? `background-color:${result.bg}` : "",
+                ]
+                  .filter(Boolean)
+                  .join(";")),
+          tabIndex: 0,
+        },
+        children: [
+          {
+            type: "element" as const,
+            tagName: "code",
+            properties: {},
+            children: lines.flatMap((line, index) =>
+              index === 0 ? [line] : [{ type: "text" as const, value: "\n" }, line],
+            ),
+          },
+        ],
+      },
+    ],
+  };
 }
 
-/** Resume tokenization after the last completed line. Keep its grammar state so
- * multiline strings, comments, and embedded languages continue to highlight as
- * they do in a full pass. The current line is always highlighted again.
- */
+export function highlightCodeToHast(
+  highlighter: DiffsHighlighter,
+  code: string,
+  language: string,
+  theme: DiffsThemeNames,
+) {
+  return highlightedDocument(highlighter.codeToTokens(code, { lang: language, theme }));
+}
+
 export function createIncrementalHighlightedDocument(
   highlighter: DiffsHighlighter,
   language: string,
-  theme: DiffThemeName,
-): (code: string) => HighlightedRoot {
+  theme: DiffsThemeNames,
+) {
   const options = { lang: language, theme };
-  const newline = { type: "text" as const, value: "\n" };
-  let cached:
-    | {
-        prefix: string;
-        state: ReturnType<DiffsHighlighter["getLastGrammarState"]>;
-        children: ReturnType<typeof codeChildren>;
-      }
-    | undefined;
+  let shell: TokensResult | undefined;
+  let tokenizer: ReturnType<DiffsHighlighter["createStreamTokenizer"]> | undefined;
+  let previous = "";
+  const completedLines: ReturnType<typeof renderTokenLines> = [];
 
-  return (code: string) => {
-    // Plain text and ANSI do not have a TextMate grammar state. A CR at the end
-    // of a chunk can still become a CRLF, so keep that input on the full path.
-    if (
-      !language ||
-      ["text", "plaintext", "plain", "txt", "ansi"].includes(language) ||
-      code.includes("\r")
-    ) {
-      return highlighter.codeToHast(code, options);
-    }
-    if (cached && !code.startsWith(cached.prefix)) cached = undefined;
-    const end = code.lastIndexOf("\n") + 1;
-    if (end > (cached?.prefix.length ?? 0)) {
-      // Omit the final newline: Shiki would tokenize an extra empty line and
-      // advance the grammar state twice before we process the following line.
-      const root = highlighter.codeToHast(code.slice(cached?.prefix.length ?? 0, end - 1), {
-        ...options,
-        ...(cached ? { grammarState: cached.state } : {}),
-      });
-      const state = highlighter.getLastGrammarState(root);
-      if (!state) {
-        cached = undefined;
-        return highlighter.codeToHast(code, options);
+  function dispose() {
+    tokenizer?.dispose();
+    tokenizer = undefined;
+    previous = "";
+    completedLines.length = 0;
+  }
+
+  return Object.assign(
+    (code: string) => {
+      // ANSI and partial CRLF sequences need the full-source normalization path.
+      if (language === "ansi" || code.includes("\r")) {
+        dispose();
+        return highlightCodeToHast(highlighter, code, language, theme);
       }
-      cached = {
-        prefix: code.slice(0, end),
-        state,
-        children: [...(cached ? [...cached.children, newline] : []), ...codeChildren(root)],
-      };
-    }
-    const prefix = cached;
-    if (!prefix) return highlighter.codeToHast(code, options);
-    return highlighter.codeToHast(code.slice(prefix.prefix.length), {
-      ...options,
-      grammarState: prefix.state,
-      transformers: [
-        {
-          code: (node) => ({ ...node, children: [...prefix.children, newline, ...node.children] }),
-        },
-      ],
-    });
-  };
+      if (!code.startsWith(previous)) dispose();
+      // Created on first use so an unknown language throws inside the caller's fallback.
+      shell ??= highlighter.codeToTokens("", options);
+      tokenizer ??= highlighter.createStreamTokenizer(options);
+      const update = tokenizer.enqueue(code.slice(previous.length));
+      if (update instanceof Promise) {
+        dispose();
+        void update.catch(() => {});
+        return highlightCodeToHast(highlighter, code, language, theme);
+      }
+      previous = code;
+      let line: ThemedToken[] = [];
+      for (const token of update.stable) {
+        if (token.content === "\n") {
+          completedLines.push(...renderTokenLines([line], {}));
+          line = [];
+        } else line.push(token);
+      }
+      // Completed line nodes retain their identity while the final line changes.
+      return highlightedDocument(shell, [
+        ...completedLines,
+        ...renderTokenLines([update.unstable], {}),
+      ]);
+    },
+    { dispose },
+  );
 }
 
 // Finished blocks keep their highlighted HTML, so reopening a thread or

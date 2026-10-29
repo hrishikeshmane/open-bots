@@ -102,7 +102,7 @@ export const rosterCommands: ReadonlyArray<Command> = [
     when: () => unreadRows(currentRoster().view.order).length > 0,
     run: () => void markAllRead(),
   },
-  { id: "roster.shortcuts", title: "Keyboard shortcuts", group: "Help", shortcut: "?", keywords: ["keys", "hotkeys", "cheat sheet", "help"], run: () => shortcutSheet.set(true) },
+  { id: "roster.shortcuts", title: "Keyboard shortcuts", group: "Help", shortcut: "?", inModal: true, keywords: ["keys", "hotkeys", "cheat sheet", "help"], run: () => shortcutSheet.set(true) },
   // A second key for Go home (⌥H is the home feature's): listed in the sheet, not twice in the palette.
   { id: "roster.go-home", title: "Go home", group: "Navigation", shortcut: "g h", palette: false, run: ({ navigate }) => navigate("/") },
   ...SETTINGS.map(([id, title, keywords]): Command => ({

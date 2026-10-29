@@ -425,7 +425,7 @@ describe("the handoff ledger (fails closed, denied to Bots)", () => {
 
 describe("only the launcher reserves, releases and cancels (orchestrator condition 4)", () => {
   it("gives Bots none of T3's tools that send into, queue in, interrupt or answer a chat, nor Claude's cross-session messages", () => {
-    const driving = ["t3_thread_send", "t3_thread_send_attachments", "t3_thread_launch", "create_threads", "delegate_task", "t3_thread_interrupt", "t3_queue_cancel", "t3_queue_edit", "t3_queue_promote_to_steer", "t3_queue_reorder", "t3_pending_request_respond", "t3_thread_configure", "t3_workflow_stop"];
+    const driving = ["t3_thread_send", "t3_thread_send_attachments", "t3_thread_launch", "create_threads", "delegate_task", "t3_thread_interrupt", "t3_queue", "t3_pending_request", "t3_thread_transfer", "t3_thread_configure", "t3_workflow_stop"];
     for (const tool of driving) {
       const name = `mcp__t3-code__${tool}`;
       assert.ok(T3_DENIED_TOOLS.includes(name), `${tool} is denied`);

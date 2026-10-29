@@ -110,6 +110,13 @@ describe("gate: canonical request-targets (Fable change 1)", () => {
     "/api/assets/tok;/x.png",
     "/api/orchestration/threads/abc;/bounded",
     "/api/orchestration/threads/a%3Bb",
+    // Encoded spellings of the ticket routes never reach the allowlist as the real one.
+    "/api/auth/websocket-ticket%2Frpc",
+    "/api/auth/websocket-ticket/rpc%2F..%2Fother",
+    "/api/auth/websocket-ticket/rpc/../media",
+    "/api/auth/websocket-ticket/./rpc",
+    "/api/auth/websocket-ticket//rpc",
+    "/api/auth/websocket-ticket/rpc;x",
   ];
   for (const target of refused) {
     it(`refuses ${JSON.stringify(target)}`, () => {
@@ -141,6 +148,34 @@ describe("gate: canonical request-targets (Fable change 1)", () => {
     assert.equal(matchRoute("POST", "/api/attachments/upload/tok")?.open, undefined);
   });
 
+  it("allows the audience WebSocket tickets (rpc, media) for POST only, beside the bare path (T3 #24554)", () => {
+    for (const pathname of ["/api/auth/websocket-ticket", "/api/auth/websocket-ticket/rpc", "/api/auth/websocket-ticket/media"]) {
+      const route = matchRoute("POST", pathname);
+      assert.equal(route?.path, pathname, pathname);
+      assert.equal(route.open, undefined, `${pathname} needs Authorization`);
+      assert.equal(route.upgrade, undefined, pathname);
+      for (const method of ["GET", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"]) assert.equal(matchRoute(method, pathname), null, `${method} ${pathname}`);
+    }
+    for (const pathname of [
+      "/api/auth/websocket-ticket/other",
+      "/api/auth/websocket-ticket/",
+      "/api/auth/websocket-ticket/rpc/",
+      "/api/auth/websocket-ticket/rpc/x",
+      "/api/auth/websocket-ticket/media/x",
+      "/api/auth/websocket-ticket/RPC",
+      "/api/auth/websocket-ticket/rpcx",
+      "/api/auth/websocket-ticket/rpc%2Fx",
+      "/api/auth/websocket-ticketrpc",
+      "/api/auth/websocket-tickets/rpc",
+    ]) {
+      assert.equal(matchRoute("POST", pathname), null, pathname);
+    }
+    // A percent-encoded unreserved character stays encoded in the pathname, so it matches nothing.
+    for (const target of ["/api/auth/websocket-ticket/%72pc", "/api/auth/websocket-ticket/%72%70%63", "/api/auth/websocket-ticket/medi%61"]) {
+      assert.equal(matchRoute("POST", canonicalTarget(target).pathname), null, target);
+    }
+  });
+
   it("logs at most the method and two path segments, never a query (Fable change 6)", () => {
     assert.equal(loggablePath("GET", "/api/assets/SECRET-TOKEN/file.png?x=1"), "GET /api/assets/…");
     assert.equal(loggablePath("POST", "/api/attachments/upload/SECRET"), "POST /api/attachments/…");
@@ -155,13 +190,21 @@ describe("gate: the allowlist is the pinned client's real paths (Fable change 6)
       const text = fs.readFileSync(path.join(VENDOR, route.literal), "utf8");
       const spelled = route.path ?? route.prefix.replace(/\/$/, "");
       // The orchestration thread routes are spelled with their parameter (`/api/orchestration/threads/:threadId`).
+      // The audience ticket routes are spelled with their parameter, and each `use` is one of the contract's.
+      const ticketUse = /^\/api\/auth\/websocket-ticket\/([a-z]+)$/.exec(spelled)?.[1];
+      if (ticketUse !== undefined) {
+        assert.ok(text.includes('"/api/auth/websocket-ticket/:use"'), `${route.method} ${spelled}: not in ${route.literal}`);
+        const uses = /AuthWebSocketTicketUse = Schema\.Literals\(\[([^\]]*)\]\)/.exec(fs.readFileSync(path.join(VENDOR, "packages/contracts/src/auth.ts"), "utf8"))?.[1] ?? "";
+        assert.ok(uses.includes(`"${ticketUse}"`), `${ticketUse}: not an AuthWebSocketTicketUse (${uses})`);
+        continue;
+      }
       const needle = route.prefix === "/api/orchestration/threads/" ? "/api/orchestration/threads/:threadId" : spelled === "/api/assets" ? '"/api/assets"' : spelled === "/api/attachments/upload" ? '"/api/attachments/upload"' : `"${spelled}"`;
       assert.ok(text.includes(needle), `${route.method} ${spelled}: not in ${route.literal}`);
     }
   });
 
   it("the client runtime's HTTP paths the phone needs are all allowed, and nothing else it names", () => {
-    const allowed = ["/.well-known/t3/environment", "/oauth/token", "/api/auth/session", "/api/auth/websocket-ticket", "/ws"];
+    const allowed = ["/.well-known/t3/environment", "/oauth/token", "/api/auth/session", "/api/auth/websocket-ticket", "/api/auth/websocket-ticket/rpc", "/api/auth/websocket-ticket/media", "/ws"];
     for (const literal of allowed) assert.ok(GATE_ROUTES.some((route) => route.path === literal), literal);
     // Named by the pinned client but not for a phone: never through the gate.
     for (const [method, literal] of [["POST", "/api/auth/browser-session"], ["GET", "/mcp"], ["GET", "/api/preview-stream/x"], ["POST", "/api/pull-requests/diff"], ["GET", "/api/projects"], ["POST", "/api/projects/mutate"], ["GET", "/api/device-hub/x"], ["POST", "/api/auth/pairing-token"], ["GET", "/api/auth/clients"], ["POST", "/api/connect/link-proof"]]) {
@@ -270,6 +313,24 @@ describe("gate: over HTTP", () => {
     assert.equal(statusOf((await raw(port, head("GET", "/api/assets/tok.sig/a.png", { authorization: null, origin: null }))).data), 200);
     assert.equal(statusOf((await raw(port, head("POST", "/oauth/token", { authorization: null, extra: ["Content-Length: 2", "Content-Type: application/json"] }).replace("\r\n\r\n", "\r\n\r\n{}"))).data), 200);
     assert.equal(upstream.seen.length, 3);
+  });
+
+  it("forwards the audience ticket mints with Authorization, and refuses the rest (T3 #24554)", async () => {
+    for (const target of ["/api/auth/websocket-ticket/rpc", "/api/auth/websocket-ticket/media"]) {
+      assert.equal(statusOf((await raw(port, head("POST", target, { authorization: null, extra: ["Content-Length: 0"] }))).data), 401, target);
+      assert.equal(statusOf((await raw(port, head("GET", target))).data), 404, `GET ${target}`);
+    }
+    for (const target of ["/api/auth/websocket-ticket/other", "/api/auth/websocket-ticket/rpc/x", "/api/auth/websocket-ticket/RPC", "/api/auth/websocket-ticket/%72pc"]) {
+      assert.equal(statusOf((await raw(port, head("POST", target, { extra: ["Content-Length: 0"] }))).data), 404, target);
+    }
+    for (const target of ["/api/auth/websocket-ticket%2Frpc", "/api/auth/websocket-ticket/rpc/../media", "/api/auth/websocket-ticket//rpc"]) {
+      assert.equal(statusOf((await raw(port, head("POST", target, { extra: ["Content-Length: 0"] }))).data), 400, target);
+    }
+    assert.equal(upstream.seen.length, 0);
+    for (const target of ["/api/auth/websocket-ticket/rpc", "/api/auth/websocket-ticket/media"]) {
+      assert.equal(statusOf((await raw(port, head("POST", target, { extra: ["Content-Length: 0"] }))).data), 200, target);
+    }
+    assert.deepEqual(upstream.seen.map((entry) => `${entry.method} ${entry.url} ${entry.headers.authorization}`), ["POST /api/auth/websocket-ticket/rpc Bearer t", "POST /api/auth/websocket-ticket/media Bearer t"]);
   });
 
   it("refuses browser navigations (the second layer), but lets an asset load as a frame", async () => {

@@ -20,6 +20,7 @@ const controllerFor = (rows: ReturnType<ReturnType<typeof createBotFeedDeriver>>
     dismiss: noop,
     answerSecret: noop,
     toggleRun: () => {},
+    loadWork: async () => null,
     retryLocal: () => {},
     sentAt: null,
     sentHere: new Set<string>(),

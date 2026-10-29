@@ -241,8 +241,7 @@ export function makeUsage(rt: T3Runtime) {
     label: "t3-adapter:usage:history",
     staleTimeMs: 10 * 60_000,
     idleTtlMs: 10 * 60_000,
-    execute: (input: { readonly threadId: string; readonly cursor: string; readonly since: string }, emit: (value: ThreadRunHistoryView) => Effect.Effect<void>) =>
-      Effect.gen(function* () {
+    execute: Effect.fn("execute")(function* (input: { readonly threadId: string; readonly cursor: string; readonly since: string }, emit: (value: ThreadRunHistoryView) => Effect.Effect<void>) {
         const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
         const prepared = Option.getOrNull(yield* SubscriptionRef.get(supervisor.prepared));
         if (prepared === null) return yield* new UsageHistoryError({ message: "The server connection isn't ready." });
@@ -294,8 +293,7 @@ export function makeUsage(rt: T3Runtime) {
     label: "t3-adapter:usage:backfill",
     staleTimeMs: 10 * 60_000,
     idleTtlMs: 10 * 60_000,
-    execute: (input: { readonly threadId: string }) =>
-      Effect.gen(function* () {
+    execute: Effect.fn("execute")(function* (input: { readonly threadId: string }) {
         const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
         const prepared = Option.getOrNull(yield* SubscriptionRef.get(supervisor.prepared));
         if (prepared === null) return yield* new UsageHistoryError({ message: "The server connection isn't ready." });

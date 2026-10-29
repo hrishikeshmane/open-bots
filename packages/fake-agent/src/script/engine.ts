@@ -408,8 +408,7 @@ export function runScript<E>(ops: Ops, host: ScriptHost<E>, context: RunContext)
       );
     });
 
-  const slow = (label: string, ms: number, as: "think" | "tool" | "plan") =>
-    Effect.gen(function* () {
+  const slow = Effect.fn("slow")(function* (label: string, ms: number, as: "think" | "tool" | "plan") {
       switch (as) {
         case "think":
           if (yield* think(`${label}…`, 0)) return CANCELLED;
@@ -439,8 +438,7 @@ export function runScript<E>(ops: Ops, host: ScriptHost<E>, context: RunContext)
       }
     });
 
-  const compactContext = (summary: string, ms: number) =>
-    Effect.gen(function* () {
+  const compactContext = Effect.fn("compactContext")(function* (summary: string, ms: number) {
       const compactionId = nextId("compaction");
       yield* host.update({ sessionUpdate: "compaction_update", compactionId, status: "in_progress" });
       if (yield* wait(ms)) return CANCELLED;

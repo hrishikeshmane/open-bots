@@ -133,6 +133,11 @@ describe("codexVerifyStatus (Fable round 2, change 2)", () => {
     const front = path.join(root, "front-codex");
     fs.writeFileSync(front, "#!/bin/sh\necho 0.162.1\n", { mode: 0o755 });
     assert.equal(codexVerifyStatus(control, { path: front, realpath: front, wrapper: true }, { env: { OPEN_BOTS_CODEX_NATIVE: native } }).state, "unverified");
+    // A Codex update removed the version folder the variable names: the reason says which, and why.
+    const gone = path.join(root, "tools", "codex", "0.163.0.739", "codex");
+    const status = codexVerifyStatus(control, { path: front, realpath: front, wrapper: true }, { env: { OPEN_BOTS_CODEX_NATIVE: gone } });
+    assert.equal(status.state, "unverified");
+    assert.equal(status.reason, `$OPEN_BOTS_CODEX_NATIVE names ${gone}, which is not found: point it at the binary the wrapper runs now`);
   });
 });
 

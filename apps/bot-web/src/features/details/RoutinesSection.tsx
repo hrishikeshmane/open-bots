@@ -38,7 +38,7 @@ import { Button } from "@open-bots/bot-ui/components/button";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { modelUnavailableHere } from "@open-bots/bot-kit/prefs";
 import { BOTS_PROVIDER_INSTANCE_ID, type RoutineView } from "@open-bots/t3-adapter";
-import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { CalendarDaysIcon, CheckIcon, MessagesSquareIcon, PlusIcon, Repeat2Icon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -86,7 +86,7 @@ function Marker(props: { readonly marker: RoutineMarker }) {
 export function useJumpToCard(bot: DetailsBot): (requestId: string) => Promise<boolean> {
   const navigate = useNavigate();
   const shell = useShell();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const pathname = useShell().pathname;
   return useCallback(
     async (requestId: string) => {
       if (shell.mode !== "desktop") shell.setDetailsOpen(false);

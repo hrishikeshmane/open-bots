@@ -4,7 +4,8 @@
  * (`ComposerBannerStack`, copied): one in front with `1/N`, the others peeking behind it, a tap or
  * hover away. It can't scroll away and is never dismissed for you; answered, the card leaves and
  * the feed's one-line outcome takes its place. Unlike T3, the composer below stays usable, so you
- * can say "no, do X instead" while a card waits (§2.2).
+ * can say "no, do X instead" while a card waits (§2.2): with only approvals waiting, Enter denies
+ * them and steers the message in ("Deny and send", useChat `redirect`, research 29 WP7).
  */
 import { decisionLabel, dockPositionLabel, groupDecisions, type DecisionBatch, type DockedRow, type DockEntry } from "@open-bots/bot-kit/chat";
 import { BatchApproval } from "@open-bots/bot-ui/chat/BatchApproval";
@@ -137,10 +138,10 @@ export function DecisionDock(props: {
     window.addEventListener(DOCK_FRONT_EVENT, onFront);
     return () => window.removeEventListener(DOCK_FRONT_EVENT, onFront);
   }, []);
-  const { respond, respondEdited, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow, fullFetch, ruleOffers } = controller;
+  const { respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow, fullFetch, ruleOffers } = controller;
   const handlers: RowController = useMemo(
-    () => ({ respond, respondEdited, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow }),
-    [respond, respondEdited, answer, dismiss, answerSecret, toggleRun, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow],
+    () => ({ respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow }),
+    [respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow],
   );
   // Several asks of one kind in a row are one batch card (research 25 §5 #8); a batch being answered
   // or answered stays as it was (`held`) until Done, its items out of the regrouping.

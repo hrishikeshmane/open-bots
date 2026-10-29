@@ -59,6 +59,7 @@ import type { DeliveredKind, HandoffRecord } from "../handoffs/record.ts";
 import { replyBlocks } from "./fenced.ts";
 import { stripBudgetLine } from "../limits/budgetLine.ts";
 import { isTidyUpMessage } from "./maintenance.ts";
+import { messageSender, senderAttribution, type MessageSender } from "./sender.ts";
 import { routineTitle } from "../routines/titles.ts";
 import { answerPreview } from "./questions.ts";
 import { describeSchedule, withScheduleZone } from "./schedule.ts";
@@ -110,8 +111,10 @@ export type BotFeedRow =
       readonly attachments: ReadonlyArray<ChatAttachmentView>;
       readonly at: string | null;
       readonly steered: boolean;
-      /** Someone other than the user sent it ("Sent by another agent"). */
+      /** Someone other than the user sent it ("Sent by another agent"), or "via Slack". */
       readonly attribution: string | null;
+      /** Who wrote it when not the owner (sender.ts): the sheet and a quote name them, never "You". */
+      readonly sender: MessageSender;
       /** An optimistic row not yet echoed by the server. */
       readonly local: "sending" | "failed" | null;
       readonly error: string | null;
@@ -1222,6 +1225,7 @@ export function createBotFeedDeriver() {
                 at,
                 steered: false,
                 attribution: CHANNEL_ATTRIBUTION[options.channel.surface],
+                sender: null,
                 local: null,
                 error: null,
                 channel: options.channel.surface,
@@ -1247,6 +1251,7 @@ export function createBotFeedDeriver() {
                 at: item.startedAt ?? item.updatedAt,
                 steered: false,
                 attribution: null,
+                sender: null,
                 local: null,
                 error: null,
                 channel: options.channel.surface,
@@ -1286,6 +1291,13 @@ export function createBotFeedDeriver() {
           ) {
             break;
           }
+          // The server tidied a quiet chat up by itself (Claude's idle compaction, #24334): one quiet
+          // chip in its own words, never a "/compact" bubble "sent by the server".
+          if (item.idleCompaction !== undefined) {
+            const text = item.idleCompaction === "onReturn" ? "Tidied up this chat before your message" : "Tidied up this chat while it was quiet";
+            center(item, { kind: "chip", key: `chip:${item.id}`, icon: "compaction", text, strong: null, detail: formatClock(item.startedAt ?? item.updatedAt, options.locale, options.timeZone), tone: "default", more: null, tag: "idle-tidy-up" });
+            break;
+          }
           // The owner's Tidy up (`/compact`, chat/maintenance.ts): a chip, never a "/compact" bubble.
           // Another agent's or the server's stays a bubble with its attribution.
           if (isTidyUpMessage(item.text, item.attachments.length) && item.createdBy !== "agent" && !item.senderThreadId && item.creationSource !== "server") {
@@ -1305,12 +1317,8 @@ export function createBotFeedDeriver() {
               attachments: item.attachments,
               at: item.startedAt ?? item.updatedAt,
               steered: item.inputIntent === "steer" || item.inputIntent === "promoted_queued_to_steer",
-              attribution:
-                item.createdBy === "agent" || item.senderThreadId
-                  ? "Sent by another agent"
-                  : item.creationSource === "server"
-                    ? "Sent by the server"
-                    : null,
+              attribution: senderAttribution(messageSender(item)),
+              sender: messageSender(item),
               local: null,
               error: null,
             },
@@ -1828,6 +1836,7 @@ export function createBotFeedDeriver() {
           at: local.createdAt,
           steered: false,
           attribution: null,
+          sender: null,
           local: local.status,
           error: local.error ?? null,
         },
@@ -1867,7 +1876,8 @@ export function createBotFeedDeriver() {
     for (const entry of pre) {
       if (!("step" in entry) && entry.runId !== null && foldsWithTurn(entry.row)) stepCounts.set(entry.runId, (stepCounts.get(entry.runId) ?? 0) + 1);
       if ("step" in entry && entry.runId !== null) {
-        stepCounts.set(entry.runId, (stepCounts.get(entry.runId) ?? 0) + 1);
+        // A collapsed group's first step stands for all of it (its "N more steps").
+        stepCounts.set(entry.runId, (stepCounts.get(entry.runId) ?? 0) + 1 + (entry.step.deferred?.more ?? 0));
         const list = runSteps.get(entry.runId);
         if (list) list.push(entry.step);
         else runSteps.set(entry.runId, [entry.step]);

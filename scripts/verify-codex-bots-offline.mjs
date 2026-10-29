@@ -924,7 +924,7 @@ async function inner(m) {
     // ---- m1: T3's own tools (t3-code, attached per thread like T3 does): the CODEX_HOME table
     // merges into T3's entry; deny-by-default: only the allowed and ask lists are offered, the
     // allowed ones run, the ask ones ask, everything else (denied, or new in a T3 bump) is absent.
-    const T3_TOOLS = ["t3_thread_send", "t3_pending_request_respond", "t3_thread_configure", "t3_thread_read", "t3_project_create", "t3_environment_read", "preview_status", "t3_brand_new_tool"];
+    const T3_TOOLS = ["t3_thread_send", "t3_pending_request", "t3_environment_link", "t3_thread_configure", "t3_thread_read", "t3_project_create", "t3_environment_read", "preview_status", "t3_brand_new_tool"];
     const mcp = await startMcpStub({ tools: T3_TOOLS });
     const elicited = [];
     const m1 = await session({

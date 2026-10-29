@@ -40,6 +40,15 @@ waiting it says `1/N`, and the composer still works, so you can tell the Bot to 
 | **Always allow** | **⋯** | Saves one exact rule for this Bot: one simple file command in its folder (`mkdir`, `touch`, `cp`, `mv`, `rm` or `rmdir`), one file, one website, or one internal email address. Matching requests then run with "Allowed by rule" in the chat. Claude Bots only. |
 | **Allow next time** | the closed card, in the chat | Shown instead of Always allow on a card that closed (after a Stop or a restart): saves the same rule, runs nothing now. |
 
+- **Deny and send.** While only approvals or drafts wait, the composer says **Deny and redirect
+  _Bot_…**. Enter then denies them and sends your message into the work in progress, so "no, do X
+  instead" is one step. It never allows anything, and it leaves a file change that **Allow edits
+  this session** is about to allow. If a new card or question comes in while it denies, or you
+  keep typing, your message isn't sent and your words stay in the box; the cards it already
+  denied stay denied. On a phone a line above the box says "Sending denies the waiting request"
+  once you type. **Ctrl+Enter** (⌘Enter on a Mac) queues the message behind the cards instead. A question or a password request is never answered for you: with one
+  waiting, your message waits until you answer it. This is only you, in the chat: a card nobody
+  is there for (a routine's, a Slack or Telegram chat's) is a separate case, declined after a while.
 - **Drafts.** Emails and posts show as drafts with where they go: **Send**, **Edit** (tell the
   Bot what to change) and **Discard** (under **⋯**). A new, outside or look-alike recipient needs
   a tap first, and **View full request** shows everything the call would send.

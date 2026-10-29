@@ -28,7 +28,8 @@ function AttachmentImage(props: { readonly environmentId: EnvironmentId; readonl
   const url = useAtomValue(t3.thread.attachmentUrlAtom(props.environmentId, ref));
   return url.status === "ready" ? (
     <a href={url.url} rel="noopener noreferrer" target="_blank">
-      <img alt={props.attachment.name} className="size-24 rounded-xl border border-border-soft object-cover max-md:size-20" loading="lazy" src={url.url} />
+      {/* Decoded off the main thread (T3 #19923); its own layer, so a repaint nearby cannot warp it (#26308). */}
+      <img alt={props.attachment.name} className="size-24 transform-gpu rounded-xl border border-border-soft object-cover max-md:size-20" decoding="async" loading="lazy" src={url.url} />
     </a>
   ) : (
     <span aria-label={props.attachment.name} className="block size-24 rounded-xl bg-control max-md:size-20" role="img" />

@@ -5,7 +5,7 @@ import {
   shouldPreserveAssistantLineBreaks,
 } from "@open-bots/t3-adapter/shared/markdownPipeline";
 import { CheckIcon, CircleIcon, ImageIcon } from "lucide-react";
-import { createContext, memo, use, useEffect, useMemo, useState } from "react";
+import { createContext, Fragment, memo, use, useEffect, useMemo, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import type { PluggableList } from "unified";
 
@@ -15,6 +15,7 @@ import { CodeBlock } from "./CodeBlock";
 import { codeBlockFromPre, type HastNode, hastText, rehypeChecklists } from "./hast";
 import { extractFenceLanguage } from "./highlight";
 import { createIncrementalMarkdownPlugin } from "./incremental";
+import { rehypeTextDirection } from "./markdownTextDirection";
 
 /**
  * An agent-chosen remote image loads only when you ask: fetching it on render would tell that
@@ -29,7 +30,8 @@ function RemoteImage(props: { readonly src: string; readonly alt: string; readon
     // keep the raw URL
   }
   if (shown) {
-    return <img alt={props.alt} className={cn("h-auto max-w-full rounded-lg", props.standalone ? "my-2 block" : "inline")} loading="lazy" referrerPolicy="no-referrer" src={props.src} />;
+    // Decoded off the main thread (T3 #19923); its own layer, so a repaint nearby can't warp it (#26308).
+    return <img alt={props.alt} className={cn("h-auto max-w-full transform-gpu rounded-lg", props.standalone ? "my-2 block" : "inline")} decoding="async" loading="lazy" referrerPolicy="no-referrer" src={props.src} />;
   }
   return (
     <button
@@ -71,8 +73,9 @@ interface RenderState {
 
 const RenderStateContext = createContext<RenderState>({ streaming: false, muted: false });
 
-// T3's chat pipeline (GFM, GitHub alerts, sanitizing) plus our checklist rows.
-const REHYPE_PLUGINS = [...CHAT_MARKDOWN_REHYPE_PLUGINS, rehypeChecklists];
+// T3's chat pipeline (GFM, GitHub alerts, sanitizing) plus our checklist rows, then T3's block
+// direction (#22777): each top-level block reads in the direction of most of its words.
+const REHYPE_PLUGINS = [...CHAT_MARKDOWN_REHYPE_PLUGINS, rehypeChecklists, rehypeTextDirection];
 const CODE_FENCE = /(?:^|\n) {0,3}(?:`{3}|~{3})/;
 const HTTP_URL = /^https?:\/\//i;
 /** Links that open (in a new tab): the web and mail. Anything else is a path, and stays text. */
@@ -86,24 +89,43 @@ const ALERT_LABELS: Record<string, string> = {
   caution: "Caution",
 };
 
+/**
+ * A long word in a link's label (a URL) may break after any letter, so it fits a narrow table
+ * column; a short one (`#9514`) stays whole (T3 #26449 `breakableExternalLinkText`).
+ */
+function breakableLinkText(children: ReactNode): ReactNode {
+  if (typeof children !== "string") return children;
+  return Array.from(children.matchAll(/\s+|\S+/g), ({ 0: word, index: start }) =>
+    word.length <= 16
+      ? word
+      : Array.from(word, (character, offset) => (
+          <Fragment key={`${start + offset}:${character}`}>
+            {character}
+            <wbr />
+          </Fragment>
+        )),
+  );
+}
+
 const HEADING = "font-semibold text-strong leading-snug mt-4 mb-2 first:mt-0 last:mb-0";
 
 const COMPONENTS = {
-  // dir="auto" on every block: each paragraph, heading, list and quote reads in its own
-  // direction (an Arabic reply right-to-left beside English ones, B7).
-  p: ({ node: _node, ...props }) => <p {...props} className="mb-2 last:mb-0" dir="auto" />,
+  // Each top-level block carries the `dir` of most of its words (rehypeTextDirection, T3 #22777;
+  // `dir="auto"` read only the first letter, so Arabic opening with an English term ran left to
+  // right). Lines inside a list or quote follow their block; inline code is isolated left to right.
+  p: ({ node: _node, ...props }) => <p {...props} className="mb-2 last:mb-0" />,
   h1: ({ node: _node, ...props }) => (
-    <h1 {...props} className={cn(HEADING, "text-[16px] max-md:text-[18px]")} dir="auto" />
+    <h1 {...props} className={cn(HEADING, "text-[16px] max-md:text-[18px]")} />
   ),
   h2: ({ node: _node, ...props }) => (
-    <h2 {...props} className={cn(HEADING, "text-[15px] max-md:text-[17px]")} dir="auto" />
+    <h2 {...props} className={cn(HEADING, "text-[15px] max-md:text-[17px]")} />
   ),
   h3: ({ node: _node, ...props }) => (
-    <h3 {...props} className={cn(HEADING, "text-[14.5px] max-md:text-[16px]")} dir="auto" />
+    <h3 {...props} className={cn(HEADING, "text-[14.5px] max-md:text-[16px]")} />
   ),
-  h4: ({ node: _node, ...props }) => <h4 {...props} className={HEADING} dir="auto" />,
-  h5: ({ node: _node, ...props }) => <h5 {...props} className={HEADING} dir="auto" />,
-  h6: ({ node: _node, ...props }) => <h6 {...props} className={HEADING} dir="auto" />,
+  h4: ({ node: _node, ...props }) => <h4 {...props} className={HEADING} />,
+  h5: ({ node: _node, ...props }) => <h5 {...props} className={HEADING} />,
+  h6: ({ node: _node, ...props }) => <h6 {...props} className={HEADING} />,
   strong: function Strong({ node: _node, ...props }) {
     const { muted } = use(RenderStateContext);
     return <strong {...props} className={muted ? "font-semibold" : "font-semibold text-strong"} />;
@@ -128,7 +150,7 @@ const COMPONENTS = {
         {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
         className="text-strong underline decoration-border underline-offset-2 hover:decoration-current"
       >
-        {children}
+        {breakableLinkText(children)}
       </a>
     );
   },
@@ -143,6 +165,8 @@ const COMPONENTS = {
     <code
       {...props}
       className="rounded-[5px] bg-control px-1 py-px font-mono text-[0.862em] [overflow-wrap:anywhere]"
+      // A double-click takes the whole pill (`migration-gate`, `a.b`), not one word (T3 #26639).
+      onDoubleClick={(event) => window.getSelection()?.selectAllChildren(event.currentTarget)}
     />
   ),
   pre: function Pre({ node }) {
@@ -165,8 +189,8 @@ const COMPONENTS = {
     return (
       <blockquote
         {...props}
-        className="my-3 border-s-2 border-border ps-3 text-muted-foreground first:mt-0 last:mb-0"
-        dir="auto"
+        // T3 #24036: the text keeps its colour, the rule is 35% of it (a muted quote was unreadable).
+        className="my-3 border-s-2 border-[color-mix(in_srgb,currentColor_35%,transparent)] ps-3 first:mt-0 last:mb-0"
       >
         {label ? <p className="mb-1 font-medium text-strong">{label}</p> : null}
         {children}
@@ -178,7 +202,6 @@ const COMPONENTS = {
     return (
       <ul
         {...props}
-        dir="auto"
         className={cn(
           "mb-2 list-disc ps-5 last:mb-0 [li>&]:my-1",
           // The mockup's `.done` list.
@@ -192,7 +215,6 @@ const COMPONENTS = {
     return (
       <ol
         {...props}
-        dir="auto"
         className={cn(
           "mb-2 list-decimal ps-5 last:mb-0 [li>&]:my-1",
           checklist && "mt-0.5 mb-2.5 grid list-none gap-1 ps-0",
@@ -204,13 +226,13 @@ const COMPONENTS = {
     const state = props["data-checklist-item" as keyof typeof props];
     if (state !== "done" && state !== "open") {
       return (
-        <li {...props} className="my-0.5 ps-0.5" dir="auto">
+        <li {...props} className="my-0.5 ps-0.5">
           {children}
         </li>
       );
     }
     return (
-      <li {...props} className="flex list-none items-baseline gap-2.5" dir="auto">
+      <li {...props} className="flex list-none items-baseline gap-2.5">
         {state === "done" ? (
           <CheckIcon
             role="img"
@@ -230,21 +252,24 @@ const COMPONENTS = {
   },
   // Task checkboxes become the icons above; any other checkbox is dropped.
   input: () => null,
+  // Tables fit the lane (T3 #26449): cells wrap at word boundaries (the root's
+  // `overflow-wrap:anywhere` would shrink columns to one letter), a long path or URL is capped at
+  // 24rem and wraps, and only what is still wider than the lane scrolls.
   table: ({ node: _node, ...props }) => (
-    <div className="my-3 max-w-full overflow-x-auto first:mt-0 last:mb-0">
-      <table {...props} className="w-max min-w-full border-collapse text-[0.93em]" dir="auto" />
+    <div className="my-3 max-w-full overflow-x-auto first:mt-0 last:mb-0" data-testid="markdown-table">
+      <table {...props} className="w-full border-collapse text-[0.93em] [overflow-wrap:normal] [word-break:normal]" />
     </div>
   ),
   th: ({ node: _node, ...props }) => (
     <th
       {...props}
-      className="border-b border-border px-3 py-1.5 text-start align-bottom font-semibold text-strong first:ps-0 last:pe-0"
+      className="max-w-[24rem] border-b border-border px-3 py-1.5 text-start align-bottom font-semibold text-strong [overflow-wrap:break-word] [text-wrap:pretty] first:ps-0 last:pe-0"
     />
   ),
   td: ({ node: _node, ...props }) => (
     <td
       {...props}
-      className="border-b border-border-soft px-3 py-1.5 align-top first:ps-0 last:pe-0 [tr:last-child>&]:border-b-0"
+      className="max-w-[24rem] border-b border-border-soft px-3 py-1.5 align-top [overflow-wrap:break-word] [text-wrap:pretty] first:ps-0 last:pe-0 [tr:last-child>&]:border-b-0"
     />
   ),
   hr: ({ node: _node, ...props }) => (

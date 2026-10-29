@@ -11,6 +11,11 @@
  *      (../components) are styled with.
  * Dark mode is the `.dark` class on <html> (same as T3).
  *
+ * T3 tokens synced to 29f33af7d7 (#24865 #25251 #25323 #25778: 0.5rem radius, 1.75 icon strokes,
+ * zinc-900 text, emerald/red-700 light status, a true-black dark canvas with a #1e1e1e bubble and
+ * alpha borders); the neutral primary, the Bot colours and the faint tier stay ours. The next bump
+ * diffs apps/web/src/index.css from that commit. src/styles/theme.contrast.test.ts holds the AA pairs.
+ *
  * Usage (in an app stylesheet):  @import "tailwindcss";  @import "@open-bots/bot-ui/styles/theme.css";
  */
 
@@ -40,16 +45,17 @@
   --row-active: #ffffff;
   --border: #e4e4e7;
   --border-soft: #efeff1;
-  --text: #27272a;
+  --text: #18181b;
   --strong: #18181b;
   /*
    * Text tiers, all at least 4.5:1 on canvas, sidebar, surface and card (review: --faint was 2.5:1).
    * T3 has no faint tier (it fades muted to 70%, which also fails), so faint sits at the 4.5:1
    * floor and muted moves a visible step above it. Faint was #73737d: 4.49:1 on the sidebar's
-   * #fafafa, under its section headings (QA pass 2); #71717b is 4.63:1 there, 4.71:1 on canvas.
+   * #fafafa, under its section headings (QA pass 2); #71717b was 4.39:1 on --row-hover and
+   * --control (research 29's contrast test); #6e6e78 is 4.59:1 there, 4.91:1 on canvas.
    */
   --muted-text: #62626b;
-  --faint: #71717b;
+  --faint: #6e6e78;
   --control: #f4f4f5;
   --primary: #18181b;
   --primary-fg: #ffffff;
@@ -59,14 +65,15 @@
   --shadow-row: 0 1px 2px rgb(0 0 0 / 5%), 0 0 0 1px rgb(0 0 0 / 4%);
   --shadow-card: 0 1px 2px rgb(0 0 0 / 4%);
   --shadow-float: 0 1px 2px rgb(0 0 0 / 6%), 0 4px 14px -6px rgb(0 0 0 / 14%);
-  --shadow-composer: 0 12px 28px -18px rgb(0 0 0 / 40%);
+  --shadow-composer: 0 1px 2px rgb(0 0 0 / 5%);
   --shadow-sheet: 0 -12px 40px -12px rgb(0 0 0 / 25%);
   /* A Bot's color is the only accent. Components set --bot per Bot. */
   --bot: #7c6cf2;
   --bot-tint: 11%;
   /* Chat surfaces derived from the Bot's color (mockup .user, .composer, .composer-m .send). */
   /* Your bubble is T3's neutral one (calm-ui §1.4); Colored bubbles tints it with the Bot's color. */
-  --user-bubble: color-mix(in srgb, var(--strong) 7%, var(--surface));
+  /* T3 #25323: zinc-200 55% over zinc-100, one step greyer than the canvas. */
+  --user-bubble: #ebebed;
   /* The composer and the phone's send are neutral, T3's (calm-ui §1.6); Colored bubbles tints them. */
   --composer-border: var(--border);
   --composer-border-phone: var(--border);
@@ -121,12 +128,12 @@
   --error-surface: color-mix(in srgb, var(--error) 8%, transparent);
   --destructive: var(--error);
   --destructive-foreground: var(--error-foreground);
-  --success-foreground: #15803d;
+  --success-foreground: #047857;
   /* T3's diff colours (apps/web index.css :root): an edited draft's added and removed words. */
   --diff-addition: var(--success);
   --diff-deletion: var(--destructive);
-  --diff-addition-foreground: #059669;
-  --diff-deletion-foreground: #dc2626;
+  --diff-addition-foreground: #047857;
+  --diff-deletion-foreground: #b91c1c;
   --warning-foreground: #b45309;
   --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
   --info: #3b82f6;
@@ -146,7 +153,7 @@
   --control-icon-color: var(--muted-text);
 
   /* ---- geometry and layers (shared with T3's primitives) ---- */
-  --radius: 0.625rem;
+  --radius: 0.5rem;
   --control-radius: 0.5rem;
   --command-shell-inset: 0.5rem;
   --command-content-inset: 1rem;
@@ -220,18 +227,21 @@
 
 .dark {
   color-scheme: dark;
-  --canvas: #0a0a0a;
+  /* True black (T3 #25778): one black with the sidebar and the phone's status bar. */
+  --canvas: #000000;
   --surface: #111111;
   --sidebar: #000000;
   --row-hover: #131313;
   --row-active: #1a1b1b;
-  --border: #1f1f1f;
-  --border-soft: #1a1a1a;
+  --border: rgb(255 255 255 / 8%);
+  --border-soft: rgb(255 255 255 / 6%);
+  --sidebar-border: var(--border);
   --text: #f5f5f5;
   --strong: #fafafa;
-  /* Same tiers in dark (T3: muted #818181 at 4.9:1; faint was #555555 at 2.5:1). */
-  --muted-text: #959595;
-  --faint: #7d7d7d;
+  /* Same tiers in dark (T3: muted neutral-400; faint was #555555 at 2.5:1, then #7d7d7d at 4.05:1
+     on the bubble and 4.19:1 on --row-active). */
+  --muted-text: #a3a3a3;
+  --faint: #868686;
   --control: #161616;
   --primary: #f5f5f5;
   --primary-fg: #0a0a0a;
@@ -244,8 +254,10 @@
   --shadow-composer: 0 14px 32px -18px rgb(0 0 0 / 75%);
   --shadow-sheet: 0 0 0 1px rgb(255 255 255 / 6%);
   --bot-tint: 22%;
+  /* T3 #25323's dark bubble, #0a0a0a 92% over white: it lifts off the black canvas. */
+  --user-bubble: #1e1e1e;
 
-  --input: rgb(255 255 255 / 10%);
+  --input: rgb(255 255 255 / 11%);
   --error: color-mix(in srgb, #ef4444 90%, white);
   --error-foreground: #f87171;
   --error-surface: color-mix(in srgb, var(--error) 16%, transparent);
@@ -583,6 +595,10 @@
   ::before,
   ::after {
     border-color: var(--border);
+  }
+  /* T3 #24865: lucide's default 2px stroke reads at 1.75; an icon that sets its own width keeps it. */
+  :where(svg.lucide[stroke-width="2"]) {
+    stroke-width: 1.75;
   }
   /* Mobile-native baseline (docs/design/motion/MOBILE.md). Tailwind's preflight sets these two
      as well; they stay here so the baseline doesn't hang on it. */

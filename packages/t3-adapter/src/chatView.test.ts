@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { applyOrchestrationV2ProjectionEvent } from "@t3tools/client-runtime/state/orchestration-v2-projection";
 import { OrchestrationV2ThreadStreamItem, type OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
@@ -245,6 +246,33 @@ describe("toChatItem for real-provider-only items", () => {
   it("marks a wire-truncated dynamic tool input and keeps T3's tool source", () => {
     const mapped = map({ type: "dynamic_tool", toolName: "gmail_users_messages_send", input: { summary: '{"to":"a"…', truncated: true }, toolSource: { key: "mcp:connectors", name: "connectors", kind: "integration" } });
     expect(mapped).toMatchObject({ kind: "tool", input: { kind: "truncated" }, toolSource: { key: "mcp:connectors" } });
+  });
+
+  it("marks the server's own /compact of a quiet chat, and only that (#24334)", () => {
+    const message = { type: "user_message", messageId: "m", text: "/compact", attachments: [], inputIntent: "turn_start" };
+    expect(map({ ...message, createdBy: "agent", creationSource: "server", idleCompaction: "onReturn" })).toMatchObject({ kind: "user", idleCompaction: "onReturn" });
+    // A server from before the field marked its own as agent-created by the server.
+    expect(map({ ...message, createdBy: "agent", creationSource: "server" })).toMatchObject({ idleCompaction: "beforeCacheExpires" });
+    expect(map({ ...message, createdBy: "user", creationSource: "web" })).not.toHaveProperty("idleCompaction");
+    expect(map({ ...message, text: "please /compact", createdBy: "agent", creationSource: "server", idleCompaction: "onReturn" })).not.toHaveProperty("idleCompaction");
+  });
+
+  it("maps a collapsed work group's anchor (R7, #26240)", () => {
+    const tool = { type: "dynamic_tool", toolName: "read_file", input: {}, toolSource: null };
+    const anchor = map({ ...tool, deferredWork: { cursor: "c1", itemCount: 212, lastOrdinal: 400 } });
+    expect(anchor.deferredWork).toEqual({ more: 211, anchorId: "i1" });
+    expect(map(tool).deferredWork).toBeUndefined();
+    expect(map({ ...tool, deferredWork: { cursor: "c1", itemCount: 1, lastOrdinal: 1 } }).deferredWork).toBeUndefined();
+  });
+
+  it("labels an action tool's call by its action (R8, #25423)", () => {
+    const click = map({ type: "dynamic_tool", toolName: "mcp__t3-code__preview_act", input: { action: "click", ref: "e3" }, toolSource: null });
+    const bare = map({ type: "dynamic_tool", toolName: "mcp__t3-code__preview_act", input: {}, toolSource: null });
+    const clickLabel = resolveT3McpToolDefinition("preview_click")?.displayName;
+    expect(clickLabel).toBeTruthy();
+    expect(click).toMatchObject({ kind: "tool", t3Tool: "preview_act", t3ToolLabel: clickLabel });
+    expect(bare).toMatchObject({ kind: "tool", t3Tool: "preview_act", t3ToolLabel: resolveT3McpToolDefinition("preview_act")?.displayName });
+    expect(clickLabel).not.toBe(resolveT3McpToolDefinition("preview_act")?.displayName);
   });
 });
 

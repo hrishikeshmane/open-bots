@@ -12,6 +12,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 const toasts = vi.hoisted(() => [] as Array<{ title: string; description?: string }>);
 vi.mock("../../lib/toast", () => ({ toast: (options: { title: string; description?: string }) => (toasts.push(options), "toast") }));
+// The on-screen keyboard (T3's detector is tested beside its copy in bot-ui): up or down per test.
+const keyboard = vi.hoisted(() => ({ open: false }));
+vi.mock("@open-bots/bot-ui/hooks/useSoftwareKeyboardOpen", () => ({ useSoftwareKeyboardOpen: () => keyboard.open }));
 
 const { Composer } = await import("./Composer");
 type Handle = import("./Composer").ComposerHandle;
@@ -62,6 +65,7 @@ const scope = globalThis as { SpeechRecognition?: unknown };
 Object.defineProperty(navigator, "vendor", { value: "Google Inc.", configurable: true });
 beforeEach(() => {
   localStorage.clear();
+  keyboard.open = false;
   FakeRecognition.instances = [];
   FakeRecognition.available = undefined;
   FakeRecognition.install = undefined;
@@ -160,6 +164,179 @@ describe("the composer at rest", () => {
     const chip = render({ phone: false, runtimeLocked: false }).querySelector("[data-testid=model-chip]")!;
     expect(chip.getAttribute("aria-label")?.startsWith("Model: Sonnet")).toBe(true);
     expect(chip.querySelector("[data-composer-control-icon]")).not.toBeNull();
+  });
+});
+
+// "Deny and send" (research 29 WP7): only approvals hold the turn, so Enter denies them and steers.
+describe("while approvals wait", () => {
+  const send = (view: HTMLElement) => view.querySelector<HTMLButtonElement>("[data-testid=composer-send]")!;
+  for (const phone of [false, true]) {
+    it(`says Deny and redirect, and its send button Deny and send (${phone ? "phone" : "desktop"})`, () => {
+      const ref = createRef<Handle>();
+      const view = render({ phone, runtimeLocked: true, ref, extra: { running: true, redirecting: true } });
+      expect(field(view).placeholder).toBe(phone ? "Deny and redirect Chief of St…" : "Deny and redirect Chief of Staff…");
+      act(() => ref.current!.setText("No, just list them"));
+      expect(send(view).getAttribute("aria-label")).toBe("Deny and send");
+      expect(send(view).getAttribute("data-dispatch")).toBe("redirect");
+      expect(send(view).title).toMatch(/^Deny and send \(↵\) · Queue \((⌘|Ctrl\+)↵\)$/u);
+      // The keyboard hint, on a desktop only: ⌘↵ still queues behind the cards.
+      if (!phone) expect(view.textContent).toMatch(/↵ deny and send · \S+↵ queue/u);
+    });
+  }
+
+  it("on a phone (390), once words are typed, a line says the send denies; never on a desktop or without a redirect", () => {
+    const ref = createRef<Handle>();
+    const view = render({ phone: true, runtimeLocked: true, ref, extra: { running: true, redirecting: true } });
+    const hint = () => view.querySelector("[data-testid=composer-redirect-hint]")?.textContent ?? null;
+    // Empty: the placeholder says it.
+    expect(hint()).toBeNull();
+    act(() => ref.current!.setText("No, just list them"));
+    expect(hint()).toBe("Sending denies the waiting request");
+    act(() => root?.unmount());
+    host?.remove();
+    const desk = createRef<Handle>();
+    const desktop = render({ phone: false, runtimeLocked: true, ref: desk, extra: { running: true, redirecting: true } });
+    act(() => desk.current!.setText("No, just list them"));
+    expect(desktop.querySelector("[data-testid=composer-redirect-hint]")).toBeNull();
+    act(() => root?.unmount());
+    host?.remove();
+    const plain = createRef<Handle>();
+    const steering = render({ phone: true, runtimeLocked: true, ref: plain, extra: { running: true, canSteer: true } });
+    act(() => plain.current!.setText("Also check Porto"));
+    expect(steering.querySelector("[data-testid=composer-redirect-hint]")).toBeNull();
+  });
+
+  it("is the usual steer and queue once no approval waits, or before a run is going", () => {
+    expect(field(render({ phone: false, runtimeLocked: true, extra: { running: true, canSteer: true } })).placeholder).toBe("Steer Chief of Staff…");
+    act(() => root?.unmount());
+    host?.remove();
+    expect(field(render({ phone: false, runtimeLocked: true, extra: { running: false, redirecting: true } })).placeholder).toBe("Message Chief of Staff");
+  });
+
+  it("gives the words back when the redirect sent nothing, keeping what was typed meanwhile", async () => {
+    const ref = createRef<Handle>();
+    let finish: (ok: boolean) => void = () => undefined;
+    const view = render({ phone: false, runtimeLocked: true, ref, onSend: () => new Promise<boolean>((resolve) => (finish = resolve)), extra: { running: true, redirecting: true } });
+    act(() => ref.current!.setText("Stop that"));
+    await click(send(view));
+    expect(ref.current!.getText()).toBe("");
+    act(() => ref.current!.setText("Actually, wait"));
+    await act(async () => finish(false));
+    await settle();
+    expect(ref.current!.getText()).toBe("Stop that\nActually, wait");
+  });
+});
+
+const type = (input: HTMLTextAreaElement, value: string) => {
+  act(() => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    setter.call(input, value);
+    input.setSelectionRange(value.length, value.length);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+const press = (input: HTMLTextAreaElement, init: KeyboardEventInit) => {
+  const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+  act(() => {
+    input.dispatchEvent(event);
+  });
+  return event;
+};
+const nextFrame = () => act(async () => await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+
+describe("the phone keyboard (T3 #21763)", () => {
+  const sender = () => {
+    const sent: Array<string> = [];
+    return { sent, onSend: async (text: string) => (sent.push(text), true) };
+  };
+
+  it("has no Send label on the keyboard's Return key", () => {
+    const view = render({ phone: true, runtimeLocked: true });
+    expect(field(view).hasAttribute("enterkeyhint")).toBe(false);
+  });
+
+  it("makes Return a new line while the keyboard is up, and leaves the line to the browser", async () => {
+    keyboard.open = true;
+    const { sent, onSend } = sender();
+    const view = render({ phone: true, runtimeLocked: true, onSend: onSend as never });
+    const input = field(view);
+    type(input, "Line one");
+    const enter = press(input, { key: "Enter" });
+    await settle();
+    expect(enter.defaultPrevented).toBe(false);
+    expect(sent).toEqual([]);
+  });
+
+  it("sends with ⌘/Ctrl+Return, and folds the keyboard a frame after a send that starts a run", async () => {
+    keyboard.open = true;
+    const { sent, onSend } = sender();
+    const view = render({ phone: true, runtimeLocked: true, onSend: onSend as never });
+    const input = field(view);
+    input.focus();
+    type(input, "Line one\nLine two");
+    expect(press(input, { key: "Enter", ctrlKey: true }).defaultPrevented).toBe(true);
+    await settle();
+    await nextFrame();
+    expect(sent).toEqual(["Line one\nLine two"]);
+    expect(document.activeElement).not.toBe(input);
+  });
+
+  it("folds it after a tap on the send arrow too", async () => {
+    keyboard.open = true;
+    const { sent, onSend } = sender();
+    const view = render({ phone: true, runtimeLocked: true, onSend: onSend as never });
+    const input = field(view);
+    input.focus();
+    type(input, "Hello");
+    await click(view.querySelector("[data-testid=composer-send]"));
+    await nextFrame();
+    expect(sent).toEqual(["Hello"]);
+    expect(document.activeElement).not.toBe(input);
+  });
+
+  it("keeps the keyboard up for a steer or a queue while the Bot works", async () => {
+    keyboard.open = true;
+    const { sent, onSend } = sender();
+    const view = render({ phone: true, runtimeLocked: true, onSend: onSend as never, extra: { running: true, canSteer: true } });
+    const input = field(view);
+    input.focus();
+    type(input, "Also check the logs");
+    await click(view.querySelector("[data-testid=composer-send]"));
+    await nextFrame();
+    expect(sent).toEqual(["Also check the logs"]);
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("never sends on Safari's IME commit Enter (keyCode 229, isComposing false)", async () => {
+    const { sent, onSend } = sender();
+    const view = render({ phone: false, runtimeLocked: true, onSend: onSend as never });
+    const input = field(view);
+    type(input, "にほんご");
+    const commit = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter" });
+    Object.defineProperty(commit, "keyCode", { value: 229 });
+    act(() => {
+      input.dispatchEvent(commit);
+    });
+    await settle();
+    expect(commit.defaultPrevented).toBe(false);
+    expect(sent).toEqual([]);
+  });
+
+  it("still sends on Return with the keyboard down (a narrow desktop window), and never on a held key's repeat", async () => {
+    const { sent, onSend } = sender();
+    const view = render({ phone: true, runtimeLocked: true, onSend: onSend as never });
+    const input = field(view);
+    input.focus();
+    type(input, "Hello");
+    expect(press(input, { key: "Enter", repeat: true }).defaultPrevented).toBe(false);
+    await settle();
+    expect(sent).toEqual([]);
+    expect(press(input, { key: "Enter" }).defaultPrevented).toBe(true);
+    await settle();
+    await nextFrame();
+    expect(sent).toEqual(["Hello"]);
+    // No keyboard to fold: the field keeps focus for the next message.
+    expect(document.activeElement).toBe(input);
   });
 });
 

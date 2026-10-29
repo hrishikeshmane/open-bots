@@ -11,7 +11,7 @@
     }
   },
   "scripts": {
-    "typecheck": "tsc-rs --noEmit",
+    "typecheck": "tsc --noEmit",
     "test": "vp test run --passWithNoTests"
   },
   "dependencies": {

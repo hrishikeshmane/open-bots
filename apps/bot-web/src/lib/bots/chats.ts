@@ -109,6 +109,9 @@ export function useBotChats(slug: string | null, options: { readonly archived?: 
   const routines = useAtomValue(t3.routines.listAtom(environmentId));
   const projectId = record?.project?.id ?? null;
   const homeThreadId = record?.homeThread?.id ?? null;
+  // The shell keeps only the server's 25 newest settled chats (T3 #24723): the Bot's older ones come
+  // from their own pages (research 29 R6), read only when the shell says it left some out.
+  const older = useAtomValue(t3.shell.olderChatsAtom(environmentId, projectId));
   const made = record?.state?.chatThreadIds;
   // Earlier home chats (Start fresh): listed as "Before 21 Oct", never deleted alone.
   const previous = record?.state?.previousThreadIds;
@@ -121,6 +124,14 @@ export function useBotChats(slug: string | null, options: { readonly archived?: 
     for (const chat of ledger.chats) if (chat.botId === slug && !out.has(chat.threadId)) out.set(chat.threadId, chat.recordId);
     return out;
   }, [ledger.records, ledger.chats, slug]);
+  // The live shell's threads, then the older settled ones it left out (the shell wins: one that
+  // woke up is in it again).
+  const threads = useMemo(() => {
+    if (shell === null) return null;
+    if (older.threads.length === 0) return shell.threads;
+    const live = new Set(shell.threads.map((thread) => thread.id));
+    return [...shell.threads, ...older.threads.filter((thread) => !live.has(thread.id))];
+  }, [shell, older.threads]);
   // A thread unarchived since the archive was read is in the shell again: the shell wins.
   const archivedThreads = useMemo(() => {
     const active = new Set((shell?.threads ?? []).map((thread) => thread.id));
@@ -129,23 +140,24 @@ export function useBotChats(slug: string | null, options: { readonly archived?: 
   // Threads named like a routine: their first run's message says whether a routine started them.
   const candidates = useMemo(
     () =>
-      slug === null || shell === null
+      slug === null || threads === null
         ? []
-        : routineRunCandidates({ projectId, homeThreadId, threads: [...shell.threads, ...archivedThreads], routines: routines.routines, ...(made ? { madeThreadIds: made } : {}) }),
-    [slug, shell, archivedThreads, routines.routines, projectId, homeThreadId, made],
+        : routineRunCandidates({ projectId, homeThreadId, threads: [...threads, ...archivedThreads], routines: routines.routines, ...(made ? { madeThreadIds: made } : {}) }),
+    [slug, threads, archivedThreads, routines.routines, projectId, homeThreadId, made],
   );
   const runRoutines = useRunRoutines(environmentId, candidates);
   const listed = useMemo(() => {
-    if (slug === null || record === null || shell === null) return null;
-    return botChats({ projectId, homeThreadId, threads: shell.threads, archivedThreads, routines: routines.routines, runRoutines, handoffThreads, ...(made ? { madeThreadIds: made } : {}), ...(previous ? { previousThreadIds: previous } : {}) });
-  }, [slug, record, shell, archivedThreads, routines.routines, runRoutines, handoffThreads, projectId, homeThreadId, made, previous]);
+    if (slug === null || record === null || threads === null) return null;
+    return botChats({ projectId, homeThreadId, threads, archivedThreads, routines: routines.routines, runRoutines, handoffThreads, ...(made ? { madeThreadIds: made } : {}), ...(previous ? { previousThreadIds: previous } : {}) });
+  }, [slug, record, threads, archivedThreads, routines.routines, runRoutines, handoffThreads, projectId, homeThreadId, made, previous]);
   // The chips keep their identity while what they show stays (the home feed re-derives on a change).
   const fresh = listed === null ? [] : routineChatLinks([...listed.chats, ...listed.archived]);
   const linksKey = fresh.map((link) => `${link.threadId}\u0000${link.routineId}\u0000${link.title}\u0000${link.at}\u0000${link.status}`).join("\u0001");
   const kept = useRef<{ readonly key: string; readonly links: ReadonlyArray<ChatLink> }>({ key: "", links: [] });
   if (kept.current.key !== linksKey) kept.current = { key: linksKey, links: fresh };
   const links = kept.current.links;
-  const loaded = shell?.loaded === true && (!withArchived || archive.status === "ready" || archive.status === "error");
+  // Not loaded while the older pages are on their way: a side chat's page would call one missing.
+  const loaded = shell?.loaded === true && older.status !== "loading" && (!withArchived || archive.status === "ready" || archive.status === "error");
   return useMemo(() => (listed === null ? NONE : { environmentId, ...listed, links, loaded }), [listed, environmentId, links, loaded]);
 }
 
