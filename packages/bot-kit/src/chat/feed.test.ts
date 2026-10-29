@@ -55,6 +55,11 @@ describe("feed: recorded approvals (adapter fixture)", () => {
     // second's declined, and a no shows outside the fold (RC-14).
     expect(kinds(rows)).toEqual(["caption", "user", "worked", "assistant", "user", "worked", "outcome", "assistant"]);
     expect(only(rows, "outcome")).toMatchObject([{ icon: "denied", text: "Denied", app: null, continues: true }]);
+    // The same decline by the launcher's away decliner (closers.mjs): its own words, not the owner's "Denied" (QA design note).
+    const declined = chat.requests.find((request) => request.decision === "decline")!;
+    expect(declined.id.length).toBeGreaterThan(40);
+    expect(only(derive(chat, { awayDeclined: new Set([declined.id]) }), "outcome")).toMatchObject([{ icon: "denied", text: "Declined while you were away", app: null }]);
+    expect(only(derive(chat, { awayDeclined: new Set(["another-card"]) }), "outcome").map((row) => row.text)).toEqual(["Denied"]);
     // Opened, the first turn shows its "Allowed once" in place, under its steps.
     const opened = derive(chat, { expandedRunIds: new Set([chat.runs[0]!.id]) });
     expect(kinds(opened).slice(0, 6)).toEqual(["caption", "user", "worked", "steps", "outcome", "assistant"]);

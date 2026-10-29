@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import { challengeControl } from "./control/challenge.mjs";
 import { controlPaths, controlUrl } from "./control/config.mjs";
 import { readControlToken } from "./control/token.mjs";
-import { httpWord } from "./statusWords.mjs";
+import { httpWord, StatusError } from "./statusWords.mjs";
 
 /** `{ token, api }` for one CLI command. `running()`: this install's supervisor is up. */
 export function createControlCall({ layout, port, die, running, fetch: doFetch = globalThis.fetch }) {
@@ -22,6 +22,17 @@ export function createControlCall({ layout, port, die, running, fetch: doFetch =
 
   /** A call to this install's launcher API with the master token, after it proved it holds the token. */
   async function api(method, route, body) {
+    return call(method, route, body, die);
+  }
+
+  /** The same call, throwing (StatusError) instead of exiting: for a check made inside an open server session, which must still be revoked. */
+  async function apiTry(method, route, body) {
+    return call(method, route, body, (message, word) => {
+      throw new StatusError(word, message);
+    });
+  }
+
+  async function call(method, route, body, die) {
     if (!running()) die(`this install isn't running: \`${cli} start\` first`, "SERVER_NOT_RUNNING");
     const secret = token();
     const proof = await challengeControl(port, secret, { attempts: 3 });
@@ -38,5 +49,5 @@ export function createControlCall({ layout, port, die, running, fetch: doFetch =
     return json;
   }
 
-  return { token, api };
+  return { token, api, apiTry };
 }

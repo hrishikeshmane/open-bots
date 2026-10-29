@@ -17,7 +17,9 @@ state folders, databases or logs, and never ask for, print or pass a token.
 2. Keep the Bots whose `waiting.count` is above 0. For each one, list:
    - every card in `waiting.cards`: its Bot, the chat it is in (`chat`), what
      it is (`label`, e.g. "Wants to run a command"), since when (`since`, in
-     local time), and its id (`requestId`);
+     local time), its id (`requestId`), and for an approval its `target`
+     (the exact command, files or app action, as a code block; none means
+     the app shows more);
    - `waiting.heldMessages`: Slack or Telegram messages that wait for the
      person to continue the channel session (they release them in the app, or
      with "go" in that chat);

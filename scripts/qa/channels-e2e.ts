@@ -360,6 +360,29 @@ try {
   await until(() => chatOf(chatId), (chat: any) => chat.activity.working === false, 60_000);
   await sleep(1500);
 
+  // ---- who closed it (QA P2-1: closers.mjs on REAL request ids) ------------------------------------
+  // The terminal: `openbots answer` declines a Slack card; the DM hears who.
+  mark = posts().length;
+  slack.dm({ user: OWNER, text: "/approve send the terminal one" });
+  const termCard = await until(() => chatOf(chatId), (chat: any) => chat.pending.approvals.length > 0, 30_000);
+  const termId = termCard.pending.approvals[0]?.requestId as string;
+  await waitPost(mark, (text) => text.startsWith("Ana needs you."), 15_000);
+  openbots("answer", termId, "--decision", "decline");
+  const termLine = await waitPost(mark, (text) => text === "Ana: answered from the terminal.", 30_000);
+  check("closers: a card `openbots answer` declined says \"answered from the terminal\" (a real request id)", termId.length > 128 && termLine !== null, { idLength: termId.length, posts: postsSince(mark) });
+  await until(() => chatOf(chatId), (chat: any) => chat.activity.working === false, 60_000);
+  // The away decliner: a channel card waits the session's idle limit (20 s here), then is declined.
+  await api("PUT", "/v1/channels/slack", { session: { idleMs: 20_000, maxMs: 120 * 60_000 } });
+  mark = posts().length;
+  slack.dm({ user: OWNER, text: "/approve send the away one" });
+  await waitPost(mark, (text) => text.startsWith("Ana needs you."), 30_000);
+  const awayLine = await waitPost(mark, (text) => text === "Ana: declined while you were away.", 60_000);
+  check("closers: a Slack card past the away wait says \"declined while you were away\"", awayLine !== null && !postsSince(mark).includes("Ana: answered."), postsSince(mark));
+  await until(() => chatOf(chatId), (chat: any) => chat.activity.working === false, 60_000);
+  await api("PUT", "/v1/channels/slack", { session: { idleMs: 15 * 60_000, maxMs: 2 * 60 * 60_000 } });
+  // The session is counted from its last activity, so the 15 min limit has it armed again.
+  await until(view, (value) => value.session.armed === true, 15_000);
+
   // ---- overflow -----------------------------------------------------------------------------------
   mark = posts().length;
   const long = Array.from({ length: 12 }, (_, index) => `Paragraph ${index + 1}. ${"This is a long line of the weekly brief. ".repeat(12).trim()}`).join("\\n\\n");

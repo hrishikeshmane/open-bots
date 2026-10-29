@@ -871,7 +871,8 @@ describe("push pipeline", () => {
       pipeline.handleItem({ kind: "thread", thread: thread("researcher", pending("req-researcher")) });
       await pipeline.flush();
       assert.equal(sent.length, 1);
-      assert.equal(sent[0].title, "2 Bots need you");
+      // The one needs-you count across every Bot (QA design note): the muted Bot's card waits on you too.
+      assert.equal(sent[0].title, "3 Bots need you");
       assert.equal(sent[0].click, "http://127.0.0.1:5174/");
       assert.equal(sent[0].message.includes("QUIET-ONE"), false);
       // Over the limit (1 per Bot per hour): held back and counted.

@@ -3,25 +3,45 @@
 // launcher API (the status digest, a Bot's receipts) and every change through a fresh, short server
 // session the command mints for itself and revokes at once, so the agent never holds a token.
 //
-//   answer <card> --decision allow|decline [--user-approved] [--bot <slug>]
-//       a card by its id (or the end of it). decline needs nothing; allow refuses with
-//       NEEDS_USER_APPROVAL unless --user-approved says the owner said yes to THIS card: the flag is
-//       the owner's word, never the agent's (the skill says so). Allow is Allow once. Questions and
-//       sign-ins are answered in the app.
+//   answer <card> --preview | --decision decline | --decision allow --user-approved --expect <hash> [--bot <slug>]
+//       a card by its id (or the end of it). --preview prints the card's exact target and its hash and
+//       sends nothing; decline needs nothing; allow refuses with NEEDS_USER_APPROVAL unless
+//       --user-approved says the owner said yes to THIS card (the flag is the owner's word, never the
+//       agent's: the skill says so), and with REFUSED unless the target is still the one the preview
+//       showed (--expect), exact (nothing stripped, masked or cut) and a command or file edit (an
+//       app's action is allowed in the app, where its card shows every field). Allow is Allow once.
+//       Questions and sign-ins are answered in the app.
 //   routines [--bot <slug>] [--json] | routines run <id>
 //       each Bot's routines (the digest's), and Run now for one of them.
 //   receipts --bot <slug> [--limit N] [--json]
 //       what the Bot did through connected apps (the hash-chained audit), newest first.
 
+import { createHash } from "node:crypto";
+
 /** The decisions `answer` takes, and what each sends (T3's words). */
 export const ANSWER_DECISIONS = Object.freeze({ allow: "accept", decline: "decline" });
 
 /** Why `answer` refuses before anything is read or sent, or null. */
-export function answerRefusal({ decision, userApproved }) {
-  if (!Object.hasOwn(ANSWER_DECISIONS, decision ?? "")) return { word: "USAGE", message: "answer takes --decision allow or --decision decline" };
+export function answerRefusal({ decision, userApproved, expect = undefined }) {
+  if (!Object.hasOwn(ANSWER_DECISIONS, decision ?? "")) return { word: "USAGE", message: "answer takes --preview, --decision decline, or --decision allow" };
   if (decision === "allow" && userApproved !== true) {
     return { word: "NEEDS_USER_APPROVAL", message: "nothing was sent: allow needs the owner's yes for this card (--user-approved); decline needs nothing" };
   }
+  if (decision === "allow" && (typeof expect !== "string" || !/^[0-9a-f]{16}$/u.test(expect))) {
+    return { word: "USAGE", message: "nothing was sent: allow takes --expect <hash> from `openbots answer <card> --preview`, the target the owner said yes to" };
+  }
+  return null;
+}
+
+/** The hash `--preview` prints and `--expect` passes back: the card and its exact target. */
+export const targetHash = (card) => createHash("sha256").update(`${card.requestId}\0${card.target?.kind ?? ""}\0${card.target?.text ?? ""}`).digest("hex").slice(0, 16);
+
+/** Why the terminal may not allow this card (its target isn't one an owner's yes here can name), or null. */
+export function allowRefusal(card) {
+  const target = card.target ?? null;
+  if (target === null) return `${card.botName}'s card says nothing more than "${card.label}" here: allow it in the app, where it shows what it asks`;
+  if (target.kind === "action" || target.kind === "request") return `${card.botName}'s card is an app's action: open it in the app, where its card shows every field (to, subject, the whole text)`;
+  if (target.exact !== true || target.cut === true) return `what ${card.botName}'s card would run isn't shown here exactly (cut, or with hidden or masked characters): open it in the app`;
   return null;
 }
 
@@ -54,13 +74,13 @@ export function receiptsText(audit, { bot }) {
   return [head, ...lines, `the record's chain: ${chain}`].join("\n");
 }
 
-/** One routine as a line: its title and id, on or paused, when next. */
-const routineLine = (routine) => `  ${routine.title} (${routine.id})${routine.enabled ? "" : " · paused"}${routine.nextRunAt ? ` · next ${routine.nextRunAt}` : ""}${routine.lastRunStatus === "failed" ? " · last run failed" : ""}`;
+/** One routine as a line: its title and id, on or paused, when next (`when`: the digest's clock in the owner's zone). */
+const routineLine = (routine, when) => `  ${routine.title} (${routine.id})${routine.enabled ? "" : " · paused"}${routine.nextRunAt ? ` · next ${when(routine.nextRunAt)}` : ""}${routine.lastRunStatus === "failed" ? " · last run failed" : ""}`;
 
 /**
- * The three commands. `ctx`: `{ values, positionals, say, die, api, withSession }`: `api` the proven
- * launcher call (controlCall.mjs), `withSession(body)` a fresh operate session on this install's
- * server through the adapter (revoked after).
+ * The three commands. `ctx`: `{ values, positionals, say, die, api, withSession, statusKit }`: `api`
+ * the proven launcher call (controlCall.mjs), `withSession(body)` a fresh operate session on this
+ * install's server through the adapter (revoked after), `statusKit()` bot-kit `status` (kit.mjs).
  */
 export function createBotsCli(ctx) {
   const { values, positionals, say, die, api, withSession } = ctx;
@@ -69,18 +89,50 @@ export function createBotsCli(ctx) {
 
   async function answer() {
     const query = positionals[1];
-    if (!query) die("answer takes a card: openbots answer <card id> --decision allow|decline (`openbots status --bots --json` lists the cards)", "USAGE");
-    const refusal = answerRefusal({ decision: values.decision, userApproved: values["user-approved"] === true });
-    if (refusal !== null) die(refusal.message, refusal.word);
+    if (!query) die("answer takes a card: openbots answer <card id> --preview (`openbots status --bots --json` lists the cards)", "USAGE");
+    const preview = values.preview === true;
+    if (!preview) {
+      const refusal = answerRefusal({ decision: values.decision, userApproved: values["user-approved"] === true, expect: values.expect });
+      if (refusal !== null) die(refusal.message, refusal.word);
+    }
     const picked = pickCard(openCards(await api("GET", "/v1/status/bots"), bot), query);
     if (!picked.card) die(picked.message, picked.word);
     const card = picked.card;
     if (card.kind !== "approval") die(`${card.botName}'s card is a ${card.kind === "question" ? "question" : "sign-in"}: answer it in the app`, "REFUSED");
-    await withSession((session) => session.respond(card.chatId, card.requestId, ANSWER_DECISIONS[values.decision]));
-    // Its follow-ups say "answered from the terminal" (control/closers.mjs).
-    ctx.recordAnswer?.({ botId: card.bot, threadId: card.chatId, requestId: card.requestId, decision: ANSWER_DECISIONS[values.decision] });
+    const kit = await ctx.statusKit();
+    const hash = targetHash(card);
+    if (preview) {
+      // What the owner says yes to: the exact target, and the hash the send must pass back. Nothing is sent.
+      const refusal = allowRefusal(card);
+      if (values.json) write(`${JSON.stringify({ card: card.requestId, bot: card.bot, label: card.label, target: card.target ?? null, expect: hash, allowable: refusal === null, ...(refusal === null ? {} : { why: refusal }) })}\n`);
+      else {
+        say(`${card.botName}'s card …${card.requestId.slice(-12)} (${card.label})`);
+        if (card.target) for (const line of kit.targetLines(card.target)) say(line);
+        say(refusal === null ? `expect: ${hash} (allow with --decision allow --user-approved --expect ${hash}; nothing was sent)` : `${refusal}; nothing was sent`);
+      }
+      return;
+    }
+    if (values.decision === "allow") {
+      // The owner's yes is for a target they could see exactly, and it must still be that target.
+      const refusal = allowRefusal(card);
+      if (refusal !== null) die(refusal, "REFUSED");
+      if (values.expect !== hash) die(`${card.botName}'s card is not the one the preview showed (its target changed, or the hash is another card's): preview it again`, "REFUSED");
+    }
+    say(`${values.decision === "allow" ? "allowing once" : "declining"}: ${card.botName}'s card …${card.requestId.slice(-12)} (${card.label})`);
+    if (card.target) for (const line of kit.targetLines(card.target)) say(line);
+    // Its follow-ups say "answered from the terminal" (control/closers.mjs): written as in flight before
+    // the send (the notifier may see the card close first), marked sent after it; taken back on a failure.
+    const record = { botId: card.bot, threadId: card.chatId, requestId: card.requestId, decision: ANSWER_DECISIONS[values.decision] };
+    ctx.recordAnswer?.(record);
+    try {
+      await withSession((session) => session.respond(card.chatId, card.requestId, ANSWER_DECISIONS[values.decision]));
+    } catch (error) {
+      ctx.forgetAnswer?.(record);
+      throw error;
+    }
+    ctx.markAnswerSent?.(record);
     const done = values.decision === "allow" ? "allowed once" : "declined";
-    if (values.json) write(`${JSON.stringify({ card: card.requestId, bot: card.bot, decision: values.decision, sent: ANSWER_DECISIONS[values.decision] })}\n`);
+    if (values.json) write(`${JSON.stringify({ card: card.requestId, bot: card.bot, decision: values.decision, sent: ANSWER_DECISIONS[values.decision], target: card.target ?? null })}\n`);
     else say(`${done}: ${card.botName}'s card ${card.requestId} (${card.label})`);
   }
 
@@ -101,7 +153,10 @@ export function createBotsCli(ctx) {
       write(`${JSON.stringify(bots.map((entry) => ({ bot: entry.slug, name: entry.name, routines: entry.routines })), null, 2)}\n`);
       return;
     }
-    const lines = bots.flatMap((entry) => [`${entry.name} (${entry.slug})${entry.routines.length === 0 ? ": no routines" : ""}`, ...entry.routines.map(routineLine)]);
+    // The same clock as `status --bots` (bot-kit status `digestWhen`), in the owner's zone.
+    const { digestWhen } = await ctx.statusKit();
+    const when = digestWhen(digest, digest.timeZone ? { timeZone: digest.timeZone } : {});
+    const lines = bots.flatMap((entry) => [`${entry.name} (${entry.slug})${entry.routines.length === 0 ? ": no routines" : ""}`, ...entry.routines.map((routine) => routineLine(routine, when))]);
     write(`${lines.join("\n") || "No Bots yet."}\n`);
   }
 
@@ -109,6 +164,8 @@ export function createBotsCli(ctx) {
     if (bot === null) die("receipts takes --bot <slug> (`openbots status --bots` lists them)", "USAGE");
     const limit = values.limit === undefined ? 20 : Number(values.limit);
     if (!Number.isInteger(limit) || limit <= 0) die(`--limit takes a count, not ${JSON.stringify(values.limit)}`, "USAGE");
+    // A Bot that isn't there is NO_SUCH_BOT, as for the other commands, never "no receipts yet".
+    if (!(await api("GET", "/v1/status/bots")).bots.some((entry) => entry.slug === bot)) die(`no Bot is ${JSON.stringify(bot)}`, "NO_SUCH_BOT");
     const audit = await api("GET", `/v1/connectors/${encodeURIComponent(bot)}/audit?limit=${limit}`);
     write(values.json ? `${JSON.stringify(audit, null, 2)}\n` : `${receiptsText(audit, { bot })}\n`);
   }

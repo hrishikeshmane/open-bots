@@ -41,6 +41,8 @@ import { toThreadChatView } from "./chatView.ts";
 import { runDraftTurn, type DraftTurnInput, type DraftTurnResult } from "./draftTurn.ts";
 import { toT3ProviderInstance, toT3RuntimeMode } from "./modes.ts";
 import { userMessagesIn } from "./olderMessages.ts";
+import { gatedRespond } from "./approvalGate.ts";
+import type { CodexApprovalCheck } from "./codexBots.ts";
 import { pendingApprovalTarget } from "./policy.ts";
 import { toProviderView } from "./providers.ts";
 import { toRoutineView, toRoutineWebhook, toUpsertInput, toWebhookDelivery, toWebhookDeliverySummary, toWebhookUpsertInput, withThread } from "./routineMapping.ts";
@@ -92,10 +94,16 @@ export interface ScriptOptions {
   readonly token: string;
   /** How long the session's WebSocket ticket may take (default 15 s: `TICKET_TIMEOUT_MS`). */
   readonly ticketTimeoutMs?: number;
+  /**
+   * The launcher's verdict on a codex-bots call (`POST /v1/codex-bots/approval-check`), as the app's
+   * thread.ts gets it. Every accept this client sends goes through the same gate (approvalGate.ts);
+   * without it a codex-bots command or file change is never accepted (fail closed).
+   */
+  readonly codexApprovalCheck?: CodexApprovalCheck;
 }
 
 /** Every failure of the script client, T3's included (message only, the cause attached). */
-export class T3ScriptError extends Data.TaggedError("T3ScriptError")<{ readonly message: string; readonly cause?: unknown }> {}
+export class T3ScriptError extends Data.TaggedError("T3ScriptError")<{ readonly message: string; readonly cause?: unknown; readonly word?: string }> {}
 
 const scriptError = (cause: unknown) =>
   cause instanceof T3ScriptError
@@ -199,6 +207,8 @@ function makeClient(options: ScriptOptions) {
       }).pipe(Effect.asVoid, Effect.mapError(scriptError));
 
     const listProjects = http("GET", "/api/projects").pipe(Effect.map(projectsIn));
+    /** Requests this session accepted through the gate (a second accept of one is refused, as in the app). */
+    const accepted = new Set<string>();
 
     return {
       listProjects,
@@ -408,15 +418,31 @@ function makeClient(options: ScriptOptions) {
       /** The thread's projection as JSON (what `fixtures.replayMismatch` compares a replay against). */
       threadProjectionJson: (threadId: string) =>
         projection(threadId).pipe(Effect.map((current): unknown => JSON.parse(JSON.stringify(encodeProjection(current))))),
-      /** Answers an approval card. */
-      respond: (threadId: string, requestId: string, decision: ApprovalDecision) =>
-        dispatch({
-          type: "runtime-request.respond",
-          commandId: CommandId.make(newId()),
-          threadId: ThreadId.make(threadId),
-          requestId: RuntimeRequestId.make(requestId),
-          decision,
-        }),
+      /**
+       * Answers an approval card, through the app's gate (approvalGate.ts): an accept is checked
+       * against the thread's own state and, on a codex-bots card, the launcher's verdict, so no
+       * script (the rules answerer, `openbots answer`) can allow what the app's card can't. A refusal
+       * fails with word REFUSED and the gate's reason; nothing is sent.
+       */
+      respond: gatedRespond({
+        chat: (threadId) => projection(threadId).pipe(Effect.map((current) => toThreadChatView(current))),
+        folder: (threadId) =>
+          Effect.gen(function* () {
+            const projectId = (encodeProjection(yield* projection(threadId)) as { readonly thread?: { readonly projectId?: unknown } }).thread?.projectId;
+            return (yield* listProjects).find((project) => project.id === projectId)?.workspaceRoot ?? null;
+          }),
+        send: (threadId, requestId, decision) =>
+          dispatch({
+            type: "runtime-request.respond",
+            commandId: CommandId.make(newId()),
+            threadId: ThreadId.make(threadId),
+            requestId: RuntimeRequestId.make(requestId),
+            decision,
+          }),
+        check: options.codexApprovalCheck,
+        accepted,
+        refused: (reason) => new T3ScriptError({ message: reason, word: "REFUSED" }),
+      }),
       /** Answers a question card: question id to the option value(s) or custom text. */
       answer: (threadId: string, requestId: string, answers: Readonly<Record<string, string | ReadonlyArray<string>>>) =>
         dispatch({

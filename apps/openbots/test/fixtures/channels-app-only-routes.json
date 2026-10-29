@@ -37,6 +37,7 @@
  "GET /v1/bots/:bot/memory/*path",
  "GET /v1/bots/:bot/rules",
  "GET /v1/bots/:bot/rules/uses",
+ "GET /v1/bots/:bot/rules/closers",
  "GET /v1/bots/:bot/spec",
  "GET /v1/bots/:bot/state",
  "GET /v1/codex-bots",

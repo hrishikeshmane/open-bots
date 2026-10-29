@@ -64,5 +64,6 @@ Start with the [README](../README.md); these go deeper. Their screenshots come f
 | [research/26-landscape-2.md](research/26-landscape-2.md) | **Landscape round 2 (2026-10-22):** 14 product dossiers in [research/26-landscape-2/](research/26-landscape-2/), the comparison matrix, the ranked top-12 features with build sketches, threats and policy |
 | [research/27-differentiator.md](research/27-differentiator.md) | **The differentiator (2026-10-22):** "Wide read, narrow write — on your machine"; arena + adversarial interrogation, 90-day plan, stop-doing list |
 | [research/28-t3-tots.md](research/28-t3-tots.md) | T3 Tots (a Grok Bot remote control for a coding T3) vs OpenBots: not the same thing; what to steal, the token-custody risk |
+| [research/29-t3-ui-catchup.md](research/29-t3-ui-catchup.md) | **T3 UI/UX catch-up (2026-10-29):** 1,692 upstream commits since our pin; the top 25 for OpenBots, the 79-copy sync table (4 updates break the build), bump to latest now (R1-R12), 12 work packages, 6 arenas |
 
 Read-only source clones and reference screenshots (not committed): `~/.t3/scratch/opne-bots-src/{t3code,executor,openclaw,appstore,appstore-t3,mobbin}`.

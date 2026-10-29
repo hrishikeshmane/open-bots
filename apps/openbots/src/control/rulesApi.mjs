@@ -9,6 +9,8 @@
 //   POST   /v1/bots/:bot/rules/:rule/suspend {requestId?, reason}   e.g. the user's Deny lost the race to the rule
 //   POST   /v1/bots/:bot/rules/:rule/resume
 //   GET    /v1/bots/:bot/rules/uses?thread=<id>      [{ ruleId, requestId, summary, at }]: the feed's "Allowed by rule"
+//   GET    /v1/bots/:bot/rules/closers?thread=<id>   { closers: { [requestId]: "away" | "rule" | "terminal" } } (closers.mjs): the
+//                                                    feed's "Declined while you were away", not the owner's "Denied"
 //   POST   /v1/rules/claims {threadId, requestId, owner}     { claimed, holder }: a card on screen ("user") or a tab's edit grant ("grant"),
 //                                                    on the computer or a phone (its device token: `approve` scope; its claims are its own)
 //   DELETE /v1/rules/claims {threadId, requestId, owner}
@@ -21,6 +23,7 @@
 // 503: the launcher is not connected to T3 yet.
 import * as Bots from "./bots.mjs";
 import { GuardError } from "./fsguard.mjs";
+import { closersOf } from "./closers.mjs";
 import { readRules, resumeRule, revokeRule, ruleUses, suspendRule, usableRules } from "./rules.mjs";
 
 /** A T3 thread or request id (runtime request ids carry %-escaped native refs and run past 300 characters). */
@@ -103,6 +106,12 @@ export function rulesRoutes({ paths, answerer, claims, readJson }) {
       const thread = new URL(request.url, "http://127.0.0.1").searchParams.get("thread");
       if (thread !== null && !SAFE_ID.test(thread)) throw new GuardError(400, "thread: a thread id"); // thread-copy-ok: names the API's own `thread` parameter (scripts and bot-web send it)
       return { uses: ruleUses(paths, params.bot, { threadId: thread }) };
+    }],
+    ["GET", ["v1", "bots", ":bot", "rules", "closers"], (request, params) => {
+      Bots.assertBotId(params.bot);
+      const thread = new URL(request.url, "http://127.0.0.1").searchParams.get("thread");
+      if (thread === null || !SAFE_ID.test(thread)) throw new GuardError(400, "thread: a thread id"); // thread-copy-ok: names the API's own `thread` parameter (bot-web sends it)
+      return { closers: closersOf(paths, params.bot, thread) };
     }],
     // `by`: the computer, or the phone (its device id; phase C): a phone's claims are its own.
     ["POST", ["v1", "rules", "claims"], async (request, _params, context) => {

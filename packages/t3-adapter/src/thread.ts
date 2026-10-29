@@ -38,10 +38,14 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import type { AtomRegistry } from "effect/reactivity";
 
 import { createChatViewMapper, onlyStreamingTextChanged, toChatItem, toThreadChatView } from "./chatView.ts";
-import { answersPersistPermission, isPermissionRequest, linkApprovalTool, pendingApprovalTarget, sessionAllowRefusal } from "./policy.ts";
+import { answersPersistPermission, isPermissionRequest, pendingApprovalTarget } from "./policy.ts";
 import { botProviderRefusal } from "./botsInstance.ts";
 import { BOTS_PROVIDER_INSTANCE_ID } from "./botsInstance.ts";
-import { CODEX_BOTS_INSTANCE_ID, CODEX_BOT_RUNTIME_MODE, CODEX_NO_VIEW, codexDecisionRefusal, type CodexApprovalCheck, type CodexApprovalCheckResult } from "./codexBots.ts";
+import { checkApprovalDecision, checkCodexApproval } from "./approvalGate.ts";
+import { CODEX_BOTS_INSTANCE_ID, CODEX_BOT_RUNTIME_MODE, type CodexApprovalCheck } from "./codexBots.ts";
+
+// The approval gate is pure and shared with the script client (approvalGate.ts): re-exported for the app and tests.
+export { checkApprovalDecision, checkCodexApproval } from "./approvalGate.ts";
 import { failure, newId, notSentFailure, wrapCommand, type T3Command } from "./commands.ts";
 import { EditGrants, editGrantCandidate, editGrantEnded, editGrantStart, type EditGrant } from "./editGrant.ts";
 import { CommandId } from "./ids.ts";
@@ -72,9 +76,6 @@ const NO_CHAT = Atom.make<ThreadChatView | null>(null);
 const NO_FOLDER = Atom.make<string | null>(null);
 const NO_URL = Atom.make<ChatAttachmentUrl>({ status: "loading" });
 
-/** Decisions the UI may send. `acceptAlways` is absent on purpose (Claude reads it as deny). */
-const SENDABLE_DECISIONS: ReadonlySet<string> = new Set<ApprovalDecision>(["accept", "acceptForSession", "decline", "cancel"]);
-
 export interface ApprovalResponseInput {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -88,27 +89,6 @@ export interface ApprovalResponseInput {
    * a handoff run, or one nobody can attribute: Allow once and Deny only (fail closed).
    */
   readonly attended?: boolean;
-}
-
-/**
- * Why a decision may not be sent, or null. "Allow this session" goes through the shared policy
- * (`policy.ts` sessionAllowRefusal) against the thread's own state: only a native-linked call
- * known not to be a connector that says what it runs passes; an unknown request, a guess, an MCP
- * or dynamic tool, or a placeholder command all refuse (fail closed). Exported for tests.
- */
-export function checkApprovalDecision(
-  input: Pick<ApprovalResponseInput, "decision" | "requestId" | "connector" | "attended">,
-  chat: Pick<ThreadChatView, "items" | "pending"> | null,
-): string | null {
-  if (!SENDABLE_DECISIONS.has(input.decision)) return `"${input.decision}" is not an approval the app sends`;
-  if (input.decision !== "acceptForSession") return null;
-  if (input.attended !== true) return "Asked during a handoff: this card is answered one at a time";
-  const pending = chat?.pending.approvals.find((approval) => approval.requestId === input.requestId) ?? null;
-  if (chat === null || pending === null) return "Only a recognized tool call can be allowed for the session";
-  if (input.connector === true) return "Connector tools are approved one call at a time";
-  const approvalItem = chat.items.find((item) => item.kind === "approval" && item.requestId === input.requestId) ?? null;
-  const link = linkApprovalTool(pending, chat.items, approvalItem);
-  return sessionAllowRefusal({ requestKind: pending.requestKind, link, prompt: pending.prompt });
 }
 
 /**
@@ -184,70 +164,6 @@ export function botRuntimeModeRefusal(instanceId: string | null, runtimeMode: Ru
   return runtimeMode === CODEX_BOT_RUNTIME_MODE ? null : "A Bot always asks before it acts (Supervised); its chat can't switch to another mode";
 }
 
-/**
- * The launcher's verdict for a codex-bots call, asked again for a moment while the call is not
- * in the rollout yet (Codex writes it before it asks, so this is a guard, not the usual path).
- */
-async function checkWithRetry(check: CodexApprovalCheck, callId: string, kind: "command" | "file-change", folder: string, prepare = false): Promise<CodexApprovalCheckResult> {
-  let last: CodexApprovalCheckResult = { verdict: "unknown", reason: "the launcher did not answer" };
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    try {
-      last = await check({ callId, kind, folder, ...(prepare ? { prepare: true } : {}) });
-    } catch (error) {
-      last = { verdict: "unknown", reason: error instanceof Error ? error.message : "the launcher did not answer" };
-    }
-    if (last.verdict !== "unknown" || !/no such call/.test(last.reason)) return last;
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  }
-  return last;
-}
-
-/**
- * The codex-bots gate (codexBots.ts), after the shared check: a Codex Bot's command is accepted
- * only when the launcher says it runs in the sandbox, a file change only when its files stay out
- * of the persona, nothing else at all; a second request for one call, and a second accept of one
- * request, are refused. `accepted` collects what passed. Exported for tests.
- */
-export async function checkCodexApproval(
-  input: Pick<ApprovalResponseInput, "decision" | "requestId" | "connector">,
-  chat: Pick<ThreadChatView, "items" | "pending" | "requests" | "model"> | null,
-  check: CodexApprovalCheck | undefined,
-  accepted: Set<string>,
-  /** The thread's Bot folder (its project's workspace root); null when unknown (fail closed). */
-  folder: string | null,
-): Promise<string | null> {
-  const shared = checkApprovalDecision(input, chat);
-  if (shared !== null) return shared;
-  if (input.decision === "decline" || input.decision === "cancel") return null;
-  // Fail closed: without the view that produced the requestId nothing says which instance (or
-  // call) it is, so the codex gate couldn't run (Fable round 2, change 3).
-  if (chat === null) return CODEX_NO_VIEW;
-  if (chat.model.instanceId !== CODEX_BOTS_INSTANCE_ID) return null;
-  const pending = chat.pending.approvals.find((approval) => approval.requestId === input.requestId) ?? null;
-  if (pending === null) return "This request is not waiting for an answer";
-  const kind = pending.requestKind;
-  const repeated = pending.nativeId !== null && chat.requests.some((request) => request.nativeId === pending.nativeId && request.id !== input.requestId);
-  let verdict: CodexApprovalCheckResult | null = null;
-  if ((kind === "command" || kind === "file-change") && !repeated && check !== undefined) {
-    verdict =
-      pending.nativeId === null
-        ? { verdict: "unknown", reason: "the request names no call" }
-        : folder === null
-          ? { verdict: "unknown", reason: "the chat's Bot folder is not known here" }
-          : await checkWithRetry(check, pending.nativeId, kind, folder);
-  }
-  const refusal = codexDecisionRefusal({ decision: input.decision, requestKind: kind, verdict, repeated, answered: accepted.has(input.requestId) });
-  if (refusal !== null) return refusal;
-  // Only once every decision check passed: the launcher makes an allowed file change's missing
-  // folders (Codex can't under the read-only turn, RC4-01), and must still allow it after.
-  if (kind === "file-change" && check !== undefined && pending.nativeId !== null && folder !== null) {
-    const prepared = await checkWithRetry(check, pending.nativeId, kind, folder, true);
-    const after = codexDecisionRefusal({ decision: input.decision, requestKind: kind, verdict: prepared, repeated, answered: accepted.has(input.requestId) });
-    if (after !== null) return after;
-  }
-  accepted.add(input.requestId);
-  return null;
-}
 
 /**
  * Answers an approval through the gate: `checkCodexApproval`, then `send`. When T3 does not take

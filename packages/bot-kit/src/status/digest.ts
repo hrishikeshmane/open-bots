@@ -14,6 +14,7 @@ import { replyMarker } from "../routines/outcome.ts";
 import { asksYou } from "../roster/asksYou.ts";
 import { freshHandBack, needsYou } from "./needsYou.ts";
 import { pendingRequestLabel, summarizeMessage } from "../roster/status.ts";
+import { targetLines, type CardTarget } from "./target.ts";
 
 /** One chat of a Bot as the server's shell lists it, with its newest message when read. */
 export interface DigestChat extends AttentionInput {
@@ -26,6 +27,8 @@ export interface DigestChat extends AttentionInput {
   readonly lastMessage?: { readonly role: string; readonly text: string; readonly fromUser?: boolean } | null;
   /** What the pending request is about (adapter `pendingPreview`), when it was read. */
   readonly pendingDetail?: ThreadPendingPreview | null;
+  /** What the pending approval is about (`cardTarget` on its chat), when it was read: shown on this computer only. */
+  readonly pendingTarget?: CardTarget | null;
 }
 
 export interface DigestRoutine {
@@ -67,6 +70,8 @@ export interface DigestCard {
   /** The roster's words for it ("Wants to run a command", "Has a question"). */
   readonly label: string;
   readonly since: string | null;
+  /** An approval's command, files or app action (target.ts), or null: what an allow says yes to. */
+  readonly target: CardTarget | null;
 }
 
 export interface BotDigest {
@@ -134,7 +139,8 @@ export function digestBot(bot: DigestBotInput, options: { readonly now: number; 
     const request = chat.pendingRuntimeRequest;
     if (request === null) continue;
     const detail = chat.pendingDetail?.requestId === request.id ? chat.pendingDetail : null;
-    cards.push({ chat: chat.title, chatId: chat.id, requestId: request.id, kind: cardKind(request.kind), label: pendingRequestLabel(request.kind, detail), since: request.createdAt ?? null });
+    const kind = cardKind(request.kind);
+    cards.push({ chat: chat.title, chatId: chat.id, requestId: request.id, kind, label: pendingRequestLabel(request.kind, detail), since: request.createdAt ?? null, target: kind === "approval" ? (chat.pendingTarget ?? null) : null });
   }
   const byKind: Record<CardKind, number> = { approval: 0, question: 0, "sign-in": 0 };
   for (const card of cards) byKind[card.kind] += 1;
@@ -179,11 +185,16 @@ export function buildDigest(input: { readonly now: number; readonly timeZone?: s
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
+/** A digest time as the terminal prints it, in the owner's zone ("3:00 AM", "Thu, 3:00 AM", "Oct 29, 3:00 AM"): `status --bots` and `routines` alike. */
+export function digestWhen(digest: Pick<Digest, "generatedAt">, options: { readonly now?: number; readonly timeZone?: string; readonly locale?: string } = {}): (iso: string) => string {
+  const now = options.now ?? Date.parse(digest.generatedAt);
+  return (iso) => sinceText(Date.parse(iso), now, { ...(options.locale ? { locale: options.locale } : {}), ...(options.timeZone ? { timeZone: options.timeZone } : {}) });
+}
+
 /** The digest as `openbots status --bots` prints it: one line per Bot, an indented line for what waits. */
 export function digestText(digest: Digest, options: { readonly now?: number; readonly timeZone?: string; readonly locale?: string } = {}): string {
   if (digest.bots.length === 0) return "No Bots yet.";
-  const now = options.now ?? Date.parse(digest.generatedAt);
-  const when = (iso: string) => sinceText(Date.parse(iso), now, { ...(options.locale ? { locale: options.locale } : {}), ...(options.timeZone ? { timeZone: options.timeZone } : {}) });
+  const when = digestWhen(digest, options);
   const lines: Array<string> = [];
   for (const bot of digest.bots) {
     const parts = [bot.name, bot.health];
@@ -202,6 +213,13 @@ export function digestText(digest: Digest, options: { readonly now?: number; rea
     if (bot.waiting.heldMessages > 0) waits.push(plural(bot.waiting.heldMessages, "held channel message"));
     if (bot.waiting.asksYou) waits.push(`its last reply asks you${bot.waiting.asksYou.chat !== bot.name ? ` (in ${bot.waiting.asksYou.chat})` : ""}`);
     if (waits.length > 0) lines.push(`  waits on you: ${waits.join("; ")}`);
+    // Each approval with what it would allow (the terminal only): its card id's end names it to `openbots answer`.
+    for (const card of bot.waiting.cards) {
+      if (card.kind !== "approval") continue;
+      lines.push(`  card …${card.requestId.slice(-12)}${card.chat !== bot.name ? ` (in ${card.chat})` : ""}: ${card.label}`);
+      if (card.target) lines.push(...targetLines(card.target, "    "));
+      else lines.push("    the app shows nothing more about it: answer it there");
+    }
     if (bot.staleToday > 0) lines.push(`  ${plural(bot.staleToday, "request")} stopped waiting today before anyone answered`);
   }
   return lines.join("\n");

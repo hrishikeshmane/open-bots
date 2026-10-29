@@ -15,6 +15,12 @@ describe("status words", () => {
     assert.equal(failureText("the server's `auth` failed:\nbad session\n    at main (x.js:1:1)", "SERVER_COMMAND_FAILED").text, "the server's `auth` failed:\nbad session");
   });
 
+  it("BAD_MANIFEST's next step is one that works: a packed tarball, never \"a checkout\" (QA P3-3)", () => {
+    assert.match(STATUS_WORDS.BAD_MANIFEST, /npm run pack/);
+    assert.match(STATUS_WORDS.BAD_MANIFEST, /openbots skills install` from the unpacked tarball/);
+    assert.doesNotMatch(STATUS_WORDS.BAD_MANIFEST, /writes it in a checkout/);
+  });
+
   it("never prints an unknown word: a typo is INTERNAL", () => {
     assert.equal(knownWord("NOPE"), "INTERNAL");
     assert.equal(nextStep("NOPE"), STATUS_WORDS.INTERNAL);

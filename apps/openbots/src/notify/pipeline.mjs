@@ -590,8 +590,10 @@ export function createPushPipeline({
   async function deliver(batch) {
     const failures = [];
     let delivered = false;
+    // One needs-you count across every Bot (status needsYou): the badge, and every surface's "N Bots need you".
+    const needing = await botsNeedingYou().catch(() => 0);
     if (config.enabled) {
-      const message = composePush(batch, { privacy: config.privacy, clickOrigin: config.clickOrigin ?? defaultClickOrigin });
+      const message = composePush(batch, { privacy: config.privacy, clickOrigin: config.clickOrigin ?? defaultClickOrigin, needsYou: needing });
       try {
         await send(config, token, message);
         delivered = true;
@@ -602,7 +604,7 @@ export function createPushPipeline({
     const browsers = subscriptions();
     if (webPush !== null && browsers.length > 0) {
       const newest = Math.max(...batch.map((item) => item.event.at));
-      const payload = composeWebPush(batch, { privacy: config.privacy, badge: await botsNeedingYou(), at: new Date(Number.isFinite(newest) ? newest : now()).toISOString() });
+      const payload = composeWebPush(batch, { privacy: config.privacy, badge: needing, at: new Date(Number.isFinite(newest) ? newest : now()).toISOString() });
       const bytes = encodeWebPush(payload);
       const options = {
         ttl: WEB_PUSH_TTL_S[payload.kind] ?? WEB_PUSH_TTL_S.default,
@@ -630,7 +632,7 @@ export function createPushPipeline({
         // Its own privacy (title-only unless the owner chose more); the host posts it to the paired DM only.
         // The cards it names, so the channels host posts each card once (it pings a channel run's cards itself).
         const requestIds = batch.map((item) => item.event?.requestId).filter((id) => typeof id === "string");
-        await channel.send(composePush(batch, { privacy: channelSink.privacy === "full" ? "summary" : channelSink.privacy, clickOrigin: config.clickOrigin ?? defaultClickOrigin }), requestIds);
+        await channel.send(composePush(batch, { privacy: channelSink.privacy === "full" ? "summary" : channelSink.privacy, clickOrigin: config.clickOrigin ?? defaultClickOrigin, needsYou: needing }), requestIds);
         delivered = true;
       } catch (error) {
         failures.push(error);

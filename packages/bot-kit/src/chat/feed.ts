@@ -69,6 +69,9 @@ import { derivePendingStatus, isLiveItem, stepFor, todoProgress, WORKING, type S
 const TERMINAL_RUN = new Set(["completed", "interrupted", "failed", "cancelled", "rolled_back"]);
 
 /** How a bot-owned row sits in its group: the first one of a turn carries the header. */
+/** The line of a card the launcher declined because nobody was there (bot-kit routines/away, the away decliner). */
+export const AWAY_DECLINED_TEXT = "Declined while you were away";
+
 export interface BotRowLayout {
   /** Show the avatar, the Bot's name and this time (mockup `.by`): the first bot row of a turn. */
   readonly header: { readonly at: string | null } | null;
@@ -496,6 +499,11 @@ export interface FeedOptions {
   readonly ruleAllowed?: Readonly<Record<string, { readonly summary: string | null }>>;
   /** Of those, the ones the user denied too late (the rule won the race and is suspended now). */
   readonly ruleDenyLost?: ReadonlySet<string>;
+  /**
+   * Cards the launcher's away decliner closed (closers.mjs, `GET …/rules/closers`): their line reads
+   * "Declined while you were away", never the owner's own "Denied" (QA design note on 0.6.0-alpha.10).
+   */
+  readonly awayDeclined?: ReadonlySet<string>;
   /**
    * Cards a saved rule was made from ("Always allow": the rule's `origin`), the launcher's Allow
    * once on them included: their line reads "Always allowed", not "Allowed once" (QA pass 2, shot 35).
@@ -1498,7 +1506,9 @@ export function createBotFeedDeriver() {
               icon: accepted ? "sent" : ended ? "ended" : edited ? "edited" : "discarded",
               text: accepted
                 ? `${draft.kind === "message" ? "Posted" : "Sent"}${to ? ` to ${to}` : ""}${sentByRule}${ownEdit ? ", as you edited it" : ""}`
-                : ended
+                : request?.decision === "decline" && options.awayDeclined?.has(item.requestId) === true
+                  ? AWAY_DECLINED_TEXT
+                  : ended
                     ? `${draft.kind === "message" ? "Post" : "Email"} not sent`
                     : `${edited ? "Asked for changes to" : "Discarded"} the ${noun}${to ? ` to ${to}` : ""}`,
               // A post says where it went; its text is already in the log (review round 1, item 10).
@@ -1527,7 +1537,7 @@ export function createBotFeedDeriver() {
               kind: "outcome",
               key: `outcome:${item.id}`,
               icon: allowed ? "allowed" : decision === "decline" ? "denied" : "ended",
-              text: ruleText ?? (savedSite !== null ? "Allowed for this site" : auto !== null ? "Allowed (this session)" : allowed ? (decision === "accept" ? (options.ruleSavedFrom?.has(item.requestId) === true ? "Always allowed" : "Allowed once") : "Allowed for the session") : decision === "decline" ? "Denied" : stopped ? "Stopped before you answered" : "Not answered"),
+              text: ruleText ?? (savedSite !== null ? "Allowed for this site" : auto !== null ? "Allowed (this session)" : allowed ? (decision === "accept" ? (options.ruleSavedFrom?.has(item.requestId) === true ? "Always allowed" : "Allowed once") : "Allowed for the session") : decision === "decline" ? (options.awayDeclined?.has(item.requestId) === true ? AWAY_DECLINED_TEXT : "Denied") : stopped ? "Stopped before you answered" : "Not answered"),
               detail: byRule !== null ? (byRule.summary ?? approvalOutcomeDetail(connector, link, item.prompt, item)) : savedSite !== null ? savedSite : auto !== null ? editedDetail(auto, link) : approvalOutcomeDetail(connector, link, item.prompt, item),
               app: connector?.app ?? null,
               // Stopped (or its run ended) before anyone answered: "Allow next time" can still save its rule.

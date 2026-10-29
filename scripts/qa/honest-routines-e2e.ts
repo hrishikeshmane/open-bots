@@ -295,13 +295,40 @@ try {
   );
   const awayOutcome = routineRunOutcomes(awayChat).get(cleanup.id);
   check("away: the routine's outcome names it", awayOutcome?.declinedAway === "Declined while you were away: run `rm -rf build` (command)", awayOutcome?.declinedAway);
+  // In the chat its line says who declined it, not the owner's "Denied" (QA design note; closers.mjs through …/rules/closers).
+  const awayLink = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
+  const awaySteps = path.join(scratch, "away-steps.json");
+  fs.writeFileSync(
+    awaySteps,
+    JSON.stringify([
+      { goto: awayLink },
+      { waitFor: "[data-testid=app-shell]" },
+      { sleep: 1_500 },
+      { goto: `http://127.0.0.1:${values["web-port"]}/bots/${slug}` },
+      { waitFor: "[data-testid=outcome-line]" },
+      { sleep: 3_000 },
+      { eval: "JSON.stringify([...document.querySelectorAll('[data-testid=outcome-line]')].map((line) => line.textContent.replace(/\\s+/g, ' ').trim()))" },
+      { screenshot: path.join(path.resolve(values.out!), "away-declined-light.png") },
+    ]),
+    { mode: 0o600 },
+  );
+  let awayReport: { readonly evals?: ReadonlyArray<string>; readonly error?: string } = {};
+  try {
+    awayReport = JSON.parse(execFileSync(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", awaySteps, "--timeout", "45000"], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }));
+  } catch (error) {
+    awayReport = JSON.parse((error as { stdout?: string }).stdout ?? "{}");
+  } finally {
+    fs.rmSync(awaySteps, { force: true });
+  }
+  const awayLines = JSON.parse(awayReport.evals?.at(-1) ?? "[]") as Array<string>;
+  check("away: the chat says \"Declined while you were away\", not \"Denied\"", awayLines.some((line) => line.startsWith("Declined while you were away")), { lines: awayLines, error: awayReport.error });
 
   // ---- 6. the terminal: status --bots and answer (botsCli.mjs, the openbots skill pack) ---------
-  type Digest = { bots: Array<{ slug: string; health: string; runsToday: { cap: number } | null; routines: Array<{ title: string }>; waiting: { cards: Array<{ requestId: string; label: string; kind: string }> } }> };
+  type Digest = { bots: Array<{ slug: string; health: string; runsToday: { cap: number } | null; routines: Array<{ title: string }>; waiting: { cards: Array<{ requestId: string; label: string; kind: string; target: { kind: string; text: string; cut: boolean } | null }> } }> };
   const digestNow = () => JSON.parse(openbots("status", "--bots", "--json")) as Digest;
   const first = digestNow().bots.find((bot) => bot.slug === slug);
   check("terminal: status --bots names the Bot, its routines and today's cap", first !== undefined && first.runsToday?.cap === 26 && first.routines.some((routine) => routine.title === "Nightly clean-up"), first);
-  await withT3Script(t3(), (client) => client.send(threadId, "/approve run the deploy"));
+  await withT3Script(t3(), (client) => client.send(threadId, script([{ run: "./deploy.sh --dry-run", ask: true }])));
   const card = await waitUntil("the owner's card in the digest", async () => digestNow().bots.find((bot) => bot.slug === slug)?.waiting.cards.find((entry) => entry.kind === "approval") ?? null);
   check("terminal: the owner's command card is in the digest with its words", typeof card.requestId === "string" && card.label.length > 0, card);
   // The scripts' sessions live now (`answer` mints one, label openbots-scripts, and must revoke it).
@@ -320,12 +347,36 @@ try {
   check("terminal: the card still waits after the refusal", still === true);
   const declined = openbotsTry("answer", card.requestId, "--decision", "decline");
   check("terminal: decline answers it", declined.status === 0, declined.stderr);
+  // QA design note "terminal allow is blind": the card names what it would allow, and answer says it before it acts.
+  check("terminal: the digest's card shows its target (the command, files or app action)", card.target !== null && card.target.text.length > 0, card.target);
+  check("terminal: answer prints the target before it acts", card.target !== null && declined.stdout.includes(`declining: `) && declined.stdout.includes(card.target.text.split("\n")[0]!), declined.stdout);
   check("terminal: answer's short session is revoked (no new live one)", liveActionSessions() === sessionsBefore, { before: sessionsBefore, after: liveActionSessions() });
   const closed = await waitUntil("the declined card", async () => {
     const chat = await withT3Script(t3(), (client) => client.threadChat(threadId));
     return chat.requests.find((request) => request.id === card.requestId && request.decision === "decline") ?? null;
   });
   check("terminal: the server says declined", closed.decision === "decline", closed);
+  // Allow once with the owner's yes (--user-approved): sent, and it says what it allowed first.
+  await withT3Script(t3(), (client) => client.send(threadId, script([{ run: "./deploy.sh --env prod", ask: true }])));
+  const second = await waitUntil("the second card in the digest", async () => digestNow().bots.find((bot) => bot.slug === slug)?.waiting.cards.find((entry) => entry.kind === "approval" && entry.requestId !== card.requestId) ?? null);
+  // The owner sees the preview (the exact target, its hash), says yes to THAT, and the send passes the hash back.
+  const preview = JSON.parse(openbots("answer", second.requestId, "--preview", "--json")) as { expect: string; allowable: boolean; target: { text: string } | null };
+  check("terminal: --preview shows the exact target and its hash, and sends nothing", preview.allowable === true && preview.target?.text === second.target?.text && /^[0-9a-f]{16}$/.test(preview.expect) && digestNow().bots.find((bot) => bot.slug === slug)?.waiting.cards.some((entry) => entry.requestId === second.requestId) === true, preview);
+  const allowed = openbotsTry("answer", second.requestId, "--decision", "allow", "--user-approved", "--expect", preview.expect);
+  check("terminal: allow with --user-approved allows once, after printing its target", allowed.status === 0 && second.target !== null && allowed.stdout.indexOf(second.target.text.split("\n")[0]!) < allowed.stdout.indexOf("allowed once"), { stdout: allowed.stdout, stderr: allowed.stderr });
+  const accepted = await waitUntil("the allowed card", async () => {
+    const chat = await withT3Script(t3(), (client) => client.threadChat(threadId));
+    return chat.requests.find((request) => request.id === second.requestId && request.decision === "accept") ?? null;
+  });
+  check("terminal: the server says allowed", accepted.decision === "accept", accepted);
+  // A card that says nothing concrete (the fake agent's /approve shows no command, in the app too): never allowed from here.
+  await waitUntil("the allowed run's end", async () => ((await withT3Script(t3(), (client) => client.threadChat(threadId))).activity.working === false ? true : null));
+  await withT3Script(t3(), (client) => client.send(threadId, "/approve run the deploy"));
+  const blind = await waitUntil("the blind card in the digest", async () => digestNow().bots.find((bot) => bot.slug === slug)?.waiting.cards.find((entry) => entry.kind === "approval" && entry.requestId !== card.requestId && entry.requestId !== second.requestId) ?? null);
+  const blindPreview = JSON.parse(openbots("answer", blind.requestId, "--preview", "--json")) as { expect: string; allowable: boolean };
+  const blindAllow = openbotsTry("answer", blind.requestId, "--decision", "allow", "--user-approved", "--expect", blindPreview.expect);
+  check("terminal: a card with no target is never allowed from the terminal (REFUSED, nothing sent)", blind.target === null && blindPreview.allowable === false && blindAllow.status === 1 && /\[openbots\] REFUSED: /.test(blindAllow.stderr) && digestNow().bots.find((bot) => bot.slug === slug)?.waiting.cards.some((entry) => entry.requestId === blind.requestId) === true, { target: blind.target, stderr: blindAllow.stderr });
+  openbotsTry("answer", blind.requestId, "--decision", "decline");
   process.stdout.write(`screenshots in ${out}\n`);
 } catch (error) {
   exitCode = 1;

@@ -9,7 +9,7 @@
  * every Bot's, for Settings → Rules, both read again whenever this tab changes or uses a rule
  * (`notifyRulesChanged`). Nothing works without a paired launcher, and nothing is offered then.
  */
-import type { BotRulesView, ControlClient, RuleOffer, RuleUse } from "@open-bots/bot-kit/control";
+import type { BotRulesView, CardCloser, ControlClient, RuleOffer, RuleUse } from "@open-bots/bot-kit/control";
 import type { ThreadChatView } from "@open-bots/t3-adapter";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -200,6 +200,36 @@ const NO_OFFERS: ReadonlyMap<string, RuleOffer> = new Map();
 const NO_TOOLS: Readonly<Record<string, string>> = Object.freeze({});
 const NO_IDS: ReadonlySet<string> = new Set();
 const NO_SITES: Readonly<Record<string, string>> = {};
+
+/** The chat's declined cards, as one key: the closers are read again only when it changes. */
+export const declinedKey = (requests: ThreadChatView["requests"] | undefined): string => (requests ?? []).flatMap((request) => (request.decision === "decline" ? [request.id] : [])).join(" ");
+
+/** Of the launcher's closers, the cards its away decliner closed. */
+export const awayDeclinedOf = (closers: Readonly<Record<string, CardCloser>>): ReadonlySet<string> => new Set(Object.entries(closers).flatMap(([requestId, closer]) => (closer === "away" ? [requestId] : [])));
+
+/**
+ * The cards of this chat the launcher declined while nobody was there (closers.mjs): their line
+ * reads "Declined while you were away", not "Denied". Any provider (the away decliner answers
+ * routine and channel cards on every one); read when the chat's declined cards change.
+ */
+export function useAwayDeclined(threadId: string, chat: ThreadChatView | null, botSlug: string | null): ReadonlySet<string> {
+  const control = useMemo(() => (botSlug === null ? null : launcherControlClient()), [botSlug]);
+  const key = declinedKey(chat?.requests);
+  const [away, setAway] = useState<ReadonlySet<string>>(NO_IDS);
+  useEffect(() => {
+    if (control === null || botSlug === null || key === "") return;
+    let cancelled = false;
+    void control.rules.closers(botSlug, threadId).then((result) => {
+      if (cancelled || !result.ok) return;
+      const ids = awayDeclinedOf(result.value);
+      setAway((current) => (current.size === ids.size && [...ids].every((id) => current.has(id)) ? current : ids));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [control, botSlug, threadId, key]);
+  return away;
+}
 
 /** `devInstances`: a dev launcher's QA instances that get offers too (its `devRuleOfferInstances`, OPEN_BOTS_DEV_FAKE_RULE_OFFERS). */
 export function useThreadRules(threadId: string, chat: ThreadChatView | null, botSlug: string | null, devInstances: ReadonlyArray<string> = []): ThreadRules {

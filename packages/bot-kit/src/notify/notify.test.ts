@@ -317,6 +317,14 @@ describe("composePush", () => {
     expect(composePush([item("ops", "Ops", tap), item("chief-of-staff", "Chief of Staff", ask("r1"), { detail: "Wants to run a command" })], { privacy: "summary", clickOrigin: null }).title).toBe("2 Bots need you");
   });
 
+  it("counts every Bot that needs you, not only this batch's (QA design note: \"2 Bots need you\" while 4 waited)", () => {
+    const batch = [item("ops", "Ops", ask("r1")), item("chief-of-staff", "Chief of Staff", ask("r2"))];
+    expect(composePush(batch, { privacy: "summary", clickOrigin: null, needsYou: 4 }).title).toBe("4 Bots need you");
+    expect(composePush(batch, { privacy: "title-only", clickOrigin: null, needsYou: 4 }).message.split("\n")[0]).toBe("4 Bots need you");
+    expect(composePush(batch, { privacy: "summary", clickOrigin: null, needsYou: 1 }).title, "never fewer than the batch's").toBe("2 Bots need you");
+    expect(composeWebPush(batch, { privacy: "summary", badge: 4, at: "2026-10-28T12:00:00.000Z" }).title, "the Web Push title is the badge's count").toBe("4 Bots need you");
+  });
+
   it("plan limits: '<Bot> hit your plan limit · resets …' in both modes", () => {
     const limit = composePush([item("ops", "Ops", runEvent("run-done", "a"), { run: { kind: "limit", resets: "4:10pm" } })], { privacy: "summary", clickOrigin: null });
     expect(limit).toEqual({ title: "Ops hit your plan limit · resets 4:10pm", message: "Ops hit your plan limit · resets 4:10pm", priority: 4, tags: ["hourglass_flowing_sand"], click: null });

@@ -50,7 +50,7 @@ import { failureText, wordOf } from "../src/statusWords.mjs";
 import { toolsCommand } from "../src/toolsCli.mjs";
 import { createBotsCli } from "../src/botsCli.mjs";
 import { createOperateSession } from "../src/operateSession.mjs";
-import { recordTerminalAnswer } from "../src/control/closers.mjs";
+import { forgetTerminalAnswer, markTerminalAnswerSent, recordTerminalAnswer } from "../src/control/closers.mjs";
 import { skillsCommand } from "../src/skillsCli.mjs";
 import { signCommand } from "../src/signCli.mjs";
 import { createRemoteCli, phoneUrl } from "../src/remoteCli.mjs";
@@ -137,7 +137,7 @@ Commands:
                         the browsers paired with this install (label, paired, last seen, id); sign one out
   token [--json] [--ttl 15m] [--fresh] [--scope S]... | --revoke <id> | --prune
                         a scoped server bearer for scripts (--scope read, or operate: read and act)
-  answer <card> --decision allow|decline [--user-approved] [--bot <slug>]
+  answer <card> --preview | --decision decline | --decision allow --user-approved --expect <hash> [--bot <slug>]
                         answer an approval card from the terminal (its id from status --bots --json):
                         decline needs nothing; allow only with --user-approved, the owner's yes for
                         that card (else NEEDS_USER_APPROVAL, nothing sent); allow is Allow once
@@ -268,6 +268,9 @@ try {
       // answer <card> --decision allow|decline [--user-approved]; routines, receipts and answer: --bot <slug>; receipts --limit N
       decision: { type: "string" },
       "user-approved": { type: "boolean", default: false },
+      // answer <card> --preview: the exact target and its hash, nothing sent; allow sends with --expect <hash>
+      preview: { type: "boolean", default: false },
+      expect: { type: "string" },
       bot: { type: "string" },
       limit: { type: "string" },
       // skills install --to <dir> [--dry-run] [--force]
@@ -1193,9 +1196,13 @@ const withOperateSession = (body) =>
     t3Cli: (args) => t3Cli(args, { throws: args[2] === "revoke" }),
     listener: t3Listener,
     url: t3Url,
-    connect: async (options, run) => (await importKit("t3-adapter/script")).withRoutinesSession(options, run),
+    // The app's approval gate (t3-adapter approvalGate.ts): a codex-bots accept needs the launcher's verdict.
+    connect: async (options, run) => (await importKit("t3-adapter/script")).withRoutinesSession({ ...options, codexApprovalCheck: codexApprovalCheckOverApi }, run),
     die,
   })(body);
+
+/** The launcher's verdict on a codex-bots call (POST /v1/codex-bots/approval-check), for the gate in `answer`'s session. */
+const codexApprovalCheckOverApi = (input) => createControlCall({ layout, port: ctlPort, die, running: () => supervisorAlive(readPid()) }).apiTry("POST", "/v1/codex-bots/approval-check", input);
 
 /** `answer`, `routines`, `receipts` (botsCli.mjs): the launcher API for reads, a fresh session for changes. */
 const botsCli = () =>
@@ -1207,6 +1214,9 @@ const botsCli = () =>
     api: createControlCall({ layout, port: ctlPort, die, running: () => supervisorAlive(readPid()) }).api,
     withSession: withOperateSession,
     recordAnswer: (answer) => recordTerminalAnswer(controlPaths(layout), answer),
+    forgetAnswer: (answer) => forgetTerminalAnswer(controlPaths(layout), answer),
+    markAnswerSent: (answer) => markTerminalAnswerSent(controlPaths(layout), answer),
+    statusKit: () => importKit("bot-kit/status"),
   });
 
 async function status() {

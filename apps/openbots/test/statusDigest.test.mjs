@@ -63,6 +63,10 @@ const summary = (id, overrides = {}) => ({
   ...overrides,
 });
 
+// A real request id (QA P2-1: ~280 characters with `:` and `%`).
+const REAL_ID =
+  "runtime-request:provider:claudeAgent:provider-turn:provider-turn%3Aprovider%3AclaudeAgent%3Anative-turn%3Aturn%253Arun-attempt%253Arun%253Arun%25253Athread%25253Aa9a53a19-b975-4f5d-822a-884bdabec647%25253Aordinal%25253A1%253Aattempt%253A1:native-request:toolu_stub_bash_0_1:e99810b3-cb4f-4fe5-96c2-51faa3edda42";
+
 function request(port, { url, token }) {
   return new Promise((resolve, reject) => {
     const req = http.request({ host: "127.0.0.1", port, method: "GET", path: url, headers: { host: `127.0.0.1:${port}`, authorization: `Bearer ${token}` } }, (res) => {
@@ -86,11 +90,20 @@ describe("GET /v1/status/bots", () => {
   const connect = async (run) =>
     run({
       listProjects: async () => [{ id: PROJECT, workspaceRoot: folder }],
-      listThreads: async () => [summary(HOME), summary(SIDE, { pendingRuntimeRequest: { id: "req-1", kind: "command", createdAt: at("10:00") }, latestRunCompletedAt: null, latestRunStartedAt: at("09:58") })],
+      listThreads: async () => [summary(HOME), summary(SIDE, { pendingRuntimeRequest: { id: REAL_ID, kind: "command", createdAt: at("10:00") }, latestRunCompletedAt: null, latestRunStartedAt: at("09:58") })],
       listRoutines: async () => [{ id: "r1", title: "Morning brief", enabled: true, projectId: PROJECT, threadId: HOME, nextRunAt: "2099-01-01T07:00:00.000Z", lastRunStatus: "succeeded" }],
       threadChat: async (threadId) => {
         calls.push(["chat", threadId]);
-        return { items: threadId === HOME ? [{ kind: "assistant", text: "Two hotels fit. Your call.", streaming: false }] : [] };
+        if (threadId === HOME) return { items: [{ kind: "assistant", text: "Two hotels fit. Your call.", streaming: false }], pending: { approvals: [], questions: [] } };
+        // The side chat's card, as the app renders it: the command it would run (bot-kit status `cardTarget`).
+        const nativeId = "toolu_01HXa9QeZr3vYk2mN8pL4sT6";
+        return {
+          items: [
+            { id: "i-cmd", kind: "command", command: "git push origin main\u001b[2K", program: "git", runId: "run-1", nativeId, exitCode: null, failed: false, outputOmitted: false, workspacePreparation: false },
+            { id: "i-ask", kind: "approval", requestId: REAL_ID, requestKind: "command", prompt: null, appName: null, options: null, runId: "run-1", nativeId },
+          ],
+          pending: { approvals: [{ requestId: REAL_ID, requestKind: "command", createdAt: at("10:00"), prompt: null, appName: null, options: null, nativeId, providerTurnId: null, runId: "run-1", live: true }], questions: [] },
+        };
       },
       pendingPreview: async (threadId, requestId) => {
         calls.push(["preview", threadId, requestId]);
@@ -144,14 +157,15 @@ describe("GET /v1/status/bots", () => {
     assert.deepEqual(chief.nextRoutine, { id: "r1", title: "Morning brief", at: "2099-01-01T07:00:00.000Z" });
     assert.deepEqual(chief.lastRun, { at: at("09:00"), chat: "Chief of Staff", outcome: "ok", line: "Two hotels fit. Your call." });
     assert.deepEqual(chief.waiting.byKind, { approval: 1, question: 0, "sign-in": 0 });
-    assert.deepEqual(chief.waiting.cards.map((card) => [card.chat, card.requestId, card.label]), [["Trip planning", "req-1", "Wants to run a command"]]);
+    assert.deepEqual(chief.waiting.cards.map((card) => [card.chat, card.requestId, card.label]), [["Trip planning", REAL_ID, "Wants to run a command"]]);
+    assert.deepEqual(chief.waiting.cards[0].target, { kind: "command", text: "git push origin main", cut: false, exact: false }, "printed terminal-safe; the escape stripped, so not exact (never allowed from the terminal)");
     assert.equal(chief.waiting.heldMessages, 2);
     assert.deepEqual(chief.waiting.asksYou, { chat: "Chief of Staff", chatId: HOME, line: "Two hotels fit. Your call." });
     assert.equal(chief.waiting.handoffs, 2, "each waiting handoff counts");
     assert.equal(chief.waiting.count, 6);
     assert.equal(chief.staleToday, 1, "the notifier's stale-request entry of the last day");
     assert.deepEqual(answer.json.totals, { bots: 1, waiting: 1, failing: 0 });
-    assert.ok(calls.some(([kind, , id]) => kind === "preview" && id === "req-1"), "the card's detail is read through the session");
+    assert.ok(calls.some(([kind, , id]) => kind === "preview" && id === REAL_ID), "the card's detail is read through the session");
   });
 
   it("is a 503 with its word when the launcher has no server session", async () => {

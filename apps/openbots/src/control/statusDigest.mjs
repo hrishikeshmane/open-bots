@@ -1,6 +1,7 @@
 // The status and waiting digest (research 28 §5 item 1; bot-kit status `buildDigest`):
 // GET /v1/status/bots, read through the launcher's own server session (the adapter's script client:
-// the shell's snapshot, the projects, the routines, a chat's newest message, a card's detail) and
+// the shell's snapshot, the projects, the routines, a chat's newest message, a card's detail and
+// target: the command, files or app action an allow would say yes to, for this computer only) and
 // the launcher's own state (the limits worker's counts, the handoff ledger, the channel hosts'
 // held messages, the notifier's `stale-request` entries). Never a database. `openbots status --bots` prints it.
 import * as Bots from "./bots.mjs";
@@ -106,10 +107,13 @@ export async function collectStatus({ paths, connect, limits = null, now = Date.
       const chats = [];
       for (const [index, thread] of own.entries()) {
         const home = thread.id === record.homeThread?.id;
-        const lastMessage = index < MESSAGE_READS_PER_BOT ? await session.threadChat(thread.id).then(newestMessage, () => null) : null;
         const request = thread.pendingRuntimeRequest;
+        // The chat's read model: its newest message, and what a waiting card is about (bot-kit status `cardTarget`).
+        const view = index < MESSAGE_READS_PER_BOT || request ? await session.threadChat(thread.id).catch(() => null) : null;
+        const lastMessage = index < MESSAGE_READS_PER_BOT && view !== null ? newestMessage(view) : null;
         const pendingDetail = request ? await session.pendingPreview(thread.id, request.id).catch(() => null) : null;
-        chats.push({ ...thread, title: home ? name : thread.title, home, lastMessage, pendingDetail });
+        const pendingTarget = request && view !== null ? kits.status.cardTarget(view, request.id) : null;
+        chats.push({ ...thread, title: home ? name : thread.title, home, lastMessage, pendingDetail, pendingTarget });
       }
       let runsToday = null;
       if (limits !== null) {

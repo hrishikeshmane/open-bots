@@ -427,6 +427,9 @@ describe("push pipeline: presence and reminders", () => {
 // Research 28 §5 item 2 (T3 Tots' `request.resolved` with `answeredHere`, and `stale-request`): a card
 // that stops waiting replaces its push quietly where the ping went, cancels its reminders, never pings
 // needs-you again, and the push log's `closed` list (the stale-request ledger) notes it.
+// A real request id (QA P2-1: ~280 characters with `:` and `%`; short test ids hid the bug).
+const REAL_ID =
+  "runtime-request:provider:claudeAgent:provider-turn:provider-turn%3Aprovider%3AclaudeAgent%3Anative-turn%3Aturn%253Arun-attempt%253Arun%253Arun%25253Athread%25253Aa9a53a19-b975-4f5d-822a-884bdabec647%25253Aordinal%25253A1%253Aattempt%253A1:native-request:toolu_stub_bash_0_1:e99810b3-cb4f-4fe5-96c2-51faa3edda42";
 describe("push pipeline: a card that stops waiting", () => {
   const sinks = () => {
     const web = [];
@@ -448,19 +451,19 @@ describe("push pipeline: a card that stops waiting", () => {
       let requests = [];
       const { pipeline, sent } = pipelineAt(machine, clock, { webPush: s.webPush, channel: s.sink, chat: () => ({ runs: [], items: [], requests, pending: { approvals: [], questions: [] } }) });
       pipeline.handleItem({ kind: "snapshot", projects: [project(machine)], threads: [thread()] });
-      pipeline.handleItem({ kind: "thread", thread: thread(pending("req-1")) });
+      pipeline.handleItem({ kind: "thread", thread: thread(pending(REAL_ID)) });
       await pipeline.flush();
       assert.deepEqual([sent.map((message) => message.title), s.web.map((payload) => payload.kind)], [["Chief of Staff needs you"], ["needs-you"]]);
       // Allowed from the terminal (`openbots answer` leaves its record): the run carries on, the card is gone from the row.
-      requests = [{ id: "req-1", kind: "command", status: "resolved", decision: "accept" }];
-      recordTerminalAnswer(machine.paths, { botId: "chief-of-staff", threadId: "t-cos", requestId: "req-1", decision: "accept" });
+      requests = [{ id: REAL_ID, kind: "command", status: "resolved", decision: "accept" }];
+      recordTerminalAnswer(machine.paths, { botId: "chief-of-staff", threadId: "t-cos", requestId: REAL_ID, decision: "accept" });
       clock.now = T0 + 60_000;
       pipeline.handleItem({ kind: "thread", thread: thread({ status: "running", activityRunStatus: "running", latestRunId: "run-1" }) });
       await pipeline.flush();
       assert.deepEqual(sent.at(-1), { title: "Chief of Staff", message: "Answered from the terminal", priority: 2, tags: ["white_check_mark"], click: null });
       assert.deepEqual([s.web.at(-1).kind, s.web.at(-1).tag, s.web.at(-1).renotify, s.web.at(-1).badge, s.web.at(-1).body], ["closed", "bot:chief-of-staff", false, 0, "Answered from the terminal"]);
-      assert.deepEqual(s.channel, [{ kind: "request-answered", requestId: "req-1", threadId: "t-cos", answeredFrom: "terminal", how: null, slug: "chief-of-staff", botName: "Chief of Staff", at: T0 + 60_000 }]);
-      assert.deepEqual(ledger(pipeline).map((entry) => [entry.event, entry.requestId, entry.answeredFrom, entry.pinged]), [["request-answered", "req-1", "terminal", true]]);
+      assert.deepEqual(s.channel, [{ kind: "request-answered", requestId: REAL_ID, threadId: "t-cos", answeredFrom: "terminal", how: null, slug: "chief-of-staff", botName: "Chief of Staff", at: T0 + 60_000 }]);
+      assert.deepEqual(ledger(pipeline).map((entry) => [entry.event, entry.requestId, entry.answeredFrom, entry.pinged]), [["request-answered", REAL_ID, "terminal", true]]);
       // The reminders' times pass: nothing more, ever (a restart included).
       for (const minutes of [16, 121]) {
         clock.now = T0 + minutes * MIN;

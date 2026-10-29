@@ -18,6 +18,8 @@ import * as Bots from "../src/control/bots.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { readChannelsConfig, writeChannelsConfig } from "../src/channels/config.mjs";
 import { createChannelsHost } from "../src/channels/host.mjs";
+import { closerOf, recordTerminalAnswer } from "../src/control/closers.mjs";
+import { appendRuleAudit } from "../src/control/rules.mjs";
 import { codeHash, readPairing, startPairing } from "../src/channels/pairing.mjs";
 import { writeOwner } from "../src/channels/principals.mjs";
 import { armSession, readSession, writeSession } from "../src/channels/session.mjs";
@@ -1039,6 +1041,39 @@ describe("channels host: a pinged card that stops waiting", () => {
     await s.drive();
     assert.equal(s.posts().filter((text) => /answered/.test(text)).length, 1);
     assert.equal(s.posts().filter((text) => /needs you/.test(text)).length, 1, "never a second ping");
+    s.host.stop();
+  });
+
+  // QA P2-1: real request ids (~280 characters, `:` and `%`) through the real closers.mjs.
+  it("says who closed a real card: the away decliner, a saved rule, the terminal (closers.mjs)", async () => {
+    const realId = (tool) =>
+      `runtime-request:provider:claudeAgent:provider-turn:provider-turn%3Aprovider%3AclaudeAgent%3Anative-turn%3Aturn%253Arun-attempt%253Arun%253Arun%25253Athread%25253Aa9a53a19-b975-4f5d-822a-884bdabec647%25253Aordinal%25253A1%253Aattempt%253A1:native-request:${tool}:e99810b3-cb4f-4fe5-96c2-51faa3edda42`;
+    let paths = null;
+    const s = await setup({ hostOptions: { closerOf: (botId, requestId) => closerOf(paths, botId, requestId) } });
+    paths = s.paths;
+    const cases = [
+      [realId("toolu_stub_bash_0_1"), "away", "Ana: declined while you were away."],
+      [realId("toolu_stub_edit_1_2"), "rule", "Ana: answered by a rule you saved."],
+      [realId("toolu_stub_edit_2_3"), "terminal", "Ana: answered from the terminal."],
+    ];
+    for (const [requestId, who, line] of cases) {
+      if (who === "away") appendRuleAudit(s.paths, "ana", { event: "away-declined", threadId: "chat-slack", requestId, runId: "run-1", what: "run `x` (command)" });
+      if (who === "rule") appendRuleAudit(s.paths, "ana", { event: "used", threadId: "chat-slack", requestId, summary: "send to sam" });
+      if (who === "terminal") recordTerminalAnswer(s.paths, { botId: "ana", threadId: "chat-slack", requestId, decision: "decline" });
+      const pings = s.posts().filter((text) => /needs you/.test(text)).length;
+      s.j.owner("/approve send it");
+      await s.drive();
+      const chat = s.t3.thread("chat-slack");
+      chat.approvals.push({ requestId, requestKind: "command", createdAt: new Date().toISOString(), prompt: null, runId: chat.runs.at(-1).id, live: true });
+      await s.drive();
+      assert.equal(s.posts().filter((text) => /needs you/.test(text)).length, pings + 1);
+      chat.approvals.length = 0;
+      chat.requests.push({ id: requestId, kind: "command", status: "resolved", decision: "decline" });
+      await s.drive();
+      assert.deepEqual(s.posts().filter((text) => text === line), [line], s.posts().join(" | "));
+      s.t3.finish("chat-slack", "Done.");
+      await s.drive();
+    }
     s.host.stop();
   });
 

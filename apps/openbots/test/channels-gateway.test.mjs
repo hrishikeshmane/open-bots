@@ -339,36 +339,51 @@ describe("channels gateway: inbound", () => {
     await gateway.stop();
   });
 
-  it("gap-fills after an outage: the message sent while down is journaled from history, then a gap line", async () => {
+  it("gap-fills after an outage: the message sent while down is journaled from history, then a gap line", { timeout: 240_000 }, async () => {
     const slack = await stub();
     const state = stateRoot(slack, { gapFillAfterMs: 300 });
+    const AFTER_OUTAGE_MS = 60_000;
     const gateway = startGateway(state);
-    await gateway.running();
-    slack.dm({ user: OWNER, text: "first" });
-    await waitFor(() => ownerLines(state).length === 1, "the first line");
-    await sleep(200);
-    slack.outage(600);
-    await waitFor(() => slack.connections === 0, "the link gone");
-    const missed = slack.dm({ user: OWNER, text: "sent while you were away" });
-    assert.equal(missed.delivered, false);
-    await gateway.message((message) => message.type === "status" && message.state === "reconnecting", "reconnecting");
-    await waitFor(() => state.journal().some((line) => line.kind === "gap"), "the gap line", 15_000);
-    const lines = state.journal();
-    const recovered = lines.find((line) => line.kind === "owner" && line.envelope.text === "sent while you were away");
-    assert.equal(recovered.source, "history");
-    assert.equal(recovered.eventId, null);
-    assert.equal(recovered.key, `slack:${OWNER_DM}:${missed.ts}`);
-    const gap = lines.find((line) => line.kind === "gap");
-    assert.equal(gap.gap.found, 1);
-    assert.ok(Date.parse(gap.gap.from) < Date.parse(gap.gap.to));
-    assert.ok(gap.seq > recovered.seq);
-    // Slack's late redelivery of the same message (it has an event id) collapses on channel:ts.
-    slack.event(slack.envelopes.get(missed.envelopeId).payload);
-    await waitFor(() => slack.acks.length >= 2, "the redelivery acked");
-    assert.equal(ownerLines(state).length, 2);
-    const history = slack.calls.find((call) => call.method === "conversations.history");
-    assert.equal(history.params.channel, OWNER_DM);
-    assert.equal(history.params.oldest, ownerLines(state)[0].envelope.ts);
+    // On a failure: the gateway's notes and what the stub saw (review of fix/tots-qa, required 4).
+    const diagnose = (error) => {
+      process.stderr.write(`--- gap-fills diagnostics ---\ngateway notes:\n${gateway.output}\nacks: ${JSON.stringify(slack.acks)}\nconnections: ${slack.connections}, opens: ${slack.opens}\nmessages: ${JSON.stringify(gateway.messages.filter((message) => message.type !== "inbound"))}\njournal: ${JSON.stringify(state.journal().map((line) => [line.seq, line.kind, line.source, line.key]))}\n---\n`);
+      throw error;
+    };
+    try {
+      await gateway.running();
+      const first = slack.dm({ user: OWNER, text: "first" });
+      await waitFor(() => ownerLines(state).length === 1, "the first line");
+      // The flake (review of fix/tots-qa) wasn't reproduced in 5 full-suite runs. A race that fits its
+      // symptom: the ack follows the journal's fsync, so under load it may not have gone out when the
+      // outage dropped the link 200 ms later; lost, the count of 2 acks never comes. So each ack is
+      // waited for by its own envelope id, and a failure prints the diagnostics above.
+      await waitFor(() => slack.acks.some((ack) => ack.envelopeId === first.envelopeId), "the first message acked");
+      slack.outage(600);
+      await waitFor(() => slack.connections === 0, "the link gone", AFTER_OUTAGE_MS);
+      const missed = slack.dm({ user: OWNER, text: "sent while you were away" });
+      assert.equal(missed.delivered, false);
+      await gateway.message((message) => message.type === "status" && message.state === "reconnecting", "reconnecting", AFTER_OUTAGE_MS);
+      await waitFor(() => state.journal().some((line) => line.kind === "gap"), "the gap line", AFTER_OUTAGE_MS);
+      const lines = state.journal();
+      const recovered = lines.find((line) => line.kind === "owner" && line.envelope.text === "sent while you were away");
+      assert.equal(recovered.source, "history");
+      assert.equal(recovered.eventId, null);
+      assert.equal(recovered.key, `slack:${OWNER_DM}:${missed.ts}`);
+      const gap = lines.find((line) => line.kind === "gap");
+      assert.equal(gap.gap.found, 1);
+      assert.ok(Date.parse(gap.gap.from) < Date.parse(gap.gap.to));
+      assert.ok(gap.seq > recovered.seq);
+      // Slack's late redelivery of the same message (it has an event id) collapses on channel:ts.
+      const redelivered = slack.event(slack.envelopes.get(missed.envelopeId).payload);
+      assert.equal(redelivered.delivered, true);
+      await waitFor(() => slack.acks.some((ack) => ack.envelopeId === redelivered.envelopeId), "the redelivery acked", AFTER_OUTAGE_MS);
+      assert.equal(ownerLines(state).length, 2);
+      const history = slack.calls.find((call) => call.method === "conversations.history");
+      assert.equal(history.params.channel, OWNER_DM);
+      assert.equal(history.params.oldest, ownerLines(state)[0].envelope.ts);
+    } catch (error) {
+      diagnose(error);
+    }
     await gateway.stop();
   });
 

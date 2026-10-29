@@ -534,7 +534,10 @@ rights (E8). The model's call can, and Codex writes it to the rollout before it 
   through `withT3Script`) and refuses `accept`/`acceptForSession` for a `codex-bots` command request
   unless the verdict is `sandboxed`, the same request was not answered before, and the request is the
   first for its `nativeId`. The UI and the gate call the same function, as `sessionAllowRefusal` does
-  today.
+  today. The script client's `respond` is gated the same way (`approvalGate.ts` `gatedRespond`, its
+  `ScriptOptions.codexApprovalCheck`): `openbots answer` passes the launcher's
+  `POST /v1/codex-bots/approval-check`, and a script without the hook can't accept a codex-bots card
+  at all. A refusal is `REFUSED` with the gate's reason.
 - **Residual:** this gate lives in OpenBots. T3's own web UI on the isolated server, or any client with
   a T3 bearer, can still approve an escalation (R1).
 

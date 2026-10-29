@@ -83,7 +83,8 @@ export function needsYouCount(threads: Iterable<AttentionInput>): number {
  */
 export function composeWebPush(items: ReadonlyArray<PushItem>, options: { readonly privacy: PushPrivacy; readonly badge: number; readonly at: string }): WebPushPayload {
   if (items.length === 0) throw new Error("composeWebPush needs at least one item");
-  const message = composePush(items, { privacy: options.privacy, clickOrigin: null });
+  // The title's count is the badge's: one needs-you count across every Bot.
+  const message = composePush(items, { privacy: options.privacy, clickOrigin: null, needsYou: options.badge });
   const sorted = items.toSorted((a, b) => PUSH_RANK[pushShownAs(a)] - PUSH_RANK[pushShownAs(b)] || a.event.at - b.event.at);
   const slugs = [...new Set(sorted.map((item) => item.slug))];
   const first = sorted[0]!;

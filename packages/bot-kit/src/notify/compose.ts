@@ -348,12 +348,13 @@ const MAX_LINES = 4;
 /**
  * One ntfy message for a batch. One Bot: its most urgent event as the title, its detail as the
  * body, further events as lines ("+N more"), a link to its chat. Several Bots: "3 Bots need you"
- * (or "Updates from 3 Bots") with a line per Bot and a link to bot-web's home. "title-only" sends
+ * (`needsYou`: every Bot that needs you now, the badge's count, never fewer than the batch's) (or
+ * "Updates from 3 Bots") with a line per Bot and a link to bot-web's home. "title-only" sends
  * no details and no title field (the phone shows the topic): only "Chief of Staff needs you".
  */
 export function composePush(
   items: ReadonlyArray<PushItem>,
-  options: { readonly privacy: PushPrivacy; readonly clickOrigin: string | null },
+  options: { readonly privacy: PushPrivacy; readonly clickOrigin: string | null; readonly needsYou?: number },
 ): NtfyMessage {
   if (items.length === 0) throw new Error("composePush needs at least one item");
   const sorted = items.toSorted((a, b) => PUSH_RANK[pushShownAs(a)] - PUSH_RANK[pushShownAs(b)] || a.event.at - b.event.at);
@@ -380,7 +381,9 @@ export function composePush(
   // "N Bots need you" only when each item needs you by the one rule (status needsYou): a card (a paused
   // routine waits on you like one), a handoff tap, a fresh hand-back.
   const allNeedYou = sorted.every((item) => needsYou(needsYouFacts(item), item.event.at));
-  const title = allNeedYou ? `${groups.length} Bots need you` : `Updates from ${groups.length} Bots`;
+  // The count is the one needs-you count across every Bot (the badge's, `options.needsYou`), not this
+  // batch's: "2 Bots need you" while 4 wait would undersay it (QA design note on 0.6.0-alpha.10).
+  const title = allNeedYou ? `${Math.max(groups.length, Math.floor(options.needsYou ?? 0))} Bots need you` : `Updates from ${groups.length} Bots`;
   const lines = groups.slice(0, MAX_LINES).map((own) => `${eventLine(own[0]!, options.privacy, true)}${more(own.length - 1)}`);
   if (groups.length > MAX_LINES) lines.push(`+${groups.length - MAX_LINES} more Bots`);
   const click = origin === null ? null : `${origin}/`;

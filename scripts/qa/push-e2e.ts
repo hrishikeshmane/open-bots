@@ -10,7 +10,8 @@
 //
 // Checks (exit 1 on the first failure, everything cleaned up either way):
 //   1. `/script approval` → exactly one "needs you" push (fixed vocabulary, no arguments), then
-//      no duplicate while the request stays pending and after the run is stopped;
+//      no duplicate while the request stays pending; a Stop leaves the card unanswered, so one quiet
+//      "no longer waiting" push replaces it (research 28 §5 item 2), and nothing more;
 //   2. `/script fail` → exactly one failure push (no error text);
 //   3. a routine's Run now → one "finished a routine" push with its title; then routines whose reply
 //      reports `[ROUTINE_FAILURE]` ("a routine failed" with a category, never the reason), is quiet
@@ -188,19 +189,23 @@ try {
   check(pushes.length === 1, "no duplicate while the request stays pending", pushes.map((push) => push.body.title));
   await withT3Script(options, (t3) => t3.interrupt(threadId!));
   await waitForRun((status) => status !== null && !["running", "starting", "preparing", "queued", "waiting"].includes(status));
+  const gotStale = await waitForPushes(2);
+  const stale = pushes[1];
+  check(gotStale && stale?.body.title === name && stale?.body.message === "That request is no longer waiting" && stale?.body.priority === 2, "stopping the run: one quiet \"no longer waiting\" push replaces the needs-you one", stale?.body);
+  check(clean(stale), "no arguments in the follow-up", stale?.body);
   await sleep(QUIET_MS);
-  check(pushes.length === 1, "stopping the run pushes nothing", pushes.map((push) => push.body.title));
+  check(pushes.length === 2, "stopping the run pushes nothing more (no second needs-you)", pushes.map((push) => push.body.title));
 
   // 2. failed
   await withT3Script(options, (t3) => t3.send(threadId!, "/script fail"));
   await waitForRun((status) => status === "failed");
-  const gotFail = await waitForPushes(2);
-  const fail = pushes[1];
+  const gotFail = await waitForPushes(3);
+  const fail = pushes[2];
   check(gotFail && fail?.body.title === `${name}: couldn't reply`, "/script fail → one failure push", fail?.body);
   check(fail?.body.priority === 4, "failures are high priority");
   check(clean(fail), "no error text", fail?.body);
   await sleep(QUIET_MS);
-  check(pushes.length === 2, "no duplicate failure push", pushes.map((push) => push.body.title));
+  check(pushes.length === 3, "no duplicate failure push", pushes.map((push) => push.body.title));
 
   // 3. a routine finished
   const routine = await withT3Script(options, (t3) =>
@@ -208,12 +213,12 @@ try {
   );
   routineId = routine.id;
   await withT3Script(options, (t3) => t3.runRoutineNow(routineId!));
-  const gotRoutine = await waitForPushes(3, 40_000);
-  const done = pushes[2];
+  const gotRoutine = await waitForPushes(4, 40_000);
+  const done = pushes[3];
   check(gotRoutine && done?.body.title === `${name} finished a routine` && done?.body.message === "“Morning brief”", "a routine's Run now → one 'finished a routine' push with its title", done?.body);
   check(clean(done), "no prompt or reply text", done?.body);
   await sleep(QUIET_MS);
-  check(pushes.length === 3, "no duplicate routine push", pushes.map((push) => push.body.title));
+  check(pushes.length === 4, "no duplicate routine push", pushes.map((push) => push.body.title));
 
   // 3b. what a routine's reply says decides the push (bot-kit runOutcome via classifyRun)
   const fire = async (title: string, prompt: string) => {
@@ -232,30 +237,30 @@ try {
     }
   };
   await fire("Inbox check", "/script routine-failure");
-  const gotFailure = await waitForPushes(4);
-  const failure = pushes[3];
+  const gotFailure = await waitForPushes(5);
+  const failure = pushes[4];
   check(gotFailure && failure?.body.title === `${name}: a routine failed`, "a routine replying [ROUTINE_FAILURE] → 'a routine failed', not 'finished a routine'", failure?.body);
   check(failure?.body.message === "“Inbox check” didn't finish: an app needs reconnecting", "the failure names its category, never the Bot's words", failure?.body);
   check(clean(failure) && !content(failure).includes("Gmail is disconnected") && !content(failure).includes("Connect apps"), "no reason or reply text", failure?.body);
   await fire("Quiet check", "/script quiet");
   await sleep(QUIET_MS);
-  check(pushes.length === 4, "a quiet routine (NO_REPLY) pushes nothing", pushes.map((push) => push.body.title));
+  check(pushes.length === 5, "a quiet routine (NO_REPLY) pushes nothing", pushes.map((push) => push.body.title));
   await fire("Limit check", "/script plan-limit");
-  const gotLimit = await waitForPushes(5);
-  check(gotLimit && pushes[4]?.body.title === `${name} hit your plan limit · resets 4:10pm`, "a plan-limit reply → '<Bot> hit your plan limit · resets 4:10pm'", pushes[4]?.body);
+  const gotLimit = await waitForPushes(6);
+  check(gotLimit && pushes[5]?.body.title === `${name} hit your plan limit · resets 4:10pm`, "a plan-limit reply → '<Bot> hit your plan limit · resets 4:10pm'", pushes[5]?.body);
   // 3c. the limits worker's pause, as the supervisor's notifier forwards it over IPC
   worker?.send({ type: "limit-event", event: { botId: slug, key: "e2e:runs", type: "paused", at: new Date().toISOString(), metric: "runs", count: 48 } });
-  const gotPause = await waitForPushes(6);
-  check(gotPause && pushes[5]?.body.title === `${name} paused automatic work` && pushes[5]?.body.message === "48 runs today · routines resume at midnight", "a limits pause → '<Bot> paused automatic work: 48 runs today'", pushes[5]?.body);
+  const gotPause = await waitForPushes(7);
+  check(gotPause && pushes[6]?.body.title === `${name} paused automatic work` && pushes[6]?.body.message === "48 runs today · routines resume at midnight", "a limits pause → '<Bot> paused automatic work: 48 runs today'", pushes[6]?.body);
   worker?.send({ type: "limit-event", event: { botId: slug, key: "e2e:runs", type: "paused", at: new Date().toISOString(), metric: "runs", count: 48 } });
   await sleep(QUIET_MS);
-  check(pushes.length === 6, "no duplicate for the same pause, nor for any of these runs", pushes.map((push) => push.body.title));
+  check(pushes.length === 7, "no duplicate for the same pause, nor for any of these runs", pushes.map((push) => push.body.title));
 
   // 4. a restart remembers what it sent
   await stopWorker();
   await startWorker();
   await sleep(QUIET_MS);
-  check(pushes.length === 6, "a restarted worker sends nothing again (the push log dedupes)", pushes.map((push) => push.body.title));
+  check(pushes.length === 7, "a restarted worker sends nothing again (the push log dedupes)", pushes.map((push) => push.body.title));
   const logFile = path.join(paths.notificationsDir, "push-log.json");
   check((fs.statSync(logFile).mode & 0o777) === 0o600, "the push log is owner-only");
   check(!fs.readFileSync(path.join(paths.notificationsDir, "config.json"), "utf8").includes(NTFY_TOKEN), "the token is not in config.json");

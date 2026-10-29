@@ -36,7 +36,7 @@ report.
 | `NO_SUCH_SESSION` | `openbots sessions` lists the paired browsers (`openbots devices` the phones). |
 | `SETUP_FAILED` | Read the message, fix what it names, then run `openbots setup` again. |
 | `HASH_MISMATCH` | The file isn't the release you named: download it again and check its sha256. |
-| `BAD_MANIFEST` | This copy of the files has no usable manifest: install from a release (`npm run pack` writes it in a checkout). |
+| `BAD_MANIFEST` | This copy of OpenBots has no skills manifest (a checkout never has one): install from a release, or `npm run pack` and run `openbots skills install` from the unpacked tarball (`package/bin/openbots.mjs`). |
 | `UPDATE_FAILED` | This install is as it was: read the message, then run `openbots update` again. |
 | `SERVICE_FAILED` | Read `openbots logs --service`; `openbots start` runs OpenBots by hand meanwhile. |
 | `NO_SERVICE_MANAGER` | OpenBots runs until a reboot here: start it again with `openbots start` after one. |

@@ -1036,6 +1036,9 @@ export interface RuleOffer {
   readonly reason: string | null;
 }
 
+/** Who closed a card, when the launcher knows: the away decliner, a saved rule, `openbots answer`. */
+export type CardCloser = "away" | "rule" | "terminal";
+
 export interface RuleUse {
   readonly ruleId: string;
   readonly requestId: string;
@@ -1407,6 +1410,14 @@ export function makeControlClient(options: ControlClientOptions) {
               : [];
           }),
         };
+      },
+      /** Who closed each card of a thread, when the launcher knows (closers.mjs): the feed's "Declined while you were away". */
+      closers: async (botId: string, threadId: string): Promise<ControlResult<Readonly<Record<string, CardCloser>>>> => {
+        const result = await call<unknown>("GET", `/v1/bots/${encodeURIComponent(botId)}/rules/closers?thread=${encodeURIComponent(threadId)}`);
+        if (!result.ok) return result;
+        const closers: Record<string, CardCloser> = {};
+        for (const [requestId, closer] of Object.entries(record(record(result.value).closers))) if (closer === "away" || closer === "rule" || closer === "terminal") closers[requestId] = closer;
+        return { ok: true, value: closers };
       },
       /** Claims a card: the user has it on screen (`user`, always granted), or a tab's edit grant would answer it (`grant`). */
       claim: async (card: RuleCardRef, owner: "user" | "grant"): Promise<ControlResult<{ readonly claimed: boolean; readonly holder: string | null }>> => {

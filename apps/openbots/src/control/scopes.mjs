@@ -124,6 +124,7 @@ export const ROUTE_SCOPES = Object.freeze({
   "POST /v1/bots/:bot/rules/:rule/suspend": "approve",
   "POST /v1/bots/:bot/rules/:rule/resume": "admin",
   "GET /v1/bots/:bot/rules/uses": "read",
+  "GET /v1/bots/:bot/rules/closers": "read",
   "POST /v1/rules/claims": "approve",
   "DELETE /v1/rules/claims": "approve",
   // Routines' clock (../limits/clock.mjs): reading is `read`; making or changing a routine binds

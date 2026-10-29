@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { RuleOffer } from "@open-bots/bot-kit/control";
 
-import { cardsToAsk, MAX_CLOSED_ASKED, MAX_OWNER_NO, notifyRulesChanged, onRulesChanged, OWNER_NO_KEY, ownerNoOf, rememberOwnerNo, ruleCandidates, suspendRuleThatBeatDeny, withOffer } from "./savedRules";
+import { awayDeclinedOf, cardsToAsk, declinedKey, MAX_CLOSED_ASKED, MAX_OWNER_NO, notifyRulesChanged, onRulesChanged, OWNER_NO_KEY, ownerNoOf, rememberOwnerNo, ruleCandidates, suspendRuleThatBeatDeny, withOffer } from "./savedRules";
 
 type CandidateChat = Parameters<typeof ruleCandidates>[0] & object;
 const approvalItem = (requestId: string, requestKind = "file-change") => ({ kind: "approval", id: `ap-${requestId}`, requestId, requestKind }) as never;
@@ -156,5 +156,15 @@ describe("a user's Deny never silently loses to a saved rule (Fable round 1 chan
     const result = await suspendRuleThatBeatDeny(control as never, "scout", "thread-1", "req-1");
     expect(result.use).toBeNull();
     expect(suspended).toEqual([]);
+  });
+});
+
+describe("cards the away decliner closed (QA design note: not the owner's \"Denied\")", () => {
+  const REAL = "runtime-request:provider:claudeAgent:provider-turn:provider-turn%3Aprovider%3AclaudeAgent%3Anative-turn%3Aturn%253Arun-attempt%253Arun%253Arun%25253Athread%25253Aa9a53a19-b975-4f5d-822a-884bdabec647%25253Aordinal%25253A1%253Aattempt%253A1:native-request:toolu_stub_bash_0_1:e99810b3-cb4f-4fe5-96c2-51faa3edda42";
+  it("keeps only the away closers, and reads them again when the declined cards change", () => {
+    expect([...awayDeclinedOf({ [REAL]: "away", "req-rule": "rule", "req-term": "terminal" })]).toEqual([REAL]);
+    const requests = [{ id: REAL, decision: "decline" }, { id: "req-ok", decision: "accept" }] as never;
+    expect(declinedKey(requests)).toBe(REAL);
+    expect(declinedKey(undefined)).toBe("");
   });
 });

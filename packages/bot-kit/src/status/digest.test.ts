@@ -108,6 +108,8 @@ describe("digestText", () => {
       [
         "Ana · waiting · last run 9:00 AM (ok) · 3 of 48 automatic runs today · next: Lunch at 1:00 PM",
         "  waits on you: 1 approval (Needs your approval, since 10:00 AM)",
+        "  card …a1: Needs your approval",
+        "    the app shows nothing more about it: answer it there",
         "Ops · ok · last run 9:00 AM (ok)",
       ].join("\n"),
     );

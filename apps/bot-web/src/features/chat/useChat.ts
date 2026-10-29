@@ -56,7 +56,7 @@ import { observeRoutines, useRoutineLog } from "../../lib/routineLog";
 import { codexFolderProblem, codexSendRefusal } from "../../lib/codexBots";
 import { launcherControlClient } from "~/connection/control";
 import { claimLeftOpen, leftOpenKey } from "./leftOpen";
-import { launcherClaims, useThreadRules } from "~/lib/savedRules";
+import { launcherClaims, useAwayDeclined, useThreadRules } from "~/lib/savedRules";
 import { dropDraftEdit, handOverDraftEdit } from "~/lib/connectors";
 
 import { claimForUserEverywhere } from "./approvalClaims";
@@ -160,6 +160,8 @@ export function useChat(
   const editGrant = useEditGrant(environmentId, threadId, chat, attendedRun);
   // Saved approval rules ("Always allow"): the launcher's offers for open cards, and what rules allowed.
   const threadRules = useThreadRules(threadId, chat, botSlug, options.ruleOfferInstances);
+  // Cards the launcher declined while nobody was there: "Declined while you were away", not "Denied".
+  const awayDeclined = useAwayDeclined(threadId, chat, botSlug);
   // The Bot's computer asking to go ahead on Codex: the card's summary comes from the launcher (CONTRACT M3).
   const computerAsks = isBot && (chat?.pending.approvals.some((approval) => approval.requestKind === "mcp-elicitation" && isComputerConfirmApproval(approval, null)) ?? false);
   const computerPendingSummary = useComputerPendingSummary(botSlug, computerAsks);
@@ -259,6 +261,7 @@ export function useChat(
             autoAllowedEdits: editGrant.autoAllowed,
             ruleAllowed: threadRules.uses,
             ruleDenyLost: threadRules.denyLost,
+            awayDeclined,
             ruleSavedFrom: threadRules.savedFrom,
             ruleSavedSites: threadRules.savedSites,
             webTools: threadRules.webTools,
@@ -269,7 +272,7 @@ export function useChat(
             computerPendingSummary,
             modelNames,
           }),
-    [modelNames, computerPendingSummary, chat, deriver, disclosure.expandedRunIds, localMessages, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, ownerEdits, runBlocker, serverStartedAt, approvalGate, codexCalls, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, channel, signInTo],
+    [modelNames, computerPendingSummary, chat, deriver, disclosure.expandedRunIds, localMessages, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, ownerEdits, runBlocker, serverStartedAt, approvalGate, codexCalls, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, awayDeclined, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, channel, signInTo],
   );
 
   // Drop optimistic rows the server echoed (or queued).

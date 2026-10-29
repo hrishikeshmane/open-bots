@@ -161,6 +161,9 @@ describe("saved rules control API", () => {
     assert.deepEqual((await request(port, { url: "/v1/bots/scout/rules", token })).json.rules, []);
     assert.equal((await request(port, { method: "DELETE", url: "/v1/bots/scout/rules/not-an-id", token })).status, 400);
     assert.deepEqual((await request(port, { url: "/v1/bots/scout/rules/uses?thread=thread-1", token })).json, { uses: [] });
+    // Who closed the thread's cards (closers.mjs): the feed's "Declined while you were away".
+    assert.deepEqual((await request(port, { url: "/v1/bots/scout/rules/closers?thread=thread-1", token })).json, { closers: {} });
+    assert.equal((await request(port, { url: "/v1/bots/scout/rules/closers", token })).status, 400, "a thread is named");
   });
 
   it("Allow next time: a card whose session ended gives its rule and answers nothing; an open card can't use it", async () => {

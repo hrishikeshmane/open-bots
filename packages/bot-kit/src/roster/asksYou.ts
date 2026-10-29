@@ -1,43 +1,82 @@
 /**
  * Whether a Bot's reply hands the next step back to you (research 28 §5 item 1, after T3 Tots'
- * `asks_you()`): it ends in a question, or its last sentence says a hand-back phrase ("your call",
- * "ready when you…", "let me know", "shall I", "do you want me to"…). The stock closer ("let me
- * know if you need anything else") and a negated phrase ("I don't need your input") never count. The roster and
- * `openbots status --bots` then say it waits on you even with no card open; a reply-ready push says
- * "is waiting on you".
+ * `asks_you()`). Read like a person reads the end of a message:
  *
- * Only the reply's own prose counts: fenced, indented and inline code, headings, quoted lines
- * (`> …`) and quoted text ("…", “…”, '…') are left out first, so a question it quotes, a heading
- * ("What's next?") or a script's prompt is no hand-back.
+ *   1. only the reply's own prose: fenced, indented and inline code, headings, quoted lines
+ *      (`> …`) and quoted text ("…", “…”, '…') are left out, and a list after the last line of
+ *      prose (a question's options) is skipped;
+ *   2. split into sentences (a line break or ". ", "! ", "? " ends one);
+ *   3. trailing sign-offs are dropped: thanks, cheers, "let me know if…", "if you have any
+ *      questions…", "(Any questions?)", "anything else?", "happy to help", "hope this helps"…;
+ *   4. the LAST sentence left counts only when it is a direct ask or offer addressed to you: a
+ *      question that opens like one ("Want me to…?", "Should I…?", "Shall I…?", "Do you want…?",
+ *      "Which…?", "Can you…?", "Does that work?") or speaks to you ("…for you?"), an offer even
+ *      without its "?" ("Shall I book it."), or a hand-back phrase ("your call", "ready when you
+ *      are", "I need your OK", "let me know which…"), never negated ("I don't need your input").
+ *
+ * The roster and `openbots status --bots` then say it waits on you even with no card open; a
+ * reply-ready push says "is waiting on you". Pure.
  */
 
-/** Hand-back phrases, lowercase, matched as whole words (T3 Tots' closers plus the owner's list). */
+/** Hand-back phrases that count anywhere in the last sentence, lowercase, matched as whole words. */
 export const HAND_BACK_PHRASES: ReadonlyArray<string> = Object.freeze([
   "your call",
   "up to you",
   "ready when you",
   "when you say so",
   "your go-ahead",
-  "need your",
-  "decisions for you",
-  "let me know",
-  "shall i",
-  "should i",
-  "do you want me to",
-  "would you like me to",
-  "want me to",
   "over to you",
   "waiting for your",
+  "waiting on your",
+  "decisions for you",
+  "do you want me to",
+  "would you like me to",
+  "you'd like me to",
+  "you would like me to",
+  "want me to",
+  "shall i",
+  "should i",
 ]);
 
-const PHRASES = new RegExp(`(?<![\\p{L}\\p{N}])(?:${HAND_BACK_PHRASES.map((phrase) => phrase.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&").replace(/ /gu, "\\s+")).join("|")})(?![\\p{L}\\p{N}])`, "iu");
-/** "…if you need anything (else)", "…if you have any questions": a closer, not a hand-back. */
-const STOCK_CLOSER = /\bif\s+you\s+(?:need|want|have)\s+any(?:thing)?\b/iu;
+const words = (list: ReadonlyArray<string>) => list.map((phrase) => phrase.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&").replace(/ /gu, "\\s+")).join("|");
+const PHRASES = new RegExp(`(?<![\\p{L}\\p{N}])(?:${words(HAND_BACK_PHRASES)}|need\\s+your\\s+(?:ok|okay|go-ahead|input|decision|approval|answer|sign-off|say|confirmation|call|pick|choice|yes)|(?:let\\s+me\\s+know|tell\\s+me)\\s+(?:which|what|when|where|whether|how|who)|needs?\\s+you\\b(?!\\s+to\\s+know)|needs?\\s+(?:one|a|an|two|three|a\\s+quick)\\s+(?:decision|answer|choice|call|pick|reply|yes|ok|okay|go-ahead)|(?:left|leave|leaving)\\s+(?:it|that|this|them|the\\s+\\w+)\\s+for\\s+you|until\\s+you\\s+(?:approve|confirm|say\\s+so|ok|okay|decide|pick|reply|answer)|whenever\\s+you\\s+are|whenever\\s+you're\\s+ready|when\\s+you're\\s+ready)(?![\\p{L}\\p{N}])`, "giu");
 /** A phrase said in the negative ("don't need your", "no need for your"). */
-const NEGATED = /\b(?:don't|do\s+not|doesn't|does\s+not|won't|will\s+not|no\s+longer|not|never)\s+$/iu;
+const NEGATED = /\b(?:don't|do\s+not|doesn't|does\s+not|won't|will\s+not|no\s+longer|not|never|nothing|nobody|no\s+one)\s+$/iu;
 const LIST_ITEM = /^(?:[-*+]|\d+[.)])\s+/u;
-/** What may follow a closing question mark: emphasis, a bracket, a quote mark, spaces. */
-const TRAILING = /[\s*_`)\]"'”’]+$/u;
+/** Emphasis, brackets, quote marks and spaces around a sentence. */
+const EDGES_START = /^[\s*_`(\["'“‘]+/u;
+const EDGES_END = /[\s*_`)\]"'”’]+$/u;
+/** Small openers before the ask itself ("So, want me to…?", "OK, should I…?"). */
+const LEAD_IN = /^(?:(?:so|ok|okay|also|and|but|then|now|alright|great|done)\b[,.!:;]?\s+)+/iu;
+
+/** A trailing sign-off: a sentence that closes the message and asks for nothing in particular. */
+const SIGN_OFFS: ReadonlyArray<RegExp> = [
+  /^(?:many\s+|big\s+)?thanks\b/iu,
+  /^thank\s+you\b/iu,
+  /^(?:thx|ty|cheers|best|regards|best\s+regards|kind\s+regards|warm\s+regards|all\s+the\s+best|take\s+care)\b/iu,
+  /^(?:talk|speak|chat)\s+(?:soon|later)\b/iu,
+  /^(?:have|enjoy)\s+(?:a|an|your|the\s+rest\s+of\s+your)\b.*\b(?:day|week|weekend|evening|morning|afternoon|night|one)\b/iu,
+  /^(?:i\s+)?hope\s+(?:this|that|it)\s+helps\b/iu,
+  /^(?:(?:i'm|i\s+am|always)\s+)?(?:happy|glad)\s+to\s+help\b/iu,
+  /^glad\s+(?:i\s+could|to)\s+help\b/iu,
+  // "Let me know if you have questions", "…if you'd like any changes", "Feel free to reach out if…": but not "…if you want me to send it".
+  /^(?:(?:just\s+)?(?:let\s+me\s+know|tell\s+me|say\s+the\s+word|shout|ping\s+me|give\s+me\s+a\s+shout|reach\s+out)|feel\s+free\s+to\b.*?)\s+(?:if|whenever|when|should)\b(?!.*\bme\s+to\b)/iu,
+  /^feel\s+free\s+to\b(?!.*\bme\s+to\b)/iu,
+  /^if\s+you\s+(?:have|need|want|'d\s+like|would\s+like|'re\s+curious|run\s+into)\b(?!.*\bme\s+to\b)/iu,
+  /^(?:any|other|more|further)\s+questions\b/iu,
+  /^questions\??$/iu,
+  // "Anything else (you want me to look at)?", "Is there anything else…": the stock closer, as a question too.
+  /^(?:is\s+there\s+)?anything\s+else\b/iu,
+  /^(?:no\s+rush|no\s+hurry|take\s+your\s+time)\b/iu,
+  /^(?:i'm|i\s+am)\s+(?:here|around|available)\b(?!.*\bme\s+to\b)/iu,
+];
+
+/** A question that opens like an ask or an offer to you. */
+const ASK_OPENER = /^(?:want|wanna|do\s+you|did\s+you|would\s+you|could\s+you|can\s+you|will\s+you|are\s+you|have\s+you|shall|should|can\s+i|may\s+i|could\s+i|which|what\s+(?:would|should|do)\s+you|how\s+(?:would|should|do)\s+you|when\s+(?:would|should|do|can)\s+you|where\s+(?:would|should|do)\s+you|is\s+(?:it|that|this)\s+(?:ok|okay|alright|all\s+right|fine|good)|does\s+(?:that|this|it)\s+(?:work|sound|look)|sounds?\s+good|ok|okay|good\s+to\s+go|ready|any\s+preference|prefer|go\s+ahead)\b/iu;
+/** A sentence that tells the owner the step that waits on them. */
+const OWNER_STEP = /^(?:please\s+)?(?:approve|confirm|allow|answer|pick|choose|decide|review)\s+(?:the|this|that|it|one|which|whether|between)\b/iu;
+/** A question that speaks to you. */
+const TO_YOU = /(?<![\p{L}\p{N}])(?:you|your|yours)(?![\p{L}\p{N}])/iu;
 
 /** The reply's own words: no code, no quoted lines, no quoted text. */
 export function ownProse(text: string): ReadonlyArray<string> {
@@ -64,29 +103,41 @@ export function ownProse(text: string): ReadonlyArray<string> {
   return lines;
 }
 
-/** True when the reply's last words ask you, or it hands a decision back (see the module comment). */
+/** True when the reply's last sentence, after its sign-offs, asks you (see the module comment). */
 export function asksYou(text: string | null | undefined): boolean {
   if (typeof text !== "string" || text.trim() === "") return false;
   const lines = ownProse(text);
-  if (lines.length === 0) return false;
   // A question followed only by its options (a list) still ends the reply.
   let last = lines.length - 1;
   while (last > 0 && LIST_ITEM.test(lines[last]!)) last -= 1;
-  // Its last two lines, as T3 Tots reads them ("Should I send it?" then "Thanks!").
-  if ([lines[last], lines[last - 1]].some((line) => line !== undefined && line.replace(TRAILING, "").endsWith("?"))) return true;
-  return handsBack(lastSentence(lines.slice(0, last + 1).join(" ")));
+  const sentences = lines.slice(0, last + 1).flatMap(splitSentences);
+  while (sentences.length > 0 && isSignOff(sentences.at(-1)!)) sentences.pop();
+  const final = sentences.at(-1);
+  return final !== undefined && asksDirectly(final);
 }
 
-/** The text's last sentence (a period, "!" or "?" followed by a space ends one). */
-export function lastSentence(text: string): string {
-  const sentences = text.trim().split(/(?<=[.!?])\s+(?=[\p{Lu}\p{N}"'“‘(])/u);
-  return sentences.at(-1) ?? "";
+/** A line's sentences, each without its emphasis, brackets and quote marks. */
+export function splitSentences(line: string): Array<string> {
+  return line
+    .split(/(?<=[.!?…])\s+/u)
+    .map((sentence) => sentence.replace(LIST_ITEM, "").replace(EDGES_START, "").replace(EDGES_END, "").trim())
+    .filter((sentence) => /[\p{L}\p{N}]/u.test(sentence));
 }
 
-/** A hand-back phrase in this sentence, not negated, and not the stock closer. */
-function handsBack(sentence: string): boolean {
-  if (STOCK_CLOSER.test(sentence)) return false;
-  const global = new RegExp(PHRASES.source, "giu");
-  for (const match of sentence.matchAll(global)) if (!NEGATED.test(sentence.slice(0, match.index))) return true;
+/** The text's last sentence. */
+export const lastSentence = (text: string): string => splitSentences(text.trim()).at(-1) ?? "";
+
+const isSignOff = (sentence: string): boolean => {
+  const bare = sentence.replace(LEAD_IN, "");
+  return SIGN_OFFS.some((pattern) => pattern.test(bare));
+};
+
+/** A direct ask or offer addressed to the owner. */
+function asksDirectly(sentence: string): boolean {
+  const bare = sentence.replace(LEAD_IN, "");
+  if (bare.endsWith("?") && (ASK_OPENER.test(bare) || TO_YOU.test(bare))) return true;
+  // An imperative to the owner about the waiting step ("Approve the card above and I'll send it").
+  if (OWNER_STEP.test(bare)) return true;
+  for (const match of bare.matchAll(PHRASES)) if (!NEGATED.test(bare.slice(0, match.index))) return true;
   return false;
 }
