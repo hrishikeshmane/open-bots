@@ -9,7 +9,7 @@
 import type { BotChat } from "@open-bots/bot-kit/bots";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 class Observer {
   observe() {}
@@ -24,7 +24,11 @@ const navigate = vi.fn();
 const start = vi.fn(async () => undefined);
 const toggleDetails = vi.fn();
 let detailsOpen = false;
-const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+// Today at noon, local time: the side chats' times stay "today" whenever the test runs (just after
+// midnight they read "Yesterday" and the row loses its clock time; CI caught it at 00:02 UTC).
+const NOON = new Date();
+NOON.setHours(12, 0, 0, 0);
+const at = (minutesAgo: number) => new Date(NOON.getTime() - minutesAgo * 60_000).toISOString();
 const chat = (threadId: string, title: string, minutesAgo: number, extra: Partial<BotChat> = {}): BotChat =>
   ({ threadId, title, home: false, archived: false, routineId: null, handoffId: null, activityAt: at(minutesAgo), thread: {} as never, ...extra }) as BotChat;
 const home = chat("t-home", "Home", 0, { home: true });
@@ -50,7 +54,13 @@ const { ChatHeader, titleMenuEntries } = await import("./ChatHeader");
 
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOON);
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   act(() => root?.unmount());
   host?.remove();
   root = host = null;
