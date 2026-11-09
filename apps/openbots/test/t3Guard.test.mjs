@@ -113,8 +113,8 @@ const hookInput = (machine, tool, input = {}, { session = SESSION_A, cwd = machi
   ...(agentId === undefined ? {} : { agent_id: agentId }),
 });
 
-describe("T3 guard: groups (S0: empty, one interface)", () => {
-  it("every group exports TOOLS, check, VERIFY_CASES and SANDBOX_ALLOW_READ, and S0 opens nothing", () => {
+describe("T3 guard: groups (one interface)", () => {
+  it("every group exports TOOLS, check, VERIFY_CASES and SANDBOX_ALLOW_READ, and the guarded tools are exactly the groups' TOOLS", () => {
     assert.deepEqual(Object.keys(GROUPS).sort(), ["helpers", "pages", "routines", "secrets"]);
     for (const [name, group] of Object.entries(GROUPS)) {
       assert.ok(Array.isArray(group.TOOLS) && Object.isFrozen(group.TOOLS), name);
@@ -123,9 +123,11 @@ describe("T3 guard: groups (S0: empty, one interface)", () => {
       assert.ok(Array.isArray(group.SANDBOX_ALLOW_READ), name);
       assert.ok(typeof group.check({ tool: "x", input: {} }, {}).deny === "string", `${name}: an empty group denies`);
     }
-    assert.deepEqual([...GUARDED], []);
-    assert.deepEqual(T3_GUARDED_TOOLS, []);
-    assert.deepEqual([...VERIFY_CASES], []);
+    const opened = Object.values(GROUPS).flatMap((group) => group.TOOLS);
+    assert.equal(new Set(opened).size, opened.length, "each tool in one group only");
+    assert.deepEqual([...GUARDED].sort(), [...opened].sort());
+    assert.deepEqual([...T3_GUARDED_TOOLS].sort(), opened.map((tool) => `mcp__t3-code__${tool}`).sort());
+    assert.deepEqual(VERIFY_CASES.map((entry) => entry.id), Object.values(GROUPS).flatMap((group) => group.VERIFY_CASES.map((entry) => entry.id)));
   });
 });
 

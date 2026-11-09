@@ -127,9 +127,10 @@ function toolStep(item: ChatItemOf<"tool">, declined: StepOptions["declined"], k
     };
   }
   if (item.t3Tool) {
+    const routine = item.t3Tool === "schedule_task" ? routineSaveLabel(item, live, declined) : null;
     return {
       icon: "t3",
-      label: item.t3ToolLabel ?? humanizeType(item.t3Tool),
+      label: routine ?? item.t3ToolLabel ?? humanizeType(item.t3Tool),
       mono: null,
       detail: item.input.kind === "object" ? JSON.stringify(item.input.value, null, 2) : null,
       markdown: false,
@@ -167,6 +168,21 @@ function toolStep(item: ChatItemOf<"tool">, declined: StepOptions["declined"], k
 }
 
 const capitalize = (text: string) => (text ? text[0]!.toUpperCase() + text.slice(1) : text);
+
+/**
+ * A Bot's own routine save (T3's schedule_task): "Saved routine “Inbox check”", "Paused a routine".
+ * The name is the call's title, else its prompt's first line as T3 titles it.
+ */
+function routineSaveLabel(item: ChatItemOf<"tool">, live: boolean, declined: StepOptions["declined"]): string {
+  const input: Readonly<Record<string, unknown>> = item.input.kind === "object" ? item.input.value : {};
+  const given = typeof input.title === "string" && input.title.trim() !== "" ? input.title.trim() : typeof input.prompt === "string" ? (input.prompt.split("\n")[0]?.trim().slice(0, 80) ?? "") : "";
+  const name = given === "" ? "a routine" : `routine “${given}”`;
+  const keys = Object.keys(input).filter((key) => key !== "clientRequestId");
+  const toggle = typeof input.scheduledTaskId === "string" && keys.length === 2 && typeof input.enabled === "boolean" ? input.enabled : null;
+  const [verb, doing, done] = typeof input.scheduledTaskId !== "string" ? ["save", "Saving", "Saved"] : toggle === false ? ["pause", "Pausing", "Paused"] : toggle === true ? ["resume", "Resuming", "Resumed"] : ["change", "Changing", "Changed"];
+  if (declined) return `${declined === "declined" ? "Declined" : "Not run"}: ${verb} ${name}`;
+  return `${live ? doing : done} ${name}`;
+}
 
 /** completedAt − startedAt of a settled item. */
 function durationOf(item: ChatItem): number | null {

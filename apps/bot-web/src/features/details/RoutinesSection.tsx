@@ -34,6 +34,7 @@ import {
   type RoutineDraft,
   type RoutineMarker,
 } from "@open-bots/bot-kit/routines";
+import { Badge } from "@open-bots/bot-ui/components/badge";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { modelUnavailableHere } from "@open-bots/bot-kit/prefs";
@@ -289,7 +290,9 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
             const modelMissing = modelUnavailableHere(routine.model, BOTS_PROVIDER_INSTANCE_ID, hostModels);
             const cost = limits?.routineCosts?.[routine.id];
             const costText = costLine(cost);
-            const title = `${routineTitle(routine.title)}: ${sentence}${zoneSuffix}.${ownChat ? " Runs in a fresh chat each time." : ""} ${marker.title}${costText !== null ? ` ${costTitle(cost)}` : ""}${modelMissing ? ` ${routine.enabled ? `Its model, ${routine.model.model}, isn't available on this computer: Claude would quietly use its own default, so OpenBots pauses it.` : `Paused: ${routine.model.model} isn't available on this computer.`} Open it and save it again to put it on the Bot's model, then resume it.` : ""}`;
+            // The Bot saved it itself (T3 schedule_task, through the launcher's guard).
+            const madeBy = routine.createdBy === "agent" ? `Made by ${bot.name}` : null;
+            const title = `${routineTitle(routine.title)}: ${sentence}${zoneSuffix}.${ownChat ? " Runs in a fresh chat each time." : ""} ${marker.title}${costText !== null ? ` ${costTitle(cost)}` : ""}${modelMissing ? ` ${routine.enabled ? `Its model, ${routine.model.model}, isn't available on this computer: Claude would quietly use its own default, so OpenBots pauses it.` : `Paused: ${routine.model.model} isn't available on this computer.`} Open it and save it again to put it on the Bot's model, then resume it.` : ""}${madeBy !== null ? ` ${madeBy}.` : ""}`;
             if (panel) {
               // The panel's row (shell design §5, T3's SidebarThreadRow): 44px in its card, a clock in the Bot's colour,
               // the name, the when on the right; today's marker takes the when's place while it applies.
@@ -336,7 +339,18 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
                 data-trigger={trigger !== null ? trigger.filter.app : undefined}
                 data-testid="routine-row"
                 end={<Marker key={marker.kind} marker={marker} />}
-                heading={routineTitle(routine.title)}
+                heading={
+                  madeBy === null ? (
+                    routineTitle(routine.title)
+                  ) : (
+                    <>
+                      {routineTitle(routine.title)}
+                      <Badge className="ms-1.5 align-middle" data-testid="routine-made-by" size="sm" variant="outline">
+                        {madeBy}
+                      </Badge>
+                    </>
+                  )
+                }
                 icon={ownChat ? <MessagesSquareIcon /> : <Repeat2Icon />}
                 key={routine.id}
                 onClick={() => setOpen({ routineId: routine.id })}

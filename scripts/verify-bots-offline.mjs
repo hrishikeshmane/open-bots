@@ -1947,7 +1947,7 @@ try {
           providerThreads: threadId === "t-own" && guardState.sessionId !== null ? [{ providerInstanceId: "claude-bots", nativeThreadRef: { nativeId: guardState.sessionId } }] : [],
         }),
         threadChat: async (threadId) => ({ threadId, runs: [], items: [] }),
-        routines: async () => [],
+        routines: async () => JSON.parse(JSON.stringify(GROUPS.routines.VERIFY_ROUTINES ?? []).replaceAll("__OWN_PROJECT__", "p-own").replaceAll("__OTHER_PROJECT__", "p-other")),
       },
     });
     const guardHandler = () =>

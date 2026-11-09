@@ -7,7 +7,7 @@ import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { buildBotsSettings, currentUnexpected, ensureBotsSettings, managedRules, T3_DENIED_TOOLS, UNEXPECTED_WINDOW_MS } from "../src/control/botsSettings.mjs";
+import { buildBotsSettings, currentUnexpected, ensureBotsSettings, managedRules, T3_DENIED_TOOLS, T3_GUARDED_TOOLS, UNEXPECTED_WINDOW_MS } from "../src/control/botsSettings.mjs";
 import { CHALLENGE_PATH, challengeControl, challengeProof } from "../src/control/challenge.mjs";
 import { assertManagedRoots, controlPaths } from "../src/control/config.mjs";
 import { forgetPairingOrigins } from "../src/control/launcher.mjs";
@@ -924,8 +924,10 @@ describe("buildBotsSettings", () => {
       const once = buildBotsSettings(null, {}, rules);
       const twice = buildBotsSettings(once, rules, rules);
       assert.deepEqual(twice, once);
-      assert.deepEqual(once.permissions.deny.slice(0, T3_DENIED_TOOLS.length), T3_DENIED_TOOLS);
-      assert.equal(once.permissions.deny[T3_DENIED_TOOLS.length], "Skill", "the Skill tool is denied right after them");
+      // No guard here: the guarded tools are denied too, right after T3's own denies.
+      const t3Denies = [...T3_DENIED_TOOLS, ...T3_GUARDED_TOOLS];
+      assert.deepEqual(once.permissions.deny.slice(0, t3Denies.length), t3Denies);
+      assert.equal(once.permissions.deny[t3Denies.length], "Skill", "the Skill tool is denied right after them");
     } finally {
       machine.cleanup();
     }

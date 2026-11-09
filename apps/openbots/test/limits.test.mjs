@@ -119,6 +119,18 @@ describe("the limits worker", () => {
     assert.equal(events.length, 1);
   });
 
+  it("counts a routine the Bot made itself (T3 schedule_task) and pauses it at the cap like the owner's", async () => {
+    const made = routine({ id: "a9", projectId: "project-a", title: "Bot's own check", createdBy: "agent", creationSource: "mcp", runCount: 2, lastRunAt: "2026-10-14T15:40:00.000Z" });
+    const mixed = fakeT3(time, [made, routine({ id: "a2", projectId: "project-a", title: "Inbox sweep" })], new Map([["thread-a", [fire("a9", "2026-10-14T15:10:00.000Z"), fire("a9", "2026-10-14T15:40:00.000Z"), fire("a2", "2026-10-14T15:20:00.000Z")]]]));
+    const worker = createLimitsService({ paths: state.paths, connect: mixed.connect, listBots: () => bots, now: time.now, timeZone: LA });
+    await worker.putBot("ada", { runsPerDay: 3 });
+    await worker.cycle();
+    const ada = await worker.botStatus("ada");
+    assert.equal(ada.today.automaticRuns, 3, "both of the Bot's own runs count");
+    assert.deepEqual(mixed.calls, [["a9", false], ["a2", false]]);
+    assert.deepEqual(ada.pause.routines.map((paused) => paused.id).sort(), ["a2", "a9"]);
+  });
+
   it("serves each routine's cost (last settled run, 7-day average) and the week's totals from eight days of runs", async () => {
     const tokens = (uncachedInput) => [{ tokens: { uncachedInput, cachedInput: 0, cacheCreation: 0, output: 0, reasoning: 0 } }];
     const costT3 = fakeT3(time, [routine({ id: "b1", projectId: "project-b", threadId: "thread-b", runCount: 5, lastRunAt: "2026-10-14T15:30:00.000Z" })], new Map([
