@@ -47,6 +47,8 @@ import { botsPath, botsPathReadAllowed, botsPathWriteDenied, botsProviderEnviron
 import { agentBrowserStatus, builtInInstanceHomes, builtInInstancesStatus, pinnedOffHistory, pinnedSettingsStatus, readT3Settings, textGenerationStatus } from "../t3Settings.mjs";
 import { claudeComputerRules, computerRoot, ensureComputerRoot, NO_COMPUTER_RULES } from "../computer/enable.mjs";
 import { claudeToolRule, COMPUTER_SERVER, CONFIRM } from "../computer/tools.mjs";
+import { guardAllowRead, T3_GUARDED_TOOLS as GUARDED_TOOL_NAMES } from "./t3Guard/index.mjs";
+import { folderHooksProblem, HOOK_SCRIPT, isGuardHookEntry, t3GuardInstall } from "./t3Guard/api.mjs";
 
 /** preview_confirm by its rule name: never allowed (the owner's card). */
 const CONFIRM_RULES = CONFIRM.map(claudeToolRule);
@@ -275,16 +277,25 @@ export const T3_BROWSER_TOOLS = Object.freeze([
 ]);
 
 /**
+ * T3 tools a T3 guard group opens (t3Guard/index.mjs; empty until slices S1-S4): no rule names
+ * them while the guard is ready (its hook entry written and its probe answered), so T3's own
+ * `allowedTools` runs what the guard leaves alone. Otherwise they are denied with the rest
+ * (managedRules `t3Guard`). Never an allow or ask rule: Claude's `ask` beats a hook's answer.
+ */
+export const T3_GUARDED_TOOLS = GUARDED_TOOL_NAMES.map(t3);
+
+/**
  * T3's own MCP tools (`t3-code`, registered per session) are DENIED BY DEFAULT (real-Claude QA RC-07).
  * T3 passes `allowedTools: ["mcp__t3-code__*"]`, so whatever is neither denied nor asked runs with
  * no card: `t3_thread_read` of any thread in the environment (every other Bot's chat), search, the
  * project and pending-request reads, `task_cancel`, the pull-request writes. Every tool the pinned
- * T3 defines is classified in exactly one of the three lists below (T3_DENIED_TOOLS,
- * T3_ASK_TOOLS, T3_ALLOWED_TOOLS); `npm test` fails when a T3 bump adds or drops one
+ * T3 defines is classified in exactly one of the four lists (T3_DENIED_TOOLS, T3_ASK_TOOLS,
+ * T3_ALLOWED_TOOLS, T3_GUARDED_TOOLS); `npm test` fails when a T3 bump adds or drops one
  * (test/t3Tools.test.mjs reads vendor/t3code's toolkits), and verify:bots-offline (c) runs a
- * stub t3-code with every name. Nothing in bot-web, the creation intro or routines needs one:
- * routines are T3 scheduled tasks bot-web creates through the adapter, the intro asks through
- * Claude's AskUserQuestion, and Bot state lives in the launcher.
+ * stub t3-code with every name. A tool a guard group opens leaves this list by itself. Nothing in
+ * bot-web, the creation intro or routines needs one: routines are T3 scheduled tasks bot-web
+ * creates through the adapter, the intro asks through Claude's AskUserQuestion, and Bot state
+ * lives in the launcher.
  */
 export const T3_DENIED_TOOLS = [
   // Plan-gate decision 3: no cross-thread messaging, launching or scheduling.
@@ -382,7 +393,9 @@ export const T3_DENIED_TOOLS = [
   "device_open",
   "device_close",
   "device_screenshot",
-].map(t3);
+]
+  .map(t3)
+  .filter((rule) => !T3_GUARDED_TOOLS.includes(rule));
 
 /**
  * T3 tools a Bot may use after the user says so (a card every time): none in the MVP. The browser
@@ -647,8 +660,10 @@ export function managedRules(
     pathWriteDenied = [],
     pathReadAllowed = [],
     botFolders = [],
+    t3Guard = NO_T3_GUARD,
   } = {},
 ) {
+  const guardReady = t3Guard.ready === true && t3Guard.hook !== null;
   // A dir as typed, resolved, and under every spelling of $HOME (a realpath like
   // /local/home/u/x is also denied as /home/u/x).
   const homeSpellings = (dir) => {
@@ -700,6 +715,8 @@ export function managedRules(
       paths.toolsDir,
       // The installed releases: the launcher's own code (install-v04 §3.5).
       paths.appDir,
+      // The T3 guard's hook script (outside the sandbox, every T3 call): its folder, wherever the launcher runs from.
+      t3Guard.hook === null ? null : path.dirname(HOOK_SCRIPT),
       ...(paths.liveT3Dirs ?? []),
       ...executorDirs,
       ...paths.secretDirs,
@@ -743,6 +760,8 @@ export function managedRules(
 
   const deny = [
     ...T3_DENIED_TOOLS,
+    // Fail closed: a guarded tool runs only while the hook entry is written and its probe answered.
+    ...(guardReady ? [] : T3_GUARDED_TOOLS),
     SKILL_TOOL_DENY,
     ...SELF_DRIVING_TOOLS,
     ...CWD_MOVING_TOOLS,
@@ -877,8 +896,8 @@ export function managedRules(
     allowedMcpUrls: pinMode ? urlPins : [],
     sandboxDenyWrite: unique([...sandboxDenyWrite, ...hostTemps.dirs]),
     sandboxDenyRead,
-    /** Read-only re-allows inside the denied home: node's install prefix (sandbox.mjs botsPathReadAllowed). */
-    sandboxAllowRead: unique(readAllowed),
+    /** Read-only re-allows inside the denied home: node's install prefix (sandbox.mjs botsPathReadAllowed), and what open guard groups ask for. */
+    sandboxAllowRead: unique([...readAllowed, ...(guardReady ? guardAllowRead(paths) : [])]),
     /** PATH install prefixes not re-allowed (they hold or are something denied): node stays unreadable to Bot shells. */
     sandboxAllowReadSkipped: unique(readAllowSkipped),
     deniedDomains: [...LOCAL_HOSTS],
@@ -903,8 +922,15 @@ export function managedRules(
     agentToolReasons: unique(agentToolReasons.filter((reason) => typeof reason === "string")),
     /** The Bot folders whose root files the sandbox write denies list literally (as of this ensure). */
     botFolders: unique(botFolders.filter(Boolean)),
+    /** The T3 guard's PreToolUse entry (t3Guard/api.mjs t3GuardInstall), or null. */
+    t3GuardHook: t3Guard.hook,
+    /** Whether the guarded T3 tools are open (`ready`), and why not. */
+    t3Guard: { ready: guardReady, problem: guardReady ? null : (t3Guard.problem ?? "not installed") },
   };
 }
+
+/** managedRules' default: no hook, every guarded tool denied. */
+export const NO_T3_GUARD = Object.freeze({ hook: null, ready: false, problem: "not installed" });
 
 /**
  * Bot folders the last ensure did not list (made straight through T3, renamed, or copied in):
@@ -1039,6 +1065,16 @@ export function buildBotsSettings(existing, previous, rules) {
   // and "off" entries win; the user's other entries stay.
   settings.claudeMdExcludes = mergeList(settings.claudeMdExcludes, prev.claudeMdExcludes, rules.claudeMdExcludes ?? []);
   settings.skillOverrides = mergeSkillOverrides(settings.skillOverrides, prev.skillOverrides, rules.skillOverrides ?? []);
+  // The T3 guard's hook (t3Guard/index.mjs): ours replaced, anyone else's PreToolUse entries and
+  // other events kept. Hooks can't be turned off here: with the guard missing, its tools are denied.
+  const hooks = isRecord(settings.hooks) ? settings.hooks : {};
+  const preToolUse = (Array.isArray(hooks.PreToolUse) ? hooks.PreToolUse : []).filter((entry) => !isGuardHookEntry(entry));
+  if (rules.t3GuardHook) preToolUse.push(structuredClone(rules.t3GuardHook));
+  if (preToolUse.length > 0) hooks.PreToolUse = preToolUse;
+  else delete hooks.PreToolUse;
+  if (Object.keys(hooks).length > 0) settings.hooks = hooks;
+  else delete settings.hooks;
+  delete settings.disableAllHooks;
 
   const sandbox = isRecord(settings.sandbox) ? settings.sandbox : {};
   sandbox.enabled = true;
@@ -1238,7 +1274,7 @@ export function currentUnexpected(paths, events, { nowMs = Date.now() } = {}) {
  * that reached a session (transcript audit), and writes its settings.json (0600).
  * `askRules` replaces the managed connector ask rules; `options` patches the super-user options.
  */
-export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env = process.env, t3Probe } = {}) {
+export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env = process.env, t3Probe, t3GuardProbe } = {}) {
   ensureRoot(paths.claudeBotsDir);
   // The saved rules' store and the handoff ledger's dir exist before any deny names them (an absent path binds no mount).
   if (typeof paths.rulesDir === "string") ensureRoot(paths.rulesDir);
@@ -1376,6 +1412,17 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
   const builtPath = botsPath({ env, toolsBin: sandboxToolsBin(paths) });
   problems.push(...builtPath.problems, ...builtPath.toolsProblems.map((problem) => `sandbox tools changed: ${problem}`));
   if (memoryExcludes.unsafe.length > 0) problems.push(`host instructions above Bot folders not excluded (glob syntax in the path): ${memoryExcludes.unsafe.join(", ")}`);
+  // The T3 guard (t3Guard/index.mjs): its hook whenever it can be installed; its tools only once the
+  // probe of exactly that command passed (the server probes after it listens: t3GuardProbe; sync
+  // callers reuse the last one; null: not probed this time, so no earlier verdict is kept).
+  const guardInstall = t3GuardInstall(paths);
+  const lastGuardProbe = t3GuardProbe === undefined ? (isRecord(state.t3GuardProbe) ? state.t3GuardProbe : null) : t3GuardProbe;
+  const guardCommand = guardInstall.hook?.hooks[0].command ?? null;
+  const guardProblem =
+    guardInstall.problem ??
+    folderHooksProblem(botFolders) ??
+    (lastGuardProbe === null ? "not checked yet" : lastGuardProbe.command !== guardCommand ? "the hook changed since its last check" : lastGuardProbe.ok === true ? null : `its check failed (${lastGuardProbe.detail ?? "no answer"})`);
+  if (guardProblem !== null && GUARDED_TOOL_NAMES.length > 0) problems.push(`T3 guard missing (${guardProblem}): ${GUARDED_TOOL_NAMES.join(", ")} stay denied to Bots`);
   const rules = managedRules(paths, {
     askRules: nextAsk,
     options,
@@ -1393,6 +1440,7 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
     pathWriteDenied: botsPathWriteDenied(builtPath),
     pathReadAllowed: botsPathReadAllowed(builtPath),
     botFolders,
+    t3Guard: { hook: guardInstall.hook, ready: guardProblem === null, problem: guardProblem },
   });
   for (const dir of rules.sandboxAllowReadSkipped) problems.push(`node at ${dir} stays unreadable to Bot shells (its install folder holds or is something Bots must not read): install node outside the home`);
   if (rules.unsafeMcpNames.length > 0) problems.push(`MCP server names with "__" denied by name only (no mcp__ rule): ${rules.unsafeMcpNames.join(", ")}`);
@@ -1433,6 +1481,7 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
         mcpAudit,
         droppedSettings: droppedHistory,
         t3Probe: lastProbe,
+        t3GuardProbe: lastGuardProbe,
         // Some Bots' temp dirs readable to other Bots (over the per-Bot cap): readiness says so plainly.
         tempIsolation: { cap: MAX_DENIED_TEMP_DIRS, notDenied: folderSettings.tempNotDenied ?? 0, at: now },
         // Room seats whose deny plans a cap cut (Fable rooms r1 change 5): the room host won't wake them.
@@ -1470,6 +1519,9 @@ const MANAGED_KEYS = new Set([
   "skillOverrides",
   // Owned since real-Claude QA RC-01/RC-03: our env entries win, no default or fallback model, the default output style.
   "env",
+  // The T3 guard's PreToolUse entry (others' entries kept), and hooks never turned off.
+  "hooks",
+  "disableAllHooks",
   "model",
   "fallbackModel",
   "outputStyle",
@@ -1516,6 +1568,9 @@ export function botsProviderInfo(paths, { env = process.env } = {}) {
     credentialsFile: present && fileExists(paths.claudeBotsDir, ".credentials.json"),
     loginCommand: `CLAUDE_CONFIG_DIR=${paths.claudeBotsDir} claude`,
     managedAskRules: Array.isArray(state.askRules) ? state.askRules : [],
+    /** The T3 guard (t3Guard/index.mjs): `ok` while its tools are open to Bots, else `missing` (`t3GuardProblem` says why). */
+    t3Guard: state.managed?.t3Guard?.ready === true ? "ok" : "missing",
+    t3GuardProblem: state.managed?.t3Guard?.ready === true ? null : (state.managed?.t3Guard?.problem ?? "not installed"),
     /** The installed Bots' connector rules, as the last ensure wrote them (grants.mjs). */
     connectorRules: {
       bots: list(state.connectorBots),

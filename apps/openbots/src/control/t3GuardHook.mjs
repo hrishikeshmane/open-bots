@@ -1,0 +1,62 @@
+// The T3 guard's Claude Code PreToolUse hook (t3Guard/index.mjs): `node t3GuardHook.mjs <route URL>
+// <token file> [deadline ms]`, written into the bots settings as `'<node>' '<this>' '<url>'
+// '<token file>' || exit 2`. It posts Claude's hook input to the launcher's `POST /v1/t3-guard` and
+// passes the answer on:
+//   none  exit 0, nothing printed: T3's own allowedTools runs the call;
+//   ask   exit 0 with `permissionDecision: "ask"`: T3's card goes to the owner;
+//   deny  exit 2 with the reason on stderr: the call never runs (Claude shows the model the reason).
+// Every other path exits 2 too: a throw, a malformed stdin, a missing token, a non-200 or malformed
+// answer, the launcher down or slow. Claude treats any other exit as non-blocking (the call would
+// run), so nothing here may end any other way. Node built-ins only: nothing a Bot can reach is loaded.
+import * as fs from "node:fs";
+
+const MAX_INPUT_BYTES = 8 * 1024 * 1024;
+/** Claude's own timeout for the hook is 30 s (botsSettings.mjs); the launcher answers in milliseconds. */
+const DEADLINE_MS = 3_000;
+
+function block(reason) {
+  try {
+    fs.writeSync(2, `OpenBots blocked this T3 tool: ${String(reason).replace(/\s+/g, " ").slice(0, 300)}\n`);
+  } finally {
+    process.exit(2);
+  }
+}
+
+process.on("uncaughtException", () => block("the guard failed"));
+process.on("unhandledRejection", () => block("the guard failed"));
+
+async function main() {
+  const [url, tokenFile, deadlineArg] = process.argv.slice(2);
+  const deadline = Math.min(DEADLINE_MS, Number.parseInt(deadlineArg ?? "", 10) || DEADLINE_MS);
+  setTimeout(() => block("the guard did not answer in time"), deadline);
+  if (typeof url !== "string" || !/^http:\/\/127\.0\.0\.1:\d{1,5}\/v1\/t3-guard$/.test(url)) return block("the guard is not configured");
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of process.stdin) {
+    size += chunk.length;
+    if (size > MAX_INPUT_BYTES) return block("the call is too large to check");
+    chunks.push(chunk);
+  }
+  const raw = Buffer.concat(chunks).toString("utf8");
+  const input = JSON.parse(raw);
+  if (input === null || typeof input !== "object" || Array.isArray(input) || typeof input.tool_name !== "string") return block("the call could not be read");
+  const token = fs.readFileSync(tokenFile, "utf8").trim();
+  if (token.length < 32) return block("the guard has no token");
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: raw,
+    signal: AbortSignal.timeout(deadline),
+  });
+  if (response.status !== 200) return block(`the guard answered ${response.status}`);
+  const answer = await response.json();
+  if (answer?.decision === "none") process.exit(0);
+  if (answer?.decision === "ask") {
+    const reason = typeof answer.reason === "string" ? answer.reason.slice(0, 300) : "OpenBots asks you first";
+    fs.writeSync(1, JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: reason } }));
+    process.exit(0);
+  }
+  return block(typeof answer?.reason === "string" && answer.decision === "deny" ? answer.reason : "the guard's answer could not be read");
+}
+
+main().catch(() => block("the guard failed"));

@@ -43,12 +43,23 @@ export const ACTION_CLASSES = [
   "pay",
   /** Anything OpenBots can't tell apart. */
   "other",
+  /** Creating or changing one of the Bot's own routines (T3's schedule_task, through the launcher's T3 guard). */
+  "routine-save",
+  /** Starting a helper: a T3 delegated task in the Bot's own folder (delegate_task). */
+  "helper",
+  /** Showing a page in the Bot's own chat (html_render): it changes only what that chat shows. */
+  "page",
+  /** Asking the owner for a secret on a card (request_secret): the card itself is the consent. */
+  "secret-card",
 ] as const;
 export type ActionClass = (typeof ACTION_CLASSES)[number];
 
 export type PermissionVerdict = "run" | "ask";
 
-/** Level × action → whether it runs without a card. Reads run at every level (they always have). */
+/**
+ * Level × action → whether it runs without a card. Reads run at every level (they always have), and
+ * so do a page and a secret card: one changes only the Bot's own chat, the other is a card itself.
+ */
 export const PERMISSION_TABLE: Readonly<Record<ActionClass, Readonly<Record<PermissionLevel, PermissionVerdict>>>> = {
   read: { ask: "run", important: "run", everything: "run" },
   search: { ask: "ask", important: "run", everything: "run" },
@@ -64,6 +75,10 @@ export const PERMISSION_TABLE: Readonly<Record<ActionClass, Readonly<Record<Perm
   delete: { ask: "ask", important: "ask", everything: "run" },
   pay: { ask: "ask", important: "ask", everything: "ask" },
   other: { ask: "ask", important: "ask", everything: "run" },
+  "routine-save": { ask: "ask", important: "run", everything: "run" },
+  helper: { ask: "ask", important: "run", everything: "run" },
+  page: { ask: "run", important: "run", everything: "run" },
+  "secret-card": { ask: "run", important: "run", everything: "run" },
 };
 
 export function permissionVerdict(level: PermissionLevel, action: ActionClass): PermissionVerdict {

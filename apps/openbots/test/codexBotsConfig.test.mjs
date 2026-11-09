@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { createBotFolder } from "../src/control/bots.mjs";
-import { T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS } from "../src/control/botsSettings.mjs";
+import { T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "../src/control/botsSettings.mjs";
 import { codexVerifyStatus, nativeCodexBinary, writeCodexVerifyStamp } from "../src/control/codexVerify.mjs";
 import {
   codexProviderEnvironment,
@@ -120,12 +120,14 @@ describe("ensureCodexBotsConfig", () => {
       "log_user_prompt = false",
     ]) assert.ok(lines(text).includes(line), line);
     for (const feature of [...CODEX_FEATURES_OFF, "exec_permission_approvals"]) assert.ok(lines(text).includes(`${feature} = false`), feature);
-    // disabled_tools is exactly claude-bots' T3 deny list.
-    assert.deepEqual(T3_CODEX_DISABLED_TOOLS, T3_DENIED_TOOLS.map((rule) => rule.replace("mcp__t3-code__", "")));
+    // disabled_tools: every T3 tool claude-bots classifies but the environment read, guarded ones included (Codex has no hooks).
+    const bare = (rules) => rules.map((rule) => rule.replace("mcp__t3-code__", ""));
+    assert.deepEqual([...T3_CODEX_DISABLED_TOOLS].sort(), [...new Set(bare([...T3_DENIED_TOOLS, ...T3_GUARDED_TOOLS, ...T3_ASK_TOOLS, ...T3_ALLOWED_TOOLS]))].filter((tool) => tool !== "t3_environment_read").sort());
+    for (const tool of bare(T3_GUARDED_TOOLS)) assert.ok(T3_CODEX_DISABLED_TOOLS.includes(tool), tool);
     assert.ok(text.includes(`disabled_tools = [${T3_CODEX_DISABLED_TOOLS.map((t) => JSON.stringify(t)).join(", ")}]`));
-    // Deny-by-default: only claude-bots' allowed and ask lists are offered; the allowed ones run without a card.
-    assert.deepEqual(T3_CODEX_APPROVED_TOOLS, T3_ALLOWED_TOOLS.map((rule) => rule.replace("mcp__t3-code__", "")));
-    assert.deepEqual(T3_CODEX_ENABLED_TOOLS, [...T3_ALLOWED_TOOLS, ...T3_ASK_TOOLS].map((rule) => rule.replace("mcp__t3-code__", "")));
+    // Deny-by-default, on Codex's own list: only the environment read is offered, and it runs without a card.
+    assert.deepEqual(T3_CODEX_APPROVED_TOOLS, ["t3_environment_read"]);
+    assert.deepEqual(T3_CODEX_ENABLED_TOOLS, ["t3_environment_read"]);
     assert.ok(text.includes(`enabled_tools = [${T3_CODEX_ENABLED_TOOLS.map((t) => JSON.stringify(t)).join(", ")}]`));
     assert.ok(T3_CODEX_ENABLED_TOOLS.every((tool) => !T3_CODEX_DISABLED_TOOLS.includes(tool)));
     for (const tool of T3_CODEX_APPROVED_TOOLS) {

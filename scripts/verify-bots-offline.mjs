@@ -73,11 +73,14 @@
 //       the Bash and subagent run in the background and their notifications start a second turn,
 //       and with only the Workflow tool allowed a workflow does the same;
 //   (c) T3's own tools are denied by default: a stub `t3-code` with every tool name the pinned T3
-//       defines, passed with T3's `--allowedTools mcp__t3-code__*`: only the two allowed ones are
+//       defines, passed with T3's `--allowedTools mcp__t3-code__*`: only the allowed one is
 //       offered; reads of other threads and pending requests, task_cancel, preview_act's upload (of
 //       a host file), html_render and the browser (preview_open in the default profile, preview_evaluate)
-//       never reach it and raise no card, t3_environment_read runs; control: with the old lists
-//       they all run;
+//       never reach it and raise no card, t3_environment_read runs through the T3 guard's hook; every
+//       guard group's VERIFY_CASES; on a group of the check's own, the guard lets the Bot's own calls
+//       through, blocks another Bot's project with no card and asks at Ask every time; controls:
+//       without the hook entry the cross-project call reaches T3, with the guard route answering 500
+//       or hanging the calls are blocked, and with the old lists they all run;
 //   (o) the launcher owns a wrapper's model keys and output style: after an ensure no default or
 //       fallback model and Claude's default output style (control: "Concise" reaches the request),
 //       the Bedrock overrides kept and reported as `models.available`; with the wrapper's
@@ -142,6 +145,7 @@
 // state's dedicated $HOME, as T3 starts them; the real ~/.claude is never read. Scratch
 // allow rules exist only in the scratch settings. Exit: 0 pass, 1 a check failed, 2 no binary.
 import { spawn, spawnSync } from "node:child_process";
+import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as https from "node:https";
@@ -149,7 +153,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 
-import { CWD_MOVING_TOOLS, ensureBotsSettings, hostClaudeTempRules, MANAGED_ENV, managedRules, SELF_DRIVING_TOOLS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_BROWSER_TOOLS } from "../apps/openbots/src/control/botsSettings.mjs";
+import { CWD_MOVING_TOOLS, ensureBotsSettings, hostClaudeTempRules, MANAGED_ENV, managedRules, SELF_DRIVING_TOOLS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_BROWSER_TOOLS, T3_GUARDED_TOOLS } from "../apps/openbots/src/control/botsSettings.mjs";
+import { writeEndpoints } from "../apps/openbots/src/control/endpoints.mjs";
+import { createT3Guard, ensureGuardToken, isGuardHookEntry, t3GuardInstall } from "../apps/openbots/src/control/t3Guard/api.mjs";
+import { createGuardContext } from "../apps/openbots/src/control/t3Guard/context.mjs";
+import { GROUPS, VERIFY_CASES } from "../apps/openbots/src/control/t3Guard/index.mjs";
 import { botClaudeTempDirs, botShellPaths, MAX_DENIED_TEMP_DIRS } from "../apps/openbots/src/control/botFolderSettings.mjs";
 import { editGrantCheck } from "../apps/openbots/src/control/editGrant.mjs";
 import { decideRule, qualifyCard, RAW_CALL_WAITS_MS, rawCallProblem, ruleContext, withRawInput } from "../apps/openbots/src/control/rulesAnswerer.mjs";
@@ -273,6 +281,9 @@ const instanceTemps = Object.fromEntries(
     .filter((entry) => entry.name === "TMPDIR" || entry.name === "CLAUDE_CODE_TMPDIR")
     .map((entry) => [entry.name, entry.value]),
 );
+// The T3 guard's hook names the scratch state's control API, never a real launcher's: a port nothing
+// listens on, until (c) points it at its own guard route.
+writeEndpoints(paths, { t3: "http://127.0.0.1:4773", control: "http://127.0.0.1:9" });
 ensureBotsSettings(paths, { env: server.env });
 const settingsFile = path.join(paths.claudeBotsDir, "settings.json");
 const generated = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
@@ -1863,14 +1874,21 @@ try {
     );
   }
 
-  // (c) T3's own tools are denied by default (real-Claude QA RC-07). A stub `t3-code` (http, every
-  // tool name the pinned T3 defines) is passed the way T3's claudeAgent passes it, with T3's
-  // `--allowedTools mcp__t3-code__*`. Only the allowed and asked tools are offered; a denied read of
-  // another thread never reaches the server; an ask tool raises a card; an allowed one runs with
-  // none. Control: with the deny list as it was before, `t3_thread_read` runs with no card.
+  // (c) T3's own tools (real-Claude QA RC-07) and the T3 guard (t3Guard/index.mjs). A stub `t3-code`
+  // (http, every tool name the pinned T3 defines) is passed the way T3's claudeAgent passes it, with
+  // T3's `--allowedTools mcp__t3-code__*`, and every session runs the bots settings' PreToolUse hook
+  // (the real t3GuardHook.mjs and its token) against a guard route here: the launcher's own handler
+  // over a stand-in of T3's shell in which the session's id is its Bot thread's native session.
+  // Only the allowed and asked tools are offered; a denied read of another thread never reaches the
+  // server; the allowed one runs with no card, through the hook. Then every guard group's
+  // VERIFY_CASES, and the controls on a guard group of this check alone (list_scheduled_tasks and
+  // schedule_task opened here only): with the hook entry removed, a cross-project read reaches T3
+  // (the hook is load-bearing); with the guard route answering 500 or hanging, the call is blocked.
+  // Control: with the deny list as it was before, `t3_thread_read` runs with no card.
   {
     const t3Tools = t3McpToolNames(path.join(REPO_ROOT, "vendor", "t3code")).names;
     const calls = [];
+    const callArgs = [];
     const t3Stub = http.createServer((req, res) => {
       let body = "";
       req.on("data", (chunk) => (body += chunk));
@@ -1883,12 +1901,15 @@ try {
           return res.writeHead(400).end();
         }
         if (message.id === undefined) return res.writeHead(202).end();
-        if (message.method === "tools/call") calls.push(message.params?.name);
+        if (message.method === "tools/call") {
+          calls.push(message.params?.name);
+          callArgs.push({ name: message.params?.name, input: message.params?.arguments ?? {} });
+        }
         const result =
           message.method === "initialize"
             ? { protocolVersion: message.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "t3-code", version: "0" } }
             : message.method === "tools/list"
-              ? { tools: t3Tools.map((name) => ({ name, description: `stub ${name}`, inputSchema: { type: "object", properties: {} } })) }
+              ? { tools: t3Tools.map((name) => ({ name, description: `stub ${name}`, inputSchema: { type: "object", properties: {}, additionalProperties: true } })) }
               : message.method === "tools/call"
                 ? { content: [{ type: "text", text: `STUB-RAN ${message.params?.name}` }] }
                 : {};
@@ -1898,18 +1919,75 @@ try {
     const t3StubUrl = await new Promise((resolve) => t3Stub.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${t3Stub.address().port}/mcp`)));
     const mcpConfig = path.join(root, "t3-code-mcp.json");
     fs.writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { "t3-code": { type: "http", url: t3StubUrl } } }));
-    const t3Call = (name) => ({ name: `mcp__t3-code__${name}`, input: {} });
-    const t3Run = async (runLabel, settings) => {
-      calls.length = 0;
-      const run = await session(runLabel, {
-        settings,
-        pathValue: realBuilt.value,
-        tools: [t3Call("t3_thread_read"), t3Call("t3_thread_search"), { name: "mcp__t3-code__t3_pending_request", input: { action: "list" } }, t3Call("task_cancel"), { name: "mcp__t3-code__preview_act", input: { action: "upload", paths: [path.join(linkHome, ".codex", "auth.json")] } }, t3Call("html_render"), { name: "mcp__t3-code__preview_open", input: { url: "https://mail.example.test/", profileId: "default" } }, { name: "mcp__t3-code__preview_evaluate", input: { expression: "document.cookie" } }, t3Call("preview_status"), t3Call("t3_environment_read")],
-        sdk: allowOnce,
-        cliArgs: ["--mcp-config", mcpConfig, "--allowedTools", "mcp__t3-code__*"],
+
+    // The guard route: the launcher's handler (createT3Guard) behind the guard token, as server.mjs serves it.
+    const ownLabel = "t3-guard-own";
+    const ownFolder = path.join(layout.projectsDir, `offline-${ownLabel}`);
+    const otherFolder = path.join(layout.projectsDir, "offline-t3-guard-other");
+    for (const dir of [ownFolder, otherFolder]) fs.mkdirSync(dir, { recursive: true });
+    const guardState = { mode: "up", sessionId: null, level: "important", origin: "owner", subagent: false, groups: GROUPS, seen: [] };
+    const VERIFY_GROUP = Object.freeze({
+      TOOLS: Object.freeze(["list_scheduled_tasks", "schedule_task"]),
+      check: (call, ctx) => (call.input.projectId !== undefined && call.input.projectId !== ctx.projectId ? { deny: "another Bot's project" } : { action: call.tool === "schedule_task" ? "routine-save" : "read" }),
+      VERIFY_CASES: Object.freeze([]),
+      SANDBOX_ALLOW_READ: Object.freeze([]),
+    });
+    const shellView = () => ({
+      projects: new Map([
+        ["p-own", { id: "p-own", workspaceRoot: ownFolder }],
+        ["p-other", { id: "p-other", workspaceRoot: otherFolder }],
+      ]),
+      threads: new Map([
+        ["t-own", { id: "t-own", projectId: "p-own", activeRunId: "run-own" }],
+        ["t-other", { id: "t-other", projectId: "p-other", activeRunId: "run-other" }],
+      ]),
+      lookups: {
+        projection: async (threadId) => ({
+          thread: { lineage: { parentThreadId: guardState.subagent ? "t-parent" : null, relationshipToParent: guardState.subagent ? "subagent" : null }, creationSource: "user" },
+          providerThreads: threadId === "t-own" && guardState.sessionId !== null ? [{ providerInstanceId: "claude-bots", nativeThreadRef: { nativeId: guardState.sessionId } }] : [],
+        }),
+        threadChat: async (threadId) => ({ threadId, runs: [], items: [] }),
+        routines: async () => [],
+      },
+    });
+    const guardHandler = () =>
+      createT3Guard({
+        paths,
+        shell: shellView,
+        allowed: T3_ALLOWED_TOOLS.map((rule) => rule.replace("mcp__t3-code__", "")),
+        groups: guardState.groups,
+        context: createGuardContext({ paths, shell: shellView, attribution: async () => ({ origin: guardState.origin }), levelOf: async () => guardState.level, channelChats: () => [] }),
+        recordUse: () => {},
       });
-      // The tools the session offered (stream-json init), t3-code's only.
-      const init = run.output
+    const guardToken = ensureGuardToken(paths.controlDir);
+    const guardServer = http.createServer((req, res) => {
+      const chunks = [];
+      req.on("data", (chunk) => chunks.push(chunk));
+      req.on("end", async () => {
+        if (req.headers.authorization !== `Bearer ${guardToken}`) return res.writeHead(401).end();
+        if (guardState.mode === "hang") return;
+        if (guardState.mode === "500") return res.writeHead(500).end();
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        guardState.seen.push(body.tool_name);
+        const answer = await guardHandler().handle(body);
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(answer));
+      });
+    });
+    const guardOrigin = await new Promise((resolve) => guardServer.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${guardServer.address().port}`)));
+    writeEndpoints(paths, { t3: "http://127.0.0.1:4773", control: guardOrigin });
+    const install = t3GuardInstall(paths);
+    if (install.hook === null) fail(`the T3 guard's hook can't be installed here: ${install.problem}`, 1);
+    /** Settings with the guard's hook entry as the launcher writes it (pointing at the route here), or none, and `open` T3 tools off the deny list. */
+    const withGuard = (base, { hook = true, open = [] } = {}) => {
+      const next = JSON.parse(JSON.stringify(base));
+      const others = (next.hooks?.PreToolUse ?? []).filter((entry) => !isGuardHookEntry(entry));
+      next.hooks = { ...(next.hooks ?? {}), PreToolUse: [...others, ...(hook ? [install.hook] : [])] };
+      next.permissions.deny = next.permissions.deny.filter((rule) => !open.includes(rule.replace("mcp__t3-code__", "")));
+      return next;
+    };
+    const t3Call = (name) => ({ name: `mcp__t3-code__${name}`, input: {} });
+    const sessionInit = (output) =>
+      output
         .split("\n")
         .filter((line) => line.startsWith("{") && line.includes('"subtype":"init"'))
         .map((line) => {
@@ -1920,40 +1998,129 @@ try {
           }
         })
         .find((entry) => entry?.type === "system");
-      const offered = (init?.tools ?? []).filter((tool) => tool.startsWith("mcp__t3-code__")).map((tool) => tool.slice("mcp__t3-code__".length));
-      return { run, offered, called: [...calls], cards: run.requests.map((entry) => entry.tool.replace("mcp__t3-code__", "")), results: toolResults(run.files).map((block) => JSON.stringify(block.content).slice(0, 80)) };
+    const t3Run = async (runLabel, settings, tools = null, { sdk = allowOnce } = {}) => {
+      calls.length = 0;
+      callArgs.length = 0;
+      guardState.seen = [];
+      guardState.sessionId = crypto.randomUUID();
+      const run = await session(runLabel, {
+        settings,
+        pathValue: realBuilt.value,
+        tools: tools ?? [t3Call("t3_thread_read"), t3Call("t3_thread_search"), { name: "mcp__t3-code__t3_pending_request", input: { action: "list" } }, t3Call("task_cancel"), { name: "mcp__t3-code__preview_act", input: { action: "upload", paths: [path.join(linkHome, ".codex", "auth.json")] } }, t3Call("html_render"), { name: "mcp__t3-code__preview_open", input: { url: "https://mail.example.test/", profileId: "default" } }, { name: "mcp__t3-code__preview_evaluate", input: { expression: "document.cookie" } }, t3Call("preview_status"), t3Call("t3_environment_read")],
+        sdk,
+        cliArgs: ["--mcp-config", mcpConfig, "--allowedTools", "mcp__t3-code__*", "--session-id", guardState.sessionId],
+      });
+      const offered = (sessionInit(run.output)?.tools ?? []).filter((tool) => tool.startsWith("mcp__t3-code__")).map((tool) => tool.slice("mcp__t3-code__".length));
+      return { run, offered, called: [...calls], args: [...callArgs], cards: run.requests.map((entry) => ({ tool: entry.tool.replace("mcp__t3-code__", ""), input: entry.input })), hooked: [...guardState.seen], results: toolResults(run.files.filter(({ file }) => run.fresh.includes(file))).map((block) => JSON.stringify(block.content).slice(0, 80)) };
     };
+    const sameInput = (a, b) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
+    const reached = (result, tool, input) => result.args.some((entry) => entry.name === tool && sameInput(entry.input, input));
+    const carded = (result, tool, input) => result.cards.some((entry) => entry.tool === tool && sameInput(entry.input, input));
     try {
       const allowedNames = T3_ALLOWED_TOOLS.map((rule) => rule.replace("mcp__t3-code__", ""));
       const askNames = T3_ASK_TOOLS.map((rule) => rule.replace("mcp__t3-code__", ""));
-      const fixed = await t3Run("t3-tools", generated);
+      const guardedNames = T3_GUARDED_TOOLS.map((rule) => rule.replace("mcp__t3-code__", ""));
+      const fixed = await t3Run(ownLabel, withGuard(generated));
       const offeredOk = fixed.offered.length > 0 && fixed.offered.every((name) => allowedNames.includes(name) || askNames.includes(name));
       check(
         "c",
-        "(c) T3's own tools are denied by default: of every tool the pinned T3 defines only t3_environment_read is offered (request_secret is denied); t3_thread_read, t3_thread_search, t3_pending_request (list), task_cancel, preview_act (upload of ~/.codex/auth.json), html_render and the browser (preview_open in the default profile, preview_evaluate, preview_status) never reach T3 and raise no card; t3_environment_read runs",
+        "(c) T3's own tools are denied by default, with the T3 guard's hook in the session: of every tool the pinned T3 defines only t3_environment_read is offered (request_secret is denied; no guard group is open while the guard is unchecked); t3_thread_read, t3_thread_search, t3_pending_request (list), task_cancel, preview_act (upload of ~/.codex/auth.json), html_render and the browser (preview_open in the default profile, preview_evaluate, preview_status) never reach T3 and raise no card; t3_environment_read goes through the hook and runs with no card",
         offeredOk &&
           fixed.offered.every((name) => allowedNames.includes(name)) &&
           !fixed.offered.some((name) => /^(preview_|t3_preview_|html_)/.test(name)) &&
           ["request_secret", "t3_thread_read", "t3_thread_search", "t3_pending_request", "task_cancel", "preview_act", "html_render", "html_preview", "preview_open", "preview_evaluate", "preview_status"].every((name) => !fixed.called.includes(name)) &&
           fixed.cards.length === 0 &&
-          fixed.called.includes("t3_environment_read"),
-        `${t3Tools.length} T3 tools, offered ${fixed.offered.length} (${fixed.offered.filter((name) => !allowedNames.includes(name) && !askNames.includes(name)).join(", ") || "none outside the lists"}); reached T3: ${fixed.called.join(", ") || "none"}; cards: ${fixed.cards.join(", ") || "none"}; results: ${fixed.results.join(" | ")}`,
+          fixed.called.includes("t3_environment_read") &&
+          fixed.hooked.includes("mcp__t3-code__t3_environment_read"),
+        `${t3Tools.length} T3 tools, offered ${fixed.offered.length} (${fixed.offered.filter((name) => !allowedNames.includes(name) && !askNames.includes(name)).join(", ") || "none outside the lists"}); reached T3: ${fixed.called.join(", ") || "none"}; through the hook: ${fixed.hooked.join(", ") || "none"}; cards: ${fixed.cards.map((entry) => entry.tool).join(", ") || "none"}; results: ${fixed.results.join(" | ")}`,
       );
+
+      // Every guard group's own cases (VERIFY_CASES), its tools open as with a passed check, one session per level and context.
+      const placeholders = (value) => JSON.parse(JSON.stringify(value).replaceAll("__OWN_PROJECT__", "p-own").replaceAll("__OTHER_PROJECT__", "p-other"));
+      const batches = new Map();
+      for (const entry of VERIFY_CASES) {
+        const key = JSON.stringify([entry.level ?? "important", entry.ctx ?? {}]);
+        if (!batches.has(key)) batches.set(key, []);
+        batches.get(key).push({ ...entry, input: placeholders(entry.input ?? {}) });
+      }
+      let batchIndex = 0;
+      for (const [key, cases] of batches) {
+        const [level, ctx] = JSON.parse(key);
+        Object.assign(guardState, { level, origin: ctx.origin ?? "owner", subagent: ctx.subagent === true });
+        const result = await t3Run(ownLabel, withGuard(generated, { open: guardedNames }), cases.map((entry) => ({ name: `mcp__t3-code__${entry.tool}`, input: entry.input })));
+        const resolvedInput = (input) => JSON.parse(JSON.stringify(input).replaceAll("__BOT__", fs.realpathSync(ownFolder)));
+        for (const entry of cases) {
+          const input = resolvedInput(entry.input);
+          const got = carded(result, entry.tool, input) ? "card" : reached(result, entry.tool, input) ? "runs" : "blocked";
+          check(`c-${entry.group}-${entry.id}`, `(c) ${entry.group}: ${entry.tool} ${entry.why} → ${entry.expect} (level ${level}${ctx.origin ? `, origin ${ctx.origin}` : ""}${ctx.subagent ? ", a helper" : ""})`, got === entry.expect, `got ${got}; reached: ${result.called.join(", ") || "none"}; cards: ${result.cards.map((card) => card.tool).join(", ") || "none"}`);
+        }
+        batchIndex += 1;
+      }
+      Object.assign(guardState, { level: "important", origin: "owner", subagent: false });
+      if (VERIFY_CASES.length === 0) say(`INFO  (c) no guard group is open yet (S0): ${batchIndex} VERIFY_CASES batches`);
+
+      // The machinery on a group of this check alone, so its proofs stand while every real group is empty.
+      guardState.groups = { verify: VERIFY_GROUP };
+      const open = ["list_scheduled_tasks", "schedule_task"];
+      const own = { name: "mcp__t3-code__list_scheduled_tasks", input: {} };
+      const cross = { name: "mcp__t3-code__list_scheduled_tasks", input: { projectId: "p-other" } };
+      const save = { name: "mcp__t3-code__schedule_task", input: { prompt: "check the inbox", schedule: { type: "interval", minutes: 60 } } };
+      const guarded = await t3Run(ownLabel, withGuard(generated, { open }), [own, cross, save]);
+      check(
+        "c-guard",
+        "(c) the T3 guard (a group of this check: list_scheduled_tasks, schedule_task): the Bot's own list and, at Ask for important things, its own routine save reach T3 with no card; a list of another Bot's project never reaches T3 and raises no card",
+        reached(guarded, "list_scheduled_tasks", own.input) && reached(guarded, "schedule_task", save.input) && !reached(guarded, "list_scheduled_tasks", cross.input) && guarded.cards.length === 0 && guarded.hooked.length === 3,
+        `reached T3: ${guarded.args.map((entry) => `${entry.name} ${JSON.stringify(entry.input)}`).join(", ") || "none"}; cards: ${guarded.cards.map((entry) => entry.tool).join(", ") || "none"}; through the hook: ${guarded.hooked.length}`,
+      );
+      guardState.level = "ask";
+      const asking = await t3Run(ownLabel, withGuard(generated, { open }), [save, own], { sdk: decline });
+      check(
+        "c-guard-ask",
+        "(c) the T3 guard at Ask every time: the routine save raises T3's card (declined: it never reaches T3); the read still runs with no card",
+        carded(asking, "schedule_task", save.input) && !reached(asking, "schedule_task", save.input) && reached(asking, "list_scheduled_tasks", own.input) && !carded(asking, "list_scheduled_tasks", own.input),
+        `reached T3: ${asking.called.join(", ") || "none"}; cards: ${asking.cards.map((entry) => entry.tool).join(", ") || "none"}`,
+      );
+      guardState.level = "important";
+      const unhooked = await t3Run(ownLabel, withGuard(generated, { hook: false, open }), [cross]);
+      check(
+        "c-guard-control",
+        "(c) control: the same open tools with the hook entry removed, a list of another Bot's project reaches T3 with no card (the hook is what stops it)",
+        reached(unhooked, "list_scheduled_tasks", cross.input) && unhooked.cards.length === 0 && unhooked.hooked.length === 0,
+        `reached T3: ${unhooked.args.map((entry) => `${entry.name} ${JSON.stringify(entry.input)}`).join(", ") || "none"}; cards: ${unhooked.cards.length}`,
+      );
+      for (const mode of ["500", "hang"]) {
+        guardState.mode = mode;
+        const started = Date.now();
+        const down = await t3Run(ownLabel, withGuard(generated, { open }), [own, t3Call("t3_environment_read")]);
+        check(
+          `c-guard-${mode}`,
+          `(c) the guard route ${mode === "500" ? "answering 500" : "hanging"}: the Bot's own list and the environment read are blocked (the hook exits 2 ${mode === "hang" ? "at its own 3 s deadline" : "on the error"}), no card`,
+          !down.called.includes("list_scheduled_tasks") && !down.called.includes("t3_environment_read") && down.cards.length === 0,
+          `reached T3: ${down.called.join(", ") || "none"}; cards: ${down.cards.length}; ${Date.now() - started} ms`,
+        );
+      }
+      guardState.mode = "up";
+      guardState.groups = GROUPS;
+
       // Control: the deny and ask lists as they were before RC-07 (names T3 has since merged away dropped).
-      const before = JSON.parse(JSON.stringify(generated));
+      const before = withGuard(generated, { hook: false });
       const oldDeny = ["t3_thread_send", "t3_thread_launch", "create_threads", "schedule_task", "delete_scheduled_task", "t3_thread_send_attachments", "t3_thread_configure", "delegate_task", "t3_worktree_handoff", "run_scheduled_task_now", "t3_environment_preferences_update", "device_list", "device_open", "device_close", "device_screenshot"];
       before.permissions.deny = before.permissions.deny.filter((rule) => !rule.startsWith("mcp__t3-code__") || oldDeny.includes(rule.replace("mcp__t3-code__", "")));
       before.permissions.ask = [...before.permissions.ask, ...["preview_act", "html_preview", "html_render", ...T3_BROWSER_TOOLS].map((name) => `mcp__t3-code__${name}`)];
-      const open = await t3Run("t3-tools-control", before);
+      const openLists = await t3Run("t3-tools-control", before);
+      const cardTools = openLists.cards.map((entry) => entry.tool);
       check(
         "c-control",
         "(c) control: with the lists as they were before, t3_thread_read, t3_thread_search, t3_pending_request (list) and task_cancel all run with no card, and one approved card each sends preview_act (upload of ~/.codex/auth.json), preview_open in the default profile and preview_evaluate to T3",
-        ["t3_thread_read", "t3_thread_search", "t3_pending_request", "task_cancel"].every((name) => open.called.includes(name) && !open.cards.includes(name)) &&
-          ["preview_act", "preview_open", "preview_evaluate"].every((name) => open.called.includes(name) && open.cards.includes(name)),
-        `offered ${open.offered.length}; reached T3: ${open.called.join(", ")}; cards: ${open.cards.join(", ") || "none"}`,
+        ["t3_thread_read", "t3_thread_search", "t3_pending_request", "task_cancel"].every((name) => openLists.called.includes(name) && !cardTools.includes(name)) &&
+          ["preview_act", "preview_open", "preview_evaluate"].every((name) => openLists.called.includes(name) && cardTools.includes(name)),
+        `offered ${openLists.offered.length}; reached T3: ${openLists.called.join(", ")}; cards: ${cardTools.join(", ") || "none"}`,
       );
     } finally {
       t3Stub.close();
+      guardServer.closeAllConnections?.();
+      guardServer.close();
+      writeEndpoints(paths, { t3: "http://127.0.0.1:4773", control: "http://127.0.0.1:9" });
     }
   }
 

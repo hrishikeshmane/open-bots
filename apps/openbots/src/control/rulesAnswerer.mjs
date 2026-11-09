@@ -774,6 +774,8 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       controller?.abort();
     },
     inspect,
+    /** The live shell (Maps of its projects and threads, and its open session's reads), or null while not connected: the T3 guard's context. */
+    shell: () => (lookups === null ? null : { projects, threads, lookups }),
     /**
      * "Always allow" on a card: the rule (from the card the launcher read itself), then Allow once
      * for that card. `exact`: the bytes the user saw on the card; refused unless they are exactly

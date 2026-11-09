@@ -1,6 +1,6 @@
 // Every launcher API route's scope (docs/hld/phone-loop.md §7.6, Appendix B). The master token
-// holds every scope (on a local request only); a phone's device token holds DEVICE_SCOPES
-// (devices.mjs): all but `admin` and `device:mint`. test/devices.test.mjs fails when a route of the
+// holds every scope but `t3-guard` (MASTER_SCOPES, on a local request only); a phone's device token
+// holds DEVICE_SCOPES (devices.mjs): all but `admin`, `device:mint` and `t3-guard`. test/devices.test.mjs fails when a route of the
 // running server has no entry here, or an entry names no route.
 //
 // The rule behind the table: a phone may use Bots and answer them; it may make pushes quieter or
@@ -24,8 +24,14 @@ import { OWNER_ROUTE_SCOPES } from "./ownerApi.mjs";
 import { ROOM_ROUTE_SCOPES } from "./roomsApi.mjs";
 import { EVENT_ROUTE_SCOPES } from "../events/api.mjs";
 import { CHANNEL_ROUTE_SCOPES } from "../channels/api.mjs";
+import { GUARD_ROUTE_SCOPES, GUARD_SCOPE } from "./t3Guard/api.mjs";
 
-export const ALL_SCOPES = Object.freeze(["read", "approve", "state", "memory", "limits", "push:self", "presence", "device:self", "files", "upload", "computer", "admin", "device:mint"]);
+export const ALL_SCOPES = Object.freeze(["read", "approve", "state", "memory", "limits", "push:self", "presence", "device:self", "files", "upload", "computer", "admin", "device:mint", GUARD_SCOPE]);
+/**
+ * The master token's: every scope but the T3 guard's, which only the guard's own token holds
+ * (t3Guard/api.mjs). That token holds nothing else, and no phone or device ever holds it.
+ */
+export const MASTER_SCOPES = Object.freeze(ALL_SCOPES.filter((scope) => scope !== GUARD_SCOPE));
 
 export const ROUTE_SCOPES = Object.freeze({
   // Files in and out of a Bot folder (files.mjs FILE_ROUTE_SCOPES): a phone reads what a Bot put in
@@ -169,6 +175,8 @@ export const ROUTE_SCOPES = Object.freeze({
   // Channels (../channels/api.mjs): a phone reads them and re-arms a channel's session with the
   // link it posted; connecting, pairing, changing and disconnecting stay on the computer.
   ...CHANNEL_ROUTE_SCOPES,
+  // The T3 guard (t3Guard/api.mjs): a Claude Bot session's PreToolUse hook, with the guard's own token only.
+  ...GUARD_ROUTE_SCOPES,
 });
 
 /** The table key of a route: `METHOD /v1/a/:b/*c`. */

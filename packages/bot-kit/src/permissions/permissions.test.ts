@@ -18,6 +18,10 @@ const EXPECTED: ReadonlyArray<readonly [ActionClass, PermissionVerdict, Permissi
   ["delete", "ask", "ask", "run"],
   ["pay", "ask", "ask", "ask"],
   ["other", "ask", "ask", "run"],
+  ["routine-save", "ask", "run", "run"],
+  ["helper", "ask", "run", "run"],
+  ["page", "run", "run", "run"],
+  ["secret-card", "run", "run", "run"],
 ];
 
 describe("permissionVerdict", () => {
@@ -38,8 +42,8 @@ describe("permissionVerdict", () => {
     expect(PERMISSION_LEVELS.map((level) => permissionVerdict(level, "pay"))).toEqual(["ask", "ask", "ask"]);
   });
 
-  it("Ask every time runs only reads", () => {
-    expect(ACTION_CLASSES.filter((action) => permissionVerdict("ask", action) === "run")).toEqual(["read"]);
+  it("Ask every time runs only reads, a page in the Bot's own chat and a secret card", () => {
+    expect(ACTION_CLASSES.filter((action) => permissionVerdict("ask", action) === "run")).toEqual(["read", "page", "secret-card"]);
   });
 });
 

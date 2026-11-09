@@ -537,7 +537,7 @@ describe("control API over remote access", () => {
     for (const key of keys) assert.ok(ROUTE_SCOPES[key], `no scope for ${key}`);
     for (const key of Object.keys(ROUTE_SCOPES)) assert.ok(keys.includes(key), `stale scope entry ${key}`);
     for (const scope of Object.values(ROUTE_SCOPES)) assert.ok(ALL_SCOPES.includes(scope), scope);
-    // The phone's scopes: everything but admin and device:mint.
-    assert.deepEqual(ALL_SCOPES.filter((scope) => !DEVICE_SCOPES.includes(scope)), ["admin", "device:mint"]);
+    // The phone's scopes: everything but admin, device:mint and the T3 guard's.
+    assert.deepEqual(ALL_SCOPES.filter((scope) => !DEVICE_SCOPES.includes(scope)), ["admin", "device:mint", "t3-guard"]);
   });
 });

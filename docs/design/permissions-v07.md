@@ -39,6 +39,26 @@ Levels live in `<state>/control/permissions.json` (0600, denied to Bots). The AP
 (admin scope). Answers go to `permission-uses.jsonl` and come back through
 `GET /v1/bots/:bot/rules/uses` as `ruleId: "level:<level>"`, so the feed's "Allowed by rule" line can show them.
 
+## T3's own tools (the T3 guard)
+
+Some of T3's own tools open to Claude Bots behind the T3 guard (B-DESIGN §3). The guard is a
+PreToolUse hook the launcher writes into the bots settings, and the launcher's
+`POST /v1/t3-guard` route answers it (`apps/openbots/src/control/t3Guard/`). The route denies any
+call that would leave the Bot. It names the call's action class, and the Bot's level then runs it
+or asks with T3's own card. Four classes exist only for these tools:
+
+| Action class | What it is | Ask every time | Ask for important things | Allow everything |
+| --- | --- | --- | --- | --- |
+| `routine-save` | Create or change one of the Bot's own routines (`schedule_task`) | ask | run | run |
+| `helper` | Start a helper in the Bot's own folder (`delegate_task`) | ask | run | run |
+| `page` | Show a page in the Bot's own chat (`html_render`) | run | run | run |
+| `secret-card` | Ask the owner for a secret on a card (`request_secret`) | run | run | run |
+
+A page changes only what the Bot's own chat shows, and a secret card is itself the owner's
+consent, so both run at every level. Deleting a routine is `delete`, and listing routines or
+reading a helper's status is `read`. A guarded tool stays on the deny list until the hook is
+written and its check passes. Codex Bots have no hooks, so they never get these tools.
+
 ## Why not T3's runtime modes
 
 T3 has `approval-required`, `auto-accept-edits`, `auto` and `full-access`, and we still run Bot

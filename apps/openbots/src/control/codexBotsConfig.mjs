@@ -22,7 +22,7 @@ import * as path from "node:path";
 
 import { canonicalPath, isShebangScript, wrappedNativeBinary } from "../paths.mjs";
 import { botFolderPaths, botFolderTempDirs, projectsTempDir } from "./bots.mjs";
-import { PERSONA_FILES, PROTECTED_DIRS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS } from "./botsSettings.mjs";
+import { PERSONA_FILES, PROTECTED_DIRS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "./botsSettings.mjs";
 import { joinEntries, renderToml, splitToml, tomlString } from "./codexToml.mjs";
 import { codexNativeNamed, codexNativeNote, codexNativeOverride, codexNativeResolution, codexVerifyStatus } from "./codexVerify.mjs";
 import { executorDenyPaths } from "./executor.mjs";
@@ -63,21 +63,24 @@ export const T3_MCP_PLACEHOLDER_URL = "http://127.0.0.1:9/mcp";
 
 const T3_PREFIX = "mcp__t3-code__";
 const bare = (rule) => (rule.startsWith(T3_PREFIX) ? rule.slice(T3_PREFIX.length) : rule);
-/** T3's tools no Bot may call (claude-bots: permissions.deny): removed from the session. */
-export const T3_CODEX_DISABLED_TOOLS = Object.freeze(T3_DENIED_TOOLS.map(bare));
-/** T3's tools claude-bots asks for; they stay on the default `prompt`. */
-export const T3_CODEX_ASK_TOOLS = Object.freeze(T3_ASK_TOOLS.map(bare));
 /**
- * T3's tools that run without a card: exactly claude-bots' T3_ALLOWED_TOOLS (t3_environment_read).
- * T3's tools are deny-by-default for Bots.
+ * Codex Bots keep their own T3 lists, never derived from claude-bots' allow and ask lists: Codex
+ * has no hooks, so nothing the T3 guard opens for Claude Bots (t3Guard/index.mjs) reaches a Codex
+ * Bot. The one T3 tool that runs without a card: the environment read (links are off).
  */
-export const T3_CODEX_APPROVED_TOOLS = Object.freeze(T3_ALLOWED_TOOLS.map(bare));
+export const T3_CODEX_APPROVED_TOOLS = Object.freeze(["t3_environment_read"]);
+/** T3 tools that ask on a Codex Bot (the default `prompt`): none. */
+export const T3_CODEX_ASK_TOOLS = Object.freeze([]);
 /**
  * The only T3 tools a Codex Bot is offered (`enabled_tools`): the approved ones and the ones that
  * ask. Anything else T3 defines, a tool a T3 bump adds included, is not offered at all (stricter
  * than claude-bots, where `test/t3Tools.test.mjs` has to classify every new tool first).
  */
 export const T3_CODEX_ENABLED_TOOLS = Object.freeze([...T3_CODEX_APPROVED_TOOLS, ...T3_CODEX_ASK_TOOLS]);
+/** Every other T3 tool claude-bots classifies, guarded ones included: removed from the session. */
+export const T3_CODEX_DISABLED_TOOLS = Object.freeze(
+  [...new Set([...T3_DENIED_TOOLS, ...T3_GUARDED_TOOLS, ...T3_ASK_TOOLS, ...T3_ALLOWED_TOOLS].map(bare))].filter((name) => !T3_CODEX_ENABLED_TOOLS.includes(name)),
+);
 
 /**
  * Codex features turned off for Bots (docs/hld/codex-bots.md §5.2 and Fable round 1 item 7):

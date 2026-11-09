@@ -21,6 +21,12 @@ open` again") and, once the pairing succeeds, saves the token for that server (`
 a token is used only while its server is active, and Forget drops it. Rotate: delete the file,
 restart, pair again.
 
+The T3 guard's hook (`control/t3GuardHook.mjs`, run by every claude-bots session on each
+`mcp__t3-code__*` call) presents a token of its own, `<state>/control/t3-guard-token` (0600).
+It holds the `t3-guard` scope and nothing else: only `POST /v1/t3-guard`, never from a browser or
+a remote request. The master token can't use that route, and no phone or device ever holds the
+scope (`control/t3Guard/api.mjs`).
+
 ### Loopback only
 
 Bound to 127.0.0.1, loopback peers, `Host` must be the loopback address

@@ -7,6 +7,8 @@
 //                                                     port; no bearer, no browsers (challenge.mjs: the CLI checks
 //                                                     a port is this install's without sending the token)
 //   GET    /v1/bots-provider                           BotsProviderInfo
+//   POST   /v1/t3-guard                                one T3 tool call of a Claude Bot session, from the T3 guard's
+//                                                     hook with its own token (t3Guard/api.mjs): { decision, reason }
 //   POST   /v1/bots-provider/ensure                    create the bots CLAUDE_CONFIG_DIR, (re)write settings.json;
 //                                                     then untouched Bots' AGENTS.md brought up to date (personaRefresh.mjs)
 //   PUT    /v1/bots-provider/ask-rules   {rules}       managed connector ask rules (user rules stay)
@@ -126,7 +128,8 @@ import { editGrantCheck } from "./editGrant.mjs";
 
 /** codex-bots' config is ensured again this often while the launcher runs (new credentials get denied). */
 export const CODEX_ENSURE_EVERY_MS = 12 * 60 * 1000;
-import { botsProviderInfo, ensureBotsSettings, lastProbeFailed, uncoveredBotFolders } from "./botsSettings.mjs";
+import { botsProviderInfo, ensureBotsSettings, lastProbeFailed, T3_ALLOWED_TOOLS, uncoveredBotFolders } from "./botsSettings.mjs";
+import { createT3Guard, ensureGuardToken, GUARD_SCOPES, MAX_HOOK_INPUT_BYTES, probeT3Guard, t3GuardInstall } from "./t3Guard/api.mjs";
 import { loadPersonaKit } from "../limits/kit.mjs";
 import { refreshAgentsFiles } from "./personaRefresh.mjs";
 import { assertManagedRoots } from "./config.mjs";
@@ -170,7 +173,7 @@ import { activeRemote, remoteUrls, turnRemoteOff } from "../remote/config.mjs";
 import { isRemoteRequest, ownerRefusal, remoteAuthority } from "../remote/requests.mjs";
 import { createDevices } from "./devices.mjs";
 import { createTickets, TICKET_REFUSALS } from "./tickets.mjs";
-import { ALL_SCOPES, LOCAL_ONLY_MESSAGE, routeKey, scopeOf } from "./scopes.mjs";
+import { LOCAL_ONLY_MESSAGE, MASTER_SCOPES, routeKey, scopeOf } from "./scopes.mjs";
 import { assertDeviceStateChange } from "./stateScope.mjs";
 import { eventsRoutes } from "../events/api.mjs";
 import { channelsRoutes } from "../channels/api.mjs";
@@ -406,6 +409,9 @@ export async function startControlServer({
   const presence = createPresence({ onChange: (watching) => notifier?.presence?.(watching), ...(Number.isInteger(paths.devPresenceIdleMs) ? { idleLimitMs: paths.devPresenceIdleMs } : {}) });
   const token = readControlToken(paths.controlDir);
   if (!token) throw new Error(`no control token in ${paths.controlDir}; run \`openbots start\``);
+  // The T3 guard's hook presents its own token (t3Guard/api.mjs): the `t3-guard` scope and nothing else.
+  const guardToken = ensureGuardToken(paths.controlDir);
+  const t3Guard = createT3Guard({ paths, shell: () => rulesAnswerer?.shell?.() ?? null, allowed: T3_ALLOWED_TOOLS.map((rule) => rule.replace("mcp__t3-code__", "")), log });
   /** A device's push subscriptions and server sessions go with it (revoke, or 60 days unseen). */
   const forgetDevice = (device) => {
     try {
@@ -450,7 +456,17 @@ export async function startControlServer({
    * on it). `probe: null` skips the check (no stale verdict is kept either): T3 is still starting.
    */
   const ensure = async (options = {}, { probe } = {}) =>
-    ensureBotsSettings(paths, { ...options, t3Probe: probe === null ? null : (probe ?? (await probeT3(readEndpoints(paths).t3))) });
+    ensureBotsSettings(paths, { ...options, t3Probe: probe === null ? null : (probe ?? (await probeT3(readEndpoints(paths).t3))), t3GuardProbe: await guardProbe() });
+  /**
+   * The T3 guard's check (t3Guard/api.mjs probeT3Guard), once this API listens: null before (no
+   * guarded tool opens); undefined (the last verdict kept) when the hook names another control API
+   * than this one (a sidecar, a test server), so only the API the hook reaches judges it.
+   */
+  const guardProbe = async () => {
+    if (boundPort === null) return null;
+    if (readEndpoints(paths).control !== `http://127.0.0.1:${boundPort}`) return undefined;
+    return probeT3Guard(t3GuardInstall(paths).hook);
+  };
   /**
    * On ensure: every untouched Bot's AGENTS.md brought up to date with this launcher's rules
    * (personaRefresh.mjs), then its quiet sessions restarted so the next turn reads it. `restart:
@@ -644,6 +660,8 @@ export async function startControlServer({
       if (topics === null) throw new GuardError(400, `topic: 1 to ${MAX_TOPICS} GET paths under /v1/`);
       return eventsStream(launcherStream, topics, context, { alive: context.alive });
     }],
+    // The T3 guard (t3Guard/api.mjs): a Claude Bot session's PreToolUse hook asks about one T3 tool call.
+    ["POST", ["v1", "t3-guard"], async (request) => t3Guard.handle(await readJson(request, MAX_HOOK_INPUT_BYTES))],
     // t3StartedAt: when the supervisor last started T3 (ISO), so bot-web can tell requests a
     // restart cut off (T3 cancels them as its sessions close, just before) from other ends.
     ["GET", ["v1", "health"], () => ({ ok: true, api: CONTROL_API_VERSION, launcher: launcherVersion, t3Version: t3Version ?? null, dev: Boolean(dev), t3StartedAt: t3StartedAt() ?? null })],
@@ -968,7 +986,7 @@ export async function startControlServer({
     }],
     ["GET", ["v1", "devices", "self"], (_request, _params, context) => {
       const { record } = activeRemote(paths.controlDir);
-      if (context.device === null) return { device: null, scopes: [...ALL_SCOPES], local: !context.remote, remote: record === null ? null : remoteUrls(record) };
+      if (context.device === null) return { device: null, scopes: [...MASTER_SCOPES], local: !context.remote, remote: record === null ? null : remoteUrls(record) };
       const since = Date.parse(context.device.renewedAt ?? context.device.createdAt);
       return { device: context.device, scopes: context.device.scopes, local: false, remote: record === null ? null : remoteUrls(record), renewDueAt: new Date(since + DEVICE_RENEW_AFTER_MS).toISOString() };
     }],
@@ -1198,6 +1216,7 @@ export async function startControlServer({
       const auth = String(request.headers.authorization ?? "");
       const presented = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
       let device = null;
+      let guardCaller = false;
       if (presented.startsWith("obd_")) {
         device = registry.authenticate(presented);
         // One origin (the router): a same-origin GET carries no Origin. The browser's own
@@ -1216,13 +1235,15 @@ export async function startControlServer({
         registry.touch(device.id);
       } else {
         if (isRemote) return send(response, 403, { error: "This token works only on your computer.", code: "local_only" }, cors);
-        if (!tokenMatches(token, presented)) return send(response, 401, { error: "missing or wrong bearer token" }, { ...cors, "www-authenticate": "Bearer" });
+        guardCaller = tokenMatches(guardToken, presented);
+        if (!guardCaller && !tokenMatches(token, presented)) return send(response, 401, { error: "missing or wrong bearer token" }, { ...cors, "www-authenticate": "Bearer" });
+        if (guardCaller && origin !== undefined) return send(response, 403, { error: "not for browsers" });
       }
       const segments = splitPath(request.url);
       const route = match(request.method, segments);
       if (route === null) return send(response, 404, { error: "not found" }, cors);
       if (route === "method") return send(response, 405, { error: "method not allowed" }, cors);
-      const scopes = device === null ? ALL_SCOPES : device.scopes;
+      const scopes = device !== null ? device.scopes : guardCaller ? GUARD_SCOPES : MASTER_SCOPES;
       // Every route has a scope (scopes.mjs); none means refused (fail closed).
       if (route.scope === null || !scopes.includes(route.scope)) return send(response, 403, { error: LOCAL_ONLY_MESSAGE, code: "local_only", scope: route.scope }, cors);
       // `alive`: whether this credential still signs in (a stream ends once a phone is revoked).
@@ -1298,6 +1319,16 @@ export async function startControlServer({
   const bound = server.address().port;
   boundPort = bound;
   allowedHosts = new Set([`127.0.0.1:${bound}`, `localhost:${bound}`, `[::1]:${bound}`]);
+  // The T3 guard can be checked only now that this API answers: its tools open on a pass (T3's verdict kept as it is).
+  if (ensureOnStart && fs.existsSync(paths.claudeBotsDir)) {
+    void (async () => {
+      try {
+        ensureBotsSettings(paths, { t3GuardProbe: await guardProbe() });
+      } catch (error) {
+        onError(error);
+      }
+    })();
+  }
   /** Every route's scope-table key (test/scopes.test.mjs checks each has a scope). */
   server.routeKeys = () => routes.map(([method, pattern]) => routeKey(method, pattern));
   /**

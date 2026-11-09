@@ -411,6 +411,8 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
     const shell = shells.get(folder) ?? null;
     if (existing.value === null && denies.length === 0 && temp.sandboxDirs.length === 0 && seat.sandboxRead.length === 0 && shell === null) continue;
     const next = existing.value === null ? {} : structuredClone(existing.value);
+    // A project's disableAllHooks turns the bots settings' T3 guard hook off (measured on 2.1.319): never here.
+    delete next.disableAllHooks;
     const permissions = isRecord(next.permissions) ? next.permissions : {};
     const kept = (Array.isArray(permissions.deny) ? permissions.deny : []).filter((rule) => !ownRule(rule));
     permissions.deny = [...kept, ...denies];

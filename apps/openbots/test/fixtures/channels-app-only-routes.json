@@ -147,5 +147,6 @@
  "PUT /v1/routines/clock/:task",
  "GET /v1/permissions",
  "PUT /v1/permissions",
- "GET /v1/stream"
+ "GET /v1/stream",
+ "POST /v1/t3-guard"
 ]
