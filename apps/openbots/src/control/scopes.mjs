@@ -84,6 +84,8 @@ export const ROUTE_SCOPES = Object.freeze({
   "POST /v1/executor/held/release": "admin",
   "GET /v1/connectors": "read",
   "POST /v1/connectors/refresh": "admin",
+  // Turning a tool back on widens what Bots can do: on the computer only, like a grant.
+  "PUT /v1/connectors/tools-off": "admin",
   "GET /v1/connectors/:bot": "read",
   "DELETE /v1/connectors/:bot": "admin",
   "PUT /v1/connectors/:bot/grants": "admin",

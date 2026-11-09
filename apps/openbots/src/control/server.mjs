@@ -43,6 +43,7 @@
 //   POST   /v1/executor/held/release {slug}            a held-back slug (appQuarantine.mjs) back, once Executor no longer has that app
 //   GET    /v1/connectors                              every Bot's grant and install state
 //   POST   /v1/connectors/refresh {app?}               regenerate installed Bots (grants.mjs)
+//   PUT    /v1/connectors/tools-off {slug,off}         an app's tools off for every Bot; its Bots regenerated
 //   GET    /v1/connectors/:botId                       { allowlist, manifest, bundle: [{name,size}] }
 //   DELETE /v1/connectors/:botId                       revoke: .mcp.json entry, bundle, state; rules recomputed
 //   PUT    /v1/connectors/:botId/grants  {version:1,apps}  apply a grant end to end (PUT …/allowlist is the same)
@@ -779,6 +780,7 @@ export async function startControlServer({
       const body = await readJson(request);
       return Grants.refreshGrants(paths, typeof body?.app === "string" ? { app: body.app } : {}, { dev: paths.dev });
     }],
+    ["PUT", ["v1", "connectors", "tools-off"], async (request) => Grants.setToolsOff(paths, await readJson(request), { dev: paths.dev })],
     ["GET", ["v1", "connectors", ":bot"], (_request, params) => Connectors.connectorsState(paths.connectorsDir, params.bot)],
     ["DELETE", ["v1", "connectors", ":bot"], (_request, params) => Grants.revokeAll(paths, params.bot)],
     ["PUT", ["v1", "connectors", ":bot", "grants"], async (request, params) => {

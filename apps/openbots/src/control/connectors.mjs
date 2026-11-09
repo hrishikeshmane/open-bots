@@ -3,6 +3,9 @@
 //   <state>/connectors/<botId>/allowlist.json   the Bot's apps and class ceilings
 //   <state>/connectors/<botId>/manifest.json    what bot-web renders draft cards from
 //   <state>/connectors/<botId>/bundle/<file>    `connectors-mcp rules --out` output
+//   <state>/connectors/<botId>/overrides.json   connectors-mcp `--overrides`: the tools turned off
+//                                               for this Bot and for every Bot (`deny` rules)
+//   <state>/connectors/tools-off.json           tools turned off on an app's page, for every Bot
 // Bot ids and app entries follow packages/connectors-mcp/src/scope.ts.
 import * as fs from "node:fs";
 
@@ -13,6 +16,9 @@ const APP_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const ACCOUNT_ID = /^[A-Za-z0-9_-]{1,128}$/;
 export const TOOL_CLASSES = ["read", "write", "outbound", "destructive", "financial"];
 const MAX_APPS = 64;
+/** Tools turned off per app: Executor's own tool names (`users.messages.send`). */
+const MAX_TOOLS_OFF = 2000;
+export const TOOLS_OFF_FILE = "tools-off.json";
 export const MAX_JSON_BYTES = 256 * 1024;
 export const MAX_BUNDLE_FILE_BYTES = 4 * 1024 * 1024;
 
@@ -21,7 +27,22 @@ export function assertBotId(botId) {
   return botId;
 }
 
-/** `{ version: 1, apps: [{ slug, account?, classes }] }`, the structured form of connectors-mcp `--apps`. */
+/**
+ * Executor tool names turned off, sorted and unique. A `*` would be a glob in connectors-mcp's
+ * override `match` (`<app>/<tool>`), so a name with one cannot be turned off by name.
+ */
+export function validateToolsOff(value, slug) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_TOOLS_OFF) throw new GuardError(400, `off for ${slug} must be a list of at most ${MAX_TOOLS_OFF} tool names`);
+  for (const name of value) {
+    if (typeof name !== "string" || name.length === 0 || name.length > 256 || name.includes("*") || /[\u0000-\u001f]/.test(name)) {
+      throw new GuardError(400, `invalid tool name for ${slug}: ${JSON.stringify(String(name).slice(0, 64))}`);
+    }
+  }
+  return [...new Set(value)].sort();
+}
+
+/** `{ version: 1, apps: [{ slug, account?, classes, off? }] }`, the structured form of connectors-mcp `--apps` (plus the tools turned off). */
 export function validateAllowlist(value) {
   if (value === null || typeof value !== "object" || value.version !== 1 || !Array.isArray(value.apps)) {
     throw new GuardError(400, "allowlist must be { version: 1, apps: [...] }");
@@ -30,7 +51,7 @@ export function validateAllowlist(value) {
   const seen = new Set();
   const apps = value.apps.map((app) => {
     if (app === null || typeof app !== "object") throw new GuardError(400, "invalid app entry");
-    const { slug, account, classes } = app;
+    const { slug, account, classes, off } = app;
     if (typeof slug !== "string" || !APP_SLUG.test(slug) || TOOL_CLASSES.includes(slug)) throw new GuardError(400, `invalid app slug ${String(slug).slice(0, 64)}`);
     if (seen.has(slug)) throw new GuardError(400, `app ${slug} is listed twice`);
     seen.add(slug);
@@ -39,7 +60,8 @@ export function validateAllowlist(value) {
       throw new GuardError(400, `classes for ${slug} must be a non-empty subset of ${TOOL_CLASSES.join(", ")}`);
     }
     const sorted = TOOL_CLASSES.filter((cls) => classes.includes(cls));
-    return account === undefined ? { slug, classes: sorted } : { slug, account, classes: sorted };
+    const tools = validateToolsOff(off, slug);
+    return { slug, ...(account === undefined ? {} : { account }), classes: sorted, ...(tools.length === 0 ? {} : { off: tools }) };
   });
   return { version: 1, apps };
 }
@@ -62,6 +84,46 @@ export function connectorsState(connectorsDir, botId) {
     manifest: readJsonFile(connectorsDir, [botId, "manifest.json"]),
     bundle: listManaged(connectorsDir, [botId, "bundle"]),
   };
+}
+
+/** `tools-off.json`: `{ version: 1, apps: { <slug>: [<tool>, …] } }`, the tools turned off for every Bot. */
+export function readToolsOff(connectorsDir) {
+  const value = readJsonFile(connectorsDir, [TOOLS_OFF_FILE]);
+  if (value === null) return { version: 1, apps: {} };
+  if (value?.version !== 1 || value.apps === null || typeof value.apps !== "object" || Array.isArray(value.apps)) throw new GuardError(500, `${TOOLS_OFF_FILE} is not a tools-off record`);
+  const apps = {};
+  for (const [slug, off] of Object.entries(value.apps)) {
+    if (!APP_SLUG.test(slug)) throw new GuardError(500, `${TOOLS_OFF_FILE} names an invalid app slug`);
+    const tools = validateToolsOff(off, slug);
+    if (tools.length > 0) apps[slug] = tools;
+  }
+  return { version: 1, apps };
+}
+
+/** Sets one app's tools turned off for every Bot (an empty list turns them all back on). */
+export function writeToolsOff(connectorsDir, slug, off) {
+  if (typeof slug !== "string" || !APP_SLUG.test(slug) || TOOL_CLASSES.includes(slug)) throw new GuardError(400, `invalid app slug ${String(slug).slice(0, 64)}`);
+  const tools = validateToolsOff(off, slug);
+  const { apps } = readToolsOff(connectorsDir);
+  if (tools.length > 0) apps[slug] = tools;
+  else delete apps[slug];
+  writeManaged(connectorsDir, [TOOLS_OFF_FILE], `${JSON.stringify({ version: 1, apps }, null, 2)}\n`);
+  return tools;
+}
+
+/**
+ * connectors-mcp's overrides for one Bot's grant: a `deny` rule per tool turned off, for every
+ * Bot (`toolsOff`) or for this Bot (the grant's `off`). A denied tool is never listed to the Bot
+ * and its name is denied in the generated rules (connectors-mcp catalog.ts `override:deny`).
+ */
+export function grantOverrides(allowlist, toolsOff) {
+  const rules = [];
+  for (const app of allowlist.apps) {
+    const everyBot = new Set(toolsOff.apps[app.slug] ?? []);
+    for (const tool of everyBot) rules.push({ match: `${app.slug}/${tool}`, deny: true, note: "off for every Bot" });
+    for (const tool of app.off ?? []) if (!everyBot.has(tool)) rules.push({ match: `${app.slug}/${tool}`, deny: true, note: "off for this Bot" });
+  }
+  return { version: 1, rules };
 }
 
 export function putAllowlist(connectorsDir, botId, value) {

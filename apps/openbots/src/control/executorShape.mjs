@@ -1,4 +1,4 @@
-// Executor's app and account shapes (executor@2.0.0-beta.18, read on the owner's runtime and in its
+// Executor's app and account shapes (executor@2.0.0-beta.37, read on a real runtime and in its
 // bundled contracts) as OpenBots shows them. Pure, so the mapping is tested without Executor.
 //
 //   requirementView(name, req)   a requirement's provider, cardinality and sign-in methods; a
@@ -133,13 +133,16 @@ export function requirementView(name, req) {
 }
 
 /** An installed app's details beyond what connectors-mcp catalogues: requirements, icons, where it came from. */
+/** The app's active version: `activeVersion` after beta.18, `activeDeployment` the legacy key Executor still sends. */
+const activeVersion = (app) => app?.activeVersion ?? app?.activeDeployment ?? null;
+
 export function appDetailView(app) {
   const accounts = isRecord(app?.requirements?.accounts) ? app.requirements.accounts : {};
   return {
     requirements: Object.fromEntries(Object.entries(accounts).map(([name, req]) => [name, requirementView(name, req)])),
     icons: appIcons(app?.requirements?.icons),
     copiedFrom: typeof app?.copiedFrom?.name === "string" ? app.copiedFrom.name : null,
-    deployed: app?.activeDeployment !== null && app?.activeDeployment !== undefined,
+    deployed: activeVersion(app) !== null,
   };
 }
 
@@ -162,14 +165,14 @@ export function accountView(account, appId = null) {
 
 /**
  * What one app is right now (research 22 §5), from Executor's overview (`/dashboard/api/overview`
- * or a live snapshot): `not_deployed` (no active deployment), `no_sign_in` (it needs no account),
+ * or a live snapshot): `not_deployed` (no active version), `no_sign_in` (it needs no account),
  * `not_signed_in` (a requirement with no linked account), `signed_out` (a linked account Executor
  * says needs reconnecting, or whose last check the service rejected), `down` (the service didn't
  * answer the check), else `connected`.
  */
 export function appStatus(app, overview) {
   if (!isRecord(app)) return "not_deployed";
-  if (app.activeDeployment === null || app.activeDeployment === undefined) return "not_deployed";
+  if (activeVersion(app) === null) return "not_deployed";
   const requirements = isRecord(app.requirements?.accounts) ? Object.keys(app.requirements.accounts) : [];
   if (requirements.length === 0) return "no_sign_in";
   const linked = (Array.isArray(overview?.links) ? overview.links : []).filter((link) => link?.app === app.id).map((link) => link.account);

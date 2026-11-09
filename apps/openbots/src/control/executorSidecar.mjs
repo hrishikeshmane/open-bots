@@ -94,7 +94,7 @@ export function sidecarStatus(paths, config = null) {
 }
 
 /**
- * Where the managed Executor reads its keys. Executor (2.0.0-beta.18) keeps them in
+ * Where the managed Executor reads its keys. Executor (2.0.0-beta.18 to beta.37) keeps them in
  * `<data>/keys.json` (0600) when told `EXECUTOR_KEY_STORAGE=file`, or when a new data dir
  * already holds one; its `installation.json` records the choice (`file`, `external` = keys in
  * the environment, `ready` = OS keychain) and it never switches on its own.

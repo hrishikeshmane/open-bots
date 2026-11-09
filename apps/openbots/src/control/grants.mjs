@@ -29,6 +29,10 @@
 //     manifest gone and refuses every call from then on (rules_changed).
 //   POST /v1/connectors/refresh { app? }  regenerate every installed Bot (granted that app),
 //     e.g. after an account was connected or disconnected.
+//   PUT /v1/connectors/tools-off { slug, off }  the app's tools turned off for every Bot
+//     (tools-off.json), then every installed Bot granted it regenerated. A grant's own `off`
+//     turns tools off for that Bot. Both reach the adapter as connectors-mcp `--overrides` deny
+//     rules (<botId>/overrides.json): an off tool is not listed to the Bot at all.
 //   GET /v1/connectors/:botId/audit?limit=N  the adapter's JSONL audit, newest first (a revoked Bot: its newest archive).
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
@@ -40,14 +44,17 @@ import {
   assertBotId,
   connectorBotIds,
   getAllowlist,
+  grantOverrides,
   installedApps,
   INSTALLED_FILE,
   NON_READ,
   readInstalled,
+  readToolsOff,
   removeConnectors,
   TOOL_CLASSES,
   validateAllowlist,
   writeInstalled,
+  writeToolsOff,
 } from "./connectors.mjs";
 import { quarantineViolation, withoutQuarantined } from "./appQuarantine.mjs";
 import { auditChainStatus, moveHeadsToArchive, recordAuditHeads } from "./auditChain.mjs";
@@ -60,6 +67,7 @@ export const CONNECTOR_INSTANCES = Object.freeze({ prod: ["claude-bots"], dev: [
 export const DENIED_CLASSES_V1 = ["financial"];
 const BUNDLE = "bundle";
 const AUDIT_FILE = "audit.jsonl";
+const OVERRIDES_FILE = "overrides.json";
 const MAX_AUDIT_TAIL = 512 * 1024;
 const MAX_AUDIT_LIMIT = 500;
 const FORMATTED = (apps) => apps.map((app) => `${app.slug}${app.account === undefined ? "" : `@${app.account}`}:${app.classes.join("+")}`).join(",");
@@ -114,6 +122,7 @@ const dirsOf = (paths, botId) => ({
   dir: path.join(paths.connectorsDir, botId),
   bundle: path.join(paths.connectorsDir, botId, BUNDLE),
   audit: path.join(paths.connectorsDir, botId, AUDIT_FILE),
+  overrides: path.join(paths.connectorsDir, botId, OVERRIDES_FILE),
 });
 
 /** The connectors entry this launcher generates for a Bot: the only one it installs. */
@@ -132,6 +141,7 @@ export function expectedEntry(paths, config, { botId, folder, apps, snapshot }) 
       CONNECTORS_RULES_MANIFEST: path.join(dirs.bundle, "manifest.json"),
       CONNECTORS_RULES_SNAPSHOT: snapshot,
       CONNECTORS_CLAUDE_SETTINGS: path.join(paths.claudeBotsDir, "settings.json"),
+      CONNECTORS_OVERRIDES_FILE: dirs.overrides,
     },
   };
 }
@@ -250,6 +260,8 @@ async function applyUnlocked(paths, botId, allowlist, { dev }) {
   // refresh re-applies), the manifest, the Bot's .mcp.json and install record are written
   // after; a failure puts the previous bundle back, so a running adapter keeps its grant.
   const previous = snapshotBundle(paths, botId);
+  const previousOverrides = readManaged(paths.connectorsDir, [botId, OVERRIDES_FILE], { maxBytes: 4 * 1024 * 1024 });
+  writeManaged(paths.connectorsDir, [botId, OVERRIDES_FILE], `${JSON.stringify(grantOverrides(allowlist, readToolsOff(paths.connectorsDir)), null, 2)}\n`);
   let bundle;
   let expected;
   let installed;
@@ -268,6 +280,8 @@ async function applyUnlocked(paths, botId, allowlist, { dev }) {
         dirs.audit,
         "--claude-settings",
         path.join(paths.claudeBotsDir, "settings.json"),
+        "--overrides",
+        dirs.overrides,
         "--out",
         dirs.bundle,
       ],
@@ -284,8 +298,11 @@ async function applyUnlocked(paths, botId, allowlist, { dev }) {
     if ([expected.command, ...expected.args].some((part) => part.includes("$"))) throw new GuardError(409, "a path in the connectors command line contains '$'; refusing to install it");
     installed = writeBotMcpConnectors(paths, botId, { type: "stdio", command: expected.command, args: expected.args, env: expected.env });
   } catch (error) {
-    if (hadState) restoreBundle(paths, botId, previous);
-    else removeConnectors(paths.connectorsDir, botId);
+    if (hadState) {
+      restoreBundle(paths, botId, previous);
+      if (previousOverrides === null) removeManaged(paths.connectorsDir, [botId, OVERRIDES_FILE]);
+      else writeManaged(paths.connectorsDir, [botId, OVERRIDES_FILE], previousOverrides);
+    } else removeConnectors(paths.connectorsDir, botId);
     throw error;
   }
   const entry = { type: "stdio", command: expected.command, args: expected.args, env: expected.env };
@@ -417,6 +434,20 @@ export async function refreshGrants(paths, { app } = {}, { dev = false } = {}) {
   return { refreshed, failed };
 }
 
+/**
+ * PUT /v1/connectors/tools-off { slug, off }: the app's tools turned off for every Bot, then
+ * every installed Bot granted the app regenerated (its sessions get the new list; a running one
+ * is refused from its next call, rules_changed).
+ */
+export async function setToolsOff(paths, value, { dev = false } = {}) {
+  if (!isRecord(value)) throw new GuardError(400, "expected { slug, off: [tool names] }");
+  ensureRoot(paths.connectorsDir);
+  // One write at a time (two apps' pages saving at once); the key is no Bot id (it has a dot).
+  const off = await serialized("tools-off.json", () => writeToolsOff(paths.connectorsDir, value.slug, value.off ?? []));
+  const { refreshed, failed } = await refreshGrants(paths, { app: value.slug }, { dev });
+  return { slug: value.slug, off, refreshed, failed };
+}
+
 /** Every Bot's grant and install state, for Connect apps ("which Bots use each"). */
 export function connectorsOverview(paths) {
   const bots = [];
@@ -443,6 +474,8 @@ export function connectorsOverview(paths) {
   }
   return {
     bots,
+    /** Tools turned off for every Bot, by app slug (PUT /v1/connectors/tools-off). */
+    toolsOff: readToolsOff(paths.connectorsDir).apps,
     /** Whether a grant may write, send or delete now; `warning` is the line every acting-grant surface shows. */
     // `available` and `required` tell the remedy apart: install bwrap/socat, or require the sandbox again.
     policy: {

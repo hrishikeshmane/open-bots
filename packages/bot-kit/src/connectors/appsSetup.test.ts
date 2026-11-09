@@ -7,7 +7,7 @@ const status = (patch: Partial<ExecutorStatus> = {}): ExecutorStatus => ({
   configured: true,
   mode: "managed",
   url: "http://127.0.0.1:4312",
-  version: "2.0.0-beta.18",
+  version: "2.0.0-beta.37",
   reachable: true,
   error: null,
   keyFile: null,

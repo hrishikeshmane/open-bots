@@ -1,7 +1,7 @@
 /**
  * ConnectorBackend over Executor v2's local HTTP API (`executor serve`, loopback, bearer key).
  *
- * Contract source: Executor `packages/sdk/src/contracts/{tools,apps}.ts` at `executor@2.0.0-beta.18`.
+ * Contract source: Executor `packages/sdk/src/contracts/{tools,apps}.ts` at `executor@2.0.0-beta.37`.
  * Only four endpoints are reachable from this client; every other path, including the whole
  * management surface (deploy, accounts, OAuth clients, schedules, webhooks…), is refused before a
  * request is built. The bearer key is read from a file and kept in a private field; it is never
@@ -136,7 +136,8 @@ const parseApp = (raw: unknown): BackendApp | undefined => {
     slug,
     name: str(raw.name) ?? slug,
     owner: str(raw.owner) ?? "",
-    deployed: raw.activeDeployment !== null && raw.activeDeployment !== undefined,
+    // `activeVersion` after beta.18 (deployments became versions); `activeDeployment` is the legacy key Executor still sends.
+    deployed: (raw.activeVersion ?? raw.activeDeployment ?? null) !== null,
     requirements,
   };
 };
@@ -295,7 +296,7 @@ export class ExecutorBackend implements ConnectorBackend {
   async callTool(request: CallRequest): Promise<CallOutcome> {
     const body = await this.#request("POST", "/v1/tools/call", {
       // No `accounts`: Executor resolves the accounts linked to the app; callers never choose them.
-      // No `deployment`: run the active deployment the catalog was listed from.
+      // No `version`: run the active version the catalog was listed from.
       body: { app: request.appId, tool: request.tool, kind: request.kind, input: request.input },
       ...(request.signal ? { signal: request.signal } : {}),
     });

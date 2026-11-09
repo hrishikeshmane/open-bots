@@ -25,7 +25,7 @@ const DEV_ROOT = process.env.DEV_ROOT ?? join(homedir(), "opne-bots-dev", "execu
 const EXECUTOR_URL = process.env.EXECUTOR_URL ?? "http://127.0.0.1:4399";
 const KEY_FILE = process.env.EXECUTOR_KEY_FILE ?? join(DEV_ROOT, "secrets", "api.key");
 const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
-const APPS_VERSION = process.env.APPS_VERSION ?? "0.0.1-beta.91";
+const APPS_VERSION = process.env.APPS_VERSION ?? "0.0.1-beta.120";
 
 const results: { check: string; ok: boolean; detail?: string }[] = [];
 const check = (name: string, ok: boolean, detail?: string) => {
@@ -259,9 +259,15 @@ const main = async () => {
     await codexClient.close();
 
     const auditLines = readFileSync(audit, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    // An acting call writes an intent line before it is sent, then its outcome (audit.ts).
+    const outcomes = auditLines.filter((l) => l.phase !== "intent");
+    const intents = auditLines.filter((l) => l.phase === "intent");
     check(
-      "audit: one JSONL line per call with bot/tool/class/hash/decision/result",
-      auditLines.length === 8 && auditLines.every((l) => l.bot === "e2e" && l.inputHash?.startsWith("sha256:") && l.decision && l.result),
+      "audit: one outcome line per call with bot/tool/class/hash/decision/result, an intent before each acting call",
+      outcomes.length === 8 &&
+        auditLines.every((l) => l.bot === "e2e" && l.inputHash?.startsWith("sha256:") && l.decision && l.result) &&
+        intents.length > 0 &&
+        intents.every((i) => outcomes.some((o) => o.callId === i.callId)),
       auditLines.map((l) => `${l.tool}:${l.decision}/${l.result}${l.backendApproval ? `/${l.backendApproval}` : ""}`).join(", "),
     );
     check("audit never contains inputs", !readFileSync(audit, "utf8").includes("pat@example.com"));

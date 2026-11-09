@@ -16,7 +16,7 @@ The connectors adapter is a small stdio MCP server the agent CLI launches per Bo
 - **Claude only.** Connectors go to Claude Bots only. Codex Bots (the hardened `codex-bots` instance) may sit next to Executor but get no apps (§5, caveat 1).
 - **Interactive entry only.** Routines run in the home thread under Supervised mode. The unattended entry (`--with-unattended`, which returns proposals) is v1.1 and opt-in (§4).
 
-Status: built, tested and wired (F5). There are 102 unit tests (no network), a 23-check end-to-end run against a real `executor@2.0.0-beta.18` with a local mock OpenAPI app, and the launcher's 21-check e2e (`scripts/qa/connectors-e2e.ts`: fake backend and mock API through the control API, a QA Bot on the isolated T3).
+Status: built, tested and wired (F5). There are 123 unit tests (no network), a 23-check end-to-end run against a real Executor (`executor-pin.json`, 2.0.0-beta.37 since 2026-11-08) with a local mock OpenAPI app, and the launcher's 21-check e2e (`scripts/qa/connectors-e2e.ts`: fake backend and mock API through the control API, a QA Bot on the isolated T3).
 
 ---
 
@@ -188,6 +188,10 @@ Overrides (`--overrides`, kept outside the Bot folder because they can lower a c
   { "match": "github/repos.delete", "deny": true }
 ] }
 ```
+
+**Tools turned off** are deny rules in this file. The launcher writes one per Bot, `<state>/connectors/<botId>/overrides.json`, at every grant save and refresh, and passes it to `rules` and `serve` (`--overrides`, `CONNECTORS_OVERRIDES_FILE`). It holds a rule for each tool turned off on the app's page, for every Bot (`<state>/connectors/tools-off.json`, `PUT /v1/connectors/tools-off`), and for each in the Bot's own grant (`apps[].off`). A denied tool is filtered from the catalog (`override:deny`), so it is not listed, a call to it is `unknown_tool`, and its name is in no allow or ask rule. The class ceiling still applies on top: a tool whose class the grant leaves off is hidden either way.
+
+Why not Executor's own switch: Executor's per-tool on/off is a scoped MCP connection (`ToolScope` `all` / `readOnly` / `selected`, `/dashboard/api/mcp/connections`, `/mcp?connection=<id>`). It only binds MCP OAuth grants on `/mcp`: the `@executor-js/authorization` policy is read by `packages/mcp-auth` alone, `/v1/tools` takes no connection (`ToolInputs.list` is `app, accounts, version, cursor, limit`), and the API key "is full access on the plain URL only; it never enters a connection" (`apps/local/server/src/implementation/mcp.ts:206`, beta.37). Bots never use `/mcp` (§5), so the switch lives in this overrides layer.
 
 ---
 
@@ -466,8 +470,10 @@ The suite covers:
 
 **Real integration:**
 
-- `integration/executor-dev.sh` starts `executor@2.0.0-beta.18` on `127.0.0.1:4399`, with everything under `~/opne-bots-dev/executor`, telemetry and update checks off.
-- `node integration/e2e.ts` deploys two mock OpenAPI apps, runs `rules --out`, installs the bundle into the Bot folder, and drives it over stdio. It includes the installed-rules refusal and a separate `--with-unattended` bundle. Result: 23/23.
+- `integration/executor-dev.sh` starts the pinned Executor (`executor-pin.json`; `EXECUTOR_VERSION` names another) on `127.0.0.1:4399`, with everything under `$DEV_ROOT` (default `~/opne-bots-dev/executor`), telemetry and update checks off. Give it its own `DEV_ROOT` (e.g. `~/opne-bots-dev/executor/dev-e2e`) when the dev launcher's managed Executor uses `~/opne-bots-dev/executor`.
+- `node integration/e2e.ts` deploys two mock OpenAPI apps (`apps@0.0.1-beta.120`, `APPS_VERSION`), runs `rules --out`, installs the bundle into the Bot folder, and drives it over stdio. It includes the installed-rules refusal and a separate `--with-unattended` bundle. Result: 23/23 on 2.0.0-beta.37 (2026-11-08), on a fresh data dir and on one beta.18 wrote.
+
+**Bumping Executor** (§9, item 7): download the release's `SHA256SUMS` and archives, check them, write the pin with `executorPinFromSums` (`apps/openbots/src/executorFetch.mjs`, sizes added from the archives), move `EXECUTOR_VERSION` (`control/executor.mjs`, a test keeps them together), diff the contracts of the routes in research 22 §2 between the two tags, and rerun the e2e above. beta.18 → beta.37: "deployment" became "version" (`App.activeVersion`, `version` on tool pages and invocations), and Executor still sends every renamed field under its old key too (`withLegacyKeys`), so both are read. Every route OpenBots calls kept its path; the rest is additive (catalog `search`/`limit`, a background `executor service`, which the managed sidecar does not use: it runs `executor serve` in the foreground). An existing data dir upgrades in place on first start (beta.18 → beta.37 tested: its apps and their tools list as before); there is no way back on that dir (beta.18 started on it stops with `StartupFailed` at `storage`), so back up `<state>/executor/data` before a bump if you may need to roll back. Executor's npm launcher (beta.37) unpacks itself in `~/.executor/v2/launcher`, so `executor-dev.sh` gives it `HOME=$DEV_ROOT/home`; the managed sidecar runs the release archive itself and never uses the npm launcher.
 - Amazon Linux 2 needs `integration/patch-elf.mjs`, which uses a private glibc 2.36 for Executor's workerd and VCS binaries, plus `SSL_CERT_FILE` for workerd.
 
 ---

@@ -10,7 +10,7 @@
  *   classConsequence("outbound", connectorApp("gmail"));       // "Can send email as you…"
  */
 import { connectorActionLabel, connectorApp, connectorTool, type ConnectorApp } from "../chat/connectors.ts";
-import type { CatalogApp, ConnectorAllowlist, ConnectorAuditEntry, ConnectorSandboxPolicy, ConnectorsOverview, ToolClassName } from "../control/index.ts";
+import type { CatalogApp, CatalogTool, ConnectorAllowlist, ConnectorAuditEntry, ConnectorSandboxPolicy, ConnectorsOverview, ToolClassName } from "../control/index.ts";
 import type { BotSpec } from "../domain/botSpec.ts";
 import type { BotState } from "../domain/botState.ts";
 import { classLabel } from "./access.ts";
@@ -80,7 +80,15 @@ export interface GrantDraft {
   readonly slug: string;
   readonly account?: string;
   readonly classes: ReadonlyArray<ToolClassName>;
+  /** Executor tool names turned off for this Bot. */
+  readonly off?: ReadonlyArray<string>;
 }
+
+/** Sorted, unique tool names; none is `{}` so an empty list and no list are the same grant. */
+const offField = (off: ReadonlyArray<string> | undefined): { readonly off?: ReadonlyArray<string> } => {
+  const names = [...new Set(off ?? [])].sort();
+  return names.length === 0 ? {} : { off: names };
+};
 
 /** The stored allowlist (or none) as editor state; read is always on, financial dropped. */
 export function draftFromAllowlist(allowlist: ConnectorAllowlist | null | undefined): ReadonlyArray<GrantDraft> {
@@ -88,6 +96,7 @@ export function draftFromAllowlist(allowlist: ConnectorAllowlist | null | undefi
     slug: app.slug,
     ...(app.account === undefined ? {} : { account: app.account }),
     classes: sortClasses(["read", ...app.classes.filter((cls) => !DENIED_CLASSES_V1.includes(cls))]),
+    ...offField(app.off),
   }));
 }
 
@@ -99,7 +108,7 @@ export function toAllowlist(drafts: ReadonlyArray<GrantDraft>): ConnectorAllowli
     if (seen.has(draft.slug)) continue;
     seen.add(draft.slug);
     const classes = sortClasses(["read", ...draft.classes.filter((cls) => GRANTABLE_CLASSES.includes(cls))]);
-    apps.push(draft.account === undefined ? { slug: draft.slug, classes } : { slug: draft.slug, account: draft.account, classes });
+    apps.push({ slug: draft.slug, ...(draft.account === undefined ? {} : { account: draft.account }), classes, ...offField(draft.off) });
   }
   return { version: 1, apps };
 }
@@ -133,6 +142,49 @@ export function setAccount(drafts: ReadonlyArray<GrantDraft>, slug: string, acco
     const { account: _old, ...rest } = draft;
     return account === null ? rest : { ...rest, account };
   });
+}
+
+/** Turns one tool (its Executor name) off or back on for this Bot. */
+export function setToolOff(drafts: ReadonlyArray<GrantDraft>, slug: string, appTool: string, off: boolean): ReadonlyArray<GrantDraft> {
+  return drafts.map((draft) => {
+    if (draft.slug !== slug) return draft;
+    const { off: current, ...rest } = draft;
+    const names = new Set(current ?? []);
+    if (off) names.add(appTool);
+    else names.delete(appTool);
+    return { ...rest, ...offField([...names]) };
+  });
+}
+
+/**
+ * Why a tool's switch can't be turned on here: `class` (this Bot's grant leaves its class off;
+ * the class ceiling still applies), `every-bot` (turned off on the app's page, for every Bot).
+ */
+export type ToolLock = "class" | "every-bot";
+
+export interface ToolSwitch {
+  readonly tool: CatalogTool;
+  readonly on: boolean;
+  readonly lock: ToolLock | null;
+}
+
+/**
+ * An app's tools as on/off switches, grouped by class in CLASS_ORDER. `off`: turned off where
+ * the switches are (the app's page: for every Bot; a Bot's apps: for that Bot). On a Bot's apps,
+ * `everyBot` and the grant's `classes` lock the tools they leave out.
+ */
+export function toolSwitches(
+  tools: ReadonlyArray<CatalogTool>,
+  scope: { readonly off: ReadonlyArray<string>; readonly everyBot?: ReadonlyArray<string>; readonly classes?: ReadonlyArray<ToolClassName> },
+): ReadonlyArray<{ readonly cls: ToolClassName; readonly tools: ReadonlyArray<ToolSwitch> }> {
+  const off = new Set(scope.off);
+  const everyBot = new Set(scope.everyBot ?? []);
+  const row = (tool: CatalogTool): ToolSwitch => {
+    if (scope.classes !== undefined && !scope.classes.includes(tool.class)) return { tool, on: false, lock: "class" };
+    if (everyBot.has(tool.appTool)) return { tool, on: false, lock: "every-bot" };
+    return { tool, on: !off.has(tool.appTool), lock: null };
+  };
+  return CLASS_ORDER.map((cls) => ({ cls, tools: tools.filter((tool) => tool.class === cls).map(row) })).filter((group) => group.tools.length > 0);
 }
 
 /** True when two grants would install the same thing. */

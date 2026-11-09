@@ -1,5 +1,5 @@
 // A fake Executor over HTTP (QA and the launcher's unit tests), speaking the routes of
-// executor@2.0.0-beta.18 that OpenBots uses (research 22 §2), with a fake authorization server in
+// executor@2.0.0-beta.37 that OpenBots uses (research 22 §2), with a fake authorization server in
 // the same process. The launcher runs against it in `external` mode, so the real code paths run:
 // the catalog, adding apps, the live overview (SSE), account connections with OAuth (setup, start,
 // find, complete) returning to OpenBots' own /apps/callback, keys (credential checks, submit),
@@ -135,7 +135,7 @@ function appFromEntry(entry, { id, slug, name }) {
     repository: `code_${slug}`,
     owner: "local",
     name,
-    activeDeployment: `dpl_${slug}`,
+    activeVersion: `ver_${slug}`,
     copiedFrom: { reference: `https://catalog.executor.sh/apps/${entry.id}.json`, name: entry.package, commit: null },
     requirements: {
       capabilities: {},
@@ -169,7 +169,8 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
     const frame = `data: ${JSON.stringify({ type: "snapshot", revision: state.revision, value: overview() })}\n\n`;
     for (const res of live) res.write(frame);
   };
-  const publicApp = (app) => Object.fromEntries(Object.entries(app).filter(([name]) => !name.startsWith("_")));
+  // Executor sends a renamed field under its legacy key too (`withLegacyKeys`): activeVersion, activeDeployment.
+  const publicApp = (app) => ({ ...Object.fromEntries(Object.entries(app).filter(([name]) => !name.startsWith("_"))), activeDeployment: app.activeVersion });
   const publicAccount = (account) => ({
     id: account.id,
     provider: account.provider,
@@ -252,7 +253,7 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
       const slug = String(source.name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
       const signs = /oauth/.test(host);
       const app = {
-        id: `app_${crypto.randomUUID()}`, slug, code: `code_${slug}`, repository: null, owner: "local", name: source.name, activeDeployment: `dpl_${slug}`, copiedFrom: null,
+        id: `app_${crypto.randomUUID()}`, slug, code: `code_${slug}`, repository: null, owner: "local", name: source.name, activeVersion: `ver_${slug}`, copiedFrom: null,
         requirements: { capabilities: {}, accounts: signs ? { [slug]: { scope: "user", provider: `prv_${hash16(slug)}`, definition: { name: source.name, auth: { oauth: { type: "oauth2", discover: `https://${host}`, scopes: [] } } }, cardinality: "many", health: false } } : {} },
         createdAt: new Date().toISOString(), _kind: signs ? "dcr" : "none",
       };
@@ -261,7 +262,7 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
       return ok(publicApp(app));
     }
     // ---- apps and tools (connectors-mcp's routes too)
-    if (method === "GET" && p === "/v1/apps") return ok([...state.apps.map(publicApp), { id: "app_executor", slug: "executor", owner: "executor-local", name: "Executor", activeDeployment: "dpl_exec", copiedFrom: null, requirements: { capabilities: {}, accounts: { executor: { scope: "user", provider: "prv_exec", definition: { name: "Executor", auth: { apiKey: { type: "secrets", label: "API key" } } }, cardinality: "one" } } }, createdAt: T0 }]);
+    if (method === "GET" && p === "/v1/apps") return ok([...state.apps.map(publicApp), { id: "app_executor", slug: "executor", owner: "executor-local", name: "Executor", activeVersion: "ver_exec", activeDeployment: "ver_exec", copiedFrom: null, requirements: { capabilities: {}, accounts: { executor: { scope: "user", provider: "prv_exec", definition: { name: "Executor", auth: { apiKey: { type: "secrets", label: "API key" } } }, cardinality: "one" } } }, createdAt: T0 }]);
     let match = /^\/v1\/apps\/([^/]+)$/.exec(p);
     if (method === "DELETE" && match) {
       state.apps = state.apps.filter((app) => app.id !== match[1]);
@@ -277,7 +278,7 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
       if (reqs.some((req) => linked[req].length === 0)) return fail(409, "AccountRequired", "This app needs an account.");
       const accounts = state.accounts.filter((account) => Object.values(linked).flat().includes(account.id));
       if (accounts.length > 0 && accounts.every((account) => account.signIn === "reconnect")) return fail(409, "OAuthReconnectRequired", "Sign in again.");
-      return ok({ deployment: app.activeDeployment, accounts: { user: linked }, items: toolsFor(app.slug).map((tool) => ({ app: app.id, inputSchema: { type: "object" }, ...tool })), routers: [] });
+      return ok({ version: app.activeVersion, deployment: app.activeVersion, accounts: { user: linked }, items: toolsFor(app.slug).map((tool) => ({ app: app.id, inputSchema: { type: "object" }, ...tool })), routers: [] });
     }
     if (method === "POST" && p === "/v1/tools/call") {
       const app = appById(body?.app ?? "");

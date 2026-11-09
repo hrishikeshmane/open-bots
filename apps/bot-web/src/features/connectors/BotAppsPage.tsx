@@ -1,8 +1,9 @@
 /**
  * `/bots/$slug/apps`: what a Bot may do in which app. Pick an app, the account, and how far it may
  * go: read runs without asking; write, send and share, and delete each need a toggle (and still ask
- * every time); moving money is off for now. Save applies it through the launcher (allowlist, rules
- * bundle, the Bot folder's .mcp.json, the managed rules); Remove revokes one app at once.
+ * every time); moving money is off for now; each tool can be turned off for this Bot. Save applies
+ * it through the launcher (allowlist, rules bundle, the Bot folder's .mcp.json, the managed rules);
+ * Remove revokes one app at once.
  * `?setup=1` (after creating a Bot from a template) starts with its suggested apps.
  */
 import {
@@ -21,7 +22,9 @@ import {
   sameGrant,
   setAccount,
   setClass,
+  setToolOff,
   suggestedApps,
+  toolSwitches,
   type GrantDraft,
 } from "@open-bots/bot-kit/connectors";
 import type { CatalogApp, GrantResult, ToolClassName } from "@open-bots/bot-kit/control";
@@ -43,6 +46,7 @@ import { useBotRecord } from "../../lib/bots";
 import { revokeBotGrants, saveBotGrants, useBotConnectors, useConnectorCatalog, useConnectorsOverview, useExecutor } from "../../lib/connectors";
 import { AppsSetupLine } from "./AppsSetup";
 import { AllowUnsandboxedDialog, AppMark, ClassChips, ExecutorGate, Notice, PHONE_TAP, SandboxNotice, Section, SmallButton, SWITCH_HIT } from "./parts";
+import { ToolSwitches } from "./ToolSwitches";
 
 const devBuild = () => import.meta.env.DEV || runtimeConfig().allowAnyBotProvider === true;
 const GRANT_ROWS: ReadonlyArray<ToolClassName> = ["read", "write", "outbound", "destructive", "financial"];
@@ -448,7 +452,7 @@ function GrantEditor(props: {
   );
 }
 
-/** One app of a grant: account, classes (what each means), Remove. Also the chat's app dialog (`removable: false`). */
+/** One app of a grant: account, classes (what each means), each tool's switch, Remove. Also the chat's app dialog (`removable: false`). */
 export function GrantCard(props: {
   readonly draft: GrantDraft;
   readonly app: CatalogApp | null;
@@ -471,6 +475,8 @@ export function GrantCard(props: {
   const look = connectorApp(draft.slug);
   const name = app?.name ?? look.label;
   const accounts = app?.accounts ?? [];
+  const overview = useConnectorsOverview();
+  const everyBot = "value" in overview ? (overview.value?.toolsOff?.[draft.slug] ?? []) : [];
   return (
     <div className="grid gap-2 px-4 py-3.5" data-app={draft.slug} data-testid="grant-card">
       <div className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 sm:grid-cols-[28px_minmax(0,1fr)_auto_auto]">
@@ -588,6 +594,13 @@ export function GrantCard(props: {
           );
         })}
       </ul>
+      {app !== null ? (
+        <ToolSwitches
+          appName={name}
+          groups={toolSwitches(app.tools, { off: draft.off ?? [], everyBot, classes: draft.classes })}
+          onToggle={(appTool, on) => props.onChange((drafts) => setToolOff(drafts, draft.slug, appTool, !on))}
+        />
+      ) : null}
       {app !== null && app.state !== "connected" && props.signInHere !== true ? (
         <p className="flex items-center gap-1.5 px-2 text-[12px] text-faint">
           <SparklesIcon className="size-3" /> Saved grants wait: {name}'s tools appear once you{" "}

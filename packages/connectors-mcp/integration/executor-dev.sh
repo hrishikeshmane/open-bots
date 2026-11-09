@@ -12,11 +12,13 @@ set -euo pipefail
 
 DEV_ROOT="${DEV_ROOT:-$HOME/opne-bots-dev/executor}"
 PORT="${EXECUTOR_DEV_PORT:-4399}"
-VERSION="${EXECUTOR_VERSION:-2.0.0-beta.18}"
+# The pinned release (executor-pin.json at the repo root) unless EXECUTOR_VERSION names another.
+PIN="$(cd "$(dirname "$0")/../../.." && pwd)/executor-pin.json"
+VERSION="${EXECUTOR_VERSION:-$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).version' "$PIN")}"
 
 case "$PORT" in 3773|3774) echo "refusing port $PORT" >&2; exit 2;; esac
 
-mkdir -p "$DEV_ROOT"/{npm-cache,data,secrets,logs}
+mkdir -p "$DEV_ROOT"/{npm-cache,data,secrets,logs,home}
 chmod 700 "$DEV_ROOT/secrets"
 if [ ! -s "$DEV_ROOT/secrets/api.key" ]; then
   node -e 'require("node:fs").writeFileSync(process.argv[1], require("node:crypto").randomBytes(32).toString("base64url"), { mode: 0o600 })' "$DEV_ROOT/secrets/api.key"
@@ -39,4 +41,7 @@ EXECUTOR_ENCRYPTION_KEY="$(cat "$DEV_ROOT/secrets/encryption.key")"
 export EXECUTOR_API_KEY EXECUTOR_ENCRYPTION_KEY
 
 cd "$DEV_ROOT"
+# Executor's npm launcher (beta.37 does; beta.18 ran from node_modules) unpacks its executable in ~/.executor/v2/launcher:
+# a HOME of its own keeps that under $DEV_ROOT too.
+export HOME="$DEV_ROOT/home"
 exec nice -n 10 npx -y "executor@$VERSION" serve "$@"

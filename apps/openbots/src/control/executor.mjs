@@ -34,7 +34,7 @@ import { ensureRoot, GuardError, readManaged, removeManaged, writeManaged } from
 import { appDetailView, overviewStatuses } from "./executorShape.mjs";
 
 /** The Executor release this launcher runs and is tested against (CONNECTORS.md §7). */
-export const EXECUTOR_VERSION = "2.0.0-beta.18";
+export const EXECUTOR_VERSION = "2.0.0-beta.37";
 export const DEFAULT_EXECUTOR_PORT = Object.freeze({ dev: 4399, prod: 4312 });
 export const EXECUTOR_CONFIG_FILE = "executor.json";
 /** The connectors adapter this launcher wires Bots to (Node 24 runs its TypeScript in a checkout; the package runs its bundle). */
@@ -233,7 +233,8 @@ export function validateExecutorConfig(value, paths, { dev = false } = {}) {
   if (value.mode === "managed") {
     return {
       ...out,
-      executorVersion: typeof value.executorVersion === "string" ? value.executorVersion : EXECUTOR_VERSION,
+      // The pinned release is what runs (executorFetch.mjs); a stored older value is from an earlier setup.
+      executorVersion: EXECUTOR_VERSION,
       ...(value.catalogUrl === undefined || value.catalogUrl === null ? {} : { catalogUrl: validateCatalogUrl(value.catalogUrl) }),
       ...(Array.isArray(value.localOrigins) && value.localOrigins.length > 0 ? { localOrigins: [...new Set(value.localOrigins.map(validateLocalOrigin))].slice(0, 20) } : {}),
       // bot-web origins a sign-in returns to (`<origin>/apps/callback`), beyond the registered ones (executorSignIn.mjs).

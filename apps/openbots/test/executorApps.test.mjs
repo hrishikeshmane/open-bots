@@ -15,7 +15,7 @@ import { installFakeFixture, readExecutorConfig, readFakeFixture, validateCatalo
 import { removeApp, slugOfName, validateAppName, validateSourceUrl } from "../src/control/executorApps.mjs";
 import { managedCommand } from "../src/control/executorSidecar.mjs";
 
-const RUNTIME = { runtime: { binary: "/state/executor/runtime/2.0.0-beta.18-linux-x64/executor" } };
+const RUNTIME = { runtime: { binary: "/state/executor/runtime/2.0.0-beta.37-linux-x64/executor" } };
 import { ROUTE_SCOPES } from "../src/control/scopes.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { ensureControlToken } from "../src/control/token.mjs";
@@ -180,7 +180,7 @@ describe("Turn on apps (POST /v1/executor/turn-on)", () => {
     assert.deepEqual([on.state, on.progress], ["on", 100]);
 
     await request(port, { method: "POST", url: "/v1/executor/turn-on", headers: auth(), body: "{}" });
-    release.reject(Object.assign(new Error("executor-2.0.0-beta.18-linux-x64.tgz has sha256 0000…"), { reason: "install" }));
+    release.reject(Object.assign(new Error("executor-2.0.0-beta.37-linux-x64.tgz has sha256 0000…"), { reason: "install" }));
     await new Promise((resolve) => setTimeout(resolve, 20));
     const failed = (await request(port, { url: "/v1/executor", headers: auth() })).json.turnOn;
     assert.equal(failed.state, "failed");
@@ -205,7 +205,7 @@ describe("Turn on apps (POST /v1/executor/turn-on)", () => {
   });
 });
 
-describe("adding apps through a stub of executor@2.0.0-beta.18's dashboard API", () => {
+describe("adding apps through a stub of executor@2.0.0-beta.37's dashboard API", () => {
   let m;
   let stub;
   let server;

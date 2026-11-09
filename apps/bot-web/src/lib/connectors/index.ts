@@ -308,6 +308,15 @@ export async function saveBotGrants(slug: string, drafts: ReadonlyArray<GrantDra
   return result.ok ? { ok: true, value: result.value } : { ok: false, error: result.error, status: result.status, ...(result.code === undefined ? {} : { code: result.code }) };
 }
 
+/** An app's tools turned off for every Bot (Executor tool names; empty turns them all back on). Its Bots are regenerated. */
+export async function setAppToolsOff(slug: string, off: ReadonlyArray<string>): Promise<ActionResult<{ readonly refreshed: ReadonlyArray<string>; readonly failed: ReadonlyArray<{ readonly botId: string; readonly error: string }> }>> {
+  const control = launcherControlClient();
+  if (control === null) return missing;
+  const result = await control.setToolsOff(slug, off);
+  await afterWrite();
+  return result.ok ? { ok: true, value: result.value } : failure(result, "Turn tools off");
+}
+
 /**
  * One app's entry of a Bot's grant, saved over the grant as the launcher has it now (read again
  * first, never a copy this tab loaded earlier): the other apps and their account pins stay as

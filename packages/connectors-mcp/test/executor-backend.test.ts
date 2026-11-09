@@ -93,6 +93,18 @@ test("requests carry the bearer key, refuse redirects, and the key is not inspec
   assert.ok(!JSON.stringify(backend).includes(KEY));
 });
 
+test("deployed: beta.37's activeVersion, or the legacy activeDeployment alone", async () => {
+  const { activeDeployment: _legacy, ...current } = APP;
+  const apps = [
+    { ...current, id: "app_v", slug: "v", activeVersion: "ver_1" },
+    { ...APP, id: "app_d", slug: "d" },
+    { ...current, id: "app_none", slug: "none", activeVersion: null, activeDeployment: null },
+  ];
+  const { fetch } = scripted({ "GET /v1/apps": { body: apps } });
+  const backend = new ExecutorBackend({ url: "http://127.0.0.1:4312", keyFile: keyFile(), fetch });
+  assert.deepEqual((await backend.listApps()).map((app) => [app.slug, app.deployed]), [["v", true], ["d", true], ["none", false]]);
+});
+
 test("tool listing pages, parses tools, accounts and router errors", async () => {
   const pages: Record<string, unknown>[] = [
     {

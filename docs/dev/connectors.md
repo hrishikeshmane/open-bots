@@ -109,7 +109,8 @@ inside), `apps-templates`, `apps-recommended`, `apps-section` (`data-section`, a
 (`data-card` `entry:<id>`/`app:<id>`/`preset:<id>`, `data-state`), `app-card-line`, `card-connect`, `card-add`,
 `card-sign-in-again`, `card-connecting`, `card-show-window`, `card-cancel`, `card-try-again`, `app-connected`,
 `apps-connected-summary`, `your-apps`, `apps-back`, `apps-url-row`, `add-from-url`, `url-address`, `url-name`,
-`url-kind-*`, `url-add`, `url-field-error`, `app-added`, `app-detail`, `detail-capability`, `detail-all-actions`,
+`url-kind-*`, `url-add`, `url-field-error`, `app-added`, `app-detail`, `detail-capability`, `tool-switches-toggle`,
+`tool-switches` (`tool-switch` `data-tool` `data-on`, also in a grant card), `tool-switches-error`,
 `detail-bots`, `detail-give`, `detail-accounts`, `detail-account` (`detail-account-more`, `-again`, `-rename`,
 `-disconnect`), `detail-add-account`, `detail-remove`, `rename-account-*`, `disconnect-dialog`, `disconnect-line`,
 `key-form` (`key-field` `data-field`, `key-form-connect`, `key-form-error`, `key-form-anyway`), `sign-in-key`

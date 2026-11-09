@@ -23,7 +23,7 @@ function machine() {
   return { root, paths: controlPaths(layout, { home: root }), cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
 
-// Shapes as the owner's beta.18 runtime answers them (GET only, 2026-10-20).
+// Shapes as a beta.18 runtime answered them (GET only, 2026-10-20): the legacy keys beta.37 still sends.
 const GMAIL = {
   id: "app_gmail",
   slug: "gmail",
@@ -90,6 +90,9 @@ describe("each app's status (research 22 §5)", () => {
 
   it("not deployed, no sign-in, not signed in, signed out, down, connected", () => {
     assert.equal(appStatus({ ...GMAIL, activeDeployment: null }, overview([])), "not_deployed");
+    // After beta.18 it is activeVersion, and activeDeployment is still sent; either key is read.
+    assert.equal(appStatus({ ...GMAIL, activeDeployment: undefined, activeVersion: "ver_1" }, overview([])), "not_signed_in");
+    assert.equal(appStatus({ ...GMAIL, activeDeployment: null, activeVersion: null }, overview([])), "not_deployed");
     assert.equal(appStatus({ ...GMAIL, requirements: { accounts: {} } }, overview([])), "no_sign_in");
     assert.equal(appStatus(GMAIL, overview([])), "not_signed_in");
     assert.equal(appStatus(GMAIL, overview([account("a", "reconnect")])), "signed_out");

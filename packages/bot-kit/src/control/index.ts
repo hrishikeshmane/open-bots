@@ -574,7 +574,13 @@ export type ToolClassName = "read" | "write" | "outbound" | "destructive" | "fin
 /** A Bot's connector apps; mirrors connectors-mcp `--apps` (`slug[@account]:classes`). */
 export interface ConnectorAllowlist {
   readonly version: 1;
-  readonly apps: ReadonlyArray<{ readonly slug: string; readonly account?: string; readonly classes: ReadonlyArray<ToolClassName> }>;
+  readonly apps: ReadonlyArray<{
+    readonly slug: string;
+    readonly account?: string;
+    readonly classes: ReadonlyArray<ToolClassName>;
+    /** Executor tool names (`CatalogTool.appTool`) turned off for this Bot: never listed to it. */
+    readonly off?: ReadonlyArray<string>;
+  }>;
 }
 
 // ---------------------------------------------------------------- Executor (GET /v1/executor…)
@@ -872,6 +878,8 @@ export interface ConnectorsOverview {
   }>;
   /** From a current launcher: whether acting grants are allowed now (and what the sandbox lacks). */
   readonly policy?: ConnectorSandboxPolicy & { readonly missing?: ReadonlyArray<string> };
+  /** Executor tool names turned off for every Bot, by app slug (absent on an older launcher). */
+  readonly toolsOff?: Readonly<Record<string, ReadonlyArray<string>>>;
 }
 
 /** One line of the connectors-mcp audit (inputs are never in it: a hash only). */
@@ -1540,6 +1548,9 @@ export function makeControlClient(options: ControlClientOptions) {
       call<GrantResult | RevokeResult>("PUT", `/v1/connectors/${segment(botId)}/grants`, { json: allowlist }),
     /** Every Bot's grant and whether it is installed. */
     connectorsOverview: () => call<ConnectorsOverview>("GET", "/v1/connectors"),
+    /** Turns an app's tools off for every Bot (`off`: Executor tool names; empty turns all on), then regenerates its Bots. */
+    setToolsOff: (slug: string, off: ReadonlyArray<string>) =>
+      call<{ readonly slug: string; readonly off: ReadonlyArray<string>; readonly refreshed: ReadonlyArray<string>; readonly failed: ReadonlyArray<{ readonly botId: string; readonly error: string }> }>("PUT", "/v1/connectors/tools-off", { json: { slug, off } }),
     /** Regenerates installed Bots (granted `app`, or all), e.g. after an account changed. */
     refreshConnectors: (app?: string) =>
       call<{ readonly refreshed: ReadonlyArray<string>; readonly failed: ReadonlyArray<{ readonly botId: string; readonly error: string }> }>("POST", "/v1/connectors/refresh", { json: app === undefined ? {} : { app } }),

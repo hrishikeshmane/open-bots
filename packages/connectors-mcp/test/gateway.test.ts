@@ -10,6 +10,7 @@ import type { ConnectorMode } from "../src/types.ts";
 import { fixture } from "./fixtures.ts";
 import { ALL_APPS, gateFor, installedFor } from "./helpers.ts";
 import { serverKeys } from "../src/rules.ts";
+import { parseOverrides } from "../src/classify.ts";
 
 const NOW = new Date("2026-10-14T12:00:00.000Z");
 
@@ -155,6 +156,18 @@ test("unknown and filtered tools are refused and audited; nothing reaches the ba
   }
   assert.equal(backend.calls.length, 0);
   assert.ok(audit.entries.every((e) => e.decision === "refused" && e.result === "refused"));
+});
+
+test("a tool turned off (an override deny rule) is not listed and cannot be called; the app's other tools stay", async () => {
+  const overrides = parseOverrides({ version: 1, rules: [{ match: "notes/notes.create", deny: true, note: "off for this Bot" }] });
+  const backend = new FakeBackend(fixture());
+  const apps = "notes:read+write+destructive";
+  const { gateway } = await setup(apps, "interactive", { overrides, rulesGate: await gateFor(backend, apps, "interactive", { overrides }) });
+  const names = (await gateway.listTools()).map((tool) => tool.name);
+  assert.ok(!names.includes("notes_notes_create"), names.join(", "));
+  assert.ok(names.includes("notes_notes_list") && names.includes("notes_delete_notes"), names.join(", "));
+  const result = await gateway.callTool("notes_notes_create", { text: "x" });
+  assert.equal(result.code, "unknown_tool");
 });
 
 test("invalid arguments are refused", async () => {

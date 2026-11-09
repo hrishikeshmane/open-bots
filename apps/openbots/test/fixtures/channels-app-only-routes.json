@@ -134,6 +134,7 @@
  "PUT /v1/connectors/:bot/bundle/:file",
  "PUT /v1/connectors/:bot/grants",
  "PUT /v1/connectors/:bot/manifest",
+ "PUT /v1/connectors/tools-off",
  "PUT /v1/executor/sign-in-keys/:family",
  "PUT /v1/handoffs/settings",
  "PUT /v1/limits",

@@ -661,6 +661,50 @@ describe("connectors through the control API (fake Executor)", () => {
     assert.equal(fs.readFileSync(target, "utf8"), "{}");
     await request(port, { method: "DELETE", url: "/v1/connectors/qa-link", headers: auth() }).catch(() => undefined);
   });
+
+  it("tools off for one Bot (its grant's `off`) and for every Bot (PUT /v1/connectors/tools-off) are never listed to it", async () => {
+    const folder = makeBot(machine, "qa-off", { providerInstanceId: "fake" });
+    const grant = await request(port, { method: "PUT", url: "/v1/connectors/qa-off/grants", ...json({ version: 1, apps: [{ slug: "gmail", classes: ["read"], off: ["users.threads.list", "users.labels.list", "users.labels.list"] }] }) });
+    assert.equal(grant.status, 200, JSON.stringify(grant.json));
+    assert.deepEqual(grant.json.allowlist, { version: 1, apps: [{ slug: "gmail", classes: ["read"], off: ["users.labels.list", "users.threads.list"] }] }, "sorted and unique");
+    const overridesFile = path.join(machine.paths.connectorsDir, "qa-off", "overrides.json");
+    assert.deepEqual(readJson(overridesFile).rules.map((rule) => [rule.match, rule.deny, rule.note]), [
+      ["gmail/users.labels.list", true, "off for this Bot"],
+      ["gmail/users.threads.list", true, "off for this Bot"],
+    ]);
+    const entry = () => readJson(path.join(folder, ".mcp.json")).mcpServers.connectors;
+    assert.equal(entry().env.CONNECTORS_OVERRIDES_FILE, overridesFile);
+    const listed = async () => (await listTools(entry(), folder)).tools;
+    assert.deepEqual((await listed()).filter((name) => name.startsWith("gmail_")).sort(), ["gmail_users_messages_get", "gmail_users_messages_list"]);
+    const allow = () => readJson(settingsFile()).permissions.allow;
+    assert.ok(!allow().includes("mcp__connectors__gmail_users_threads_list"), "an off read tool is not allowed either");
+
+    // Off for every Bot: the app's Bots are regenerated.
+    const off = await request(port, { method: "PUT", url: "/v1/connectors/tools-off", ...json({ slug: "gmail", off: ["users.messages.get"] }) });
+    assert.equal(off.status, 200, JSON.stringify(off.json));
+    assert.deepEqual(off.json.off, ["users.messages.get"]);
+    assert.ok(off.json.refreshed.includes("qa-off"), JSON.stringify(off.json));
+    assert.deepEqual(off.json.failed, []);
+    assert.deepEqual(readJson(overridesFile).rules.map((rule) => [rule.match, rule.note]), [
+      ["gmail/users.messages.get", "off for every Bot"],
+      ["gmail/users.labels.list", "off for this Bot"],
+      ["gmail/users.threads.list", "off for this Bot"],
+    ]);
+    assert.deepEqual((await listed()).filter((name) => name.startsWith("gmail_")), ["gmail_users_messages_list"]);
+    assert.deepEqual((await request(port, { url: "/v1/connectors", headers: auth() })).json.toolsOff, { gmail: ["users.messages.get"] });
+
+    // Back on for every Bot; this Bot's own off stays.
+    const on = await request(port, { method: "PUT", url: "/v1/connectors/tools-off", ...json({ slug: "gmail", off: [] }) });
+    assert.equal(on.status, 200);
+    assert.deepEqual((await request(port, { url: "/v1/connectors", headers: auth() })).json.toolsOff, {});
+    assert.deepEqual((await listed()).filter((name) => name.startsWith("gmail_")).sort(), ["gmail_users_messages_get", "gmail_users_messages_list"]);
+
+    for (const bad of [{ slug: "gmail", off: ["users.*"] }, { slug: "gmail", off: "users.messages.get" }, { slug: "Not A Slug", off: [] }]) {
+      assert.equal((await request(port, { method: "PUT", url: "/v1/connectors/tools-off", ...json(bad) })).status, 400, JSON.stringify(bad));
+    }
+    assert.equal((await request(port, { method: "PUT", url: "/v1/connectors/qa-off/grants", ...json({ version: 1, apps: [{ slug: "gmail", classes: ["read"], off: ["a*"] }] }) })).status, 400);
+    await request(port, { method: "DELETE", url: "/v1/connectors/qa-off", headers: auth() });
+  });
 });
 
 describe("Executor config and checks", () => {
@@ -751,7 +795,7 @@ describe("Executor config and checks", () => {
   });
 });
 
-describe("Executor over HTTP (a stub of executor@2.0.0-beta.18's API)", () => {
+describe("Executor over HTTP (a stub of executor@2.0.0-beta.37's API)", () => {
   let machine;
   let stub;
   let stubUrl;

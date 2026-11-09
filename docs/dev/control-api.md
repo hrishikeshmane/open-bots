@@ -180,11 +180,11 @@ A held-back slug back, once Executor no longer lists that app (409 `still_there`
 
 ### `GET /v1/connectors`
 
-Every Bot's grant, whether it is installed and `paused` (`sandbox`, `mcp_json_changed`), and `policy` (`nonReadAllowed`, `sandboxed`, `unsandboxedOptIn`, `warning`, `confirm`)
+Every Bot's grant, whether it is installed and `paused` (`sandbox`, `mcp_json_changed`), `policy` (`nonReadAllowed`, `sandboxed`, `unsandboxedOptIn`, `warning`, `confirm`), and `toolsOff` (`{ <slug>: [<tool>…] }`, the tools turned off for every Bot)
 
-### `PUT /v1/connectors/:botId/grants` `{ version: 1, apps: [{ slug, account?, classes }] }`
+### `PUT /v1/connectors/:botId/grants` `{ version: 1, apps: [{ slug, account?, classes, off? }] }`
 
-Apply a grant end to end (grants.mjs): a saved Claude Bot only (409 for Codex), read always, financial never, write/outbound/destructive only with the sandbox or the opt-in (409 `code: "sandbox_required"`); `rules --out` bundle, the Bot's `.mcp.json` `connectors` entry (exactly the launcher's own command line), then allowlist, manifest, install record, managed ask/allow rules and the pins. A failure leaves the previous grant as it was. Empty `apps` revokes. `PUT …/allowlist` is the same
+Apply a grant end to end (grants.mjs): a saved Claude Bot only (409 for Codex), read always, financial never, write/outbound/destructive only with the sandbox or the opt-in (409 `code: "sandbox_required"`); `rules --out` bundle, the Bot's `.mcp.json` `connectors` entry (exactly the launcher's own command line), then allowlist, manifest, install record, managed ask/allow rules and the pins. A failure leaves the previous grant as it was. Empty `apps` revokes. `PUT …/allowlist` is the same. `off`: Executor tool names (`users.messages.send`) turned off for this Bot, never listed to it (no `*`; sorted and unique)
 
 ### `DELETE /v1/connectors/:botId`
 
@@ -193,6 +193,10 @@ Revoke: `.mcp.json` entry, bundle, allowlist, manifest, install record; the audi
 ### `POST /v1/connectors/refresh` `{ app? }`
 
 Regenerate installed Bots (after an account changed)
+
+### `PUT /v1/connectors/tools-off` `{ slug, off }` (`admin`)
+
+The app's tools turned off for every Bot (`<state>/connectors/tools-off.json`; `off: []` turns them all back on), then every installed Bot granted the app regenerated → `{ slug, off, refreshed, failed }`. A Bot whose regeneration fails keeps the tools it had
 
 ### `GET /v1/connectors/:botId` / `…/allowlist` / `…/manifest` / `GET`/`DELETE …/bundle/:file`
 

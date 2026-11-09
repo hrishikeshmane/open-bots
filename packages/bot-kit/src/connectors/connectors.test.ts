@@ -22,9 +22,11 @@ import {
   sameGrant,
   setAccount,
   setClass,
+  setToolOff,
   suggestedApps,
   toAllowlist,
   toolCounts,
+  toolSwitches,
 } from "./index.ts";
 
 const app = (slug: string, overrides: Partial<CatalogApp> = {}): CatalogApp => ({
@@ -57,6 +59,46 @@ describe("grants → allowlist", () => {
     expect(sameGrant(drafts, draftFromAllowlist(toAllowlist(drafts)))).toBe(true);
     expect(sameGrant(drafts, removeApp(drafts, "gmail"))).toBe(false);
     expect(draftFromAllowlist(null)).toEqual([]);
+  });
+
+  it("tools turned off for a Bot travel in the grant, sorted; none left is no `off` at all", () => {
+    let drafts = setToolOff(addApp([], "gmail"), "gmail", "users.messages.send", true);
+    drafts = setToolOff(drafts, "gmail", "users.drafts.create", true);
+    expect(toAllowlist(drafts)).toEqual({ version: 1, apps: [{ slug: "gmail", classes: ["read"], off: ["users.drafts.create", "users.messages.send"] }] });
+    expect(sameGrant(drafts, addApp([], "gmail"))).toBe(false);
+    expect(sameGrant(draftFromAllowlist(toAllowlist(drafts)), drafts)).toBe(true);
+    const back = setToolOff(setToolOff(drafts, "gmail", "users.drafts.create", false), "gmail", "users.messages.send", false);
+    expect(toAllowlist(back)).toEqual({ version: 1, apps: [{ slug: "gmail", classes: ["read"] }] });
+    expect(sameGrant(back, addApp([], "gmail"))).toBe(true);
+  });
+});
+
+describe("tool switches", () => {
+  const tool = (appTool: string, cls: "read" | "write" | "outbound" | "destructive") => ({
+    name: `gmail_${appTool.replace(/\./g, "_")}`,
+    qualifiedName: `mcp__connectors__gmail_${appTool.replace(/\./g, "_")}`,
+    appTool,
+    title: appTool,
+    class: cls,
+    kind: cls === "read" ? ("query" as const) : ("mutation" as const),
+  });
+  const tools = [tool("users.messages.send", "outbound"), tool("users.messages.list", "read"), tool("users.drafts.create", "write"), tool("users.labels.list", "read")];
+  const view = (groups: ReturnType<typeof toolSwitches>) => groups.map((group) => [group.cls, group.tools.map((row) => `${row.tool.appTool}:${row.on ? "on" : "off"}${row.lock ? `:${row.lock}` : ""}`)]);
+
+  it("the app's page: grouped by class in order, off where turned off, nothing locked", () => {
+    expect(view(toolSwitches(tools, { off: ["users.labels.list"] }))).toEqual([
+      ["read", ["users.messages.list:on", "users.labels.list:off"]],
+      ["write", ["users.drafts.create:on"]],
+      ["outbound", ["users.messages.send:on"]],
+    ]);
+  });
+
+  it("a Bot's apps: the class ceiling and the app's page lock what they leave out", () => {
+    expect(view(toolSwitches(tools, { off: ["users.messages.list"], everyBot: ["users.labels.list"], classes: ["read", "write"] }))).toEqual([
+      ["read", ["users.messages.list:off", "users.labels.list:off:every-bot"]],
+      ["write", ["users.drafts.create:on"]],
+      ["outbound", ["users.messages.send:off:class"]],
+    ]);
   });
 });
 

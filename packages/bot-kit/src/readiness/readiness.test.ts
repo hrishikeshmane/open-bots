@@ -813,7 +813,7 @@ describe("executorCheck (connectors)", () => {
     configured: true,
     mode: "managed",
     url: "http://127.0.0.1:4312",
-    version: "2.0.0-beta.18",
+    version: "2.0.0-beta.37",
     reachable: true,
     error: null,
     keyFile: { path: "/home/u/.openbots/executor/secrets/api.key", ok: true, problem: null },
@@ -830,7 +830,7 @@ describe("executorCheck (connectors)", () => {
     expect(run(undefined)).toMatchObject({ status: "off", blocking: false });
     const off = run({ state: "ok", status: status({ configured: false, mode: null, url: null }) });
     expect(off).toMatchObject({ status: "off", blocking: false, commands: [], action: "connect-apps" });
-    expect(run({ state: "ok", status: status() })).toMatchObject({ status: "ok", summary: "managed · 127.0.0.1:4312 · executor 2.0.0-beta.18", action: "connect-apps" });
+    expect(run({ state: "ok", status: status() })).toMatchObject({ status: "ok", summary: "managed · 127.0.0.1:4312 · executor 2.0.0-beta.37", action: "connect-apps" });
     expect(run({ state: "ok", status: status({ mode: "fake", url: null, keyFile: null, protection: null, sidecar: null }) })).toMatchObject({ status: "ok", summary: "fake (dev)" });
     // A whole report stays ready with Executor down: Bots run without apps.
     const report = readinessReport(input({ executor: { state: "ok", status: status({ reachable: false, error: "ECONNREFUSED" }) } }));
@@ -853,7 +853,7 @@ describe("executorCheck (connectors)", () => {
     const missing = normalizeBotsProviderInfo({ options: { sandbox: "optional" }, sandbox: { available: false, missing: ["bwrap", "socat"], required: false } });
     const installed = normalizeBotsProviderInfo({ options: { sandbox: "optional" }, sandbox: { available: true, missing: [], required: false } });
     const off = executorCheck({ executor: ok, cli: "openbots" }, missing);
-    expect(off).toMatchObject({ status: "warning", summary: "managed · 127.0.0.1:4312 · executor 2.0.0-beta.18 · apps are read-only: Bash runs without the sandbox" });
+    expect(off).toMatchObject({ status: "warning", summary: "managed · 127.0.0.1:4312 · executor 2.0.0-beta.37 · apps are read-only: Bash runs without the sandbox" });
     expect(off.hint).toMatch(/Install bwrap and socat on the server host/);
     const optional = executorCheck({ executor: ok, cli: "openbots" }, installed);
     expect(optional.summary).toMatch(/apps are read-only: the sandbox is not required$/);
@@ -868,7 +868,7 @@ describe("executorCheck (connectors)", () => {
 
   it("shows Executor's own problems, e.g. a data dir with its keys in the environment (review F5 round 2)", () => {
     const legacy = executorCheck({ executor: { state: "ok", status: status({ problems: ["This Executor data dir takes its keys from the environment"] }) }, cli: "openbots" });
-    expect(legacy).toMatchObject({ status: "warning", summary: "managed · 127.0.0.1:4312 · executor 2.0.0-beta.18 · This Executor data dir takes its keys from the environment" });
+    expect(legacy).toMatchObject({ status: "warning", summary: "managed · 127.0.0.1:4312 · executor 2.0.0-beta.37 · This Executor data dir takes its keys from the environment" });
   });
 });
 

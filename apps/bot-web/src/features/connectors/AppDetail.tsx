@@ -1,16 +1,16 @@
 /**
  * An app's detail (docs/design/apps-v2.md §3), a view of Connect apps (T3's settings rows): its
  * icon, name and line with Connect or Connected; What it can do (Reads, Changes, Sends, Deletes,
- * each but reads "asks first", the actions folded, Move money off); Bots with access (each a link to
+ * each but reads "asks first", Move money off; then each tool's switch, folded: off for every Bot);
+ * Bots with access (each a link to
  * that Bot's Apps) and Give to a Bot; Accounts (a row each: its health, "⋯" Sign in again, Rename,
  * Disconnect; then Add another account); Remove last.
  */
-import { botsUsingApp, cardLine, CLASS_ORDER, connectorSupport, revocationLine, type AppCard } from "@open-bots/bot-kit/connectors";
+import { botsUsingApp, cardLine, CLASS_ORDER, connectorSupport, revocationLine, toolSwitches, type AppCard } from "@open-bots/bot-kit/connectors";
 import type { CatalogAccount, CatalogApp, ExecutorStatus, ToolClassName } from "@open-bots/bot-kit/control";
 import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import { Badge } from "@open-bots/bot-ui/components/badge";
 import { Button } from "@open-bots/bot-ui/components/button";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@open-bots/bot-ui/components/collapsible";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Input } from "@open-bots/bot-ui/components/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@open-bots/bot-ui/components/menu";
@@ -24,11 +24,12 @@ import { useState } from "react";
 import { useServerInfo } from "../../connection/hooks";
 import { runtimeConfig } from "../../connection/runtimeConfig";
 import { useBotDirectory } from "../../lib/bots";
-import { disconnectAccount, renameAccount, useConnectorsOverview } from "../../lib/connectors";
+import { disconnectAccount, renameAccount, setAppToolsOff, useConnectorsOverview } from "../../lib/connectors";
 import { connectCard } from "./AppCard";
 import { RemoveAppDialog } from "./ConnectAppsPage";
 import { closeConnectApps } from "./dialogStore";
 import { AppMark, PHONE_TAP, SmallButton } from "./parts";
+import { ToolSwitches } from "./ToolSwitches";
 import { resetConnectFlow, startAppConnect, useConnectFlow } from "./useConnectFlow";
 
 const ROW = "flex min-h-12 items-center gap-3 px-3 py-2.5 sm:px-4";
@@ -36,12 +37,6 @@ const devBuild = () => import.meta.env.DEV || runtimeConfig().allowAnyBotProvide
 
 /** "Reads" … in the detail's words, with what each covers in an app like it. */
 const CAPABILITY: Readonly<Record<ToolClassName, string>> = { read: "Reads", write: "Changes", outbound: "Sends", destructive: "Deletes", financial: "Move money" };
-
-/** Sentence case for an action's title ("users.messages.send" → "Users messages send"). */
-const sentence = (value: string) => {
-  const text = value.replace(/[._]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").trim().toLowerCase();
-  return text.length === 0 ? value : text[0]!.toUpperCase() + text.slice(1);
-};
 
 function accountHealth(account: CatalogAccount): { readonly line: string; readonly tone: "ok" | "warn" } {
   if (account.signIn === "reconnect" || account.health === "credentials_rejected" || account.health === "forbidden") return { line: "Signed out", tone: "warn" };
@@ -101,7 +96,7 @@ export function AppDetailView(props: { readonly card: AppCard; readonly status: 
         </p>
       ) : null}
 
-      <Capabilities app={app} />
+      <Capabilities app={app} toolsOff={used === null ? null : (used.toolsOff ?? null)} />
 
       {app !== null ? (
         <section className="grid gap-2" data-testid="detail-bots">
@@ -161,13 +156,30 @@ export function AppDetailView(props: { readonly card: AppCard; readonly status: 
   );
 }
 
-function Capabilities(props: { readonly app: CatalogApp | null }) {
+/**
+ * What it can do, and each tool's switch. `toolsOff`: the overview's tools off for every Bot, by
+ * app (null: not read yet, or a launcher without them: the switches can't be used).
+ */
+function Capabilities(props: { readonly app: CatalogApp | null; readonly toolsOff: Readonly<Record<string, ReadonlyArray<string>>> | null }) {
   const { app } = props;
+  // The list a toggle is saving, shown at once; the overview's again once it is saved.
+  const [pending, setPending] = useState<ReadonlyArray<string> | null>(null);
+  const [error, setError] = useState<string | null>(null);
   if (app === null) return <p className="px-1 text-xs text-muted-foreground">What it can do shows once it's added.</p>;
-  const counts = CLASS_ORDER.map((cls) => [cls, app.tools.filter((tool) => tool.class === cls)] as const).filter(([, tools]) => tools.length > 0);
-  const total = app.tools.length + app.filtered.length;
-  if (counts.length === 0 && app.filtered.length === 0) return null;
+  const off = pending ?? props.toolsOff?.[app.slug] ?? [];
+  const on = app.tools.filter((tool) => !off.includes(tool.appTool));
+  const counts = CLASS_ORDER.map((cls) => [cls, on.filter((tool) => tool.class === cls)] as const).filter(([, tools]) => tools.length > 0);
+  if (app.tools.length === 0 && app.filtered.length === 0) return null;
   const money = app.filtered.some((tool) => tool.class === "financial") || app.classes.financial > 0;
+  const toggle = async (appTool: string, turnOn: boolean) => {
+    const next = turnOn ? off.filter((name) => name !== appTool) : [...off, appTool];
+    setPending(next);
+    setError(null);
+    const outcome = await setAppToolsOff(app.slug, next);
+    setPending(null);
+    if (!outcome.ok) setError(outcome.error);
+    else if (outcome.value.failed.length > 0) setError(`Saved, but ${outcome.value.failed.length === 1 ? "one Bot" : `${outcome.value.failed.length} Bots`} kept the tools they had: ${outcome.value.failed[0]!.error}`);
+  };
   return (
     <section className="grid gap-2" data-testid="detail-capabilities">
       <h4 className="px-1 text-sm text-foreground/70">What it can do</h4>
@@ -188,25 +200,12 @@ function Capabilities(props: { readonly app: CatalogApp | null }) {
           </div>
         ) : null}
       </SettingsGroup>
-      <Collapsible>
-        <CollapsibleTrigger className="group/all inline-flex items-center gap-1 px-1 text-xs text-muted-foreground hover:text-foreground" data-testid="detail-all-actions">
-          <ChevronRightIcon className="size-3.5 transition-transform group-data-[panel-open]/all:rotate-90" /> See all {total} actions
-        </CollapsibleTrigger>
-        <CollapsiblePanel>
-          <div className="mt-2 grid gap-3 px-1">
-            {counts.map(([cls, tools]) => (
-              <div className="grid gap-1" key={cls}>
-                <p className="text-xs font-medium text-foreground">{CAPABILITY[cls]}</p>
-                <ul className="grid gap-0.5 text-xs text-muted-foreground">
-                  {tools.map((tool) => (
-                    <li key={tool.name}>{tool.title ? sentence(tool.title) : sentence(tool.appTool)}</li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </CollapsiblePanel>
-      </Collapsible>
+      <ToolSwitches appName={app.name} disabled={pending !== null || props.toolsOff === null} groups={toolSwitches(app.tools, { off })} onToggle={(appTool, turnOn) => void toggle(appTool, turnOn)} />
+      {error === null ? null : (
+        <p className="px-1 text-xs text-destructive-foreground" data-testid="tool-switches-error" role="alert">
+          {error}
+        </p>
+      )}
     </section>
   );
 }
